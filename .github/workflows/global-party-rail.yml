@@ -12,7 +12,7 @@ permissions:
   contents: read
 jobs:
   authenticated-rail:
-    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feat/party-panel-three-states'
+    if: github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'feat/party-panel-three-states' || github.head_ref == 'feat/arcane-messenger')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

@@ -32,21 +32,41 @@ let nextRecipient = 0;
 async function start() {
   const response = await fetch('../../features/party/components.json');
   if (!response.ok) throw Error('Bildregistret kunde inte läsas.');
-  const art = loadArt(await response.json(), document.documentElement);
+  const assets=await response.json();
+  const art=loadArt(assets,document.documentElement);
+  const channels=['GROUP','SYSTEM'].map(channel=>({channel,owner:channel,name:channel==='GROUP'?'Följet':'ALEA CRUSADERS',
+    letters:[],portrait:assets.find(a=>a.key==='ARCANE_MESSENGER_'+channel+'_PORTRAIT').url}));
+  const all=[...people,...channels];
+  const listeners=new Set(); let sequence=0;
+  function letter(person,body,sender=person.owner,extra={}){
+    person.letters.push({seq:++sequence,body,sender_id:sender,created_at:new Date().toISOString(),
+      unread:sender!=='demo-me',recipients:1,delivered:0,seen:0,...extra});
+  }
   const mobile=matchMedia(mobileScreen).matches;
   for (const p of people) {
     if (mobile) p.unread=0;
-    p.letters=Array.from({length:p.unread},()=>({id:crypto.randomUUID(),text:'Jag väntar vid kryptans port.',mine:false,read:false}));
+    for(let i=0;i<p.unread;i++)letter(p,'Jag väntar vid kryptans port.');
   }
   let detail, desktopView;
+  letter(channels[0],'Vi samlas vid Silverporten före skymningen.',people[0].owner,{unread:false});
+  letter(channels[0],'Jag tar med lyktan.',people[1].owner,{unread:false});
+  letter(channels[1],'Ny utmärkelse · För att ha fört följet tryggt genom porten.',null,
+    {title:'Väktare av Silverporten',icon_key:'award',destination:'trophy-room',unread:false});
   const inbox={
-    list:p=>p.letters,
-    mark(p,ids){for(const m of p.letters)if(ids.includes(m.id))m.read=true;update(p);},
-    send(p,text){p.letters.push({id:crypto.randomUUID(),text,mine:true,read:true});update(p);}
+    user:'demo-me',identity:id=>all.find(p=>p.owner===id),ready:async()=>{},
+    listen(fn){listeners.add(fn);return ()=>listeners.delete(fn)},
+    info:p=>({first_unread:p.letters.find(m=>m.unread)?.seq,latest:p.letters.at(-1)?.seq}),
+    history(p,{before,after,from,until,limit=35}){
+      const list=p.letters.filter(m=>(!before||m.seq<before)&&(!after||m.seq>after)&&(!from||m.seq>=from)&&(!until||m.seq<=until));
+      return after||from?list.slice(0,limit):list.slice(-limit);
+    },
+    mark(p,ids){for(const m of p.letters)if(ids.includes(m.seq))m.unread=false;update(p)},
+    send(p,text){letter(p,text,'demo-me');update(p)}
   };
   function update(person) {
-    person.unread=person.letters.filter(m=>!m.mine&&!m.read).length;
-    rows[people.indexOf(person)]?.refresh();
+    person.unread=person.letters.filter(m=>m.unread).length;
+    rows.find(entry=>entry.frame.getAttribute('aria-label')==='Visa '+person.name)?.refresh();
+    for(const fn of listeners)fn();
   }
   function desktop(person,trigger,messages) {
     window.aleaPartyCharacters.showParty(person,trigger,messages,(container,onTab)=>{
@@ -74,7 +94,7 @@ async function start() {
   function show(size) {
     count=size;
     nextRecipient=0;
-    rows=panel.setPeople(people.slice(0,count));
+    rows=panel.setPeople([...people.slice(0,count),...channels]);
     for (const button of sizes.querySelectorAll('button')) button.setAttribute('aria-pressed', String(Number(button.value)===count));
   }
   for (const li of document.querySelectorAll('li[data-lamp]')) {
@@ -93,7 +113,7 @@ async function start() {
   document.querySelector('#send').onclick = () => {
     const i = nextRecipient++ % count;
     const p=people[i];
-    p.letters.push({id:crypto.randomUUID(),text:'Jag väntar vid kryptans port.',mine:false,read:false});
+    letter(p,'Jag väntar vid kryptans port.');
     update(p); void detail?.refreshMail(); void desktopView?.refreshMail();
     notice.textContent = 'Ett nytt brev från ' + people[i].name + '.';
   };

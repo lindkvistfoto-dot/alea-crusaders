@@ -93,7 +93,9 @@ export function createPartyPanel(mount, art, {opened=false, onStatus, onRead, on
       frame.type = 'button';
       frame.setAttribute('aria-label', 'Visa ' + person.name);
       frame.onclick = () => {
-        if (supportsFull()) { select(person); setState(2); }
+        const messages=Boolean(person.channel || person.unread);
+        if (supportsFull()) { select(person,messages); setState(2); }
+        else if(messages) onRead?.(person,frame);
         else onPortrait?.(person,frame);
       };
     } else {
@@ -108,7 +110,9 @@ export function createPartyPanel(mount, art, {opened=false, onStatus, onRead, on
     if (onStatus) lamp.type = 'button';
     else lamp.setAttribute('role', 'img');
     lamp.append(picture(art.LAMP_GREEN));
-    portrait.append(frame,lamp);
+    portrait.append(frame);
+    if (!person.channel) portrait.append(lamp);
+    if (person.channel) row.dataset.channel=person.channel;
 
     const mail = element('button','mail');
     mail.type = 'button';
@@ -123,13 +127,14 @@ export function createPartyPanel(mount, art, {opened=false, onStatus, onRead, on
       lamp.setAttribute('aria-label', person.name + ' · ' + person.statusLabel);
       const unread = person.unread || 0;
       mail.hidden = !unread;
-      count.hidden = unread < 2;
+      count.hidden = !unread;
       count.textContent = unread > 99 ? '99+' : unread;
       mail.setAttribute('aria-label', person.name + ', ' + unread + ' olästa brev');
       if (unread!==lastUnread) {lastUnread=unread; positionWaitingLetter();}
     }
     if (onStatus) lamp.onclick = () => { onStatus(person); refresh(); };
     mail.onclick = () => {
+      if (!state && roster.filter(p=>p.unread>0).length>1) { setState(1); return; }
       if (supportsFull()) {
         select(person,true); setState(2);
         return;

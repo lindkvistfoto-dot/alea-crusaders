@@ -25,8 +25,8 @@ try {
     const lamps=document.querySelector('#partyRail').shadowRoot.querySelectorAll('.lamp');
     return [...lamps].some(l=>/På samma sida|På en annan sida|Ej ansluten/.test(l.getAttribute('aria-label')));
   },null,{timeout:60000});
-  assert.equal(await rail.locator('button.lamp,.mail:visible').count(),0);
-  const count=await rail.locator('.member').count();
+  assert.equal(await rail.locator('button.lamp').count(),0);
+  const count=await rail.locator('.member:not([data-channel])').count();
   assert.ok(count>1);
   const expected=await page.evaluate(async()=>{
     const members=await dbJson('campaign_members?campaign_id=eq.'+encodeURIComponent(centralCampaignId)+'&select=user_id');
@@ -73,7 +73,7 @@ try {
     assert.equal(border,3);
     assert.equal(folded.x,width-border);
     assert.ok(await rail.locator('.face,.lamp').evaluateAll(nodes=>nodes.every(el=>el.getBoundingClientRect().left>=innerWidth)));
-    assert.equal(await rail.locator('.mail:visible').count(),0);
+    assert.ok(await rail.locator('.mail:visible').count()<=1);
     assert.ok(cardBox.x+cardBox.width<=folded.x,'The folded rail has its own space beside the card');
     const header=await page.locator('header.alea-app-header').boundingBox();
     assert.ok(folded.y>=header.y+header.height-1,'The rail starts below page navigation');

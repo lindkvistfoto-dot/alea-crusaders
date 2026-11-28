@@ -1,7 +1,7 @@
 import {RealtimeClient} from '@supabase/realtime-js';
 
 // One private channel per campaign member. The topic binds updates to its owner.
-export function connectPartyPresence(campaign, self, ids, changed) {
+export function connectPartyPresence(campaign, self, ids, changed, mailboxChanged) {
   const socket = new RealtimeClient(SUPABASE_URL.replace(/^https:/,'wss:')+'/realtime/v1', {
     params:{apikey:SUPABASE_KEY}, accessToken:async()=>supabaseSession?.access_token || null
   });
@@ -28,6 +28,12 @@ export function connectPartyPresence(campaign, self, ids, changed) {
         changed();
       }
     });
+  }
+  if (mailboxChanged) {
+    socket.channel('mailbox:'+campaign+':'+self)
+      .on('postgres_changes',{event:'*',schema:'public',table:'messenger_signals',filter:'user_id=eq.'+self},
+        event=>{if(active && event.new?.campaign_id===campaign) mailboxChanged()})
+      .subscribe(status=>{if(active && status==='SUBSCRIBED') mailboxChanged()});
   }
   return {
     pages,

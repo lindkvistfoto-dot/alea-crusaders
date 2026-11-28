@@ -83,7 +83,7 @@ async function testMobile(browser,width,height) {
   await page.setViewportSize({width,height});
   await page.keyboard.press('Escape'); await state(1);
   for(const count of [1,3,5,8]) {
-    await page.getByRole('button',{name:String(count),exact:true}).click(); assert.equal(await faces.count(),count);
+    await page.getByRole('button',{name:String(count),exact:true}).click(); assert.equal(await faces.count(),count+2);
   }
   await faces.nth(1).click(); await state(2); await tab('Färdigheter').click();
   const members=drawer.locator('#members');
