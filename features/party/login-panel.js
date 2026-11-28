@@ -14,6 +14,10 @@ function start() {
   const main = document.querySelector('main');
   let host, panel, detailView, syncViewport, scope, live, loadedAt=0, loading=false, roster=[], people=[], rows=[];
   let inbox;
+  const channelPeers=Object.fromEntries(['GROUP','SYSTEM'].map(id=>[id,{
+    owner:id,channel:id,name:id==='GROUP'?'Följet':'System',
+    portrait:components.find(c=>c.key==='ARCANE_MESSENGER_'+id+'_PORTRAIT').url
+  }]));
   let lastToken, lastPage='', retryAfter=0, suspended=false;
 
   function mount() {
@@ -26,7 +30,7 @@ function start() {
     const mountPoint=document.createElement('div');
     shadow.append(sheet,mountPoint);
     function details(container,onTab) {
-      return createPersonDetails(container,{sheet:()=>window.aleaPartyCharacters,onTab,inbox,
+      return createPersonDetails(container,{sheet:()=>window.aleaPartyCharacters,onTab,inbox,onPeer:(p,intent)=>panel.openPerson(p,intent),
         onManage(c,page){
           window.aleaPartyCharacters.closeParty();panel.setState(1);
           window.aleaPartyCharacters.manage(c,page);
@@ -38,7 +42,7 @@ function start() {
     }
     panel=createPartyPanel(mountPoint,loadArt(components,host),{
       onPortrait:(person,trigger)=>desktop(person,trigger,false),
-      onRead:(person,trigger)=>desktop(person,trigger,true),
+      onRead:(person,trigger,intent=true)=>desktop(person,trigger,intent),
       onDetails(container,person,messages){
         detailView??=details(container); detailView.select(person,messages);
       },
@@ -74,10 +78,10 @@ function start() {
     const page=window.aleaRefreshLocation?.activePage() || 'landing';
     live?.move(page);
     lastPage=page;
+    panel?.setSharedUnread(['GROUP','SYSTEM'].reduce((n,owner)=>n+Number(inbox?.info({owner})?.unread || 0),0));
     people.forEach((p,i)=>{
       const unread=inbox?.info(p)?.unread || 0;
       if (p.unread!==unread){p.unread=unread;rows[i].refresh()}
-      if(p.channel) return;
       const locations=live?.pages.get(p.owner);
       let colour=null, label='Hämtar närvaro';
       if (!navigator.onLine) label='Anslutning saknas';
@@ -110,10 +114,6 @@ function start() {
         portrait:character?window.aleaPartyCharacters.portrait(character):''
       };
     });
-    if (known && inbox) next.push(...['GROUP','SYSTEM'].map(channel=>({
-      channel,owner:channel,name:channel==='GROUP'?'Följet':'ALEA CRUSADERS',
-      portrait:components.find(c=>c.key==='ARCANE_MESSENGER_'+channel+'_PORTRAIT').url
-    })));
     if (next.length!==people.length || next.some((p,i)=>['name','portrait','owner','character'].some(k=>people[i][k]!==p[k]))) {
       people=next; rows=panel.setPeople(people);
     }
@@ -159,7 +159,7 @@ function start() {
         const binding=scope;
         inbox=createMessenger(campaign,user,{changed:()=>{if(scope===binding)paint()},
           request:(path,opts)=>{if(scope!==binding || supabaseSession?.user?.id!==user) throw Error('Kontot har växlat.');return dbJson(path,opts)},
-          identity:id=>people.find(p=>p.owner===id)});
+          identity:id=>channelPeers[id] || people.find(p=>p.owner===id)});
         inbox.schedule(0);
       }
     }

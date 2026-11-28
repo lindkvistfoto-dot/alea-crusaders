@@ -36,7 +36,10 @@ export function createMessenger(campaign,user,{request,changed,identity}) {
     });},delay);
   }
   return {
-    identity, user, info:p=>rooms.get(p.owner), schedule,
+    identity, user,
+    totalUnread:()=>Array.from(rooms.values()).reduce((sum,r)=>sum+Number(r.unread),0),
+    sections:(offset,limit)=>rpc('sections',{page_offset:offset,page_limit:limit}),
+    info:p=>rooms.get(p.owner), schedule,
     listen(fn){listeners.add(fn);return ()=>listeners.delete(fn)},
     async ready(){if(!hydrated) await reconcile()},
     async history(p,{before,from,after,until,limit=pageSize}={}) {

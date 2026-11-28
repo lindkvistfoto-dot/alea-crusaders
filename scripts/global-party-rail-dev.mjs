@@ -26,7 +26,8 @@ try {
     return [...lamps].some(l=>/På samma sida|På en annan sida|Ej ansluten/.test(l.getAttribute('aria-label')));
   },null,{timeout:60000});
   assert.equal(await rail.locator('button.lamp').count(),0);
-  const count=await rail.locator('.member:not([data-channel])').count();
+  const count=await rail.locator('.member').count();
+  assert.equal(await rail.locator('.member[data-channel]').count(),0);
   assert.ok(count>1);
   const expected=await page.evaluate(async()=>{
     const members=await dbJson('campaign_members?campaign_id=eq.'+encodeURIComponent(centralCampaignId)+'&select=user_id');

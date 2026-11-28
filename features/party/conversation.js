@@ -1,4 +1,5 @@
 import {neutralPortrait} from './panel.js';
+import {periodTitle,sectionKey} from './inbox.js';
 import {pageSize} from './messenger.js';
 
 const dates=new Intl.DateTimeFormat('sv-SE',{dateStyle:'long'});
@@ -16,8 +17,8 @@ function status(m) {
   return 'Skickat och lagrat';
 }
 // A view owns its scroll window and read observations. The mailbox survives tab changes.
-export function openConversation({page,notice,feedback,peer,inbox,isActive}) {
-  let alive=true,busy=false,dirty=false,initial=true,older=true,firstUnread,latest=0,timer,readBusy=false;
+export function openConversation({page,notice,feedback,peer,inbox,isActive,section}) {
+  let alive=true,busy=false,pending=null,initial=true,older=true,firstUnread,latest=0,latestOnOpen=0,timer,readBusy=false;
   const messages=new Map(), rows=new Map(), confirmed=new Set();
   page.replaceChildren();
   const visible=()=>alive && isActive() && !document.hidden && page.isConnected && !page.closest('[inert]');
@@ -54,10 +55,14 @@ export function openConversation({page,notice,feedback,peer,inbox,isActive}) {
     });
     const offset=prior?.[1].getBoundingClientRect().top;
     const frag=document.createDocumentFragment();
-    let day='';
+    let day='',period;
     for(const id of bounds()){
       const m=messages.get(id), label=dates.format(new Date(m.created_at));
-      if(day!==label){frag.append(node('div','party-date',label));day=label}
+      const group=sectionKey(m),newPeriod=group!==period;
+      if(newPeriod){frag.append(node('div','party-period',periodTitle(m)));period=group}
+      const sameDate=newPeriod && m.period==='meeting' && m.session_date && dates.format(new Date(m.session_date+'T12:00:00'))===label;
+      if(day!==label && !sameDate){frag.append(node('div','party-date',label));}
+      day=label;
       if(id===firstUnread)frag.append(node('div','party-unread','Första olästa'));
       const el=rows.get(id) || makeRow(m);
       const receipt=el.querySelector('.receipt');if(receipt)receipt.textContent=status(m);
@@ -98,7 +103,10 @@ export function openConversation({page,notice,feedback,peer,inbox,isActive}) {
   function queueReads(){clearTimeout(timer);if(visible())timer=setTimeout(acknowledge,120)}
   async function load(action='refresh'){
     if(!visible())return;
-    if(busy){dirty=true;return}
+    if(busy){
+      if(action==='jump' || !pending)pending=action;
+      return;
+    }
     busy=true;
     try{
       await inbox.ready();
@@ -107,14 +115,15 @@ export function openConversation({page,notice,feedback,peer,inbox,isActive}) {
       const ids=bounds(),last=ids.at(-1),wasBottom=bottom();
       const newest=info?.latest || 0;
       if(initial || action==='jump'){
-        const anchor=initial?info?.first_unread:null;
+        if(initial)latestOnOpen=newest;
+        const anchor=initial?(section?.first_unread || section?.first_seq || info?.first_unread):null;
         const [prefix,batch]=await Promise.all([
           anchor?inbox.history(peer,{before:anchor}):[],
           inbox.history(peer,anchor?{from:anchor}:{})
         ]);
         if(!visible())return;
         messages.clear();rows.clear();merge(prefix);merge(batch);
-        firstUnread=initial?anchor:firstUnread;
+        firstUnread=initial?(section?section.first_unread:info?.first_unread):firstUnread;
         initial=false;older=(anchor?prefix:batch).length>=pageSize;
         render({target:anchor,stick:!anchor});
       }else if(action==='older' && older && ids.length){
@@ -124,18 +133,19 @@ export function openConversation({page,notice,feedback,peer,inbox,isActive}) {
       }else if(newest && (!last || (newest>last && wasBottom))){
         const batch=await inbox.history(peer,last?{after:last}:{});
         if(!visible())return;
-        merge(batch);render({stick:wasBottom});
+        merge(batch);render({stick:wasBottom && last===latest});
       }else if(last && action==='refresh'){
-        // Refresh visible outgoing receipt labels without reloading a long scrollback.
+        // A session change can also rename the visible interval.
         const box=page.getBoundingClientRect();
-        const outgoing=ids.filter(id=>{
-          if(messages.get(id).sender_id!==inbox.user)return false;
+        const displayed=ids.filter(id=>{
           const r=rows.get(id).getBoundingClientRect();return r.bottom>=box.top && r.top<=box.bottom;
         });
-        if(outgoing.length){
-          const batch=await inbox.history(peer,{from:outgoing[0],until:outgoing.at(-1),limit:Math.min(200,ids.length)});
+        if(displayed.length){
+          const batch=await inbox.history(peer,{from:displayed[0],until:displayed.at(-1),limit:Math.min(200,ids.length)});
           if(!visible())return;
+          const relabel=batch.some(m=>periodTitle(m)!==periodTitle(messages.get(m.seq) || {}));
           merge(batch);
+          if(relabel)render();
           for(const m of batch){
             const receipt=rows.get(m.seq)?.querySelector('.receipt');
             if(receipt)receipt.textContent=status(m);
@@ -144,9 +154,10 @@ export function openConversation({page,notice,feedback,peer,inbox,isActive}) {
       }
       latest=newest;
       notice.hidden=!(latest>(bounds().at(-1) || 0));
+      notice.textContent=section && latest<=latestOnOpen?'Till senaste brevet ↓':'Nya meddelanden ↓';
       queueReads();
     }catch{if(alive)feedback.textContent='Breven kunde inte hämtas. Försök igen.'}
-    finally{busy=false;if(dirty && alive){dirty=false;void load()}}
+    finally{busy=false;if(pending && alive){const action=pending;pending=null;void load(action)}}
   }
   function scroll(){
     queueReads();
@@ -160,7 +171,7 @@ export function openConversation({page,notice,feedback,peer,inbox,isActive}) {
   const resize=new ResizeObserver(queueReads);resize.observe(page);
   const off=inbox.listen(refresh);
   void refresh();
-  return {refresh,close(){
+  return {refresh,showLatest:()=>load('jump'),close(){
     alive=false;off();resize.disconnect();clearTimeout(timer);notice.hidden=true;notice.onclick=null;
     page.removeEventListener('scroll',scroll);document.removeEventListener('visibilitychange',refresh);
   }};

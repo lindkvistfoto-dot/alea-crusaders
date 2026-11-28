@@ -20,6 +20,9 @@ beforeAll(async()=>{
     grant usage on schema auth to authenticated; create publication supabase_realtime;
     create table campaigns(id uuid primary key); create table campaign_members(campaign_id uuid,user_id uuid);
     grant select on campaign_members to authenticated;
+    create table game_sessions(id uuid primary key,campaign_id uuid references campaigns,started_at timestamptz default now(),
+      session_date date default current_date,title text default 'Spelmöte',status text default 'active');
+    grant select on game_sessions to authenticated;
     create table characters(id uuid primary key,owner_id uuid,campaign_id uuid);
     create table honor_definitions(id uuid primary key,name text,description text,category text);
     create table honor_grants(id uuid primary key,honor_id uuid,character_id uuid,revoked_at timestamptz);`);
@@ -98,4 +101,64 @@ it('paginates a long group history, keeps unseen rows unread and survives charac
   expect(await query('select * from messenger_history_view')).toHaveLength(0);
   expect(await query('select * from messenger_receipts')).toHaveLength(0);
   expect(await query('select * from messenger_signals')).toHaveLength(0);
+});
+it('derives secure inbox rows, preserves old letters and binds all send paths at insertion',async()=>{
+  await db.exec('reset role');
+  const ca=randomUUID(),alice=randomUUID(),bob=randomUUID(),sl=randomUUID(),seven=randomUUID(),eight=randomUUID();
+  await query('insert into campaigns values($1)',[ca]);
+  for(const user of [alice,bob,sl]) await query('insert into campaign_members values($1,$2)',[ca,user]);
+  async function post(peer,body){
+    return (await query('select messenger_send($1,$2,$3,$4) seq',[ca,peer,body,randomUUID()]))[0].seq;
+  }
+  const sections=(offset=0,limit=35)=>query('select * from messenger_sections($1,$2,$3)',[ca,offset,limit]);
+  async function notify(ref){
+    await db.exec('reset role');
+    await query("select private.messenger_notify($1,$2,'campaign-event',$3,'Runporten','Ett tecken')",[ca,[alice],ref]);
+    await login(alice);
+  }
+  await login(alice);
+  const legacy=await post(bob,'Ursprungligt brev');
+  const dir='supabase/migrations/';
+  await db.exec('reset role');
+  await db.exec(readFileSync(dir+readdirSync(dir).find(f=>f.endsWith('_messenger_session_sections.sql')),'utf8'));
+  await login(alice);
+  expect((await sections())[0]).toMatchObject({period:'legacy',first_seq:legacy,letters:1});
+  await post(bob,'Före första mötet');
+  await db.exec('reset role');
+  await query("insert into game_sessions(id,campaign_id,title,started_at) values($1,$2,'Kryptan','2026-11-21')",[seven,ca]);
+  await login(alice);
+  const historic=await post(bob,'Start'); await post(null,'Första samlingen');await post(sl,'Till SL');
+  await notify('first-meeting');
+  await login(bob);
+  const firstUnread=await post(alice,'Svar');await post(alice,'Nästa brev');
+  await db.exec('reset role');
+  await query("update game_sessions set status='paused' where id=$1",[seven]);
+  await login(alice);await post(bob,'Under paus');
+  await db.exec('reset role');await query("update game_sessions set status='closed' where id=$1",[seven]);
+  await login(alice);await post(bob,'Mellan möten');await notify('interval');
+  expect((await sections()).find(r=>r.period==='after')).toMatchObject({has_next:false});
+  await db.exec('reset role');
+  await query("insert into game_sessions(id,campaign_id,started_at) values($1,$2,'2026-11-28')",[eight,ca]);
+  await login(alice);await post(bob,'Vidare');await post(null,'Ny samling');
+  const list=await sections();
+  expect(list.map(r=>r.period)).toEqual(['meeting','meeting','after','after','meeting','meeting','meeting','meeting','before','legacy']);
+  const dm=list.filter(r=>r.peer===bob), past=dm.find(r=>r.period_session===seven && r.period==='meeting');
+  expect(new Set(dm.map(r=>r.room)).size).toBe(1);
+  expect(past).toMatchObject({first_seq:historic,first_unread:firstUnread,unread:2,letters:4,preview:'Under paus'});
+  expect(dm.find(r=>r.period==='after')).toMatchObject({has_next:true,meeting_number:1});
+  const slice=await sections(2,2);expect(slice).toEqual(list.slice(2,4));
+  await query('select messenger_ack($1,$2,true)',[ca,[firstUnread]]);
+  expect((await sections()).find(r=>r.first_seq===historic).unread).toBe(1);
+  expect((await query('select period,meeting_number,meeting_title from messenger_history_view where seq=$1',[historic]))[0])
+    .toEqual({period:'meeting',meeting_number:1,meeting_title:'Kryptan'});
+  await login(sl);
+  expect((await sections()).map(r=>r.kind)).toEqual(['GROUP','DM','GROUP']);
+  expect((await sections()).some(r=>r.room===past.room || r.kind==='SYSTEM')).toBe(false);
+  expect(await query('select * from messenger_history_view where thread_id=$1',[past.room])).toEqual([]);
+  await expect(query("update messenger_messages set period='legacy',period_session=null where seq=$1",[historic])).rejects.toThrow();
+  await db.exec('reset role; set role anon');
+  await expect(sections()).rejects.toThrow();
+  await expect(query('select * from messenger_session_labels')).rejects.toThrow();
+  await login(outsider);expect(await sections()).toEqual([]);
+  expect(await query('select * from messenger_session_labels where campaign_id=$1',[ca])).toEqual([]);
 });

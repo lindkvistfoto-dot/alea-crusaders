@@ -83,7 +83,7 @@ async function testMobile(browser,width,height) {
   await page.setViewportSize({width,height});
   await page.keyboard.press('Escape'); await state(1);
   for(const count of [1,3,5,8]) {
-    await page.getByRole('button',{name:String(count),exact:true}).click(); assert.equal(await faces.count(),count+2);
+    await page.getByRole('button',{name:String(count),exact:true}).click(); assert.equal(await faces.count(),count);
   }
   await faces.nth(1).click(); await state(2); await tab('Färdigheter').click();
   const members=drawer.locator('#members');
@@ -108,6 +108,7 @@ async function testMobile(browser,width,height) {
     await dialog.getByRole('tab',{name:'Färdigheter'}).click();
     assert.ok((await dialog.locator('.party-page').innerText()).includes('Upptäcka fara'));
     await dialog.getByRole('tab',{name:'Meddelanden'}).click();
+    await dialog.locator('[data-mode=private]').click();
     await dialog.getByText('Jag väntar vid kryptans port.').first().waitFor();
     await desktop.keyboard.press('Escape'); await dialog.waitFor({state:'hidden'});
     assert.ok(await astrid.evaluate(el=>el===document.activeElement));
