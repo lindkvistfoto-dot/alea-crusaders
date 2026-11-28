@@ -74,3 +74,28 @@ it('tracks group receipts separately and creates personal immutable system histo
   expect(await query('select seq from messenger_history_view where event_ref=$1',[grant])).toHaveLength(0);
   expect(await query("select seq from messenger_history_view where event_ref='event-all'")).toHaveLength(1);
 });
+it('paginates a long group history, keeps unseen rows unread and survives character changes',async()=>{
+  await login(a);
+  for(let i=0;i<125;i++) await send(null,'Resedag '+i);
+  await login(b);
+  const group=(await query("select * from messenger_overview($1) where kind='GROUP'",[camp]))[0];
+  const batch=await query('select seq from messenger_history_view where thread_id=$1 and seq>=$2 order by seq limit 35',[group.room,group.first_unread]);
+  expect(batch).toHaveLength(35);
+  const next=await query('select seq from messenger_history_view where thread_id=$1 and seq>$2 order by seq limit 35',[group.room,batch.at(-1).seq]);
+  expect(next[0].seq).toBeGreaterThan(batch.at(-1).seq);
+  const visible=batch.slice(1,4).map(m=>m.seq);
+  await query('select messenger_ack($1,$2,true)',[camp,visible]);
+  const after=(await query("select * from messenger_overview($1) where kind='GROUP'",[camp]))[0];
+  expect(after.first_unread).toBe(group.first_unread);
+  expect(after.unread).toBe(group.unread-visible.length);
+  await db.exec('reset role');
+  await query('update characters set owner_id=$1 where id=$2',[a,character]);
+  await login(b);
+  expect(await query('select title from messenger_history_view where event_ref=$1',[grant])).toHaveLength(1);
+  await db.exec('reset role');
+  await query('delete from campaign_members where campaign_id=$1 and user_id=$2',[camp,b]);
+  await login(b);
+  expect(await query('select * from messenger_history_view')).toHaveLength(0);
+  expect(await query('select * from messenger_receipts')).toHaveLength(0);
+  expect(await query('select * from messenger_signals')).toHaveLength(0);
+});

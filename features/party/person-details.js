@@ -63,7 +63,7 @@ export function createPersonDetails(container, {sheet, inbox, onManage, onTab}={
     const before=showingMail();
     person=next;
     const pages=available();
-    const index=messages ? pages.indexOf('Meddelanden') : before && previous?.owner!==person.owner ? 0 : active;
+    const index=messages ? pages.indexOf('Meddelanden') : before ? 0 : active;
     const desired=Math.max(0,Math.min(index,pages.length-1));
     if (previous?.owner===person.owner && previous?.character===person.character && desired===active) return;
     active=desired; render();

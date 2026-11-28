@@ -31,7 +31,7 @@ export function loadArt(components, target) {
   return art;
 }
 
-const neutralPortrait = new URL('../../assets/arcane/system/v1/icon-person.avif', import.meta.url).href;
+export const neutralPortrait = new URL('../../assets/arcane/system/v1/icon-person.avif', import.meta.url).href;
 export const mobileScreen = '(max-width:900px), (pointer:coarse) and (max-height:540px) and (max-width:1000px)';
 
 export function createPartyPanel(mount, art, {opened=false, onStatus, onRead, onPortrait, onDetails, onVisibility} = {}) {
@@ -139,6 +139,7 @@ export function createPartyPanel(mount, art, {opened=false, onStatus, onRead, on
         select(person,true); setState(2);
         return;
       }
+      if (!state) setState(1);
       onRead?.(person,mail);
       refresh();
     };

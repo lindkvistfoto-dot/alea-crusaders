@@ -85,8 +85,8 @@
 @media (max-width:900px), (pointer:coarse) and (max-height:540px) and (max-width:1000px) {
   .viewport { --face: 44px; --pad: 5px; --letter: 21px; }
   .lamp img { width: 11px; height: 11px; }
-  .drawer[data-open=false] .member:has(.mail:not([hidden])) ~ .member .mail { display: none; }
 }
+.drawer[data-open=false] .member:has(.mail:not([hidden])) ~ .member .mail { display:none; }
 @media (prefers-reduced-motion:reduce) {
   .drawer, .mail { transition: none; }
 }

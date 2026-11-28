@@ -6,6 +6,7 @@ on:
       - 'features/party/**'
       - 'scripts/global-party-rail-dev.mjs'
       - 'scripts/party-panel-acceptance.cjs'
+      - 'scripts/messenger-history-acceptance.cjs'
       - 'dev-tests/party-panel/**'
       - '.github/workflows/global-party-rail.yml'
 permissions:

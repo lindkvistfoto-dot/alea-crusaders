@@ -1,3 +1,4 @@
+import {neutralPortrait} from './panel.js';
 import {pageSize} from './messenger.js';
 
 const dates=new Intl.DateTimeFormat('sv-SE',{dateStyle:'long'});
@@ -10,7 +11,7 @@ function node(tag,cls,text) {
 }
 function status(m) {
   if(m.recipients && m.seen===m.recipients) return 'Läst';
-  if(m.recipients && m.delivered===m.recipients) return 'Levererat';
+  if(m.recipients && m.delivered===m.recipients && !m.seen) return 'Levererat';
   if(m.recipients>1 && (m.delivered || m.seen)) return 'Levererat '+m.delivered+'/'+m.recipients+' · Läst '+m.seen+'/'+m.recipients;
   return 'Skickat och lagrat';
 }
@@ -28,8 +29,8 @@ export function openConversation({page,notice,feedback,peer,inbox,isActive}) {
     const el=node('article','party-letter'+(mine?' outgoing':''));
     const by=inbox.identity?.(m.sender_id);
     if(peer.channel==='GROUP'){
-      const header=node('header','party-author');
-      if(by?.portrait){const img=node('img','');img.src=by.portrait;img.alt='';header.append(img)}
+      const header=node('div','party-author');
+      const img=node('img','');img.src=by?.portrait || neutralPortrait;img.alt='';header.append(img);
       header.append(node('b','',by?.name || (mine?'Du':'Deltagare')));el.append(header);
     }
     if(m.title) el.append(node('strong','party-event-title',(m.icon_key==='award'?'✦ ':'')+m.title));
@@ -39,14 +40,18 @@ export function openConversation({page,notice,feedback,peer,inbox,isActive}) {
       button.onclick=()=>{window.aleaPartyCharacters?.closeParty();window.aleaPartyRail?.fold?.();window.openTrophyRoom?.()};
       el.append(button);
     }
-    const meta=node('footer','party-letter-meta');
+    const meta=node('div','party-letter-meta');
     const stamp=node('time','',times.format(new Date(m.created_at))); stamp.dateTime=m.created_at;
     meta.append(stamp);
     if(mine)meta.append(node('span','receipt',status(m)));
     el.append(meta);return el;
   }
   function render({target,stick=false}={}) {
-    const prior=[...rows].find(([,el])=>el.getBoundingClientRect().bottom>page.getBoundingClientRect().top);
+    const viewport=page.getBoundingClientRect();
+    const prior=[...rows].find(([,el])=>{
+      const box=el.getBoundingClientRect();
+      return box.bottom>viewport.top && box.top<viewport.bottom;
+    });
     const offset=prior?.[1].getBoundingClientRect().top;
     const frag=document.createDocumentFragment();
     let day='';
@@ -77,7 +82,11 @@ export function openConversation({page,notice,feedback,peer,inbox,isActive}) {
     for(const [id,el] of rows) {
       if(!messages.get(id).unread || confirmed.has(id))continue;
       const b=el.getBoundingClientRect();
-      if(b.width>0 && b.height>0 && Math.min(b.bottom,floor)-Math.max(b.top,top)>=Math.min(32,b.height*.75))ids.push(id);
+      const y1=Math.max(top,b.top), y2=Math.min(floor,b.bottom);
+      if(!b.width || !b.height || y2-y1<Math.min(32,b.height*.75))continue;
+      const x=b.left+b.width/2, y=(y1+y2)/2,root=el.getRootNode();
+      if(root.host && document.elementFromPoint(x,y)!==root.host)continue;
+      if(el.contains(root.elementFromPoint(x,y)))ids.push(id);
       if(ids.length>=100)break;
     }
     if(!ids.length)return;
@@ -99,11 +108,14 @@ export function openConversation({page,notice,feedback,peer,inbox,isActive}) {
       const newest=info?.latest || 0;
       if(initial || action==='jump'){
         const anchor=initial?info?.first_unread:null;
-        const batch=await inbox.history(peer,anchor?{from:anchor}:{});
+        const [prefix,batch]=await Promise.all([
+          anchor?inbox.history(peer,{before:anchor}):[],
+          inbox.history(peer,anchor?{from:anchor}:{})
+        ]);
         if(!visible())return;
-        messages.clear();rows.clear();merge(batch);
+        messages.clear();rows.clear();merge(prefix);merge(batch);
         firstUnread=initial?anchor:firstUnread;
-        initial=false;older=!!anchor || batch.length>=pageSize;
+        initial=false;older=(anchor?prefix:batch).length>=pageSize;
         render({target:anchor,stick:!anchor});
       }else if(action==='older' && older && ids.length){
         const batch=await inbox.history(peer,{before:ids[0]});
@@ -123,7 +135,11 @@ export function openConversation({page,notice,feedback,peer,inbox,isActive}) {
         if(outgoing.length){
           const batch=await inbox.history(peer,{from:outgoing[0],until:outgoing.at(-1),limit:Math.min(200,ids.length)});
           if(!visible())return;
-          merge(batch);render();
+          merge(batch);
+          for(const m of batch){
+            const receipt=rows.get(m.seq)?.querySelector('.receipt');
+            if(receipt)receipt.textContent=status(m);
+          }
         }
       }
       latest=newest;
