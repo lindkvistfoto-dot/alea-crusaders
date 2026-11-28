@@ -6,13 +6,15 @@ on:
       - 'features/party/**'
       - 'scripts/global-party-rail-dev.mjs'
       - 'scripts/party-panel-acceptance.cjs'
+      - 'scripts/messenger-history-acceptance.cjs'
+      - 'scripts/messenger-chronicle-acceptance.cjs'
       - 'dev-tests/party-panel/**'
       - '.github/workflows/global-party-rail.yml'
 permissions:
   contents: read
 jobs:
   authenticated-rail:
-    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feat/party-panel-three-states'
+    if: github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'feat/party-panel-three-states' || github.head_ref == 'feat/arcane-messenger' || github.head_ref == 'feat/arcane-messenger-chronicle')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -43,6 +45,8 @@ jobs:
           echo "ALEA_VERIFIED_PREVIEW=$preview" >> "$GITHUB_ENV"
       - name: Verify the panel geometry, presence lamps and unread messages
         run: node scripts/party-panel-acceptance.cjs "$ALEA_VERIFIED_PREVIEW/preview/party-panel/" rail-results/demo
+      - name: Check the inbox, section navigation and drafts
+        run: node scripts/messenger-chronicle-acceptance.cjs "$ALEA_VERIFIED_PREVIEW/preview/party-panel/" rail-results/chronicle
       - name: Check login, navigation, presence and logout
         env:
           ALEA_DEV_TEST_EMAIL: ${{ secrets.ALEA_DEV_TEST_EMAIL }}

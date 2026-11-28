@@ -25,3 +25,7 @@ footer li,#send{font:13px/1.3 system-ui,sans-serif}footer li{display:flex;align-
 @media(max-height:550px) {
   .stage { min-height:120px; height:calc(100svh - 140px); }
 }
+
+@media(min-width:901px){
+  .arcane-character-drawer.party-person-open{right:calc(max((100vw - 1460px) / 2,0px) + clamp(12px,2vw,30px) + 68px)}
+}

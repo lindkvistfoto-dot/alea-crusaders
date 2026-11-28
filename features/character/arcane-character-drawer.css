@@ -39,3 +39,7 @@ body:has(> #partyRail) .arcane-character-rail,.arcane-character-rail[hidden],.ar
 
 .party-person-open > .arcane-drawer-tabs,.party-person-open > .arcane-drawer-content,.desktop-party-details .party-person { display:none; }
 .desktop-party-details { display:flex; flex-direction:column; min-height:0; flex:1; padding:0 12px; }
+@media (min-width:901px) {
+  /* Keep the same portrait column reachable while switching conversations. */
+  body:has(> #partyRail) .arcane-character-drawer.party-person-open { right:68px; }
+}

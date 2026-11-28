@@ -166,5 +166,21 @@
     "height": 300,
     "use": "Lodrät kantbård",
     "url": "https://wkiuyklzzroavclnsxna.supabase.co/storage/v1/object/public/alea-hermes-public/hermes/system-asset/ARCANE_PARTY_BORDER_VERTICAL/a80d4fc54f4a9cdcf2d1b68a4195ca72605eba82915e2d8dd3b8b2977de9c461.webp"
+  },
+  {
+    "key": "ARCANE_MESSENGER_GROUP_PORTRAIT",
+    "sourceKey": "ARCANE_GALLERY_ICON_GROUP",
+    "width": 85,
+    "height": 83,
+    "use": "Gruppkonversation",
+    "url": "https://wkiuyklzzroavclnsxna.supabase.co/storage/v1/object/public/alea-hermes-public/hermes/system-asset/ARCANE_GALLERY_ICON_GROUP/407b2415dd5e349b59125eee3dc0a35c3a077ae1f3512f2a1609af1aca21ca16.webp"
+  },
+  {
+    "key": "ARCANE_MESSENGER_SYSTEM_PORTRAIT",
+    "sourceKey": "ARCANE_PARTY_PANEL_COMPASS",
+    "width": 139,
+    "height": 116,
+    "use": "Personlig systemhistorik",
+    "url": "https://wkiuyklzzroavclnsxna.supabase.co/storage/v1/object/public/alea-hermes-public/hermes/system-asset/ARCANE_PARTY_PANEL_COMPASS/adf5f373106d1ff232e0fe0ca963c8bd185dfea95b9bdb9606ba9dcf147ce438.webp"
   }
 ]

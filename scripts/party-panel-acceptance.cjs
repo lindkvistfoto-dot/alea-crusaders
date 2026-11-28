@@ -108,10 +108,12 @@ async function testMobile(browser,width,height) {
     await dialog.getByRole('tab',{name:'Färdigheter'}).click();
     assert.ok((await dialog.locator('.party-page').innerText()).includes('Upptäcka fara'));
     await dialog.getByRole('tab',{name:'Meddelanden'}).click();
+    await dialog.locator('[data-mode=private]').click();
     await dialog.getByText('Jag väntar vid kryptans port.').first().waitFor();
     await desktop.keyboard.press('Escape'); await dialog.waitFor({state:'hidden'});
     assert.ok(await astrid.evaluate(el=>el===document.activeElement));
     await desktop.close();
+    await require('./messenger-history-acceptance.cjs')(browser,url);
     await fs.writeFile(path.join(output,'test.json'),JSON.stringify(results,null,2)); console.log(results);
   } finally {await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

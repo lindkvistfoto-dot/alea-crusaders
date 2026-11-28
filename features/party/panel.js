@@ -31,12 +31,13 @@ export function loadArt(components, target) {
   return art;
 }
 
-const neutralPortrait = new URL('../../assets/arcane/system/v1/icon-person.avif', import.meta.url).href;
+export const neutralPortrait = new URL('../../assets/arcane/system/v1/icon-person.avif', import.meta.url).href;
 export const mobileScreen = '(max-width:900px), (pointer:coarse) and (max-height:540px) and (max-width:1000px)';
 
 export function createPartyPanel(mount, art, {opened=false, onStatus, onRead, onPortrait, onDetails, onVisibility} = {}) {
   mount.innerHTML = `<div class="viewport"><div class="drawer" data-open="false">
     <button id="grip" type="button" aria-controls="members"></button>
+    <button type="button" class="party-shared-unread" hidden><span aria-hidden="true">✉</span><small></small></button>
     <div id="members"></div><section class="party-details" aria-label="Personinformation" inert></section>
   </div></div>`;
   const drawer = mount.querySelector('.drawer');
@@ -48,6 +49,20 @@ export function createPartyPanel(mount, art, {opened=false, onStatus, onRead, on
   let state = 0, roster = [], selected, records = new Map();
   drawer.classList.toggle('three-states',Boolean(onDetails));
   const key = person => person.owner ?? person.name;
+
+  const shared=drawer.querySelector('.party-shared-unread');
+  function openPerson(person,intent,trigger){
+    if(supportsFull()){select(person,intent);setState(2)}
+    else {setState(1);onRead?.(person,trigger || records.get(key(person))?.frame || grip,intent)}
+  }
+  shared.onclick=()=>{
+    const person=roster.find(p=>key(p)===selected) || roster.find(p=>p.self) || roster[0];
+    if(person)openPerson(person,{mode:'inbox'},shared);
+  };
+  function setSharedUnread(n){
+    shared.hidden=!n;shared.querySelector('small').textContent=String(n);
+    shared.setAttribute('aria-label','Öppna inkorgen · '+n+' olästa grupp- och systembrev');
+  }
 
   function positionWaitingLetter() {
     if (state!==0 || !supportsFull()) return;
@@ -93,7 +108,9 @@ export function createPartyPanel(mount, art, {opened=false, onStatus, onRead, on
       frame.type = 'button';
       frame.setAttribute('aria-label', 'Visa ' + person.name);
       frame.onclick = () => {
-        if (supportsFull()) { select(person); setState(2); }
+        const messages=Boolean(person.unread);
+        if (supportsFull()) { select(person,messages); setState(2); }
+        else if(messages) onRead?.(person,frame);
         else onPortrait?.(person,frame);
       };
     } else {
@@ -108,7 +125,8 @@ export function createPartyPanel(mount, art, {opened=false, onStatus, onRead, on
     if (onStatus) lamp.type = 'button';
     else lamp.setAttribute('role', 'img');
     lamp.append(picture(art.LAMP_GREEN));
-    portrait.append(frame,lamp);
+    portrait.append(frame);
+    portrait.append(lamp);
 
     const mail = element('button','mail');
     mail.type = 'button';
@@ -123,20 +141,13 @@ export function createPartyPanel(mount, art, {opened=false, onStatus, onRead, on
       lamp.setAttribute('aria-label', person.name + ' · ' + person.statusLabel);
       const unread = person.unread || 0;
       mail.hidden = !unread;
-      count.hidden = unread < 2;
+      count.hidden = !unread;
       count.textContent = unread > 99 ? '99+' : unread;
       mail.setAttribute('aria-label', person.name + ', ' + unread + ' olästa brev');
       if (unread!==lastUnread) {lastUnread=unread; positionWaitingLetter();}
     }
     if (onStatus) lamp.onclick = () => { onStatus(person); refresh(); };
-    mail.onclick = () => {
-      if (supportsFull()) {
-        select(person,true); setState(2);
-        return;
-      }
-      onRead?.(person,mail);
-      refresh();
-    };
+    mail.onclick = () => openPerson(person,true,mail);
     row.append(portrait,mail);
     refresh();
     return {row,frame,refresh,update(next) { person=next; frame.setAttribute('aria-label','Visa '+person.name); const src=person.portrait || neutralPortrait; if(photo.getAttribute('src')!==src)photo.src=src; refresh(); }};
@@ -156,7 +167,7 @@ export function createPartyPanel(mount, art, {opened=false, onStatus, onRead, on
     records=next; roster=people;
     const current=people.find(p=>key(p)===selected);
     if (!current) selected=undefined;
-    else if (current.character!==previous?.character && state===2) select(current);
+    else if (current.character!==previous?.character && state===2) select(current,{refreshPerson:true});
     setState(state);
     return [...records.values()];
   }
@@ -217,5 +228,5 @@ export function createPartyPanel(mount, art, {opened=false, onStatus, onRead, on
   media.addEventListener('change',resize);
   const observer=new ResizeObserver(positionWaitingLetter); observer.observe(drawer);
   setState(opened?1:0);
-  return {setPeople,setState,setOpen:open=>setState(open?1:0),destroy(){observer.disconnect(); media.removeEventListener('change',resize);}};
+  return {setPeople,setState,openPerson,setSharedUnread,setOpen:open=>setState(open?1:0),destroy(){observer.disconnect(); media.removeEventListener('change',resize);}};
 }

@@ -85,8 +85,8 @@
 @media (max-width:900px), (pointer:coarse) and (max-height:540px) and (max-width:1000px) {
   .viewport { --face: 44px; --pad: 5px; --letter: 21px; }
   .lamp img { width: 11px; height: 11px; }
-  .drawer[data-open=false] .member:has(.mail:not([hidden])) ~ .member .mail { display: none; }
 }
+.drawer[data-open=false] .member:has(.mail:not([hidden])) ~ .member .mail { display:none; }
 @media (prefers-reduced-motion:reduce) {
   .drawer, .mail { transition: none; }
 }
@@ -134,3 +134,12 @@
 /* The keyboard focus indicator belongs to the bronze rim, never the wider touch target. */
 .viewport #grip:focus-visible { outline:none; }
 .drawer:has(#grip:focus-visible) { border-left-color:#b39b78; }
+.viewport .party-shared-unread {
+  position:absolute; z-index:3; top:2px; left:3px; height:19px; min-width:30px;
+  display:flex; align-items:center; justify-content:center; gap:3px;
+  padding:1px 5px; border:1px solid #806744; border-radius:3px;
+  background:#292019; color:#efddbc; font:12px/1 system-ui,sans-serif;
+}
+.viewport .party-shared-unread[hidden]{display:none}
+.drawer.three-states #members{padding-top:18px}
+.drawer[data-state="0"] .party-shared-unread{left:auto;right:calc(100% - 1px)}
