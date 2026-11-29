@@ -1,6 +1,18 @@
 # ARCANE AWARDS V3
 
-## Fixed frame assets
+## Modulär rendering · DEV-kandidat 30 november 2026
+
+| Led | Spårbart resultat |
+|---|---|
+| Beslut | [#839](https://github.com/lindkvistfoto-dot/alea-crusaders/issues/839) och [#841](https://github.com/lindkvistfoto-dot/alea-crusaders/pull/841) anger ett cirkelmotiv och tre fasta metallramar. [#808](https://github.com/lindkvistfoto-dot/alea-crusaders/pull/808), [#810](https://github.com/lindkvistfoto-dot/alea-crusaders/pull/810) och [#864](https://github.com/lindkvistfoto-dot/alea-crusaders/pull/864) innehåller tidigare färganalys, palett och stenarnas exakta montering. |
+| Producerad grafik | Zeus valde originalet 28076.png till Förödande slag. Fyra diamantstenar och en rund kronsten använder samma accent. Alla fem återanvänder separata bilder. Badges återanvänder den separata stjärnmastern. |
+| HERMES | DEV-registret har tre transparenta 1254 × 1254-ramar, 15 par stenar och stjärnan på 1316 × 1195. Förödande slags DEV-bild har SHA-256 `b2d0a024e68039f8250286949b32e8a6c4c675bcf6259e1a7511fdd516f0463f`. [#895](https://github.com/lindkvistfoto-dot/alea-crusaders/pull/895) publicerade stenarna och [#990](https://github.com/lindkvistfoto-dot/alea-crusaders/pull/990) förde det valda motivet till LIVE. |
+| Tidigare implementation och release | [#697](https://github.com/lindkvistfoto-dot/alea-crusaders/pull/697) integrerades i development. Dess LIVE-kandidater [#700](https://github.com/lindkvistfoto-dot/alea-crusaders/pull/700) och [#814](https://github.com/lindkvistfoto-dot/alea-crusaders/pull/814) är öppna. [#987](https://github.com/lindkvistfoto-dot/alea-crusaders/pull/987) återställde äldre publicerade referenser och detaljvyn. På DEV-baslinjen 222a9c38 var utmärkelseväggen hårdkodad till brons och badgevyerna använde textstjärnor. |
+| Denna kandidat | Admin, vänstervägg, förstoring och läsbara Golden Message-tilldelningar använder samma montering. Bildens accent beräknas vid visning. Ett manuellt palettval sparas med det ordinarie formuläret. Höger vägg och detaljvisning använder samma stjärnfunktion. En separat DEV-jämförelse finns på `/preview/honours/`. |
+| Tilldelningar | Valören skrivs på en ny manuell tilldelning efter ett uttryckligt val. Den nya kolumnen är frivillig för äldre klienter och automatiska källor. Historiska tilldelningar utan valör visar motivet och ”Valör ej registrerad”. Antal, namn och kriterietext används aldrig för att tilldela en metall. Återkallade eller dolda tilldelningar behåller sin meddelandetext och sin länk. |
+| Verifieringsgränser | Kandra har tre uppmätta stjärnnivåer för Kurirens öga. De tre gamla provdefinitionerna för Portens försvarare har en ram som motiv och saknar utdelad valör. Alla tre metaller jämförs separat med samma Förödande slag och uttryckliga provnivåer. Den låsta infattningen kommer från tidigare 2048-ramar. Eventuell ytterligare passformsjustering på nuvarande ramar behöver ett nytt designbeslut. |
+
+## Historisk baslinje · fasta ramar i #841
 
 Award administration and the Trophy Room resolve every award tier through the shared `ArcaneAwardRenderer` mapping. Per-award `badge_frame_assets` values are ignored for awards; they remain stored for compatibility and are not edited by the award form.
 

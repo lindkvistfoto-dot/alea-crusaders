@@ -75,7 +75,8 @@ export default defineConfig({
     copyStaticTree("alea-copy-features", "features", "features"),
     copyStaticTree("alea-copy-preview", "preview", "preview"),
     ...(isDevelopmentBuild || (cloudflareBranch && cloudflareBranch !== "main")
-      ? [copyStaticTree("alea-copy-party-panel-preview", "dev-tests/party-panel", "preview/party-panel")]
+      ? [copyStaticTree("alea-copy-party-panel-preview", "dev-tests/party-panel", "preview/party-panel"),
+         copyStaticTree("alea-copy-honours-preview", "dev-tests/honours", "preview/honours")]
       : []),
     ...developmentOnlyBuildPlugins,
     ...cloudflareDeploymentManifestPlugins,

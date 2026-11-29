@@ -8,8 +8,8 @@ describe('ARCANE AWARDS V3',()=>{
   const admin=read('features/honors/honors-admin.js');
   const room=read('features/trophy-room/room.js');
   for(const tier of ['bronze','silver','gold']) expect(renderer).toContain(`${tier}: 'arcane-award-frame-${tier}'`);
-  expect(admin).toContain('const AWARD_FRAME_KEYS = awardRenderer?.AWARD_FRAME_KEYS');
-  expect(room).toContain('root.ArcaneAwardRenderer?.awardRenderLayers');
+  expect(admin).toContain('awardRenderer.mountAward(');
+  expect(room).toContain('root.ArcaneAwardRenderer.prepareAwards(');
   expect(room).not.toContain('assetMap.get(d.badge_frame_assets?.[tier])');
  });
 
