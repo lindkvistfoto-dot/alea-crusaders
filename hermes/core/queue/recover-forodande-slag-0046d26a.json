@@ -1,0 +1,11 @@
+{
+  "schema": 2,
+  "label": "Förödande slag",
+  "target": {
+    "kind": "honor-definition",
+    "id": "d26d0ed7-9698-4876-9963-ca4b999c9c8a"
+  },
+  "drive_file_id": "1PzemBVBsEl4j1nqLa969pHN8cAY4hmi8",
+  "archive_file_id": "1R16iY9jk55jOed2gErZOT8OcgmYvpHUY",
+  "source_sha256": "0046d26ad71acba4b80cf8e5f3c13729b01c1b4a2022dc048f31f50a51511e05"
+}
