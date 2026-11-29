@@ -1,3 +1,4 @@
+import { replacementLabel } from '../supabase/functions/olympia-control/journal.ts';
 import { readFileSync } from 'node:fs';
 import { describe, it, expect, vi } from 'vitest';
 
@@ -8,7 +9,7 @@ if (start < 0 || end < 0) throw new Error('LIVE decision branch not found');
 // Execute the actual production decision branch, replacing only a TS-only type annotation.
 const branch = source.slice(start, end).replace('const messages: Record<string, string> =', 'const messages =');
 const makeRunner = new Function('deps', `return async function run(data) {
- const {claimDecision,requirementMessage,token,item,user,verifyCandidate,verifiedCandidatePreview,isTransientCandidateReadError,gh,title,issueBody,json,fail,OWNER,REPO} = deps;
+ const {claimDecision,replacementLabel,requirementMessage,token,item,user,verifyCandidate,verifiedCandidatePreview,isTransientCandidateReadError,gh,title,issueBody,json,fail,OWNER,REPO} = deps;
  ${branch}
 }`);
 const classifierStart = source.indexOf('function isTransientCandidateReadError(');
@@ -34,7 +35,7 @@ function harness({preview='https://candidate.alea-crusaders.pages.dev/', baselin
   throw Error('Unexpected GitHub call: '+path);
  });
  const deps={
-  claimDecision:vi.fn(async()=>{}),requirementMessage:()=>null,token:'mock-only',item:{id:'PR-567'},user:{email:'zeus@example.invalid'},
+  replacementLabel,claimDecision:vi.fn(async()=>{}),requirementMessage:()=>null,token:'mock-only',item:{id:'PR-567'},user:{email:'zeus@example.invalid'},
   verifyCandidate:vi.fn(async()=>{if(rejectCandidate)throw Error(typeof rejectCandidate==='string'?rejectCandidate:'CANDIDATE_NOT_READY');return candidate}),
   isTransientCandidateReadError,
   verifiedCandidatePreview:vi.fn(async()=>preview),

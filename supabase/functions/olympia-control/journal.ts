@@ -30,3 +30,7 @@ export async function claimDecision(gh: Function, token: string, action: Action)
     throw e;
   }
 }
+
+export function replacementLabel(pr: any) {
+  return pr?.labels?.find((label: any) => String(label?.name || "").startsWith("olympia:replaced-by-"))?.name || "";
+}

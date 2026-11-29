@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readPublication, checkPreview } from '../supabase/functions/olympia-control/publication.ts';
 import { verifyInventory, requirementMessage } from '../supabase/functions/olympia-control/requirements.ts';
-import { claimDecision, claimed } from '../supabase/functions/olympia-control/journal.ts';
+import { claimDecision, claimed, replacementLabel } from '../supabase/functions/olympia-control/journal.ts';
 import '../supabase/functions/_shared/olympia-ci.js';
 
 const src = readFileSync(new URL('../supabase/functions/olympia-control/index.ts', import.meta.url), 'utf8');
@@ -32,12 +32,15 @@ function scenario() {
     if (u.pathname==='/alea-crusaders/deployment-manifest.json') return Response.json({environment:'main',source_sha:test.published});
     throw Error('Unexpected test network route');
   }));
-  const pr = () => ({number:45,state:'open',draft:test.draft,user:{login:'olympia[bot]'},head:{sha:head},
+  const pr = () => ({number:45,state:'open',labels:test.labels||[],draft:test.draft,user:{login:'olympia[bot]'},head:{sha:head},
     base:{ref:'main',sha:base},mergeable:test.mergeable,mergeable_state:'clean',changed_files:1,body:'Zeus decision journal: #42'});
   const item = {id:'PR-40',features:[migration]};
   const decision = {decision:'final_approval',candidateIssue:42,releasePrSha:head,candidateTreeSha:tree,testedDevSha:dev};
   const gh = async (_token, path, init={}) => {
     if (path.endsWith('/issues/42')) return {state:'open', user:{login:'olympia[bot]'},body:'- Ärende-ID: PR-40\n- Beslut: PANDORAS ASK\n- Testad DEV-commit (full SHA): '+dev};
+    if (path.endsWith('/pulls/48')) return {number:48, state:'open',base:{ref:test.replacementBase || 'main'}};
+    if (path.endsWith('/actions/runs/1001')) return {path:'.github/workflows/olympia-release-candidate.yml',head_branch:'olympia/release-requests/decision-42',...test.build};
+    if (path.includes('/issues/42/comments') && test.build) return [{user:{login:'github-actions[bot]'},body:['## OLYMPIA release candidate','- Verified DEV SHA: '+dev,'- Status: BUILDING','- Workflow run ID: 1001'].join('\n')}];
     if (path.includes('/issues/42/comments')) return [{user:{login:'github-actions[bot]'},body:['## OLYMPIA release candidate','- Verified DEV SHA: '+dev,'- Status: READY_FOR_ZEUS_FINAL_APPROVAL','- LIVE rollback baseline: '+base,'- Candidate tree SHA: '+tree,'- Release head SHA: '+head,'- Release PR: #45 · https://github.com/test/pull/45'].join('\n')}];
     if (path.endsWith('/commits/main')) return {sha:test.baseline};
     if (path.endsWith('/git/ref/heads/development')) return {object:{sha:dev}};
@@ -64,7 +67,7 @@ function scenario() {
     if (path.endsWith('/pulls/45/merge')) {test.merges++; test.events.push('merge'); return {merged:true,sha:'e'.repeat(40)};}
     throw Error('Missing GitHub fixture '+path);
   };
-  const deps = { gh, ghReadWithRetry:gh, githubToken:async()=> 'test-only', appBotLogin:async()=> 'olympia[bot]',
+  const deps = { gh, replacementLabel, ghReadWithRetry:gh, githubToken:async()=> 'test-only', appBotLogin:async()=> 'olympia[bot]',
     assessCi:globalThis.olympiaCiValidation.assess, verifyInventory, readPublication, claimDecision, claimed, requirementMessage,
     verifiedCandidatePreview:async(_token,sha)=>checkPreview(url,sha), isTransientCandidateReadError:()=>false,
     item, user:{id:'zeus-test',email:'zeus@example.invalid'}, token:'test-only', OWNER:'test',REPO:'test',
@@ -99,6 +102,29 @@ describe('isolated release cycles using the decision bridge',()=>{
   it('rechecks a corrected candidate and issues exactly one merge',async()=>{
     const t=scenario();t.preview=base;expect((await t.status()).ready).toBe(false);
     t.preview=head;expect((await t.status()).readinessVersion).toBe(3);expect((await t.run()).ok).toBe(true);expect(t.merges).toBe(1);
+  });
+  it('preserves the journal and locks a superseded or inconsistent release',async()=>{
+    const t=scenario();t.labels=[{name:'olympia:replaced-by-48'}];
+    expect(await t.status()).toMatchObject({stage:'superseded',replacementPr:48,ready:false});
+    expect((await t.run()).ok).toBe(false);
+    t.replacementBase='development';
+    expect(await t.status()).toMatchObject({stage:'blocked',ready:false});expect(t.merges).toBe(0);
+  });
+  it('reads the status of the actual build and recognises an interrupted build',async()=>{
+    const t=scenario();t.build={status:'in_progress'};
+    expect(await t.status()).toMatchObject({stage:'building',ready:false});
+    t.build={status:'completed',conclusion:'cancelled'};
+    expect(await t.status()).toMatchObject({stage:'cancelled',ready:false});
+    t.build.conclusion='failure';
+    expect(await t.status()).toMatchObject({stage:'failed',ready:false});
+    expect((await t.run()).ok).toBe(false);
+  });
+  it('allows review while CI runs, then permits approval when CI succeeds',async()=>{
+    const t=scenario();t.checks.check_runs[0].status='in_progress';
+    expect(await t.status()).toMatchObject({stage:'ready_for_review',ready:false});
+    expect((await t.run()).ok).toBe(false);
+    t.checks.check_runs[0].status='completed';
+    expect(await t.status()).toMatchObject({stage:'ready_for_approval',ready:true});
   });
   it('rejects aliases and unexpected preview branches before approval',async()=>{
     scenario();expect(await checkPreview('https://development.alea-crusaders.pages.dev',head)).toBe(null);

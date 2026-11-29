@@ -266,7 +266,8 @@ describe('OLYMPIA ZEUS CONTROL baseline and acceptance queue',()=>{
     expect(edge).toContain('const [checks, status] = await Promise.all([');
     expect(edge).toContain('/commits/" + pr.head.sha + "/check-runs?per_page=100');
     expect(edge).toContain('/commits/" + pr.head.sha + "/status');
-    expect(edge).toContain('if (assessCi(checks, status, pr.head.sha).state !== "success")');
+    expect(edge).toContain('const ci = assessCi(checks, status, pr.head.sha);');
+    expect(edge).toContain('if (ci.state !== "success")');
     expect(edge).toContain('githubToken(data.decision)');
     expect(edge).toContain('pr.mergeable !== true');
     expect(edge).toContain('pr.user?.login !== appLogin');

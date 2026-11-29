@@ -85,6 +85,8 @@ jobs:
           grep -Fxq -- "- Ärende-ID: $ITEM_ID" <<< "$ISSUE_BODY"
           grep -Fxq -- "- Testad DEV-commit (full SHA): $TESTED_SHA" <<< "$ISSUE_BODY"
           [[ "$DECISION" == "pandoras_ask" && "$ISSUE_BODY" == *"- Beslut: PANDORAS ASK"* || "$DECISION" == "release_package" && "$ISSUE_BODY" == *"- Beslut: RELEASEPAKET"* ]] || { echo "::error::The journal decision does not match its release request."; exit 1; }
+          BUILD_REPORT="$(printf '%s\n' '## OLYMPIA release candidate' '- Status: BUILDING' "- Workflow run ID: $GITHUB_RUN_ID" "- Verified DEV SHA: $TESTED_SHA" "- Workflow run: $GITHUB_SERVER_URL/$REPOSITORY/actions/runs/$GITHUB_RUN_ID")"
+          gh api "repos/$REPOSITORY/issues/$ISSUE_NUMBER/comments" -f body="$BUILD_REPORT" >/dev/null
           QUEUE="$DEV_DIR/olympia/work-items.json"
           if [[ "$ITEM_ID" =~ ^PR-([1-9][0-9]*)$ ]]; then
             PRIMARY_PR="${BASH_REMATCH[1]}"

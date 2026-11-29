@@ -101,7 +101,8 @@ async function refresh(preloadedPrList=null){
   oldReleases.hidden=!old.length;
   oldReleases.querySelector('div').replaceChildren(...old.map(pr=>{
     const row=document.createElement('p'),a=document.createElement('a');a.href='https://github.com/lindkvistfoto-dot/alea-crusaders/pull/'+Number(pr.number);a.textContent='#'+pr.number+' '+pr.title;
-    row.append(a,' · tidigare LIVE-bas, ny verifiering krävs');
+    const replacement=(pr.labels||[]).find(label=>String(label.name||'').startsWith('olympia:replaced-by-'));
+    row.append(a,replacement?' · ersättning registrerad, granska journalen':' · tidigare LIVE-bas, ny verifiering krävs');
     const source=Number(String(pr.body||'').match(/^- Source DEV PRs: #(\d+)$/m)?.[1]);
     if(source){
      const inspect=document.createElement('button');inspect.type='button';inspect.textContent='Granska senaste beslut för DEV #'+source;

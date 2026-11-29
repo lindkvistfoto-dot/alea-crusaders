@@ -31,6 +31,7 @@ document.addEventListener('click',async event=>{const button=event.target.closes
 // The canonical DEV interface submits decisions to the server-side approval checks.
 const candidateRequests=new Set();
 const candidateCacheUntil=new Map();
+const lifecycleLabels={preparing:'Förbereds',building:'Byggs',verifying:'Verifieras',ready_for_review:'Klar för granskning',blocked:'Blockerad',approved:'Beslut registrerat',publishing:'Publiceras',awaiting_publication:'Inväntar publicering',failed:'Misslyckad',stale:'Inaktuell',superseded:'Ersatt',cancelled:'Avbruten'};
 function candidateBadge(node,label,state){const badge=node.closest('[data-pr]')?.querySelector('.pr-summary .pill');if(!badge)return;badge.textContent=label;badge.className='pill '+state}
 window.olympiaV2CheckCandidateStatuses=async()=>{
  const targets=[...document.querySelectorAll('[data-candidate-status]')];
@@ -113,7 +114,7 @@ window.olympiaV2CheckCandidateStatuses=async()=>{
       }
       review.append(decisions);node.append(review);
      }else if(candidate?.blocked){
-      candidateBadge(node,candidate.stage==='stale'?'Inaktuell':candidate.stage==='approved'?'Beslut registrerat':'Blockerad','bad');line.className='bad';line.textContent=candidate.message||'BLOCKERAD – LIVE-kandidat kunde inte skapas.';
+      candidateBadge(node,lifecycleLabels[candidate.stage]||'Blockerad','bad');line.className='bad';line.textContent=candidate.message||'BLOCKERAD – LIVE-kandidat kunde inte skapas.';
       if(candidate.workflowRunUrl&&/^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/actions\/runs\/\d+$/.test(candidate.workflowRunUrl)){
        const run=document.createElement('a');run.className='action';run.href=candidate.workflowRunUrl;run.target='_blank';run.rel='noopener noreferrer';run.textContent='Visa misslyckad körning';node.append(run);
       }
@@ -140,7 +141,7 @@ window.olympiaV2CheckCandidateStatuses=async()=>{
       }
      }
      else if(candidate?.ready&&candidate.readinessVersion!==3){line.textContent='DEV-servern behöver publicera OLYMPIA V3 för att verifiera releasevillkoren.'}
-     else if(candidate){line.textContent=candidate.message||'LIVE-kandidat förbereds.';}
+     else if(candidate){candidateBadge(node,lifecycleLabels[candidate.stage]||'Verifieras','wait');line.textContent=candidate.message||'LIVE-kandidat förbereds.';}
      else {const labels={not_started:'Ingen automatisk LIVE-kandidat hittad för denna DEV-merge.',requested:'LIVE-kandidat begärd – verifiering pågår.',needs_review:'LIVE-förberedelsen behöver granskas.',unlocked_issue:'Releaseärende behöver granskas.',unknown:'LIVE-status kunde inte verifieras.',inconsistent:'LIVE-kandidatlåset behöver teknisk granskning.'};line.textContent=labels[result.state]||'LIVE-status okänd.';}
      // Keep the LIVE lane concise; diagnostic text and actions remain available on demand.
      if(node.isConnected && node.children.length>1){
