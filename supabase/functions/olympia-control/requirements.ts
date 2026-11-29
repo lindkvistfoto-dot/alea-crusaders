@@ -17,6 +17,19 @@ const known: Record<string, any> = {
     files: ["features/map/adventure-hex.js", "features/map/polygon-edit-geometry.js", "features/map/kartakademin-mask.js"],
     migrations: ["supabase/migrations/20261122212206_adventure_map_figures.sql"],
   },
+  "PR-961": {
+    feature: "Objektverkstadens bildprofil",
+    files: [], migrations: ["supabase/migrations/20261124054541_map_object_hermes.sql"],
+  },
+  "PR-964": {
+    feature: "Den serverbeskurna spelarkartan",
+    files: ["supabase/functions/adventure-player-map/index.ts", "supabase/functions/adventure-player-map/mask.js"], migrations: [],
+  },
+  "PR-965": {
+    feature: "Objektbibliotekets samlingar",
+    files: [], migrations: ["supabase/migrations/20261117070000_arcane_object_library.sql",
+      "supabase/migrations/20261123233629_object_library_collections.sql"],
+  },
   "PR-972": {
     feature: "Objektbiblioteket",
     files: ["features/map/object-library.js"],
