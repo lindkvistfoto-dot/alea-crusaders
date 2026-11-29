@@ -74,7 +74,8 @@ def trial(browser, url, width, height, preview_ok):
         elif action == "auto_candidate_diagnostics":
             result.update(testedDevSha=HEAD, issue={"number": 42}, candidate={"ready": preview_ok, "readinessVersion": 3,
                           "releasePr": 43, "releasePrSha": HEAD, "candidateTreeSha": HEAD, "releaseUrl": "https://github.com/example/pull/43",
-                          "previewUrl": PREVIEW if preview_ok else None, "blocked": not preview_ok, "message": "Preview saknas"})
+                          "previewUrl": PREVIEW, "blocked": not preview_ok, "reasonCode": None if preview_ok else "LIVE_BASE_PROTECTION_UNVERIFIED",
+                          "message": "Grenskydd för main krävs"})
         elif action == "decision":
             assert request.request.post_data_json["decision"] == "final_approval"
             assert request.request.headers.get("authorization","").startswith("Bearer fixture.")
@@ -106,6 +107,9 @@ def trial(browser, url, width, height, preview_ok):
                 approve.click()
             assert actions.count("decision") == 1
         else:
+            live.locator(".candidate-details > summary").click()
+            preview = live.get_by_role("link", name="Förhandsvisa LIVE-kandidat #43")
+            assert preview.is_visible() and preview.get_attribute("href") == PREVIEW
             assert live.get_by_role("button", name="Godkänn LIVE").count() == 0
         page.locator("#deployment-status > summary").click()
         page.get_by_text("LIVE · GitHub Pages",exact=False).wait_for()

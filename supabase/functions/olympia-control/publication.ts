@@ -49,6 +49,19 @@ export async function checkPreview(value: unknown, sha: string, branch?: string)
   } catch { return null; }
 }
 
+export async function readPreviewReceipt(comments: any[], sha: string, pr: number) {
+  if (!Number.isSafeInteger(pr) || pr <= 0 || !shaPattern.test(sha)) return null;
+  for (const comment of [...comments].reverse()) {
+    if (comment.user?.login !== "github-actions[bot]") continue;
+    const lines = String(comment.body || "").split("\n");
+    if (lines[0] !== "## OLYMPIA verified preview" || !lines.includes("- Release PR: #" + pr) ||
+        !lines.includes("- Release head SHA: " + sha)) continue;
+    const urls = lines.filter(line => line.startsWith("- Preview: "));
+    if (urls.length === 1) return await checkPreview(urls[0].slice("- Preview: ".length), sha);
+  }
+  return null;
+}
+
 export function cloudflareCheckUrl(checks: any, sha: string) {
   const run = checks.check_runs?.find((entry: any) => entry.name === "Cloudflare Pages" &&
     entry.status === "completed" && entry.conclusion === "success" && entry.head_sha === sha);

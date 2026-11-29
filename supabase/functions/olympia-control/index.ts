@@ -1,6 +1,6 @@
 import { claimed, claimDecision, replacementLabel } from "./journal.ts";
 import { verifyInventory, requirementMessage } from "./requirements.ts";
-import { readPublication, checkPreview, cloudflareCheckUrl } from "./publication.ts";
+import { readPublication, checkPreview, readPreviewReceipt, cloudflareCheckUrl } from "./publication.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.58.0";
 import "../_shared/olympia-ci.js";
 
@@ -707,7 +707,7 @@ async function verifyCandidate(token: string, item: any, data: any, snapshot?: a
   if (pr.mergeable_state !== "clean") throw new Error("RELEASE_PR_NOT_VALID");
   await verifyRequirements(token, item, pr, files);
   await requireCurrentBaseRule(token);
-  return { issue, pr, report, liveSha: live.sha, candidateTreeSha: currentTreeSha };
+  return { issue, pr, report, comments, liveSha: live.sha, candidateTreeSha: currentTreeSha };
 }
 async function verifiedCandidatePreview(token: string, releasePrSha: string) {
   // First reuse any exact-SHA GitHub deployment already verified by OLYMPIA.
@@ -880,7 +880,8 @@ async function inspectCandidate(token: string, item: any, issueNumber: number, t
     }, { appLogin, issue, comments, candidatePr });
     const prMatch = String(report.body || "").match(/- Release PR: #(\d+) · (https:\/\/[^\s]+)/i);
     if (!prMatch) throw new Error("CANDIDATE_REPORT_INCOMPLETE");
-    const previewUrl = await verifiedCandidatePreview(token, verified.pr.head.sha);
+    const previewUrl = await readPreviewReceipt(verified.comments, verified.pr.head.sha, verified.pr.number) ||
+      await verifiedCandidatePreview(token, verified.pr.head.sha);
     if (!previewUrl) throw new Error("CANDIDATE_PREVIEW_UNVERIFIED");
     const permission = await githubToken("final_approval");
     if (await claimed(gh, permission, "main", verified.pr.number, verified.pr.head.sha, verified.liveSha)) throw new Error("DECISION_ALREADY_CLAIMED");
@@ -908,7 +909,7 @@ async function inspectCandidate(token: string, item: any, issueNumber: number, t
       DECISION_ALREADY_CLAIMED: "Beslut finns redan. Kontrollera PR och beslutsjournal före ny release.",
       CANDIDATE_NOT_READY: "Kandidatrapporten är inte klar. LIVE är oförändrat.",
       CANDIDATE_REPORT_INCOMPLETE: "Kandidatrapporten saknar nödvändiga uppgifter.",
-      LIVE_BASE_PROTECTION_UNVERIFIED: "GitHub: verifiera att main kräver uppdaterad gren och obligatorisk status även vid själva mergen.",
+      LIVE_BASE_PROTECTION_UNVERIFIED: "OLYMPIA spärrar LIVE-godkännandet här tills en administratör aktiverar obligatorisk check och uppdaterad gren vid merge till main.",
       LIVE_BASELINE_CHANGED: "LIVE har ändrats sedan kandidaten skapades. En ny kandidat behövs.",
       RELEASE_PR_NOT_VALID: "Releaseförslaget är inte öppet, mergebart och verifierat mot main.",
       CANDIDATE_CI_IN_PROGRESS: "Förslaget kan granskas på GitHub. Godkännande väntar på avslutad CI.",
@@ -936,6 +937,10 @@ async function inspectCandidate(token: string, item: any, issueNumber: number, t
         transientReadFailure ? "verifying" : "blocked",
       reasonCode: code || "CANDIDATE_VERIFICATION_FAILED",
       message: requirementMessage(code) || messages[code] || "Kandidaten kunde inte verifieras. LIVE är oförändrat.",
+      ...(code === "LIVE_BASE_PROTECTION_UNVERIFIED" && candidatePr && releasePrSha ? {
+        previewUrl: await readPreviewReceipt(comments, releasePrSha, candidatePr.number),
+        releasePr: candidatePr.number,
+      } : {}),
       candidateTreeSha: releasePrTreeSha,
       releasePrSha,
       candidateRunUrl: runMatch?.[1] || null,
@@ -2005,13 +2010,12 @@ async function handleRequest(req: Request): Promise<Response> {
         const messages: Record<string, string> = {
           CANDIDATE_REPLACEMENT_REGISTERED: "En ersättning har registrerats. Granska ersättningsförslaget på GitHub.",
           CANDIDATE_CI_IN_PROGRESS: "CI pågår för releaseförslaget.",
-          LIVE_BASE_PROTECTION_UNVERIFIED: "GitHub: verifiera att main kräver uppdaterad gren vid merge.",
           CANDIDATE_INPUT_INVALID: "Kandidatens ID eller SHA saknas.",
           CANDIDATE_DECISION_MISMATCH: "Kandidatbeslutet hör inte till det här ärendet.",
           DECISION_ALREADY_CLAIMED: "Beslut finns redan. Kontrollera PR och beslutsjournal före ny release.",
       CANDIDATE_NOT_READY: "Releasekandidaten är inte verifierad. LIVE förblir oförändrat.",
           CANDIDATE_REPORT_INCOMPLETE: "Kandidatrapporten saknar nödvändiga uppgifter.",
-          LIVE_BASE_PROTECTION_UNVERIFIED: "GitHub: verifiera att main kräver uppdaterad gren och obligatorisk status även vid själva mergen.",
+          LIVE_BASE_PROTECTION_UNVERIFIED: "OLYMPIA spärrar LIVE-godkännandet här tills en administratör aktiverar obligatorisk check och uppdaterad gren vid merge till main.",
       LIVE_BASELINE_CHANGED: "LIVE har ändrats sedan kandidaten skapades. Skapa en ny kandidat.",
           RELEASE_PR_NOT_VALID: "Releaseförslaget är inte öppet, mergebart och verifierat mot main.",
           CANDIDATE_CHECKS_NOT_GREEN: "Releaseförslagets CI-kontroller är inte godkända. LIVE förblir oförändrat.",
@@ -2026,7 +2030,8 @@ async function handleRequest(req: Request): Promise<Response> {
       }
       // LIVE approval requires a real, verified preview of the exact release PR SHA.
       // A green build artifact alone must never authorize publication.
-      const previewUrl = await verifiedCandidatePreview(token, candidate.pr.head.sha);
+      const previewUrl = await readPreviewReceipt(candidate.comments, candidate.pr.head.sha, candidate.pr.number) ||
+        await verifiedCandidatePreview(token, candidate.pr.head.sha);
       if (!previewUrl) return fail("Kandidatens Cloudflare-preview kunde inte verifieras. LIVE förblir oförändrat.", 409);
       try {
         await claimDecision(gh, token, { environment: "main", number: candidate.pr.number, head: data.releasePrSha,

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { readPublication, checkPreview } from '../supabase/functions/olympia-control/publication.ts';
+import { readPublication, checkPreview, readPreviewReceipt } from '../supabase/functions/olympia-control/publication.ts';
 import { verifyInventory, requirementMessage } from '../supabase/functions/olympia-control/requirements.ts';
 import { claimDecision, claimed, replacementLabel } from '../supabase/functions/olympia-control/journal.ts';
 import '../supabase/functions/_shared/olympia-ci.js';
@@ -41,7 +41,7 @@ function scenario() {
     if (path.endsWith('/pulls/48')) return {number:48, state:'open',base:{ref:test.replacementBase || 'main'}};
     if (path.endsWith('/actions/runs/1001')) return {path:'.github/workflows/olympia-release-candidate.yml',head_branch:'olympia/release-requests/decision-42',...test.build};
     if (path.includes('/issues/42/comments') && test.build) return [{user:{login:'github-actions[bot]'},body:['## OLYMPIA release candidate','- Verified DEV SHA: '+dev,'- Status: BUILDING','- Workflow run ID: 1001'].join('\n')}];
-    if (path.includes('/issues/42/comments')) return [{user:{login:'github-actions[bot]'},body:['## OLYMPIA release candidate','- Verified DEV SHA: '+dev,'- Status: READY_FOR_ZEUS_FINAL_APPROVAL','- LIVE rollback baseline: '+base,'- Candidate tree SHA: '+tree,'- Release head SHA: '+head,'- Release PR: #45 · https://github.com/test/pull/45'].join('\n')}];
+    if (path.includes('/issues/42/comments')) return [...(test.receipts || []), {user:{login:'github-actions[bot]'},body:['## OLYMPIA release candidate','- Verified DEV SHA: '+dev,'- Status: READY_FOR_ZEUS_FINAL_APPROVAL','- LIVE rollback baseline: '+base,'- Candidate tree SHA: '+tree,'- Release head SHA: '+head,'- Release PR: #45 · https://github.com/test/pull/45'].join('\n')}];
     if (path.endsWith('/commits/main')) return {sha:test.baseline};
     if (path.endsWith('/git/ref/heads/development')) return {object:{sha:dev}};
     if (path.endsWith('/pulls/45')) return pr();
@@ -51,7 +51,7 @@ function scenario() {
     if (path.endsWith('/status')) return statuses;
     if (path.includes('/git/trees/')) return {truncated:false,tree:[{type:'blob',mode:'100644',path:migration,sha:'1'.repeat(40)}]};
     if (path.includes('/git/blobs/')) return {encoding:'base64',content:Buffer.from(sql).toString('base64')};
-    if (path.includes('/rules/branches/main')) return [{type:'required_status_checks',parameters:{strict_required_status_checks_policy:true,required_status_checks:[{context:'check'}]}}];
+    if (path.includes('/rules/branches/main')) return test.noStrict ? [] : [{type:'required_status_checks',parameters:{strict_required_status_checks_policy:true,required_status_checks:[{context:'check'}]}}];
     if (path.endsWith('/git/tags')) { test.events.push('decision'); return {sha:'2'.repeat(40)}; }
     if (path.endsWith('/git/refs')) {
       const ref=JSON.parse(init.body).ref;
@@ -68,7 +68,7 @@ function scenario() {
     throw Error('Missing GitHub fixture '+path);
   };
   const deps = { gh, replacementLabel, ghReadWithRetry:gh, githubToken:async()=> 'test-only', appBotLogin:async()=> 'olympia[bot]',
-    assessCi:globalThis.olympiaCiValidation.assess, verifyInventory, readPublication, claimDecision, claimed, requirementMessage,
+    readPreviewReceipt, assessCi:globalThis.olympiaCiValidation.assess, verifyInventory, readPublication, claimDecision, claimed, requirementMessage,
     verifiedCandidatePreview:async(_token,sha)=>checkPreview(url,sha), isTransientCandidateReadError:()=>false,
     item, user:{id:'zeus-test',email:'zeus@example.invalid'}, token:'test-only', OWNER:'test',REPO:'test',
     title:()=> 'test', issueBody:()=> 'test', json:x=>x, fail:(message,status)=>({ok:false,message,status}) };
@@ -98,6 +98,17 @@ describe('isolated release cycles using the decision bridge',()=>{
     ['missing migration',t=>{t.migrationHash=null}],['wrong SQL bytes',t=>{t.migrationHash='0'.repeat(64)}]
   ])('blocks %s both on the card and at the mutation',async(_name,change)=>{
     const t=scenario();change(t);expect((await t.status()).ready).toBe(false);expect((await t.run()).ok).toBe(false);expect(t.events).toEqual([]);
+  });
+  it('allows exact-SHA preview review while a missing main rule blocks release',async()=>{
+    const t=scenario();t.noStrict=true;
+    const receipt={user:{login:'github-actions[bot]'},body:['## OLYMPIA verified preview','- Release PR: #45','- Release head SHA: '+head,'- Preview: '+url].join('\n')};
+    t.receipts=[receipt];
+    expect(await t.status()).toMatchObject({ready:false,reasonCode:'LIVE_BASE_PROTECTION_UNVERIFIED',previewUrl:url+'/'});
+    expect((await t.run()).ok).toBe(false);expect(t.events).toEqual([]);
+    t.preview=dev;expect((await t.status()).previewUrl).toBeNull();
+    t.preview=head;receipt.user.login='someone';expect((await t.status()).previewUrl).toBeNull();
+    receipt.user.login='github-actions[bot]';receipt.body=receipt.body.replace('#45','#46');
+    expect((await t.status()).previewUrl).toBeNull();
   });
   it('rechecks a corrected candidate and issues exactly one merge',async()=>{
     const t=scenario();t.preview=base;expect((await t.status()).ready).toBe(false);
