@@ -13,3 +13,7 @@ Nya HERMES ALEA-bilder får inte dubbelpubliceras till legacy-buckets och får i
 - För ARCANE IVORY: använd [docs/design/arcane-ivory-image-pipeline.md](docs/design/arcane-ivory-image-pipeline.md), [config/hermes-profiles.json](config/hermes-profiles.json) och `node scripts/hermes-verify.mjs`.
 - Ändra inte spelvärden, besvärjelseregelverk, bildfält som inte ingår i uppdraget eller åtkomstpolicys som bieffekt.
 - Ange verifierade filvägar, relevant GitHub-commit, teststatus och exakt ändrad DB-referens. Ange vad som **inte** kunde verifieras.
+
+## Testkampanj i DEV
+
+Använd [Revolutionen i Kandra](docs/testing/KANDRA.md) för varaktiga testidentiteter, spelprov, klientkontroller och säkra återställningsprov.
