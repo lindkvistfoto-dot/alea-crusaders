@@ -28,7 +28,7 @@ export function immutablePreview(value: unknown): string | null {
   } catch { return null; }
 }
 
-export async function checkPreview(value: unknown, sha: string, branch?: string) {
+export async function checkPreview(value: unknown, sha: string, branch?: string, hosting?: {sha: string, pr: number}) {
   const origin = immutablePreview(value);
   if (!origin || !shaPattern.test(sha)) return null;
   try {
@@ -37,6 +37,14 @@ export async function checkPreview(value: unknown, sha: string, branch?: string)
         (branch && manifest.branch !== branch) || manifest.source_sha !== sha ||
         (immutablePreview(manifest.deployment_url) !== origin &&
           (branch || manifest.branch !== "candidate-" + sha || manifest.deployment_url !== ""))) return null;
+    if (hosting || manifest.hosting_sha !== undefined) {
+      if (!shaPattern.test(String(manifest.hosting_sha)) || !shaPattern.test(String(manifest.candidate_tree_sha)) ||
+          !shaPattern.test(String(manifest.live_base_sha)) || !/^[a-f0-9]{64}$/.test(String(manifest.artifact_sha256)) ||
+          !Number.isSafeInteger(manifest.release_pr) || manifest.release_pr < 1 ||
+          !new RegExp("^olympia/preview/pr-" + manifest.release_pr + "-[a-f0-9]{16}$").test(manifest.branch) ||
+          immutablePreview(manifest.deployment_url) !== origin ||
+          (hosting && (manifest.hosting_sha !== hosting.sha || manifest.release_pr !== hosting.pr))) return null;
+    }
     if (!branch) {
       const page = await fetch(origin + "/", { method: "HEAD", redirect: "error", cache: "no-store", signal: AbortSignal.timeout(8000) });
       const directives = (page.headers.get("Content-Security-Policy") || "").split(";").map(d => d.trim().split(/\s+/));
@@ -57,7 +65,11 @@ export async function readPreviewReceipt(comments: any[], sha: string, pr: numbe
     if (lines[0] !== "## OLYMPIA verified preview" || !lines.includes("- Release PR: #" + pr) ||
         !lines.includes("- Release head SHA: " + sha)) continue;
     const urls = lines.filter(line => line.startsWith("- Preview: "));
-    if (urls.length === 1) return await checkPreview(urls[0].slice("- Preview: ".length), sha);
+    const hosting = lines.filter(line => line.startsWith("- Pages hosting SHA: "));
+    const expected = hosting[0]?.slice("- Pages hosting SHA: ".length);
+    if (hosting.length && (hosting.length !== 1 || !shaPattern.test(expected || ""))) return null;
+    if (urls.length === 1) return await checkPreview(urls[0].slice("- Preview: ".length), sha, undefined,
+      expected ? {sha: expected, pr} : undefined);
   }
   return null;
 }
