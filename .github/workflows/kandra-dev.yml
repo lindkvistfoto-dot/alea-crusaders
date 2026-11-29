@@ -1,0 +1,61 @@
+name: Kandra DEV acceptance
+on:
+  workflow_dispatch:
+  push:
+    branches: [development]
+    paths:
+      - 'ops/kandra/**'
+      - 'scripts/kandra/**'
+      - '.github/workflows/kandra-dev.yml'
+permissions:
+  contents: read
+concurrency:
+  group: kandra-dev-reference
+  cancel-in-progress: false
+jobs:
+  acceptance:
+    if: github.ref == 'refs/heads/development'
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    env:
+      KANDRA_SHA: ${{ github.sha }}
+    steps:
+      - run: echo "KANDRA_AUTH_FILE=$RUNNER_TEMP/kandra-auth.json" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci && npm install --no-save --package-lock=false playwright@1.56.1 && npx playwright install --with-deps chromium
+      - name: Resolve a DEV deployment built from this commit
+        run: |
+          set -eu
+          for attempt in $(seq 1 45); do
+            url=$(curl -fsS --max-time 6 "https://development.alea-crusaders.pages.dev/deployment-manifest.json?sha=$KANDRA_SHA&try=$attempt" | jq -er --arg sha "$KANDRA_SHA" 'select(.source_sha==$sha and .branch=="development")|.deployment_url' || true)
+            if [[ "$url" =~ ^https://[a-f0-9]+\.alea-crusaders\.pages\.dev/?$ ]]; then
+              echo "KANDRA_PREVIEW=$url" >> "$GITHUB_ENV"
+              exit 0
+            fi
+            sleep 5
+          done
+          exit 1
+      - name: Rehearse reset and read scoped test credentials
+        env:
+          DEVELOPMENT_DATABASE_URL: ${{ secrets.ALEA_DEVELOPMENT_DATABASE_URL }}
+        run: |
+          set -eu
+          umask 077
+          mkdir -p kandra-results
+          psql -XqAt "$DEVELOPMENT_DATABASE_URL" -v ON_ERROR_STOP=1 -f ops/kandra/verify.sql > kandra-results/database.txt
+          psql -XqAt "$DEVELOPMENT_DATABASE_URL" -v ON_ERROR_STOP=1 -c "select jsonb_object_agg(substr(name,11),decrypted_secret) from vault.decrypted_secrets where name in ('kandra-v1-sl','kandra-v1-magiker','kandra-v1-tjuv','kandra-v1-anka')" > "$KANDRA_AUTH_FILE"
+      - run: node scripts/kandra/api.mjs kandra-results
+      - run: node scripts/kandra/runner.cjs "$KANDRA_PREVIEW" kandra-results
+      - if: always()
+        run: rm -f "$KANDRA_AUTH_FILE"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kandra-${{ github.sha }}
+          path: kandra-results/
+          retention-days: 14

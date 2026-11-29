@@ -149,7 +149,7 @@
    if(i<0)throw Error('Rollfiguren finns inte kvar.');
    chars[i]=draft;
    if(typeof current!=='undefined'&&current&&String(current.id)===String(draft.id))current=draft;
-   localStorage.setItem('dod_chars_v03a',JSON.stringify(chars));
+   localStorage.setItem(globalThis.aleaCharacterCacheKey?.()||'dod_chars_v03a',JSON.stringify(chars));
    if(typeof renderCards==='function')renderCards();
    return draft
   }finally{busy=false;render()}

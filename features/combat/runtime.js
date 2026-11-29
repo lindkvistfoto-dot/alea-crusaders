@@ -1845,7 +1845,7 @@ function combatSyncAttackErfLocal(actor,weapon,newErf){
  if(actor?.source_type!=='character'||newErf==null||typeof chars==='undefined')return;
  const target=combatAttackErfTarget(actor,weapon);
  if(target.item)target.item.erf=Number(newErf)||0;
- try{localStorage.setItem('dod_chars_v03a',JSON.stringify(chars))}catch(_error){}
+ try{localStorage.setItem(globalThis.aleaCharacterCacheKey?.()||'dod_chars_v03a',JSON.stringify(chars))}catch(_error){}
 }
 async function combatAwardAttackErf(actor,weapon,outcome){
  if(actor?.source_type!=='character'||!combatOutcomeEarnsErf(outcome))return null;
@@ -2329,7 +2329,7 @@ async function combatAwardSpellErf(actor,action,outcome){
   if(typeof awardCharacterErfItem!=='function')throw new Error('ERF-regelmotorn är inte tillgänglig.');
   const awarded=await awardCharacterErfItem(actor.source_id,'spells',itemKey,outcome,{amount});
   if(item&&Number.isFinite(Number(awarded?.new_erf)))item.erf=Number(awarded.new_erf);
-  try{if(typeof chars!=='undefined')localStorage.setItem('dod_chars_v03a',JSON.stringify(chars))}catch(_error){}
+  try{if(typeof chars!=='undefined')localStorage.setItem(globalThis.aleaCharacterCacheKey?.()||'dod_chars_v03a',JSON.stringify(chars))}catch(_error){}
   return {awarded:Number(awarded?.awarded)||amount||1,
    new_erf:Number(awarded?.new_erf),erf_roll:erfRoll,item_group:'spells',item_key:itemKey,reason:outcome};
  }catch(error){
