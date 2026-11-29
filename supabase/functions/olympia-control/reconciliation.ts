@@ -1,3 +1,29 @@
+export interface CandidateStatus {
+  ready: boolean;
+  blocked: boolean;
+  stage?: string;
+  message: string;
+  reasonCode?: string;
+  readinessVersion?: number;
+  releasePr?: number | null;
+  releasePrNotCreated?: boolean;
+  replacementPr?: number;
+  releaseUrl?: string | null;
+  releasePrSha?: string | null;
+  candidateRunUrl?: string | null;
+  candidateTreeSha?: string | null;
+  previewUrl?: string | null;
+  liveMergeSha?: string;
+  liveSha?: string;
+  published?: boolean;
+  publishedSha?: string | null;
+  priorFailure?: string;
+  historicalFailure?: boolean;
+  failedStep?: string;
+  checkedBase?: string;
+  nextAction?: string;
+}
+
 const sha = /^[a-f0-9]{40}$/;
 
 export async function collectPages(read: (page: number) => Promise<any[]>) {

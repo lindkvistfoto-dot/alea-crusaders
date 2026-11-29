@@ -1,5 +1,5 @@
 import integrated from "./integrated-sources.json" with { type: "json" };
-import { candidateReports, collectPages, deliveredFiles, integratedSource, publicationReceipt } from "./reconciliation.ts";
+import { type CandidateStatus, candidateReports, collectPages, deliveredFiles, integratedSource, publicationReceipt } from "./reconciliation.ts";
 import { claimed, claimDecision, replacementLabel } from "./journal.ts";
 import { baseDependencyBlocker, hasBaseDependencies, verifyInventory, requirementMessage } from "./requirements.ts";
 import { readPublication, checkPreview, readPreviewReceipt, cloudflareCheckUrl } from "./publication.ts";
@@ -852,7 +852,7 @@ async function reconcileFailure(token: string, item: any, body: string, issue: n
     nextAction: changed ? "Den tidigare körningen använde en äldre LIVE-bas. Verifiera om kandidaten från samma DEV-beslut." :
       "Kontrollera orsaken och kör om kandidatkontrollen efter rättning." };
 }
-async function inspectCandidate(token: string, item: any, issueNumber: number, testedDevSha: string) {
+async function inspectCandidate(token: string, item: any, issueNumber: number, testedDevSha: string): Promise<CandidateStatus> {
   const appLogin = await appBotLogin();
   const issue = await gh(token, "/repos/" + OWNER + "/" + REPO + "/issues/" + issueNumber);
   const decisionBody = String(issue.body || "").split("\n### Zeus kommentar")[0];
@@ -933,7 +933,7 @@ async function inspectCandidate(token: string, item: any, issueNumber: number, t
     String(candidatePr.body || "").includes("Zeus decision journal: #" + issueNumber) &&
     releasePrTreeSha === treeMatch[1]
   );
-  if (mergedReleaseIsForThisCandidate) {
+  if (mergedReleaseIsForThisCandidate && candidatePrMatch) {
     const publication = await liveMergePublicationStatus(token, String(candidatePr.merge_commit_sha));
     if (publication.onMain) {
       return {
@@ -1560,7 +1560,7 @@ async function handleRequest(req: Request): Promise<Response> {
         const requestBranch = await startCandidateRequest(token, data.candidateIssue, item, {
           decision: "pandoras_ask",
           testedDevSha: sha,
-        }, candidate.candidateRunUrl);
+        }, candidate.candidateRunUrl ?? undefined);
         return json({
           ok: true,
           message: "Kandidaten återupptogs mot aktuell LIVE-bas. Ingen LIVE-publicering har skett.",
@@ -2218,7 +2218,7 @@ async function handleRequest(req: Request): Promise<Response> {
             const state = await inspectCandidate(token, item, previous.number, previousTestedSha);
             if (state.reasonCode !== "CANDIDATE_WORKFLOW_BLOCKED" || state.releasePrNotCreated !== true)
               return fail(state.message || "Verifiera befintligt releaseärende före ny begäran.", 409);
-            const requestBranch = await startCandidateRequest(token, previous.number, item, { ...data, testedDevSha: previousTestedSha }, state.candidateRunUrl);
+            const requestBranch = await startCandidateRequest(token, previous.number, item, { ...data, testedDevSha: previousTestedSha }, state.candidateRunUrl ?? undefined);
             return json({
               ok: true,
               message: "Pandoras ask återupptogs på samma beslut. Ingen dubblett av releaseförslaget skapas.",

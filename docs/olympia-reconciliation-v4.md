@@ -117,10 +117,10 @@ Före avser senaste rapporten för journalen. Efter bygger på en ny kontroll mo
 | [#556](https://github.com/lindkvistfoto-dot/alea-crusaders/pull/556) | [#559](https://github.com/lindkvistfoto-dot/alea-crusaders/issues/559) | READY_FOR_ZEUS_FINAL_APPROVAL | Publiceringen via [#566](https://github.com/lindkvistfoto-dot/alea-crusaders/pull/566) ingår i LIVE-manifestets Git-historik. |
 | [#524](https://github.com/lindkvistfoto-dot/alea-crusaders/pull/524) | [#527](https://github.com/lindkvistfoto-dot/alea-crusaders/issues/527) | READY_FOR_ZEUS_FINAL_APPROVAL | Publiceringen via [#528](https://github.com/lindkvistfoto-dot/alea-crusaders/pull/528) ingår i LIVE-manifestets Git-historik. |
 | [#468](https://github.com/lindkvistfoto-dot/alea-crusaders/pull/468) | [#481](https://github.com/lindkvistfoto-dot/alea-crusaders/issues/481) | READY_FOR_ZEUS_FINAL_APPROVAL | Publiceringen via [#483](https://github.com/lindkvistfoto-dot/alea-crusaders/pull/483) ingår i LIVE-manifestets Git-historik. |
-| Pilot | [#782](https://github.com/lindkvistfoto-dot/alea-crusaders/issues/782) | READY_FOR_ZEUS_FINAL_APPROVAL | Äldre pilotjournal. Kontrollera pilotens samlade källomfattning separat. |
-| Pilot | [#441](https://github.com/lindkvistfoto-dot/alea-crusaders/issues/441) | READY_FOR_ZEUS_FINAL_APPROVAL | Äldre pilotjournal. Kontrollera pilotens samlade källomfattning separat. |
-| Pilot | [#414](https://github.com/lindkvistfoto-dot/alea-crusaders/issues/414) | READY_FOR_ZEUS_FINAL_APPROVAL | Äldre pilotjournal. Kontrollera pilotens samlade källomfattning separat. |
-| Pilot | [#412](https://github.com/lindkvistfoto-dot/alea-crusaders/issues/412) | BLOCKED. A required candidate check failed. LIVE was not changed. | Äldre pilotjournal. Kontrollera pilotens samlade källomfattning separat. |
+| Pilot | [#782](https://github.com/lindkvistfoto-dot/alea-crusaders/issues/782) | READY_FOR_ZEUS_FINAL_APPROVAL | Publicerad via #783 för #774 och #775. |
+| Pilot | [#441](https://github.com/lindkvistfoto-dot/alea-crusaders/issues/441) | READY_FOR_ZEUS_FINAL_APPROVAL | Publicerad via #444 för #432 och #434–437. #448 ingår i ett senare pilotunderlag och kräver egen verifiering. |
+| Pilot | [#414](https://github.com/lindkvistfoto-dot/alea-crusaders/issues/414) | READY_FOR_ZEUS_FINAL_APPROVAL | Publicerad via #416 för #385 och #404. |
+| Pilot | [#412](https://github.com/lindkvistfoto-dot/alea-crusaders/issues/412) | BLOCKED. A required candidate check failed. LIVE was not changed. | Historiskt blockerat försök. Det senare pilotbeslutet #414 gällde en ny testad version och publicerades via #416. |
 
 ## Infrastruktur och drift
 
@@ -140,8 +140,12 @@ Samtliga 75 mergade DEV-källor i urvalet kunde provas mot samma publicerade LIV
 
 För #987 ingår en HERMES-köfil och en migration i källändringen. Publiceringen av en enskild bild genom #990 styrker endast den delen. #988 innehåller samma SQL-fil som migrationsunderlag för #987 och är fortfarande ett utkast. Dess dry-run var markerad som överhoppad. LIVE-registret saknar version 20261129105521.
 
-För #971 visade GitHub sex lyckade kontroller på den testade PR-committen men mergeable=false mot development. Granska konfliktlösningen för ARCANE CHRONICLE innan den nya head-versionen testas. För #961, #964 och #965 finns nu explicita förutsättningar i OLYMPIA som kontrolleras även på äldre beslut. I LIVE saknas både arcane_object_definitions och campaign_map_objects. DEV har båda tabellerna. DEV har samlingsmigrationen 20261123233629 medan den äldre filversionen 20261117070000 saknar motsvarande versionspost även där.
+Den rena Git-repetitionen av #724 ändrade endast migrationsfilen. För #971 bekräftade en isolerad sammanslagning konflikt i index.html. GitHub visade sex lyckade kontroller på den testade PR-committen men mergeable=false mot development. Granska konfliktlösningen för ARCANE CHRONICLE innan den nya head-versionen testas. För #961, #964 och #965 finns nu explicita förutsättningar i OLYMPIA som kontrolleras även på äldre beslut. I LIVE saknas både arcane_object_definitions och campaign_map_objects. DEV har båda tabellerna. DEV har samlingsmigrationen 20261123233629 medan den äldre filversionen 20261117070000 saknar motsvarande versionspost även där.
 
 GitHub CI och en förhandsgranskning av ändringen är oberoende av aktivering av Supabase-funktionen. Den etablerade deploykedjan installerar serverändringen när den granskade PR:n mergas till development. Bekräfta båda funktionernas DEV-deploy och den nya HERMES-kontrollen innan reparationen markeras slutförd.
 
 För de 16 källor som gav identiskt träd finns ett maskinläsbart underlag i integrated-sources.json. GitHub Actions upprepar Git-beräkningen för varje post. På servern måste aktuell publicerad commit, dess Git-träd, PR-nummer och källans DEV-merge alla matcha underlaget. Vid ändrad LIVE-bas upphör underlaget att gälla. Ett sådant resultat visar att samma kodändring inte ger någon ny differens. Det ger varken LIVE-godkännande eller bevis för att en extern resurs har publicerats.
+
+De reparerade jämförelserna kördes också mot de 44 blockerade journalerna med en enskild käll-PR. Sex källdifferenser hade redan integrerats (#601, #604, #607, #679, #731 och #796). Sex saknade verifierade grundberoenden. För de övriga 32 krävdes vidare verifiering. En separat kontroll gäller det äldre pilotbeslutet #412 ovan.
+
+CI typkontrollerar hela DEV-bryggan med Deno och dess versionslåsta Supabase-klient. Samma jobb upprepar Git-beräkningen av kvittenserna för redan integrerade källändringar.

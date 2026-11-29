@@ -2,7 +2,8 @@ name: Verify OLYMPIA integrated source receipts
 on:
   pull_request:
     paths:
-      - supabase/functions/olympia-control/integrated-sources.json
+      - supabase/functions/olympia-control/**
+      - supabase/functions/_shared/olympia-ci.js
       - scripts/olympia/rehearse-candidate.py
       - .github/workflows/olympia-verify-reconciliation.yml
 permissions:
@@ -16,3 +17,8 @@ jobs:
         with:
           filter: blob:none
       - run: python scripts/olympia/rehearse-candidate.py --fetch --verify supabase/functions/olympia-control/integrated-sources.json
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.9.6
+      - name: Type-check the DEV decision bridge
+        run: deno check --no-lock --node-modules-dir=none supabase/functions/olympia-control/index.ts
