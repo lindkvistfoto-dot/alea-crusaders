@@ -13,3 +13,13 @@ Nya HERMES ALEA-bilder får inte dubbelpubliceras till legacy-buckets och får i
 - För ARCANE IVORY: använd [docs/design/arcane-ivory-image-pipeline.md](docs/design/arcane-ivory-image-pipeline.md), [config/hermes-profiles.json](config/hermes-profiles.json) och `node scripts/hermes-verify.mjs`.
 - Ändra inte spelvärden, besvärjelseregelverk, bildfält som inte ingår i uppdraget eller åtkomstpolicys som bieffekt.
 - Ange verifierade filvägar, relevant GitHub-commit, teststatus och exakt ändrad DB-referens. Ange vad som **inte** kunde verifieras.
+
+## Testkampanj i DEV
+
+Använd [Revolutionen i Kandra](docs/testing/KANDRA.md) för varaktiga testidentiteter, spelprov, klientkontroller och säkra återställningsprov.
+
+### Obevakat DEV-arbete
+
+- Utgå från mandatet i uppdraget. Kör lokala regressionstester under utvecklingen. Återanvänd permanenta testkonton och det granskade Kandra-jobbet på betrodd DEV-kod för återkommande autentiserade prov när jobbet är tillgängligt.
+- Om ett rutinprov möter en obligatorisk bekräftelse, lämna just det momentet vilande. En utgången eller nekad bekräftelse avslutar försöket. Starta inte om samma begäran. Fortsätt med oberoende arbete som ryms inom mandatet, exempelvis isolerade databasprov, bygge och läsning av CI-status.
+- När mänskligt ingripande behövs, samla kvarstående beslut i en status till Zeus. Ange vilket steg som kräver ingripande, vad det ändrar och vad som redan har verifierats. Plattformen kan fortfarande kräva en separat bekräftelse per åtgärd. Behåll godkännandena för merge och publicering enligt uppdraget.

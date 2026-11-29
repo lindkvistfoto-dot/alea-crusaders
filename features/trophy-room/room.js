@@ -130,7 +130,11 @@ function openHonorInspector(kind,data,trigger){
   const close=makeElement('button','arcane-medal-display-close','×');close.type='button';close.setAttribute('aria-label','Stäng visning');close.addEventListener('click',()=>d.close());
   d.append(close,frame);d.addEventListener('click',e=>{if(e.target===d)d.close()});
   d.addEventListener('cancel',e=>{e.preventDefault();d.close()});
-  d.addEventListener('close',()=>{honorRequest++;honorFocus?.focus?.();honorFocus=null});
+  d.addEventListener('close',()=>{
+   // A previous close event can arrive after the next trophy was opened.
+   if(d.open)return;
+   honorRequest++;honorFocus?.focus?.();honorFocus=null;
+  });
   document.body.append(d);honorDialog=d;
  }
  const d=honorDialog,request=++honorRequest;honorFocus=trigger;
@@ -170,17 +174,20 @@ async function renderBadges(){
  const dbId=character?._dbId||character?.dbId||character?.data?.id||character?.id;
  if(!dbId||typeof root.dbJson!=='function')return;
  try{
-  const [grants,definitions,variants,assets]=await Promise.all([
+  const [grants,definitions,variants]=await Promise.all([
    root.dbJson('arcane_trophy_public_grants?select=honor_id,character_id,earned_gold_stars&character_id=eq.'+encodeURIComponent(dbId)),
    root.dbJson('arcane_trophy_public_definitions?select=id,name,description,category,status,visibility,published_variant_id,image_asset_id,badge_frame_assets&category=eq.badge'),
-   root.dbJson('arcane_trophy_public_variants?select=id,honor_id,status,allow_overhang,image_asset_id'),
-   root.dbJson('arcane_system_assets?select=asset_key,asset_path&asset_key=like.arcane-*')
+   root.dbJson('arcane_trophy_public_variants?select=id,honor_id,status,allow_overhang,image_asset_id')
   ]);
   if(seq!==badgeSequence)return;
   const grantByHonor=new Map((grants||[]).map(g=>[String(g.honor_id),g]));
-  const assetMap=new Map((assets||[]).map(a=>[a.asset_key,a]));
   const variantsById=new Map((variants||[]).map(v=>[String(v.id),v]));
   const awarded=(definitions||[]).filter(d=>grantByHonor.has(String(d.id))&&d.category==='badge'&&d.status==='active'&&d.visibility==='public').sort((a,b)=>String(a.name).localeCompare(String(b.name),'sv')).slice(0,9);
+  const urls=await trophyImageUrls(awarded.flatMap(d=>[
+   variantsById.get(String(d.published_variant_id))?.image_asset_id||d.image_asset_id,
+   d.badge_frame_assets?.[d.published_variant_id]
+  ]));
+  if(seq!==badgeSequence)return;
   // Reserve nine positions; render each awarded badge only once.
   for(let index=0;index<9;index++){
    // Fill each row right-to-left, while preserving the nine fixed perspective slots.
@@ -192,11 +199,9 @@ async function renderBadges(){
    const selected=d.published_variant_id;
    const variant=variantsById.get(String(selected));
    const frameKey=d.badge_frame_assets?.[selected];
-   const relief=assetMap.get(variant?.image_asset_id||d.image_asset_id);
-   const frame=assetMap.get(frameKey);
+   const reliefUrl=urls.get(variant?.image_asset_id||d.image_asset_id);
+   const frameUrl=urls.get(frameKey);
    const art=document.createElement('div');art.className='trophy-room-badge-art'+(variant?.allow_overhang?' is-overhanging':'');
-   const reliefUrl=relief?.asset_path?systemAssetUrl(relief.asset_path):null;
-   const frameUrl=frame?.asset_path?systemAssetUrl(frame.asset_path):null;
    if(reliefUrl){const img=document.createElement('img');img.className='trophy-room-badge-relief';img.src=reliefUrl;img.alt=d.name;art.append(img)}
    else{const fallback=document.createElement('span');fallback.className='trophy-room-badge-label';fallback.textContent=d.name;art.append(fallback)}
    if(frameUrl){const img=document.createElement('img');img.className='trophy-room-badge-frame';img.src=frameUrl;img.alt='';art.append(img)}
@@ -243,16 +248,18 @@ async function renderAwards(){
  const dbId=character?._dbId||character?.dbId||character?.data?.id||character?.id;
  if(!dbId||typeof root.dbJson!=='function')return;
  try{
-  const [grants,definitions,assets,managedAssets]=await Promise.all([
+  const [grants,definitions]=await Promise.all([
    root.dbJson('arcane_trophy_public_grants?select=honor_id,character_id,earned_gold_stars&character_id=eq.'+encodeURIComponent(dbId)),
-   root.dbJson('arcane_trophy_public_definitions?select=id,name,description,category,status,visibility,image_asset_id,badge_frame_assets&category=eq.award'),
-   root.dbJson('arcane_system_assets?select=asset_key,asset_path&asset_key=like.arcane-*'),
-   root.aleaHermesAleaImages?.loadAssets?.()||[]
+   root.dbJson('arcane_trophy_public_definitions?select=id,name,description,category,status,visibility,image_asset_id,badge_frame_assets&category=eq.award')
   ]);
   if(seq!==awardSequence)return;
   const counts=new Map();for(const grant of grants||[])counts.set(String(grant.honor_id),(counts.get(String(grant.honor_id))||0)+1);
-  const assetMap=new Map([...(assets||[]),...(managedAssets||[])].map(a=>[a.asset_key,a]));
   const awarded=(definitions||[]).filter(d=>counts.has(String(d.id))&&d.category==='award'&&d.status==='active'&&d.visibility==='public').sort((a,b)=>String(a.name).localeCompare(String(b.name),'sv')).slice(0,9);
+  // Grants currently store a count and have no award tier. Preserve the bronze default.
+  const layers=awarded.map(d=>root.ArcaneAwardRenderer?.awardRenderLayers(d.image_asset_id,'bronze')||
+   {imageAssetId:d.image_asset_id,frameAssetKey:'arcane-award-frame-bronze'});
+  const urls=await trophyImageUrls(layers.flatMap(layer=>[layer.imageAssetId,layer.frameAssetKey]));
+  if(seq!==awardSequence)return;
   for(let index=0;index<9;index++){
    const row=Math.floor(index/3),col=index%3;
    // Mirror the right wall's right-to-left row filling.
@@ -260,13 +267,11 @@ async function renderAwards(){
    const slot=document.createElement('div');slot.className='trophy-room-badge-slot trophy-room-award-slot';
    if(!d){slot.classList.add('trophy-room-badge-empty');wall.append(slot);continue}
    slot.title=d.name;
-   const count=counts.get(String(d.id))||1,tier='bronze'; // Grants have no award-tier field; retain the current bronze fallback and count.
+   const count=counts.get(String(d.id))||1;
    const art=document.createElement('div');art.className='trophy-room-badge-art';
-   const award=root.ArcaneAwardRenderer?.awardRenderLayers(d.image_asset_id,tier)||{imageAssetId:d.image_asset_id||null,frameAssetKey:'arcane-award-frame-'+tier};
-   const asset=assetMap.get(award.imageAssetId);
-   const reliefUrl=d.image_asset_id?.startsWith('hermes-alea:')?root.aleaHermesAleaImages?.resolve(asset)||null:asset?.asset_path?systemAssetUrl(asset.asset_path):null;
-   const frameAsset=assetMap.get(award.frameAssetKey);
-   const frameUrl=frameAsset?.asset_path?systemAssetUrl(frameAsset.asset_path):null;
+   const award=layers[row*3+col];
+   const reliefUrl=urls.get(award.imageAssetId);
+   const frameUrl=urls.get(award.frameAssetKey);
    if(reliefUrl){const img=document.createElement('img');img.className='trophy-room-badge-relief';img.src=reliefUrl;img.alt=d.name;art.append(img)}
    else{const fallback=document.createElement('span');fallback.className='trophy-room-badge-label';fallback.textContent=d.name;art.append(fallback)}
    if(frameUrl){const img=document.createElement('img');img.className='trophy-room-badge-frame';img.src=frameUrl;img.alt='';art.append(img)}
@@ -336,11 +341,25 @@ function systemAssetUrl(path){
  if(typeof path!=='string'||!/^hermes\/system-asset\/[a-z0-9][a-z0-9_.-]*\/[a-f0-9]{64}\.webp$/.test(path)||typeof SUPABASE_URL!=='string'||!SUPABASE_URL)return null;
  return SUPABASE_URL.replace(/\/$/,'')+'/storage/v1/object/public/alea-hermes-public/'+path.split('/').map(encodeURIComponent).join('/');
 }
-function medalUrl(asset){
- if(asset?.asset_key?.startsWith('hermes-alea:'))return root.aleaHermesAleaImages?.resolve(asset)||null;
- const path=asset?.asset_path;
- if(typeof path!=='string'||!/^hermes\/system-asset\/arcane-adventure-medal-[a-z0-9-]+\/[a-f0-9]{64}\.webp$/.test(path))return null;
- return systemAssetUrl(path);
+// Resolve just this character's visible art. An unavailable private motif must
+// not prevent independent CORE motifs, frames or other walls from rendering.
+async function trophyImageUrls(keys){
+ const unique=[...new Set(keys.filter(Boolean))];
+ const core=unique.filter(key=>/^arcane-[a-z0-9_.-]+$/.test(key));
+ const managed=unique.filter(key=>key.startsWith('hermes-alea:'));
+ const urls=new Map();
+ await Promise.all([
+  ...Array.from({length:Math.ceil(core.length/30)},async (_,i)=>{
+   const batch=core.slice(i*30,i*30+30);
+   const rows=await root.dbJson('arcane_system_assets?select=asset_key,asset_path&asset_key=in.('+batch.join(',')+')');
+   for(const row of rows||[])urls.set(row.asset_key,systemAssetUrl(row.asset_path));
+  }),
+  ...managed.map(async key=>{
+   try{urls.set(key,await root.aleaHermesAssetResolver.signedDisplayUrl(key))}
+   catch{console.warn('Troférummets signerade motiv kunde inte hämtas.')}
+  })
+ ]);
+ return urls;
 }
 
 /* JAKOB 4A: the medal stays a separate asset; the display frame is a HERMES system asset. */
@@ -420,16 +439,22 @@ async function renderMedals(){
  const dbId=character?._dbId||character?.dbId||character?.data?.id||character?.id;
  if(!dbId||typeof root.dbJson!=='function')return;
  try{
-  const [grants,definitions,assets,managedAssets]=await Promise.all([
-   root.dbJson('honor_grants?select=honor_id,character_id,revoked_at,granted_at,reason&character_id=eq.'+encodeURIComponent(dbId)+'&revoked_at=is.null'),
-   root.dbJson('honor_definitions?select=id,name,description,image_asset_id,status,visibility&type=eq.adventure'),
-   root.dbJson('arcane_system_assets?select=asset_key,asset_path&asset_key=like.arcane-adventure-medal-*'),
-   root.aleaHermesAleaImages?.loadAssets?.()||[]
+  const characterFilter='&character_id=eq.'+encodeURIComponent(dbId);
+  const [grants,definitions,visibleReasons]=await Promise.all([
+   root.dbJson('arcane_trophy_public_grants?select=honor_id,granted_at'+characterFilter),
+   root.dbJson('arcane_trophy_public_definitions?select=id,name,description,image_asset_id&category=eq.medal'),
+   root.dbJson('honor_grants?select=honor_id,granted_at,reason&revoked_at=is.null'+characterFilter)
   ]);
   if(seq!==medalSequence)return;
-  const active=new Map((Array.isArray(grants)?grants:[]).map(g=>[String(g.honor_id),g]));
-  const assetMap=new Map([...(Array.isArray(assets)?assets:[]),...(managedAssets||[])].map(a=>[a.asset_key,a]));
-  const awarded=(Array.isArray(definitions)?definitions:[]).filter(d=>active.has(String(d.id))&&d.status==='active'&&d.visibility==='public').sort((a,b)=>String(a.name).localeCompare(String(b.name),'sv')).map(d=>({name:d.name,description:d.description||'',grantedAt:active.get(String(d.id))?.granted_at,reason:active.get(String(d.id))?.reason||'',url:medalUrl(assetMap.get(d.image_asset_id))})).filter(d=>d.url);
+  const active=new Map((grants||[]).map(g=>[String(g.honor_id),g]));
+  const reasons=new Map((visibleReasons||[]).map(g=>[g.honor_id+'/'+g.granted_at,g.reason]));
+  const medals=(definitions||[]).filter(d=>active.has(String(d.id))).sort((a,b)=>String(a.name).localeCompare(String(b.name),'sv'));
+  const urls=await trophyImageUrls(medals.map(d=>d.image_asset_id));
+  if(seq!==medalSequence)return;
+  const awarded=medals.map(d=>{
+   const grantedAt=active.get(String(d.id)).granted_at;
+   return {name:d.name,description:d.description||'',grantedAt,reason:reasons.get(d.id+'/'+grantedAt)||'',url:urls.get(d.image_asset_id)};
+  }).filter(d=>d.url);
   // Only granted medals are rendered; no fixed capacity or empty placeholders.
   wall.style.setProperty('--medal-columns',String(Math.min(6,Math.max(1,awarded.length))));
   for(let i=0;i<awarded.length;i++){

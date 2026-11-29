@@ -266,7 +266,8 @@ describe('OLYMPIA ZEUS CONTROL baseline and acceptance queue',()=>{
     expect(edge).toContain('const [checks, status] = await Promise.all([');
     expect(edge).toContain('/commits/" + pr.head.sha + "/check-runs?per_page=100');
     expect(edge).toContain('/commits/" + pr.head.sha + "/status');
-    expect(edge).toContain('const requiredChecks = [/^check$/i, /^guard$/i, /^preview$/i]');
+    expect(edge).toContain('const ci = assessCi(checks, status, pr.head.sha);');
+    expect(edge).toContain('if (ci.state !== "success")');
     expect(edge).toContain('githubToken(data.decision)');
     expect(edge).toContain('pr.mergeable !== true');
     expect(edge).toContain('pr.user?.login !== appLogin');
@@ -358,9 +359,9 @@ describe('OLYMPIA ZEUS CONTROL baseline and acceptance queue',()=>{
     expect(edge).toContain('PR_MERGEABILITY_UNKNOWN');
     expect(edge).toContain('PR_HAS_CONFLICTS');
     expect(edge).toContain('merge_method: "squash"');
-    expect(edge).toContain('if (refreshed.merged === true && refreshed.base?.ref === "development"');
-    expect(edge).toContain('async function recordDevAcceptance(token: string, number: number, actor: string)');
-    expect(edge).toContain('body.includes("- Ärende-ID: PR-" + number)');
+    expect(edge).toContain('if (refreshed.merged === true && refreshed.head?.sha === data.pullRequestHeadSha && refreshed.base?.ref === "development"');
+    expect(edge).toContain('async function recordDevAcceptance(token: string, number: number, actor: string, testedDevSha: string, previewHeadSha?: string)');
+    expect(edge).toContain('includes("- Ärende-ID: PR-" + number)');
     expect(edge).toContain('message: acceptanceWarning || "PR #" + data.pullRequestNumber + " squash-mergad till DEV. LIVE-förberedelse: " + liveCandidate.state');
     expect(edge).toContain('acceptanceWarning');
     expect(page).toContain('await window.olympiaRefreshPullRequests()');
@@ -555,7 +556,7 @@ describe('OLYMPIA server-side deployment preflight',()=>{
     const block=page.slice(page.indexOf('async function renderBlockers(){'),page.indexOf('async function renderDecisions(){'));
     expect(edge).toContain('data.action === "deployment_check"');
     expect(edge).toContain('githubToken("deployment_check")');
-    expect(edge).toContain('verifyPublishedManifest("main", liveSha)');
+    expect(edge).toContain('environment("main"), environment("development")');
     expect(edge).toContain('verifyPublishedManifest("development", developmentSha)');
     expect(edge).toContain('? { contents: "read" }');
     expect(block).toContain('window.olympiaAuthenticatedRequest({action:"deployment_check"})');

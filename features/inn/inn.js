@@ -594,7 +594,7 @@ async function innPlayHighRoll(){
     if(index<0)throw new Error('Spelaren kunde inte hittas.');
     chars[index]=draft;
     if(current&&String(current.id)===String(draft.id))current=draft;
-    localStorage.setItem('dod_chars_v03a',JSON.stringify(chars));
+    localStorage.setItem(globalThis.aleaCharacterCacheKey?.()||'dod_chars_v03a',JSON.stringify(chars));
 
     innGameResult={playerDice,houseDice,playerTotal,houseTotal,outcome,stakeKm:stake};
     innGamePhase='result';
@@ -650,7 +650,7 @@ async function innPlayFiveCrowns(){
     if(index<0)throw new Error('Spelaren kunde inte hittas.');
     chars[index]=draft;
     if(current&&String(current.id)===String(draft.id))current=draft;
-    localStorage.setItem('dod_chars_v03a',JSON.stringify(chars));
+    localStorage.setItem(globalThis.aleaCharacterCacheKey?.()||'dod_chars_v03a',JSON.stringify(chars));
 
     innGameResult={playerDice,category,multiplier,payoutKm,stakeKm:stake};
     innGamePhase='result';
@@ -803,7 +803,7 @@ async function innCheckout(){
     if(index<0)throw new Error('Betalaren kunde inte hittas.');
     chars[index]=draft;
     if(current&&String(current.id)===String(draft.id))current=draft;
-    localStorage.setItem('dod_chars_v03a',JSON.stringify(chars));
+    localStorage.setItem(globalThis.aleaCharacterCacheKey?.()||'dod_chars_v03a',JSON.stringify(chars));
 
     innCart=[];
     saveInnCart();

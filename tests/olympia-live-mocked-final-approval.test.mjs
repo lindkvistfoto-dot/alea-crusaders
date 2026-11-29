@@ -1,3 +1,5 @@
+import { readPreviewReceipt } from '../supabase/functions/olympia-control/publication.ts';
+import { replacementLabel } from '../supabase/functions/olympia-control/journal.ts';
 import { readFileSync } from 'node:fs';
 import { describe, it, expect, vi } from 'vitest';
 
@@ -8,7 +10,7 @@ if (start < 0 || end < 0) throw new Error('LIVE decision branch not found');
 // Execute the actual production decision branch, replacing only a TS-only type annotation.
 const branch = source.slice(start, end).replace('const messages: Record<string, string> =', 'const messages =');
 const makeRunner = new Function('deps', `return async function run(data) {
- const {token,item,user,verifyCandidate,verifiedCandidatePreview,isTransientCandidateReadError,gh,title,issueBody,json,fail,OWNER,REPO} = deps;
+ const {appBotLogin,decisionJournal,publishedSibling,readPreviewReceipt,claimDecision,replacementLabel,requirementMessage,token,item,user,verifyCandidate,verifiedCandidatePreview,isTransientCandidateReadError,gh,title,issueBody,json,fail,OWNER,REPO} = deps;
  ${branch}
 }`);
 const classifierStart = source.indexOf('function isTransientCandidateReadError(');
@@ -20,7 +22,7 @@ const SHA = 'a'.repeat(40);
 const LIVE = 'b'.repeat(40);
 function harness({preview='https://candidate.alea-crusaders.pages.dev/', baseline=LIVE, releaseHead=SHA, rejectCandidate=false, mergeResult=true, journalFailure=false}={}) {
  const writes=[];
- const candidate={pr:{number:572,head:{sha:SHA},html_url:'https://github.com/example/pull/572'},liveSha:LIVE};
+ const candidate={comments:[],pr:{number:572,head:{sha:SHA},html_url:'https://github.com/example/pull/572'},liveSha:LIVE};
  const gh=vi.fn(async (_token,path,init={})=>{
   if(init.method) writes.push({path,method:init.method,body:init.body});
   if(path.endsWith('/commits/main')) return {sha:baseline};
@@ -33,8 +35,9 @@ function harness({preview='https://candidate.alea-crusaders.pages.dev/', baselin
   }
   throw Error('Unexpected GitHub call: '+path);
  });
- const deps={
-  token:'mock-only',item:{id:'PR-567'},user:{email:'zeus@example.invalid'},
+ const deps={appBotLogin:async()=>"olympia[bot]",decisionJournal:async()=>[],publishedSibling:async()=>null,
+  readPreviewReceipt,
+  replacementLabel,claimDecision:vi.fn(async()=>{}),requirementMessage:()=>null,token:'mock-only',item:{id:'PR-567'},user:{email:'zeus@example.invalid'},
   verifyCandidate:vi.fn(async()=>{if(rejectCandidate)throw Error(typeof rejectCandidate==='string'?rejectCandidate:'CANDIDATE_NOT_READY');return candidate}),
   isTransientCandidateReadError,
   verifiedCandidatePreview:vi.fn(async()=>preview),

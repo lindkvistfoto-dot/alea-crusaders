@@ -5,7 +5,7 @@ describe('OLYMPIA LIVE approval preview gate',()=>{
  it('verifies the exact release PR head SHA before creating approval or merging',()=>{
   const start=edge.indexOf('if (data.decision === "final_approval") {');
   const block=edge.slice(start);
-  const gate=block.indexOf('const previewUrl = await verifiedCandidatePreview(token, candidate.pr.head.sha)');
+  const gate=block.indexOf('const previewUrl = await readPreviewReceipt(candidate.comments, candidate.pr.head.sha, candidate.pr.number)');
   const issue=block.indexOf('const approvalIssue = await gh(');
   const merge=block.indexOf('merge_method: "squash"');
   expect(start).toBeGreaterThan(0);

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
 import { edition } from '../features/home/chronicle-selection.js';
 import { stories } from '../features/home/chronicle-issue.js';
@@ -17,4 +18,21 @@ test('a session is independent of input order and can change the lead desk', () 
   expect(edition([...stories].reverse(), 'session-1')).toEqual(edition(stories, 'session-1'));
   const leads = Array.from({ length: 32 }, (_, i) => edition(stories, String(i))[0].category);
   expect(new Set(leads).size).toBeGreaterThan(3);
+});
+
+
+test('the magazine mounts on the landing page and leaves the adventure map controls available', () => {
+  const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
+  const html = read('index.html');
+  const landing = html.slice(html.indexOf('<section id="landing"'), html.indexOf('<section id="home"'));
+  for (const id of ['chronicleGrid', 'arcaneChronicleDialog', 'chronicleTitle']) {
+    expect(landing).toContain('id="' + id + '"');
+    expect(html.split('id="' + id + '"')).toHaveLength(2);
+  }
+  for (const id of ['mapViewport', 'explorerGallery', 'adventureRoundPanel']) {
+    expect(html.split('id="' + id + '"')).toHaveLength(2);
+    expect(landing).not.toContain('id="' + id + '"');
+  }
+  expect(read('features/home/home.css')).toMatch(/@import ["']\.\/chronicle\.css["']/);
+  expect(html).not.toContain('features/home/chronicle.css');
 });
