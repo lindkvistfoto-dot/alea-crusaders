@@ -34,7 +34,12 @@ def trial(browser, url, width, height, preview_ok):
     history_reads = []
     archive_checks = []
     alert_reads = 0
+    development_sha = "b" * 40
+    verified_prs = []
+    delayed_status = []
+    hold_next = False
     candidate_blocked = True
+    mergeability_probe = None
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.add_init_script("""localStorage.setItem('alea:dev:alea_supabase_session_dev',JSON.stringify({
       access_token:'fixture.'+btoa(JSON.stringify({iss:'https://wkiuyklzzroavclnsxna.supabase.co/auth/v1',exp:Date.now()/1000+300}))+'.fixture'
@@ -47,7 +52,7 @@ def trial(browser, url, width, height, preview_ok):
               "body": "Underlag för Zeus granskning av databassteget till OLYMPIA PR-987. Den här PR:n är ett utkast mot main."}
     old_search = []
     def route(request):
-        nonlocal alert_reads
+        nonlocal alert_reads, hold_next
         if request.request.url.startswith("http://127.0.0.1:"):
             return request.continue_()
         if "/functions/v1/olympia-control" not in request.request.url:
@@ -56,7 +61,8 @@ def trial(browser, url, width, height, preview_ok):
         actions.append(action)
         result = {"ok": True}
         if action == "pull_request_list":
-            result.update(pullRequests=[pr, review, {**pr, "number":971, "title":"Grön CI med mergekonflikt"}], historicalCandidates=[{"number": 930, "title": "Äldre bas", "body": "- Source DEV PRs: #927"},
+            result.update(developmentSha=development_sha,pullRequests=[pr, review, {**pr, "number":971, "title":"Grön CI med mergekonflikt"},
+                                       {**pr,"number":46,"title":"DEV-status under omräkning"}], historicalCandidates=[{"number": 930, "title": "Äldre bas", "body": "- Source DEV PRs: #927"},
                                       {"number": 943, "title":"Äldre Kartakademin", "body":"- Source DEV PRs: #940"}])
         elif action == "system_alert_list":
             alert_reads += 1
@@ -83,6 +89,8 @@ def trial(browser, url, width, height, preview_ok):
                 return
             result["pullRequests"] = [{**parent, "number": 927, "merge_commit_sha": "b" * 40}]
         elif action == "pull_request_status":
+            verified_prs.append(request.request.post_data_json["pullRequestNumber"])
+            result["developmentSha"] = development_sha
             result.update(pullRequest={"state": "open", "draft": False, "baseRef": "development", "headSha": HEAD, "mergeable": True, "mergeableState": "clean"},
                           previewUrl=PREVIEW if preview_ok else None, statuses=[], statusSha=HEAD, checkRunsTotalCount=4,
                           checkRuns=[{"name": n, "app": {"id": 85455 if n == "Cloudflare Pages" else 15368}, "head_sha": HEAD,
@@ -90,6 +98,14 @@ def trial(browser, url, width, height, preview_ok):
             if request.request.post_data_json["pullRequestNumber"] == 971:
                 result["pullRequest"].update(mergeable=False,mergeableState="dirty")
                 result["previewUrl"] = None
+            if request.request.post_data_json["pullRequestNumber"] == 46:
+                result["pullRequest"].update(mergeable=mergeability_probe,mergeableState="blocked" if mergeability_probe else "unknown")
+                result["previewUrl"] = None
+            if hold_next and request.request.post_data_json["pullRequestNumber"] == 41:
+                hold_next = False
+                result["pullRequest"].update(mergeable=False,mergeableState="dirty")
+                delayed_status.append((request,result))
+                return
         elif action == "prepare_merged_dev_candidate":
             assert request.request.post_data_json["pullRequestNumber"] == 987
             return request.fulfill(status=409,json={"ok":False,"message":"Granska aktuell DEV-version av bildens köfil."},
@@ -136,6 +152,17 @@ def trial(browser, url, width, height, preview_ok):
         assert conflict.locator(".progress .step").nth(1).get_attribute("class") == "step done"
         assert conflict.locator(".progress .step").nth(2).get_attribute("class") == "step blocked"
         assert conflict.locator("[data-dev-approve]").is_disabled()
+        first_button = page.locator("[data-dev-approve='41']")
+        first_button.wait_for(state="attached")
+        before_reads = verified_prs.count(41)
+        # Switching filters reuses a fresh status only while the observed DEV ref matches.
+        page.locator("#filter").select_option("41")
+        page.locator("[data-pr='41'] > summary").wait_for()
+        assert verified_prs.count(41) == before_reads
+        development_sha = "c" * 40
+        page.locator("#filter").select_option("all")
+        page.wait_for_function("document.querySelector('[data-dev-approve=\"41\"]')?.dataset.developmentSha === 'c'.repeat(40)")
+        assert verified_prs.count(41) == before_reads + 1
         alert_state = page.locator("#system-alert-state")
         alert_state.get_by_text("Inga aktiva larm",exact=True).wait_for()
         assert page.locator("#system-alert-indicator").is_hidden()
@@ -143,6 +170,10 @@ def trial(browser, url, width, height, preview_ok):
             page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
             page.locator("#system-alerts").get_by_text(expected,exact=False).filter(visible=True).first.wait_for()
         assert page.locator("#system-alert-indicator").is_hidden()
+        undecided = page.locator("#cards > [data-pr='46']")
+        undecided.locator(".pill").get_by_text("Godkänd CI · mergebarhet ej verifierad",exact=True).wait_for()
+        assert undecided.locator("[data-dev-approve]").is_disabled()
+        mergeability_probe = True
         failed = page.locator("#cards > [data-pr='999']")
         reason = failed.locator("summary [data-live-reason]")
         reason.get_by_text("vite.config.js",exact=False).wait_for()
@@ -153,6 +184,8 @@ def trial(browser, url, width, height, preview_ok):
         page.locator("#refresh").click()
         conflict.locator("summary .pill").wait_for()
         assert actions.count("pull_request_list")==before+1
+        undecided.locator(".pill").get_by_text("Godkänd CI · GitHub blockerar merge",exact=True).wait_for()
+        assert undecided.locator("[data-dev-approve]").is_disabled()
         failed.locator("summary .pill").get_by_text("Ingen ny koddifferens",exact=True).wait_for()
         assert reason.is_hidden() and reason.text_content() == ""
         button = page.locator("[data-dev-approve='41']")
@@ -162,6 +195,18 @@ def trial(browser, url, width, height, preview_ok):
         if preview_ok:
             page.once("dialog", lambda dialog: dialog.dismiss())
             button.click()
+            page.get_by_text("DEV-godkännande avbrutet.",exact=True).wait_for()
+            development_sha = "e" * 40
+            prompts=[]
+            def unexpected_confirmation(dialog):
+                prompts.append(dialog.message)
+                dialog.dismiss()
+            page.on("dialog", unexpected_confirmation)
+            button.click()
+            page.wait_for_function("document.querySelector('[data-dev-approve=\"41\"]')?.dataset.developmentSha === 'e'.repeat(40)")
+            page.locator("#dev-decision-status").get_by_text("Development har ändrats",exact=False).wait_for()
+            page.remove_listener("dialog",unexpected_confirmation)
+            assert not prompts and "approve_and_merge_dev" not in actions
         live = page.locator("[data-pr='40']")
         live.locator("summary").first.click()
         if preview_ok:
@@ -244,6 +289,26 @@ def trial(browser, url, width, height, preview_ok):
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
         assert not errors, errors
         assert "approve_and_merge_dev" not in actions
+        if preview_ok:
+            # Returning an obsolete read after a newer good result must not repaint the card.
+            hold_next = True
+            with page.expect_request(lambda req: req.method=="POST" and req.post_data_json.get("action")=="pull_request_status" and req.post_data_json.get("pullRequestNumber")==41):
+                page.locator("#refresh").click()
+            page.wait_for_function("!document.querySelector('#refresh').disabled")
+            assert len(delayed_status)==1
+            development_sha = "f" * 40
+            page.locator("#refresh").click()
+            page.wait_for_function("document.querySelector('[data-dev-approve=\"41\"]')?.dataset.developmentSha === 'f'.repeat(40)")
+            late, reply = delayed_status[0]
+            with page.expect_event("requestfinished",predicate=lambda req:req==late.request):
+                late.fulfill(json=reply,headers={"Access-Control-Allow-Origin":"*"})
+            page.evaluate("()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))")
+            assert button.is_enabled()
+            assert page.locator("[data-pr='41'] > summary .pill").inner_text()=="För granskning"
+            # Age the evidence without waiting two minutes, then run the actual expiry callback.
+            page.evaluate("Date.now = ((previous) => () => previous()+121000)(Date.now)")
+            page.locator("[data-pr='41'] > summary .pill").get_by_text("DEV-status behöver verifieras igen",exact=True).wait_for(timeout=7500)
+            assert button.is_disabled()
     finally:
         page.close()
 
