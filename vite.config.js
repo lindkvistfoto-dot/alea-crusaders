@@ -16,7 +16,8 @@ const cloudflareBranch = process.env.CF_PAGES === "1" ? process.env.CF_PAGES_BRA
 const isDevelopmentBuild = process.env.CF_PAGES === "1"
   ? process.env.CF_PAGES_BRANCH === "development"
   : process.env.ALEA_BUILD_ENV === "development";
-const developmentOnlyBuildPlugins = isDevelopmentBuild
+const olympiaReviewBuild = cloudflareBranch === "repair/olympia-restoration-v3";
+const developmentOnlyBuildPlugins = (isDevelopmentBuild || olympiaReviewBuild)
   ? [
       copyStaticTree("alea-copy-olympia", "olympia", "olympia"),
       copyStaticTree("alea-copy-olympia-v2", "olympia-v2", "olympia-v2"),

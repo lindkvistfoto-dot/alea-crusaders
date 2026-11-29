@@ -38,8 +38,8 @@ describe('OLYMPIA LIVE candidate',()=>{
   expect(workflow).toContain('Wait for release PR CI and mergeability');
   expect(workflow).toContain('checks: read');
   expect(workflow).toContain('statuses: read');
-  expect(workflow).toContain('STATUS_CONTEXTS="$(jq');
-  expect(workflow).toContain('STATUS_CONTEXTS == 0');
+  expect(workflow).toContain('globalThis.olympiaCiValidation.assess(');
+  expect(workflow).toContain('"$VERDICT" == "success"');
   expect(workflow).toContain('Release PR checks: all GitHub checks passed; PR is mergeable.');
   expect(workflow).toContain('GIT_AUTHOR_DATE="$ISSUE_CREATED_AT" GIT_COMMITTER_DATE="$ISSUE_CREATED_AT"');
   expect(workflow).toContain('ATTEMPT="$(jq -r \'.attempt // 1\'');
