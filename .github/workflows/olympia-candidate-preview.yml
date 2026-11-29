@@ -45,4 +45,11 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           SHA: ${{ inputs.candidate_sha }}
         run: |
+          # A manual build does not receive Cloudflare's automatic build metadata.
+          jq -n --arg sha "$SHA" '{environment:"preview",branch:("candidate-"+$sha),source_sha:$sha,deployment_url:""}' > dist/deployment-manifest.json
+          cat >> dist/_headers <<'HEADERS'
+
+          /*
+            Content-Security-Policy: connect-src 'self' https://wkiuyklzzroavclnsxna.supabase.co wss://wkiuyklzzroavclnsxna.supabase.co; form-action 'self'; object-src 'none'; frame-src 'self'
+          HEADERS
           npx --yes wrangler@4.45.0 pages deploy dist --project-name=alea-crusaders --branch="candidate-$SHA" --commit-hash="$SHA"

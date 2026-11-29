@@ -38,12 +38,12 @@ describe('OLYMPIA LIVE candidate',()=>{
   expect(workflow).toContain('Wait for release PR CI and mergeability');
   expect(workflow).toContain('checks: read');
   expect(workflow).toContain('statuses: read');
-  expect(workflow).toContain('STATUS_CONTEXTS="$(jq');
-  expect(workflow).toContain('STATUS_CONTEXTS == 0');
+  expect(workflow).toContain('globalThis.olympiaCiValidation.assess(');
+  expect(workflow).toContain('"$VERDICT" == "success"');
   expect(workflow).toContain('Release PR checks: all GitHub checks passed; PR is mergeable.');
   expect(workflow).toContain('GIT_AUTHOR_DATE="$ISSUE_CREATED_AT" GIT_COMMITTER_DATE="$ISSUE_CREATED_AT"');
   expect(workflow).toContain('ATTEMPT="$(jq -r \'.attempt // 1\'');
-  expect(workflow).toContain('push --force origin "HEAD:refs/heads/$BRANCH"');
+  expect(workflow).toContain('push --force-with-lease="refs/heads/$BRANCH:$PREVIOUS" origin "HEAD:refs/heads/$BRANCH"');
   expect(workflow).toContain('id-token: write');
   expect(workflow).toContain('functions/v1/olympia-candidate-bridge');
   expect(workflow).toContain('audience=alea-olympia-candidate-pr');

@@ -6,7 +6,7 @@ describe('LIVE candidate preview is verified and fail-closed',()=>{
  it('requires deployment matching exact release PR SHA',()=>{
   expect(edge).toContain('deployment.sha || "").toLowerCase() !== releasePrSha.toLowerCase()');
   expect(edge).toContain('entry.state === "success"');
-  expect(edge).toContain('previewUrl: await verifiedCandidatePreview(token, verified.pr.head.sha)');
+  expect(edge).toContain('const previewUrl = await verifiedCandidatePreview(token, verified.pr.head.sha)');
  });
  it('only accepts Cloudflare preview host, not production',()=>{
   expect(edge).toContain('trustedCandidatePreviewUrl(deployment.url)');

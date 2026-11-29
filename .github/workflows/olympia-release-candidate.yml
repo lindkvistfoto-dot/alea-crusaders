@@ -24,6 +24,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
       - name: Checkout release request branch
         uses: actions/checkout@v4
         with:
@@ -76,11 +79,14 @@ jobs:
           [[ "$ITEM_ID" =~ ^(PILOT-[0-9]{3}|PR-[1-9][0-9]*)$ && "$TESTED_SHA" =~ ^[0-9a-fA-F]{40}$ ]] || { echo "::error::The request is not bound to a valid OLYMPIA change."; exit 1; }
           ISSUE_JSON="$(gh api "repos/$REPOSITORY/issues/$ISSUE_NUMBER")"
           [[ "$(jq -r '.user.type' <<< "$ISSUE_JSON")" == "Bot" ]] || { echo "::error::Decision was not created by the OLYMPIA server app."; exit 1; }
-          ISSUE_BODY="$(jq -r '.body' <<< "$ISSUE_JSON")"
+          jq -e '.user.login == "olympia-dev-decision-bridge[bot]" and .state == "open" and (.pull_request | not)' <<< "$ISSUE_JSON" >/dev/null
+          ISSUE_BODY="$(jq -r '.body | split("\n### Zeus kommentar")[0]' <<< "$ISSUE_JSON")"
           grep -Fq "OLYMPIA Zeus-beslut" <<< "$ISSUE_BODY"
-          grep -Fq -- "- Ärende-ID: $ITEM_ID" <<< "$ISSUE_BODY"
-          grep -Fq -- "- Testad DEV-commit (full SHA): $TESTED_SHA" <<< "$ISSUE_BODY"
+          grep -Fxq -- "- Ärende-ID: $ITEM_ID" <<< "$ISSUE_BODY"
+          grep -Fxq -- "- Testad DEV-commit (full SHA): $TESTED_SHA" <<< "$ISSUE_BODY"
           [[ "$DECISION" == "pandoras_ask" && "$ISSUE_BODY" == *"- Beslut: PANDORAS ASK"* || "$DECISION" == "release_package" && "$ISSUE_BODY" == *"- Beslut: RELEASEPAKET"* ]] || { echo "::error::The journal decision does not match its release request."; exit 1; }
+          BUILD_REPORT="$(printf '%s\n' '## OLYMPIA release candidate' '- Status: BUILDING' "- Workflow run ID: $GITHUB_RUN_ID" "- Verified DEV SHA: $TESTED_SHA" "- Workflow run: $GITHUB_SERVER_URL/$REPOSITORY/actions/runs/$GITHUB_RUN_ID")"
+          gh api "repos/$REPOSITORY/issues/$ISSUE_NUMBER/comments" -f body="$BUILD_REPORT" >/dev/null
           QUEUE="$DEV_DIR/olympia/work-items.json"
           if [[ "$ITEM_ID" =~ ^PR-([1-9][0-9]*)$ ]]; then
             PRIMARY_PR="${BASH_REMATCH[1]}"
@@ -89,7 +95,8 @@ jobs:
             SOURCE_PR_SHA="$(jq -r '.merge_commit_sha' <<< "$PR_JSON")"
             mapfile -t SOURCE_PRS < <(printf '%s\n' "$PRIMARY_PR")
             mapfile -t FEATURE_FILES < <(gh api --paginate "repos/$REPOSITORY/pulls/$PRIMARY_PR/files?per_page=100" --jq '.[].filename')
-            ITEM_JSON="$(jq -n --arg id "$ITEM_ID" --arg title "$(jq -r '.title' <<< "$PR_JSON")" --arg sha "$SOURCE_PR_SHA" --argjson pr "$PRIMARY_PR" --argjson files "$(printf '%s\n' "${FEATURE_FILES[@]}" | jq -R . | jq -s .)" '{id:$id,title:$title,ready_for_human_acceptance:true,pr_number:$pr,dev_sha:$sha,release_source_prs:[$pr],features:$files,images:[]}')"
+            SOURCE_IMAGES="$(git -C "$DEV_DIR" show "$SOURCE_PR_SHA:olympia/work-items.json" | jq -ce --arg id "$ITEM_ID" --argjson pr "$PRIMARY_PR" '[.items[] | select(.id==$id)] | if length==0 then [] elif length==1 and .[0].pr_number==$pr and (.[0].images|type)=="array" then .[0].images else error("invalid OLYMPIA asset inventory") end')"
+            ITEM_JSON="$(jq -n --argjson images "$SOURCE_IMAGES" --arg id "$ITEM_ID" --arg title "$(jq -r '.title' <<< "$PR_JSON")" --arg sha "$SOURCE_PR_SHA" --argjson pr "$PRIMARY_PR" --argjson files "$(printf '%s\n' "${FEATURE_FILES[@]}" | jq -R . | jq -s .)" '{id:$id,title:$title,ready_for_human_acceptance:true,pr_number:$pr,dev_sha:$sha,release_source_prs:[$pr],features:$files,images:$images}')"
           else
             ITEM_JSON="$(jq -ce --arg item "$ITEM_ID" '.items[] | select(.id==$item and .ready_for_human_acceptance==true)' "$QUEUE")"
             PRIMARY_PR="$(jq -r '.pr_number // empty' <<< "$ITEM_JSON")"
@@ -366,6 +373,10 @@ jobs:
             echo "No image resources are attached to this OLYMPIA change; no promotion manifest is needed."
           fi
           git -C "$SOURCE_DIR" add -A
+          if ! node --experimental-vm-modules "$DEV_DIR/scripts/olympia/verify-candidate-imports.mjs" "$SOURCE_DIR" "$LIVE_SHA"; then
+            echo "blocked_reason=Kandidatens modulberoenden saknas. Se sökvägen i byggloggen och förbered grundfunktionen." >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
           git -C "$SOURCE_DIR" diff --binary --full-index "$LIVE_SHA" > "$OUTPUT_DIR/candidate.patch"
           MIGRATIONS="$(git -C "$OUTPUT_DIR/source" diff --cached --name-only "$LIVE_SHA" -- 'supabase/migrations/**')"
           DEPENDENCIES="$(git -C "$OUTPUT_DIR/source" diff --cached --name-only "$LIVE_SHA" -- package.json package-lock.json)"
@@ -428,7 +439,8 @@ jobs:
           TREE="$(git -C "$SOURCE_DIR" rev-parse HEAD^{tree})"
           BRANCH="olympia/${ITEM_ID,,}/issue-$ISSUE_NUMBER-live-$LIVE_SHA"
           AUTH="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
-          git -C "$SOURCE_DIR" -c http.extraheader="$AUTH" push --force origin "HEAD:refs/heads/$BRANCH"
+          PREVIOUS="$(git -C "$SOURCE_DIR" -c http.extraheader="$AUTH" ls-remote --heads origin "refs/heads/$BRANCH" | cut -f1)"
+          git -C "$SOURCE_DIR" -c http.extraheader="$AUTH" push --force-with-lease="refs/heads/$BRANCH:$PREVIOUS" origin "HEAD:refs/heads/$BRANCH"
           echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"
           echo "tree=$TREE" >> "$GITHUB_OUTPUT"
           echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"
@@ -480,6 +492,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
+          EXPECTED_HEAD: ${{ steps.release_pr.outputs.commit }}
+          EXPECTED_BASE: ${{ steps.candidate.outputs.live_sha }}
           PR_NUMBER: ${{ steps.pull_request.outputs.number }}
         shell: bash
         run: |
@@ -490,22 +504,20 @@ jobs:
             PR_JSON="$(gh api "repos/$REPOSITORY/pulls/$PR_NUMBER")"
             HEAD_SHA="$(jq -r '.head.sha' <<< "$PR_JSON")"
             MERGEABLE="$(jq -r '.mergeable' <<< "$PR_JSON")"
-            CHECKS="$(gh api "repos/$REPOSITORY/commits/$HEAD_SHA/check-runs")"
-            CHECK_COUNT="$(jq -r '.total_count // 0' <<< "$CHECKS")"
-            PENDING="$(jq '[.check_runs[] | select(.status != "completed")] | length' <<< "$CHECKS")"
-            FAILED="$(jq '[.check_runs[] | select(.status == "completed" and (.conclusion != "success" and .conclusion != "neutral" and .conclusion != "skipped"))] | length' <<< "$CHECKS")"
-            STATUS_JSON="$(gh api "repos/$REPOSITORY/commits/$HEAD_SHA/status")"
-            STATUS="$(jq -r '.state' <<< "$STATUS_JSON")"
-            STATUS_CONTEXTS="$(jq '.statuses | length' <<< "$STATUS_JSON")"
-            if (( FAILED > 0 )); then
-              echo "::error::A release PR CI check failed. No LIVE merge was performed."
-              exit 1
+            [[ "$HEAD_SHA" == "$EXPECTED_HEAD" && "$(gh api "repos/$REPOSITORY/git/ref/heads/main" --jq .object.sha)" == "$EXPECTED_BASE" ]] || { echo "::error::Release head or LIVE base changed."; exit 1; }
+            gh api "repos/$REPOSITORY/commits/$HEAD_SHA/check-runs?per_page=100" > "$RUNNER_TEMP/olympia-checks.json"
+            gh api "repos/$REPOSITORY/commits/$HEAD_SHA/status" > "$RUNNER_TEMP/olympia-status.json"
+            VERDICT="$(node --input-type=module - "$HEAD_SHA" <<'NODE'
+          import fs from 'node:fs';
+          import './dev/supabase/functions/_shared/olympia-ci.js';
+          const read = name => JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP + '/olympia-' + name + '.json', 'utf8'));
+          console.log(globalThis.olympiaCiValidation.assess(read('checks'),read('status'),process.argv[2]).state);
+          NODE
+            )"
+            if [[ "$VERDICT" == "failed" || "$MERGEABLE" == "false" ]]; then
+              echo "::error::Release CI failed or PR conflicts with main."; exit 1
             fi
-            if [[ "$MERGEABLE" == "false" ]]; then
-              echo "::error::The release PR conflicts with main. No LIVE merge was performed."
-              exit 1
-            fi
-            if (( CHECK_COUNT > 0 && PENDING == 0 )) && { (( STATUS_CONTEXTS == 0 )) || [[ "$STATUS" == "success" ]]; } && [[ "$MERGEABLE" == "true" ]]; then
+            if [[ "$VERDICT" == "success" && "$MERGEABLE" == "true" && "$(jq -r .mergeable_state <<< "$PR_JSON")" == "clean" ]]; then
               stable=$((stable + 1))
               if (( stable >= 2 )); then
                 echo "All release PR checks passed and GitHub reports the PR mergeable."
@@ -529,6 +541,7 @@ jobs:
           SOURCE_PRS: ${{ steps.candidate.outputs.source_prs }}
           MIGRATION_FILES: ${{ steps.candidate.outputs.migration_files }}
           DEPENDENCY_FILES: ${{ steps.candidate.outputs.dependency_files }}
+          RELEASE_HEAD: ${{ steps.release_pr.outputs.commit }}
           TREE_SHA: ${{ steps.release_pr.outputs.tree }}
           OUTPUT_DIR: ${{ runner.temp }}/olympia-candidate
           RELEASE_PR_NUMBER: ${{ steps.pull_request.outputs.number }}
@@ -538,13 +551,14 @@ jobs:
           import fs from 'node:fs';
           const report={
             schema:'olympia-release-candidate/v1',
-            status:'READY_FOR_ZEUS_FINAL_APPROVAL',
+            status:'READY_FOR_REVIEW',
              change_id:process.env.ITEM_ID,
             pr_number:Number(process.env.PRIMARY_PR),
             source_prs:process.env.SOURCE_PRS.split(",").map(Number),
             tested_dev_sha:process.env.DEV_SHA,
             live_base_sha:process.env.LIVE_SHA,
             candidate_tree_sha:process.env.TREE_SHA,
+            release_head_sha:process.env.RELEASE_HEAD,
             dependency_changes:JSON.parse(process.env.DEPENDENCY_FILES||'[]'),
             database_migrations:JSON.parse(process.env.MIGRATION_FILES||'[]'),
             tests:'npm run check: passed',
@@ -582,6 +596,7 @@ jobs:
           ITEM_ID: ${{ steps.candidate.outputs.item_id }}
           PRIMARY_PR: ${{ steps.candidate.outputs.primary_pr }}
           SOURCE_PRS: ${{ steps.candidate.outputs.source_prs }}
+          RELEASE_HEAD: ${{ steps.release_pr.outputs.commit }}
           TREE_SHA: ${{ steps.release_pr.outputs.tree }}
           RELEASE_PR_NUMBER: ${{ steps.pull_request.outputs.number }}
           RELEASE_PR_URL: ${{ steps.pull_request.outputs.url }}
@@ -595,11 +610,12 @@ jobs:
               ? [
                   "## OLYMPIA release candidate",
                   "",
-                  "- Status: READY_FOR_ZEUS_FINAL_APPROVAL",
+                  "- Status: READY_FOR_REVIEW",
                   "- Pilot: " + process.env.ITEM_ID + " · source PRs #" + process.env.SOURCE_PRS.split(",").join(", #"),
                   "- Verified DEV SHA: " + process.env.DEV_SHA,
                   "- LIVE rollback baseline: " + process.env.LIVE_SHA,
                   "- Candidate tree SHA: " + process.env.TREE_SHA,
+                  "- Release head SHA: " + process.env.RELEASE_HEAD,
                   "- Release PR: #" + process.env.RELEASE_PR_NUMBER + " · " + process.env.RELEASE_PR_URL,
                   "- Tests: npm run check passed on candidate assembled from LIVE.",
                   "- Release PR checks: all GitHub checks passed; PR is mergeable.",
