@@ -3,6 +3,7 @@ import {createHash} from 'node:crypto';
 import {mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {runInNewContext} from 'node:vm';
 import {afterEach, beforeEach, describe, expect, it} from 'vitest';
 
 const script = 'scripts/olympia/candidate-preview.py';
@@ -57,5 +58,17 @@ describe('staging a tested release artifact for Cloudflare', () => {
     ['a path leaving the static root', {path:'../outside'}]
   ])('refuses %s mismatch or unsafe content', (_name, change) => {
     expect(() => stage(change)).toThrow();
+  });
+});
+
+describe('OLYMPIA on a dedicated Cloudflare origin', () => {
+  it.each(['development','abc01234'])('preserves the existing storage keys on %s', prefix => {
+    class Storage {}
+    const original = Storage.prototype.getItem;
+    runInNewContext(readFileSync('dev-storage-scope.js','utf8'), {
+      location: {hostname: prefix + '.alea-crusaders.pages.dev'}, Storage
+    });
+    expect(Storage.prototype.getItem).toBe(original);
+    expect(Storage.prototype.__aleaDevStorageScopeV1).toBeUndefined();
   });
 });
