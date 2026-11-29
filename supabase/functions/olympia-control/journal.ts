@@ -1,4 +1,4 @@
-type Action = { environment: "development" | "main"; number: number; head: string; base: string; actor: string; issue?: number; tested?: string };
+type Action = { environment: "development" | "main"; number: number; head: string; base: string; actor: string; issue?: number; tested?: string; reviewedBase?: string };
 const api = "/repos/lindkvistfoto-dot/alea-crusaders";
 
 function refName(environment: string, number: number, head: string, base: string) {
