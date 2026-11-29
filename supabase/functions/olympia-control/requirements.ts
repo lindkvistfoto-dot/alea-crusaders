@@ -8,14 +8,44 @@ const filePath = /^(?!\/)(?!.*\.\.)(?!.*\/\/)[\w./-]+$/;
 const migration = /^supabase\/migrations\/(\d{14})_[\w-]+\.sql$/;
 const known: Record<string, any> = {
   "PR-940": {
+    feature: "Kartakademin",
     files: ["features/map/polygon-studio.js", "features/map/kartakademin-renderer.js", "features/map/kartakademin-actions.js"],
     migrations: ["supabase/migrations/20261117225000_arcane_kartakademin.sql"],
   },
   "PR-951": {
+    feature: "Äventyrsvyn",
     files: ["features/map/adventure-hex.js", "features/map/polygon-edit-geometry.js", "features/map/kartakademin-mask.js"],
     migrations: ["supabase/migrations/20261122212206_adventure_map_figures.sql"],
   },
+  "PR-972": {
+    feature: "Objektbiblioteket",
+    files: ["features/map/object-library.js"],
+    migrations: ["supabase/migrations/20261117070000_arcane_object_library.sql",
+      "supabase/migrations/20261123233629_object_library_collections.sql"],
+  },
 };
+
+export function hasBaseDependencies(id: string) {
+  return Object.hasOwn(known,id);
+}
+
+// This early check can disprove readiness. The completed candidate still needs full inventory verification.
+export async function baseDependencyBlocker(item: { id: string; features: string[] }, readBase: () => Promise<any>) {
+  const required = known[item.id];
+  if (!required) return null;
+  const planned = new Set(item.features);
+  const needed = [...required.files, ...required.migrations].filter(path => !planned.has(path));
+  if (!needed.length) return null;
+  const tree = await readBase();
+  if (tree?.truncated !== false || !Array.isArray(tree.tree))
+    throw new Error("LIVE_DEPENDENCY_TREE_UNVERIFIED");
+  const paths = new Set(tree.tree.filter((n: any) => n.type === "blob" && /^100(644|755)$/.test(n.mode)).map((n: any) => n.path));
+  const missing = needed.filter(path => !paths.has(path));
+  if (!missing.length) return null;
+  return { ready: false, blocked: true, stage: "blocked", reasonCode: "LIVE_BASE_DEPENDENCIES_MISSING",
+    message: required.feature + ": LIVE-basen saknar filer som också ligger utanför den planerade ändringen. " +
+      "Förbered en gemensam kandidat med grundfunktionen. Saknas: " + missing.join(", ") + "." };
+}
 function block(detail: string): never { throw new Error("RELEASE_REQUIREMENT: " + detail); }
 export function requirementMessage(code: string) {
   return code.startsWith("RELEASE_REQUIREMENT: ") ? code.slice("RELEASE_REQUIREMENT: ".length) : null;

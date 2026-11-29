@@ -40,6 +40,10 @@ def trial(browser, url, width, height, preview_ok):
     pr = {"number": 41, "title": "Verifiera kandidat", "head": {"sha": HEAD}, "base": {"ref": "development"}, "state": "open"}
     parent = {**pr, "number": 40, "state": "closed", "merged_at": "2026-11-20T12:00:00Z", "merge_commit_sha": HEAD,
               "liveCandidateActive": True, "title": "DEV-merge och LIVE-kandidat"}
+    review = {"number": 988, "title": "Troférummets migration", "draft": True, "state": "open", "base": {"ref": "main"},
+              "head": {"sha": HEAD, "ref": "review/trophy-live-migration", "repo": {"full_name": "lindkvistfoto-dot/alea-crusaders"}},
+              "body": "Underlag för Zeus granskning av databassteget till OLYMPIA PR-987."}
+    old_search = []
     def route(request):
         if request.request.url.startswith("http://127.0.0.1:"):
             return request.continue_()
@@ -49,11 +53,20 @@ def trial(browser, url, width, height, preview_ok):
         actions.append(action)
         result = {"ok": True}
         if action == "pull_request_list":
-            result.update(pullRequests=[pr], historicalCandidates=[{"number": 930, "title": "Äldre bas", "body": "- Source DEV PRs: #927"}])
+            result.update(pullRequests=[pr, review], historicalCandidates=[{"number": 930, "title": "Äldre bas", "body": "- Source DEV PRs: #927"},
+                                      {"number": 943, "title":"Äldre Kartakademin", "body":"- Source DEV PRs: #940"}])
         elif action == "pull_request_candidate_parents":
-            result["pullRequests"] = [parent]
+            result["pullRequests"] = [parent, {**parent,"number":799,"title":"ARCANE Spelmöte"}, {**parent,"number":972,"title":"Objektfabriken"},
+                                      {**parent,"number":940,"title":"Kartakademin","hasBaseDependencies":True}]
         elif action == "pull_request_history":
-            assert request.request.post_data_json["query"] == "927"
+            query = request.request.post_data_json["query"]
+            if query == "":
+                old_search.append(request)
+                return
+            if query == "987":
+                return request.fulfill(json={"ok": True, "pullRequests": [{**parent, "number": 987, "title": "Troférummet"}]},
+                                       headers={"Access-Control-Allow-Origin":"*"})
+            assert query == "927"
             history_reads.append(request)
             if len(history_reads) == 1:
                 return
@@ -63,6 +76,16 @@ def trial(browser, url, width, height, preview_ok):
                           previewUrl=PREVIEW if preview_ok else None, statuses=[], statusSha=HEAD, checkRunsTotalCount=4,
                           checkRuns=[{"name": n, "app": {"id": 85455 if n == "Cloudflare Pages" else 15368}, "head_sha": HEAD,
                                       "status": "completed", "conclusion": "success"} for n in ["check","preview","guard","Cloudflare Pages"]])
+        elif action == "prepare_merged_dev_candidate":
+            assert request.request.post_data_json["pullRequestNumber"] == 987
+            return request.fulfill(status=409,json={"ok":False,"message":"Granska aktuell DEV-version av bildens köfil."},
+                                   headers={"Access-Control-Allow-Origin":"*"})
+        elif action == "auto_candidate_diagnostics" and request.request.post_data_json["pullRequestNumber"] == 799:
+            result["candidate"] = {"ready":False,"published":True,"stage":"published","releasePr":850,
+                                   "liveMergeSha":"c"*40,"publishedSha":"d"*40}
+        elif action == "auto_candidate_diagnostics" and request.request.post_data_json["pullRequestNumber"] in (940,972):
+            result.update(issue={"number":998},candidate={"ready":False,"blocked":True,"stage":"blocked","reasonCode":"LIVE_BASE_DEPENDENCIES_MISSING",
+                          "message":"Objektbiblioteket: förbered en gemensam kandidat med grundfunktionen."})
         elif action == "auto_candidate_diagnostics" and request.request.post_data_json["pullRequestNumber"] == 927:
             assert request.request.post_data_json["testedDevSha"] == "b" * 40
             archive_checks.append(request)
@@ -111,6 +134,41 @@ def trial(browser, url, width, height, preview_ok):
             preview = live.get_by_role("link", name="Förhandsvisa LIVE-kandidat #43")
             assert preview.is_visible() and preview.get_attribute("href") == PREVIEW
             assert live.get_by_role("button", name="Godkänn LIVE").count() == 0
+        published = page.locator("#cards > [data-pr='799']")
+        published.get_by_text("Publicerad", exact=True).wait_for()
+        assert published.locator(".progress .done").count() == 5
+        published.locator("summary").first.click()
+        assert published.locator(".pr-safety-note").is_hidden()
+        assert published.get_by_role("button",name="Godkänn LIVE").count() == 0
+        page.locator("#cards > [data-pr='940']").get_by_text("Blockerad", exact=True).wait_for()
+        blocked = page.locator("#cards > [data-pr='972']")
+        blocked.locator("summary").first.click()
+        blocked.get_by_text("Objektbiblioteket:",exact=False).first.wait_for()
+        assert blocked.locator("[data-live-stage='test'].blocked").count() == 1
+        assert blocked.get_by_role("button",name="Återuppta blockerad LIVE-kandidat").count() == 0
+        review_card = page.locator("#cards > [data-pr='988']")
+        assert review_card.get_by_text("Utkast · databasgranskning").is_visible()
+        assert review_card.get_by_role("link", name="Granska migrationsunderlag").get_attribute("href").endswith("/pull/988/files")
+        assert review_card.get_by_role("button", name="Godkänn LIVE").count() == 0
+        page.locator("#merged-history > summary").click()
+        page.wait_for_function("document.getElementById('history-more').disabled")
+        with page.expect_response(lambda response: response.request.method == "POST" and
+                                  response.request.post_data_json.get("query") == "987"):
+            review_card.get_by_role("button", name="Visa DEV-ärende #987").click()
+        assert page.locator('#history-query').input_value() == "987"
+        row = page.locator('#merged-items [data-prepare-live="987"]')
+        row.wait_for()
+        assert len(old_search) == 1
+        with page.expect_response(lambda response: response.request.method == "POST" and
+                                  response.request.post_data_json.get("query") == ""):
+            old_search[0].fulfill(json={"ok": True, "pullRequests": []},headers={"Access-Control-Allow-Origin":"*"})
+        assert row.is_visible()
+        assert "prepare_merged_dev_candidate" not in actions
+        page.once("dialog", lambda dialog: dialog.accept())
+        row.click()
+        page.locator("#merged-items [data-preparation-status]").get_by_text("Granska aktuell DEV-version",exact=False).wait_for()
+        assert row.is_enabled()
+        assert actions.count("prepare_merged_dev_candidate") == 1
         page.locator("#deployment-status > summary").click()
         page.get_by_text("LIVE · GitHub Pages",exact=False).wait_for()
         page.locator("#old-releases > summary").click()

@@ -42,7 +42,26 @@ function candidatePreviewLink(candidate){
   link.textContent='Förhandsvisa LIVE-kandidat #'+candidate.releasePr;return link;
  }catch(_){return null}
 }
-function candidateBadge(node,label,state){const badge=node.closest('[data-pr]')?.querySelector('.pr-summary .pill');if(!badge)return;badge.textContent=label;badge.className='pill '+state}
+// The status node survives list refreshes. Restore the summary of its current card from the same result.
+const candidateSummaries=new WeakMap();
+function renderCandidateSummary(node){
+ const summary=candidateSummaries.get(node),card=node.closest('[data-pr]');
+ if(!summary||!card)return;
+ const badge=card.querySelector('.pr-summary .pill');
+ if(badge){badge.textContent=summary.label;badge.className='pill '+summary.state}
+ const note=card.querySelector('.pr-safety-note');
+ if(note)note.hidden=summary.published;
+ for(const step of card.querySelectorAll('[data-live-stage]')){
+  const activeTest=step.dataset.liveStage==='test'&&!summary.published;
+  step.classList.toggle('done',summary.published);
+  step.classList.toggle('current',activeTest&&summary.state!=='bad');
+  step.classList.toggle('blocked',activeTest&&summary.state==='bad');
+ }
+}
+function candidateBadge(node,label,state,published=false){
+ candidateSummaries.set(node,{label,state,published});
+ renderCandidateSummary(node);
+}
 window.olympiaV2CheckCandidateStatuses=async(selected=null)=>{
  const targets=selected?[selected]:[...document.querySelectorAll('[data-candidate-status]')];
  if(!targets.length)return;
@@ -51,11 +70,12 @@ window.olympiaV2CheckCandidateStatuses=async(selected=null)=>{
  const runOne=async node=>{
     const number=Number(node.dataset.candidateStatus),sha=node.dataset.mergeSha||'';
     const requestKey=number+'|'+sha;
+    renderCandidateSummary(node);
     if(renderingCandidates.has(node)||(!selected&&(candidateCacheUntil.get(node)||0)>Date.now()))return;
     renderingCandidates.add(node);
     try{
      if(!Number.isSafeInteger(number)||number<1||!/^[a-f0-9]{40}$/i.test(sha)){
-      node.textContent='Kandidatens DEV-mergeversion saknas. Teknisk granskning krävs.';return;
+      candidateBadge(node,'Ej verifierad','bad');node.textContent='Kandidatens DEV-mergeversion saknas. Teknisk granskning krävs.';return;
      }
      let request=candidateRequests.get(requestKey);
      if(!request){
@@ -69,6 +89,7 @@ window.olympiaV2CheckCandidateStatuses=async(selected=null)=>{
      node.replaceChildren();
      const line=document.createElement('p');node.append(line);
      const candidate=result.candidate;
+     candidateBadge(node,'Verifieras','wait');
      // Link only a candidate returned by the verified server diagnostic.
      // Do not infer parentage from PR titles, branch names, or numbers.
      if(Number.isSafeInteger(candidate?.releasePr)&&candidate.releasePr>0){
@@ -88,7 +109,7 @@ window.olympiaV2CheckCandidateStatuses=async(selected=null)=>{
       }
      }
      if(candidate?.published===true){
-      candidateBadge(node,'Publicerad','good');line.className='good';line.textContent='Publicerad i LIVE · verifierad'+(candidate.liveMergeSha?' · '+candidate.liveMergeSha.slice(0,10):'');
+      candidateBadge(node,'Publicerad','good',true);line.className='good';line.textContent='Publicerad i LIVE · verifierad'+(candidate.liveMergeSha?' · '+candidate.liveMergeSha.slice(0,10):'');
      }else if(candidate?.ready===true&&candidate.readinessVersion===3&&candidate.releasePr&&candidate.releaseUrl){
       candidateBadge(node,'Klar för godkännande','good');line.className='good';line.textContent='LIVE-kandidat #'+candidate.releasePr+' · verifierad och redo för granskning.';
       const checks=document.createElement('p');checks.className='good';checks.textContent='✓ Kontroller verifierade för aktuell SHA '+candidate.releasePrSha;node.append(checks);
@@ -132,8 +153,9 @@ window.olympiaV2CheckCandidateStatuses=async(selected=null)=>{
        const link=candidatePreviewLink(candidate);
        if(link)node.append(link);
       }
-      if(candidate.workflowRunUrl&&/^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/actions\/runs\/\d+$/.test(candidate.workflowRunUrl)){
-       const run=document.createElement('a');run.className='action';run.href=candidate.workflowRunUrl;run.target='_blank';run.rel='noopener noreferrer';run.textContent='Visa misslyckad körning';node.append(run);
+      const workflowRunUrl=candidate.candidateRunUrl||candidate.workflowRunUrl;
+      if(workflowRunUrl&&/^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/actions\/runs\/\d+$/.test(workflowRunUrl)){
+       const run=document.createElement('a');run.className='action';run.href=workflowRunUrl;run.target='_blank';run.rel='noopener noreferrer';run.textContent='Visa misslyckad körning';node.append(run);
       }
       const staleBaseline=candidate.reasonCode==='LIVE_BASELINE_CHANGED'||candidate.reasonCode==='CANDIDATE_HEAD_UNATTESTED';
       const blockedRun=candidate.reasonCode==='CANDIDATE_WORKFLOW_BLOCKED';
@@ -170,7 +192,7 @@ window.olympiaV2CheckCandidateStatuses=async(selected=null)=>{
       const compact=document.createElement('p');compact.className=line.className||'muted';compact.textContent=summaryText;
       node.append(compact,details);
      }
-    }catch(error){candidateCacheUntil.delete(node);if(selected)throw error;if(node.isConnected){candidateBadge(node,'Ej verifierad','bad');node.textContent='LIVE-status kunde inte hämtas eller verifieras. '+explainConnection(error)}}
+    }catch(error){candidateCacheUntil.delete(node);if(node.isConnected){candidateBadge(node,'Ej verifierad','bad');node.textContent='LIVE-status kunde inte hämtas eller verifieras. '+explainConnection(error)}if(selected)throw error}
     finally{renderingCandidates.delete(node)}
  };
  await Promise.all(Array.from({length:Math.min(2,targets.length)},async()=>{while(cursor<targets.length){const node=targets[cursor++];await runOne(node)}}));
