@@ -141,3 +141,19 @@ it('resumes the caller\'s exact pending upload when a fresh intent hits staging 
  expect(requests.map(x=>x.path).filter(x=>x==='/functions/v1/hermes-alea')).toHaveLength(1);
  expect(requests.filter(x=>x.path.startsWith('/storage/v1/object/'))).toHaveLength(2);
 });
+
+it('signs the selected trophy display without loading the administration catalog',async()=>{
+ const asset_path='trophy/'+target.id+'.webp';
+ const signed='/object/sign/hermes-alea-display/'+asset_path+'?token=abc.xyz';
+ const calls=[];
+ let response=signed;
+ const client=createHermesAleaClient({targetPolicies:{},request:async(path,options)=>{
+  calls.push([path,options.method,JSON.parse(options.body)]);
+  return Response.json({signedURL:response});
+ }});
+ const row={asset_key:'hermes-alea:'+target.id,asset_path};
+ expect((await client.signDisplayAsset(row)).hermes_alea_signed_path).toBe(signed);
+ expect(calls).toEqual([['/storage/v1/object/sign/hermes-alea-display/'+asset_path,'POST',{expiresIn:3600}]]);
+ response=signed.replace(target.id,'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb');
+ await expect(client.signDisplayAsset(row)).rejects.toThrow('Ogiltig signerad bildadress');
+});
