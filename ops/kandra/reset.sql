@@ -98,10 +98,10 @@ begin
  if part in ('all','combat') then
   -- Release only turn pointers to non-baseline actors in this same campaign, before FK checks.
   update public.combat_instances f set active_actor_id=null,active_responder_id=null
-   where f.campaign_id=c and exists(select from public.combatants a where a.campaign_id=c and
-    a.id in (f.active_actor_id,f.active_responder_id) and not exists (
+   where f.campaign_id=c and exists(select from public.combatants actor where actor.campaign_id=c and
+    actor.id in (f.active_actor_id,f.active_responder_id) and not exists (
     select from kandra.baseline b,jsonb_array_elements(b.snapshot) x
-    where b.rel='public.combatants'::regclass and x->>'id'=a.id::text));
+    where b.rel='public.combatants'::regclass and x->>'id'=actor.id::text));
  end if;
  perform kandra.trim_extras(c,part);
  for a in select * from kandra.baseline where part='all' or area=part order by case when rel='public.adventure_hex_state'::regclass then 12.5 else ordinal end loop
