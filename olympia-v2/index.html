@@ -83,6 +83,46 @@ async function mapLimit(items,limit,fn){
  }));
  return results;
 }
+function archivedReleaseRow(pr){
+ const row=document.createElement('div'), heading=document.createElement('p'), link=document.createElement('a');
+ link.href='https://github.com/lindkvistfoto-dot/alea-crusaders/pull/'+Number(pr.number);
+ link.textContent='#'+pr.number+' '+pr.title;
+ const replacement=(pr.labels||[]).some(label=>String(label.name||'').startsWith('olympia:replaced-by-'));
+ heading.append(link,replacement?' · ersättning registrerad, granska journalen':' · tidigare LIVE-bas, ny verifiering krävs');
+ row.append(heading);
+ const source=Number(String(pr.body||'').match(/^- Source DEV PRs: #([1-9][0-9]*)$/m)?.[1]);
+ if(!Number.isSafeInteger(source)||source<1)return row;
+ const inspect=document.createElement('button'), message=document.createElement('p'), detail=document.createElement('div');
+ const label='Granska senaste beslut för DEV #'+source;
+ inspect.type='button';inspect.textContent=label;
+ message.setAttribute('role','status');message.hidden=true;
+ heading.append(' ',inspect);row.append(message,detail);
+ inspect.onclick=async()=>{
+  if(inspect.disabled)return;
+  inspect.disabled=true;inspect.textContent='Hämtar beslut för DEV #'+source+'…';
+  message.hidden=false;message.textContent='Hämtar DEV #'+source+'…';
+  detail.replaceChildren();
+  try{
+   const response=await window.olympiaV2Request({action:'pull_request_history',query:String(source)});
+   const parent=response.pullRequests?.find(item=>item.number===source&&item.base?.ref==='development'&&item.state==='closed'&&item.merged_at&&/^[a-f0-9]{40}$/.test(item.merge_commit_sha));
+   if(!parent)throw Error('GitHub kunde inte bekräfta mergen av DEV #'+source+'.');
+   detail.innerHTML=await card(parent);
+   if(!row.isConnected)return;
+   detail.firstElementChild.open=true;
+   const status=detail.querySelector('[data-candidate-status]');
+   message.textContent='Hämtar senaste beslutet för DEV #'+source+'…';
+   await window.olympiaV2CheckCandidateStatuses(status);
+   const actions=status.querySelector('.candidate-details');
+   if(actions)actions.open=true;
+   message.hidden=true;inspect.textContent='Uppdatera beslut för DEV #'+source;
+  }catch(error){
+   detail.replaceChildren();
+   message.textContent='Beslutet för DEV #'+source+' kunde inte hämtas. '+window.olympiaV2ReadError(error);
+   inspect.textContent='Försök igen för DEV #'+source;
+  }finally{inspect.disabled=false}
+ };
+ return row;
+}
 async function refresh(preloadedPrList=null){
  if(refreshing)return;
  refreshing=true;pendingChecks=false;
@@ -99,27 +139,7 @@ async function refresh(preloadedPrList=null){
    for(const id of String(pr.body||'').match(/^- Source DEV PRs: (.+)$/m)?.[1].match(/\d+/g)||[])staleParents.delete(Number(id));
   }
   oldReleases.hidden=!old.length;
-  oldReleases.querySelector('div').replaceChildren(...old.map(pr=>{
-    const row=document.createElement('p'),a=document.createElement('a');a.href='https://github.com/lindkvistfoto-dot/alea-crusaders/pull/'+Number(pr.number);a.textContent='#'+pr.number+' '+pr.title;
-    const replacement=(pr.labels||[]).find(label=>String(label.name||'').startsWith('olympia:replaced-by-'));
-    row.append(a,replacement?' · ersättning registrerad, granska journalen':' · tidigare LIVE-bas, ny verifiering krävs');
-    const source=Number(String(pr.body||'').match(/^- Source DEV PRs: #(\d+)$/m)?.[1]);
-    if(source){
-     const inspect=document.createElement('button');inspect.type='button';inspect.textContent='Granska senaste beslut för DEV #'+source;
-     inspect.onclick=async()=>{
-      inspect.disabled=true;
-      try {
-       const response=await window.olympiaV2Request({action:'pull_request_candidate_parents'});
-       const parent=response.pullRequests.find(p=>Number(p.number)===source&&isActiveCandidateParent(p));
-       if(!parent)throw Error('Aktiv beslutsjournal saknas.');
-       const holder=document.createElement('div');holder.innerHTML=await card(parent);
-       const entry=holder.firstElementChild;entry.open=true;row.after(entry);await window.olympiaV2CheckCandidateStatuses?.();
-      }catch(error){inspect.after(document.createTextNode(' '+error.message));inspect.disabled=false}
-     };
-     row.append(' ',inspect);
-    }
-    return row;
-  }));
+  oldReleases.querySelector('div').replaceChildren(...old.map(archivedReleaseRow));
   const cachedParents=cachedActiveCandidateParents().filter(pr=>!staleParents.has(Number(pr.number)));
   writeCachedPrList(data.pullRequests||[]);
   const cachedHidden=Array.isArray(window.olympiaV2HiddenPrNumbers)?window.olympiaV2HiddenPrNumbers:[];
@@ -189,7 +209,7 @@ document.getElementById('deployment-status').addEventListener('toggle',async eve
 });
 const AUTO_REFRESH_ENABLED=false;let refreshing=false,lastRefreshAt=0,candidateRefreshCycle=0;function automaticRefresh(){if(AUTO_REFRESH_ENABLED&&!refreshing&&!document.hidden)refresh()}
 setInterval(()=>{if(document.hidden)return;const interval=pendingChecks?30000:120000;if(Date.now()-lastRefreshAt>=interval)automaticRefresh()},5000);document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-lastRefreshAt>(pendingChecks?30000:120000))automaticRefresh()});
-setInterval(()=>{let stale=false;cards.querySelectorAll('[data-live-verified-at]').forEach(button=>{if(Date.now()-Number(button.dataset.liveVerifiedAt)>=180000)button.disabled=true});cards.querySelectorAll('[data-dev-approve]').forEach(button=>{const verifiedAt=Number(button.dataset.ciVerifiedAt||0);if(verifiedAt&&Date.now()-verifiedAt>=120000){button.disabled=true;const label=button.closest('.lane')?.querySelector('.ci strong');if(label){label.textContent='CI-status måste verifieras igen';label.className='wait'}const light=button.closest('.lane')?.querySelector('.status-light');if(light)light.className='status-light unknown';stale=true}});if(stale)pendingChecks=true},5000);
+setInterval(()=>{let stale=false;document.querySelectorAll('[data-live-verified-at]').forEach(button=>{if(Date.now()-Number(button.dataset.liveVerifiedAt)>=180000)button.disabled=true});cards.querySelectorAll('[data-dev-approve]').forEach(button=>{const verifiedAt=Number(button.dataset.ciVerifiedAt||0);if(verifiedAt&&Date.now()-verifiedAt>=120000){button.disabled=true;const label=button.closest('.lane')?.querySelector('.ci strong');if(label){label.textContent='CI-status måste verifieras igen';label.className='wait'}const light=button.closest('.lane')?.querySelector('.status-light');if(light)light.className='status-light unknown';stale=true}});if(stale)pendingChecks=true},5000);
 let historyPage=0,historyQueryValue='',historyBusy=false;
 async function loadHistory(query=historyQueryValue,page=1,append=false){
  if(historyBusy)return;historyBusy=true;historyQueryValue=query;historyPage=page;historyStatus.textContent='Söker historik via GitHub…';historyMore.disabled=true;
@@ -238,4 +258,4 @@ document.querySelector('#merged-items').addEventListener('click',async event=>{
 });
 window.olympiaV2Refresh=refresh;filter.addEventListener('change',refresh);document.querySelector('#refresh').addEventListener('click',refresh);
 })();
-</script><script src="./session-client.js?v=20261117-shared-session-v1"></script><script src="./dev-approval.js?v=20261129-restoration-v3"></script><script src="./system-alerts.js"></script></body></html>
+</script><script src="./session-client.js?v=20261117-shared-session-v1"></script><script src="./dev-approval.js?v=20261129-archive-read"></script><script src="./system-alerts.js"></script></body></html>
