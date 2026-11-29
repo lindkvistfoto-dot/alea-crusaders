@@ -1,5 +1,5 @@
 import { claimed, claimDecision, replacementLabel } from "./journal.ts";
-import { verifyInventory, requirementMessage } from "./requirements.ts";
+import { baseDependencyBlocker, hasBaseDependencies, verifyInventory, requirementMessage } from "./requirements.ts";
 import { readPublication, checkPreview, readPreviewReceipt, cloudflareCheckUrl } from "./publication.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.58.0";
 import "../_shared/olympia-ci.js";
@@ -240,6 +240,8 @@ async function autoPrepareLiveCandidate(token: string, number: number, actor: st
   } catch (error) {
     if (!(error instanceof Error) || error.message !== "GITHUB_REQUEST_FAILED_404") throw error;
   }
+  const prerequisite = await checkLiveBaseDependencies(token, item);
+  if (prerequisite) return { state: "blocked", message: prerequisite.message };
   try {
     await gh(token, repoPath + "/git/refs", {
       method: "POST",
@@ -400,11 +402,11 @@ function patchRangesOverlap(approvedPatch: unknown, laterPatch: unknown) {
 async function laterChangesOverlapAcceptedPatch(token: string, item: any, laterFiles: any[]) {
   const protectedPaths = new Set(Array.isArray(item.features) ? item.features : []);
   const relevant = laterFiles.filter(file => protectedPaths.has(String(file.filename || "")));
-  if (!relevant.length) return false;
+  if (!relevant.length) return null;
   const approvedPatches = new Map<string, string[]>();
   for (const number of item.release_source_prs || []) {
     const files = await gh(token, "/repos/" + OWNER + "/" + REPO + "/pulls/" + number + "/files?per_page=100");
-    if (!Array.isArray(files) || files.length >= 100) return true;
+    if (!Array.isArray(files) || files.length >= 100) return "PR #" + number;
     for (const file of files) {
       if (protectedPaths.has(String(file.filename || "")) && typeof file.patch === "string") {
         const patches = approvedPatches.get(file.filename) || [];
@@ -416,13 +418,13 @@ async function laterChangesOverlapAcceptedPatch(token: string, item: any, laterF
   for (const file of relevant) {
     const laterPatch = file.patch;
     const accepted = approvedPatches.get(file.filename) || [];
-    if (typeof laterPatch !== "string" || !accepted.length) return true;
+    if (typeof laterPatch !== "string" || !accepted.length) return file.filename;
     for (const acceptedPatch of accepted) {
       const overlap = patchRangesOverlap(acceptedPatch, laterPatch);
-      if (overlap !== false) return true;
+      if (overlap !== false) return file.filename;
     }
   }
-  return false;
+  return null;
 }
 async function hasAcceptedFeatureVersion(token: string, issues: any[], item: any, currentSha: string) {
   const acceptedIssues = issues.filter(issue => {
@@ -574,6 +576,10 @@ async function liveMergePublicationStatus(token: string, mergeSha: string) {
   } catch (_) {
     return { onMain: false, published: false };
   }
+}
+
+function checkLiveBaseDependencies(token: string, item: any) {
+  return baseDependencyBlocker(item, () => gh(token, "/repos/" + OWNER + "/" + REPO + "/git/trees/main?recursive=1"));
 }
 
 async function verifyRequirements(token: string, item: any, pr: any, changes: any[]) {
@@ -823,6 +829,10 @@ async function inspectCandidate(token: string, item: any, issueNumber: number, t
     } catch (_error) { releasePrSha = null; releasePrTreeSha = null; }
   }
   if (!/(?:READY_FOR_REVIEW|READY_FOR_ZEUS_FINAL_APPROVAL)/.test(body) || !treeMatch) {
+    if (blocked) {
+      const prerequisite = await checkLiveBaseDependencies(token, item);
+      if (prerequisite) return { ...prerequisite, candidateRunUrl: runMatch?.[1] || null };
+    }
     const blockedReasonMatch = body.match(/^- Felorsak:\s*(.+)$/im);
     return {
       ready: false,
@@ -900,6 +910,10 @@ async function inspectCandidate(token: string, item: any, issueNumber: number, t
     };
   } catch (error) {
     const code = error instanceof Error ? error.message : "";
+    if (code === "LIVE_BASELINE_CHANGED" || code === "CANDIDATE_HEAD_UNATTESTED") {
+      const prerequisite = await checkLiveBaseDependencies(token, item);
+      if (prerequisite) return { ...prerequisite, releasePr: candidatePr?.number, candidateRunUrl: runMatch?.[1] || null };
+    }
     const transientReadFailure = isTransientCandidateReadError(code);
     console.warn("OLYMPIA candidate verification failed", JSON.stringify({ code: code || "UNKNOWN" }));
     const messages: Record<string, string> = {
@@ -990,7 +1004,7 @@ async function fetchActiveCandidateParents(token: string, botLogin: string) {
       const number = parentNumbers[cursor++];
       const pr = await ghReadWithRetry(token, repoPath + "/pulls/" + number);
       if (pr.state === "closed" && pr.merged_at && pr.base?.ref === "development") {
-        parents.push({ ...pr, liveCandidateActive: true });
+        parents.push({ ...pr, liveCandidateActive: true, hasBaseDependencies: hasBaseDependencies("PR-" + number) });
       }
     }
   });
@@ -1365,7 +1379,7 @@ async function handleRequest(req: Request): Promise<Response> {
             console.warn("OLYMPIA candidate diagnostics failed", error instanceof Error ? error.message : "unknown");
             candidate = { ready: false, blocked: false, message: "Releasebegäran finns. Kandidatens aktuella status kunde inte verifieras; LIVE-beslut förblir låsta." };
           }
-          if (!candidate || candidate.blocked === false) {
+          if (!candidate || (candidate.blocked === false && !candidate.stage && !candidate.ready && !candidate.published)) {
             try {
               const comments = await gh(token, repoPath + "/issues/" + issue.number + "/comments?per_page=100");
               if (!Array.isArray(comments)) throw new Error("CANDIDATE_JOURNAL_INVALID");
@@ -1397,6 +1411,11 @@ async function handleRequest(req: Request): Promise<Response> {
           });
         }
 
+        if (!unlockedIssue) {
+          const prerequisite = await checkLiveBaseDependencies(token, item);
+          if (prerequisite) return json({ ok: true, state: "needs_review", locked: false, requestPresent: false,
+            issue: null, candidate: prerequisite, message: prerequisite.message });
+        }
         return json(unlockedIssue
           ? { ok: true, state: "unlocked_issue", locked: false, requestPresent: false,
               issue: { number: unlockedIssue.number, url: unlockedIssue.html_url },
@@ -1451,6 +1470,7 @@ async function handleRequest(req: Request): Promise<Response> {
         const candidate = await inspectCandidate(token, item, data.candidateIssue, sha);
         const staleBaseline = candidate.reasonCode === "LIVE_BASELINE_CHANGED" || candidate.reasonCode === "CANDIDATE_HEAD_UNATTESTED";
         const blockedRun = candidate.reasonCode === "CANDIDATE_WORKFLOW_BLOCKED" && candidate.blocked === true;
+        if (candidate.reasonCode === "LIVE_BASE_DEPENDENCIES_MISSING") return fail(candidate.message, 409);
         if (!staleBaseline && !blockedRun) {
           return fail("Kandidaten kan byggas om när LIVE-baslinjen ändrats eller dess tidigare releasekontroll blockerats.", 409);
         }
@@ -1848,6 +1868,8 @@ async function handleRequest(req: Request): Promise<Response> {
 
         const item = await workItem(token, "PR-" + data.pullRequestNumber);
         const devRef = await gh(token, repoPath + "/git/ref/heads/development");
+        const prerequisite = await checkLiveBaseDependencies(token, item);
+        if (prerequisite) return fail(prerequisite.message, 409);
         const testedDevSha = String(devRef.object?.sha || "");
         if (!/^[0-9a-f]{40}$/i.test(testedDevSha) ||
             !await verifyReleaseSources(token, item, testedDevSha)) {
@@ -1863,8 +1885,9 @@ async function handleRequest(req: Request): Promise<Response> {
         }
         const sourceFiles = new Set(item.features || []);
         const changedSourceFiles = comparison.files.filter((file: any) => sourceFiles.has(String(file.filename || "")));
-        if (changedSourceFiles.length && await laterChangesOverlapAcceptedPatch(token, item, changedSourceFiles)) {
-          return fail("Överlappande ändringar har ändrats efter DEV-mergen. Granska den aktuella DEV-versionen först.", 409);
+        const overlap = await laterChangesOverlapAcceptedPatch(token, item, changedSourceFiles);
+        if (overlap) {
+          return fail("Överlappande ändringar har ändrats efter DEV-mergen. Granska aktuell DEV-version av " + overlap + " innan en ny kandidat förbereds.", 409);
         }
 
         const [checkResponse, statusResponse] = await Promise.all([
@@ -1882,7 +1905,7 @@ async function handleRequest(req: Request): Promise<Response> {
           ok: true,
           message: liveCandidate.state === "requested"
             ? "DEV-acceptansen registrerades och OLYMPIA förbereder en separat LIVE-kandidat. Ingen LIVE-publicering skedde."
-            : "DEV-acceptansen registrerades. LIVE-förberedelsens status behöver kontrolleras i OLYMPIA.",
+            : liveCandidate.message || "DEV-acceptansen registrerades. LIVE-förberedelsens status behöver kontrolleras i OLYMPIA.",
           acceptance,
           liveCandidate,
           testedDevSha,

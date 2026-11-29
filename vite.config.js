@@ -16,7 +16,7 @@ const cloudflareBranch = process.env.CF_PAGES === "1" ? process.env.CF_PAGES_BRA
 const isDevelopmentBuild = process.env.CF_PAGES === "1"
   ? process.env.CF_PAGES_BRANCH === "development"
   : process.env.ALEA_BUILD_ENV === "development";
-const olympiaReviewBuild = cloudflareBranch && cloudflareBranch.startsWith("repair/olympia-");
+const olympiaReviewBuild = /^(?:repair|fix)\/olympia-/.test(cloudflareBranch || "");
 const developmentOnlyBuildPlugins = (isDevelopmentBuild || olympiaReviewBuild)
   ? [
       copyStaticTree("alea-copy-dev-storage-scope", "dev-storage-scope.js", "dev-storage-scope.js"),

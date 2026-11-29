@@ -3,7 +3,7 @@ import { stripTypeScriptTypes } from 'node:module';
 import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readPublication, checkPreview, readPreviewReceipt } from '../supabase/functions/olympia-control/publication.ts';
-import { verifyInventory, requirementMessage } from '../supabase/functions/olympia-control/requirements.ts';
+import { baseDependencyBlocker, verifyInventory, requirementMessage } from '../supabase/functions/olympia-control/requirements.ts';
 import { claimDecision, claimed, replacementLabel } from '../supabase/functions/olympia-control/journal.ts';
 import '../supabase/functions/_shared/olympia-ci.js';
 
@@ -67,13 +67,13 @@ function scenario() {
     if (path.endsWith('/pulls/45/merge')) {test.merges++; test.events.push('merge'); return {merged:true,sha:'e'.repeat(40)};}
     throw Error('Missing GitHub fixture '+path);
   };
-  const deps = { gh, replacementLabel, ghReadWithRetry:gh, githubToken:async()=> 'test-only', appBotLogin:async()=> 'olympia[bot]',
+  const deps = { baseDependencyBlocker, gh, replacementLabel, ghReadWithRetry:gh, githubToken:async()=> 'test-only', appBotLogin:async()=> 'olympia[bot]',
     readPreviewReceipt, assessCi:globalThis.olympiaCiValidation.assess, verifyInventory, readPublication, claimDecision, claimed, requirementMessage,
     verifiedCandidatePreview:async(_token,sha)=>checkPreview(url,sha), isTransientCandidateReadError:()=>false,
     item, user:{id:'zeus-test',email:'zeus@example.invalid'}, token:'test-only', OWNER:'test',REPO:'test',
     title:()=> 'test', issueBody:()=> 'test', json:x=>x, fail:(message,status)=>({ok:false,message,status}) };
   const code = section('async function pullFiles','async function workItem')+section('async function verifyPublishedManifest','async function liveMergePublicationStatus')+
-    section('async function verifyRequirements','async function verifiedCandidatePreview')+
+    section('function checkLiveBaseDependencies','async function verifiedCandidatePreview')+
     section('async function inspectCandidate','function title(');
   const operation = section('if (data.decision === "final_approval") {','if (data.decision === "pandoras_ask" || data.decision === "release_package")');
   const compile = new Function(...Object.keys(deps),'return ('+stripTypeScriptTypes('function suite(){'+code+'\nreturn {status:()=>inspectCandidate(token,item,42,"'+dev+'"),run:async(data)=>{'+operation+'}}}',{mode:'transform'})+')()');
@@ -140,6 +140,22 @@ describe('isolated release cycles using the decision bridge',()=>{
   it('rejects aliases and unexpected preview branches before approval',async()=>{
     scenario();expect(await checkPreview('https://development.alea-crusaders.pages.dev',head)).toBe(null);
     expect(await checkPreview(url,head,'other')).toBe(null);
+  });
+  it('reports all missing object-library code and migrations before building #972',async()=>{
+    const item={id:'PR-972',features:['features/map/object-categories.js']};
+    const readBase=vi.fn(async()=>({truncated:false,tree:[]}));
+    const blocked=await baseDependencyBlocker(item,readBase);
+    expect(blocked).toMatchObject({ready:false,blocked:true,reasonCode:'LIVE_BASE_DEPENDENCIES_MISSING'});
+    expect(blocked.message).toContain('object-library.js');
+    expect(blocked.message).toContain('object_library_collections.sql');
+    const files=['features/map/object-library.js','supabase/migrations/20261117070000_arcane_object_library.sql',
+      'supabase/migrations/20261123233629_object_library_collections.sql'];
+    const complete={truncated:false,tree:files.map(path=>({path,type:'blob',mode:'100644'}))};
+    expect(await baseDependencyBlocker(item,async()=>complete)).toBeNull();
+    await expect(baseDependencyBlocker(item,async()=>({...complete,truncated:true}))).rejects.toThrow('UNVERIFIED');
+    expect(await baseDependencyBlocker({...item,features:files},readBase)).toBeNull();
+    expect(await baseDependencyBlocker({...item,id:'PR-799'},readBase)).toBeNull();
+    expect(readBase).toHaveBeenCalledTimes(1);
   });
   it('reports the missing foundation in the Kartakademin fix',async()=>{
     await expect(verifyInventory({id:'PR-940',tree:[],changes:[],images:[]})).rejects.toThrow('polygon-studio.js');

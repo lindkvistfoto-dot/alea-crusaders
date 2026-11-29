@@ -72,3 +72,13 @@ En GitHub-administratör kan lägga till regeln i [olympia/main-strict-check.rul
 
 
 Vid felsökning av konfigurationsnamn kan en inloggad administratör köra `GITHUB_REPOSITORY=lindkvistfoto-dot/alea-crusaders bash scripts/olympia/cloudflare-metadata.sh`. Den visar läsbara miljönamn och relevanta konfigurationsnamn. En nekad lista rapporteras separat. Previewjobbet läser inga miljöspecifika Cloudflare-värden. Det äldre manuella arbetsflödet `olympia-reconcile-preview.yml` använder fortfarande Cloudflares läs-API för att registrera en befintlig deployment i GitHub. Det anropas inte av kandidatflödet. En omkörning av en äldre GitHub Actions-körning använder den ursprungliga arbetsflödesversionen.
+
+### Uppföljning efter den första verifierade LIVE-publiceringen
+
+OLYMPIA registrerade slutbeslutet för DEV #927 i journal #996. Release #993 ingick i det publicerade LIVE-manifestet för `fc571ce6cfddc790cabb1cd6d88b7e9760517106`. Den äldre Spelmöte-releasen #850 för DEV #799 är förfader till samma publicerade commit. Kortets tidslinje och anvisning om godkännande följer serverns publiceringsbesked även när kortet ritas om.
+
+Vid separat kandidatförberedelse för en mergad DEV-PR visas resultat eller blockerare bredvid knappen. Om senare DEV-arbete överlappar den granskade ändringen anger svaret berörd fil eller vilket PR-underlag som behöver granskas. För #987 ändrade #989 bildbeställningen för Förödande slag. Databasunderlaget #988 är ett separat utkast.
+
+Kandidatberedningen kontrollerar för de registrerade beroendena för #940, #951 och #972 vilka nödvändiga filer och migrationsfiler som finns i aktuell main eller ingår i den granskade källomfattningen. Vid en saknad grundfunktion visas listan före ett nytt bygge eller ombyggnadsförsök. Befintliga journaler och körningar bevarar den ursprungliga felorsaken. När källunderlaget eller LIVE har ändrats läser bryggan underlaget igen. Ett fullständigt basträd krävs för att kontrollen ska kunna avgöras. Den färdiga kandidatens exakta träd, migrationsregister, resurser, preview och CI verifieras fortsatt inför beslut.
+
+På LIVE-basen ovan saknades objektbibliotekets kod och migrationerna från #908 och #955 som #972 bygger på. Supabase LIVE saknade både `public.arcane_object_definitions` och `public.map_object_category`. Körning 46310027053 stannade först vid en README-konflikt. Nästa steg för en Objektfabriken-release är att avgränsa en gemensam kandidat och verifiera dess databas- och HERMES-underlag. Databasändringar i LIVE kräver ett separat beslut.
