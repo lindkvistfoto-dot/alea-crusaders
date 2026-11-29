@@ -14,7 +14,7 @@ let dir;
 beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'olympia-preview-')); });
 afterEach(() => rmSync(dir, {recursive: true, force: true}));
 
-function stage({report = {}, path = 'asset.txt', html = 'tested entrypoint', digest} = {}) {
+function stage({report = {}, path = 'asset.txt', html = 'tested entrypoint', styles = {}, digest} = {}) {
   const archive = join(dir, 'candidate.zip'), output = join(dir, 'static');
   const data = join(dir, 'data');
   mkdirSync(data);
@@ -23,8 +23,9 @@ function stage({report = {}, path = 'asset.txt', html = 'tested entrypoint', dig
     'import sys,zipfile', 'with zipfile.ZipFile(sys.argv[1],"w") as z:',
     ' z.write(sys.argv[2],"release-candidate.json")', ' z.writestr("package/index.html",sys.argv[4])',
     ' z.writestr("package/_headers","stale headers")', ' z.writestr("package/deployment-manifest.json","old manifest")',
-    ' z.writestr("package/"+sys.argv[3],"tested bytes")'
-  ].join('\n'), archive, join(data, 'release-candidate.json'), path, html]);
+    ' z.writestr("package/"+sys.argv[3],"tested bytes")',
+    ' import json', ' for path, data in json.loads(sys.argv[5]).items(): z.writestr("package/"+path,data)'
+  ].join('\n'), archive, join(data, 'release-candidate.json'), path, html, JSON.stringify(styles)]);
   const actual = createHash('sha256').update(readFileSync(archive)).digest('hex');
   execFileSync('python3', [script, 'stage', archive, output], {
     env: {...process.env, INFO: JSON.stringify({...info, digest: 'sha256:' + (digest ?? actual)})}, stdio: 'pipe'});
@@ -44,7 +45,16 @@ describe('staging a tested release artifact for Cloudflare', () => {
     const out=stage({html:'<script src="./dev-storage-scope.js?v=dev1"></script><script src="./asset.txt"></script>'});
     expect(readFileSync(join(out,'index.html'),'utf8')).toBe('<script src="./asset.txt"></script>');
   });
+  it('keeps the relative base of gallery styles when Vite moves the importing stylesheet', () => {
+    const imports='@import url("./carousel.css?v=4");';
+    const styles={'assets/index-abc.css':imports,'features/material/arcane-gallery.css':imports,
+      'features/material/carousel.css':'.button{background:url("./skin.png")}'};
+    const out=stage({styles});
+    expect(readFileSync(join(out,'assets/carousel.css'),'utf8')).toContain('../features/material/carousel.css');
+    expect(readFileSync(join(out,'features/material/carousel.css'),'utf8')).toBe(styles['features/material/carousel.css']);
+  });
   it.each([
+    ['unattested CSS import', {styles:{'assets/index-abc.css':'@import url("./unknown.css");'}}],
     ['missing script', {html:'<script src="./missing.js"></script>'}],
     ['missing stylesheet', {html:'<link rel="stylesheet" href="./missing.css">'}],
     ['archive digest', {digest:'0'.repeat(64)}],

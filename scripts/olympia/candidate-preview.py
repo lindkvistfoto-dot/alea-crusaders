@@ -118,6 +118,29 @@ class EntryPoints(HTMLParser):
         require(path.is_relative_to(self.root) and path.is_file(), f"Missing static entry point: {url.path}")
 
 
+CSS_IMPORT = re.compile(r"""@import\s+(?:url\(\s*)?["']([^"']+)["']""", re.I)
+
+
+def restore_gallery_imports(dest):
+    # Vite can retain relative imports when moving the gallery CSS to assets/.
+    # Serve a relative import back to the original sheet to preserve the base
+    # URL used by its images, fonts and nested imports.
+    gallery = dest / "features/material/arcane-gallery.css"
+    known = set(CSS_IMPORT.findall(gallery.read_text())) if gallery.is_file() else set()
+    for bundle in (dest / "assets").glob("index-*.css"):
+        for reference in CSS_IMPORT.findall(bundle.read_text()):
+            url = urlsplit(reference)
+            if url.scheme or url.netloc or not url.path:
+                continue
+            target = (bundle.parent / unquote(url.path)).resolve()
+            require(target.is_relative_to(dest.resolve()), "Invalid CSS import")
+            if target.is_file():
+                continue
+            require(reference in known and re.fullmatch(r"\./[A-Za-z0-9_-]+\.css", url.path) and
+                    (gallery.parent / target.name).is_file(), f"Missing bundled CSS dependency: {reference}")
+            target.write_text(f'@import url("../features/material/{target.name}");\n')
+
+
 def verify_entry_points(dest):
     index = dest / "index.html"
     require(index.is_file(), "Missing candidate entry point")
@@ -157,6 +180,7 @@ def stage(info, archive, dest):
             out.parent.mkdir(parents=True, exist_ok=True)
             with package.open(entry) as source, out.open("xb") as sink:
                 shutil.copyfileobj(source, sink)
+    restore_gallery_imports(dest)
     verify_entry_points(dest)
     (dest / "_headers").write_text(f"/*\n  Content-Security-Policy: {CSP}\n")
     (dest / "deployment-manifest.json").write_text(json.dumps(dict(
