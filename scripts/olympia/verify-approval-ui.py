@@ -35,6 +35,7 @@ def trial(browser, url, width, height, preview_ok):
     archive_checks = []
     alert_reads = 0
     candidate_blocked = True
+    mergeability_probe = None
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.add_init_script("""localStorage.setItem('alea:dev:alea_supabase_session_dev',JSON.stringify({
       access_token:'fixture.'+btoa(JSON.stringify({iss:'https://wkiuyklzzroavclnsxna.supabase.co/auth/v1',exp:Date.now()/1000+300}))+'.fixture'
@@ -56,7 +57,8 @@ def trial(browser, url, width, height, preview_ok):
         actions.append(action)
         result = {"ok": True}
         if action == "pull_request_list":
-            result.update(pullRequests=[pr, review, {**pr, "number":971, "title":"Grön CI med mergekonflikt"}], historicalCandidates=[{"number": 930, "title": "Äldre bas", "body": "- Source DEV PRs: #927"},
+            result.update(pullRequests=[pr, review, {**pr, "number":971, "title":"Grön CI med mergekonflikt"},
+                                       {**pr,"number":46,"title":"DEV-status under omräkning"}], historicalCandidates=[{"number": 930, "title": "Äldre bas", "body": "- Source DEV PRs: #927"},
                                       {"number": 943, "title":"Äldre Kartakademin", "body":"- Source DEV PRs: #940"}])
         elif action == "system_alert_list":
             alert_reads += 1
@@ -89,6 +91,9 @@ def trial(browser, url, width, height, preview_ok):
                                       "status": "completed", "conclusion": "success"} for n in ["check","preview","guard","Cloudflare Pages"]])
             if request.request.post_data_json["pullRequestNumber"] == 971:
                 result["pullRequest"].update(mergeable=False,mergeableState="dirty")
+                result["previewUrl"] = None
+            if request.request.post_data_json["pullRequestNumber"] == 46:
+                result["pullRequest"].update(mergeable=mergeability_probe,mergeableState="blocked" if mergeability_probe else "unknown")
                 result["previewUrl"] = None
         elif action == "prepare_merged_dev_candidate":
             assert request.request.post_data_json["pullRequestNumber"] == 987
@@ -143,6 +148,10 @@ def trial(browser, url, width, height, preview_ok):
             page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
             page.locator("#system-alerts").get_by_text(expected,exact=False).filter(visible=True).first.wait_for()
         assert page.locator("#system-alert-indicator").is_hidden()
+        undecided = page.locator("#cards > [data-pr='46']")
+        undecided.locator(".pill").get_by_text("Godkänd CI · mergebarhet ej verifierad",exact=True).wait_for()
+        assert undecided.locator("[data-dev-approve]").is_disabled()
+        mergeability_probe = True
         failed = page.locator("#cards > [data-pr='999']")
         reason = failed.locator("summary [data-live-reason]")
         reason.get_by_text("vite.config.js",exact=False).wait_for()
@@ -153,6 +162,8 @@ def trial(browser, url, width, height, preview_ok):
         page.locator("#refresh").click()
         conflict.locator("summary .pill").wait_for()
         assert actions.count("pull_request_list")==before+1
+        undecided.locator(".pill").get_by_text("Godkänd CI · GitHub blockerar merge",exact=True).wait_for()
+        assert undecided.locator("[data-dev-approve]").is_disabled()
         failed.locator("summary .pill").get_by_text("Ingen ny koddifferens",exact=True).wait_for()
         assert reason.is_hidden() and reason.text_content() == ""
         button = page.locator("[data-dev-approve='41']")

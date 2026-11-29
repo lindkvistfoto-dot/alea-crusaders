@@ -75,7 +75,10 @@ else if(conflict)stage=state==='success'?'Godkänd CI · mergekonflikt i DEV':'M
 else if(state==='success'){
  if(!eligible)stage='PR-versionen eller målgrenen har ändrats';
  else if(!fresh)stage='CI-status behöver verifieras igen';
- else if(!mergeable)stage='Godkänd CI · mergebarhet ej verifierad';
+ else if(!mergeable){
+  const reason={blocked:'GitHub blockerar merge',behind:'PR-grenen ligger efter development',unstable:'GitHub rapporterar instabil mergestatus'}[details.pullRequest?.mergeableState];
+  stage='Godkänd CI · '+(reason||'mergebarhet ej verifierad');
+ }
  else stage='Godkänd CI · preview eller behörighet ej verifierad';
 }
 const notice=pr.draft?'Draft: CI läses först när PR:en är Ready for review.':ready?'Väntar på Zeus DEV-beslut.':conflict?'Lös konflikten mot development och verifiera den nya PR-versionen.':stage;
@@ -101,7 +104,9 @@ const ttl=cached?.pending?30000:120000;
  if(!force&&cached?.promise)return cached.promise;
  const request=window.olympiaV2Request({action:'pull_request_status',pullRequestNumber:Number(id),pullRequestHeadSha:sha}).then(details=>{
   const runs=details.checkRuns||[],statuses=details.statuses||[];
-  const pending=runs.some(run=>run.status!=='completed')||(statuses.length>0&&details.combinedStatusState==='pending');
+  const pr=details.pullRequest;
+  const unresolved=pr?.state==='open'&&!pr.draft&&pr.baseRef==='development'&&pr.headSha===sha&&pr.mergeable!==false&&pr.mergeableState!=='dirty'&&(typeof pr.mergeable!=='boolean'||!pr.mergeableState||pr.mergeableState==='unknown');
+  const pending=unresolved||runs.some(run=>run.status!=='completed')||(statuses.length>0&&details.combinedStatusState==='pending');
   const verified={...details,verifiedAt:Date.now()};
   if(prStatusCache.get(key)?.promise===request)prStatusCache.set(key,{value:verified,at:verified.verifiedAt,pending});
   if(pending)pendingChecks=true;

@@ -157,3 +157,5 @@ Ett hopfällt DEV-kort visar GitHubs kontrollresultat för PR-versionen och mark
 Ett databasunderlag som #988 länkar till migrationsdiffen och källärendet #987. Den uttryckliga källhänvisningen i PR-beskrivningen används för navigering. Releasebeslut förutsätter fortfarande ett verifierat journalunderlag.
 
 Panelen **Akuta systemlarm** visar larmregistrets svar. Ett läsfel visas som okänd status. En lyckad HERMES-körning avser bara den angivna komponenten. För #999 visar kandidatjournal #1001 att körning 143 stoppades när `supabase/functions/olympia-control/index.ts` och `vite.config.js` kolliderade med LIVE. Previewsteget hoppades över.
+
+När GitHub ännu beräknar mergebarheten för en öppen DEV-PR läser statusvyn och godkännandet samma PR igen efter 0,5, 1 och 2 sekunder. Kontrollerna för den testade committen hämtas en gång per statusförfrågan. Ett definitivt svar eller en ändrad PR-version avslutar omkontrollen. Om mergebarheten fortfarande är okänd förblir godkännandet låst. **Uppdatera status** startar en ny kontroll.

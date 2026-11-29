@@ -192,18 +192,31 @@ async function decisionJournal(token: string, login: string) {
     "/issues?state=all&per_page=100&creator=" + encodeURIComponent(login) + "&page=" + page));
   return issues.filter(issue => !issue.pull_request && issue.user?.login === login);
 }
-async function currentDevPullRequest(token: string, number: number, headSha: string) {
-  let pr: any = null;
-  for (let attempt = 0; attempt < 4; attempt++) {
-    pr = await gh(token, "/repos/" + OWNER + "/" + REPO + "/pulls/" + number);
-    if (pr.state !== "open" || pr.draft || pr.base?.ref !== "development" || pr.head?.sha !== headSha || pr.mergeable !== null) break;
-    if (attempt < 3) await new Promise(resolve => setTimeout(resolve, 500));
+function pendingDevMergeability(pr: any) {
+  if (pr.mergeable === false || pr.mergeable_state === "dirty") return false;
+  return typeof pr.mergeable !== "boolean" || !pr.mergeable_state || pr.mergeable_state === "unknown";
+}
+
+async function readDevMergeability(token: string, number: number, headSha: string) {
+  const path = "/repos/" + OWNER + "/" + REPO + "/pulls/" + number;
+  let pr = await ghReadWithRetry(token, path);
+  for (const delay of [500, 1000, 2000]) {
+    if (pr.state !== "open" || pr.draft || pr.base?.ref !== "development" ||
+        pr.head?.sha !== headSha || !pendingDevMergeability(pr)) break;
+    await new Promise(resolve => setTimeout(resolve, delay));
+    pr = await gh(token, path);
   }
+  return pr;
+}
+
+async function currentDevPullRequest(token: string, number: number, headSha: string) {
+  const pr = await readDevMergeability(token, number, headSha);
   if (pr.state !== "open") throw new Error("PR_NOT_OPEN");
   if (pr.draft) throw new Error("PR_IS_DRAFT");
   if (pr.base?.ref !== "development") throw new Error("PR_NOT_TARGETING_DEV");
   if (pr.head?.sha !== headSha) throw new Error("PR_HEAD_CHANGED");
-  if (pr.mergeable === null) throw new Error("PR_MERGEABILITY_UNKNOWN");
+  if (pendingDevMergeability(pr)) throw new Error("PR_MERGEABILITY_UNKNOWN");
+  if (pr.mergeable === false || pr.mergeable_state === "dirty") throw new Error("PR_HAS_CONFLICTS");
   if (pr.mergeable !== true || pr.mergeable_state !== "clean") throw new Error("PR_NOT_MERGEABLE");
   return pr;
 }
@@ -1717,7 +1730,7 @@ async function handleRequest(req: Request): Promise<Response> {
         const path = "/repos/" + OWNER + "/" + REPO;
         const token = await githubToken("pull_request_status");
         const [pr, status, checks] = await Promise.all([
-          ghReadWithRetry(token, path + "/pulls/" + data.pullRequestNumber),
+          readDevMergeability(token, data.pullRequestNumber, data.pullRequestHeadSha),
           ghReadWithRetry(token, path + "/commits/" + data.pullRequestHeadSha + "/status"),
           ghReadWithRetry(token, path + "/commits/" + data.pullRequestHeadSha + "/check-runs?per_page=100"),
         ]);
