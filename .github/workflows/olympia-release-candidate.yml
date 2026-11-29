@@ -650,6 +650,7 @@ jobs:
   publish_preview:
     needs: candidate
     permissions:
+      deployments: read
       actions: read
       contents: read
       issues: write
@@ -658,5 +659,5 @@ jobs:
     with:
       candidate_sha: ${{ needs.candidate.outputs.release_head }}
     secrets:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      OLYMPIA_RELEASE_APP_PRIVATE_KEY: ${{ secrets.OLYMPIA_RELEASE_APP_PRIVATE_KEY }}
+      OLYMPIA_RELEASE_APP_ID: ${{ secrets.OLYMPIA_RELEASE_APP_ID }}
