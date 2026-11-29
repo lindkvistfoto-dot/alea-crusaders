@@ -33,6 +33,8 @@ def trial(browser, url, width, height, preview_ok):
     actions = []
     history_reads = []
     archive_checks = []
+    alert_reads = 0
+    candidate_blocked = True
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.add_init_script("""localStorage.setItem('alea:dev:alea_supabase_session_dev',JSON.stringify({
       access_token:'fixture.'+btoa(JSON.stringify({iss:'https://wkiuyklzzroavclnsxna.supabase.co/auth/v1',exp:Date.now()/1000+300}))+'.fixture'
@@ -42,9 +44,10 @@ def trial(browser, url, width, height, preview_ok):
               "liveCandidateActive": True, "title": "DEV-merge och LIVE-kandidat"}
     review = {"number": 988, "title": "Troférummets migration", "draft": True, "state": "open", "base": {"ref": "main"},
               "head": {"sha": HEAD, "ref": "review/trophy-live-migration", "repo": {"full_name": "lindkvistfoto-dot/alea-crusaders"}},
-              "body": "Underlag för Zeus granskning av databassteget till OLYMPIA PR-987."}
+              "body": "Underlag för Zeus granskning av databassteget till OLYMPIA PR-987. Den här PR:n är ett utkast mot main."}
     old_search = []
     def route(request):
+        nonlocal alert_reads
         if request.request.url.startswith("http://127.0.0.1:"):
             return request.continue_()
         if "/functions/v1/olympia-control" not in request.request.url:
@@ -53,11 +56,19 @@ def trial(browser, url, width, height, preview_ok):
         actions.append(action)
         result = {"ok": True}
         if action == "pull_request_list":
-            result.update(pullRequests=[pr, review], historicalCandidates=[{"number": 930, "title": "Äldre bas", "body": "- Source DEV PRs: #927"},
+            result.update(pullRequests=[pr, review, {**pr, "number":971, "title":"Grön CI med mergekonflikt"}], historicalCandidates=[{"number": 930, "title": "Äldre bas", "body": "- Source DEV PRs: #927"},
                                       {"number": 943, "title":"Äldre Kartakademin", "body":"- Source DEV PRs: #940"}])
+        elif action == "system_alert_list":
+            alert_reads += 1
+            if alert_reads == 2:
+                return request.fulfill(status=503, json={"ok":False,"message":"Larmregistret svarade inte."},
+                                       headers={"Access-Control-Allow-Origin":"*"})
+            alerts = [{"id":"fixture","status":"active","severity":"critical"}] if alert_reads == 3 else []
+            result.update(alerts=alerts, health=[])
         elif action == "pull_request_candidate_parents":
             result["pullRequests"] = [parent, {**parent,"number":799,"title":"ARCANE Spelmöte"}, {**parent,"number":972,"title":"Objektfabriken"},
-                                      {**parent,"number":940,"title":"Kartakademin","hasBaseDependencies":True}]
+                                      {**parent,"number":940,"title":"Kartakademin","hasBaseDependencies":True},
+                                      {**parent,"number":999,"title":"Releasestatus"}]
         elif action == "pull_request_history":
             query = request.request.post_data_json["query"]
             if query == "":
@@ -76,10 +87,19 @@ def trial(browser, url, width, height, preview_ok):
                           previewUrl=PREVIEW if preview_ok else None, statuses=[], statusSha=HEAD, checkRunsTotalCount=4,
                           checkRuns=[{"name": n, "app": {"id": 85455 if n == "Cloudflare Pages" else 15368}, "head_sha": HEAD,
                                       "status": "completed", "conclusion": "success"} for n in ["check","preview","guard","Cloudflare Pages"]])
+            if request.request.post_data_json["pullRequestNumber"] == 971:
+                result["pullRequest"].update(mergeable=False,mergeableState="dirty")
+                result["previewUrl"] = None
         elif action == "prepare_merged_dev_candidate":
             assert request.request.post_data_json["pullRequestNumber"] == 987
             return request.fulfill(status=409,json={"ok":False,"message":"Granska aktuell DEV-version av bildens köfil."},
                                    headers={"Access-Control-Allow-Origin":"*"})
+        elif action == "auto_candidate_diagnostics" and request.request.post_data_json["pullRequestNumber"] == 999:
+            result["candidate"] = ({"ready":False,"blocked":True,"stage":"blocked",
+                 "message":"Konflikt mellan DEV och LIVE i supabase/functions/olympia-control/index.ts och vite.config.js.",
+                 "nextAction":"Granska filerna före ett nytt bygge.",
+                 "candidateRunUrl":"https://github.com/lindkvistfoto-dot/alea-crusaders/actions/runs/46314158312"}
+                 if candidate_blocked else {"ready":False,"stage":"content_present","message":"Källändringen finns i LIVE."})
         elif action == "auto_candidate_diagnostics" and request.request.post_data_json["pullRequestNumber"] == 799:
             result["candidate"] = {"ready":False,"published":True,"stage":"published","releasePr":850,
                                    "liveMergeSha":"c"*40,"publishedSha":"d"*40}
@@ -111,7 +131,31 @@ def trial(browser, url, width, height, preview_ok):
     page.route("**/*", route)
     try:
         page.goto(url)
-        button = page.locator("[data-dev-approve]")
+        conflict = page.locator("[data-pr='971']")
+        conflict.locator("summary .pill").get_by_text("Godkänd CI · mergekonflikt i DEV",exact=True).wait_for()
+        assert conflict.locator(".progress .step").nth(1).get_attribute("class") == "step done"
+        assert conflict.locator(".progress .step").nth(2).get_attribute("class") == "step blocked"
+        assert conflict.locator("[data-dev-approve]").is_disabled()
+        alert_state = page.locator("#system-alert-state")
+        alert_state.get_by_text("Inga aktiva larm",exact=True).wait_for()
+        assert page.locator("#system-alert-indicator").is_hidden()
+        for expected in ["Larmstatus kunde inte verifieras", "1 aktivt larm", "Inga aktiva larm"]:
+            page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+            page.locator("#system-alerts").get_by_text(expected,exact=False).filter(visible=True).first.wait_for()
+        assert page.locator("#system-alert-indicator").is_hidden()
+        failed = page.locator("#cards > [data-pr='999']")
+        reason = failed.locator("summary [data-live-reason]")
+        reason.get_by_text("vite.config.js",exact=False).wait_for()
+        assert "Granska filerna" in reason.inner_text()
+        assert failed.get_attribute("open") is None
+        candidate_blocked = False
+        before=actions.count("pull_request_list")
+        page.locator("#refresh").click()
+        conflict.locator("summary .pill").wait_for()
+        assert actions.count("pull_request_list")==before+1
+        failed.locator("summary .pill").get_by_text("Ingen ny koddifferens",exact=True).wait_for()
+        assert reason.is_hidden() and reason.text_content() == ""
+        button = page.locator("[data-dev-approve='41']")
         button.wait_for(state="attached")
         page.locator("[data-pr='41'] > summary").click()
         assert button.is_enabled() is preview_ok, (width, height, preview_ok)
@@ -142,8 +186,10 @@ def trial(browser, url, width, height, preview_ok):
         assert published.get_by_role("button",name="Godkänn LIVE").count() == 0
         page.locator("#cards > [data-pr='940']").get_by_text("Blockerad", exact=True).wait_for()
         blocked = page.locator("#cards > [data-pr='972']")
+        blocked.locator("summary [data-live-reason]").get_by_text("Objektbiblioteket:",exact=False).wait_for()
+        assert blocked.get_attribute("open") is None
         blocked.locator("summary").first.click()
-        blocked.get_by_text("Objektbiblioteket:",exact=False).first.wait_for()
+        blocked.locator(".pr-body").get_by_text("Objektbiblioteket:",exact=False).first.wait_for()
         assert blocked.locator("[data-live-stage='test'].blocked").count() == 1
         assert blocked.get_by_role("button",name="Återuppta blockerad LIVE-kandidat").count() == 0
         review_card = page.locator("#cards > [data-pr='988']")

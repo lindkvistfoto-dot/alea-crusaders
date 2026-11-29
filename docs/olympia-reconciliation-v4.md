@@ -149,3 +149,11 @@ För de 16 källor som gav identiskt träd finns ett maskinläsbart underlag i i
 De reparerade jämförelserna kördes också mot de 44 blockerade journalerna med en enskild käll-PR. Sex källdifferenser hade redan integrerats (#601, #604, #607, #679, #731 och #796). Sex saknade verifierade grundberoenden. För de övriga 32 krävdes vidare verifiering. En separat kontroll gäller det äldre pilotbeslutet #412 ovan.
 
 CI typkontrollerar hela DEV-bryggan med Deno och dess versionslåsta Supabase-klient. Samma jobb upprepar Git-beräkningen av kvittenserna för redan integrerade källändringar.
+
+## Läsning av ärendekorten
+
+Ett hopfällt DEV-kort visar GitHubs kontrollresultat för PR-versionen och markerar DEV-steget vid mergekonflikt. För en mergad DEV-PR visas kandidatregistrets felorsak och nästa åtgärd direkt på kortet. Öppna kortet för körningslänkar och tillgängliga åtgärder. Knappen **Uppdatera status** läser om den aktiva PR-listan och verifierar PR-kontrollerna igen.
+
+Ett databasunderlag som #988 länkar till migrationsdiffen och källärendet #987. Den uttryckliga källhänvisningen i PR-beskrivningen används för navigering. Releasebeslut förutsätter fortfarande ett verifierat journalunderlag.
+
+Panelen **Akuta systemlarm** visar larmregistrets svar. Ett läsfel visas som okänd status. En lyckad HERMES-körning avser bara den angivna komponenten. För #999 visar kandidatjournal #1001 att körning 143 stoppades när `supabase/functions/olympia-control/index.ts` och `vite.config.js` kolliderade med LIVE. Previewsteget hoppades över.
