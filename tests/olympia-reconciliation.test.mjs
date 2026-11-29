@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { collectPages, candidateReports, deliveredFiles, publicationReceipt } from '../supabase/functions/olympia-control/reconciliation.ts';
+import { collectPages, candidateReports, deliveredFiles, integratedSource, publicationReceipt } from '../supabase/functions/olympia-control/reconciliation.ts';
 
 const sha='a'.repeat(40), tree='b'.repeat(40), app='olympia[bot]';
 function report(id,status,tested=sha,actor='github-actions[bot]') {
@@ -65,4 +65,11 @@ it('reuses a recovery after a lost response and concurrent requests',async()=>{
   await Promise.all([fn('token',998,item,data,run),fn('token',998,item,data,run)]);
   await fn('token',998,item,data,run);
   expect(writes).toBe(1);expect(objects.get(tip).request.attempt).toBe(2);
+});
+
+it('expires a no-delta receipt when either commit, PR or deployed tree changes',()=>{
+  const receipt={published:sha,tree,sources:[{pr:731,source:tree}]};
+  expect(integratedSource(receipt,sha,tree,731,tree)).toBe(true);
+  for(const args of [[tree,tree,731,tree],[sha,sha,731,tree],[sha,tree,732,tree],[sha,tree,731,sha]])
+    expect(integratedSource(receipt,...args)).toBe(false);
 });

@@ -1,4 +1,5 @@
-import { candidateReports, collectPages, deliveredFiles, publicationReceipt } from "./reconciliation.ts";
+import integrated from "./integrated-sources.json" with { type: "json" };
+import { candidateReports, collectPages, deliveredFiles, integratedSource, publicationReceipt } from "./reconciliation.ts";
 import { claimed, claimDecision, replacementLabel } from "./journal.ts";
 import { baseDependencyBlocker, hasBaseDependencies, verifyInventory, requirementMessage } from "./requirements.ts";
 import { readPublication, checkPreview, readPreviewReceipt, cloudflareCheckUrl } from "./publication.ts";
@@ -472,8 +473,17 @@ async function startCandidateRequest(token: string, issueNumber: number, item: a
       throw error;
     }
   };
-  const base = await optional(branchPath);
-  const previousHead = base?.object?.sha;
+  let base = await optional(branchPath);
+  if (!base) {
+    try {
+      await gh(token, api + "/git/refs", {method: "POST", body: JSON.stringify({ref: "refs/heads/" + branch, sha: dev})});
+    } catch (error) {
+      if (!await optional(branchPath)) throw error;
+    }
+    base = await gh(token, branchPath);
+  }
+  const previousHead = base.object?.sha;
+  if (!previousHead) throw new Error("RELEASE_REQUEST_REF_UNVERIFIED");
   const current = previousHead && await optional(api + "/contents/" + path + "?ref=" + previousHead);
   let attempt = 1;
   if (current) {
@@ -498,11 +508,10 @@ async function startCandidateRequest(token: string, issueNumber: number, item: a
   const tree = await post("/git/trees", {base_tree: commit.tree.sha, tree: [
     {path, type: "blob", mode: "100644", content: JSON.stringify(request)}]});
   const result = await post("/git/commits", {message: "olympia: prepare " + item.id + " attempt " + attempt,
-    tree: tree.sha, parents: [previousHead || dev]});
+    tree: tree.sha, parents: [previousHead]});
   try {
-    if (previousHead) await gh(token, api + "/git/refs/heads/" + encodeURIComponent(branch), {
+    await gh(token, api + "/git/refs/heads/" + encodeURIComponent(branch), {
       method: "PATCH", body: JSON.stringify({sha: result.sha, force: false}) });
-    else await post("/git/refs", {ref: "refs/heads/" + branch, sha: result.sha});
   } catch (error) {
     // A timeout can follow a committed write. Re-read the exact winner before returning success.
     const winner = await optional(api + "/contents/" + path + "?ref=" + encodeURIComponent(branch));
@@ -816,6 +825,13 @@ async function reconcileFailure(token: string, item: any, body: string, issue: n
   const branch = await gh(token, api + "/git/ref/heads/main");
   const live = await readPublication("main");
   if (live.source_sha !== branch.object.sha) throw new Error("DEPLOYMENT_MANIFEST_UNVERIFIED");
+  if (live.source_sha === integrated.published && integrated.sources.some(entry => entry.pr === item.pr_number)) {
+    const commit = await gh(token, api + "/git/commits/" + live.source_sha);
+    if (integratedSource(integrated, live.source_sha, commit.tree?.sha, item.pr_number, item.dev_sha))
+      return { ready: false, blocked: false, stage: "content_present", reasonCode: "SOURCE_DELTA_IN_LIVE",
+        message: "Den granskade källändringen ger ingen ny kod på publicerad LIVE. Kontrollera externa resurser och releasehistorik före en ny kandidat.",
+        publishedSha: live.source_sha };
+  }
   if (item.changes?.length && deliveredFiles(item.changes, await immutableTree(token, item.dev_sha), await immutableTree(token, live.source_sha))) {
     return { ready: false, blocked: false, stage: "content_present", reasonCode: "SOURCE_FILES_IN_LIVE",
       message: "Alla berörda filer matchar publicerad LIVE. Granska migrationer, resurser och releasekoppling före en ny kandidat.",
@@ -970,6 +986,11 @@ async function inspectCandidate(token: string, item: any, issueNumber: number, t
     if (code === "LIVE_BASELINE_CHANGED" || code === "CANDIDATE_HEAD_UNATTESTED") {
       const prerequisite = await checkLiveBaseDependencies(token, item);
       if (prerequisite) return { ...prerequisite, releasePr: candidatePr?.number, candidateRunUrl: runMatch?.[1] || null };
+    }
+    if (["LIVE_BASELINE_CHANGED", "CANDIDATE_HEAD_UNATTESTED"].includes(code) &&
+        integrated.sources.some(entry => entry.pr === item.pr_number)) {
+      const state = await reconcileFailure(token, item, body, issueNumber);
+      if (state.stage === "content_present") return { ...state, releasePr: candidatePr?.number };
     }
     const transientReadFailure = isTransientCandidateReadError(code);
     console.warn("OLYMPIA candidate verification failed", JSON.stringify({ code: code || "UNKNOWN" }));
@@ -1433,7 +1454,7 @@ async function handleRequest(req: Request): Promise<Response> {
           let candidate: any = null;
           try {
             candidate = await inspectCandidate(token, item, issue.number, testedDevSha);
-            if (candidate?.blocked || candidate?.ready) {
+            if (candidate?.blocked || candidate?.ready || candidate?.stage === "content_present") {
               candidate = await publishedSibling(token, candidateIssues.map(entry => entry.issue), item, issue.number, testedDevSha, appLogin) || candidate;
             }
           } catch (error) {

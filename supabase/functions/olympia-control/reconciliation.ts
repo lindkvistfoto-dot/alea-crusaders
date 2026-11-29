@@ -42,3 +42,11 @@ export function deliveredFiles(changes: any[], source: Map<string, string>, live
     return source.has(path) && source.get(path) === live.get(path);
   });
 }
+
+
+export function integratedSource(receipt: {published: string, tree: string, sources: {pr: number, source: string}[]},
+    published: string, deployedTree: string, pr: number, source: string) {
+  return sha.test(published) && sha.test(deployedTree) && sha.test(source) &&
+    published === receipt.published && deployedTree === receipt.tree &&
+    receipt.sources.some(entry => entry.pr === pr && entry.source === source);
+}

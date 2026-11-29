@@ -33,7 +33,7 @@ document.addEventListener('click',async event=>{const button=event.target.closes
 const candidateRequests=new Map();
 const candidateCacheUntil=new WeakMap();
 const renderingCandidates=new WeakSet();
-const lifecycleLabels={content_present:'Filer matchar LIVE',preparing:'Förbereds',building:'Byggs',verifying:'Verifieras',ready_for_review:'Klar för granskning',blocked:'Blockerad',approved:'Beslut registrerat',publishing:'Publiceras',awaiting_publication:'Inväntar publicering',failed:'Misslyckad',stale:'Inaktuell',superseded:'Ersatt',cancelled:'Avbruten'};
+const lifecycleLabels={content_present:'Ingen ny koddifferens',preparing:'Förbereds',building:'Byggs',verifying:'Verifieras',ready_for_review:'Klar för granskning',blocked:'Blockerad',approved:'Beslut registrerat',publishing:'Publiceras',awaiting_publication:'Inväntar publicering',failed:'Misslyckad',stale:'Inaktuell',superseded:'Ersatt',cancelled:'Avbruten'};
 function candidatePreviewLink(candidate){
  try{
   const url=new URL(candidate.previewUrl);

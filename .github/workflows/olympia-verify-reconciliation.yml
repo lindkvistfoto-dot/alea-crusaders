@@ -1,0 +1,18 @@
+name: Verify OLYMPIA integrated source receipts
+on:
+  pull_request:
+    paths:
+      - supabase/functions/olympia-control/integrated-sources.json
+      - scripts/olympia/rehearse-candidate.py
+      - .github/workflows/olympia-verify-reconciliation.yml
+permissions:
+  contents: read
+jobs:
+  verify-integrated-sources:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          filter: blob:none
+      - run: python scripts/olympia/rehearse-candidate.py --fetch --verify supabase/functions/olympia-control/integrated-sources.json

@@ -7,7 +7,7 @@ import subprocess
 
 
 def git(*args):
-    return subprocess.run(['git', '--no-lazy-fetch', *args], capture_output=True)
+    return subprocess.run(['git', *args], capture_output=True)
 
 
 def rehearse(live, source):
@@ -25,9 +25,31 @@ def rehearse(live, source):
             'baseline': live, 'source': source, 'tree': tree, 'conflicts': paths}
 
 
+def verify_receipt(path, fetch=False):
+    with open(path, encoding='utf-8') as stream:
+        receipt = json.load(stream)
+    commits = [receipt['published']] + [source['source'] for source in receipt['sources']]
+    if not all(isinstance(value, str) and re.fullmatch(r'[0-9a-f]{40}', value) for value in commits):
+        raise ValueError('Invalid commit in receipt')
+    if fetch:
+        subprocess.run(['git', 'fetch', '--no-tags', '--depth=2', '--filter=blob:none', 'origin', *commits], check=True)
+    for source in receipt['sources']:
+        result = rehearse(receipt['published'], source['source'])
+        if result['state'] != 'no_delta' or result['tree'] != receipt['tree']:
+            raise ValueError('Receipt does not reproduce for PR #' + str(source['pr']))
+    print('Verified', len(receipt['sources']), 'source deltas against', receipt['published'])
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('published_live_sha')
-    parser.add_argument('dev_merge_sha')
+    parser.add_argument('published_live_sha', nargs='?')
+    parser.add_argument('dev_merge_sha', nargs='?')
+    parser.add_argument('--verify')
+    parser.add_argument('--fetch', action='store_true', help='Fetch validated receipt commits from origin')
     args = parser.parse_args()
-    print(json.dumps(rehearse(args.published_live_sha, args.dev_merge_sha), ensure_ascii=False))
+    if args.verify:
+        verify_receipt(args.verify, args.fetch)
+    elif args.published_live_sha and args.dev_merge_sha:
+        print(json.dumps(rehearse(args.published_live_sha, args.dev_merge_sha), ensure_ascii=False))
+    else:
+        parser.error('Supply both SHAs or a receipt to verify')
