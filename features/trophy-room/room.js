@@ -130,7 +130,11 @@ function openHonorInspector(kind,data,trigger){
   const close=makeElement('button','arcane-medal-display-close','×');close.type='button';close.setAttribute('aria-label','Stäng visning');close.addEventListener('click',()=>d.close());
   d.append(close,frame);d.addEventListener('click',e=>{if(e.target===d)d.close()});
   d.addEventListener('cancel',e=>{e.preventDefault();d.close()});
-  d.addEventListener('close',()=>{honorRequest++;honorFocus?.focus?.();honorFocus=null});
+  d.addEventListener('close',()=>{
+   // A previous close event can arrive after the next trophy was opened.
+   if(d.open)return;
+   honorRequest++;honorFocus?.focus?.();honorFocus=null;
+  });
   document.body.append(d);honorDialog=d;
  }
  const d=honorDialog,request=++honorRequest;honorFocus=trigger;
