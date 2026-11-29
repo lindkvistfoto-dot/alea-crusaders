@@ -49,10 +49,44 @@ async function checkAsset(asset: any, project: string) {
     block("HERMES: kontrollera publicerade WebP-bytes för " + asset.asset_key + ".");
 }
 
+async function checkPrivateAsset(asset: any) {
+  const match = /^hermes-alea:([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/.exec(asset.asset_key);
+  if (!match || !hash.test(asset.webp_sha256) || typeof asset.alpha !== "boolean") block("HERMES ALEA: ogiltig derivatidentitet.");
+  // The existing publisher verified private bytes before activation. Its active
+  // projection and unchanged Storage object are required; no signed URL leaves ALEA.
+  const rows = await audit(live, "/database/query/read-only",
+    "select j.output_sha256, a.alpha_preserved from public.hermes_alea_assets a " +
+    "join public.hermes_alea_jobs j on a.asset_key = 'hermes-alea:' || j.id::text " +
+    "join storage.objects o on o.bucket_id='hermes-alea-display' and o.name=a.asset_path " +
+    "where a.publication_status='published' and j.state='activated' and j.verified_at is not null " +
+    "and o.updated_at <= j.verified_at and j.output_path=a.asset_path and j.output_deleted_at is null " +
+    "and j.output_delete_reserved_at is null and j.id='" + match[1] + "'::uuid");
+  if (rows.length !== 1 || rows[0].output_sha256 !== asset.webp_sha256 || rows[0].alpha_preserved !== asset.alpha)
+    block("HERMES ALEA: kontrollera aktivering, bildpekare och verifierat privat derivat för " + asset.asset_key + ".");
+}
+
+async function checkRelation(requirement: any) {
+  const ident = /^[a-z_][a-z0-9_]{0,62}$/;
+  if (!ident.test(requirement.table || "") || ["columns", "indexes", "policies"].some(k =>
+      !Array.isArray(requirement[k]) || requirement[k].some((x: string) => !ident.test(x))) ||
+      typeof requirement.rls !== "boolean") block("Supabase: relationens schemakontrakt är ogiltigt.");
+  const query = "select c.relrowsecurity as rls, " +
+    "array(select a.attname from pg_catalog.pg_attribute a where a.attrelid=c.oid and a.attnum>0 and not a.attisdropped) as columns, " +
+    "array(select i.indexname from pg_catalog.pg_indexes i where i.schemaname='public' and i.tablename=c.relname) as indexes, " +
+    "array(select p.polname from pg_catalog.pg_policy p where p.polrelid=c.oid) as policies " +
+    "from pg_catalog.pg_class c where c.relnamespace='public'::regnamespace and c.relname='" + requirement.table + "'";
+  for (const project of [dev, live]) {
+    const [row] = await audit(project, "/database/query/read-only", query);
+    if (!row || row.rls !== requirement.rls || ["columns", "indexes", "policies"].some(k =>
+        requirement[k].some((name: string) => !row[k]?.includes(name))))
+      block("Supabase: " + project + " saknar begärt schema, index eller RLS för public." + requirement.table + ".");
+  }
+}
+
 export async function verifyInventory({ id, changes, registered, images, tree, readFile, mergedPr }: any) {
   const declaration = registered || {};
   if (!declaration || typeof declaration !== "object" || Array.isArray(declaration) ||
-      Object.keys(declaration).some(k => !["files", "migrations", "assets", "functions", "prs"].includes(k) || !Array.isArray(declaration[k])))
+      Object.keys(declaration).some(k => !["files", "migrations", "assets", "functions", "prs", "relations", "rpcs"].includes(k) || !Array.isArray(declaration[k])))
     block("OLYMPIA: kontrollera beroendefilens format.");
   const required = known[id] || {};
   const names = changes.map((f: any) => f.filename);
@@ -78,14 +112,18 @@ export async function verifyInventory({ id, changes, registered, images, tree, r
     const changed = changes.find((entry: any) => entry.filename === path);
     if (changed && changed.status !== "added") block("Supabase: historisk migration ändras. Förbered en ny framåtriktad migration för " + path + ".");
     const bytes = await readFile(path);
-    const rows = await audit(live, "/database/query/read-only", "select version, encode(sha256(convert_to(array_to_string(statements, chr(10)), 'UTF8')), 'hex') as sha256 from supabase_migrations.schema_migrations where version = '" + version + "'");
-    if (rows.length !== 1 || rows[0].sha256 !== await digest(bytes.buffer))
-      block("Supabase LIVE: kontrollera applicering och exakt SQL-innehåll för " + version + ". Separat databasbeslut krävs vid avvikelse.");
+    const query = "select version, encode(sha256(convert_to(array_to_string(statements, chr(10)), 'UTF8')), 'hex') as sha256 from supabase_migrations.schema_migrations where version = '" + version + "'";
+    const expected = await digest(bytes.buffer);
+    const registries = await Promise.all([dev, live].map(project => audit(project, "/database/query/read-only", query)));
+    for (const [i, rows] of registries.entries()) {
+      if (rows.length !== 1 || rows[0].sha256 !== expected)
+        block("Supabase " + (i === 0 ? "DEV" : "LIVE") + ": kontrollera applicering och exakt SQL-innehåll för " + version + ". Registrera ett separat databasbeslut vid avvikelse.");
+    }
   }
   const functions = declaration.functions || [];
   for (const path of names.filter((p: string) => p.startsWith("supabase/functions/"))) {
     const slug = path.split("/")[2];
-    if (slug === "_shared" || !functions.some((f: any) => f.slug === slug)) block("Edge Functions: registrera berörda LIVE-funktioner och granskade bundle-hashar för " + path + ".");
+    if (slug === "_shared" ? !functions.length || !declaration.files?.some((f: any) => f.path === path && /^[a-f0-9]{40}$/.test(f.blob)) : !functions.some((f: any) => f.slug === slug)) block("Edge Functions: registrera berörda LIVE-funktioner och granskade bundle-hashar för " + path + ".");
   }
   if (functions.length) {
     const deployed = await audit(live, "/functions");
@@ -94,9 +132,22 @@ export async function verifyInventory({ id, changes, registered, images, tree, r
         block("Edge Functions: verifiera LIVE-distributionen av " + f.slug + ".");
     }
   }
-  const assetSensitive = names.some((p: string) => /^(hermes\/core\/queue\/|features\/(?:hermes-|trophy-room\/|honors\/|arcane-gallery\/|party\/|messenger\/|map\/adventure-gallery))/.test(p));
+  const assetSensitive = names.some((p: string) => /^(hermes\/core\/queue\/|features\/(?:hermes-|trophy-room\/|honors\/|arcane-gallery\/|party\/|messenger\/|map\/adventure-gallery|material\/arcane-gallery))/.test(p));
   if (assetSensitive && !Array.isArray(declaration.assets) && !images.length)
     block("HERMES: registrera granskade bildberoenden för " + id + " innan LIVE-beslut.");
-  for (const asset of declaration.assets || []) await checkAsset(asset, live);
+  for (const relation of declaration.relations || []) await checkRelation(relation);
+  for (const rpc of declaration.rpcs || []) {
+    if (!/^[a-z_][a-z0-9_]*$/.test(rpc.name) || !hash.test(rpc.sha256)) block("Supabase: ogiltigt RPC-kontrakt.");
+    const query = "select encode(sha256(convert_to(pg_get_functiondef(p.oid),'UTF8')),'hex') as sha256 from pg_catalog.pg_proc p " +
+      "where p.pronamespace='public'::regnamespace and p.prokind='f' and p.proname='" + rpc.name + "'";
+    for (const project of [dev, live]) {
+      const rows = await audit(project, "/database/query/read-only", query);
+      if (!rows.some(row => row.sha256 === rpc.sha256)) block("Supabase: kontrollera RPC-definitionen för " + rpc.name + " i " + project + ".");
+    }
+  }
+  for (const asset of declaration.assets || []) {
+    if (String(asset?.asset_key).startsWith("hermes-alea:")) await checkPrivateAsset(asset);
+    else await checkAsset(asset, live);
+  }
   for (const asset of images) await checkAsset(asset, dev);
 }

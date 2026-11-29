@@ -24,6 +24,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
       - name: Checkout release request branch
         uses: actions/checkout@v4
         with:
@@ -76,10 +79,11 @@ jobs:
           [[ "$ITEM_ID" =~ ^(PILOT-[0-9]{3}|PR-[1-9][0-9]*)$ && "$TESTED_SHA" =~ ^[0-9a-fA-F]{40}$ ]] || { echo "::error::The request is not bound to a valid OLYMPIA change."; exit 1; }
           ISSUE_JSON="$(gh api "repos/$REPOSITORY/issues/$ISSUE_NUMBER")"
           [[ "$(jq -r '.user.type' <<< "$ISSUE_JSON")" == "Bot" ]] || { echo "::error::Decision was not created by the OLYMPIA server app."; exit 1; }
-          ISSUE_BODY="$(jq -r '.body' <<< "$ISSUE_JSON")"
+          jq -e '.user.login == "olympia-dev-decision-bridge[bot]" and .state == "open" and (.pull_request | not)' <<< "$ISSUE_JSON" >/dev/null
+          ISSUE_BODY="$(jq -r '.body | split("\n### Zeus kommentar")[0]' <<< "$ISSUE_JSON")"
           grep -Fq "OLYMPIA Zeus-beslut" <<< "$ISSUE_BODY"
-          grep -Fq -- "- Ärende-ID: $ITEM_ID" <<< "$ISSUE_BODY"
-          grep -Fq -- "- Testad DEV-commit (full SHA): $TESTED_SHA" <<< "$ISSUE_BODY"
+          grep -Fxq -- "- Ärende-ID: $ITEM_ID" <<< "$ISSUE_BODY"
+          grep -Fxq -- "- Testad DEV-commit (full SHA): $TESTED_SHA" <<< "$ISSUE_BODY"
           [[ "$DECISION" == "pandoras_ask" && "$ISSUE_BODY" == *"- Beslut: PANDORAS ASK"* || "$DECISION" == "release_package" && "$ISSUE_BODY" == *"- Beslut: RELEASEPAKET"* ]] || { echo "::error::The journal decision does not match its release request."; exit 1; }
           QUEUE="$DEV_DIR/olympia/work-items.json"
           if [[ "$ITEM_ID" =~ ^PR-([1-9][0-9]*)$ ]]; then
@@ -89,7 +93,8 @@ jobs:
             SOURCE_PR_SHA="$(jq -r '.merge_commit_sha' <<< "$PR_JSON")"
             mapfile -t SOURCE_PRS < <(printf '%s\n' "$PRIMARY_PR")
             mapfile -t FEATURE_FILES < <(gh api --paginate "repos/$REPOSITORY/pulls/$PRIMARY_PR/files?per_page=100" --jq '.[].filename')
-            ITEM_JSON="$(jq -n --arg id "$ITEM_ID" --arg title "$(jq -r '.title' <<< "$PR_JSON")" --arg sha "$SOURCE_PR_SHA" --argjson pr "$PRIMARY_PR" --argjson files "$(printf '%s\n' "${FEATURE_FILES[@]}" | jq -R . | jq -s .)" '{id:$id,title:$title,ready_for_human_acceptance:true,pr_number:$pr,dev_sha:$sha,release_source_prs:[$pr],features:$files,images:[]}')"
+            SOURCE_IMAGES="$(git -C "$DEV_DIR" show "$SOURCE_PR_SHA:olympia/work-items.json" | jq -ce --arg id "$ITEM_ID" --argjson pr "$PRIMARY_PR" '[.items[] | select(.id==$id)] | if length==0 then [] elif length==1 and .[0].pr_number==$pr and (.[0].images|type)=="array" then .[0].images else error("invalid OLYMPIA asset inventory") end')"
+            ITEM_JSON="$(jq -n --argjson images "$SOURCE_IMAGES" --arg id "$ITEM_ID" --arg title "$(jq -r '.title' <<< "$PR_JSON")" --arg sha "$SOURCE_PR_SHA" --argjson pr "$PRIMARY_PR" --argjson files "$(printf '%s\n' "${FEATURE_FILES[@]}" | jq -R . | jq -s .)" '{id:$id,title:$title,ready_for_human_acceptance:true,pr_number:$pr,dev_sha:$sha,release_source_prs:[$pr],features:$files,images:$images}')"
           else
             ITEM_JSON="$(jq -ce --arg item "$ITEM_ID" '.items[] | select(.id==$item and .ready_for_human_acceptance==true)' "$QUEUE")"
             PRIMARY_PR="$(jq -r '.pr_number // empty' <<< "$ITEM_JSON")"
@@ -432,7 +437,8 @@ jobs:
           TREE="$(git -C "$SOURCE_DIR" rev-parse HEAD^{tree})"
           BRANCH="olympia/${ITEM_ID,,}/issue-$ISSUE_NUMBER-live-$LIVE_SHA"
           AUTH="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
-          git -C "$SOURCE_DIR" -c http.extraheader="$AUTH" push --force origin "HEAD:refs/heads/$BRANCH"
+          PREVIOUS="$(git -C "$SOURCE_DIR" -c http.extraheader="$AUTH" ls-remote --heads origin "refs/heads/$BRANCH" | cut -f1)"
+          git -C "$SOURCE_DIR" -c http.extraheader="$AUTH" push --force-with-lease="refs/heads/$BRANCH:$PREVIOUS" origin "HEAD:refs/heads/$BRANCH"
           echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"
           echo "tree=$TREE" >> "$GITHUB_OUTPUT"
           echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"

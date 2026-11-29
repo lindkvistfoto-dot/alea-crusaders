@@ -26,6 +26,7 @@ function scenario() {
   vi.stubGlobal('fetch', vi.fn(async (input) => {
     const u = new URL(input);
     if (u.host==='api.supabase.com') return Response.json([{version:'20261128000000',sha256:test.migrationHash}]);
+    if (u.origin===url && u.pathname==='/') return new Response(null,{headers:{'Content-Security-Policy':"connect-src 'self'; form-action 'self'"}});
     if (u.origin===url) return Response.json({environment:'preview', branch:'candidate',source_sha:test.preview,deployment_url:url});
     if (u.host==='development.alea-crusaders.pages.dev') return Response.json({environment:'development',branch:'development',source_sha:dev});
     if (u.pathname==='/alea-crusaders/deployment-manifest.json') return Response.json({environment:'main',source_sha:test.published});
@@ -68,7 +69,7 @@ function scenario() {
     verifiedCandidatePreview:async(_token,sha)=>checkPreview(url,sha), isTransientCandidateReadError:()=>false,
     item, user:{id:'zeus-test',email:'zeus@example.invalid'}, token:'test-only', OWNER:'test',REPO:'test',
     title:()=> 'test', issueBody:()=> 'test', json:x=>x, fail:(message,status)=>({ok:false,message,status}) };
-  const code = section('async function verifyPublishedManifest','async function liveMergePublicationStatus')+
+  const code = section('async function pullFiles','async function workItem')+section('async function verifyPublishedManifest','async function liveMergePublicationStatus')+
     section('async function verifyRequirements','async function verifiedCandidatePreview')+
     section('async function inspectCandidate','function title(');
   const operation = section('if (data.decision === "final_approval") {','if (data.decision === "pandoras_ask" || data.decision === "release_package")');
@@ -115,5 +116,69 @@ describe('isolated release cycles using the decision bridge',()=>{
     vi.stubGlobal('fetch',vi.fn(async input=>input.includes('/database/query/read-only')?Response.json(present?[{asset_path:'hermes/system-asset/trial/'+sha+'.webp',app_sha256:sha,alpha_preserved:true}]:[]):new Response(original)));
     await expect(verifyInventory(args)).resolves.toBeUndefined();present=false;
     await expect(verifyInventory(args)).rejects.toThrow('HERMES');
+  });
+});
+
+describe('DEV decision, publication and candidate preparation',()=>{
+  const body=section('if (data.action === "approve_and_merge_dev")','if (data.action === "prepare_merged_dev_candidate")');
+  const payload = {action:'approve_and_merge_dev',pullRequestNumber:40,pullRequestHeadSha:head};
+  function setup({published=true, auth=true, preview=true, grant=true, timeout=false}={}) {
+    const events=[];
+    const data={...payload};
+    const sha='f'.repeat(40);
+    const pr={number:40,head:{sha:head,ref:'test'},base:{sha:base,ref:'development'},state:'open',draft:false,mergeable:true,mergeable_state:'clean'};
+    const gh=async (_token,path,init={})=>{
+      if(path.includes('/check-runs?'))return checked();
+      if(path.endsWith('/status'))return statuses;
+      if(path.endsWith('/pulls/40/merge')){
+        expect(JSON.parse(init.body).sha).toBe(head);events.push('merge');
+        if(timeout) throw Error('GITHUB_REQUEST_FAILED_NETWORK');
+        return {merged:true,sha};
+      }
+      if(path.endsWith('/pulls/40'))return {...pr,merged:timeout,merge_commit_sha:sha};
+      throw Error('Unexpected DEV route');
+    };
+    const deps={
+      data, OWNER:'test',REPO:'test',user:{id:'test',email:'zeus@example.invalid'},
+      gh,ghReadWithRetry:gh,githubToken:async()=>{if(!auth||!grant)throw Error('GITHUB_APP_TOKEN_FAILED_422');return 'test';},
+      currentDevPullRequest:()=>pr,cloudflareCheckUrl:()=>url,checkPreview:async()=>preview?url:null,
+      assessCi:globalThis.olympiaCiValidation.assess,claimDecision:async()=>{events.push('decision')},
+      recordDevAcceptance:async(_token,_pr,_user,tested,original)=>{expect(tested).toBe(sha);expect(original).toBe(head);events.push('accepted');return{testedDevSha:tested}},
+      verifyPublishedManifest:async(_environment,merged)=>{expect(merged).toBe(sha);if(!published)throw Error('DEPLOYMENT_MANIFEST_UNVERIFIED');events.push('published')},
+      autoPrepareLiveCandidate:async()=>{events.push('request');return {state:'requested'}},
+      fail:(message,status)=>({ok:false,message,status}),json:value=>value,
+    };
+    const run = new Function(...Object.keys(deps),'return ('+stripTypeScriptTypes('async function invoke(){'+body+'}',{mode:'transform'})+')()');
+    return {events,run:()=>run(...Object.values(deps))};
+  }
+  it('ties the PR preview, DEV merge, acceptance and next request to the observed commits',async()=>{
+    const h=setup();expect((await h.run()).ok).toBe(true);expect(h.events).toEqual(['decision','merge','accepted','published','request']);
+  });
+  it('recovers a confirmed merge after a timeout without a second merge',async()=>{
+    const h=setup({timeout:true});expect((await h.run()).ok).toBe(true);expect(h.events.filter(s=>s==='merge')).toHaveLength(1);
+  });
+  it('keeps a recorded merge pending when DEV publication has not finished',async()=>{
+    const h=setup({published:false});expect((await h.run()).liveCandidate.state).toBe('awaiting_publication');expect(h.events).not.toContain('request');
+  });
+  it.each([{grant:false},{preview:false}])('refuses an incomplete DEV approval without a write',async(options)=>{
+    const h=setup(options);expect((await h.run()).ok).toBe(false);expect(h.events).toEqual([]);
+  });
+});
+
+describe('isolated DEV session boundary',()=>{
+  const prefix=section('async function handleRequest','    if (data.action === "system_alert_list"');
+  const js=stripTypeScriptTypes(prefix+' return fail("unexpected action",400); } catch {return fail("error",500)} }',{mode:'transform'});
+  const authenticate=new Function('Deno','createClient','isAllowedOrigin','json','fail','PR_PREVIEW_ORIGIN',js+';return handleRequest');
+  const origin='https://development.alea-crusaders.pages.dev';
+  async function session({project='wkiuyklzzroavclnsxna',email='zeus@example.invalid',confirmed=true,bearer='fixture',host=origin}={}) {
+    const env={SUPABASE_URL:'https://'+project+'.supabase.co',SUPABASE_ANON_KEY:'fixture',OLYMPIA_ZEUS_EMAIL:'zeus@example.invalid'};
+    const body=(payload,status=200)=>({payload,status});
+    const runner=authenticate({env:{get:k=>env[k]}},()=>({auth:{getUser:async()=>({data:{user:{email,email_confirmed_at:confirmed?'today':null}}})}}),value=>value===origin,body,(message,status)=>body({message},status),/^https:\/\/[0-9a-f]{8}\./);
+    return runner(new Request(origin,{method:'POST',headers:{Origin:host,Authorization:bearer?'Bearer '+bearer:''},body:JSON.stringify({action:'session_check'})}));
+  }
+  it('accepts only a confirmed allowed account in the DEV project',async()=>{
+    expect((await session()).status).toBe(200);
+    for(const invalid of [{confirmed:false},{email:'other@example.invalid'},{project:'wbmosmkirsitkonejzpg'},{bearer:''},{host:'https://example.invalid'}])
+      expect((await session(invalid)).status).toBeGreaterThanOrEqual(400);
   });
 });

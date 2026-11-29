@@ -35,7 +35,16 @@ export async function checkPreview(value: unknown, sha: string, branch?: string)
     const manifest = await readManifest(origin);
     if (manifest.environment !== "preview" || !manifest.branch || ["main", "development"].includes(manifest.branch) ||
         (branch && manifest.branch !== branch) || manifest.source_sha !== sha ||
-        immutablePreview(manifest.deployment_url) !== origin) return null;
+        (immutablePreview(manifest.deployment_url) !== origin &&
+          (branch || manifest.branch !== "candidate-" + sha || manifest.deployment_url !== ""))) return null;
+    if (!branch) {
+      const page = await fetch(origin + "/", { method: "HEAD", redirect: "error", cache: "no-store", signal: AbortSignal.timeout(8000) });
+      const directives = (page.headers.get("Content-Security-Policy") || "").split(";").map(d => d.trim().split(/\s+/));
+      const connect = directives.find(([name]) => name === "connect-src");
+      const form = directives.find(([name]) => name === "form-action");
+      if (!page.ok || !connect || !form || !connect.slice(1).every(s => ["'self'", "https://wkiuyklzzroavclnsxna.supabase.co", "wss://wkiuyklzzroavclnsxna.supabase.co"].includes(s)) ||
+          form.length !== 2 || form[1] !== "'self'") return null;
+    }
     return origin + "/";
   } catch { return null; }
 }

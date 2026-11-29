@@ -101,7 +101,23 @@ async function refresh(preloadedPrList=null){
   oldReleases.hidden=!old.length;
   oldReleases.querySelector('div').replaceChildren(...old.map(pr=>{
     const row=document.createElement('p'),a=document.createElement('a');a.href='https://github.com/lindkvistfoto-dot/alea-crusaders/pull/'+Number(pr.number);a.textContent='#'+pr.number+' '+pr.title;
-    row.append(a,' · tidigare LIVE-bas, ny verifiering krävs');return row;
+    row.append(a,' · tidigare LIVE-bas, ny verifiering krävs');
+    const source=Number(String(pr.body||'').match(/^- Source DEV PRs: #(\d+)$/m)?.[1]);
+    if(source){
+     const inspect=document.createElement('button');inspect.type='button';inspect.textContent='Granska senaste beslut för DEV #'+source;
+     inspect.onclick=async()=>{
+      inspect.disabled=true;
+      try {
+       const response=await window.olympiaV2Request({action:'pull_request_candidate_parents'});
+       const parent=response.pullRequests.find(p=>Number(p.number)===source&&isActiveCandidateParent(p));
+       if(!parent)throw Error('Aktiv beslutsjournal saknas.');
+       const holder=document.createElement('div');holder.innerHTML=await card(parent);
+       const entry=holder.firstElementChild;entry.open=true;row.after(entry);await window.olympiaV2CheckCandidateStatuses?.();
+      }catch(error){inspect.after(document.createTextNode(' '+error.message));inspect.disabled=false}
+     };
+     row.append(' ',inspect);
+    }
+    return row;
   }));
   const cachedParents=cachedActiveCandidateParents().filter(pr=>!staleParents.has(Number(pr.number)));
   writeCachedPrList(data.pullRequests||[]);

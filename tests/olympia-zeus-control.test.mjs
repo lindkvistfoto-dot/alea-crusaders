@@ -555,7 +555,7 @@ describe('OLYMPIA server-side deployment preflight',()=>{
     const block=page.slice(page.indexOf('async function renderBlockers(){'),page.indexOf('async function renderDecisions(){'));
     expect(edge).toContain('data.action === "deployment_check"');
     expect(edge).toContain('githubToken("deployment_check")');
-    expect(edge).toContain('verifyPublishedManifest("main", liveSha)');
+    expect(edge).toContain('environment("main"), environment("development")');
     expect(edge).toContain('verifyPublishedManifest("development", developmentSha)');
     expect(edge).toContain('? { contents: "read" }');
     expect(block).toContain('window.olympiaAuthenticatedRequest({action:"deployment_check"})');
