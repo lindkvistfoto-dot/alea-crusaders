@@ -40,7 +40,27 @@ function ci(checks,status,sha){const assess=window.olympiaCiValidation?.assess;i
 function step(name,state){return '<div class="step '+state+'">'+safe(name)+'</div>'}
 function activity(id){return '<div class="pr-activity"><div role="status">PR #'+id+' · status uppdaterad</div><button type="button" data-pr-log="'+id+'" aria-label="Visa PR-aktivitetslogg">▤</button></div><details class="pr-log"><summary>Aktivitetslogg</summary><p class="muted">Händelsehistorik visas när en verifierad loggkälla är kopplad. Inga händelser har fabricerats.</p></details>'}
 function link(url,label){return url?'<a class="action" target="_blank" rel="noopener noreferrer" href="'+safe(url)+'">'+safe(label)+' ↗</a>':'<button disabled>'+safe(label)+' · ej tillgänglig</button>'}
+// A review's declared source is a navigation hint. Release decisions use the server journal.
+function databaseReviewSource(pr){
+ if(pr.base?.ref!=='main'||pr.state!=='open'||!pr.head?.ref?.startsWith('review/')||
+    pr.head.repo?.full_name!=='lindkvistfoto-dot/alea-crusaders')return null;
+ const lines=String(pr.body||'').split(/\r?\n/);
+ const ids=new Set();
+ for(const line of lines){
+  const match=/^(?:- OLYMPIA database review for DEV PR: #|Underlag för Zeus granskning av databassteget till OLYMPIA PR-)([1-9]\d*)\.?$/.exec(line);
+  if(match)ids.add(Number(match[1]));
+ }
+ const [source]=ids;
+ return ids.size===1&&Number.isSafeInteger(source)&&source!==pr.number?source:null;
+}
 async function card(pr){const id=pr.number,sha=pr.head.sha;
+const reviewSource=databaseReviewSource(pr);
+if(reviewSource){
+ const files='https://github.com/lindkvistfoto-dot/alea-crusaders/pull/'+Number(id)+'/files';
+ return '<section class="panel" data-pr="'+Number(id)+'"><div class="header"><div><small>PR #'+Number(id)+' · Databasunderlag för DEV #'+reviewSource+'</small><h2>'+safe(pr.title)+'</h2></div><span class="pill wait">'+(pr.draft?'Utkast · databasgranskning':'Databasgranskning')+'</span></div>'+
+  '<p>Migrationen kräver ett separat LIVE-beslut. På DEV-ärendet kan du förbereda releasen.</p>'+
+  '<div class="actions">'+link(files,'Granska migrationsunderlag')+'<button type="button" data-open-dev-history="'+reviewSource+'">Visa DEV-ärende #'+reviewSource+'</button></div></section>';
+}
 if(pr.base?.ref==='main')return '<details class="panel pr-disclosure" data-pr="'+id+'"><summary class="pr-summary"><div class="header"><div><small>PR #'+id+' · LIVE (main)</small><h2>'+safe(pr.title)+'</h2></div><span class="pill wait">LIVE-kandidat · separat verifiering</span></div></summary><div class="pr-body"><p class="notice">LIVE-PR visas för insyn. Slutgodkännande sker endast via det verifierade LIVE-steget på tillhörande DEV-ärende. Ingen DEV-merge tillåts här.</p>'+activity(id)+'</div></details>';
 
 if(pr.merged_at){return '<details class="panel pr-disclosure" data-live-parent="true" data-pr="'+id+'"><summary class="pr-summary"><div class="header"><div><small>PR #'+id+' · development</small><h2>'+safe(pr.title)+'</h2></div><span class="pill wait">LIVE-status kontrolleras</span></div><div class="progress">'+step('Ready','done')+step('Test','done')+step('DEV','done')+step('Test','current')+step('LIVE','')+'</div></summary><div class="pr-body"><div class="notice">DEV-merge bekräftad · '+safe((pr.merge_commit_sha||'').slice(0,12))+'</div><div class="lanes"><section class="lane"><h3>DEV</h3><div class="ci"><span><i class="status-light success"></i><strong class="good">Godkänd och mergad</strong></span></div><button disabled>DEV klart</button></section><section class="lane"><h3>LIVE</h3><div data-candidate-status="'+id+'" data-merge-sha="'+safe(pr.merge_commit_sha||'')+'" role="status"><span class="ci"><span><i class="status-light pending"></i><strong class="wait">Kontrollerar kandidat…</strong></span></span></div></section></div><p class="muted pr-safety-note">LIVE-publicering kräver separat verifiering och godkännande.</p>'+activity(id)+'</div></details>'}
@@ -210,22 +230,37 @@ document.getElementById('deployment-status').addEventListener('toggle',async eve
 const AUTO_REFRESH_ENABLED=false;let refreshing=false,lastRefreshAt=0,candidateRefreshCycle=0;function automaticRefresh(){if(AUTO_REFRESH_ENABLED&&!refreshing&&!document.hidden)refresh()}
 setInterval(()=>{if(document.hidden)return;const interval=pendingChecks?30000:120000;if(Date.now()-lastRefreshAt>=interval)automaticRefresh()},5000);document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-lastRefreshAt>(pendingChecks?30000:120000))automaticRefresh()});
 setInterval(()=>{let stale=false;document.querySelectorAll('[data-live-verified-at]').forEach(button=>{if(Date.now()-Number(button.dataset.liveVerifiedAt)>=180000)button.disabled=true});cards.querySelectorAll('[data-dev-approve]').forEach(button=>{const verifiedAt=Number(button.dataset.ciVerifiedAt||0);if(verifiedAt&&Date.now()-verifiedAt>=120000){button.disabled=true;const label=button.closest('.lane')?.querySelector('.ci strong');if(label){label.textContent='CI-status måste verifieras igen';label.className='wait'}const light=button.closest('.lane')?.querySelector('.status-light');if(light)light.className='status-light unknown';stale=true}});if(stale)pendingChecks=true},5000);
-let historyPage=0,historyQueryValue='',historyBusy=false;
+let historyPage=0,historyQueryValue='',historyBusy=false,historyRequest=0;
 async function loadHistory(query=historyQueryValue,page=1,append=false){
- if(historyBusy)return;historyBusy=true;historyQueryValue=query;historyPage=page;historyStatus.textContent='Söker historik via GitHub…';historyMore.disabled=true;
+ if(historyBusy&&(append||(query===historyQueryValue&&page===historyPage)))return;
+ const request=++historyRequest;
+ historyBusy=true;historyQueryValue=query;historyPage=page;historyStatus.textContent='Söker historik via GitHub…';historyMore.disabled=true;
  try{
   const result=await window.olympiaV2Request({action:'pull_request_history',query,page});
+  if(request!==historyRequest)return;
   const rows=(result.pullRequests||[]).map(pr=>{const merged=Boolean(pr.merged_at||pr.merged);const state=merged?'Mergad':'Stängd';const canPrepare=pr.base?.ref==='development'&&merged;return '<p><a href="'+safe(pr.html_url)+'" target="_blank" rel="noopener">#'+Number(pr.number)+'</a> · '+safe(pr.title)+' <span class="muted">· '+state+(pr.base?.ref==='development'?' · DEV':pr.base?.ref==='main'?' · LIVE':'')+'</span>'+(canPrepare?' <button class="action prepare-live-btn" type="button" data-prepare-live="'+Number(pr.number)+'">Förbered LIVE-kandidat</button>':'')+'</p>'}).join('');
   historyItems.innerHTML=(append?historyItems.innerHTML:'')+rows;
   historyStatus.textContent=(result.totalCount===null?'Visar '+historyItems.querySelectorAll('p').length+' historiska PR.':result.totalCount+' träffar.')+(rows?'':' Inga PR hittades.');
   historyMore.hidden=!result.hasMore;
- }catch(error){historyStatus.textContent='Historiken kunde inte hämtas: '+String(error?.message||error);historyMore.hidden=true}
- finally{historyBusy=false;historyMore.disabled=false}
+ }catch(error){if(request!==historyRequest)return;historyStatus.textContent='Historiken kunde inte hämtas: '+String(error?.message||error);historyMore.hidden=true}
+ finally{if(request===historyRequest){historyBusy=false;historyMore.disabled=false}}
 }
 historyPanel.addEventListener('toggle',()=>{if(historyPanel.open&&!historyPanel.dataset.loaded){historyPanel.dataset.loaded='true';loadHistory('',1,false)}});
 document.querySelector('#history-search').addEventListener('submit',event=>{event.preventDefault();historyPanel.dataset.loaded='true';loadHistory(historyQuery.value.trim(),1,false)});
 historyMore.addEventListener('click',()=>loadHistory(historyQueryValue,historyPage+1,true));
 cards.addEventListener('click', async event => {
+ const source=event.target.closest('[data-open-dev-history]')?.dataset.openDevHistory;
+ if(source){
+  historyPanel.dataset.loaded='true';
+  historyPanel.open=true;
+  historyQuery.value=source;
+  historyItems.replaceChildren();
+  historyMore.hidden=true;
+  historyQuery.focus();
+  historyPanel.scrollIntoView({block:'start'});
+  await loadHistory(source,1,false);
+  return;
+ }
  const button=event.target.closest('[data-draft-toggle]');
  if(!button || button.disabled)return;
  const number=Number(button.dataset.draftToggle),sha=button.dataset.headSha,draft=button.dataset.nextDraft==='true';
