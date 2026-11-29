@@ -33,6 +33,8 @@ describe('LIVE migration history recovery', () => {
     const historical = new Set(manifest.historical_migrations.map((migration) => migration.active_marker.split('/').at(-1)));
     const expected = [...historical, ...manifest.pending_candidate_migrations].sort();
     expect(activeFiles).toEqual(expected);
-    expect(manifest.pending_candidate_migrations).toHaveLength(8);
+    expect(manifest.pending_candidate_migrations).toHaveLength(9);
+    const trophyMigration = await readFile(resolve(migrationsDir, '20261129105521_trophy_room_art_recovery.sql'));
+    expect(createHash('sha256').update(trophyMigration).digest('hex')).toBe('ec113099030ef8493ffefde6394f65164b06dcdb66e31dd02f991cbfcc38ca8f');
   });
 });
