@@ -177,9 +177,10 @@ describe('isolated release cycles using the decision bridge',()=>{
 describe('DEV decision, publication and candidate preparation',()=>{
   const body=section('if (data.action === "approve_and_merge_dev")','if (data.action === "prepare_merged_dev_candidate")');
   const payload = {action:'approve_and_merge_dev',pullRequestNumber:40,pullRequestHeadSha:head};
-  function setup({published=true, auth=true, preview=true, grant=true, timeout=false}={}) {
+  function setup({published=true, auth=true, preview=true, grant=true, timeout=false, expectedBase=undefined, observedBases=[base]}={}) {
     const events=[];
-    const data={...payload};
+    const data={...payload,expectedDevelopmentSha:expectedBase};
+    let baseReads=0;
     const sha='f'.repeat(40);
     const pr={number:40,head:{sha:head,ref:'test'},base:{sha:base,ref:'development'},state:'open',draft:false,mergeable:true,mergeable_state:'clean'};
     const gh=async (_token,path,init={})=>{
@@ -196,6 +197,7 @@ describe('DEV decision, publication and candidate preparation',()=>{
     const deps={
       data, OWNER:'test',REPO:'test',user:{id:'test',email:'zeus@example.invalid'},
       gh,ghReadWithRetry:gh,githubToken:async()=>{if(!auth||!grant)throw Error('GITHUB_APP_TOKEN_FAILED_422');return 'test';},
+      developmentHead:async()=>observedBases[Math.min(baseReads++,observedBases.length-1)],
       currentDevPullRequest:()=>pr,cloudflareCheckUrl:()=>url,checkPreview:async()=>preview?url:null,
       assessCi:globalThis.olympiaCiValidation.assess,claimDecision:async()=>{events.push('decision')},
       recordDevAcceptance:async(_token,_pr,_user,tested,original)=>{expect(tested).toBe(sha);expect(original).toBe(head);events.push('accepted');return{testedDevSha:tested}},
@@ -208,6 +210,16 @@ describe('DEV decision, publication and candidate preparation',()=>{
   }
   it('ties the PR preview, DEV merge, acceptance and next request to the observed commits',async()=>{
     const h=setup();expect((await h.run()).ok).toBe(true);expect(h.events).toEqual(['decision','merge','accepted','published','request']);
+  });
+  it.each([
+    {expectedBase:'c'.repeat(40)},
+    {expectedBase:'invalid'},
+    {observedBases:[base,'c'.repeat(40)]},
+  ])('blocks a changed or invalid DEV base before journaling or merging',async(options)=>{
+    const h=setup(options);expect((await h.run()).ok).toBe(false);expect(h.events).toEqual([]);
+  });
+  it('accepts a confirmed unchanged base from the review',async()=>{
+    const h=setup({expectedBase:base});expect((await h.run()).ok).toBe(true);expect(h.events[0]).toBe('decision');
   });
   it('recovers a confirmed merge after a timeout without a second merge',async()=>{
     const h=setup({timeout:true});expect((await h.run()).ok).toBe(true);expect(h.events.filter(s=>s==='merge')).toHaveLength(1);

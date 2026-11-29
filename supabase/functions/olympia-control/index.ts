@@ -192,18 +192,38 @@ async function decisionJournal(token: string, login: string) {
     "/issues?state=all&per_page=100&creator=" + encodeURIComponent(login) + "&page=" + page));
   return issues.filter(issue => !issue.pull_request && issue.user?.login === login);
 }
-async function currentDevPullRequest(token: string, number: number, headSha: string) {
-  let pr: any = null;
-  for (let attempt = 0; attempt < 4; attempt++) {
-    pr = await gh(token, "/repos/" + OWNER + "/" + REPO + "/pulls/" + number);
-    if (pr.state !== "open" || pr.draft || pr.base?.ref !== "development" || pr.head?.sha !== headSha || pr.mergeable !== null) break;
-    if (attempt < 3) await new Promise(resolve => setTimeout(resolve, 500));
+async function developmentHead(token: string) {
+  const ref = await ghReadWithRetry(token, "/repos/" + OWNER + "/" + REPO + "/git/ref/heads/development");
+  const sha = ref.object?.sha;
+  if (typeof sha !== "string" || !/^[0-9a-f]{40}$/.test(sha)) throw new Error("DEV_BASE_UNVERIFIED");
+  return sha;
+}
+
+function pendingDevMergeability(pr: any) {
+  if (pr.mergeable === false || pr.mergeable_state === "dirty") return false;
+  return typeof pr.mergeable !== "boolean" || !pr.mergeable_state || pr.mergeable_state === "unknown";
+}
+
+async function readDevMergeability(token: string, number: number, headSha: string) {
+  const path = "/repos/" + OWNER + "/" + REPO + "/pulls/" + number;
+  let pr = await ghReadWithRetry(token, path);
+  for (const delay of [500, 1000, 2000]) {
+    if (pr.state !== "open" || pr.draft || pr.base?.ref !== "development" ||
+        pr.head?.sha !== headSha || !pendingDevMergeability(pr)) break;
+    await new Promise(resolve => setTimeout(resolve, delay));
+    pr = await gh(token, path);
   }
+  return pr;
+}
+
+async function currentDevPullRequest(token: string, number: number, headSha: string) {
+  const pr = await readDevMergeability(token, number, headSha);
   if (pr.state !== "open") throw new Error("PR_NOT_OPEN");
   if (pr.draft) throw new Error("PR_IS_DRAFT");
   if (pr.base?.ref !== "development") throw new Error("PR_NOT_TARGETING_DEV");
   if (pr.head?.sha !== headSha) throw new Error("PR_HEAD_CHANGED");
-  if (pr.mergeable === null) throw new Error("PR_MERGEABILITY_UNKNOWN");
+  if (pendingDevMergeability(pr)) throw new Error("PR_MERGEABILITY_UNKNOWN");
+  if (pr.mergeable === false || pr.mergeable_state === "dirty") throw new Error("PR_HAS_CONFLICTS");
   if (pr.mergeable !== true || pr.mergeable_state !== "clean") throw new Error("PR_NOT_MERGEABLE");
   return pr;
 }
@@ -1599,10 +1619,11 @@ async function handleRequest(req: Request): Promise<Response> {
             console.warn("OLYMPIA legacy candidate relation unavailable", JSON.stringify({ requestId, code }));
             return [];
           });
-        const [developmentPrs, livePrs, candidateParents] = await Promise.all([
+        const [developmentPrs, livePrs, candidateParents, developmentSha] = await Promise.all([
           fetchOpenPrs("development"),
           fetchOpenPrs("main"),
           candidateParentsPromise,
+          developmentHead(token).catch(() => null),
         ]);
         const liveHead = livePrs.length ? (await gh(token, repoPath + "/git/ref/heads/main")).object?.sha : null;
         const historicalCandidates = livePrs.filter((pr: any) => {
@@ -1624,7 +1645,7 @@ async function handleRequest(req: Request): Promise<Response> {
           openPrCount: open.length,
           returnedCount: pullRequests.length,
         }));
-        return json({ ok: true, pullRequests, historicalCandidates });
+        return json({ ok: true, pullRequests, historicalCandidates, developmentSha });
       } catch (error) {
         const code = error instanceof Error ? error.message : "UNKNOWN";
         console.error("OLYMPIA GitHub PR list failed", JSON.stringify({ requestId, elapsedMs: Math.round(performance.now() - requestStartedAt), code }));
@@ -1717,23 +1738,25 @@ async function handleRequest(req: Request): Promise<Response> {
         const path = "/repos/" + OWNER + "/" + REPO;
         const token = await githubToken("pull_request_status");
         const [pr, status, checks] = await Promise.all([
-          ghReadWithRetry(token, path + "/pulls/" + data.pullRequestNumber),
+          readDevMergeability(token, data.pullRequestNumber, data.pullRequestHeadSha),
           ghReadWithRetry(token, path + "/commits/" + data.pullRequestHeadSha + "/status"),
           ghReadWithRetry(token, path + "/commits/" + data.pullRequestHeadSha + "/check-runs?per_page=100"),
         ]);
         if (pr.head?.sha !== data.pullRequestHeadSha) return fail("PR-versionen har ändrats. Uppdatera listan och hämta status igen.", 409);
         let previewUrl = null;
+        let developmentSha: string | null = null;
         if (pr.state === "open" && pr.draft === false && pr.base?.ref === "development" &&
             pr.mergeable === true && pr.mergeable_state === "clean" && assessCi(checks, status, pr.head.sha).state === "success") {
           previewUrl = await checkPreview(cloudflareCheckUrl(checks, pr.head.sha), pr.head.sha, pr.head.ref);
           if (previewUrl) {
+            developmentSha = await developmentHead(token);
             const permission = await githubToken("approve_and_merge_dev");
             if (await claimed(gh, permission, "development", pr.number, pr.head.sha, pr.base.sha))
               return fail("DEV-beslutet finns i journalen. Kontrollera PR och mergeutfall före nytt beslut.", 409);
           }
         }
         return json({
-          ok: true, previewUrl,
+          ok: true, previewUrl, developmentSha,
           pullRequest: { state: pr.state, draft: pr.draft, baseRef: String(pr.base?.ref || ""), headSha: String(pr.head?.sha || ""), mergeable: pr.mergeable, mergeableState: pr.mergeable_state },
           statuses: Array.isArray(status.statuses) ? status.statuses : [],
           combinedStatusState: String(status.state || 'unknown'),
@@ -1781,6 +1804,9 @@ async function handleRequest(req: Request): Promise<Response> {
         stage = "pr_validation";
         const path = "/repos/" + OWNER + "/" + REPO;
         const pr = await currentDevPullRequest(token, data.pullRequestNumber, data.pullRequestHeadSha);
+        // Older clients do not send a reviewed base. Bind their decision to the branch observed at preflight.
+        const reviewedBase = data.expectedDevelopmentSha === undefined ? await developmentHead(token) : data.expectedDevelopmentSha;
+        if (typeof reviewedBase !== "string" || !/^[0-9a-f]{40}$/.test(reviewedBase)) throw new Error("DEV_BASE_UNVERIFIED");
         stage = "ci_validation";
         const [checks, status] = await Promise.all([
           ghReadWithRetry(token, path + "/commits/" + data.pullRequestHeadSha + "/check-runs?per_page=100"),
@@ -1789,7 +1815,8 @@ async function handleRequest(req: Request): Promise<Response> {
         const assessment = assessCi(checks, status, data.pullRequestHeadSha);
         if (assessment.state !== "success") throw new Error(assessment.code);
         if (!await checkPreview(cloudflareCheckUrl(checks, pr.head.sha), pr.head.sha, pr.head.ref)) throw new Error("PR_PREVIEW_UNVERIFIED");
-        await claimDecision(gh, token, { environment: "development", number: pr.number, head: pr.head.sha, base: pr.base.sha, actor: user.id });
+        if (await developmentHead(token) !== reviewedBase) throw new Error("DEV_BASE_CHANGED");
+        await claimDecision(gh, token, { environment: "development", number: pr.number, head: pr.head.sha, base: pr.base.sha, actor: user.id, reviewedBase });
         stage = "github_merge";
         let mergeSha = "";
         try {
@@ -1858,6 +1885,8 @@ async function handleRequest(req: Request): Promise<Response> {
           PR_NOT_OPEN: "PR:en är inte längre öppen. Uppdatera OLYMPIA för aktuell status.",
           PR_IS_DRAFT: "PR:en är fortfarande ett utkast och kan inte godkännas.",
           PR_NOT_TARGETING_DEV: "PR:en riktar sig inte till development.",
+          DEV_BASE_CHANGED: "Development har ändrats sedan granskningen. Uppdatera status före ett nytt beslut.",
+          DEV_BASE_UNVERIFIED: "Den granskade DEV-basen kunde inte verifieras. Uppdatera status.",
           PR_HEAD_CHANGED: "PR:en har ändrats sedan den visades. Uppdatera OLYMPIA och granska den nya versionen.",
           PR_MERGEABILITY_UNKNOWN: "GitHub kunde inte fastställa mergebarheten efter flera uppdateringar. Försök igen om en stund.",
           PR_HAS_CONFLICTS: "PR:en har konflikter och behöver rättas innan DEV-merge.",
