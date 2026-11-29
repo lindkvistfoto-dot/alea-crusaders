@@ -58,19 +58,17 @@ begin
  if result is null then raise exception 'Unknown reset area';end if;
  return result;
 end $$;
--- No RPC or grants. Data changes require serializable isolation and a fresh operator decision.
-create or replace function kandra.reset(c uuid,part text,observed text,confirmation text)
-returns void language plpgsql set search_path='' as $$
-declare a kandra.baseline; item jsonb; child record; used boolean; predicate text; assignments text; field_list text; n int;
+-- Check every incoming FK before pruning an extra row. A future dependency fails closed.
+create or replace function kandra.trim_extras(c uuid,part text) returns void language plpgsql set search_path='' as $$
+declare a kandra.baseline; item jsonb; child record; used boolean; predicate text;
 begin
  perform kandra.assert_dev(c);
- if current_setting('transaction_isolation')<>'serializable' or confirmation is distinct from 'ÅTERSTÄLL KANDRA' then
-   raise exception 'A deliberate serializable Kandra reset is required';end if;
- perform pg_advisory_xact_lock(hashtextextended(c::text,0));
- if observed is distinct from kandra.fingerprint(c,part) then raise exception 'Kandra changed: review again'; end if;
  -- Refuse unhandled dependencies instead of cascading across a campaign or beyond the chosen area.
  for a in select * from kandra.baseline where part='all' or area=part order by ordinal desc loop
   select string_agg(format('base->%L = to_jsonb(t)->%L',k,k),' and ') into predicate from unnest(a.keys) k;
+  if a.rel='public.adventure_map_figures'::regclass then
+   predicate:=predicate||' and (base-''updated_at'')=(to_jsonb(t)-''updated_at'')';
+  end if;
   for item in execute format('select to_jsonb(t) from %s t where (%s) and not exists
     (select from jsonb_array_elements($2) base where %s) for update',a.rel,a.scope,predicate) using c,a.snapshot loop
    for child in select fk.conrelid::regclass rel,string_agg(format('child.%I = parent.%I',ca.attname,pa.attname),' and ') cond
@@ -86,8 +84,33 @@ begin
    execute format('delete from %s t where (%s) and %s',a.rel,a.scope,predicate) using c,item;
   end loop;
  end loop;
- for a in select * from kandra.baseline where part='all' or area=part order by ordinal loop
+end $$;
+-- No RPC or grants. Data changes require serializable isolation and a fresh operator decision.
+create or replace function kandra.reset(c uuid,part text,observed text,confirmation text)
+returns void language plpgsql set search_path='' as $$
+declare a kandra.baseline; item jsonb; child record; used boolean; predicate text; assignments text; field_list text; n int;
+begin
+ perform kandra.assert_dev(c);
+ if current_setting('transaction_isolation')<>'serializable' or confirmation is distinct from 'ÅTERSTÄLL KANDRA' then
+   raise exception 'A deliberate serializable Kandra reset is required';end if;
+ perform pg_advisory_xact_lock(hashtextextended(c::text,0));
+ if observed is distinct from kandra.fingerprint(c,part) then raise exception 'Kandra changed: review again'; end if;
+ if part in ('all','combat') then
+  -- Release only turn pointers to non-baseline actors in this same campaign, before FK checks.
+  update public.combat_instances f set active_actor_id=null,active_responder_id=null
+   where f.campaign_id=c and exists(select from public.combatants a where a.campaign_id=c and
+    a.id in (f.active_actor_id,f.active_responder_id) and not exists (
+    select from kandra.baseline b,jsonb_array_elements(b.snapshot) x
+    where b.rel='public.combatants'::regclass and x->>'id'=a.id::text));
+ end if;
+ perform kandra.trim_extras(c,part);
+ for a in select * from kandra.baseline where part='all' or area=part order by case when rel='public.adventure_hex_state'::regclass then 12.5 else ordinal end loop
+  -- Reconcile natural notification side effects before restoring sender/recipient history.
+  if a.rel='public.messenger_threads'::regclass and part='all' then perform kandra.trim_extras(c,'messages');end if;
   if kandra.semantic(kandra.rows_for(a.rel,a.scope))=kandra.semantic(a.snapshot) then continue;end if;
+  if a.rel='public.combat_instances'::regclass then
+   select coalesce(jsonb_agg(x||'{"active_actor_id":null,"active_responder_id":null}'),'[]') into a.snapshot from jsonb_array_elements(a.snapshot) x;
+  end if;
   select string_agg(format('t.%I=b.%I',k,k),' and ') into predicate from unnest(a.keys) k;
   select string_agg(format('%I=b.%I',attname,attname),',') into assignments from pg_attribute
    where attrelid=a.rel and attnum>0 and not attisdropped and attgenerated='' and attidentity=''
@@ -103,7 +126,19 @@ begin
   execute format('insert into %s(%s) overriding system value select %s from jsonb_populate_recordset(null::%s,$2) b
     where not exists(select from %s t where (%s) and %s)',a.rel,field_list,field_list,a.rel,a.rel,a.scope,predicate)
     using c,a.snapshot;
+  if a.rel='public.messenger_messages'::regclass then
+   -- Inserts stamp the current meeting; restore the immutable historical section after insertion.
+   update public.messenger_messages m set period=b.period,period_session=b.period_session
+   from jsonb_populate_recordset(null::public.messenger_messages,a.snapshot) b,public.messenger_threads t
+   where m.seq=b.seq and m.thread_id=t.id and t.campaign_id=c and (m.period,m.period_session) is distinct from (b.period,b.period_session);
+  end if;
  end loop;
+ if part in ('all','combat') then
+  update public.combat_instances f set active_actor_id=b.active_actor_id,active_responder_id=b.active_responder_id
+  from kandra.baseline base cross join lateral jsonb_populate_recordset(null::public.combat_instances,base.snapshot) b
+  where base.rel='public.combat_instances'::regclass and f.campaign_id=c and f.id=b.id and
+   (f.active_actor_id,f.active_responder_id) is distinct from (b.active_actor_id,b.active_responder_id);
+ end if;
  select count(*) into n from kandra.baseline where (part='all' or area=part) and
    kandra.semantic(kandra.rows_for(rel,scope))<>kandra.semantic(snapshot);
  if n<>0 then raise exception 'Baseline mismatch: entire reset rolled back';end if;

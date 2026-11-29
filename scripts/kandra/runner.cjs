@@ -43,24 +43,50 @@ async function main() {
         run.assertions.push('normal login, scoped roster and role');
         const time=Date.now();
         await page.locator('#mapNavBtn').evaluate(b=>b.click());
-        await page.waitForFunction(()=>activeCampaignMap?.name==='Barrikadgatan'&&document.querySelector('#mapImage')?.naturalWidth===1100,null,{timeout:90000});
+        await page.waitForFunction(()=>activeCampaignMap?.name==='Barrikadgatan'&&!adventureLoading&&document.querySelector('#mapImage')?.naturalWidth===1100&&document.querySelectorAll('[data-figure-id]').length>=4,null,{timeout:90000});
         run.metrics.mapMs=Date.now()-time;
         const managers=await page.evaluate(()=>adventureCanManage());
         assert.equal(managers,role==='sl');
         const areas=await page.evaluate(()=>campaignMapAreas.length);
         assert.equal(areas,role==='sl'?2:1);
         run.assertions.push('map image decoded, SL/player area projection');
+        await page.evaluate(()=>openMapLocationInfoByArea(campaignMapAreas.find(a=>a.status==='explored').id));
+        await page.locator('#explorerGallery .eg-stage img:visible').waitFor();
+        assert.equal(await page.locator('#explorerGallery .eg-location .eg-thumbs button').count(),role==='sl'?2:1);
+        await page.locator('#explorerGallery [data-do=full]').click();
+        await page.locator('.explorer-image-viewer[open] img').waitFor();
+        await capture(page,role+'-gallery',run);
+        await page.locator('.explorer-image-viewer button').click();
+        run.assertions.push('visible gallery audience and fullscreen');
         for(const [layout,[width,height]] of Object.entries(sizes)){
           await page.setViewportSize({width,height});
           await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
           await capture(page,role+'-'+layout+'-utforskning',run);
         }
-        await page.setViewportSize({width:1440,height:960});
+        const combatStart=Date.now();
+        await page.evaluate(()=>selectAdventureMap(campaignMaps.find(m=>m.name==='Katakomberna').id,{free:true}));
+        const frame=page.frameLocator('iframe.adventure-encounter-frame');
+        await frame.locator('.combat-token-group').first().waitFor({timeout:90000});
+        run.metrics.explorationToPreparedCombatMs=Date.now()-combatStart;
+        for(const [layout,[width,height]] of Object.entries(sizes)){
+          await page.setViewportSize({width,height});
+          await capture(page,role+'-'+layout+'-strid',run);
+        }
+        await page.evaluate(()=>selectAdventureMap(campaignMaps.find(m=>m.name==='Barrikadgatan').id,{free:true}));
+        await page.waitForFunction(()=>!document.querySelector('.adventure-encounter-frame')&&!adventureLoading);
+        await page.setViewportSize({width:390,height:844});
         const rail=page.locator('#partyRail');
         await rail.locator('#grip').click();
         await rail.locator('.member .face').first().waitFor();
         await capture(page,role+'-party',run);
+        await rail.locator('.member .face').last().click();
+        await rail.locator('.party-details:not([inert])').waitFor();
+        await rail.getByText('Meddelanden',{exact:true}).last().click();
+        await rail.locator('.party-channels:visible').waitFor();
+        await capture(page,role+'-messenger',run);
         await rail.locator('#grip').click();
+        await rail.locator('#grip').click();
+        await page.setViewportSize({width:1440,height:960});
         const characters=Date.now();
         await page.locator('#landingCharactersNavBtn').evaluate(b=>b.click());
         await page.locator('#cards').getByText('Mira Glöd',{exact:true}).first().waitFor();
@@ -68,6 +94,8 @@ async function main() {
         await capture(page,role+'-rollpersoner',run);
         await page.locator('#trophyRoomNavBtn').evaluate(b=>b.click());
         await page.locator('#trophyRoomPage:visible, #trophyRoom:visible, #trophyPage:visible').first().waitFor();
+        if(role==='magiker')await page.locator('#trophyRoomCharacter').selectOption('kandra-magiker');
+        await page.waitForFunction(()=>document.querySelector('#trophyRoomViewport')?.dataset.ready==='true'&&document.querySelector('#trophyRoomImage')?.naturalWidth>0);
         await capture(page,role+'-trofer',run);
         run.metrics.restRequests=apiCount;
         run.metrics.realtimeSockets=channels;
@@ -88,7 +116,7 @@ async function main() {
   console.log(JSON.stringify(report));
 }
 async function capture(page,name,run){
-  await page.screenshot({path:path.join(output,name+'.png'),animations:'disabled',mask:[page.locator('#sessionUser:visible'),page.locator('#loginPassword:visible')]});
+  await page.screenshot({timeout:30000,path:path.join(output,name+'.png'),animations:'disabled',mask:[page.locator('#sessionUser:visible'),page.locator('#loginPassword:visible')]});
   run.captures.push(name+'.png');
 }
 main().catch(e=>{console.error(e.message);process.exitCode=1;});

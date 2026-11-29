@@ -16,11 +16,11 @@ Permanent spelbar referens för ALEA DEV. Lägg till `?campaign=573a14eb-6ffe-40
 
 ## Första installation och grundtillstånd
 
-`ops/kandra/install.sql`, `seed.sql` och `reset.sql` körs i denna ordning via DEV-operatörsanslutningen. De ligger utanför produktens migrationskatalog. Installationen verifierar DEV-klustrets systemidentifierare och kampanjens UUID före ändringar. En flytt av databasen kräver ny verifiering av klusteridentiteten. Upprepade anrop skriver inte över det installerade grundtillståndet. Referenstabeller och funktioner i schemat `kandra` är operatörsprivata. Testlösenorden skapas slumpmässigt vid första installationen och bevaras i DEV Vault. Endast testidentiteternas fyra namngivna värden behöver läsas inför en provkörning.
+`ops/kandra/install.sql`, `seed.sql` samt `reference-encounter.sql` och `reset.sql` körs i denna ordning via DEV-operatörsanslutningen. De ligger utanför produktens migrationskatalog. Installationen verifierar DEV-klustrets systemidentifierare och kampanjens UUID före ändringar. En flytt av databasen kräver ny verifiering av klusteridentiteten. Upprepade anrop skriver inte över det installerade grundtillståndet. Referenstabeller och funktioner i schemat `kandra` är operatörsprivata. Testlösenorden skapas slumpmässigt vid första installationen och bevaras i DEV Vault. Endast testidentiteternas fyra namngivna värden behöver läsas inför en provkörning.
 
 Tre kartor använder Kartakademins ordinarie privata kartlagring. Barrikadgatan och Den spruckna lyktan har skalenliga provplaner i `ops/kandra/art`. Katakomberna använder den incheckade kryptbilden i `dev-tests/party-panel/scene`. Bildmått är 1100 × 800 och kalibreringen är 40 px/m. Kartfiler ligger på `<kampanj>/<map_id>/map.webp`. Bildbibliotekets tre befintliga motiv ligger i kampanjens `kandra/`-mapp. Varje objektreferens pekar på ett befintligt aktivt objekt i CORE-biblioteket. Dessa filer laddas en gång genom ordinarie Storage med kampanj-SL. Reset behöver enbart ändra speldata.
 
-Grundläget har två spelmöten. **Budet vid porten** är avslutat. **Spannmålsupproret** är aktivt vid Barrikadgatan med fyra RP, en synlig portvakt och en dold skytt. Spåra sigillet från torget till värdshuset och gå vidare genom valven till det hemliga förrådet. Nattvinds privata brev till Mira är läst. Miras brev till Signe är oläst. Gruppinkorgen har brev från både mellanperioden och aktuellt möte. Signe har fått utmärkelser via Troférummets ordinarie tilldelningstrigger.
+Grundläget har två spelmöten. **Budet vid porten** är avslutat. **Spannmålsupproret** är aktivt vid Barrikadgatan med fyra RP, en synlig portvakt och en dold skytt. På Katakombernas karta pågår en separat, förberedd strid med två kombattanter. Fri kartvisning öppnar den utan att flytta gruppens aktuella karta. Spåra sigillet från torget till värdshuset och gå vidare genom valven till det hemliga förrådet. Nattvinds privata brev till Mira är läst. Miras brev till Signe är oläst. Gruppinkorgen har brev från både mellanperioden och aktuellt möte. Signe har fått utmärkelser via Troférummets ordinarie tilldelningstrigger.
 
 ## Protokoll för provspelning
 
@@ -39,7 +39,7 @@ Grundläget har två spelmöten. **Budet vid porten** är avslutat. **Spannmåls
 
 ## KANDRA RESET
 
-`ops/kandra/verify.sql` kör ett komplett återställningsprov i en serialiserbar transaktion med **ROLLBACK**. Kör det även när Zeus provspelar. Kort låstimeout gör att provet kan avbrytas vid samtidig redigering. En ny körning får ett nytt nuläge. Detta är normalmetoden för muterande verifiering. Klienttester läser det permanenta läget och rapporterar en avvikelse om någon spelar och utgångsläget har ändrats.
+`ops/kandra/verify.sql` kör ett komplett återställningsprov i en serialiserbar transaktion med **ROLLBACK**. Kör det även när Zeus provspelar. Kort låstimeout gör att provet kan avbrytas vid samtidig redigering. En ny körning får ett nytt nuläge. Detta är normalmetoden för muterande verifiering. Klienten registrerar ordinarie närvaro, leveranskvitton för testkontot och kan initiera kartans egna visningstillstånd. Klienttester läser det permanenta läget och rapporterar en avvikelse om någon spelar och utgångsläget har ändrats.
 
 En bestående återställning kräver ett medvetet operatörsbeslut. Läs först fingerprint med `select kandra.fingerprint(kandra.campaign(),'objects');` och granska vad som spelas innan bekräftelse. Använd det **redan granskade** värdet som parametern `observed`:
 

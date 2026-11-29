@@ -3769,7 +3769,13 @@ function revokeMapImageUrls(){
  for(let x of mapImageCache.values())if(x?.url?.startsWith('blob:'))URL.revokeObjectURL(x.url);
  mapImageCache.clear();
 }
-function isUuid(v){return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(v||''))}
+function isUuid(v){
+ // Kandra keeps content-addressed PostgreSQL UUIDs for its permanent fixtures.
+ const pattern=globalThis.aleaKandraActive?.()
+  ?/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+  :/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+ return pattern.test(String(v||''));
+}
 async function loadCampaignMapAreas(mapId,forEditor=false){
  if(!forEditor&&!adventureCanManage())return await dbJson('rpc/read_adventure_player_areas',{method:'POST',body:JSON.stringify({p_map_id:mapId})});
  const fields='id,location_id,shape_type,shape_data,sort_order';

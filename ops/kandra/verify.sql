@@ -46,11 +46,26 @@ begin
 end $roles$;
 reset role;
 do $rehearsal$
-declare c uuid:=kandra.campaign(); before_state text; msg bigint; relcount int;
+declare c uuid:=kandra.campaign(); before_state text; msg bigint; encounter uuid; meeting_key uuid:=kandra.id('session-active');
 begin
  -- The baseline is established inside this transaction only. This preserves manual progress on exit.
  perform kandra.reset(c,'all',kandra.fingerprint(c),'ÅTERSTÄLL KANDRA');
  before_state:=kandra.fingerprint(c);
+ perform set_config('request.headers','{"x-client-info":"alea-adventure-combat"}',true);
+ select id into strict encounter from public.combat_instances where campaign_id=c and map_id=kandra.id('map-krypta') and status='active';
+ perform set_config('request.jwt.claim.sub',kandra.id('user-sl')::text,true);
+ perform public.set_adventure_encounter_paused(encounter,true);
+ if (select status from public.combat_instances where id=encounter)<>'paused' then raise exception 'Pause failed';end if;
+ perform public.set_adventure_encounter_paused(encounter,false);
+ if (select count(*) from public.combatants a join public.adventure_map_figures f on f.id::text=a.source_instance_key
+    where a.combat_id=encounter and f.session_id=meeting_key and (a.q,a.r)=(f.q,f.r))<>2 then raise exception 'Encounter positions changed';end if;
+ update public.combatants set current_kp=1 where campaign_id=c and combat_id=encounter and id=kandra.id('crypt-actor-vakt');
+ update public.adventure_map_figures set q=q-1 where campaign_id=c and id=kandra.id('figure-krigare');
+ delete from public.messenger_messages where request_id=kandra.id('letter-after') and thread_id in (select id from public.messenger_threads where campaign_id=c);
+ begin
+  insert into public.honor_grants(honor_id,character_id,granted_by) values(kandra.id('honor-brons'),kandra.id('char-krigare'),kandra.id('user-sl'));
+  raise exception 'Duplicate award accepted';
+ exception when unique_violation then null;end;
  update public.characters set data=jsonb_set(data,'{live,KP}','2') where id=kandra.id('char-krigare') and campaign_id=c;
  update public.campaign_map_objects set rotation=175,scale_factor=1.6,player_visible=false
    where id=kandra.id('object-Träbord') and campaign_id=c;
@@ -74,5 +89,5 @@ begin
 end $rehearsal$;
 select jsonb_build_object('suite','kandra-v1','status','pass','transaction','rollback','baselineTables',(select count(*) from kandra.baseline),
  'checks',jsonb_build_array('ordinary owner SL','owner as player','own and peer character','gallery projection','role isolation',
- 'between meetings','targeted reset','stale approval','full reset twice','wrong campaign')) as result;
+ 'between meetings','combat pauses and resumes with positions','duplicate award denied','restored historical message and combat HP','targeted reset','stale approval','full reset twice','wrong campaign')) as result;
 rollback;
