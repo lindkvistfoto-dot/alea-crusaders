@@ -26,6 +26,13 @@
   });
 
   const TIER_LABELS = Object.freeze({ bronze: 'Brons', silver: 'Silver', gold: 'Guld' });
+  // The 1254px HERMES revision registered these three masters under permuted keys.
+  // All other revisions follow the canonical tier key. See ARCANE_AWARDS_V3.md.
+  const FRAME_MATERIAL = Object.freeze({
+    'c59bb2128a313b85972fc63fc50b2726925256d3308ed02eed30302c8db73876': 'gold',
+    '6ed080a3d384641a6fc78a1d68e26e1fa3aa587ec4ef87cf471a7d1a19c20a05': 'bronze',
+    'e86359cb41f7d66cdbac90a26468c7a112ccf61a5664f6abf78fcdb9a077bdc7': 'silver',
+  });
   const STAR_KEY = 'arcane-badge-star-master';
   const accentCache = new Map();
 
@@ -53,6 +60,13 @@
     return AWARD_TIERS.includes(tier) ? AWARD_FRAME_KEYS[tier] : null;
   }
 
+  function frameUrlFor(tier, resolve) {
+    const canonical = resolve(awardFrameKey(tier));
+    const material = url => FRAME_MATERIAL[url?.split('/').pop()?.split('.')[0]];
+    if (!material(canonical) || material(canonical) === tier) return canonical;
+    return Object.values(AWARD_FRAME_KEYS).map(resolve).find(url => material(url) === tier);
+  }
+
   async function accentFor(selection, motifUrl) {
     if (AWARD_ACCENTS.includes(selection)) return selection;
     if (!motifUrl) return 'red';
@@ -70,7 +84,8 @@
     const metal = awardFrameKey(tier);
     const color = AWARD_ACCENTS.includes(accent) ? accent : 'red';
     return {
-      imageAssetId, tier: metal ? tier : null, frameAssetKey: metal, accent: color,
+      imageAssetId: Object.values(AWARD_FRAME_KEYS).includes(imageAssetId) ? null : imageAssetId,
+      tier: metal ? tier : null, frameAssetKey: metal, accent: color,
       diamond: metal && 'arcane-award-gem-diamond-' + color,
       round: metal && 'arcane-award-gem-round-' + color
     };
@@ -82,8 +97,7 @@
     art.replaceChildren();
     art.dataset.awardMetal = layers.tier || '';
     art.dataset.awardAccent = layers.accent;
-    function image(role, key, alt = '') {
-      const url = key && resolve(key);
+    function image(role, url, alt = '') {
       if (!url) return null;
       const node = doc.createElement('img');
       node.className = 'arcane-award-' + role;
@@ -93,7 +107,7 @@
       art.append(node);
       return node;
     }
-    if (!image('motif', layers.imageAssetId, label)) {
+    if (!image('motif', layers.imageAssetId && resolve(layers.imageAssetId), label)) {
       const fallback = doc.createElement('span');
       fallback.className = 'arcane-award-label';
       fallback.textContent = label;
@@ -106,7 +120,7 @@
     crown.setAttribute('aria-hidden', 'true');
     art.append(crown);
     for (const [position, point] of Object.entries(GEM_POSITIONS)) {
-      const gem = image('gem', layers[point.form]);
+      const gem = image('gem', resolve(layers[point.form]));
       if (!gem) continue;
       gem.dataset.gemPosition = position;
       gem.style.left = point.x + '%';
@@ -114,7 +128,7 @@
       gem.style.width = point.s + '%';
       gem.style.height = point.s + '%';
     }
-    image('frame', layers.frameAssetKey);
+    image('frame', frameUrlFor(layers.tier, resolve));
   }
 
   function awardAccentFromHue(hue, brightness) {
@@ -212,7 +226,8 @@
         : null;
       return awardRenderLayers(definition.image_asset_id, tier, accent);
     }));
-    const mounts = await trophyImageUrls(layers.flatMap(layer => [layer.frameAssetKey, layer.diamond, layer.round]));
+    const frameKeys = layers.some(layer => layer.tier) ? Object.values(AWARD_FRAME_KEYS) : [];
+    const mounts = await trophyImageUrls([...frameKeys, ...layers.flatMap(layer => [layer.diamond, layer.round])]);
     const urlFor = key => motifs.get(key) || mounts.get(key);
     return entries.map(({definition}, i) => art => mountAward(art, layers[i], urlFor, definition.name));
   }
@@ -229,7 +244,7 @@
   }
   root.ArcaneAwardRenderer = Object.freeze({
     AWARD_FRAME_KEYS, AWARD_TIERS, AWARD_ACCENTS, TIER_LABELS, STAR_KEY,
-    earnedGoldStars, mountStars, accentFor, awardFrameKey, awardRenderLayers, mountAward,
+    earnedGoldStars, mountStars, accentFor, awardFrameKey, frameUrlFor, awardRenderLayers, mountAward,
     systemAssetUrl, trophyImageUrls, prepareAwards, mountGrantedMessage
   });
 })(typeof window !== 'undefined' ? window : globalThis);

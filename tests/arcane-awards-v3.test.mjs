@@ -13,6 +13,18 @@ describe('ARCANE AWARDS V3',()=>{
   expect(room).not.toContain('assetMap.get(d.badge_frame_assets?.[tier])');
  });
 
+ it('selects verified material for the mislabeled HERMES revision and respects later canonical revisions',async()=>{
+  await import('../features/honors/award-renderer.js');
+  const {AWARD_FRAME_KEYS,frameUrlFor,awardRenderLayers}=globalThis.ArcaneAwardRenderer;
+  const registry=JSON.parse(read('dev-tests/honours/assets.json'));
+  const url=key=>registry[key];
+  for(const [metal,key] of Object.entries({bronze:'silver',silver:'gold',gold:'bronze'})){
+    expect(frameUrlFor(metal,url)).toBe(url(AWARD_FRAME_KEYS[key]));
+    expect(frameUrlFor(metal,id=>'/updated/'+id+'/new.webp')).toBe('/updated/'+AWARD_FRAME_KEYS[metal]+'/new.webp');
+  }
+  expect(awardRenderLayers(AWARD_FRAME_KEYS.gold,null).imageAssetId).toBeNull();
+ });
+
  it('keeps awards to one HERMES ALEA definition image and hides per-award frame editing',()=>{
   const admin=read('features/honors/honors-admin.js');
   expect(admin).toContain("imageControls('definition',definition)");

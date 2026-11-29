@@ -12,6 +12,16 @@
 | Tilldelningar | Valören skrivs på en ny manuell tilldelning efter ett uttryckligt val. Den nya kolumnen är frivillig för äldre klienter och automatiska källor. Historiska tilldelningar utan valör visar motivet och ”Valör ej registrerad”. Antal, namn och kriterietext används aldrig för att tilldela en metall. Återkallade eller dolda tilldelningar behåller sin meddelandetext och sin länk. |
 | Verifieringsgränser | Kandra har tre uppmätta stjärnnivåer för Kurirens öga. De tre gamla provdefinitionerna för Portens försvarare har en ram som motiv och saknar utdelad valör. Alla tre metaller jämförs separat med samma Förödande slag och uttryckliga provnivåer. Den låsta infattningen kommer från tidigare 2048-ramar. Eventuell ytterligare passformsjustering på nuvarande ramar behöver ett nytt designbeslut. |
 
+### Materialkontroll för ramarna på 1254 px
+
+HERMES-nycklarna och de namngivna arkivfilerna från 15 november har förskjutna material. Vi jämförde de levererade pixlarna med de tre tidigare verifierade, namngivna HERMES-ramarna på 2048 px. Medianen nedan är RGB för synliga, belysta rampixlar (alfa över 220, största RGB-kanal över 0,2). Form, färg och filinnehåll bevaras. Renderingen identifierar endast dessa tre kända filrevisioner med deras fullständiga SHA-256. Andra revisioner använder den ordinarie valörnyckeln.
+
+| Valör | Aktuell nyckel med rätt material | Publicerad SHA-256 | Median RGB, 0–1 |
+|---|---|---|---|
+| Brons | `arcane-award-frame-silver` | `6ed080a3d384641a6fc78a1d68e26e1fa3aa587ec4ef87cf471a7d1a19c20a05` | 0,518 / 0,278 / 0,169 |
+| Silver | `arcane-award-frame-gold` | `e86359cb41f7d66cdbac90a26468c7a112ccf61a5664f6abf78fcdb9a077bdc7` | 0,592 / 0,588 / 0,588 |
+| Guld | `arcane-award-frame-bronze` | `c59bb2128a313b85972fc63fc50b2726925256d3308ed02eed30302c8db73876` | 0,867 / 0,620 / 0,157 |
+
 ## Historisk baslinje · fasta ramar i #841
 
 Award administration and the Trophy Room resolve every award tier through the shared `ArcaneAwardRenderer` mapping. Per-award `badge_frame_assets` values are ignored for awards; they remain stored for compatibility and are not edited by the award form.
