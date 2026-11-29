@@ -14,8 +14,8 @@ describe('OLYMPIA candidate status survives preview verification failure',()=>{
   expect(diagnostic).toContain('state: "requested", locked: true, requestPresent: true, candidate');
  });
  it('keeps a failed Pandoras Ask visible with its reason and workflow run',()=>{
-  expect(diagnostic).toContain('BLOCKERAD – LIVE-kandidat kunde inte skapas. Felorsak: ');
-  expect(diagnostic).toContain('workflowRunUrl');
+  expect(edge).toContain('await reconcileFailure(token, item, body, issueNumber)');
+  expect(diagnostic).not.toContain('const latest = comments.filter');
   expect(edge).toContain('liveCandidateActive: true');
  });
  it('marks a merged candidate published only when its merge is in deployed main',()=>{

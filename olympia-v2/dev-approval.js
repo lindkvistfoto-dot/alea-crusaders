@@ -33,7 +33,7 @@ document.addEventListener('click',async event=>{const button=event.target.closes
 const candidateRequests=new Map();
 const candidateCacheUntil=new WeakMap();
 const renderingCandidates=new WeakSet();
-const lifecycleLabels={preparing:'Förbereds',building:'Byggs',verifying:'Verifieras',ready_for_review:'Klar för granskning',blocked:'Blockerad',approved:'Beslut registrerat',publishing:'Publiceras',awaiting_publication:'Inväntar publicering',failed:'Misslyckad',stale:'Inaktuell',superseded:'Ersatt',cancelled:'Avbruten'};
+const lifecycleLabels={content_present:'Ingen ny koddifferens',preparing:'Förbereds',building:'Byggs',verifying:'Verifieras',ready_for_review:'Klar för granskning',blocked:'Blockerad',approved:'Beslut registrerat',publishing:'Publiceras',awaiting_publication:'Inväntar publicering',failed:'Misslyckad',stale:'Inaktuell',superseded:'Ersatt',cancelled:'Avbruten'};
 function candidatePreviewLink(candidate){
  try{
   const url=new URL(candidate.previewUrl);
@@ -148,18 +148,21 @@ window.olympiaV2CheckCandidateStatuses=async(selected=null)=>{
       }
       review.append(decisions);node.append(review);
      }else if(candidate?.blocked){
-      candidateBadge(node,lifecycleLabels[candidate.stage]||'Blockerad','bad');line.className='bad';line.textContent=candidate.message||'BLOCKERAD – LIVE-kandidat kunde inte skapas.';
+      const tone=candidate.historicalFailure?'wait':'bad';
+      candidateBadge(node,lifecycleLabels[candidate.stage]||'Blockerad',tone);line.className=tone;
+      line.textContent=[candidate.historicalFailure?'Tidigare kandidatbygge.':'',candidate.failedStep?'Felande steg: '+candidate.failedStep+'.':'',candidate.message,candidate.nextAction].filter(Boolean).join(' ')||'LIVE-kandidaten är blockerad.';
       if(candidate.reasonCode==='LIVE_BASE_PROTECTION_UNVERIFIED'&&candidate.previewUrl){
        const link=candidatePreviewLink(candidate);
        if(link)node.append(link);
       }
+      if(candidate.priorFailure){const prior=document.createElement('p');prior.className='muted';prior.textContent='Tidigare körning: '+candidate.priorFailure;node.append(prior)}
       const workflowRunUrl=candidate.candidateRunUrl||candidate.workflowRunUrl;
       if(workflowRunUrl&&/^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/actions\/runs\/\d+$/.test(workflowRunUrl)){
        const run=document.createElement('a');run.className='action';run.href=workflowRunUrl;run.target='_blank';run.rel='noopener noreferrer';run.textContent='Visa misslyckad körning';node.append(run);
       }
       const staleBaseline=candidate.reasonCode==='LIVE_BASELINE_CHANGED'||candidate.reasonCode==='CANDIDATE_HEAD_UNATTESTED';
       const blockedRun=candidate.reasonCode==='CANDIDATE_WORKFLOW_BLOCKED';
-      if((staleBaseline||blockedRun)&&candidate.blocked&&Number.isSafeInteger(result.issue?.number)&&result.issue.number>0){
+      if((staleBaseline||(blockedRun&&(candidate.releasePr||candidate.releasePrNotCreated===true)))&&candidate.blocked&&Number.isSafeInteger(result.issue?.number)&&result.issue.number>0){
        const rebuild=document.createElement('button');rebuild.type='button';rebuild.disabled=previewReadOnly;rebuild.className='action';rebuild.textContent=blockedRun?'Återuppta blockerad LIVE-kandidat':'Skapa ny LIVE-kandidat från aktuell LIVE';node.append(rebuild);
        rebuild.addEventListener('click',async()=>{
         if(busy||!verified)return;

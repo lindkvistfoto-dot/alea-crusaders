@@ -101,8 +101,8 @@ describe('OLYMPIA LIVE candidate',()=>{
   const edge=read('supabase/functions/olympia-control/index.ts');
   expect(edge).toContain('attempt = Math.max(1, Number(previous.attempt) || 1) + 1;');
   expect(edge).toContain('method: "PATCH",');
-  expect(edge).toContain('body: JSON.stringify({ sha: ref.object.sha, force: true }),');
-  expect(edge).toContain('contents/" + path + "?ref=" + encodeURIComponent(branch)');
+  expect(edge).toContain('body: JSON.stringify({sha: result.sha, force: false})');
+  expect(edge).toContain('contents/" + path + "?ref=" + previousHead');
  });
  it('exposes a safe retry for a blocked Pandoras Ask using the existing decision',()=>{
   const control=read('olympia/zeus-control.html');
@@ -122,7 +122,7 @@ describe('OLYMPIA LIVE candidate',()=>{
   expect(workflow).toContain('"${WORKFLOW_BLOB_SHA,,}" != "${RUNNING_WORKFLOW_SHA,,}"');
   expect(workflow).toContain('The release request ran a stale or mismatched OLYMPIA workflow.');
   expect(workflow.indexOf('RUNNING_WORKFLOW_SHA=')).toBeLessThan(workflow.indexOf('Create narrowly scoped release branch token'));
-  expect(edge).toContain('body: JSON.stringify({ sha: ref.object.sha, force: true }),');
+  expect(edge).toContain('body: JSON.stringify({sha: result.sha, force: false})');
  });
  it('keeps candidate publication behind explicit final Zeus approval',()=>{
   const workflow=read('.github/workflows/olympia-release-candidate.yml');

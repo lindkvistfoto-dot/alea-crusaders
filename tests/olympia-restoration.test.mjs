@@ -7,6 +7,8 @@ import { baseDependencyBlocker, verifyInventory, requirementMessage } from '../s
 import { claimDecision, claimed, replacementLabel } from '../supabase/functions/olympia-control/journal.ts';
 import '../supabase/functions/_shared/olympia-ci.js';
 
+import { candidateReports, deliveredFiles, publicationReceipt } from '../supabase/functions/olympia-control/reconciliation.ts';
+
 const src = readFileSync(new URL('../supabase/functions/olympia-control/index.ts', import.meta.url), 'utf8');
 const section = (from, to) => src.slice(src.indexOf(from), src.indexOf(to, src.indexOf(from)));
 const dev = 'd'.repeat(40), base = 'b'.repeat(40), head = 'a'.repeat(40), tree = 'c'.repeat(40);
@@ -67,14 +69,14 @@ function scenario() {
     if (path.endsWith('/pulls/45/merge')) {test.merges++; test.events.push('merge'); return {merged:true,sha:'e'.repeat(40)};}
     throw Error('Missing GitHub fixture '+path);
   };
-  const deps = { baseDependencyBlocker, gh, replacementLabel, ghReadWithRetry:gh, githubToken:async()=> 'test-only', appBotLogin:async()=> 'olympia[bot]',
+  const deps = { integrated: {sources: []}, decisionJournal: async()=>[], candidateReports, deliveredFiles, publicationReceipt, baseDependencyBlocker, gh, replacementLabel, ghReadWithRetry:gh, githubToken:async()=> 'test-only', appBotLogin:async()=> 'olympia[bot]',
     readPreviewReceipt, assessCi:globalThis.olympiaCiValidation.assess, verifyInventory, readPublication, claimDecision, claimed, requirementMessage,
     verifiedCandidatePreview:async(_token,sha)=>checkPreview(url,sha), isTransientCandidateReadError:()=>false,
     item, user:{id:'zeus-test',email:'zeus@example.invalid'}, token:'test-only', OWNER:'test',REPO:'test',
     title:()=> 'test', issueBody:()=> 'test', json:x=>x, fail:(message,status)=>({ok:false,message,status}) };
   const code = section('async function pullFiles','async function workItem')+section('async function verifyPublishedManifest','async function liveMergePublicationStatus')+
     section('function checkLiveBaseDependencies','async function verifiedCandidatePreview')+
-    section('async function inspectCandidate','function title(');
+    section('const treeCache =','function title(');
   const operation = section('if (data.decision === "final_approval") {','if (data.decision === "pandoras_ask" || data.decision === "release_package")');
   const compile = new Function(...Object.keys(deps),'return ('+stripTypeScriptTypes('function suite(){'+code+'\nreturn {status:()=>inspectCandidate(token,item,42,"'+dev+'"),run:async(data)=>{'+operation+'}}}',{mode:'transform'})+')()');
   const engine=compile(...Object.values(deps));
