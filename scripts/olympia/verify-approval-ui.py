@@ -117,6 +117,8 @@ def trial(browser, url, width, height, preview_ok):
             assert request.request.post_data_json["pullRequestNumber"] == 987
             return request.fulfill(status=409,json={"ok":False,"message":"Granska aktuell DEV-version av bildens köfil."},
                                    headers={"Access-Control-Allow-Origin":"*"})
+        elif action == "auto_candidate_diagnostics" and request.request.post_data_json["pullRequestNumber"] == 987:
+            result.update(state="not_started",locked=False,issue=None)
         elif action == "auto_candidate_diagnostics" and request.request.post_data_json["pullRequestNumber"] == 999:
             result["candidate"] = ({"ready":False,"blocked":True,"stage":"blocked",
                  "message":"Konflikt mellan DEV och LIVE i supabase/functions/olympia-control/index.ts och vite.config.js.",
@@ -125,7 +127,7 @@ def trial(browser, url, width, height, preview_ok):
                  if candidate_blocked else {"ready":False,"stage":"content_present","message":"Källändringen finns i LIVE."})
         elif action == "auto_candidate_diagnostics" and request.request.post_data_json["pullRequestNumber"] == 799:
             result["candidate"] = {"ready":False,"published":True,"stage":"published","releasePr":850,
-                                   "liveMergeSha":"c"*40,"publishedSha":"d"*40}
+                                   "liveMergeSha":"c"*40,"publishedSha":"d"*40,"remaining":[]}
         elif action == "auto_candidate_diagnostics" and request.request.post_data_json["pullRequestNumber"] in (940,972):
             result.update(issue={"number":998},candidate={"ready":False,"blocked":True,"stage":"blocked","reasonCode":"LIVE_BASE_DEPENDENCIES_MISSING",
                           "message":"Objektbiblioteket: förbered en gemensam kandidat med grundfunktionen."})
@@ -239,10 +241,11 @@ def trial(browser, url, width, height, preview_ok):
             preview = live.get_by_role("link", name="Förhandsvisa LIVE-kandidat #43")
             assert preview.is_visible() and preview.get_attribute("href") == PREVIEW
             assert live.get_by_role("button", name="Godkänn LIVE").count() == 0
-        published = page.locator("#cards > [data-pr='799']")
-        published.get_by_text("Publicerad", exact=True).wait_for()
+        published = page.locator("#completed-cards > [data-pr='799']")
+        published.wait_for(state="attached")
+        assert published.locator(".pill").text_content() == "Publicerad i LIVE", published.inner_html()
         assert published.locator(".progress .done").count() == 5
-        published.locator("summary").first.click()
+        assert page.locator("#cards > [data-pr='799']").count() == 0
         assert published.locator(".pr-safety-note").is_hidden()
         assert published.get_by_role("button",name="Godkänn LIVE").count() == 0
         page.locator("#cards > [data-pr='940']").get_by_text("Blockerad", exact=True).wait_for()
@@ -263,6 +266,7 @@ def trial(browser, url, width, height, preview_ok):
                                   response.request.post_data_json.get("query") == "987"):
             review_card.get_by_role("button", name="Visa DEV-ärende #987").click()
         assert page.locator('#history-query').input_value() == "987"
+        page.locator('#merged-items [data-inspect-history="987"]').click()
         row = page.locator('#merged-items [data-prepare-live="987"]')
         row.wait_for()
         assert len(old_search) == 1

@@ -16,6 +16,6 @@ describe('LIVE candidate preview is verified and fail-closed',()=>{
  it('keeps preview disabled without verified URL and never enables publishing',()=>{
   expect(ui).toContain('preview.disabled=true');
   expect(ui).toContain('if(candidate.previewUrl)');
-  expect(ui).toContain('control.disabled=true');
+  expect(ui).not.toContain('decisions.append(control)');
  });
 });

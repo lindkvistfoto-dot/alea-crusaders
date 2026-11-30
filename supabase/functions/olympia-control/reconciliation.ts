@@ -16,11 +16,13 @@ export interface CandidateStatus {
   liveMergeSha?: string;
   liveSha?: string;
   published?: boolean;
+  remaining?: string[];
   publishedSha?: string | null;
   priorFailure?: string;
   historicalFailure?: boolean;
   failedStep?: string;
   checkedBase?: string;
+  reviewedBase?: string;
   nextAction?: string;
 }
 

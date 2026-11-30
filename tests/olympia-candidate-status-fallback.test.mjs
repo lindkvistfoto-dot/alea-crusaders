@@ -26,8 +26,8 @@ describe('OLYMPIA candidate status survives preview verification failure',()=>{
   const list = edge.slice(edge.indexOf('if (data.action === "pull_request_list")'), edge.indexOf('if (data.action === "pull_request_candidate_parents")'));
   expect(list).not.toContain('liveMergePublicationStatus');
   expect(list).not.toContain('livePublished');
-  expect(ui).toContain('Publicerad i LIVE · verifierad');
-  expect(ui).toContain("candidate?.published===true");
+  expect(diagnostic).toContain('await sourcePublication(token, item, candidate');
+  expect(ui).toContain("applyCandidate(node,result)");
  });
  it('does not turn a failed journal or lock check into success',()=>{
   expect(diagnostic).toContain('return fail("Kandidatens lås eller journal kunde inte verifieras. Ingen ändring gjordes.", 502)');

@@ -136,7 +136,7 @@ async function checkRelation(requirement: any) {
   }
 }
 
-export async function verifyInventory({ id, changes, registered, images, tree, readFile, mergedPr }: any) {
+export async function verifyInventory({ id, changes, registered, images, tree, readFile, mergedPr, published = false }: any) {
   const declaration = registered || {};
   if (!declaration || typeof declaration !== "object" || Array.isArray(declaration) ||
       Object.keys(declaration).some(k => !["files", "migrations", "assets", "functions", "prs", "relations", "rpcs"].includes(k) || !Array.isArray(declaration[k])))
@@ -185,7 +185,7 @@ export async function verifyInventory({ id, changes, registered, images, tree, r
         block("Edge Functions: verifiera LIVE-distributionen av " + f.slug + ".");
     }
   }
-  const assetSensitive = names.some((p: string) => /^(hermes\/core\/queue\/|features\/(?:hermes-|trophy-room\/|honors\/|arcane-gallery\/|party\/|messenger\/|map\/adventure-gallery|material\/arcane-gallery))/.test(p));
+  const assetSensitive = names.some((p: string) => !/\.md$/i.test(p) && /^(hermes\/core\/queue\/|features\/(?:hermes-|trophy-room\/|honors\/|arcane-gallery\/|party\/|messenger\/|map\/adventure-gallery|material\/arcane-gallery))/.test(p));
   if (assetSensitive && !Array.isArray(declaration.assets) && !images.length)
     block("HERMES: registrera granskade bildberoenden för " + id + " innan LIVE-beslut.");
   for (const relation of declaration.relations || []) await checkRelation(relation);
@@ -202,5 +202,8 @@ export async function verifyInventory({ id, changes, registered, images, tree, r
     if (String(asset?.asset_key).startsWith("hermes-alea:")) await checkPrivateAsset(asset);
     else await checkAsset(asset, live);
   }
-  for (const asset of images) await checkAsset(asset, dev);
+  for (const asset of images) {
+    await checkAsset(asset, dev);
+    if (published) await checkAsset(asset, live);
+  }
 }

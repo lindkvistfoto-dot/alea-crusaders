@@ -14,8 +14,8 @@ describe('OLYMPIA V2 read-only candidate lock UI',()=>{
   expect(js).toContain('testedDevSha:sha');
  });
  it('reports read-only results and never publishes LIVE',()=>{
-  expect(js).toContain('Ingen automatisk LIVE-kandidat hittad');
-  expect(js).toContain('LIVE-förberedelsen behöver granskas');
+  expect(js).toContain('line.textContent=model.detail');
+  expect(js).toContain("model.action==='prepare'");
   expect(html).toContain('window.olympiaV2CheckCandidateStatuses?.()');
  });
 });

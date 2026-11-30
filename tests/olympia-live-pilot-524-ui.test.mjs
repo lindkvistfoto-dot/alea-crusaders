@@ -4,11 +4,11 @@ const ui=readFileSync(new URL('../olympia-v2/dev-approval.js',import.meta.url),'
 const edge=readFileSync(new URL('../supabase/functions/olympia-control/index.ts',import.meta.url),'utf8');
 describe('OLYMPIA generic verified LIVE approval',()=>{
  it('enables a candidate only with verified PR, issue, SHAs and preview',()=>{
-  expect(ui).toContain('Number.isInteger(number)&&number>0&&Number.isInteger(candidate.releasePr)&&candidate.releasePr>0');
+  expect(ui).toContain("model.action==='approve'");
   expect(ui).toContain('result.issue?.number>0');
   expect(ui).toContain('candidate.candidateTreeSha');
   expect(ui).toContain('candidate.releasePrSha');
-  expect(ui).toContain('Boolean(candidate.previewUrl)');
+  expect(ui).toContain('candidatePreviewLink(candidate)');
   expect(ui).toContain('approve.disabled=!candidateReady');
   expect(ui).not.toContain('number===524&&candidate.releasePr===528');
  });
@@ -20,8 +20,8 @@ describe('OLYMPIA generic verified LIVE approval',()=>{
   expect(edge).toContain('const previewUrl = await readPreviewReceipt(candidate.comments, candidate.pr.head.sha, candidate.pr.number)');
  });
  it('keeps other LIVE decisions disabled and blocks blind retry',()=>{
-  expect(ui).toContain("for(const label of ['Lägg i releasepaket','Omarbeta','Kasta'])");
-  expect(ui).toContain('control.disabled=true');
+  expect(ui).not.toContain("control.textContent=label");
+  expect(ui).not.toContain('decisions.append(control)');
   expect(ui).toContain('approve.disabled=true');
   expect(ui).toContain('Timeout – kontrollera status innan nytt försök');
  });

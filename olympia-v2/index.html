@@ -11,7 +11,7 @@
 <section class="panel"><div class="header"><strong>GitHub-status</strong><button id="refresh" type="button">Uppdatera status</button></div><p id="global" role="status" aria-live="polite">Läser aktuella PR…</p><label>Visa PR <select id="filter"><option value="all">Alla öppna DEV- och LIVE-PR</option></select></label></section>
 <details class="panel" id="deployment-status"><summary>Publicerad DEV och LIVE</summary><div id="publication-details" aria-live="polite">Öppna för att verifiera publicering.</div></details>
 <details class="panel" id="old-releases" hidden><summary>Inaktuella LIVE-kandidater</summary><div></div></details>
-<details id="merged-history" class="panel"><summary>PR-historik · stängda och mergade PR (<span id="merged-count">sök vid öppning</span>)</summary><p class="muted">Historiken hämtas först när den öppnas. Historiska PR får ingen CI-kontroll.</p><form id="history-search" class="actions"><input id="history-query" type="search" maxlength="100" placeholder="Sök PR-nummer eller titel" aria-label="Sök historiska PR"><button type="submit">Sök historik</button></form><p id="history-status" class="muted" role="status">Öppna historiken för att läsa senaste sidan.</p><div id="merged-items"></div><button id="history-more" type="button" hidden>Visa fler</button></details>
+<details id="merged-history" class="panel"><summary>PR-historik · stängda och mergade PR (<span id="merged-count">sök vid öppning</span>)</summary><p class="muted">Historiken hämtas först när den öppnas. Historiska PR får ingen CI-kontroll.</p><form id="history-search" class="actions"><input id="history-query" type="search" maxlength="100" placeholder="Sök PR-nummer eller titel" aria-label="Sök historiska PR"><button type="submit">Sök historik</button></form><p id="history-status" class="muted" role="status">Öppna historiken för att läsa senaste sidan.</p><div id="completed-cards"></div><div id="merged-items"></div><button id="history-more" type="button" hidden>Visa fler</button></details>
 <p id="zeus-session" class="notice" role="status">Kontrollerar Zeus-behörighet…</p>
 <section id="system-alerts" class="panel" aria-label="OLYMPIA systemlarm" hidden>
   <div class="header"><strong>Akuta systemlarm</strong><button id="system-alert-indicator" class="system-alert-toggle" type="button" aria-expanded="false" aria-controls="system-alert-list" hidden></button></div>
@@ -20,7 +20,7 @@
   <div id="system-alert-health" class="system-alert-health"></div>
 </section><p id="dev-decision-status" class="notice" role="status" hidden></p><main id="cards" aria-label="PR-kort"></main>
 <footer class="muted">PR-flödet hanterar aktiva DEV/LIVE-beslut. UPPSLAG sparar framtida idéer och historiska PR-underlag utan GitHub-åtgärder.</footer>
-<script>
+<script src="./card-state.js?v=1"></script><script>
 (()=>{'use strict';
 const cards=document.querySelector('#cards'),global=document.querySelector('#global'),filter=document.querySelector('#filter');
 const historyPanel=document.querySelector('#merged-history'),historyItems=document.querySelector('#merged-items'),historyStatus=document.querySelector('#history-status'),historyMore=document.querySelector('#history-more'),historyQuery=document.querySelector('#history-query');
@@ -30,12 +30,36 @@ const prCacheKey='olympia-v2-pr-list-v1';
 function readCachedPrList(){try{const item=JSON.parse(sessionStorage.getItem(prCacheKey)||'null');return item&&Array.isArray(item.pullRequests)&&Number.isFinite(item.verifiedAt)?item:null}catch(_){return null}}
 function isActiveCandidateParent(pr){return Number.isSafeInteger(Number(pr?.number))&&(pr.base?.ref||pr.baseRef)==='development'&&Boolean(pr.merged_at)&&pr.liveCandidateActive===true}
 function cachedActiveCandidateParents(){const cached=readCachedPrList();return (cached?.pullRequests||[]).filter(isActiveCandidateParent).map(pr=>({...pr,base:{ref:pr.baseRef},head:{sha:pr.headSha},liveCandidateActive:true}))}
-function activePrRows(pullRequests,candidateParents=[],hiddenNumbers=[]){const hidden=new Set((hiddenNumbers||[]).map(Number)),rows=new Map();for(const pr of pullRequests||[]){const number=Number(pr.number),baseRef=pr.base?.ref||pr.baseRef,activeParent=isActiveCandidateParent(pr),open=pr.state==='open'&&!pr.merged_at;if(!Number.isSafeInteger(number)||!['development','main'].includes(baseRef)||(!activeParent&&hidden.has(number))||(!open&&!activeParent))continue;rows.set(number,pr)}for(const pr of candidateParents||[])if(isActiveCandidateParent(pr))rows.set(Number(pr.number),pr);return [...rows.values()].sort((a,b)=>Date.parse(b.updated_at||0)-Date.parse(a.updated_at||0)||Number(b.number)-Number(a.number))}
+const completedCards=new Map();
+function completed(pr){return completedCards.get(Number(pr.number))?.sha===pr.merge_commit_sha && !!pr.merge_commit_sha}
+function activePrRows(pullRequests,candidateParents=[],hiddenNumbers=[]){const hidden=new Set((hiddenNumbers||[]).map(Number)),rows=new Map();for(const pr of pullRequests||[]){const number=Number(pr.number),baseRef=pr.base?.ref||pr.baseRef,activeParent=isActiveCandidateParent(pr),open=pr.state==='open'&&!pr.merged_at;if(completed(pr)||!Number.isSafeInteger(number)||!['development','main'].includes(baseRef)||(!activeParent&&hidden.has(number))||(!open&&!activeParent))continue;rows.set(number,pr)}for(const pr of candidateParents||[])if(!completed(pr)&&isActiveCandidateParent(pr))rows.set(Number(pr.number),pr);return [...rows.values()].sort((a,b)=>Date.parse(b.updated_at||0)-Date.parse(a.updated_at||0)||Number(b.number)-Number(a.number))}
 function activePrFilterState(prs,requested='all'){const selected=prs.some(pr=>String(pr.number)===String(requested))?String(requested):'all';return {selected,visibleRows:prs.filter(pr=>selected==='all'||String(pr.number)===selected)}}
 function activePrCountLabel(total,visible){return visible===total?total+' aktiva DEV/LIVE-ärenden':visible+' av '+total+' aktiva DEV/LIVE-ärenden'}
 function syncPrFilter(prs,requested=filter.value){const state=activePrFilterState(prs,requested);filter.innerHTML='<option value="all">Aktuella DEV- och LIVE-PR</option>'+prs.map(pr=>'<option value="'+Number(pr.number)+'">#'+Number(pr.number)+'  · '+(((pr.base?.ref||pr.baseRef)==='main')?'LIVE':'DEV')+' · '+safe(pr.title)+'</option>').join('');filter.value=state.selected;return state}
 function writeCachedPrList(pullRequests,activeCandidateParents){try{const previous=readCachedPrList()?.pullRequests||[];const retained=activeCandidateParents===undefined?previous.filter(isActiveCandidateParent):activeCandidateParents.filter(isActiveCandidateParent);const unique=new Map();for(const pr of [...pullRequests,...retained]){const projected={number:Number(pr.number),title:String(pr.title||''),html_url:String(pr.html_url||''),baseRef:String(pr.base?.ref||pr.baseRef||''),state:String(pr.state||''),draft:Boolean(pr.draft),merged_at:pr.merged_at||null,updated_at:pr.updated_at||null,headSha:String(pr.head?.sha||pr.headSha||''),merge_commit_sha:String(pr.merge_commit_sha||''),liveCandidateActive:Boolean(pr.liveCandidateActive),livePublished:Boolean(pr.livePublished),hasBaseDependencies:pr.hasBaseDependencies===true};unique.set(projected.number,projected)}sessionStorage.setItem(prCacheKey,JSON.stringify({pullRequests:[...unique.values()],verifiedAt:Date.now()}))}catch(_){}}
 function showCachedPrList(){const cached=readCachedPrList();if(!cached)return false;const prs=activePrRows(cached.pullRequests,[],window.olympiaV2HiddenPrNumbers||[]);if(!prs.length)return false;const state=syncPrFilter(prs,filter.value);cards.replaceChildren();for(const pr of state.visibleRows){const section=document.createElement('section');section.className='panel';section.dataset.pr=String(pr.number);if(isActiveCandidateParent(pr)){section.dataset.liveParent='true';section.dataset.cachedPr='true';}const heading=document.createElement('strong');heading.textContent='PR #'+pr.number+' · '+((pr.baseRef||pr.base?.ref)==='main'?'LIVE':'DEV');const title=document.createElement('p');title.textContent=pr.title;const freshness=document.createElement('p');freshness.className='muted';freshness.textContent='Cachad lista · verifierad '+new Date(cached.verifiedAt).toLocaleTimeString('sv-SE')+' · CI och mergebarhet kontrolleras på nytt';section.append(heading,title,freshness);cards.append(section)}global.textContent=activePrCountLabel(prs.length,state.visibleRows.length)+' från senast verifierade cache · uppdaterar GitHub-status…';return true}
+let currentRows=[];
+window.olympiaV2PlaceCard=(node,model)=>{
+ const card=node.closest('[data-pr]');
+ if(!card)return;
+ const number=Number(card.dataset.pr);
+ const archive=document.getElementById('completed-cards');
+ if(!model.history){
+  if(completedCards.delete(number)&&card.parentElement===archive){card.remove();queueMicrotask(()=>refresh())}
+  return;
+ }
+ if(card.parentElement===cards){
+  completedCards.set(number,{sha:node.dataset.mergeSha});
+  archive.querySelector('[data-pr="'+number+'"]')?.remove();
+  document.querySelector('#merged-items [data-history-pr="'+number+'"]')?.remove();
+  archive.append(card);card.open=false;filterHistoryCards();
+  const rows=currentRows.filter(pr=>!completed(pr));
+  const selected=filter.value;
+  const state=syncPrFilter(rows,selected);
+  global.textContent=activePrCountLabel(rows.length,state.visibleRows.length);
+  if(selected!==state.selected)queueMicrotask(()=>refresh());
+ }
+};
 showCachedPrList();
 function ci(checks,status,sha){const assess=window.olympiaCiValidation?.assess;if(typeof assess!=="function")return ["unknown","CI-bedömningsmodulen kunde inte laddas. Uppdatera sidan."];const result=assess(checks,status,sha);return [result.state,result.label]}
 function step(name,state,liveStage){return '<div class="step '+state+'"'+(liveStage?' data-live-stage="'+liveStage+'"':'')+'>'+safe(name)+'</div>'}
@@ -59,32 +83,17 @@ async function card(pr){const id=pr.number,sha=pr.head.sha;
 const reviewSource=databaseReviewSource(pr);
 if(reviewSource){
  const files='https://github.com/lindkvistfoto-dot/alea-crusaders/pull/'+Number(id)+'/files';
- return '<section class="panel" data-pr="'+Number(id)+'"><div class="header"><div><small>PR #'+Number(id)+' · Databasunderlag för DEV #'+reviewSource+'</small><h2>'+safe(pr.title)+'</h2></div><span class="pill wait">'+(pr.draft?'Utkast · databasgranskning':'Databasgranskning')+'</span></div>'+
+ return '<section class="panel" data-pr="'+Number(id)+'"><div class="header"><div><small>PR #'+Number(id)+' · Databasunderlag för DEV #'+reviewSource+'</small><h2>'+safe(pr.title)+'</h2></div><span class="pill '+(pr.mergeable===false?'bad':'wait')+'">'+(pr.draft?'Utkast · databasgranskning':'Databasgranskning')+'</span></div>'+
   '<p>Migrationen kräver ett separat LIVE-beslut. På DEV-ärendet kan du förbereda releasen.</p>'+
   '<div class="actions">'+link(files,'Granska migrationsunderlag')+'<button type="button" data-open-dev-history="'+reviewSource+'">Visa DEV-ärende #'+reviewSource+'</button></div></section>';
 }
-if(pr.base?.ref==='main')return '<details class="panel pr-disclosure" data-pr="'+id+'"><summary class="pr-summary"><div class="header"><div><small>PR #'+id+' · LIVE (main)</small><h2>'+safe(pr.title)+'</h2></div><span class="pill wait">LIVE-kandidat · separat verifiering</span></div></summary><div class="pr-body"><p class="notice">LIVE-PR visas för insyn. Slutgodkännande sker endast via det verifierade LIVE-steget på tillhörande DEV-ärende. Ingen DEV-merge tillåts här.</p>'+activity(id)+'</div></details>';
+if(pr.base?.ref==='main')return '<details class="panel pr-disclosure" data-pr="'+id+'"><summary class="pr-summary"><div class="header"><div><small>PR #'+id+' · LIVE (main)</small><h2>'+safe(pr.title)+'</h2></div><span class="pill '+(pr.mergeable===false?'bad':'wait')+'">'+(pr.draft?'Utkast till LIVE-kandidat':pr.mergeable===false?'Mergekonflikt i LIVE':'LIVE-kandidat · verifiering återstår')+'</span></div><div class="progress">'+step('Ready',pr.draft?'current':'done')+step('Test','')+step('DEV','')+step('Test',pr.draft?'':'current')+step('LIVE',pr.mergeable===false?'blocked':'')+'</div></summary><div class="pr-body"><p class="notice">LIVE-PR visas för insyn. Slutgodkännande sker endast via det verifierade LIVE-steget på tillhörande DEV-ärende. Ingen DEV-merge tillåts här.</p>'+activity(id)+'</div></details>';
 
-if(pr.merged_at){return '<details class="panel pr-disclosure" data-live-parent="true" data-pr="'+id+'"><summary class="pr-summary"><div class="header"><div><small>PR #'+id+' · development</small><h2>'+safe(pr.title)+'</h2></div><span class="pill wait">LIVE-status kontrolleras</span></div><p data-live-reason class="muted" hidden></p><div class="progress">'+step('Ready','done')+step('Test','done')+step('DEV','done')+step('Test','current','test')+step('LIVE','','live')+'</div></summary><div class="pr-body"><div class="notice">DEV-merge bekräftad · '+safe((pr.merge_commit_sha||'').slice(0,12))+'</div><div class="lanes"><section class="lane"><h3>DEV</h3><div class="ci"><span><i class="status-light success"></i><strong class="good">Godkänd och mergad</strong></span></div><button disabled>DEV klart</button></section><section class="lane"><h3>LIVE</h3><div data-candidate-status="'+id+'" data-merge-sha="'+safe(pr.merge_commit_sha||'')+'" role="status"><span class="ci"><span><i class="status-light pending"></i><strong class="wait">Kontrollerar kandidat…</strong></span></span></div></section></div><p class="muted pr-safety-note">LIVE-publicering kräver separat verifiering och godkännande.</p>'+activity(id)+'</div></details>'}
+if(pr.merged_at){return '<details class="panel pr-disclosure" data-live-parent="true" data-pr="'+id+'"><summary class="pr-summary"><div class="header"><div><small>PR #'+id+' · development</small><h2>'+safe(pr.title)+'</h2></div><span class="pill wait">LIVE-status kontrolleras</span></div><p data-live-reason class="muted" hidden></p><div class="progress">'+step('Ready','done')+step('Test','done')+step('DEV','done')+step('Test','current','test')+step('LIVE','','live')+'</div></summary><div class="pr-body"><div class="notice">DEV-merge bekräftad · '+safe((pr.merge_commit_sha||'').slice(0,12))+'</div><div class="lanes"><section class="lane"><h3>DEV</h3><div class="ci"><span><i class="status-light success"></i><strong class="good">Mergad till development</strong></span></div></section><section class="lane"><h3>LIVE</h3><div data-candidate-status="'+id+'" data-merge-sha="'+safe(pr.merge_commit_sha||'')+'" role="status"><span class="ci"><span><i class="status-light pending"></i><strong class="wait">Kontrollerar kandidat…</strong></span></span></div></section></div>'+activity(id)+'</div></details>'}
 
 const details=pr.draft?{checkRuns:[],statuses:[],pullRequest:null}:await readPrStatus(id,sha);const checks={check_runs:details.checkRuns||[],total_count:details.checkRunsTotalCount,sha:details.checkRunSha},status={statuses:details.statuses||[],state:details.combinedStatusState||'unknown',sha:details.statusSha};const [state,label]=pr.draft?['unknown','CI pausad för Draft']:ci(checks,status,sha);if(state==='pending')pendingChecks=true;const url=details.previewUrl||null;const fresh=Number.isFinite(details.verifiedAt)&&Date.now()-details.verifiedAt<120000;const mergeable=details.pullRequest?.mergeable===true&&details.pullRequest?.mergeableState==='clean';const eligible=details.pullRequest?.state==='open'&&!details.pullRequest?.draft&&details.pullRequest?.baseRef==='development'&&details.pullRequest?.headSha===sha;const baseVerified=Boolean(listedDevelopmentSha)&&listedDevelopmentSha===details.developmentSha;const ready=state==='success'&&mergeable&&eligible&&fresh&&Boolean(url)&&baseVerified;const conflict=eligible&&fresh&&(details.pullRequest.mergeableState==='dirty'||details.pullRequest.mergeable===false);
-let stage=label;
-if(pr.draft)stage='Draft · förhandsgranskning';
-else if(ready)stage='För granskning';
-else if(conflict)stage=state==='success'?'Godkänd CI · mergekonflikt i DEV':'Mergekonflikt i DEV · '+label;
-else if(state==='success'){
- if(!eligible)stage='PR-versionen eller målgrenen har ändrats';
- else if(!fresh)stage='CI-status behöver verifieras igen';
- else if(!mergeable){
-  const reason={blocked:'GitHub blockerar merge',behind:'PR-grenen ligger efter development',unstable:'GitHub rapporterar instabil mergestatus'}[details.pullRequest?.mergeableState];
-  stage='Godkänd CI · '+(reason||'mergebarhet ej verifierad');
- }
- else if(url&&!baseVerified)stage='DEV-basen behöver verifieras igen';
- else stage='Godkänd CI · preview eller behörighet ej verifierad';
-}
-const notice=pr.draft?'Draft: CI läses först när PR:en är Ready for review.':ready?'Väntar på Zeus DEV-beslut.':conflict?'Lös konflikten mot development och verifiera den nya PR-versionen.':stage;
-const testStep=pr.draft?'':state==='success'?'done':state==='failed'?'blocked':'current';
-return '<details class="panel pr-disclosure" data-pr="'+id+'"><summary class="pr-summary"><div class="header"><div><small>PR #'+id+' · '+safe(pr.base.ref)+'</small><h2>'+safe(pr.title)+'</h2></div><span class="pill '+(conflict||state==='failed'?'bad':'')+'">'+safe(stage)+'</span></div><div class="progress">'+step('Ready',pr.draft?'current':'done')+step('Test',testStep)+step('DEV',conflict?'blocked':ready?'current':'')+step('Test','')+step('LIVE','')+'</div></summary><div class="pr-body"><div class="notice" role="status">'+safe(notice)+'</div><div class="lanes"><section class="lane"><h3>DEV · Granskning</h3><div class="ci"><span><i class="status-light '+safe(state)+'"></i>CI DEV <strong class="'+(state==='success'?'good':state==='failed'?'bad':'wait')+'">'+safe(label)+'</strong></span></div>'+link(url,'Preview DEV')+'<div class="lane-controls">'+(pr.draft?'<button type="button" data-draft-toggle="'+id+'" data-head-sha="'+safe(sha)+'" data-next-draft="false" '+(!window.olympiaV2ZeusVerified?'disabled':'')+'>Markera Ready</button>':'<button type="button" data-dev-approve="'+id+'" data-development-sha="'+safe(details.developmentSha||'')+'" data-head-sha="'+safe(sha)+'" data-ci-verified-at="'+String(details.verifiedAt||0)+'" data-status-ready="'+String(ready)+'" '+(!ready||!window.olympiaV2ZeusVerified?'disabled':'')+'>Godkänn DEV</button>')+'<details class="lane-menu"><summary aria-label="Fler DEV-åtgärder">⋯</summary>'+(pr.draft?'':'<button type="button" data-draft-toggle="'+id+'" data-head-sha="'+safe(sha)+'" data-next-draft="true" '+(!window.olympiaV2ZeusVerified?'disabled':'')+'>Återgå till Draft</button>')+'<button disabled>Omarbeta</button><button disabled>Avbryt</button></details></div><button disabled title="Avslut endast i DEV kräver ett verifierat avslutsflöde">Endast DEV</button></section><section class="lane"><h3>LIVE</h3><div class="ci"><span><i class="status-light unknown"></i>CI LIVE <strong class="muted">Ej startad</strong></span></div>'+link(null,'Preview LIVE')+'<div class="lane-controls"><button disabled>Godkänn LIVE</button><details class="lane-menu"><summary aria-label="Fler LIVE-åtgärder">⋯</summary><button disabled>Lägg i releasepaket</button><button disabled>Omarbeta</button><button disabled>Avbryt</button></details></div><button disabled>Slutgodkänn</button></section></div><p class="muted">Commit: <code>'+safe(sha.slice(0,10))+'</code> · Källa: GitHub</p><p class="muted">DEV-beslut kräver verifierad Zeus-session och godkänd CI. LIVE-beslut är ännu inte aktiverade.</p>'+activity(id)+'</div></details>'}
+const {stage,notice,testStep,devStep,tone}=window.olympiaCardState.developmentState({pr,details,state,label,sha,url,fresh,mergeable,eligible,baseVerified,ready,conflict});
+return '<details class="panel pr-disclosure" data-pr="'+id+'"><summary class="pr-summary"><div class="header"><div><small>PR #'+id+' · '+safe(pr.base.ref)+'</small><h2>'+safe(pr.title)+'</h2></div><span class="pill '+tone+'">'+safe(stage)+'</span></div><div class="progress">'+step('Ready',pr.draft?'current':'done')+step('Test',testStep)+step('DEV',devStep)+step('Test','')+step('LIVE','')+'</div></summary><div class="pr-body"><div class="notice" role="status">'+safe(notice)+'</div><div class="lanes"><section class="lane"><h3>DEV · Granskning</h3><div class="ci"><span><i class="status-light '+safe(state)+'"></i>CI DEV <strong class="'+(state==='success'?'good':state==='failed'?'bad':'wait')+'">'+safe(label)+'</strong></span></div>'+link(url,'Preview DEV')+'<div class="lane-controls">'+(pr.draft?'<button type="button" data-draft-toggle="'+id+'" data-head-sha="'+safe(sha)+'" data-next-draft="false" '+(!window.olympiaV2ZeusVerified?'disabled':'')+'>Markera Ready</button>':'<button type="button" data-dev-approve="'+id+'" data-development-sha="'+safe(details.developmentSha||'')+'" data-head-sha="'+safe(sha)+'" data-ci-verified-at="'+String(details.verifiedAt||0)+'" data-status-ready="'+String(ready)+'" '+(!ready||!window.olympiaV2ZeusVerified?'disabled':'')+'>Godkänn DEV</button>')+'<details class="lane-menu"><summary aria-label="Fler DEV-åtgärder">⋯</summary>'+(pr.draft?'':'<button type="button" data-draft-toggle="'+id+'" data-head-sha="'+safe(sha)+'" data-next-draft="true" '+(!window.olympiaV2ZeusVerified?'disabled':'')+'>Återgå till Draft</button>')+'</details></div></section><section class="lane"><h3>LIVE</h3><div class="ci"><span><i class="status-light unknown"></i>CI LIVE <strong class="muted">Ej startad</strong></span></div>'+ '</section></div><p class="muted">Commit <code>'+safe(sha.slice(0,10))+'</code> · GitHub</p>'+activity(id)+'</div></details>'}
 
 window.olympiaV2SetZeusVerified=verified=>{
  const now=Date.now();
@@ -165,6 +174,12 @@ function archivedReleaseRow(pr){
  };
  return row;
 }
+function filterHistoryCards(){
+ const query=historyQuery.value.trim().toLowerCase().replace(/^#/,'');
+ for(const card of document.querySelectorAll('#completed-cards > [data-pr]')){
+  card.hidden=!!query && card.dataset.pr!==query && !card.querySelector('h2')?.textContent.toLowerCase().includes(query);
+ }
+}
 function invalidateDevApproval(button,message){
  button.disabled=true;
  if(button.dataset.statusReady!=='true')return;
@@ -202,6 +217,7 @@ async function refresh(preloadedPrList=null){
   writeCachedPrList(data.pullRequests||[]);
   const cachedHidden=Array.isArray(window.olympiaV2HiddenPrNumbers)?window.olympiaV2HiddenPrNumbers:[];
   const prs=activePrRows(data.pullRequests||[],cachedParents,cachedHidden);
+  currentRows=prs;
   const selected=filter.value;
   const filterState=syncPrFilter(prs,selected);
   const shown=filterState.visibleRows;
@@ -223,6 +239,7 @@ async function refresh(preloadedPrList=null){
    const freshCandidateParents=candidateData.pullRequests.filter(isActiveCandidateParent).filter(pr=>pr.hasBaseDependencies===true||!staleParents.has(Number(pr.number)));
    writeCachedPrList(data.pullRequests||[],freshCandidateParents);
    const updatedPrs=activePrRows(data.pullRequests||[],freshCandidateParents,cachedHidden);
+   currentRows=updatedPrs;
    const priorSelection=filter.value;
    const updatedFilter=syncPrFilter(updatedPrs,priorSelection);
    const visibleParents=new Set(updatedFilter.visibleRows.filter(isActiveCandidateParent).map(pr=>Number(pr.number)));
@@ -273,13 +290,14 @@ let historyPage=0,historyQueryValue='',historyBusy=false,historyRequest=0;
 async function loadHistory(query=historyQueryValue,page=1,append=false){
  if(historyBusy&&(append||(query===historyQueryValue&&page===historyPage)))return;
  const request=++historyRequest;
+ filterHistoryCards();
  historyBusy=true;historyQueryValue=query;historyPage=page;historyStatus.textContent='Söker historik via GitHub…';historyMore.disabled=true;
  try{
   const result=await window.olympiaV2Request({action:'pull_request_history',query,page});
   if(request!==historyRequest)return;
-  const rows=(result.pullRequests||[]).map(pr=>{const merged=Boolean(pr.merged_at||pr.merged);const state=merged?'Mergad':'Stängd';const canPrepare=pr.base?.ref==='development'&&merged;return '<p><a href="'+safe(pr.html_url)+'" target="_blank" rel="noopener">#'+Number(pr.number)+'</a> · '+safe(pr.title)+' <span class="muted">· '+state+(pr.base?.ref==='development'?' · DEV':pr.base?.ref==='main'?' · LIVE':'')+'</span>'+(canPrepare?' <button class="action prepare-live-btn" type="button" data-prepare-live="'+Number(pr.number)+'">Förbered LIVE-kandidat</button>':'')+'</p>'}).join('');
+  const rows=(result.pullRequests||[]).filter(pr=>!completedCards.has(Number(pr.number))).map(pr=>{const merged=Boolean(pr.merged_at||pr.merged);const state=merged?'Mergad':'Stängd';const canPrepare=pr.base?.ref==='development'&&merged;return '<div data-history-pr="'+Number(pr.number)+'"><p><a href="'+safe(pr.html_url)+'" target="_blank" rel="noopener">#'+Number(pr.number)+'</a> · '+safe(pr.title)+' <span class="muted">· '+state+(pr.base?.ref==='development'?' · DEV':pr.base?.ref==='main'?' · LIVE':'')+'</span>'+(canPrepare?' <button class="action prepare-live-btn" type="button" data-inspect-history="'+Number(pr.number)+'">Visa verifierad status</button>':'')+'</p></div>'}).join('');
   historyItems.innerHTML=(append?historyItems.innerHTML:'')+rows;
-  historyStatus.textContent=(result.totalCount===null?'Visar '+historyItems.querySelectorAll('p').length+' historiska PR.':result.totalCount+' träffar.')+(rows?'':' Inga PR hittades.');
+  historyStatus.textContent=(result.totalCount===null?'Visar '+historyItems.querySelectorAll('p').length+' historiska PR.':result.totalCount+' träffar.')+(rows||document.querySelector('#completed-cards > :not([hidden])')?'':' Inga PR hittades.');
   historyMore.hidden=!result.hasMore;
  }catch(error){if(request!==historyRequest)return;historyStatus.textContent='Historiken kunde inte hämtas: '+String(error?.message||error);historyMore.hidden=true}
  finally{if(request===historyRequest){historyBusy=false;historyMore.disabled=false}}
@@ -312,12 +330,27 @@ cards.addEventListener('click', async event => {
   button.disabled=false;
  }
 });
-document.querySelector('#merged-items').addEventListener('click',async event=>{
+historyPanel.addEventListener('click',async event=>{
+ const button=event.target.closest('[data-inspect-history]');
+ if(!button||button.disabled)return;
+ button.disabled=true;
+ try{
+  const number=Number(button.dataset.inspectHistory);
+  const response=await window.olympiaV2Request({action:'pull_request_history',query:String(number)});
+  const pr=response.pullRequests?.find(pr=>pr.number===number&&pr.base?.ref==='development'&&pr.merged_at);
+  if(!pr)throw Error('DEV-merge kunde inte verifieras.');
+  const row=button.closest('[data-history-pr]');
+  row.innerHTML=await card(pr);
+  row.firstElementChild.open=true;
+  await window.olympiaV2CheckCandidateStatuses(row.querySelector('[data-candidate-status]'));
+ }catch(error){button.disabled=false;historyStatus.textContent=String(error.message||error)}
+});
+historyPanel.addEventListener('click',async event=>{
  const button=event.target.closest('[data-prepare-live]');
  if(!button||button.disabled)return;
  const number=Number(button.dataset.prepareLive);
  if(!Number.isSafeInteger(number)||number<1)return;
- const row=button.closest('p');
+ const row=button.closest('[data-candidate-status]');
  let feedback=row.querySelector('[data-preparation-status]');
  if(!feedback){
   feedback=document.createElement('span');feedback.dataset.preparationStatus='';
@@ -339,4 +372,4 @@ document.querySelector('#merged-items').addEventListener('click',async event=>{
 });
 window.olympiaV2Refresh=refresh;filter.addEventListener('change',()=>refresh());document.querySelector('#refresh').addEventListener('click',()=>{prStatusCache.clear();window.olympiaV2InvalidateCandidateStatuses?.();if(window.olympiaV2RefreshConnection)window.olympiaV2RefreshConnection();else refresh()});
 })();
-</script><script src="./session-client.js?v=20261117-shared-session-v1"></script><script src="./dev-approval.js?v=20261130-live-queue"></script><script src="./system-alerts.js?v=20261130-auth-backoff"></script></body></html>
+</script><script src="./session-client.js?v=20261117-shared-session-v1"></script><script src="./dev-approval.js?v=20261201-pr-card"></script><script src="./system-alerts.js?v=20261130-auth-backoff"></script></body></html>

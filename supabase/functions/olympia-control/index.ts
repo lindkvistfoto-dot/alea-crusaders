@@ -1,3 +1,4 @@
+import groupReceipt from "../../../olympia-v2/release-receipts.json" with { type: "json" };
 import integrated from "./integrated-sources.json" with { type: "json" };
 import { type CandidateStatus, candidateReports, collectPages, deliveredFiles, integratedSource, publicationReceipt, withdrawnCandidate, withdrawnJournal } from "./reconciliation.ts";
 import { claimed, claimDecision, replacementLabel } from "./journal.ts";
@@ -632,7 +633,7 @@ function checkLiveBaseDependencies(token: string, item: any) {
   return baseDependencyBlocker(item, () => gh(token, "/repos/" + OWNER + "/" + REPO + "/git/trees/main?recursive=1"));
 }
 
-async function verifyRequirements(token: string, item: any, pr: any, changes: any[]) {
+async function verifyRequirements(token: string, item: any, pr: any, changes: any[], published = false) {
   const api = "/repos/" + OWNER + "/" + REPO;
   const head = pr.head.sha;
   const response = await gh(token, api + "/git/trees/" + head + "?recursive=1");
@@ -647,7 +648,11 @@ async function verifyRequirements(token: string, item: any, pr: any, changes: an
   const declarationPath = "olympia/dependencies/" + item.id + ".json";
   const registered = response.tree.some((n: any) => n.path === declarationPath)
     ? JSON.parse(new TextDecoder().decode(await readFile(declarationPath))) : null;
-  await verifyInventory({ id: item.id, changes, registered, images: item.images || [], tree: response.tree, readFile,
+  const sourceTree = published && await immutableTree(token, item.dev_sha);
+  if (sourceTree && sourceTree.has(declarationPath) &&
+      sourceTree.get(declarationPath) !== "100644:" + response.tree.find((n: any) => n.path === declarationPath)?.sha)
+    throw Error("RELEASE_REQUIREMENT: Verifiera uppdragets ändrade beroendedeklaration i LIVE.");
+  await verifyInventory({ id: item.id, changes, registered, published, images: item.images || [], tree: response.tree, readFile,
     mergedPr: async (number: number) => {
       const dependency = await gh(token, api + "/pulls/" + number);
       if (!dependency.merged || dependency.base?.ref !== "main") return false;
@@ -702,9 +707,10 @@ async function groupedRelease(token: string, issue: any, sourcePr: number, teste
   const file = await manifestAt(pr.head.sha);
   if (file?.encoding !== "base64" || !/^[a-f0-9]{40}$/.test(file.sha) || file.size > 65536) return null;
   const manifest = JSON.parse(atob(file.content));
-  if (manifest.schema !== "olympia-release-group/v1" || manifest.releasePr !== number ||
-      !Array.isArray(manifest.journals) || !manifest.journals.some((j: any) =>
-        j.issue === issue.number && j.sourcePr === sourcePr && j.testedDevSha === testedDevSha)) return null;
+  if (manifest.schema !== "olympia-release-group/v1" || manifest.releasePr !== number || !Array.isArray(manifest.journals)) return null;
+  const entries = manifest.journals.filter((j: any) => j.issue === issue.number || j.sourcePr === sourcePr);
+  if (entries.length !== 1 || entries[0].issue !== issue.number || entries[0].sourcePr !== sourcePr ||
+      entries[0].testedDevSha !== testedDevSha) return null;
   const status = {ready: false, blocked: false, releasePr: number, releaseUrl: "https://github.com/" + repository + "/pull/" + number};
   if (pr.state === "open") return {...status, stage: "group_review", message: "Det här beslutet ingår i den samlade granskningen i #" + number + "."};
   if (!pr.merged || !/^[a-f0-9]{40}$/.test(pr.merge_commit_sha) || (await manifestAt(pr.merge_commit_sha))?.sha !== file.sha) return null;
@@ -712,7 +718,71 @@ async function groupedRelease(token: string, issue: any, sourcePr: number, teste
   if (!publication.published) return {...status, stage: "group_pending", message: "Paketet är mergat. OLYMPIA väntar på publiceringskvittot."};
   const publishedSha = String(publication.publishedSha || "");
   if (!/^[a-f0-9]{40}$/.test(publishedSha) || (await manifestAt(publishedSha))?.sha !== file.sha) return null;
-  return {...status, stage: "group_published", message: "Det granskade kodpaketet finns i publicerad LIVE via #" + number + "."};
+  const functional = entries[0].functionalVerification;
+  const remaining: string[] = [];
+  if (functional !== undefined) {
+    // A group may declare an individual functional check. Only an observed
+    // successful repository run on the served revision discharges it.
+    const run = Number.isSafeInteger(functional?.runId) && functional.runId > 0 &&
+      await read("/actions/runs/" + functional.runId);
+    if (!run || run.repository?.full_name !== repository || run.head_sha !== publishedSha ||
+        run.path !== functional.workflow || !/^\.github\/workflows\/[a-z0-9_-]+\.ya?ml$/.test(run.path) ||
+        run.status !== "completed" || run.conclusion !== "success")
+      remaining.push("Verifiera uppdragets funktionella prov på publicerad LIVE-commit.");
+  }
+  return {...status, remaining, stage: "group_published", publishedSha, liveMergeSha: pr.merge_commit_sha, releasePrSha: pr.head.sha, reviewedBase: pr.base.sha, message: "Det granskade kodpaketet finns i publicerad LIVE via #" + number + "."};
+}
+// A release-group membership proves the decision, not the contents of an individual port.
+async function sourcePublication(token: string, item: any, candidate: CandidateStatus, issue: number, tested: string) {
+  const deployed = candidate.publishedSha;
+  if (!deployed || !candidate.liveMergeSha) return candidate;
+  const grouped = candidate.stage === "group_published";
+  const remaining: string[] = [...(candidate.remaining || [])];
+  if (grouped) {
+    const recordedDecision = candidate.releasePr === groupReceipt.releasePr &&
+      candidate.releasePrSha === groupReceipt.reviewedHead && candidate.liveMergeSha === groupReceipt.merge;
+    if (!recordedDecision && !(candidate.reviewedBase && candidate.releasePr && candidate.releasePrSha &&
+        await claimed(gh, token, "main", candidate.releasePr, candidate.releasePrSha, candidate.reviewedBase)))
+      remaining.push("Verifiera releasebeslutet för paketets publicerade version.");
+    const live = await immutableTree(token, deployed);
+    let matches = deliveredFiles(item.changes, await immutableTree(token, item.dev_sha), live);
+    if (!matches && groupReceipt.releasePr === candidate.releasePr && groupReceipt.merge === candidate.liveMergeSha &&
+        groupReceipt.reviewedHead === candidate.releasePrSha && groupReceipt.sources.some(s =>
+          s.pr === item.pr_number && s.source === item.dev_sha && s.journal === issue && s.tested === tested)) {
+      matches = deliveredFiles(item.changes, await immutableTree(token, groupReceipt.published), live);
+    }
+    if (!matches) {
+      // A cherry-picked source can have different full blobs in DEV and LIVE. Verify the
+      // journaled, tested port and all of its changed paths in the deployed tree.
+      const reports = candidateReports(await candidateComments(token, issue), tested);
+      for (const report of reports) {
+        const body = String(report.body || "");
+        const head = body.match(/^- Release head SHA: ([a-f0-9]{40})$/m)?.[1];
+        const tree = body.match(/^- Candidate tree SHA: ([a-f0-9]{40})$/m)?.[1];
+        if (!head || !tree || !/^- Status: READY_FOR_(REVIEW|ZEUS_FINAL_APPROVAL)$/m.test(body)) continue;
+        const api = "/repos/" + OWNER + "/" + REPO;
+        const [commit, inclusion] = await Promise.all([gh(token, api + "/git/commits/" + head),
+          gh(token, api + "/compare/" + head + "..." + candidate.releasePrSha)]);
+        if (commit.tree?.sha === tree && inclusion.merge_base_commit?.sha === head &&
+            ["ahead","identical"].includes(inclusion.status) &&
+            deliveredFiles(item.changes, await immutableTree(token, head), live)) { matches = true; break; }
+      }
+    }
+    if (!matches) {
+      const sourceTree = await immutableTree(token, item.dev_sha);
+      const differing = item.changes.filter((change: any) => !deliveredFiles([change], sourceTree, live));
+      remaining.push("Verifiera anpassningen av #" + item.pr_number + " i " + differing.map((c:any)=>c.filename).join(", ") + ".");
+    }
+  }
+  try {
+    await verifyRequirements(token, item, {head:{sha:deployed}, base:{sha:deployed}}, item.changes, true);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : "";
+    remaining.push(requirementMessage(reason) || "Underlaget för individuella releasekrav kunde inte hämtas.");
+  }
+  return {...candidate, ready:false, blocked:false, published:remaining.length === 0, remaining,
+    stage:remaining.length ? "publication_incomplete" : "published",
+    message:remaining.length ? remaining.join(" · ") : "Publicerad i LIVE via #" + candidate.releasePr + "."};
 }
 async function replacementStatus(token: string, pr: any) {
   const labels = (pr.labels || []).filter((label: any) => String(label?.name || "").startsWith("olympia:replaced-by-"));
@@ -1532,7 +1602,7 @@ async function handleRequest(req: Request): Promise<Response> {
           for (const candidateIssue of issues) {
             const body = String(candidateIssue.body || "");
             if (!candidateIssue.pull_request && candidateIssue.user?.login === appLogin &&
-                (candidateIssue.state === "open" || withdrawnJournal(candidateIssue)) &&
+                ["open", "closed"].includes(candidateIssue.state) &&
                 body.includes("- Beslut: PANDORAS ASK") &&
                 body.split("\n").includes("- Ärende-ID: PR-" + number)) {
               const testedMatch = body.match(/^- Testad DEV-commit \(full SHA\): ([0-9a-f]{40})$/mi);
@@ -1548,13 +1618,13 @@ async function handleRequest(req: Request): Promise<Response> {
         for (const entry of candidateIssues) {
           const issue = entry.issue;
           const testedDevSha = entry.testedDevSha;
+          const group = await groupedRelease(token, issue, number, testedDevSha);
+          if (group) return json({ok: true, state: "grouped", issue: {number: issue.number, url: issue.html_url},
+            testedDevSha, candidate: group.stage === "group_published" ? await sourcePublication(token, item, group, issue.number, testedDevSha) : group, message: group.message});
           if (withdrawnJournal(issue)) return json({
             ok: true, state: "withdrawn", locked: false, issue: { number: issue.number, url: issue.html_url },
             testedDevSha, candidate: withdrawnCandidate, message: withdrawnCandidate.message,
           });
-          const group = await groupedRelease(token, issue, number, testedDevSha);
-          if (group) return json({ok: true, state: "grouped", issue: {number: issue.number, url: issue.html_url},
-            testedDevSha, candidate: group, message: group.message});
           const lockBranch = "olympia/auto-candidates/pr-" + number + "-" + testedDevSha;
           let lock: any = null;
           try {
@@ -1581,6 +1651,7 @@ async function handleRequest(req: Request): Promise<Response> {
             console.warn("OLYMPIA candidate diagnostics failed", error instanceof Error ? error.message : "unknown");
             candidate = { ready: false, blocked: false, message: "Releasebegäran finns. Kandidatens aktuella status kunde inte verifieras; LIVE-beslut förblir låsta." };
           }
+          if (candidate?.published) candidate = await sourcePublication(token, item, candidate, issue.number, testedDevSha);
           return json({
             ok: true, state: "requested", locked: true, requestPresent: candidate?.reasonCode !== "CANDIDATE_REQUEST_INCOMPLETE" && Boolean(candidate?.stage), candidate,
             issue: { number: issue.number, url: issue.html_url },
