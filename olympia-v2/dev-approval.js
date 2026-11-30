@@ -165,7 +165,7 @@ window.olympiaV2InvalidateCandidateStatuses=()=>{
  document.querySelectorAll('#cards [data-candidate-status]').forEach(node=>candidateCacheUntil.delete(node));
 };
 const renderingCandidates=new WeakSet();
-const lifecycleLabels={content_present:'Ingen ny koddifferens',preparing:'Förbereds',building:'Byggs',verifying:'Verifieras',ready_for_review:'Klar för granskning',blocked:'Blockerad',approved:'Beslut registrerat',publishing:'Publiceras',awaiting_publication:'Inväntar publicering',failed:'Misslyckad',stale:'Inaktuell',superseded:'Ersatt',cancelled:'Avbruten'};
+const lifecycleLabels={group_review:"Samlad granskning",group_pending:"Inväntar publicering",group_published:"Kodpaket publicerat",dev_only:'Klart i DEV',empty_merge:'Ingen ny DEV-ändring',content_present:'Ingen ny koddifferens',preparing:'Förbereds',building:'Byggs',verifying:'Verifieras',ready_for_review:'Klar för granskning',blocked:'Blockerad',approved:'Beslut registrerat',publishing:'Publiceras',awaiting_publication:'Inväntar publicering',failed:'Misslyckad',stale:'Inaktuell',superseded:'Ersatt',cancelled:'Avbruten'};
 function candidatePreviewLink(candidate){
  try{
   const url=new URL(candidate.previewUrl);
@@ -226,7 +226,8 @@ window.olympiaV2CheckCandidateStatuses=async(selected=null)=>{
      candidateBadge(node,'Verifieras','wait');
      // Link only a candidate returned by the verified server diagnostic.
      // Do not infer parentage from PR titles, branch names, or numbers.
-     if(Number.isSafeInteger(candidate?.releasePr)&&candidate.releasePr>0){
+     const grouped=['group_review','group_pending','group_published'].includes(candidate?.stage);
+     if(!grouped&&Number.isSafeInteger(candidate?.releasePr)&&candidate.releasePr>0){
       const parentCard=node.closest('[data-pr]');
       if(parentCard){
        let relation=parentCard.querySelector('[data-live-child]');
@@ -299,12 +300,13 @@ window.olympiaV2CheckCandidateStatuses=async(selected=null)=>{
        const run=document.createElement('a');run.className='action';run.href=workflowRunUrl;run.target='_blank';run.rel='noopener noreferrer';run.textContent='Visa misslyckad körning';node.append(run);
       }
       const staleBaseline=candidate.reasonCode==='LIVE_BASELINE_CHANGED'||candidate.reasonCode==='CANDIDATE_HEAD_UNATTESTED';
+      const incomplete=candidate.reasonCode==='CANDIDATE_REQUEST_INCOMPLETE';
       const blockedRun=candidate.reasonCode==='CANDIDATE_WORKFLOW_BLOCKED';
-      if((staleBaseline||(blockedRun&&(candidate.releasePr||candidate.releasePrNotCreated===true)))&&candidate.blocked&&Number.isSafeInteger(result.issue?.number)&&result.issue.number>0){
-       const rebuild=document.createElement('button');rebuild.type='button';rebuild.disabled=previewReadOnly;rebuild.className='action';rebuild.textContent=blockedRun?'Återuppta blockerad LIVE-kandidat':'Skapa ny LIVE-kandidat från aktuell LIVE';node.append(rebuild);
+      if((incomplete||staleBaseline||(blockedRun&&(candidate.releasePr||candidate.releasePrNotCreated===true)))&&candidate.blocked&&Number.isSafeInteger(result.issue?.number)&&result.issue.number>0){
+       const rebuild=document.createElement('button');rebuild.type='button';rebuild.disabled=previewReadOnly;rebuild.className='action';rebuild.textContent=incomplete?'Återställ byggbeställningen':blockedRun?'Återuppta blockerad LIVE-kandidat':'Skapa ny LIVE-kandidat från aktuell LIVE';node.append(rebuild);
        rebuild.addEventListener('click',async()=>{
         if(busy||!verified)return;
-        const order=blockedRun?'Återuppta den blockerade kandidaten':'Skapa en ny verifierad LIVE-kandidat';
+        const order=incomplete?'Återställ byggbeställningen på samma journal':blockedRun?'Återuppta den blockerade kandidaten':'Skapa en ny verifierad LIVE-kandidat';
         if(!confirm(order+' för PR #'+number+' från aktuell main? Ingen ändring publiceras till LIVE.'))return;
         busy=true;rebuild.disabled=true;line.textContent='Bygger om kandidaten mot aktuell LIVE-bas…';
         try{
@@ -323,6 +325,10 @@ window.olympiaV2CheckCandidateStatuses=async(selected=null)=>{
      else if(candidate?.ready&&candidate.readinessVersion!==3){line.textContent='DEV-servern behöver publicera OLYMPIA V3 för att verifiera releasevillkoren.'}
      else if(candidate){candidateBadge(node,lifecycleLabels[candidate.stage]||'Verifieras','wait');line.textContent=candidate.message||'LIVE-kandidat förbereds.';}
      else {const labels={not_started:'Ingen automatisk LIVE-kandidat hittad för denna DEV-merge.',requested:'LIVE-kandidat begärd – verifiering pågår.',needs_review:'LIVE-förberedelsen behöver granskas.',unlocked_issue:'Releaseärende behöver granskas.',unknown:'LIVE-status kunde inte verifieras.',inconsistent:'LIVE-kandidatlåset behöver teknisk granskning.'};line.textContent=labels[result.state]||'LIVE-status okänd.';}
+     if(grouped&&Number.isSafeInteger(candidate.releasePr)&&candidate.releasePr>0){
+      const group=document.createElement('a');group.className='action';group.href='https://github.com/lindkvistfoto-dot/alea-crusaders/pull/'+candidate.releasePr;
+      group.target='_blank';group.rel='noopener noreferrer';group.textContent='Öppna releasepaket #'+candidate.releasePr;node.append(group);
+     }
      // Keep the LIVE lane concise; diagnostic text and actions remain available on demand.
      if(node.isConnected && node.children.length>1){
       const summaryText=line.textContent||'LIVE-status';

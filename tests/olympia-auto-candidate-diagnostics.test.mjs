@@ -13,7 +13,7 @@ describe('OLYMPIA automatic candidate read-only diagnostics',()=>{
  it('reads lock and paginated journal, but never mutates GitHub',()=>{
   expect(diagnostics).toContain('olympia/auto-candidates/pr-');
   expect(diagnostics).toContain('page <= 20');
-  expect(diagnostics).toContain('requestPresent = true');
+  expect(diagnostics).toContain('candidate?.reasonCode !== "CANDIDATE_REQUEST_INCOMPLETE"');
   expect(diagnostics).not.toMatch(/method:\s*["'](?:POST|PUT|PATCH|DELETE)/);
  });
  it('fails closed for incomplete history and stuck locks',()=>{

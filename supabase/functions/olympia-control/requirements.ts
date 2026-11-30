@@ -7,6 +7,16 @@ const key = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,139}$/;
 const filePath = /^(?!\/)(?!.*\.\.)(?!.*\/\/)[\w./-]+$/;
 const migration = /^supabase\/migrations\/(\d{14})_[\w-]+\.sql$/;
 const known: Record<string, any> = {
+  "PR-923": {
+    feature: "Kartverkstadens objektbibliotek",
+    files: ["features/map/object-library.js"],
+    migrations: ["supabase/migrations/20261117070000_arcane_object_library.sql"],
+  },
+  "PR-1005": {
+    feature: "Troférummets Party Panel och metallnivåer",
+    files: ["features/party/conversation.js", "features/party/login-panel.js"],
+    migrations: ["supabase/migrations/20261129105521_trophy_room_art_recovery.sql","supabase/migrations/20261129233724_honor_grant_award_tier.sql"],
+  },
   "PR-940": {
     feature: "Kartakademin",
     files: ["features/map/polygon-studio.js", "features/map/kartakademin-renderer.js", "features/map/kartakademin-actions.js"],

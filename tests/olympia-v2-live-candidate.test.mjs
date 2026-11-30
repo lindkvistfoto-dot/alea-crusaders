@@ -20,7 +20,7 @@ describe('OLYMPIA 2.0 LIVE candidate safety',()=>{
   expect(js).toContain("action:'resume_stale_candidate'");
   expect(edge).toContain('candidate.reasonCode === "LIVE_BASELINE_CHANGED"');
   expect(edge).toContain('candidate.reasonCode === "CANDIDATE_WORKFLOW_BLOCKED" && candidate.blocked === true');
-  expect(edge).toContain('if (!staleBaseline && !blockedRun)');
+  expect(edge).toContain('if (!staleBaseline && !blockedRun && !incomplete)');
   expect(edge).toContain('decision: "pandoras_ask"');
   expect(js).toContain('Skapa ny LIVE-kandidat från aktuell LIVE');
   expect(js).toContain('Ingen ändring publiceras till LIVE.');
@@ -55,7 +55,7 @@ describe('OLYMPIA 2.0 LIVE candidate safety',()=>{
   expect(resume).toContain('inspectCandidate(token, item, data.candidateIssue, sha)');
  });
  it('cache-busts the OLYMPIA client after changing recovery payload semantics',()=>{
-  expect(html).toContain('./dev-approval.js?v=20261130-auth-backoff');
+  expect(html).toContain('./dev-approval.js?v=20261130-live-queue');
   expect(html).toContain('./session-client.js?v=20261117-shared-session-v1');
  });
 });
