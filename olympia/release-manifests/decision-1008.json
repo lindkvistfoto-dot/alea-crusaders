@@ -1,0 +1,257 @@
+{
+  "schema": "olympia-image-promotion/v1",
+  "issueNumber": 1008,
+  "itemId": "PR-1005",
+  "images": [
+    {
+      "asset_key": "ARCANE_GALLERY_ICON_GROUP",
+      "webp_path": "hermes/system-asset/ARCANE_GALLERY_ICON_GROUP/407b2415dd5e349b59125eee3dc0a35c3a077ae1f3512f2a1609af1aca21ca16.webp",
+      "webp_sha256": "407b2415dd5e349b59125eee3dc0a35c3a077ae1f3512f2a1609af1aca21ca16",
+      "webp_bytes": 3864,
+      "width": 85,
+      "height": 83,
+      "alpha": true,
+      "target_kind": "system"
+    },
+    {
+      "asset_key": "ARCANE_PARTY_ARROW_LEFT",
+      "webp_path": "hermes/system-asset/ARCANE_PARTY_ARROW_LEFT/466b66954b52d7474e68131ea04e35fe866bbd800ce339709bae8cb2b2dd1bfb.webp",
+      "webp_sha256": "466b66954b52d7474e68131ea04e35fe866bbd800ce339709bae8cb2b2dd1bfb",
+      "webp_bytes": 3366,
+      "width": 52,
+      "height": 105,
+      "alpha": true,
+      "target_kind": "system"
+    },
+    {
+      "asset_key": "ARCANE_PARTY_ARROW_RIGHT",
+      "webp_path": "hermes/system-asset/ARCANE_PARTY_ARROW_RIGHT/fe48867e09bf90273ad8de30cff76247e15e822d998eff0bbd31aa115e518034.webp",
+      "webp_sha256": "fe48867e09bf90273ad8de30cff76247e15e822d998eff0bbd31aa115e518034",
+      "webp_bytes": 3278,
+      "width": 52,
+      "height": 105,
+      "alpha": true,
+      "target_kind": "system"
+    },
+    {
+      "asset_key": "ARCANE_PARTY_BORDER_BOTTOM_LEFT",
+      "webp_path": "hermes/system-asset/ARCANE_PARTY_BORDER_BOTTOM_LEFT/2e0492c007fde6378c1a159c727c2b52aee1a802f8ba88df618b868a1844539a.webp",
+      "webp_sha256": "2e0492c007fde6378c1a159c727c2b52aee1a802f8ba88df618b868a1844539a",
+      "webp_bytes": 5074,
+      "width": 140,
+      "height": 73,
+      "alpha": true,
+      "target_kind": "system"
+    },
+    {
+      "asset_key": "ARCANE_PARTY_BORDER_BOTTOM_RIGHT",
+      "webp_path": "hermes/system-asset/ARCANE_PARTY_BORDER_BOTTOM_RIGHT/905c6cadb942b8c874419658eea7e33d2a1a9a9309513004ca2f61cbe8781a18.webp",
+      "webp_sha256": "905c6cadb942b8c874419658eea7e33d2a1a9a9309513004ca2f61cbe8781a18",
+      "webp_bytes": 5252,
+      "width": 140,
+      "height": 73,
+      "alpha": true,
+      "target_kind": "system"
+    },
+    {
+      "asset_key": "ARCANE_PARTY_BORDER_HORIZONTAL",
+      "webp_path": "hermes/system-asset/ARCANE_PARTY_BORDER_HORIZONTAL/7f00ef214172c48ed06b8fc08eec50cdeaf59af8f150a3d3bce6aa8f62bfa03e.webp",
+      "webp_sha256": "7f00ef214172c48ed06b8fc08eec50cdeaf59af8f150a3d3bce6aa8f62bfa03e",
+      "webp_bytes": 6506,
+      "width": 300,
+      "height": 55,
+      "alpha": true,
+      "target_kind": "system"
+    },
+    {
+      "asset_key": "ARCANE_PARTY_BORDER_TOP_LEFT",
+      "webp_path": "hermes/system-asset/ARCANE_PARTY_BORDER_TOP_LEFT/c89f9a4320b5b7f898451ba23e182a41647e9e6d1130fb8ca5d857307188dcbb.webp",
+      "webp_sha256": "c89f9a4320b5b7f898451ba23e182a41647e9e6d1130fb8ca5d857307188dcbb",
+      "webp_bytes": 5722,
+      "width": 129,
+      "height": 109,
+      "alpha": true,
+      "target_kind": "system"
+    },
+    {
+      "asset_key": "ARCANE_PARTY_BORDER_TOP_RIGHT",
+      "webp_path": "hermes/system-asset/ARCANE_PARTY_BORDER_TOP_RIGHT/7dbcbb31ccf79180dd38ced585f7365c54e03db27b3861f3df6d29154b167275.webp",
+      "webp_sha256": "7dbcbb31ccf79180dd38ced585f7365c54e03db27b3861f3df6d29154b167275",
+      "webp_bytes": 6144,
+      "width": 133,
+      "height": 115,
+      "alpha": true,
+      "target_kind": "system"
+    },
+    {
+      "asset_key": "ARCANE_PARTY_BORDER_VERTICAL",
+      "webp_path": "hermes/system-asset/ARCANE_PARTY_BORDER_VERTICAL/a80d4fc54f4a9cdcf2d1b68a4195ca72605eba82915e2d8dd3b8b2977de9c461.webp",
+      "webp_sha256": "a80d4fc54f4a9cdcf2d1b68a4195ca72605eba82915e2d8dd3b8b2977de9c461",
+      "webp_bytes": 6640,
+      "width": 55,
+      "height": 300,
+      "alpha": true,
+      "target_kind": "system"
+    },
+    {
+      "asset_key": "ARCANE_PARTY_DRAWER_HANDLE",
+      "webp_path": "hermes/system-asset/ARCANE_PARTY_DRAWER_HANDLE/dd03e71ab6938196f7ab1e7cbe38d808dd8e609345b5360e72d7dc91e0b301ff.webp",
+      "webp_sha256": "dd03e71ab6938196f7ab1e7cbe38d808dd8e609345b5360e72d7dc91e0b301ff",
+      "webp_bytes": 11632,
+      "width": 63,
+      "height": 540,
+      "alpha": true,
+      "target_kind": "system"
+    },
+    {
+      "asset_key": "ARCANE_PARTY_ENVELOPE",
+      "webp_path": "hermes/system-asset/ARCANE_PARTY_ENVELOPE/2d05c6cef07cbf1d97c8db9de565c704722de1def296b72c4acebac76b332607.webp",
+      "webp_sha256": "2d05c6cef07cbf1d97c8db9de565c704722de1def296b72c4acebac76b332607",
+      "webp_bytes": 5470,
+      "width": 109,
+      "height": 76,
+      "alpha": true,
+      "target_kind": "system"
+    },
+    {
+      "asset_key": "ARCANE_PARTY_LAMP_GREEN",
+      "webp_path": "hermes/system-asset/ARCANE_PARTY_LAMP_GREEN/ac78d7288076fddff7da9755f6f8339dd0f137a8f6837e895dcb1d2b4b12c4f6.webp",
+      "webp_sha256": "ac78d7288076fddff7da9755f6f8339dd0f137a8f6837e895dcb1d2b4b12c4f6",
+      "webp_bytes": 2896,
+      "width": 66,
+      "height": 66,
+      "alpha": true,
+      "target_kind": "system"
+    },
+    {
+      "asset_key": "ARCANE_PARTY_LAMP_RED",
+      "webp_path": "hermes/system-asset/ARCANE_PARTY_LAMP_RED/f235a5105c7c7b1d94fe3ac143460dcd8a1f0d29ab5e94ab501876050f72a42b.webp",
+      "webp_sha256": "f235a5105c7c7b1d94fe3ac143460dcd8a1f0d29ab5e94ab501876050f72a42b",
+      "webp_bytes": 2884,
+      "width": 66,
+      "height": 66,
+      "alpha": true,
+      "target_kind": "system"
+    },
+    {
+      "asset_key": "ARCANE_PARTY_LAMP_YELLOW",
+      "webp_path": "hermes/system-asset/ARCANE_PARTY_LAMP_YELLOW/741bc6644ff3a1c5e327e3c1c14cac6588d0ef8131f460b9fd9cb91fd52f6923.webp",
+      "webp_sha256": "741bc6644ff3a1c5e327e3c1c14cac6588d0ef8131f460b9fd9cb91fd52f6923",
+      "webp_bytes": 2926,
+      "width": 66,
+      "height": 66,
+      "alpha": true,
+      "target_kind": "system"
+    },
+    {
+      "asset_key": "ARCANE_PARTY_MESSAGE_COUNTER",
+      "webp_path": "hermes/system-asset/ARCANE_PARTY_MESSAGE_COUNTER/7e35891407bff114cb27e7ef4dadd41234386a61af8ff6ffd8cce65de738231f.webp",
+      "webp_sha256": "7e35891407bff114cb27e7ef4dadd41234386a61af8ff6ffd8cce65de738231f",
+      "webp_bytes": 1848,
+      "width": 52,
+      "height": 53,
+      "alpha": true,
+      "target_kind": "system"
+    },
+    {
+      "asset_key": "ARCANE_PARTY_PANEL_BACKGROUND",
+      "webp_path": "hermes/system-asset/ARCANE_PARTY_PANEL_BACKGROUND/ee7a6c1d473a7624e00147d3c2c33f4d5c1a9e6aa2bd6af5a8f7e1c6a5cb96b5.webp",
+      "webp_sha256": "ee7a6c1d473a7624e00147d3c2c33f4d5c1a9e6aa2bd6af5a8f7e1c6a5cb96b5",
+      "webp_bytes": 8870,
+      "width": 240,
+      "height": 148,
+      "alpha": true,
+      "target_kind": "system"
+    },
+    {
+      "asset_key": "ARCANE_PARTY_PANEL_BOTTOM",
+      "webp_path": "hermes/system-asset/ARCANE_PARTY_PANEL_BOTTOM/1f35099c91c8d451a86ffd088ceab5798fa37f110c993b3775d914d4beb7df3a.webp",
+      "webp_sha256": "1f35099c91c8d451a86ffd088ceab5798fa37f110c993b3775d914d4beb7df3a",
+      "webp_bytes": 17814,
+      "width": 361,
+      "height": 140,
+      "alpha": true,
+      "target_kind": "system"
+    },
+    {
+      "asset_key": "ARCANE_PARTY_PANEL_COMPASS",
+      "webp_path": "hermes/system-asset/ARCANE_PARTY_PANEL_COMPASS/adf5f373106d1ff232e0fe0ca963c8bd185dfea95b9bdb9606ba9dcf147ce438.webp",
+      "webp_sha256": "adf5f373106d1ff232e0fe0ca963c8bd185dfea95b9bdb9606ba9dcf147ce438",
+      "webp_bytes": 8476,
+      "width": 139,
+      "height": 116,
+      "alpha": true,
+      "target_kind": "system"
+    },
+    {
+      "asset_key": "ARCANE_PARTY_PANEL_DIVIDER",
+      "webp_path": "hermes/system-asset/ARCANE_PARTY_PANEL_DIVIDER/52fe05ef7f6fd1b1692cda91b1a159fdb3f6b226238b5c66aec3124aaef483ce.webp",
+      "webp_sha256": "52fe05ef7f6fd1b1692cda91b1a159fdb3f6b226238b5c66aec3124aaef483ce",
+      "webp_bytes": 2422,
+      "width": 182,
+      "height": 17,
+      "alpha": true,
+      "target_kind": "system"
+    },
+    {
+      "asset_key": "ARCANE_PARTY_PANEL_MIDDLE",
+      "webp_path": "hermes/system-asset/ARCANE_PARTY_PANEL_MIDDLE/80b33031935b24902a398906c43182615eedae3ba023a3f41b66d5656946cd36.webp",
+      "webp_sha256": "80b33031935b24902a398906c43182615eedae3ba023a3f41b66d5656946cd36",
+      "webp_bytes": 1132,
+      "width": 361,
+      "height": 72,
+      "alpha": true,
+      "target_kind": "system"
+    },
+    {
+      "asset_key": "ARCANE_PARTY_PANEL_TOP",
+      "webp_path": "hermes/system-asset/ARCANE_PARTY_PANEL_TOP/5c052775e0ebd7c1944e0a56390c6eb9522082aa804a39f415375c59e6636e81.webp",
+      "webp_sha256": "5c052775e0ebd7c1944e0a56390c6eb9522082aa804a39f415375c59e6636e81",
+      "webp_bytes": 17348,
+      "width": 361,
+      "height": 144,
+      "alpha": true,
+      "target_kind": "system"
+    },
+    {
+      "asset_key": "ARCANE_PARTY_PORTRAIT_FRAME",
+      "webp_path": "hermes/system-asset/ARCANE_PARTY_PORTRAIT_FRAME/7cd0c150f98185b22fe91d6eb29fadd35baf3d97cce902f74428a6308c4ece91.webp",
+      "webp_sha256": "7cd0c150f98185b22fe91d6eb29fadd35baf3d97cce902f74428a6308c4ece91",
+      "webp_bytes": 9230,
+      "width": 160,
+      "height": 161,
+      "alpha": true,
+      "target_kind": "system"
+    },
+    {
+      "asset_key": "ARCANE_PARTY_RAIL_BOTTOM",
+      "webp_path": "hermes/system-asset/ARCANE_PARTY_RAIL_BOTTOM/19bdf494a2004b4334e7948fadb3d17004944f322799c59267b097c195be22a2.webp",
+      "webp_sha256": "19bdf494a2004b4334e7948fadb3d17004944f322799c59267b097c195be22a2",
+      "webp_bytes": 8792,
+      "width": 120,
+      "height": 172,
+      "alpha": true,
+      "target_kind": "system"
+    },
+    {
+      "asset_key": "ARCANE_PARTY_RAIL_MIDDLE",
+      "webp_path": "hermes/system-asset/ARCANE_PARTY_RAIL_MIDDLE/f1c216202a3cd35b59a73295756ecf3230f3f382fc809df8e9b021230ee52873.webp",
+      "webp_sha256": "f1c216202a3cd35b59a73295756ecf3230f3f382fc809df8e9b021230ee52873",
+      "webp_bytes": 1696,
+      "width": 120,
+      "height": 38,
+      "alpha": true,
+      "target_kind": "system"
+    },
+    {
+      "asset_key": "ARCANE_PARTY_RAIL_TOP",
+      "webp_path": "hermes/system-asset/ARCANE_PARTY_RAIL_TOP/d2b97b9cb633d884ec81797982cfc8e3422536b467c0b1884d3081fafc4bf793.webp",
+      "webp_sha256": "d2b97b9cb633d884ec81797982cfc8e3422536b467c0b1884d3081fafc4bf793",
+      "webp_bytes": 10936,
+      "width": 120,
+      "height": 197,
+      "alpha": true,
+      "target_kind": "system"
+    }
+  ]
+}

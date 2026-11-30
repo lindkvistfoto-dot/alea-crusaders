@@ -118,3 +118,12 @@ it('honor image references update only after the LIVE registry image is verified
   expect(h.state.liveTargets.get(targetId).image_asset_id).toBe(honorImage.asset_key);
 });
 });
+
+it('promotes case-sensitive ARCANE Party keys through the existing verified path', async()=>{
+  const asset = {...image, asset_key:'ARCANE_PARTY_PANEL_COMPASS',
+    webp_path:'hermes/system-asset/ARCANE_PARTY_PANEL_COMPASS/'+digest+'.webp'};
+  const h = harness({assets:[asset]});
+  const result = await promoteCoreImageManifest(args(h,{manifest:{...manifest,images:[asset]}}));
+  expect(result.promoted[0].asset_key).toBe(asset.asset_key);
+  expect(h.state.liveRows.has(asset.asset_key)).toBe(true);
+});
