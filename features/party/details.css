@@ -39,3 +39,5 @@ button.party-section{display:grid;width:100%;grid-template-columns:28px minmax(0
 .party-badge{font:600 10px/1.2 system-ui,sans-serif;color:#f5ddb3;margin-left:3px}
 .party-section .party-badge{grid-column:3;grid-row:2;justify-self:end}
 .party-section.unread small{grid-column:2;grid-row:3}
+
+.party-honor-art { width:min(6rem,100%); margin:0 auto .5rem; }

@@ -1,6 +1,7 @@
 import {createMessenger} from './messenger.js';
 import components from './components.json';
 import {createPartyPanel,loadArt,partyFirstName,partyProfileName} from './panel.js';
+import honorArtStyles from '../honors/honor-art.css?inline';
 import styles from './panel.css?inline';
 import {createPersonDetails} from './person-details.js';
 import detailStyles from './details.css?inline';
@@ -26,7 +27,7 @@ function start() {
     host.setAttribute('aria-label','Spelarlista');
     const shadow=host.attachShadow({mode:'open'});
     const sheet=document.createElement('style');
-    sheet.textContent=sheetStyles+'\n'+styles+'\n'+detailStyles+'\n'+dockStyles;
+    sheet.textContent=honorArtStyles+'\n'+sheetStyles+'\n'+styles+'\n'+detailStyles+'\n'+dockStyles;
     const mountPoint=document.createElement('div');
     shadow.append(sheet,mountPoint);
     function details(container,onTab) {

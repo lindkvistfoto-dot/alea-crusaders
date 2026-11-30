@@ -33,10 +33,8 @@ const frameFor = (definition, metal) => definition?.badge_frame_assets?.[metal] 
 export function renderHonorsAdmin(root, options = {}) {
   if (!root) throw new Error('Missing root');
   const awardRenderer = root.ownerDocument?.defaultView?.ArcaneAwardRenderer || globalThis.ArcaneAwardRenderer;
-  const AWARD_FRAME_KEYS = awardRenderer?.AWARD_FRAME_KEYS || {
-    bronze:'arcane-award-frame-bronze', silver:'arcane-award-frame-silver', gold:'arcane-award-frame-gold'
-  };
-  const AWARD_TIERS = awardRenderer?.AWARD_TIERS || ['bronze','silver','gold'];
+  const { AWARD_TIERS, AWARD_ACCENTS, TIER_LABELS } = awardRenderer;
+  const accentLabels = ['Röd','Blå','Grön','Gul','Orange','Lila','Rosa','Turkos','Cyan','Svart','Vit','Brun','Ljusgrå','Mörkgrå','Bärnsten'];
   const definitions = asArray(options.definitions);
   const grants = asArray(options.grants);
   const characters = asArray(options.characters);
@@ -172,23 +170,25 @@ export function renderHonorsAdmin(root, options = {}) {
       '</fieldset>') + '</div>';
   }
 
+  function mountBadgeStars(container) {
+    for (const marker of container.querySelectorAll('[data-preview-stars]')) {
+      awardRenderer.mountStars(marker, Number(marker.dataset.previewStars), assetImage(awardRenderer.STAR_KEY));
+    }
+  }
+
   function renderVariantPanel(definition) {
     // Awards have one canonical image on the definition, not material-based relief variants.
     // Existing relief rows remain untouched in storage for backwards compatibility.
     if (definition && getCategory(definition) === 'award') {
-      const image = assetImage(definition.image_asset_id);
-      const tiers = AWARD_TIERS.map(tier => [tier, ({bronze:'Brons',silver:'Silver',gold:'Guld'})[tier]]);
-      const previews = tiers.map(([metal, label]) => {
-        const frame = assetImage(AWARD_FRAME_KEYS[metal]);
-        return '<div class="honors-preview-tier"><strong>' + label + '</strong>' +
-          '<div class="honors-preview-art">' +
-          (image ? '<img class="honors-preview-relief" src="' + esc(image) + '" alt="Utmärkelsens bild">' : '<span class="honors-preview-empty">Ladda upp bild ovan</span>') +
-          (frame ? '<img class="honors-preview-frame" src="' + esc(frame) + '" alt="' + label + 'ram">' : '') +
-          '</div></div>';
-      }).join('');
+      const previews = AWARD_TIERS.map(tier =>
+        '<div class="honors-preview-tier"><strong>' + TIER_LABELS[tier] + '</strong>' +
+        '<div class="honors-preview-art" data-award-tier="' + tier + '"></div></div>'
+      ).join('');
+      const colors = AWARD_ACCENTS.map((color, i) => '<option value="' + color + '"' +
+        (definition.badge_frame_assets?.accent_color === color ? ' selected' : '') + '>' + accentLabels[i] + '</option>').join('');
       return '<section class="honors-variant-library honors-award-single-image">' +
-        '<h4>En bild · tre ramar</h4>' +
-        '<p>En motivbild används för alla valörer. Systemet väljer automatiskt den låsta V2.1-lagerkransramen.</p>' +
+        '<h4>En bild · tre ramar</h4><p>En motivbild används för alla valörer.</p>' +
+        '<label>Accentfärg<select name="award_accent" form="arcaneHonorDefinitionForm"><option value="">Automatiskt från motivet</option>' + colors + '</select></label>' +
         '<div class="honors-preview-tiers">' + previews + '</div></section>';
     }
     if (!definition) return '<p class="honors-help">Spara utmärkelsen för att lägga till reliefvarianter.</p>';
@@ -229,7 +229,7 @@ export function renderHonorsAdmin(root, options = {}) {
           : '<span class="honors-preview-window"><img class="honors-preview-relief" src="' + esc(reliefUrl) + '" alt="' + esc(preview.name) + '"></span>')
         : preview ? '<span class="honors-preview-relief-label">' + esc(preview.name) + ' · bild väntar</span>' : '';
       return '<div class="honors-preview-tier"><span>' + tierLabels[tier] + '</span><div class="honors-preview-art' + (allowOverhang ? ' has-overhang' : '') + '">' +
-        (isBadge ? '<span class="honors-preview-stars" aria-label="' + String(['bronze','silver','gold'].indexOf(tier)+1) + ' stjärnor">' + '★'.repeat(['bronze','silver','gold'].indexOf(tier)+1) + '</span>' : '') +
+        (isBadge ? '<span class="honors-preview-stars" data-preview-stars="' + (AWARD_TIERS.indexOf(tier)+1) + '"></span>' : '') +
         (frameUrl ? '<img class="honors-preview-frame" src="' + esc(frameUrl) + '" alt="' + frameFamilyLabel + ' ' + tierLabels[tier].toLowerCase() + 'ram">' : '<span class="honors-preview-empty">Ram väntar på HERMES</span>') +
         reliefLayer +
       '</div></div>';
@@ -261,7 +261,7 @@ export function renderHonorsAdmin(root, options = {}) {
     const metals=[['bronze','Brons'],['silver','Silver'],['gold','Guld']];
     const frameUrl=variant?assetImage(selectedBadgeFrame(definition,variant)):null;
     const frames=metals.map(([metal,label],index)=>{
-      const stars='★'.repeat(index+1);
+      const stars='<span data-preview-stars="'+(index+1)+'"></span>';
       const reliefLayer=variantUrl
         ? (variant?.allow_overhang===false
           ? '<span class="honors-preview-window"><img class="honors-preview-relief" src="'+esc(variantUrl)+'" alt=""></span>'
@@ -312,8 +312,8 @@ export function renderHonorsAdmin(root, options = {}) {
         (category === 'badge' ? '<div class="honors-badge-grid" data-badge-grid></div>' : '<div class="honors-table-wrap"><table class="honors-table"><thead><tr><th>Namn</th><th>Typ</th><th>Status</th><th>Tilldelade</th><th>Åtgärder</th></tr></thead><tbody data-list></tbody></table></div>') +
       '</div>' +
       '<div data-panel="recipients"' + (tab !== 'recipients' ? ' hidden' : '') + '><label>Utmärkelse<select data-honor-select><option value="">Välj utmärkelse</option>' + definitions.map(d => '<option value="' + esc(d.id) + '"' + (String(selected) === String(d.id) ? ' selected' : '') + '>' + esc(d.name) + '</option>').join('') + '</select></label><ul data-recipients></ul>' +
-        '<form data-grant-form><label>Rollperson<select name="characterId" required>' + characters.map(c => '<option value="' + esc(c.id) + '">' + esc(c.name) + '</option>').join('') + '</select></label><label data-earned-stars-control hidden>Uppnådda guldstjärnor<select name="earned_gold_stars"' + (earnedStarsAvailable ? '' : ' disabled') + '><option value="0">0 stjärnor</option><option value="1">1 stjärna</option><option value="2">2 stjärnor</option><option value="3">3 stjärnor</option></select>' + (earnedStarsAvailable ? '' : '<small>Stjärnnivån aktiveras när databasmigreringen är tillämpad.</small>') + '</label><label>Motivering<textarea name="reason"></textarea></label><button type="submit">Tilldela manuellt</button></form></div>' +
-      '<div class="honors-editor" data-editor hidden><div class="honors-editor-card"><header><h3 data-editor-title>Utmärkelse</h3><button type="button" data-close aria-label="Stäng redigering">×</button></header><div data-definition-image></div><form data-honor-form><div class="honors-editor-fields" data-fields></div><footer><button type="button" data-cancel>Avbryt</button><button type="submit">Spara post</button></footer></form><div data-variants></div></div></div>' +
+        '<form data-grant-form><label>Rollperson<select name="characterId" required>' + characters.map(c => '<option value="' + esc(c.id) + '">' + esc(c.name) + '</option>').join('') + '</select></label><label data-award-tier-control hidden>Utdelad valör<select name="award_tier" disabled required><option value="">Välj valör</option>' + AWARD_TIERS.map(tier => '<option value="'+tier+'">'+TIER_LABELS[tier]+'</option>').join('') + '</select></label><label data-earned-stars-control hidden>Uppnådda guldstjärnor<select name="earned_gold_stars"' + (earnedStarsAvailable ? '' : ' disabled') + '><option value="0">0 stjärnor</option><option value="1">1 stjärna</option><option value="2">2 stjärnor</option><option value="3">3 stjärnor</option></select>' + (earnedStarsAvailable ? '' : '<small>Stjärnnivån aktiveras när databasmigreringen är tillämpad.</small>') + '</label><label>Motivering<textarea name="reason"></textarea></label><button type="submit">Tilldela manuellt</button></form></div>' +
+      '<div class="honors-editor" data-editor hidden><div class="honors-editor-card"><header><h3 data-editor-title>Utmärkelse</h3><button type="button" data-close aria-label="Stäng redigering">×</button></header><div data-definition-image></div><form data-honor-form id="arcaneHonorDefinitionForm"><div class="honors-editor-fields" data-fields></div><footer><button type="button" data-cancel>Avbryt</button><button type="submit">Spara post</button></footer></form><div data-variants></div></div></div>' +
       '<p role="status" aria-live="polite" data-notice></p></section>';
 
     if (category === 'badge') {
@@ -335,6 +335,7 @@ export function renderHonorsAdmin(root, options = {}) {
       }).join('');
       grid.innerHTML='<div class="honors-table-wrap"><table class="honors-table honors-badge-table"><thead><tr><th>Badge</th><th>Status</th><th>Vald bild</th><th>Tilldelningar</th></tr></thead><tbody>'+
         (rows||'<tr><td colspan="4" class="honors-help">Inga badges matchar filtret.</td></tr>')+'</tbody></table></div>';
+      mountBadgeStars(grid);
       grid.querySelectorAll('[data-expand-badge]').forEach(button=>button.addEventListener('click',()=>{
         const id=button.dataset.expandBadge;
         expandedBadgeId=String(expandedBadgeId)===String(id)?'':id;
@@ -397,6 +398,22 @@ export function renderHonorsAdmin(root, options = {}) {
     root.querySelector('[data-definition-image]').innerHTML = badgeEditor?'':imageControls('definition',definition)||(imagePilot?'<p>Spara posten innan du lägger till en bild.</p>':'');
     root.querySelector('[data-variants]').innerHTML = renderVariantPanel(definition);
     bindImages();
+    mountBadgeStars(root.querySelector('[data-variants]'));
+    const accent = root.querySelector('[name="award_accent"]');
+    if (accent) {
+      const nodes = [...root.querySelectorAll('[data-award-tier]')];
+      const preview = async () => {
+        const selection = accent.value;
+        const color = await awardRenderer.accentFor(selection, assetImage(definition.image_asset_id));
+        if (!accent.isConnected || selection !== accent.value) return;
+        for (const node of nodes) {
+          const layers = awardRenderer.awardRenderLayers(definition.image_asset_id, node.dataset.awardTier, color);
+          awardRenderer.mountAward(node, layers, assetImage, definition.name);
+        }
+      };
+      accent.addEventListener('change', preview);
+      void preview();
+    }
     const editor = root.querySelector('[data-editor]'); editor.hidden=false;
     const cat = root.querySelector('[data-fields] [name="category"]');
     if(cat) cat.addEventListener('change', () => { const type=root.querySelector('[name="type"]'); if(type) type.value=cat.value==='medal'?'adventure':'honor'; });
@@ -425,7 +442,13 @@ export function renderHonorsAdmin(root, options = {}) {
       data.frame_family=null;
     }else{
       if (data.category === 'award') {
-        // Award frames are fixed shared assets; legacy per-definition metadata is left intact.
+        if (Object.hasOwn(data, 'award_accent')) {
+          data.badge_frame_assets = {...editing?.badge_frame_assets};
+          if (data.award_accent) data.badge_frame_assets.accent_color = data.award_accent;
+          else delete data.badge_frame_assets.accent_color;
+          delete data.award_accent;
+        }
+        // Keep legacy metadata alongside an explicit accent.
         for (const metal of ['bronze','silver','gold']) delete data['frame_'+metal];
       } else {
         data.badge_frame_assets = {};
@@ -468,6 +491,12 @@ export function renderHonorsAdmin(root, options = {}) {
     const select=root.querySelector('[data-honor-select]');
     if (!select) return;
     selected=select.value;
+    const definition=definitions.find(d=>String(d.id)===String(selected));
+    const tierControl=root.querySelector('[data-award-tier-control]');
+    tierControl.hidden=!definition || getCategory(definition)!=='award';
+    const selectTier=tierControl.querySelector('select');
+    selectTier.disabled=tierControl.hidden || options.awardTiersAvailable===false;
+    selectTier.value='';
     const starControl=root.querySelector('[data-earned-stars-control]');
     if(starControl) starControl.hidden=getCategory(definitions.find(d=>String(d.id)===String(selected)))!=='badge';
     const list=root.querySelector('[data-recipients]');
@@ -476,7 +505,7 @@ export function renderHonorsAdmin(root, options = {}) {
     if (!matching.length) { const li=document.createElement('li'); li.textContent='Inga mottagare'; list.append(li); return; }
     for (const g of matching) {
       const li=document.createElement('li');
-      li.textContent=(characters.find(c=>String(c.id)===String(g.character_id))?.name || 'Okänd rollperson') + ' · ' + String(g.granted_at || '') + (g.revoked_at ? ' (återkallad)' : '');
+      li.textContent=(characters.find(c=>String(c.id)===String(g.character_id))?.name || 'Okänd rollperson') + ' · ' + String(g.granted_at || '') + (getCategory(definition)==='award' ? ' · '+(TIER_LABELS[g.award_tier] || 'Valör ej registrerad') : '') + (g.revoked_at ? ' (återkallad)' : '');
       list.append(li);
     }
   }
