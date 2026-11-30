@@ -187,4 +187,4 @@ function start() {
   setInterval(()=>{if(!document.hidden && scope)refresh();},15000);
   refresh();
 }
-if (window.ALEA_SUPABASE_CONFIG?.name==='development' && window.parent===window) start();
+if (['development', 'live'].includes(window.ALEA_SUPABASE_CONFIG?.name) && window.parent === window) start();
