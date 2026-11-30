@@ -4,11 +4,15 @@ Samtliga 82 PANDORAS ASK-journaler vid avläsningen är spårade nedan. 80 unika
 
 Git-provet applicerar varje käll-PR:s verkliga DEV-merge mot första föräldern och den publicerade LIVE-basen `fc571ce6cfddc790cabb1cd6d88b7e9760517106`. 57 källor gav konflikt, 17 gav samma filträd som LIVE, 6 kunde appliceras och 0 saknade tillräckligt underlag. En tom förändring kan komma från en tidigare DEV-merge. Resurser, databas och förhandsvisning har egna kontroller.
 
-Det samlade utkastet [#1027](https://github.com/lindkvistfoto-dot/alea-crusaders/pull/1027) bygger på #1010, #1023, #1024 och #1026. Det innehåller också #923 och den verifierade dokumentationen i #1022. #931 hade samma filträd som sin förälder #923. Tio äldre LIVE-förslag har avslutats med motivering på respektive PR (#580, #582, #613, #700, #814, #863, #930, #943, #954 och #988). De tre äldre förslagen direkt mot main (#215, #231 och #269) har Git-konflikter och ligger utanför OLYMPIA-besluten.
+Det samlade utkastet [#1027](https://github.com/lindkvistfoto-dot/alea-crusaders/pull/1027) innehåller #923 och arbetet i #1010, #1022, #1023, #1024 och #1026. De fem senare grenarnas exakta granskningscommittar finns i #1027:s historik. Deras separata PR är avslutade. #931 hade samma filträd som sin förälder #923. Elva av de ursprungliga journalerna är knutna till det samlade förslaget med sitt beslut och sin testade DEV-version.
+
+Tio äldre LIVE-förslag har tidigare avslutats med motivering på respektive PR (#580, #582, #613, #700, #814, #863, #930, #943, #954 och #988). Även #215 är avstämd och avslutad. Dubbelbasen går redan att välja i LIVE, där registret innehåller rätt ID, dimensioner och lagringsobjekt. Två äldre förslag direkt mot main, #231 för kompassprojektion och #269 för målval vid besvärjelser, har Git-konflikter och ingår inte i OLYMPIA-besluten.
+
+För #1027 godkändes åtta GitHub-kontroller, däribland 1 863 tester i jobbet `check`. Torrkörningen mot Supabase LIVE listade exakt de 15 nya filerna i den granskade diffen. Kandidaten kräver fortfarande en kandidatbunden, isolerad förhandsmiljö och inloggade prov för SL och spelare. Spelarkartans Edge-funktion är aktiv i DEV och saknas i LIVE. Inga migrationer eller resursändringar har tillämpats på LIVE i denna avstämning.
 
 | Beslut | Primärkälla | Git-prov | Första konfliktfiler | Fortsatt hantering eller kvitto |
 | --- | --- | --- | --- | --- |
-| [#1021](https://github.com/lindkvistfoto-dot/alea-crusaders/issues/1021) | [#926](https://github.com/lindkvistfoto-dot/alea-crusaders/pull/926) | Applicerbar | — | Grön #1022. Samma dokumentation ingår i #1027. |
+| [#1021](https://github.com/lindkvistfoto-dot/alea-crusaders/issues/1021) | [#926](https://github.com/lindkvistfoto-dot/alea-crusaders/pull/926) | Applicerbar | — | Dokumentationen från #1022 ingår i #1027. |
 | [#1018](https://github.com/lindkvistfoto-dot/alea-crusaders/issues/1018) | [#931](https://github.com/lindkvistfoto-dot/alea-crusaders/pull/931) | Ingen nettodifferens | — | Tom DEV-merge. Kartfunktionerna följer #923. |
 | [#1015](https://github.com/lindkvistfoto-dot/alea-crusaders/issues/1015) | [#1013](https://github.com/lindkvistfoto-dot/alea-crusaders/pull/1013) | Konflikt | `olympia-v2/dev-approval.js`, `olympia-v2/index.html` | OLYMPIA-kontroll i DEV |
 | [#1012](https://github.com/lindkvistfoto-dot/alea-crusaders/issues/1012) | [#971](https://github.com/lindkvistfoto-dot/alea-crusaders/pull/971) | Konflikt | `features/chronicle/sessions.js` | #1023 ingår i #1027. Två HERMES-original med verifierade checksummor. |
