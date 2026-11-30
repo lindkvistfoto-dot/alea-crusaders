@@ -2074,7 +2074,7 @@ async function handleRequest(req: Request): Promise<Response> {
           ok: true,
           message: liveCandidate.state === "requested"
             ? "DEV-acceptansen registrerades och OLYMPIA förbereder en separat LIVE-kandidat. Ingen LIVE-publicering skedde."
-            : liveCandidate.message || "DEV-acceptansen registrerades. LIVE-förberedelsens status behöver kontrolleras i OLYMPIA.",
+            : ("message" in liveCandidate && liveCandidate.message) || "DEV-acceptansen registrerades. LIVE-förberedelsens status behöver kontrolleras i OLYMPIA.",
           acceptance,
           liveCandidate,
           testedDevSha,
