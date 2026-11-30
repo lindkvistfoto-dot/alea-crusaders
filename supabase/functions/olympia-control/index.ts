@@ -1147,13 +1147,14 @@ async function handleRequest(req: Request): Promise<Response> {
     const supabaseKey = Deno.env.get("SUPABASE_ANON_KEY") || Deno.env.get("SUPABASE_PUBLISHABLE_KEY");
     const allowedEmail = Deno.env.get("OLYMPIA_ZEUS_EMAIL")?.trim().toLowerCase();
     if (supabaseUrl !== "https://wkiuyklzzroavclnsxna.supabase.co" || !supabaseKey || !allowedEmail) return fail("Zeus-autentisering är inte konfigurerad i DEV.", 503);
-    const boundedFetch: typeof fetch = (input, init) => {
-      const deadline = AbortSignal.timeout(8000);
+    const fetchWithDeadline = (timeoutMs: number): typeof fetch => (input, init) => {
+      const deadline = AbortSignal.timeout(timeoutMs);
       const signal = init?.signal ? AbortSignal.any([init.signal, deadline]) : deadline;
       return fetch(input, { ...init, signal });
     };
+    const boundedFetch = fetchWithDeadline(8000);
     const client = createClient(supabaseUrl, supabaseKey, {
-      global: { fetch: boundedFetch }, auth: { persistSession: false, autoRefreshToken: false },
+      global: { fetch: fetchWithDeadline(15000) }, auth: { persistSession: false, autoRefreshToken: false },
     });
     const { data: authData, error: authError } = await client.auth.getUser(bearer).catch(() => ({
       data: { user: null }, error: { status: 503 },
@@ -1163,6 +1164,10 @@ async function handleRequest(req: Request): Promise<Response> {
           (Number(authError.status) === 400 && "code" in authError &&
             ["bad_jwt", "session_not_found", "session_expired"].includes(String(authError.code))))
         return fail("Supabase Auth avvisade inloggningen (401).", 401);
+      console.warn("OLYMPIA identity check unavailable", {
+        upstreamStatus: Number(authError.status) || null,
+        elapsedMs: Math.round(performance.now() - requestStartedAt),
+      });
       return fail("Supabase Auth är tillfälligt otillgängligt (503). Försök igen.", 503);
     }
     const user = authData?.user;
