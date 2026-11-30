@@ -16,7 +16,7 @@ Permanent spelbar referens för ALEA DEV. Lägg till `?campaign=573a14eb-6ffe-40
 
 ## Första installation och grundtillstånd
 
-`ops/kandra/install.sql`, `seed.sql` samt `reference-encounter.sql` och `reset.sql` körs i denna ordning via DEV-operatörsanslutningen. De ligger utanför produktens migrationskatalog. Installationen verifierar DEV-klustrets systemidentifierare och kampanjens UUID före ändringar. En flytt av databasen kräver ny verifiering av klusteridentiteten. Upprepade anrop skriver inte över det installerade grundtillståndet. Referenstabeller och funktioner i schemat `kandra` är operatörsprivata. Testlösenorden skapas slumpmässigt vid första installationen och bevaras i DEV Vault. Endast testidentiteternas fyra namngivna värden behöver läsas inför en provkörning.
+`ops/kandra/install.sql`, `seed.sql` samt `reference-encounter.sql`, `reset.sql` och `fixture-keys.sql` körs i denna ordning via DEV-operatörsanslutningen. De ligger utanför produktens migrationskatalog. Installationen verifierar DEV-klustrets systemidentifierare och kampanjens UUID före ändringar. En flytt av databasen kräver ny verifiering av klusteridentiteten. Upprepade anrop skriver inte över det installerade grundtillståndet. Referenstabeller och funktioner i schemat `kandra` är operatörsprivata. Testlösenorden skapas slumpmässigt vid första installationen och bevaras i DEV Vault. Endast testidentiteternas fyra namngivna värden behöver läsas inför en provkörning.
 
 Tre kartor använder Kartakademins ordinarie privata kartlagring. Barrikadgatan och Den spruckna lyktan har skalenliga provplaner i `ops/kandra/art`. Katakomberna använder den incheckade kryptbilden i `dev-tests/party-panel/scene`. Bildmått är 1100 × 800 och kalibreringen är 40 px/m. Kartfiler ligger på `<kampanj>/<map_id>/map.webp`. Bildbibliotekets tre befintliga motiv ligger i kampanjens `kandra/`-mapp. Varje objektreferens pekar på ett befintligt aktivt objekt i CORE-biblioteket. Dessa filer laddas en gång genom ordinarie Storage med kampanj-SL. Reset behöver enbart ändra speldata.
 
@@ -41,29 +41,36 @@ Grundläget har två spelmöten. **Budet vid porten** är avslutat. **Spannmåls
 
 `ops/kandra/verify.sql` kör ett komplett återställningsprov i en serialiserbar transaktion med **ROLLBACK**. Kör det även när Zeus provspelar. Kort låstimeout gör att provet kan avbrytas vid samtidig redigering. En ny körning får ett nytt nuläge. Detta är normalmetoden för muterande verifiering. Klienten registrerar ordinarie närvaro, leveranskvitton för testkontot och kan initiera kartans egna visningstillstånd. Klienttester läser det permanenta läget och rapporterar en avvikelse om någon spelar och utgångsläget har ändrats.
 
-En bestående återställning kräver ett medvetet operatörsbeslut. Läs först fingerprint med `select kandra.fingerprint(kandra.campaign(),'objects');` och granska vad som spelas innan bekräftelse. Använd det **redan granskade** värdet som parametern `observed`:
+En bestående återställning är ett operatörsbeslut. V3 matchar kampanj, referenstabell och samtliga primärnyckelkolumner i varje registrerad rad. Nya brev, motståndare och manuella strider ligger utanför referensen. Saknade referensrader får återställas. Beroenden som skulle ge kaskadradering avbryter transaktionen. Pågående spelmöte blockerar bestående återställning. Att byta till spelarvy eller logga ut avslutar inte mötet.
 
-```sql
-begin isolation level serializable;
-set local lock_timeout='3s';
-select kandra.reset(kandra.campaign(),'objects', :'observed','ÅTERSTÄLL KANDRA');
-commit;
+För ett uttryckligen beställt operatörsingrepp efter avslutat spelmöte, välj `characters`, `maps`, `objects`, `sessions`, `figures`, `combat`, `messages`, `gallery`, `honors` eller `all`. Läs först fingeravtrycket för det valda området med exempelvis `select kandra.fingerprint(kandra.campaign(),'objects');`. Ange **det granskade värdet** i kommandot nedan. Vid samtidiga ändringar eller låskonflikt avbryter operatören och granskar läget igen.
+
+```sh
+psql -X "$DEVELOPMENT_DATABASE_URL" -v area=objects -v observed="$REVIEWED_DIGEST" -f ops/kandra/manual-reset.sql
 ```
 
-Om det granskade värdet blivit inaktuellt avbryts transaktionen. Delområden är `characters`, `maps`, `objects`, `sessions`, `figures`, `combat`, `messages`, `gallery` och `honors`. `all` återställer de 33 referenstabellerna. Referensen behåller databasnycklar, lässtatus och spelvärden. Operativa tidsstämplar, signaler och revisionsräknare kan öka. Om en ny eller kvarvarande referens hindrar säker borttagning avbryts hela transaktionen. Databasen får aldrig kringgå FK, triggers eller RLS för att slutföra ett prov. Konto, medlemskap, lagrade bildfiler och manuellt skapade platsbeskrivningar ingår inte i återställningen.
+Konto, medlemskap, kartfiler och platsbeskrivningar ligger utanför återställningen. Registreringen av V3 ändrar privat referensmetadata. Den hämtar de befintliga snapshots som togs vid installationen. Tre neutrala hexlägen för referensmötet kompletterar den ursprungligen tomma hextabellen. Upprepade installationer behåller registrerade nycklar och utgångsvärden.
 
 ## KANDRA TEST RUNNER
 
-På betrodd development kör `.github/workflows/kandra-dev.yml` SQL-provet, riktiga Auth/API-prov och Playwright mot exakt publicerad SHA. Den använder den befintliga DEV-databashemligheten i ett separat operatörssteg. Webbläsaren får bara dedikerade testidentiteter. Jobbet är frivilligt för OLYMPIA och tillför inget obligatoriskt mergevillkor. Lokalt kan en operatör sätta `KANDRA_AUTH_FILE` till en fil utanför arbetskopian (läge 0600, nycklar `sl`, `magiker`, `tjuv`, `anka`) och köra:
+På betrodd `development` kör **Kandra DEV acceptance** tre separata SQL-transaktioner med rollback och tre omgångar med nya Auth-sessioner och Chromium-kontexter. Jobbet verifierar vilken commit Pages serverar och loggar bara in på den versionsbundna DEV-adressen. Det installerar operatörsfilerna utanför produktmigrationsflödet. Workflow-dispatch på development eller en ändring i Kandra-filerna startar jobbet. OLYMPIAs mergebeslut använder ordinarie CI.
 
-```sh
-node scripts/kandra/api.mjs "$RESULTS"
-node scripts/kandra/runner.cjs "$VERIFIED_DEV_PREVIEW" "$RESULTS"
-```
+| Bevis | Vad som kontrolleras |
+| --- | --- |
+| Funktionstest i PostgreSQL | Rollbyte för ägaren, delad respektive privat information, hexkommando och förflyttning, paus/återuppta, sparat initiativ, KP, delåterställning, dubblett av utmärkelse, bevarat oregistrerat brev och två hela återställningar. Varje transaktion lämnar manuell speldata kvar. |
+| Normala Auth- och API-anrop | Fyra inloggningar, ägarskap, utrustad hand, magikerns regelreferenser, dörr och ljuskälla, stridens aktörer och initiativ, badges och utmärkelser, privat konversation och galleriets målgrupp. |
+| Speltest i DEV-webbläsaren | SL öppnar objektverktyget. SL och Mira använder gruppkamera och helkarta, ser olika utforskningsytor, öppnar galleriets helskärm och väljer den förberedda striden i kartväljaren. På mobil öppnas porträtt, Meddelanden och ett känt gruppbrev. Klientens fria kartnavigering används för återvägen från striden. |
+| Visuell kontroll | Roll- och vynamngivna PNG från 1440×960, 390×844 och 844×390 CSS-pixlar. Granska bildinnehållet separat. En fullständig PNG visar att bilden skapades. Designgodkännande, fysisk mobil och dess systemtangentbord kräver egen observation. |
+| Isolerade regressioner | Kör `npx vitest run tests/kandra-reset.test.mjs tests/universal-pose-resolver.test.js tests/combat-reserves-initiative.test.js tests/combat-magic-interactions.test.js tests/adventure-route.test.js tests/living-map-objects.test.js tests/kartakademin-light-mask.test.js`. De provar bland annat magi, poser och dörrblockering utan att ändra spelarnas kampanj. |
 
-Använd projektets Playwright-version 1.56.1 och tillhörande Chromium. `CHROME_BIN` kan ange den installerade binären. `api.json`, `result.json`, databasresultat och PNG-filer går till resultatkatalogen. Rapporten skiljer godkända observationer från fel och anger vilken vy som nåddes. Ladda aldrig upp inloggningsfil, browser storage, tokens, HAR eller osanerade nätverkssvar.
+Varje katalog `cycle-1` till `cycle-3` får `database.json`, `api.json`, `result.json` och bilder. `scripts/kandra/compare.mjs` jämför återställt databasfingeravtryck, spelarens observerade startläge, SHA, browser, roller, genomförda handlingar och bildlista. Tidsmätningar varierar med nät, cache och bildavkodning. Sammanfattningen finns i Actions och i `summary.json`. Ett saknat delresultat gör att acceptansen misslyckas.
 
-Visuella mått är 1440×960, 390×844 och 844×390 CSS-pixlar. Mobilmåtten testar en Chromium-viewport. För verkligt tangentbord, minnestryck och mobil GPU behövs en faktisk telefon. Mät efter samma inloggning och efter att kartbilden avkodats. Jämför browser, SHA, cache, skärmstorlek och nätväg innan slutsatser dras från millisekunder, heap eller antal anrop. Sockets är anslutningar, inte antal Realtime-kanaler. Använd flera körningar för percentiler.
+### Arbetsgång för nästa agent
+
+1. Börja med ordinarie regressionstester. Verifiera DEV-kampanjens UUID och välj en versionsbunden Pages-adress vars manifest anger rätt SHA.
+2. För en läsande spelrunda före merge, använd de fyra permanenta testkontona i `KANDRA_AUTH_FILE` utanför arbetskopian (0600, nycklar `sl`, `magiker`, `tjuv`, `anka`). Ange `KANDRA_SHA`. Kör `node scripts/kandra/api.mjs "$RESULTS"` och `node scripts/kandra/runner.cjs "$VERIFIED_DEV_PREVIEW" "$RESULTS"`. Använd Playwright 1.56.1. `CHROME_BIN` kan ange Chrome.
+3. Låt det betrodda jobbet öva muterande scenarier med rollback. En klient kan registrera närvaro och testkontots läskvitton. Om den synliga kampanjen avviker från referensen ska agenten rapportera avvikelsen och lämna spelmötet ifred.
+4. Läs rapporterna och granska bilderna. Ange om varje resultat kommer från ett isolerat funktionstest, ett API-anrop, en synlig spelhandling eller en visuell granskning. Att läsa magikerns besvärjelser är ett separat prov från att kasta en besvärjelse i spelklienten. Ladda bara upp resultat från testidentiteter. Håll lösenord, tokens, browser storage, HAR och råa svar utanför alla artefakter.
 
 ## Godkännanden
 

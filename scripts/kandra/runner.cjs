@@ -10,12 +10,24 @@ assert.ok(/^https:\/\/[a-z0-9-]+\.alea-crusaders\.pages\.dev\/$/.test(target.hre
   target.href === 'http://127.0.0.1:4173/', 'Expected a DEV preview or the local build');
 const output = path.resolve(process.argv[3]);
 const sizes = { desktop:[1440,960], portrait:[390,844], landscape:[844,390] };
-const report = { campaign, origin:target.origin, revision:process.env.KANDRA_SHA || null, started:new Date().toISOString(), runs:[] };
+const report = { kind:'browser-play', campaign, origin:target.origin, revision:process.env.KANDRA_SHA || null, started:new Date().toISOString(), runs:[] };
 
 async function main() {
   await fs.mkdir(output,{recursive:true});
   const passwords = JSON.parse(await fs.readFile(process.env.KANDRA_AUTH_FILE,'utf8'));
+  // Only sign in to the immutable build selected by the operator.
+  if (target.protocol === 'https:') {
+    assert.match(target.hostname, /^[0-9a-f]{8}\.alea-crusaders\.pages\.dev$/);
+    const response = await fetch(new URL('/deployment-manifest.json', target), {redirect:'error'});
+    assert.equal(response.status, 200);
+    const manifest = await response.json();
+    assert.equal(manifest.environment, 'development');
+    assert.equal(new URL(manifest.deployment_url).origin, target.origin);
+    assert.match(process.env.KANDRA_SHA || '', /^[0-9a-f]{40}$/);
+    assert.equal(manifest.source_sha, process.env.KANDRA_SHA);
+  }
   const browser = await chromium.launch({executablePath:process.env.CHROME_BIN || undefined, proxy:process.env.KANDRA_PROXY ? {server:process.env.KANDRA_PROXY,bypass:'localhost,127.0.0.1'} : undefined,args:['--enable-unsafe-swiftshader']});
+  report.browser = browser.version();
   try {
     for(const role of ['sl','magiker']) {
       const context = await browser.newContext({viewport:{width:1440,height:960},reducedMotion:'reduce', locale:'sv-SE'});
@@ -50,6 +62,22 @@ async function main() {
         const areas=await page.evaluate(()=>campaignMapAreas.length);
         assert.equal(areas,role==='sl'?2:1);
         run.assertions.push('map image decoded, SL/player area projection');
+        if (role === 'sl') {
+          const board = page.locator('[aria-controls="adventureFigurePanel"]');
+          await board.click();
+          await page.locator('#adventureFigurePanel [data-objects-toggle]').click();
+          await page.locator('#adventureFigurePanel [data-object-panel]:visible').waitFor();
+          await page.locator('#adventureFigurePanel [data-objects-toggle]').click();
+          run.assertions.push('SL Control Board opens the map object editor');
+        }
+        const preset = page.locator('#adventureZoomPreset');
+        await preset.selectOption('all');
+        const overview = await page.locator('#mapCanvas').evaluate(el=>el.style.transform);
+        await preset.selectOption('group');
+        assert.notEqual(await page.locator('#mapCanvas').evaluate(el=>el.style.transform), overview);
+        await preset.selectOption('all');
+        assert.equal(await page.locator('#mapCanvas').evaluate(el=>el.style.transform), overview);
+        run.assertions.push('player controls: group camera and return to overview');
         await page.evaluate(()=>openMapLocationInfoByArea(campaignMapAreas.find(a=>a.status==='explored').id));
         await page.locator('#explorerGallery .eg-stage img:visible').waitFor();
         assert.equal(await page.locator('#explorerGallery .eg-location .eg-thumbs button').count(),role==='sl'?2:1);
@@ -64,7 +92,7 @@ async function main() {
           await capture(page,role+'-'+layout+'-utforskning',run);
         }
         const combatStart=Date.now();
-        await page.evaluate(()=>selectAdventureMap(campaignMaps.find(m=>m.name==='Katakomberna').id,{free:true}));
+        await page.getByLabel('Välj delad karta eller struktur').selectOption({label:'Katakomberna'});
         const frame=page.frameLocator('iframe.adventure-encounter-frame');
         await frame.locator('.combat-token-group').first().waitFor({timeout:90000});
         run.metrics.explorationToPreparedCombatMs=Date.now()-combatStart;
@@ -72,6 +100,8 @@ async function main() {
           await page.setViewportSize({width,height});
           await capture(page,role+'-'+layout+'-strid',run);
         }
+        run.assertions.push('prepared combat opened from the map picker');
+        // The combat layout hides the gallery picker. Leave the prepared encounter locally.
         await page.evaluate(()=>selectAdventureMap(campaignMaps.find(m=>m.name==='Barrikadgatan').id,{free:true}));
         await page.waitForFunction(()=>!document.querySelector('.adventure-encounter-frame')&&!adventureLoading);
         await page.setViewportSize({width:390,height:844});
@@ -83,7 +113,10 @@ async function main() {
         await rail.locator('.party-details:not([inert])').waitFor();
         await rail.getByText('Meddelanden',{exact:true}).last().click();
         await rail.locator('.party-channels:visible').waitFor();
+        await rail.getByRole('button',{name:/^Följet/}).click();
+        await rail.locator('.party-letter').filter({hasText:'Barrikaden är rest.'}).waitFor();
         await capture(page,role+'-messenger',run);
+        run.assertions.push('mobile party portraits, Messenger and the seeded group letter');
         await rail.locator('#grip').click();
         await rail.locator('#grip').click();
         await page.setViewportSize({width:1440,height:960});
@@ -96,10 +129,16 @@ async function main() {
         await page.locator('#trophyRoomPage:visible, #trophyRoom:visible, #trophyPage:visible').first().waitFor();
         if(role==='magiker')await page.locator('#trophyRoomCharacter').selectOption('kandra-magiker');
         await page.waitForFunction(()=>document.querySelector('#trophyRoomViewport')?.dataset.ready==='true'&&document.querySelector('#trophyRoomImage')?.naturalWidth>0);
-        await capture(page,role+'-trofer',run);
+        const trophy = page.locator('#trophyRoomViewport');
+        await trophy.scrollIntoViewIfNeeded();
+        await page.locator('#trophyRoomImage').evaluate(img=>img.decode());
+        await trophy.screenshot({path:path.join(output,role+'-trofer.png'), animations:'disabled'});
+        run.captures.push(role+'-trofer.png');
         run.metrics.restRequests=apiCount;
         run.metrics.realtimeSockets=channels;
         run.metrics.jsHeapBytes=await page.evaluate(()=>performance.memory?.usedJSHeapSize || null);
+        assert.deepEqual(run.errors, [], 'browser or DEV network errors');
+        run.assertions.push('character roster and trophy room rendered');
         run.ok=true;
       } catch(e) {
         run.stage=await page.evaluate(()=>({login:document.querySelector('#loginError')?.textContent?.slice(0,120),ready:typeof centralReady!=='undefined'&&centralReady,role:typeof centralCampaignRole==='string'?centralCampaignRole:null,characters:typeof chars==='undefined'?null:chars.length,map:typeof activeCampaignMap==='undefined'?null:activeCampaignMap?.name})).catch(()=>null);
