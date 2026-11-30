@@ -151,7 +151,7 @@ async function openEditor(map, areas, imageUrl, roomData) {
     ],
   });
   root.innerHTML = `<div data-body>
-      <details class="kartakademin-settings" data-settings-panel open>
+      <details class="kartakademin-settings" data-settings-panel>
         <summary>Kartinställningar</summary>
         <div class="kartakademin-settings-grid">
           <fieldset><legend>Miljö</legend><label><input type="radio" name="map-environment" data-config="environment" value="outdoor"> Utomhus</label><label><input type="radio" name="map-environment" data-config="environment" value="indoor"> Inomhus</label><label><input type="radio" name="map-environment" data-config="environment" value="underground"> Underjord</label></fieldset>
@@ -171,8 +171,7 @@ async function openEditor(map, areas, imageUrl, roomData) {
           <button type="button" class="btn" data-ruler-tool aria-pressed="false"><span aria-hidden="true">📏</span> Linjal</button>
           <output data-measurement aria-label="Uppmätt avstånd" hidden></output>
           <button type="button" class="btn" data-calibrate-ten hidden>Sträckan motsvarar 10 m</button>
-          <button type="button" class="btn" data-fit-view title="Anpassa hela kartan till vyn">Anpassa</button>
-          <button type="button" class="btn" data-reset-view title="Återställ zoom och panorering">Återställ vy</button>
+          <button type="button" class="btn" data-reset-view title="Centrera kartan och återställ zoom">Centrera</button>
         </div>
         <details class="kartakademin-layers-panel" open>
           <summary>Synliga kartlager</summary>
@@ -272,7 +271,7 @@ async function openEditor(map, areas, imageUrl, roomData) {
       </div>
       <div class="kartakademin-controls kartakademin-save-row" data-save-row>
         <output data-save-status data-status="clean" aria-live="polite">Inga ändringar</output>
-        <button type="button" class="btn primary" data-save>Spara ändringar</button>
+        <button type="button" class="btn primary" data-save>Spara</button>
         <output data-save-message aria-live="polite"></output>
       </div>
     </div>`;
@@ -1064,7 +1063,7 @@ async function openEditor(map, areas, imageUrl, roomData) {
   const zoomBy = (factor, x, y) => { setZoom(zoom.valueAsNumber * factor, x, y); sliderZoom = zoom.valueAsNumber; };
   get('[data-zoom-in]').onclick = () => zoomBy(1.25);
   get('[data-zoom-out]').onclick = () => zoomBy(1 / 1.25);
-  get('[data-fit-view]').onclick = get('[data-reset-view]').onclick = resetView;
+  get('[data-reset-view]').onclick = resetView;
   const updateWorkspaceTop = () => {
     const pageTop = workspace.getBoundingClientRect().top + window.scrollY;
     workspace.style.setProperty('--kartakademin-top', `${pageTop}px`);

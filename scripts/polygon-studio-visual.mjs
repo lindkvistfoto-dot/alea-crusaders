@@ -135,7 +135,7 @@ async function session(touch=false) {
     await page.waitForFunction(name=>document.querySelector('#mapAreaEditorTitle').textContent.endsWith(name),item.name);
     await page.locator('#mapAreaList [data-room-id]').first().waitFor();
     await page.waitForFunction(()=>document.querySelector('[data-map-scale]')?.textContent.includes('px/m'),null,{timeout:20000});
-    await page.locator('[data-fit-view]').click();
+    await page.locator('[data-reset-view]').click();
   }
   const ui=selector=>page.locator('#mapAreaEditor '+selector);
   async function screen(point) {
@@ -334,7 +334,7 @@ try {
   await page.mouse.move(...await screen(inserted));await page.mouse.down();await page.mouse.move(...await screen([335,42]),{steps:6});await page.mouse.up();
   await waitFor(()=>writes.length===oldWrites+1,'Flytta punkt');
   await ui('#mapAreaRemoveVertexBtn').click();await waitFor(()=>getRow(movable).shape_data.points.length===3,'Ta bort punkt');
-  await ui('[data-fit-view]').click();
+  await ui('[data-reset-view]').click();
   const [left,right]=frame.slice(2);
   await select(left);
   const beforeRepair=structuredClone(readRows(map.id));
