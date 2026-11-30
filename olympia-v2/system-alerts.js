@@ -48,6 +48,11 @@ let latestRead=0;
 async function refresh(){
  if(!window.olympiaV2Request)return;
  const read=++latestRead;
+ if(!window.olympiaV2HasVerifiedSession?.()){
+  panel.hidden=false;state.hidden=false;indicator.hidden=true;
+  list.hidden=true;list.replaceChildren();health.replaceChildren();
+  state.textContent='Larmstatus väntar på Zeus-verifiering.';return;
+ }
  try{
   const data=await window.olympiaV2Request({action:'system_alert_list'});
   if(read===latestRead)render(data);
@@ -60,6 +65,7 @@ async function refresh(){
  }
 }
 indicator.addEventListener('click',()=>{list.hidden=!list.hidden;indicator.setAttribute('aria-expanded',String(!list.hidden));if(!list.hidden)list.scrollIntoView({block:'nearest'});});
+document.addEventListener('olympia-session-state',refresh);
 refresh();
 setInterval(()=>{if(!document.hidden)refresh()},90000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});

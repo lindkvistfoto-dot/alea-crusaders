@@ -16,21 +16,144 @@ async function session(){if(!window.aleaOlympiaSessionClient?.getSession)throw E
 function requestId(){try{return crypto.randomUUID()}catch(_){return Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)}}
 async function call(action,session,timeout=20000){
  if(previewReadOnly&&!previewReadActions.has(action.action))throw Error('Förhandsvisningen har läsbehörighet. Öppna OLYMPIA i publicerad DEV för att fatta beslut.');
- if(!session?.access_token)throw Error('ALEA_SESSION_REFRESH_REQUIRED');const id=requestId(),started=performance.now(),controller=new AbortController();let timedOut=false;const timer=setTimeout(()=>{timedOut=true;controller.abort()},timeout);console.info('[OLYMPIA request]',JSON.stringify({id,action:action.action,phase:'start',at:new Date().toISOString()}));try{const response=await fetch(endpoint,{method:'POST',headers:{Authorization:'Bearer '+session.access_token,apikey:key,'Content-Type':'application/json'},body:JSON.stringify({...action,diagnostics:{requestId:id,clientStartedAt:new Date().toISOString()}}),signal:controller.signal});const result=await response.json().catch(error=>{if(timedOut)throw Error('OLYMPIA_REQUEST_TIMEOUT');return {}});if(timedOut)throw Error('OLYMPIA_REQUEST_TIMEOUT');console.info('[OLYMPIA request]',JSON.stringify({id,action:action.action,phase:'finish',status:response.status,elapsedMs:Math.round(performance.now()-started)}));return {response,result}}catch(error){console.warn('[OLYMPIA request]',JSON.stringify({id,action:action.action,phase:'error',elapsedMs:Math.round(performance.now()-started),name:error?.name||'Error',message:String(error?.message||error)}));if(timedOut)throw Error('OLYMPIA_REQUEST_TIMEOUT');throw error}finally{clearTimeout(timer)}}
+ if(!session?.access_token)throw Error('ALEA_SESSION_REFRESH_REQUIRED');
+ const id=requestId(),started=performance.now(),controller=new AbortController();
+ let timedOut=false;
+ const timer=setTimeout(()=>{timedOut=true;controller.abort()},timeout);
+ console.info('[OLYMPIA request]',JSON.stringify({id,action:action.action,phase:'start',at:new Date().toISOString()}));
+ try{
+  const response=await fetch(endpoint,{
+   method:'POST',headers:{Authorization:'Bearer '+session.access_token,apikey:key,'Content-Type':'application/json'},
+   body:JSON.stringify({...action,diagnostics:{requestId:id,clientStartedAt:new Date().toISOString()}}),signal:controller.signal
+  });
+  const result=await response.json().catch(error=>{if(timedOut)throw Error('OLYMPIA_REQUEST_TIMEOUT');return {}});
+  if(timedOut)throw Error('OLYMPIA_REQUEST_TIMEOUT');
+  console.info('[OLYMPIA request]',JSON.stringify({id,action:action.action,phase:'finish',status:response.status,elapsedMs:Math.round(performance.now()-started)}));
+  if(verified&&response.status===503&&/Supabase Auth/i.test(result?.message||''))unavailable(Error(result.message));
+  return {response,result};
+ }catch(error){
+  console.warn('[OLYMPIA request]',JSON.stringify({id,action:action.action,phase:'error',elapsedMs:Math.round(performance.now()-started),name:error?.name||'Error',message:String(error?.message||error)}));
+  if(timedOut)throw Error('OLYMPIA_REQUEST_TIMEOUT');
+  throw error;
+ }finally{clearTimeout(timer)}
+}
 const connectionStages={session:'pending',zeus:'pending',github:'pending'};
 function renderConnection(message,good){let el=document.getElementById('connection-health');if(!el){el=document.createElement('section');el.id='connection-health';el.className='panel';el.setAttribute('role','status');el.setAttribute('aria-live','polite');status.insertAdjacentElement('afterend',el)}el.replaceChildren();const heading=document.createElement('strong');heading.textContent='Anslutningskontroll · ALEA DEV';el.append(heading);for(const [key,label] of [['session','DEV-inloggning'],['zeus','Zeus-behörighet'],['github','GitHub PR-lista']]){const p=document.createElement('p');const state=connectionStages[key];p.style.margin='8px 0';p.style.color=state==='ok'?'#7fdfaa':state==='error'?'#fa9790':'#bdb3a4';p.textContent=(state==='ok'?'✓ ':state==='error'?'✕ ':'○ ')+label+(state==='pending'?' · inte verifierad':state==='ok'?' · fungerar':' · problem');el.append(p)}const detail=document.createElement('p');detail.style.borderLeft='3px solid '+(good?'#3ea776':'#e5b95d');detail.style.paddingLeft='10px';detail.textContent=message;el.append(detail)}
 function showConnection(message,good){renderConnection(message,good)}
-function explainConnection(error){const msg=String(error?.message||error||'');if(/Supabase Auth.*503/i.test(msg))return 'Supabase Auth svarar inte just nu. Försök verifiera Zeus igen.';if(/GITHUB_RATE_LIMITED/i.test(msg))return 'GitHubs API-läsgräns är nådd. DEV-sessionen och Zeus-behörigheten verifieras separat.';if(/GITHUB_APP_TOKEN_FAILED_422/i.test(msg))return 'GitHub avvisade skapandet av en installations-token. CI kunde inte verifieras; inloggningen är kontrollerad separat.';if(/GITHUB_APP_TOKEN_FAILED_/i.test(msg)||/GITHUB_(?:PR_LIST|READ_UNAVAILABLE|REQUEST_FAILED)/i.test(msg))return 'GitHub kunde inte leverera PR-status. ALEA-sessionen och Zeus-behörigheten verifieras separat.';if(/ALEA_SESSION_REFRESH_REQUIRED/i.test(msg))return 'ALEA-sessionen kunde inte förnyas i den här fliken. Öppna ALEA DEV; om ALEA visar inloggningssidan, logga in där och starta OLYMPIA från Admin.';if(/ALEA_SESSION_BRIDGE_TIMEOUT|OLYMPIA_PARENT/i.test(msg))return 'ALEA DEV svarade inte på sessionsförfrågan. Öppna OLYMPIA från Admin i ALEA DEV.';if(/OLYMPIA_SESSION_CLIENT_UNAVAILABLE/i.test(msg))return 'OLYMPIA:s sessionkoppling kunde inte laddas. Ladda om sidan en gång.';if(/session|invalid.jwt|expired.jwt/i.test(msg))return 'ALEA DEV-sessionen saknas eller har gått ut. Öppna OLYMPIA från Admin efter att ALEA-sessionen återställts.';if(/403|auktoriser|behörighet/i.test(msg))return 'OLYMPIA nekade Zeus-behörigheten (403). Kontrollera att rätt ALEA-konto är inloggat.';if(/401/i.test(msg))return 'Supabase Auth avvisade sessionen (401). Öppna OLYMPIA från Admin så ALEA kan förnya den.';if(/429/i.test(msg))return 'Tjänsten begränsar anropen (429). Försök senare.';if(/OLYMPIA_REQUEST_TIMEOUT|502|503|504|fetch|timeout|abort/i.test(msg))return 'Anslutningen avbröts eller tog för lång tid. Statusen är overifierad; besluten förblir låsta.';return msg||'Okänt anslutningsfel.'}
+function explainConnection(error){const msg=String(error?.message||error||'');if(/Supabase Auth.*503/i.test(msg))return 'Supabase Auth svarar inte just nu.';if(/GITHUB_RATE_LIMITED/i.test(msg))return 'GitHubs API-läsgräns är nådd. DEV-sessionen och Zeus-behörigheten verifieras separat.';if(/GITHUB_APP_TOKEN_FAILED_422/i.test(msg))return 'GitHub avvisade skapandet av en installations-token. CI kunde inte verifieras; inloggningen är kontrollerad separat.';if(/GITHUB_APP_TOKEN_FAILED_/i.test(msg)||/GITHUB_(?:PR_LIST|READ_UNAVAILABLE|REQUEST_FAILED)/i.test(msg))return 'GitHub kunde inte leverera PR-status. ALEA-sessionen och Zeus-behörigheten verifieras separat.';if(/ALEA_SESSION_REFRESH_REQUIRED/i.test(msg))return 'ALEA-sessionen kunde inte förnyas i den här fliken. Öppna ALEA DEV; om ALEA visar inloggningssidan, logga in där och starta OLYMPIA från Admin.';if(/ALEA_SESSION_BRIDGE_TIMEOUT|OLYMPIA_PARENT/i.test(msg))return 'ALEA DEV svarade inte på sessionsförfrågan. Öppna OLYMPIA från Admin i ALEA DEV.';if(/OLYMPIA_SESSION_CLIENT_UNAVAILABLE/i.test(msg))return 'OLYMPIA:s sessionkoppling kunde inte laddas. Ladda om sidan en gång.';if(/session|invalid.jwt|expired.jwt/i.test(msg))return 'ALEA DEV-sessionen saknas eller har gått ut. Öppna OLYMPIA från Admin efter att ALEA-sessionen återställts.';if(/403|auktoriser|behörighet/i.test(msg))return 'OLYMPIA nekade Zeus-behörigheten (403). Kontrollera att rätt ALEA-konto är inloggat.';if(/401/i.test(msg))return 'Supabase Auth avvisade sessionen (401). Öppna OLYMPIA från Admin så ALEA kan förnya den.';if(/429/i.test(msg))return 'Tjänsten begränsar anropen (429). Försök senare.';if(/OLYMPIA_REQUEST_TIMEOUT|502|503|504|fetch|timeout|abort/i.test(msg))return 'Anslutningen avbröts eller tog för lång tid. Statusen är overifierad; besluten förblir låsta.';return msg||'Okänt anslutningsfel.'}
 window.olympiaV2ReadError=explainConnection;
 function isTransportFailure(error){return /OLYMPIA_REQUEST_TIMEOUT|AbortError|aborted|signal is aborted|failed to fetch|networkerror|network request failed|timeout|502|503|504/i.test(String(error?.name||'')+' '+String(error?.message||error||''))}
-window.olympiaV2Request=async (action,providedSession=null)=>{let current=providedSession;try{if(!current)current=await session()}catch(error){connectionStages.session='error';connectionStages.zeus='pending';connectionStages.github='pending';showConnection(explainConnection(error),false);throw error}if(!current){connectionStages.session='error';connectionStages.zeus='pending';connectionStages.github='pending';showConnection('ALEA DEV-session saknas. Öppna OLYMPIA från Admin i ALEA DEV.',false);throw Error('Giltig ALEA DEV-session saknas')}connectionStages.session='ok';const readAction=githubReadActions.has(action.action);if(readAction&&Date.now()<githubReadBlockedUntil)throw Error('GITHUB_RATE_LIMITED_'+Math.floor(githubReadBlockedUntil/1000));try{const timeout=['auto_candidate_diagnostics','pull_request_candidate_parents'].includes(action.action)?60000:20000;const {response,result}=await call(action,current,timeout);if(!response.ok||result.ok!==true)throw Error(result.message||'Supabase HTTP '+response.status);if(action.action==='pull_request_list'){connectionStages.github='ok';showConnection('GitHub svarade: '+(result.pullRequests||[]).length+' PR mottagna.',true)};return result}catch(error){const match=String(error?.message||error).match(/GITHUB_RATE_LIMITED(?:_([0-9]+))?/i);if(readAction&&match){githubReadBlockedUntil=Math.max(Date.now()+60000,Number(match[1]||0)*1000)}if(action.action==='pull_request_list')connectionStages.github=isTransportFailure(error)?'pending':'error';showConnection(explainConnection(error),false);throw error}};
-let verificationPending;
+const retryDelays=[3000,10000,30000,60000];
+let retryIndex=0,retryTimer=null,recovering=false,verificationPending=null;
+window.olympiaV2HasVerifiedSession=()=>verified;
+
+function setVerified(value){
+ verified=value;
+ window.olympiaV2ZeusVerified=value&&!previewReadOnly;
+ window.olympiaV2SetZeusVerified?.(window.olympiaV2ZeusVerified);
+ if(!value){
+  window.olympiaV2InvalidateCandidateStatuses?.();
+  document.querySelectorAll('[data-live-verified-at]').forEach(button=>{button.disabled=true});
+ }
+ document.dispatchEvent(new Event('olympia-session-state'));
+}
+function clearRetry(){
+ clearTimeout(retryTimer);
+ retryTimer=null;
+}
+function scheduleVerification(){
+ if(!recovering||verified||document.hidden||retryTimer!==null)return;
+ const delay=retryDelays[retryIndex];
+ retryIndex=Math.min(retryIndex+1,retryDelays.length-1);
+ retryTimer=setTimeout(()=>{retryTimer=null;if(!document.hidden)verify()},delay);
+}
+function unavailable(error){
+ recovering=true;
+ connectionStages.zeus='pending';
+ connectionStages.github='pending';
+ setVerified(false);
+ const message=explainConnection(error)+' OLYMPIA verifierar Zeus igen automatiskt.';
+ status.textContent=message;
+ showConnection(message,false);
+ if(!verificationPending)scheduleVerification();
+}
+window.olympiaV2Request=async (action,providedSession=null)=>{
+ if(recovering&&action.action!=='session_check')throw Error('Zeus-verifieringen pågår.');
+ let current=providedSession;
+ try{if(!current)current=await session()}catch(error){
+  connectionStages.session='error';connectionStages.zeus='pending';connectionStages.github='pending';
+  showConnection(explainConnection(error),false);throw error;
+ }
+ if(!current){
+  connectionStages.session='error';connectionStages.zeus='pending';connectionStages.github='pending';
+  showConnection('ALEA DEV-session saknas. Öppna OLYMPIA från Admin i ALEA DEV.',false);
+  throw Error('Giltig ALEA DEV-session saknas');
+ }
+ connectionStages.session='ok';
+ const readAction=githubReadActions.has(action.action);
+ if(readAction&&Date.now()<githubReadBlockedUntil)throw Error('GITHUB_RATE_LIMITED_'+Math.floor(githubReadBlockedUntil/1000));
+ try{
+  const timeout=['auto_candidate_diagnostics','pull_request_candidate_parents'].includes(action.action)?60000:20000;
+  const {response,result}=await call(action,current,timeout);
+  if(!response.ok||result.ok!==true){
+   const error=Error(result.message||'Supabase HTTP '+response.status);
+   throw error;
+  }
+  if(action.action==='pull_request_list'){
+   connectionStages.github='ok';showConnection('GitHub svarade: '+(result.pullRequests||[]).length+' PR mottagna.',true);
+  }
+  return result;
+ }catch(error){
+  const match=String(error?.message||error).match(/GITHUB_RATE_LIMITED(?:_([0-9]+))?/i);
+  if(readAction&&match)githubReadBlockedUntil=Math.max(Date.now()+60000,Number(match[1]||0)*1000);
+  if(action.action==='pull_request_list')connectionStages.github=isTransportFailure(error)?'pending':'error';
+  if(!recovering)showConnection(explainConnection(error),false);
+  throw error;
+ }
+};
 function verify(){
- if(!verificationPending)verificationPending=verifyConnection().finally(()=>{verificationPending=null});
+ clearRetry();
+ if(!verificationPending)verificationPending=verifyConnection().finally(()=>{
+  verificationPending=null;
+  scheduleVerification();
+ });
  return verificationPending;
 }
 window.olympiaV2RefreshConnection=()=>verified?window.olympiaV2Refresh?.():verify();
-async function verifyConnection(){let current;try{current=await session()}catch(error){verified=false;window.olympiaV2ZeusVerified=false;window.olympiaV2SetZeusVerified?.(false);connectionStages.session='error';connectionStages.zeus='pending';connectionStages.github='pending';status.textContent=explainConnection(error);showConnection(explainConnection(error),false);return}if(!current){verified=false;window.olympiaV2ZeusVerified=false;window.olympiaV2SetZeusVerified?.(false);connectionStages.session='error';connectionStages.zeus='pending';connectionStages.github='pending';status.textContent='ALEA DEV-session saknas. Öppna OLYMPIA från Admin i ALEA DEV.';showConnection('ALEA DEV-session saknas. Öppna OLYMPIA från Admin i ALEA DEV.',false);return}connectionStages.session='ok';try{await window.olympiaV2Request({action:'session_check'},current);verified=true;window.olympiaV2ZeusVerified=!previewReadOnly;window.olympiaV2SetZeusVerified?.(!previewReadOnly);connectionStages.zeus='ok';status.textContent='Zeus-behörighet verifierad · hämtar GitHub PR separat';showConnection('ALEA DEV-session och Zeus-behörighet verifierades. GitHub PR-listan kontrolleras separat.',true)}catch(error){verified=false;window.olympiaV2ZeusVerified=false;window.olympiaV2SetZeusVerified?.(false);connectionStages.zeus=isTransportFailure(error)?'pending':'error';status.textContent='Zeus-behörighet kunde inte verifieras: '+explainConnection(error);showConnection(explainConnection(error),false);return}const prListPromise=window.olympiaV2Request({action:'pull_request_list',includeCandidateParents:false},current);prListPromise.catch(()=>{});const listDisplay=window.olympiaV2Refresh?.(prListPromise);await listDisplay}
+async function verifyConnection(){
+ let current;
+ try{
+  current=await session();
+  if(!current)throw Error('ALEA DEV-session saknas. Öppna OLYMPIA från Admin i ALEA DEV.');
+ }catch(error){
+  recovering=false;retryIndex=0;
+  connectionStages.session='error';connectionStages.zeus='pending';connectionStages.github='pending';
+  setVerified(false);
+  status.textContent=String(error?.message||'').startsWith('ALEA DEV-session saknas')?error.message:explainConnection(error);
+  showConnection(status.textContent,false);return;
+ }
+ connectionStages.session='ok';
+ try{
+  await window.olympiaV2Request({action:'session_check'},current);
+ }catch(error){
+  if(isTransportFailure(error)&&!/inte konfigurerad/i.test(error.message)){
+   unavailable(error);return;
+  }
+  recovering=false;retryIndex=0;
+  connectionStages.zeus='error';connectionStages.github='pending';
+  setVerified(false);
+  status.textContent='Zeus-behörighet kunde inte verifieras: '+explainConnection(error);
+  showConnection(explainConnection(error),false);return;
+ }
+ recovering=false;retryIndex=0;
+ connectionStages.zeus='ok';setVerified(true);
+ status.textContent='Zeus-behörighet verifierad · hämtar GitHub PR separat';
+ showConnection('ALEA DEV-session och Zeus-behörighet verifierades. GitHub PR-listan kontrolleras separat.',true);
+ const prListPromise=window.olympiaV2Request({action:'pull_request_list',includeCandidateParents:false},current);
+ prListPromise.catch(()=>{});
+ const listDisplay=window.olympiaV2Refresh?.(prListPromise);
+ await listDisplay;
+}
 function feedback(button,message){const card=button.closest('[data-pr]');let target=card.querySelector('[data-dev-result]');if(!target){target=document.createElement('p');target.className='notice';target.setAttribute('data-dev-result','');target.setAttribute('role','status');button.closest('.lane').append(target)}target.textContent=message;try{sessionStorage.setItem('olympia-v2-approval-'+card.dataset.pr,JSON.stringify({sha:button.dataset.headSha,message,at:Date.now()}))}catch(_){}}
 document.addEventListener('click',async event=>{const button=event.target.closest('[data-dev-approve]');if(!button||busy)return;const number=Number(button.dataset.devApprove),sha=button.dataset.headSha;const decisionStatus=document.getElementById('dev-decision-status');if(decisionStatus)decisionStatus.hidden=true;feedback(button,'Hämtar aktuell GitHub-status för DEV-godkännande…');if(!verified){feedback(button,'Stopp: Zeus-session inte verifierad.');return}if(!Number.isSafeInteger(number)||number<1||!/^[a-f0-9]{40}$/i.test(sha)){feedback(button,'Stopp: ogiltigt PR-nummer eller SHA.');return}busy=true;button.disabled=true;try{const latest=await (window.olympiaV2RefreshPrStatus?.(number,sha)??window.olympiaV2Request({action:'pull_request_status',pullRequestNumber:number,pullRequestHeadSha:sha}));const checks={check_runs:latest.checkRuns||[],total_count:latest.checkRunsTotalCount,sha:latest.checkRunSha},status={statuses:latest.statuses||[],state:latest.combinedStatusState||'unknown',sha:latest.statusSha};const assessment=window.olympiaCiValidation?.assess?.(checks,status,sha);if(latest.pullRequest?.mergeable!==true||latest.pullRequest?.mergeableState!=='clean'){throw Error('GitHub bekräftar inte att PR:en är mergebar. Kontrollera kontroller och mergekonflikter.')}button.dataset.ciVerifiedAt=String(latest.verifiedAt||Date.now());if(latest.pullRequest?.state!=='open'||latest.pullRequest?.draft||latest.pullRequest?.baseRef!=='development'||latest.pullRequest?.headSha!==sha){throw Error('PR-versionen eller PR-statusen har ändrats. Uppdatera OLYMPIA innan beslut.')}if(!assessment||assessment.state!=='success'){throw Error((assessment?.label||'Aktuell CI-status kunde inte verifieras')+'. Ingen merge genomfördes.')}if(!/^[0-9a-f]{40}$/.test(button.dataset.developmentSha||'')||latest.developmentSha!==button.dataset.developmentSha)throw Error('Development har ändrats eller kunde inte verifieras. Uppdatera status före beslut.');if(!latest.previewUrl)throw Error("Cloudflare saknar verifierad preview för aktuell PR-commit.");if(!confirm('Godkänn PR #'+number+' och squash-merga till development?')){feedback(button,'DEV-godkännande avbrutet.');button.disabled=false;return}feedback(button,'Aktuell CI är godkänd · skickar Zeus-beslut till OLYMPIA…');const {response,result}=await call({action:'approve_and_merge_dev',pullRequestNumber:number,pullRequestHeadSha:sha,expectedDevelopmentSha:latest.developmentSha},await session());if(!response.ok||result.ok!==true||result.merged!==true||!/^[a-f0-9]{40}$/i.test(result.sha||'')){const stage=result.stage||'server';const message=result.message||'GitHub bekräftade ingen merge. Kontrollera PR-status innan du försöker igen.';throw Error('HTTP '+response.status+' · '+stage+' · '+message)}feedback(button,'DEV-merge bekräftad av GitHub · '+result.sha);button.textContent='DEV godkänd ✓';await window.olympiaV2Refresh?.()}catch(error){const reason=error.name==='AbortError'?'Timeout. Uppdatera PR-status innan ett nytt försök.':error.message;feedback(button,'Ingen bekräftad merge: '+reason);if(decisionStatus){decisionStatus.textContent='DEV-beslut för PR #'+number+' saknar bekräftad merge. '+reason;decisionStatus.hidden=false}await window.olympiaV2Refresh?.()}finally{busy=false}},false);
 
@@ -215,7 +338,7 @@ window.olympiaV2CheckCandidateStatuses=async(selected=null)=>{
  };
  await Promise.all(Array.from({length:Math.min(2,targets.length)},async()=>{while(cursor<targets.length){const node=targets[cursor++];await runOne(node)}}));
 };
-document.addEventListener('visibilitychange',()=>{if(document.hidden)return;if(!verified)verify();else window.olympiaV2CheckCandidateStatuses?.()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){clearRetry();return}if(!verified)verify();else window.olympiaV2CheckCandidateStatuses?.()});
 setInterval(()=>{if(!document.hidden&&verified)window.olympiaV2CheckCandidateStatuses?.()},180000);
 verify();
 })();
