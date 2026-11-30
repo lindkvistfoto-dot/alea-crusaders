@@ -33,8 +33,8 @@ describe('LIVE migration history recovery', () => {
     const historical = new Set(manifest.historical_migrations.map((migration) => migration.active_marker.split('/').at(-1)));
     const expected = [...historical, ...manifest.pending_candidate_migrations].sort();
     expect(activeFiles).toEqual(expected);
-    expect(manifest.pending_candidate_migrations).toHaveLength(20);
-    const mapMigrations = [
+    expect(manifest.pending_candidate_migrations).toHaveLength(23);
+    const productMigrations = [
       ['20261117070000_arcane_object_library.sql', 'f12bcd983139865306cc7a742ef325c7965a788f5aa981ea33786fe8d6eb08be'],
       ['20261117225000_arcane_kartakademin.sql', 'af947204424eb164e5b685832a42299ffae511b8d59db3b60f99e43f28491250'],
       ['20261121143000_kartakademin_light_surfaces.sql', '225549331f6e419a6c523705657bdfc568669eda681a4d2231537647c1252829'],
@@ -45,8 +45,11 @@ describe('LIVE migration history recovery', () => {
       ['20261122225242_adventure_preview_lighting.sql', '63dc17262b8116364b00b4693d41f20825e381bf036f7e18daf07740a34eb68b'],
       ['20261123055229_session_gather.sql', '27c9badca3b81feda3d100be859463a4c34ba3ef869869636ae93daf39c71c7f'],
       ['20261123060702_session_gather_cascade.sql', 'afdcaecd555ad298e6a37d660e279cfb4778f810f7e5b9b85d5d0d065400388b'],
+      ['20261127223913_party_login_presence.sql', 'd1955befe0c68742c6905984553d75413b81a40837ed93254fffcdfb3b9de1dc'],
+      ['20261128134311_arcane_messenger.sql', '0d15363750d926483b3c2933ecbe9df3cb48a91075cf06823f6acd4b4485dff0'],
+      ['20261128153943_messenger_session_sections.sql', '0bf7021f92b99742402c36927f4af6d7bcfb35fe51bb25e6b5f5b057f1ecc5c3'],
     ];
-    for (const [name, sha256] of mapMigrations) {
+    for (const [name, sha256] of productMigrations) {
       const sql = await readFile(resolve(migrationsDir, name));
       expect(createHash('sha256').update(sql).digest('hex')).toBe(sha256);
     }

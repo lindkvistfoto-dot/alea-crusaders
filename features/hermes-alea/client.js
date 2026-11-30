@@ -123,16 +123,16 @@ export function createHermesAleaClient({rpc,request,convert=convertToWebP,storag
   const request={target_kind:targetKind,target_id:target.id,expected_revision:Number(target.image_revision||0),operation:'REMOVE',idempotency_key:idempotency(['remove',targetKind,target.id,target.image_revision||0].join(':'))};
   return rpc('hermes_alea_remove',{request});
  }
+ async function signDisplayAsset(row){
+  if(!/^trophy\/[a-f0-9-]{36}\.webp$/i.test(row.asset_path))throw Error('Ogiltig bildsökväg.');
+  const data=await json('/storage/v1/object/sign/'+DISPLAY_BUCKET+'/'+row.asset_path,{method:'POST',body:JSON.stringify({expiresIn:3600})});
+  const path=data?.signedURL||data?.signedUrl;
+  if(typeof path!=='string'||!path.startsWith('/object/sign/'+DISPLAY_BUCKET+'/'+row.asset_path+'?token='))throw Error('Ogiltig signerad bildadress.');
+  return {...row,hermes_alea_signed_path:path};
+ }
  async function loadAssets(dbJson){
   const rows=await dbJson('hermes_alea_assets?select=*');
-  return Promise.all((rows||[]).map(async row=>{
-   if(!/^trophy\/[a-f0-9-]{36}\.webp$/i.test(row.asset_path))throw Error('Ogiltig bildsökväg.');
-   const data=await json('/storage/v1/object/sign/'+DISPLAY_BUCKET+'/'+row.asset_path,{method:'POST',body:JSON.stringify({expiresIn:3600})});
-   const path=data?.signedURL||data?.signedUrl;
-   // Only the known project origin is added by the resolver, never caller-selected URL origins.
-   if(typeof path!=='string'||!path.startsWith('/object/sign/'+DISPLAY_BUCKET+'/'))throw Error('Ogiltig signerad bildadress.');
-   return {...row,hermes_alea_signed_path:path};
-  }));
+  return Promise.all((rows||[]).map(signDisplayAsset));
  }
- return {upload,remove,loadAssets,capabilities:()=>rpc('hermes_alea_capabilities',{})};
+ return {upload,remove,loadAssets,signDisplayAsset,capabilities:()=>rpc('hermes_alea_capabilities',{})};
 }
