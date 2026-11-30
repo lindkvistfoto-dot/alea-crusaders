@@ -1,4 +1,5 @@
 import {createPartyPanel,loadArt,partyFirstName,mobileScreen} from '../../features/party/panel.js';
+import {verifiedHonorImageUrl} from '../../features/honors/honors-image-resolver.js';
 import {createPersonDetails} from '../../features/party/person-details.js';
 const sizes = document.querySelector('#sizes');
 const notice = document.querySelector('#notice');
@@ -32,7 +33,8 @@ let nextRecipient = 0;
 async function start() {
   const response = await fetch('../../features/party/components.json');
   if (!response.ok) throw Error('Bildregistret kunde inte läsas.');
-  const assets=await response.json();
+  const records=await response.json();
+  const assets=records.map(record=>({...record,url:verifiedHonorImageUrl(record)}));
   const art=loadArt(assets,document.documentElement);
   const channels=['GROUP','SYSTEM'].map(channel=>({channel,owner:channel,name:channel==='GROUP'?'Följet':'System',
     letters:[],portrait:assets.find(a=>a.key==='ARCANE_MESSENGER_'+channel+'_PORTRAIT').url}));

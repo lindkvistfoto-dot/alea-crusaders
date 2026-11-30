@@ -70,6 +70,32 @@ it('copies and verifies every immutable WebP before updating the LIVE asset refe
   expect(h.state.liveRows.get(image.asset_key).app_sha256).toBe(image.webp_sha256);
 });
 
+it('promotes an object when Storage wraps NoSuchKey in HTTP 400 and uses an opaque key only in apikey',async()=>{
+  const h=harness();
+  const fetchImpl=async(url,init={})=>{
+    if(init.headers?.apikey){
+      expect(init.headers.apikey).toBe('sb_secret_fixture');
+      expect(init.headers.authorization).toBeUndefined();
+    }
+    const result=await h.fetchImpl(url,init);
+    if(result.status===404 && (await result.clone().json().catch(()=>({}))).code==='NoSuchKey'){
+      return Response.json({code:'NoSuchKey',statusCode:'404'},{status:400});
+    }
+    return result;
+  };
+  await promoteCoreImageManifest(args(h,{fetchImpl,devKey:'sb_secret_fixture',liveKey:'sb_secret_fixture'}));
+  expect(h.state.uploads).toBe(1);
+});
+
+it('stops without uploading on unrelated Storage errors',async()=>{
+  const h=harness();
+  const fetchImpl=(url,init={})=>url.startsWith('https://live.example/storage/')
+    ? Promise.resolve(Response.json({code:'AccessDenied',statusCode:'403'},{status:400}))
+    : h.fetchImpl(url,init);
+  await expect(promoteCoreImageManifest(args(h,{fetchImpl}))).rejects.toThrow('Storage read failed');
+  expect(h.state.uploads).toBe(0);
+});
+
 it('retry reuses the existing WebP and LIVE reference without duplicates',async()=>{
   const h=harness({liveBytes:bytes,liveRow:registryRow(image,{image_revision:2})});
   const result=await promoteCoreImageManifest(args(h));
@@ -117,4 +143,13 @@ it('honor image references update only after the LIVE registry image is verified
   expect(result.promoted[0].target_reference).toBe('registered');
   expect(h.state.liveTargets.get(targetId).image_asset_id).toBe(honorImage.asset_key);
 });
+});
+
+it('promotes case-sensitive ARCANE Party keys through the existing verified path', async()=>{
+  const asset = {...image, asset_key:'ARCANE_PARTY_PANEL_COMPASS',
+    webp_path:'hermes/system-asset/ARCANE_PARTY_PANEL_COMPASS/'+digest+'.webp'};
+  const h = harness({assets:[asset]});
+  const result = await promoteCoreImageManifest(args(h,{manifest:{...manifest,images:[asset]}}));
+  expect(result.promoted[0].asset_key).toBe(asset.asset_key);
+  expect(h.state.liveRows.has(asset.asset_key)).toBe(true);
 });
