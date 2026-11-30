@@ -21,7 +21,6 @@ function read(story, src) {
 function render(session) {
   if (session === issueKey) return;
   issueKey = session;
-  if (dialog.open) dialog.close();
   const cards = edition(stories, session).map(story => {
     const button = document.createElement('button');
     button.type = 'button';
