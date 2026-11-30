@@ -68,7 +68,7 @@ Varje katalog `cycle-1` till `cycle-3` får `database.json`, `api.json`, `result
 ### Arbetsgång för nästa agent
 
 1. Börja med ordinarie regressionstester. Verifiera DEV-kampanjens UUID och välj en versionsbunden Pages-adress vars manifest anger rätt SHA.
-2. För en läsande spelrunda före merge, använd de fyra permanenta testkontona i `KANDRA_AUTH_FILE` utanför arbetskopian (0600, nycklar `sl`, `magiker`, `tjuv`, `anka`). Ange `KANDRA_SHA`. Kör `node scripts/kandra/api.mjs "$RESULTS"` och `node scripts/kandra/runner.cjs "$VERIFIED_DEV_PREVIEW" "$RESULTS"`. Använd Playwright 1.56.1. `CHROME_BIN` kan ange Chrome.
+2. För en läsande spelrunda före merge, använd de fyra permanenta testkontona i `KANDRA_AUTH_FILE` utanför arbetskopian (0600, nycklar `sl`, `magiker`, `tjuv`, `anka`). Ange `KANDRA_SHA` och, för en granskad PR-preview, `KANDRA_PREVIEW_BRANCH` med exakt grennamn. Kör `node scripts/kandra/api.mjs "$RESULTS"` och `node scripts/kandra/runner.cjs "$VERIFIED_DEV_PREVIEW" "$RESULTS"`. Använd Playwright 1.56.1. `CHROME_BIN` kan ange Chrome.
 3. Låt det betrodda jobbet öva muterande scenarier med rollback. En klient kan registrera närvaro och testkontots läskvitton. Om den synliga kampanjen avviker från referensen ska agenten rapportera avvikelsen och lämna spelmötet ifred.
 4. Läs rapporterna och granska bilderna. Ange om varje resultat kommer från ett isolerat funktionstest, ett API-anrop, en synlig spelhandling eller en visuell granskning. Att läsa magikerns besvärjelser är ett separat prov från att kasta en besvärjelse i spelklienten. Ladda bara upp resultat från testidentiteter. Håll lösenord, tokens, browser storage, HAR och råa svar utanför alla artefakter.
 

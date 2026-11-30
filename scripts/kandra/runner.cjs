@@ -21,7 +21,10 @@ async function main() {
     const response = await fetch(new URL('/deployment-manifest.json', target), {redirect:'error'});
     assert.equal(response.status, 200);
     const manifest = await response.json();
-    assert.equal(manifest.environment, 'development');
+    const branch = process.env.KANDRA_PREVIEW_BRANCH || 'development';
+    assert.notEqual(branch, 'main');
+    assert.equal(manifest.branch, branch);
+    assert.equal(manifest.environment, branch === 'development' ? 'development' : 'preview');
     assert.equal(new URL(manifest.deployment_url).origin, target.origin);
     assert.match(process.env.KANDRA_SHA || '', /^[0-9a-f]{40}$/);
     assert.equal(manifest.source_sha, process.env.KANDRA_SHA);
