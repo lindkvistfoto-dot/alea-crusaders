@@ -50,13 +50,19 @@ function urlForRecord(row){
 function url(key){
  return urlForRecord(assets.get(String(key||'')));
 }
+// Display paths are fixed by the hermes_alea_jobs output_path constraint.
+async function signedDisplayUrl(key){
+ if(!assetKeyPattern.test(key))return '';
+ const row=await getClient().signDisplayAsset({asset_key:key,asset_path:'trophy/'+key.slice('hermes-alea:'.length)+'.webp'});
+ return urlForRecord(row);
+}
 function reference(record){
  const key=String(record?.image_asset_id||'');
  if(key.startsWith('hermes-alea:'))return key;
  return record?.image_path||null;
 }
 
-const resolver=Object.freeze({load,prime,url,urlForRecord,reference});
+const resolver=Object.freeze({load,prime,url,urlForRecord,signedDisplayUrl,reference});
 globalThis.aleaHermesAssetResolver=resolver;
-export {load,prime,url,urlForRecord,reference};
+export {load,prime,url,urlForRecord,signedDisplayUrl,reference};
 export default resolver;

@@ -1,6 +1,10 @@
+import {createObjectEditor} from './object-library.js';
 import './kartakademin.css';
+import { mountPolygonStudio } from './polygon-studio.js';
+import { mapPointer } from './polygon-edit-geometry.js';
 import { createMask, findSmallSolidIslands, isFree, maskHistory, paintMask, polygonMask, prepareFreeSight, serializeMask } from './kartakademin-mask.js';
 import { FREE_SIGHT_RESET_CONFIRMATION, FREE_SIGHT_RESET_LABEL, removalConfirmation, resetFreeSight, toolsForMode } from './kartakademin-actions.js';
+import { paintedEdge, replaceWallFoot } from './kartakademin-surfaces.js';
 import { blockers, canMove, contains, isBlocked, mapDistanceMeters, visibilityPolygon } from './kartakademin-geometry.js';
 
 const types = {
@@ -36,10 +40,10 @@ async function load(map, manager = canManageCampaignMaps()) {
   return { config, positions, revision: rows[0]?.revision ?? 0 };
 }
 
-function mount(host, map) {
+function mount(host, map, readCamera) {
   const view = { host, map, renderer: null };
   host.dataset.kartakademinMount = map.id;
-  view.ready = (rendererModule ??= import('./kartakademin-renderer.js')).then(module => module.mountLighting(host, map)).then(renderer => {
+  view.ready = (rendererModule ??= import('./kartakademin-renderer.js')).then(module => module.mountLighting(host, map, readCamera)).then(renderer => {
     if (view.closed) {
       renderer.destroy();
       return null;
@@ -64,12 +68,12 @@ function clearCampaign() {
 }
 
 async function syncCampaign(map, areas, refresh = false) {
-  const host = document.getElementById('mapCanvas');
+  const host = document.getElementById('mapViewport');
   if (!map?.image_url || document.getElementById('mapPage')?.classList.contains('hidden')) {
     clearCampaign();
     return;
   }
-  const manager = canManageCampaignMaps();
+  const manager = adventureCanManage();
   if (current?.map.id !== map.id || current.map.image_url !== map.image_url || current.manager !== manager) {
     clearCampaign();
     current = { map, host, manager };
@@ -84,19 +88,21 @@ async function syncCampaign(map, areas, refresh = false) {
       state.data = data;
       state.loading = null;
     }
+    window.aleaAdventureFigures?.setGeometry(map, state.data.config);
     if (!state.data.config) {
       dispose(state.view);
       state.view = null;
       return;
     }
-    state.view ??= mount(host, map);
+    state.view ??= mount(host, map, adventureCameraFrame);
     const renderer = await state.view.ready;
-    if (current === state && state.request === request) renderer?.update(state.data.config, state.areas, state.data.positions);
+    if (current === state && state.request === request) renderer?.update(state.data.config, state.areas, state.data.positions, state.manager && !state.areas.length);
   } catch (error) {
     if (current !== state || state.request !== request) return;
     state.loading = null;
     dispose(state.view);
     state.view = null;
+    if (!state.data) window.aleaAdventureFigures?.geometryError(map);
     console.warn('Kartakademin kunde inte visas', error);
   }
 }
@@ -113,6 +119,8 @@ function option(value, text) {
 
 function closeEditor() {
   if (!editor) return;
+  editor.objects?.destroy();
+  editor.studio?.destroy();
   editor.disposeFlood?.();
   dispose(editor.view);
   editor.root.closest('.map-area-editor')?.querySelector('[data-mask-overlay]')?.remove();
@@ -130,7 +138,7 @@ function closeEditor() {
   editor = null;
 }
 
-async function openEditor(map, areas, imageUrl) {
+async function openEditor(map, areas, imageUrl, roomData) {
   const opener = document.getElementById('mapAreaEditor');
   closeEditor();
   if (!canManageCampaignMaps() || !opener) return;
@@ -141,7 +149,7 @@ async function openEditor(map, areas, imageUrl) {
     title: 'Rumsverktyg',
     paragraphs: [
       'Rita minst tre hörn. Nya punkter fäster mot befintliga hörn och kanter. Tomrum mellan rum är tillåtna, men polygoner får inte överlappa.',
-      'Välj Infoga punkt och klicka nära en kant. Dra ett hörn för att flytta det. Koppla sedan polygonen till en plats i rumslistan.',
+      'Välj ett rum på kartan eller i listan. Under Redigera kan du dra hörn och klicka på en kant för att lägga till en punkt. Med Fyll lagar du en glipa mellan befintliga rum. Välj mottagande rum och granska den nya gränsen före sparning.',
     ],
   });
   root.innerHTML = `<div data-body>
@@ -164,6 +172,7 @@ async function openEditor(map, areas, imageUrl) {
           <button type="button" class="btn" data-pan-tool aria-pressed="false" title="Panorera med vänster musknapp"><span aria-hidden="true">✋︎</span> Panorera</button>
           <button type="button" class="btn" data-ruler-tool aria-pressed="false"><span aria-hidden="true">📏</span> Linjal</button>
           <output data-measurement aria-label="Uppmätt avstånd" hidden></output>
+          <button type="button" class="btn" data-calibrate-ten hidden>Sträckan motsvarar 10 m</button>
           <button type="button" class="btn" data-reset-view title="Centrera kartan och återställ zoom">Centrera</button>
         </div>
         <details class="kartakademin-layers-panel" open>
@@ -210,6 +219,12 @@ async function openEditor(map, areas, imageUrl) {
         <label>Bärs av<select name="characterId"></select></label>
         <label><input name="on" type="checkbox"> Tänd</label>
         <label><input name="playerVisible" type="checkbox"> Dela ljuset i utforskade rum</label>
+      </div>
+      <div data-surface class="kartakademin-controls" hidden>
+        <p data-surface-step aria-live="polite"></p>
+        <button class="btn" type="button" data-surface-undo>Ångra punkt</button>
+        <button class="btn" type="button" data-surface-redraw>Rita om väggsträckan</button>
+        <button class="btn" type="button" data-surface-remove>Ta bort väggytan</button>
       </div>
       <div data-geometry class="kartakademin-controls" hidden>
         <h3>Hindergeometri</h3>
@@ -308,13 +323,18 @@ async function openEditor(map, areas, imageUrl) {
   svg.setAttribute('viewBox', `0 0 ${map.width} ${map.height}`);
   document.getElementById('mapAreaImage').src = imageUrl;
   const state = editor = { root, workspace, settings, roomToolbar: toolbar, roomNotice, roomList, mapBoard: board, view: null, config: defaults(), positions: [], changedPositions: new Set(), points: [], selected: '', saving: false, dirty: false, mode: 'rooms', tool: 'room', layers: { rooms: true, effects: true, sight: true, solid: false, lights: true, characters: true, objects: true } };
+  let redrawingSurface = false;
   const academyLayer = document.createElementNS(svgNS, 'g'); academyLayer.dataset.academyLayer = ''; svg.append(academyLayer);
 
   const tokenLayer = node('g', { 'data-character-token-layer': '' });
   const rulerLayer = node('g', { 'data-ruler-layer': '', 'aria-hidden': 'true' });
   academyLayer.after(tokenLayer, rulerLayer);
+  state.objects=createObjectEditor({map,parent:svg,before:tokenLayer,live:false,manager:true,
+    getScale:()=>state.objectScaleKnown ? state.config.pixelsPerMeter : 0});
+  toolPanel.append(state.objects.panel);
+  state.objects.panel.hidden=true;
   const measurementOutput = get('[data-measurement]');
-  let rulerEnabled = false, measurement;
+  let viewTool = '', measurement;
   const tokenPreview = get('[data-token-preview]');
   const ruler = get('[data-ruler-tool]');
   const tokenStyles = get('[data-token-style]');
@@ -442,9 +462,9 @@ async function openEditor(map, areas, imageUrl) {
   }
 
   function brushPoint(event, clamp = false) {
-    const inverse = svg.getScreenCTM()?.inverse();
-    if (!inverse) return null;
-    const { x, y } = new DOMPoint(event.clientX, event.clientY).matrixTransform(inverse);
+    const point = mapPointer(event, svg);
+    if (!point) return null;
+    const [x, y] = point;
     if (!clamp && (x < 0 || y < 0 || x >= map.width || y >= map.height)) return null;
     return [Math.min(map.width - .001, Math.max(0, x)), Math.min(map.height - .001, Math.max(0, y))];
   }
@@ -482,11 +502,12 @@ async function openEditor(map, areas, imageUrl) {
     tool.replaceChildren(...options.map(({ value, label }) => option(value, label)));
     state.tool = options.some(item => item.value === preferred) ? preferred : options[0]?.value ?? 'pan';
     tool.value = state.tool;
+    syncPointerTools(false);
   }
 
   function refreshList() {
     const modeKey = state.mode;
-    toolHeader.querySelector('h3').textContent = modeKey === 'rooms' ? 'Rumsverktyg' :
+    toolHeader.querySelector('h3').textContent = modeKey === 'rooms' ? 'Polygonverkstad' :
       modeButtons.find(button => button.dataset.modeButton === modeKey)?.textContent;
     const help = toolHeader.querySelector('button');
     if (help) help.hidden = modeKey !== 'rooms';
@@ -497,9 +518,17 @@ async function openEditor(map, areas, imageUrl) {
     get('[data-tool-picker]').hidden = !get('[data-tool-picker]').childElementCount;
     get('[data-tool-controls]').hidden = !['sight', 'lights'].includes(modeKey) || state.tool === 'pan' || drawingMask;
     get('[data-mode-note]')?.remove();
-    if (modeKey === 'effects' || modeKey === 'objects') { const note=document.createElement('p'); note.dataset.modeNote=''; note.className='muted'; note.textContent=modeKey === 'effects' ? 'Förberett läge. PR #916 innehåller ingen kartbunden effektmodell.' : 'Förberett läge. Objektfunktioner ingår inte i den här versionen.'; body.append(note); }
+    state.objects.panel.hidden=modeKey !== 'objects';
+    state.objects.editing(modeKey === 'objects' && state.loaded && state.layers.objects);
+    if (modeKey === 'effects') {
+      const note=document.createElement('p'); note.dataset.modeNote=''; note.className='muted';
+      note.textContent='Förberett läge. PR #916 innehåller ingen kartbunden effektmodell.'; body.append(note);
+    }
     let elements;
     if (tool.value === 'light') elements = state.config.lights.map(light => option(light.id, light.name));
+    else if (tool.value === 'surface') elements = state.config.geometry
+      .filter(shape => shape.light && !shape.closed && shape.points.length === 2)
+      .map((shape, i) => option(shape.id, (shape.face ? 'Väggyta ' : 'Ljusblockerande sträcka ') + (i + 1)));
     else if (tool.value === 'geometry') elements = state.config.geometry.map((shape, i) => option(shape.id, 'Form ' + (i + 1)));
     else elements = roster.map(c => option(c._dbId, c.name || c.identity?.namn || c._dbId));
     menu.replaceChildren(option('', tool.value === 'position' ? 'Välj rollperson' : 'Ny'), ...elements);
@@ -540,6 +569,18 @@ async function openEditor(map, areas, imageUrl) {
     get('[data-mask-undo]').textContent = polygonMaskMode && maskPoints.length ? 'Ångra polygonpunkt' : 'Ångra maskändring';
     const light = state.config.lights.find(item => item.id === state.selected);
     lightForm.hidden = !light || state.mode !== 'lights' || tool.value !== 'light';
+    const wall = state.config.geometry.find(item => item.id === state.selected);
+    const surfaceActive = tool.value === 'surface';
+    get('[data-surface]').hidden = !surfaceActive;
+    if (surfaceActive) {
+      const hasFoot = (wall && !redrawingSurface) || state.points.length === 2;
+      get('[data-surface-step]').textContent = hasFoot
+        ? 'Klicka på den målade väggsidans bortre kant. Framsidan vetter mot golvet på andra sidan fotlinjen.'
+        : state.points.length ? 'Markera fotlinjens andra ände.' : 'Markera väggens fot mot golvet med två punkter eller välj en befintlig sträcka.';
+      get('[data-surface-undo]').hidden = !state.points.length;
+      get('[data-surface-redraw]').hidden = !wall || redrawingSurface;
+      get('[data-surface-remove]').hidden = !wall?.face;
+    }
     geoForm.hidden = state.mode !== 'sight' || tool.value !== 'geometry';
     const lightToolActive = state.mode === 'lights' && state.tool === 'light';
     get('[data-duplicate]').hidden = !lightToolActive;
@@ -574,6 +615,7 @@ async function openEditor(map, areas, imageUrl) {
 
   state.updateAreas = next => {
     areas = next;
+    state.studio?.render();
     if (get('[data-player]').checked) draw();
   };
   function drawCharacterTokens() {
@@ -637,6 +679,8 @@ async function openEditor(map, areas, imageUrl) {
     const lightOnly = get('[data-light-only]').checked;
     const discovery = get('[data-player]').checked;
     board.classList.toggle('kartakademin-light-only', lightOnly);
+    state.objects.show(state.layers.objects && !lightOnly);
+    state.objects.updateScale();
     state.view?.renderer?.update(state.config, areas, state.positions, lightOnly || !discovery, moving);
     get('[data-map-scale]').textContent = `${state.config.pixelsPerMeter.toLocaleString('sv-SE', { maximumFractionDigits: 2 })} px/m`;
     updateMaskOverlay();
@@ -655,6 +699,17 @@ async function openEditor(map, areas, imageUrl) {
         cx: x, cy: y, r: map.width / 165, fill: 'none', stroke: '#ffde69', 'stroke-width': 2,
       }));
     }
+    if (state.layers.lights) for (const shape of state.config.geometry) {
+      if (!shape.face || !shape.light) continue;
+      const corners = [...shape.points, ...shape.face.slice().reverse()];
+      academyLayer.append(node('polygon', { points: corners.map(p => p.join(',')).join(' '),
+        fill: '#e3ae5229', stroke: shape.id === state.selected ? '#fff2ac' : '#d6a65a', 'stroke-width': 1 }));
+    }
+    if (state.tool === 'surface') {
+      const points = state.points.length ? state.points : state.config.geometry.find(g => g.id === state.selected)?.points || [];
+      for (const [cx,cy] of points) academyLayer.append(node('circle', {cx,cy,r:map.width/240,fill:'#ffe897'}));
+      if (points.length === 2) academyLayer.append(node('line', {x1:points[0][0],y1:points[0][1],x2:points[1][0],y2:points[1][1],stroke:'#ffe897','stroke-width':2}));
+    }
     if (state.layers.solid) for (const shape of state.config.geometry) {
       academyLayer.append(node(shape.closed ? 'polygon' : 'polyline', {
         points: shape.points.map(p => p.join(',')).join(' '),
@@ -672,7 +727,7 @@ async function openEditor(map, areas, imageUrl) {
     });
     const markers = state.layers.lights ? [...state.config.lights.filter(light => !light.characterId).map(light => ({
       id: light.id, lightIds: [light.id], position: light.position, color: light.color,
-    })), ...(tool.value === 'position' ? [] : characterMarkers)] : [];
+    })), ...(tool.value === 'position' ? [] : characterMarkers.filter(marker => marker.lightIds.length))] : [];
     for (const marker of markers) {
       const markerNode = node('circle', { cx: marker.position[0], cy: marker.position[1], r: map.width / 130,
         fill: marker.color, stroke: marker.lightIds.includes(state.selected) ? '#fff' : '#36312b', 'stroke-width': 2,
@@ -704,6 +759,7 @@ async function openEditor(map, areas, imageUrl) {
   }
 
   function select(id) {
+    redrawingSurface = false;
     state.selected = id;
     state.points = [];
     refreshList();
@@ -786,7 +842,9 @@ async function openEditor(map, areas, imageUrl) {
       if (!state.loaded) {
         const data = await load(map);
         if (editor !== state) return;
-        state.config = { ...defaults(), ...data.config };
+        state.config = { ...defaults(), ...(data.config || {lightingModel:'painted'}) };
+        state.objectScaleKnown=Number(data.config?.pixelsPerMeter)>0 || Number(map.pixels_per_meter)>0;
+        if(!data.config?.pixelsPerMeter && Number(map.pixels_per_meter)>0)state.config.pixelsPerMeter=Number(map.pixels_per_meter);
         state.revision = data.revision ?? 0;
         state.positions = data.positions;
         mask = createMask(map.width, map.height, state.config.freeSight);
@@ -804,7 +862,7 @@ async function openEditor(map, areas, imageUrl) {
         else input.value = input.dataset.config === 'darkness' ? value * 100 : value ?? 0;
       }
       refreshList();
-      window.renderMapAreaEditor?.();
+      state.studio?.render();
       if (!body.hidden) {
         state.view = mount(board, { ...map, image_url: imageUrl });
         await state.view.ready;
@@ -822,27 +880,30 @@ async function openEditor(map, areas, imageUrl) {
     if (input === menu) return select(menu.value);
     if (input === mode) {
       state.mode = mode.value;
+      toolPanel.inert = state.mode !== 'rooms' && get('[data-light-only]').checked;
+      claimEditPointer();
       state.selected = '';
       for (const button of modeButtons) button.setAttribute('aria-selected', String(button.dataset.modeButton === state.mode));
-      refreshToolPicker(state.mode === 'rooms' ? 'room' : state.mode === 'sight' ? 'mask' : state.mode === 'lights' ? 'light' : 'pan');
+      refreshToolPicker(state.mode === 'rooms' ? 'room' : state.mode === 'sight' ? 'mask' : state.mode === 'lights' ? 'light' : state.mode === 'objects' ? 'object' : 'pan');
       state.points = [];
       maskPoints.length = 0;
       resetFlood();
-      refreshList(); draw(); window.renderMapAreaEditor?.(); return;
+      refreshList(); draw(); state.studio?.render(); return;
     }
     if (input.dataset.layer) return state.setLayer(input.dataset.layer, input.checked);
     if (input === maskMode || input === zoom || input.dataset.flood) return;
     if (input === tool) {
+      claimEditPointer();
       refreshToolPicker(tool.value);
       if (tool.value !== 'mask') resetFlood();
       maskPoints.length = 0;
-      refreshList(); draw(); window.renderMapAreaEditor?.();
+      refreshList(); draw(); state.studio?.render();
       return select('');
     }
     const key = input.dataset.config;
     if (key) {
       if (!input.reportValidity()) return;
-      if (key === 'pixelsPerMeter') state.config[key] = map.width / input.valueAsNumber;
+      if (key === 'pixelsPerMeter') {state.objectScaleKnown=true; state.config[key] = map.width / input.valueAsNumber;}
       else state.config[key] = key === 'environment' ? input.value : input.valueAsNumber / (key === 'darkness' ? 100 : 1);
       markDirty();
     } else if (lightForm.contains(input)) {
@@ -873,8 +934,9 @@ async function openEditor(map, areas, imageUrl) {
   root.onchange = leftPanel.onchange = onChange;
   get('[data-light-only]').onchange = () => {
     const active = get('[data-light-only]').checked;
-    toolPanel.inert = active;
+    toolPanel.inert = active && state.mode !== 'rooms';
     draw();
+    state.studio?.render();
   };
   get('[data-reset-north]').onclick = () => {
     const north = get('[data-config="north"]');
@@ -883,6 +945,7 @@ async function openEditor(map, areas, imageUrl) {
   };
   for (const button of root.querySelectorAll('[data-mask-tool]')) {
     button.onclick = () => {
+      claimEditPointer();
       maskMode.value = button.dataset.maskTool;
       maskMode.dispatchEvent(new Event('change'));
     };
@@ -896,10 +959,42 @@ async function openEditor(map, areas, imageUrl) {
     if (state.points.length < (flags.closed ? 3 : 2)) return announce('Rita fler punkter.');
     const id = state.selected || crypto.randomUUID();
     const shape = { id, points: state.points, ...flags };
+    const previous = state.config.geometry.find(item => item.id === id);
+    if (previous?.face && !shape.closed) {
+      const face = replaceWallFoot(previous, shape.points);
+      if (face) shape.face = face;
+    }
     state.config.geometry = [...state.config.geometry.filter(item => item.id !== id), shape];
     markDirty();
     select(id);
   };
+  get('[data-surface-redraw]').onclick = () => { redrawingSurface = true; state.points = []; refreshList(); draw(); };
+  get('[data-surface-undo]').onclick = () => { state.points.pop(); refreshList(); draw(); };
+  get('[data-surface-remove]').onclick = () => {
+    const shape = state.config.geometry.find(item => item.id === state.selected);
+    if (shape?.face) { delete shape.face; markDirty(); select(shape.id); }
+  };
+  function placeSurface(point) {
+    const existing = state.config.geometry.find(item => item.id === state.selected);
+    const foot = existing && !redrawingSurface ? existing.points : state.points;
+    if (foot.length < 2) {
+      if (foot.length && Math.hypot(point[0]-foot[0][0],point[1]-foot[0][1]) < 1) return;
+      state.points.push(point);
+      refreshList(); draw();
+      return;
+    }
+    const face = paintedEdge(foot, point);
+    if (!face || face.some(([x,y]) => x<0 || y<0 || x>map.width || y>map.height)) {
+      return announce('Välj en bortre kant på kartan, minst en kartpixel från fotlinjen.');
+    }
+    const shape = existing ?? { id:crypto.randomUUID(), light:true, sight:true, movement:true, closed:false };
+    shape.points = foot;
+    shape.face = face;
+    if (!existing) state.config.geometry.push(shape);
+    state.config.lightingModel = 'painted';
+    markDirty(); select(shape.id);
+    announce('Väggytan är markerad.');
+  }
   get('[data-remove]').onclick = async () => {
     const light = state.mode === 'lights' && tool.value === 'light' && state.config.lights.some(item => item.id === state.selected);
     const geometry = state.mode === 'sight' && tool.value === 'geometry' && state.config.geometry.some(item => item.id === state.selected);
@@ -944,8 +1039,9 @@ async function openEditor(map, areas, imageUrl) {
     const input = get(`[data-layer="${layer}"]`);
     if (!input) return;
     state.layers[layer] = input.checked = visible;
+    if(layer==='objects')refreshList();
     draw();
-    window.renderMapAreaEditor?.();
+    state.studio?.render();
   };
   let offsetX = 0, offsetY = 0;
   const fitScale = () => Math.min(viewport.clientWidth / map.width, viewport.clientHeight / map.height);
@@ -970,45 +1066,87 @@ async function openEditor(map, areas, imageUrl) {
     offsetX = (offsetX + centerX - (x ?? centerX)) * ratio - centerX + (x ?? centerX);
     offsetY = (offsetY + centerY - (y ?? centerY)) * ratio - centerY + (y ?? centerY);
     positionBoard();
-    window.renderMapAreaEditor?.();
+    state.studio?.render();
   }
   let sliderZoom = 1;
   function resetView() {
     zoom.value = String(sliderZoom = 1);
     offsetX = offsetY = 0;
     positionBoard();
-    window.renderMapAreaEditor?.();
+    state.studio?.render();
   }
   zoom.oninput = () => { setZoom(zoom.valueAsNumber, undefined, undefined, sliderZoom); sliderZoom = zoom.valueAsNumber; };
   const zoomBy = (factor, x, y) => { setZoom(zoom.valueAsNumber * factor, x, y); sliderZoom = zoom.valueAsNumber; };
   get('[data-zoom-in]').onclick = () => zoomBy(1.25);
   get('[data-zoom-out]').onclick = () => zoomBy(1 / 1.25);
   get('[data-reset-view]').onclick = resetView;
-  const updateWorkspaceHeight = () => {
+  const updateWorkspaceTop = () => {
     const pageTop = workspace.getBoundingClientRect().top + window.scrollY;
-    workspace.style.setProperty('--kartakademin-space', `${Math.max(160, window.innerHeight - pageTop - 12)}px`);
+    workspace.style.setProperty('--kartakademin-top', `${pageTop}px`);
   };
   const header = document.querySelector('.alea-app-header');
   const resize = new ResizeObserver(entries => {
-    if (entries.some(entry => entry.target !== viewport)) updateWorkspaceHeight();
+    if (entries.some(entry => entry.target !== viewport)) updateWorkspaceTop();
     positionBoard();
   });
   resize.observe(viewport);
   resize.observe(get('.kartakademin-header'));
   if (header) resize.observe(header);
-  updateWorkspaceHeight();
+  updateWorkspaceTop();
   positionBoard();
   const viewOptions = { signal: viewEvents.signal };
-  window.addEventListener('resize', updateWorkspaceHeight, viewOptions);
+  window.addEventListener('resize', updateWorkspaceTop, viewOptions);
   const hand = get('[data-pan-tool]');
-  let handEnabled = false;
-  function updatePanCursor() {
-    viewport.classList.toggle('kartakademin-can-pan', handEnabled || spaceDown);
+  // On Android the first tap after dragging the map can deliver a full touch
+  // sequence to a button but omit its click. Activate deliberate tool taps on
+  // touchend and suppress their compatibility click. Scrolling stays native.
+  const toolButtons = '#mapAreaRemoveVertexBtn, [data-room-mode], [data-gap-edges], [data-room-id], [data-pan-tool], [data-ruler-tool], [data-mode-button], [data-tool-choice], [data-mask-tool]';
+  let toolTap = null;
+  workspace.addEventListener('touchstart', event => {
+    const button = event.target.closest?.(toolButtons);
+    const touch = event.touches[0];
+    toolTap = event.touches.length === 1 && button && !button.disabled && !button.closest('[inert]')
+      ? { button, id: touch.identifier, x: touch.clientX, y: touch.clientY } : null;
+  }, { ...viewOptions, passive: true });
+  const withinTap = touch => toolTap && touch.identifier === toolTap.id &&
+    Math.hypot(touch.clientX - toolTap.x, touch.clientY - toolTap.y) <= 8;
+  workspace.addEventListener('touchmove', event => {
+    if (event.touches.length !== 1 || !withinTap(event.touches[0])) toolTap = null;
+  }, { ...viewOptions, passive: true });
+  workspace.addEventListener('touchcancel', () => { toolTap = null; }, viewOptions);
+  workspace.addEventListener('pointercancel', event => { if (event.pointerType === 'touch') toolTap = null; }, viewOptions);
+  window.addEventListener('scroll', () => { toolTap = null; }, { ...viewOptions, capture: true, passive: true });
+  workspace.addEventListener('touchend', event => {
+    const touch = event.changedTouches[0];
+    const button = toolTap?.button;
+    const tapped = button && !event.touches.length && withinTap(touch);
+    toolTap = null;
+    if (!tapped || !event.cancelable || event.defaultPrevented || button.disabled || button.closest('[inert]') ||
+        !button.contains(document.elementFromPoint(touch.clientX, touch.clientY))) return;
+    event.preventDefault();
+    button.focus({ preventScroll: true });
+    button.click();
+  }, { ...viewOptions, passive: false });
+  function pointerTool() {
+    if (spaceDown || pan) return 'pan';
+    return viewTool || (state.tool === 'pan' ? 'pan' : '');
+  }
+  function syncPointerTools(renderRooms = true) {
+    const active = pointerTool();
+    hand.setAttribute('aria-pressed', String(active === 'pan'));
+    ruler.setAttribute('aria-pressed', String(active === 'ruler'));
+    viewport.classList.toggle('kartakademin-can-pan', active === 'pan');
+    viewport.classList.toggle('kartakademin-ruler-active', active === 'ruler');
     viewport.classList.toggle('kartakademin-panning', Boolean(pan));
+    for (const button of get('[data-tool-picker]').children)
+      button.setAttribute('aria-pressed', String(!active && button.dataset.toolChoice === state.tool));
+    if (renderRooms) state.studio?.render();
   }
   function drawMeasurement() {
     rulerLayer.replaceChildren();
     measurementOutput.hidden = !measurement;
+    get('[data-calibrate-ten]').hidden = !measurement || measurement.pointerId !== null ||
+      Math.hypot(measurement.end[0]-measurement.start[0], measurement.end[1]-measurement.start[1]) < 1;
     if (!measurement) return;
     const { start, end } = measurement;
     rulerLayer.append(node('line', { x1:start[0], y1:start[1], x2:end[0], y2:end[1],
@@ -1016,25 +1154,36 @@ async function openEditor(map, areas, imageUrl) {
     measurementOutput.textContent = new Intl.NumberFormat('sv-SE',{ maximumFractionDigits:2 }).format(
       mapDistanceMeters(start,end,state.config.pixelsPerMeter)) + ' m';
   }
-  function setRuler(enabled) {
-    rulerEnabled = enabled;
-    ruler.setAttribute('aria-pressed', String(enabled));
-    viewport.classList.toggle('kartakademin-ruler-active', enabled);
-    if (!enabled) measurement = null;
-    drawMeasurement();
+  get('[data-calibrate-ten]').onclick = () => {
+    if (!measurement || !state.loaded) return;
+    const ppm = Math.hypot(measurement.end[0]-measurement.start[0],measurement.end[1]-measurement.start[1])/10;
+    if (!(ppm > 0)) return;
+    state.objectScaleKnown=true;
+    state.config.pixelsPerMeter = ppm;
+    get('[data-config="pixelsPerMeter"]').value = Number((map.width/ppm).toPrecision(10));
+    markDirty(); draw();
+  };
+  function setViewTool(next) {
+    viewTool = next;
+    if (next !== 'ruler' && measurement) {
+      const pointer = measurement.pointerId;
+      measurement = null;
+      if (pointer != null && viewport.hasPointerCapture(pointer)) viewport.releasePointerCapture(pointer);
+      drawMeasurement();
+    }
+    syncPointerTools();
   }
-  hand.onclick = () => {
-    handEnabled = !handEnabled;
-    if (handEnabled) setRuler(false);
-    hand.setAttribute('aria-pressed', String(handEnabled));
-    updatePanCursor();
-  };
-  ruler.onclick = () => {
-    handEnabled = false;
-    hand.setAttribute('aria-pressed','false');
-    setRuler(!rulerEnabled);
-    updatePanCursor();
-  };
+  function claimEditPointer() {
+    if (pan) {
+      const pointer = pan.pointerId;
+      pan = null;
+      if (viewport.hasPointerCapture(pointer)) viewport.releasePointerCapture(pointer);
+    }
+    spaceDown = false;
+    setViewTool('');
+  }
+  hand.onclick = () => setViewTool(viewTool === 'pan' ? '' : 'pan');
+  ruler.onclick = () => setViewTool(viewTool === 'ruler' ? '' : 'ruler');
   viewport.addEventListener('wheel', event => {
     if (!event.target.closest('#mapAreaCanvas')) return;
     event.preventDefault();
@@ -1042,20 +1191,21 @@ async function openEditor(map, areas, imageUrl) {
     zoomBy(Math.exp(-delta * .002), event.clientX, event.clientY);
   }, { ...viewOptions, passive: false });
   window.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && rulerEnabled) {
-      setRuler(false);
+    if (event.key === 'Escape' && viewTool) {
+      setViewTool('');
       event.preventDefault();
       return;
     }
-    if (event.code !== 'Space' || event.target.closest?.('input, select, textarea, [contenteditable]')) return;
+    if (event.code !== 'Space' || event.repeat || event.target.closest?.('input, select, textarea, [contenteditable]')) return;
     if (!viewport.matches(':hover') && event.target.closest?.('button, summary, [role="button"]')) return;
     spaceDown = true;
-    updatePanCursor();
+    syncPointerTools();
     event.preventDefault();
   }, viewOptions);
   function releaseSpace() {
+    if (!spaceDown) return;
     spaceDown = false;
-    updatePanCursor();
+    syncPointerTools();
   }
   window.addEventListener('keyup', event => { if (event.code === 'Space') releaseSpace(); }, viewOptions);
   window.addEventListener('blur', releaseSpace, viewOptions);
@@ -1064,9 +1214,9 @@ async function openEditor(map, areas, imageUrl) {
     suppressPanClick = false;
     if (stroke || lightDrag || (event.button === 1 && (event.buttons & 1))) return;
     const wantsPan = event.button === 1 ||
-      (event.button === 0 && (spaceDown || handEnabled || (!rulerEnabled && tool.value === 'pan')));
+      (event.button === 0 && pointerTool() === 'pan');
     if (!wantsPan) {
-      if (!rulerEnabled || event.button !== 0) return;
+      if (viewTool !== 'ruler' || event.button !== 0) return;
       event.stopPropagation();
       event.preventDefault();
       suppressPanClick = true;
@@ -1082,7 +1232,7 @@ async function openEditor(map, areas, imageUrl) {
     pan = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, left: offsetX, top: offsetY };
     suppressPanClick = true;
     viewport.setPointerCapture(event.pointerId);
-    updatePanCursor();
+    syncPointerTools();
   }, { ...viewOptions, capture: true });
   viewport.addEventListener('pointermove', event => {
     if (measurement?.pointerId === event.pointerId) {
@@ -1109,14 +1259,14 @@ async function openEditor(map, areas, imageUrl) {
     if (pan?.pointerId !== event.pointerId) return;
     event.stopPropagation();
     pan = null;
-    updatePanCursor();
+    syncPointerTools();
   }
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
     viewport.addEventListener(type, finishPan, viewOptions);
   }
   for (const type of ['click', 'dblclick', 'auxclick', 'contextmenu']) {
     viewport.addEventListener(type, event => {
-      if (!suppressPanClick && !rulerEnabled && !get('[data-light-only]').checked) return;
+      if (!suppressPanClick && viewTool !== 'ruler' && !get('[data-light-only]').checked) return;
       event.preventDefault();
       event.stopPropagation();
     }, { ...viewOptions, capture: true });
@@ -1124,10 +1274,50 @@ async function openEditor(map, areas, imageUrl) {
   viewport.addEventListener('pointerdown', event => {
     if (get('[data-light-only]').checked) event.stopPropagation();
   }, { ...viewOptions, capture: true });
+  if (roomData) {
+    state.studio = mountPolygonStudio({
+      map, svg, toolbar, roomList, roomNotice, ...roomData, dbJson,
+      getAreas: () => areas,
+      getWalls: () => state.layers.sight ? state.config.geometry.filter(shape => shape.points?.length >= 2) : [],
+      inRoomMode: () => state.mode === 'rooms',
+      isVisible: () => state.layers.rooms && !get('[data-light-only]').checked,
+      canPoint: () => !state.saving && !pointerTool(),
+      pointerTool,
+      claimRoomPointer() {
+        if (state.tool !== 'room') refreshToolPicker('room');
+        const lightOnly = get('[data-light-only]');
+        if (lightOnly.checked) {
+          lightOnly.checked = false;
+          toolPanel.inert = false;
+          draw();
+        }
+        if (!state.layers.rooms) state.setLayer('rooms', true);
+        claimEditPointer();
+      },
+      changed(next) {
+        state.updateAreas(next);
+        roomData.changed(next);
+      },
+      centerOn([x, y]) {
+        const scale = fitScale() * zoom.valueAsNumber;
+        offsetX = (map.width / 2 - x) * scale;
+        offsetY = (map.height / 2 - y) * scale;
+        positionBoard();
+      }
+    });
+    state.studio.render();
+  }
   refreshToolPicker('room');
   for (const button of modeButtons) button.setAttribute('aria-selected', String(button.dataset.modeButton === state.mode));
   refreshList();
-  initialize();
+  const initialized=initialize();
+  state.openObjects=async()=>{
+    await initialized;
+    if(editor!==state||!state.loaded)return;
+    modeButtons.find(button=>button.dataset.modeButton==='objects').click();
+    if(!state.layers.objects)state.setLayer('objects',true);
+    state.objects.openLibrary();
+  };
   maskMode.onchange = () => { resetFlood(); maskPoints.length = 0; refreshList(); draw(); };
   get('[data-find-islands]').onclick = () => {
     const limit = get('[data-island-size]');
@@ -1262,6 +1452,7 @@ async function openEditor(map, areas, imageUrl) {
       } else if (['add', 'subtract'].includes(maskMode.value)) { maskPoints.push(point); draw(); }
       return;
     }
+    if (tool.value === 'surface') return placeSurface(point);
     if (state.mode === 'sight' && tool.value === 'geometry') state.points.push(point);
     else if (state.mode === 'lights' && tool.value === 'position') {
       if (!state.selected) return announce('Välj en rollperson först.');
@@ -1312,4 +1503,7 @@ async function openEditor(map, areas, imageUrl) {
   };
 }
 
-window.aleaKartakademin = { openEditor, closeEditor, syncCampaign, clearCampaign, getEditMode: () => editor?.mode ?? null, getTool: () => editor?.tool ?? null, isLayerVisible: name => editor?.layers?.[name] ?? true, setLayer: (name, visible) => editor?.setLayer?.(name, visible), updateEditorAreas: areas => editor?.updateAreas?.(areas), hasPendingChanges: () => Boolean(editor?.dirty || editor?.saving), isSaving: () => Boolean(editor?.saving) };
+function openObjects(mapId){
+  if(editor?.objects?.map.id===mapId)return editor.openObjects?.();
+}
+window.aleaKartakademin = { openEditor, openObjects, closeEditor, syncCampaign, clearCampaign, syncCamera: () => current?.view?.renderer?.syncCamera(), getEditMode: () => editor?.mode ?? null, getTool: () => editor?.tool ?? null, isLayerVisible: name => editor?.layers?.[name] ?? true, setLayer: (name, visible) => editor?.setLayer?.(name, visible), updateEditorAreas: areas => editor?.updateAreas?.(areas), hasPendingChanges: () => Boolean(editor?.dirty || editor?.saving || editor?.studio?.pending), isSaving: () => Boolean(editor?.saving || editor?.studio?.busy) };

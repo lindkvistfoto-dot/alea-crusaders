@@ -17,7 +17,7 @@ describe('OLYMPIA generic verified LIVE approval',()=>{
   expect(ui).toContain("decision:'final_approval',itemId:'PR-'+number");
   expect(ui).toContain('candidateIssue:result.issue.number');
   expect(ui).toContain('candidateTreeSha:candidate.candidateTreeSha');
-  expect(edge).toContain('const previewUrl = await verifiedCandidatePreview(token, candidate.pr.head.sha)');
+  expect(edge).toContain('const previewUrl = await readPreviewReceipt(candidate.comments, candidate.pr.head.sha, candidate.pr.number)');
  });
  it('keeps other LIVE decisions disabled and blocks blind retry',()=>{
   expect(ui).toContain("for(const label of ['Lägg i releasepaket','Omarbeta','Kasta'])");

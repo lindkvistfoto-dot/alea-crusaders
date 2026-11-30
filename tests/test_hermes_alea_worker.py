@@ -13,6 +13,19 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 import hermes_alea_worker as worker
 
 class WorkerTest(unittest.TestCase):
+    def test_archive_probe_resolves_only_the_matching_credential(self):
+        import json
+        metadata = {'id':'folder', 'trashed':False, 'mimeType':'application/vnd.google-apps.folder', 'capabilities':{'canAddChildren':True}}
+        with patch.object(worker.io, 'FOLDER', 'folder'), patch.object(worker.io, 'TOKEN', 'test'), patch.object(worker.io, 'fetch') as fetch, patch.object(worker, 'resolve_alert') as resolve:
+            for invalid in [{'trashed':True}, {'id':'other'}, {'capabilities':{}}, {'mimeType':'image/png'}]:
+                fetch.return_value = json.dumps({**metadata, **invalid})
+                with self.assertRaisesRegex(ValueError, 'UNVERIFIED'):
+                    worker.verify_archive_access('DEV')
+            resolve.assert_not_called()
+            fetch.return_value = json.dumps(metadata)
+            worker.verify_archive_access('DEV')
+            resolve.assert_called_once_with('hermes-alea:dev:archive:drive-auth')
+
     def job(self):
         ident='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
         user='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'

@@ -6,6 +6,7 @@ on:
       - development
     paths:
       - supabase/config.toml
+      - supabase/functions/_shared/olympia-ci.js
       - supabase/functions/olympia-control/**
       - supabase/functions/olympia-candidate-bridge/**
       - .github/workflows/deploy-olympia-control-dev.yml
