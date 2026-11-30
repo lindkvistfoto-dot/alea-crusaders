@@ -21,6 +21,8 @@
   "20261122212206_adventure_map_figures.sql",
   "20261122224535_adventure_player_projection.sql",
   "20261122225242_adventure_preview_lighting.sql",
+  "20261123055229_session_gather.sql",
+  "20261123060702_session_gather_cascade.sql",
   "20261129105521_trophy_room_art_recovery.sql",
   "20261129233724_honor_grant_award_tier.sql"
  ],

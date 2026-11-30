@@ -15,5 +15,9 @@
     "@imagemagick/magick-wasm": "0.0.45",
     "vite": "8.0.0",
     "vitest": "4.1.0"
+  },
+  "dependencies": {
+    "@supabase/realtime-js": "2.101.0",
+    "pixi.js": "8.15.0"
   }
 }
