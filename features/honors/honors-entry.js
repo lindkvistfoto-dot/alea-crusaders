@@ -1,5 +1,5 @@
 import { createHermesAleaClient } from '../hermes-alea/client.js?v=direct-storage-315';
-import { renderHonorsAdmin } from './honors-admin.js';
+import { renderHonorsAdmin } from './honors-admin.js?v=20261130-honours';
 import { createHonorImageResolver, verifiedHonorImageUrl } from './honors-image-resolver.js';
 function browserImageClient(){
   return createHermesAleaClient({
@@ -76,13 +76,19 @@ window.openArcaneHonorsAdmin = async () => {
   setNotice(mount,'Laddar Honors-registret…');
   try {
     let earnedStarsAvailable=true;
+    let awardTiersAvailable=true;
     const loadGrants=async()=>{
-      try{return await window.dbJson('honor_grants?select='+grantFields+'&order=granted_at.desc');}
-      catch(error){
-        const detail=String(error?.message||error);
-        if(!detail.includes('earned_gold_stars')) throw error;
+      const read=fields=>window.dbJson('honor_grants?select='+fields+'&order=granted_at.desc');
+      try { return await read(grantFields+',award_tier'); }
+      catch(error) {
+        if (!/award_tier|earned_gold_stars/.test(String(error?.message||error))) throw error;
+        awardTiersAvailable=false;
+      }
+      try { return await read(grantFields); }
+      catch(error) {
+        if (!String(error?.message||error).includes('earned_gold_stars')) throw error;
         earnedStarsAvailable=false;
-        return window.dbJson('honor_grants?select='+legacyGrantFields+'&order=granted_at.desc');
+        return read(legacyGrantFields);
       }
     };
     const [definitions,grants,characters,imageAssets,variants]=await Promise.all([
@@ -208,12 +214,16 @@ window.openArcaneHonorsAdmin = async () => {
         method:'PATCH',body:JSON.stringify({status:'archived',updated_at:new Date().toISOString()})
       });
     };
-    const grant=async ({honorId,characterId,reason,earned_gold_stars})=>{
+    const grant=async ({honorId,characterId,reason,earned_gold_stars,award_tier})=>{
       const definition=(Array.isArray(definitions)?definitions:[]).find(d=>String(d.id)===String(honorId));
       if(!definition) throw Error('Utmärkelsen finns inte i ditt behörighetsområde.');
       if(definition.status!=='active') throw Error('Endast aktiva utmärkelser kan tilldelas.');
       if(definition.grant_mode==='automatic') throw Error('Automatiska utmärkelser kan inte tilldelas manuellt.');
       const isBadge=definition.category==='badge';
+      const isAward=definition.category==='award';
+      if(isAward && !awardTiersAvailable) throw Error('Databasstödet för valörer väntar på migreringen.');
+      if(isAward && !window.ArcaneAwardRenderer.AWARD_TIERS.includes(award_tier)) throw Error('Välj utdelad valör.');
+
       if(isBadge&&!earnedStarsAvailable) throw Error('Databasstödet för uppnådda stjärnor väntar på migreringen.');
       const stars=Number(earned_gold_stars||0);
       if(isBadge&&(!Number.isInteger(stars)||stars<0||stars>3)) throw Error('Välj 0–3 uppnådda guldstjärnor.');
@@ -221,7 +231,8 @@ window.openArcaneHonorsAdmin = async () => {
         method:'POST',body:JSON.stringify({
           honor_id:honorId,character_id:characterId,granted_by:user.id,
           reason:String(reason||'').trim()||null,
-          ...(isBadge?{earned_gold_stars:stars}:{})
+          ...(isBadge?{earned_gold_stars:stars}:{}),
+          ...(isAward?{award_tier}:{})
         })
       });
     };
@@ -244,7 +255,7 @@ window.openArcaneHonorsAdmin = async () => {
       onPublishVariant:publishVariant,
       onArchiveVariant:archiveVariant,
       onSelectBadgeFrame:selectBadgeFrame,
-      earnedStarsAvailable,
+      earnedStarsAvailable, awardTiersAvailable,
       onGrant:grant
     });
   } catch(error) {

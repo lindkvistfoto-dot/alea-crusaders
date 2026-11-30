@@ -1,48 +1,237 @@
 name: OLYMPIA candidate preview
 on:
+  push:
+    branches: [development]
+    paths:
+      - .github/workflows/olympia-candidate-preview.yml
+      - scripts/olympia/candidate-preview.py
+      - scripts/olympia/cloudflare-*
+      - scripts/olympia/verify-cloudflare-package.mjs
+  pull_request:
+    branches: [development]
+    paths:
+      - .github/workflows/olympia-candidate-preview.yml
+      - scripts/olympia/candidate-preview.py
+      - scripts/olympia/cloudflare-*
+      - scripts/olympia/verify-cloudflare-package.mjs
+  workflow_call:
+    inputs:
+      candidate_sha:
+        required: true
+        type: string
+    secrets:
+      OLYMPIA_RELEASE_APP_PRIVATE_KEY:
+        required: true
+      OLYMPIA_RELEASE_APP_ID:
+        required: true
   workflow_dispatch:
     inputs:
       candidate_sha:
-        description: Exact release candidate commit SHA
+        description: Exact current release candidate commit
         required: true
         type: string
 permissions:
   contents: read
+  pull-requests: read
+  actions: read
+  issues: read
 jobs:
-  preview:
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
+  select:
+    if: github.repository == 'lindkvistfoto-dot/alea-crusaders' && ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || github.ref == 'refs/heads/development' || startsWith(github.ref, 'refs/heads/olympia/release-requests/decision-'))
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+      deployments: read
+    outputs:
+      targets: ${{ steps.candidates.outputs.targets }}
     steps:
-      - name: Check Cloudflare configuration
-        env:
-          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          if [[ -z "$CF_TOKEN" || -z "$CF_ACCOUNT" ]]; then
-            echo "::error::Cloudflare credentials unavailable; no deployment attempted."
-            exit 1
-          fi
-      - name: Checkout exact release commit
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.candidate_sha }}
           persist-credentials: false
-      - name: Verify candidate commit
+      - name: Inventory visible configuration names for preview pipeline review
+        if: github.event_name == 'pull_request'
         env:
-          SHA: ${{ inputs.candidate_sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/olympia/cloudflare-metadata.sh
+      - id: candidates
+        env:
+          CANDIDATE_SHA: ${{ inputs.candidate_sha }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          [[ "$SHA" =~ ^[a-f0-9]{40}$ ]] || exit 1
-          test "$(git rev-parse HEAD)" = "$SHA"
+          set -euo pipefail
+          targets="$(python3 scripts/olympia/candidate-preview.py select)"
+          echo "targets=$targets" >> "$GITHUB_OUTPUT"
+  verify_existing:
+    if: github.event_name == 'pull_request' && needs.select.outputs.targets != '[]'
+    needs: select
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        target: ${{ fromJSON(needs.select.outputs.targets) }}
+    env:
+      TARGET: ${{ toJSON(matrix.target) }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
-          cache: npm
-      - run: npm ci
-      - run: npm run check
-      - name: Deploy exact candidate to Cloudflare preview
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          SHA: ${{ inputs.candidate_sha }}
+          node-version: '24'
+      - name: Read back existing Pages packages with a read-only token
         run: |
-          npx --yes wrangler@4.45.0 pages deploy dist --project-name=alea-crusaders --branch="candidate-$SHA" --commit-hash="$SHA"
+          set -euo pipefail
+          INFO="$(python3 scripts/olympia/candidate-preview.py inspect)"
+          export INFO
+          sha="$(jq -er .sha <<< "$INFO")"
+          id="$(jq -er .artifact <<< "$INFO")"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/candidate.zip"
+          python3 scripts/olympia/candidate-preview.py stage "$RUNNER_TEMP/candidate.zip" "$RUNNER_TEMP/static-preview"
+          git fetch --quiet --depth=1 origin "$sha"
+          EXPECTED="$(python3 scripts/olympia/cloudflare-preview-git.py "$RUNNER_TEMP/static-preview")"
+          export EXPECTED
+          HOSTING="$(python3 scripts/olympia/cloudflare-preview-git.py resolve)"
+          export HOSTING
+          url="$(node scripts/olympia/verify-cloudflare-package.mjs "$RUNNER_TEMP/static-preview")"
+          if [[ -z "$url" ]]; then
+            echo "No existing verified preview for $sha. Publication requires the trusted DEV workflow." >> "$GITHUB_STEP_SUMMARY"
+          else
+            python3 scripts/olympia/candidate-preview.py current
+            echo "Verified existing deployment for $sha at $url" >> "$GITHUB_STEP_SUMMARY"
+          fi
+  preview:
+    name: Publish verified Pages package
+    needs: select
+    if: github.event_name != 'pull_request' && needs.select.outputs.targets != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+      pull-requests: read
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        target: ${{ fromJSON(needs.select.outputs.targets) }}
+    concurrency:
+      group: olympia-preview-${{ matrix.target.sha }}
+      cancel-in-progress: false
+    env:
+      TARGET: ${{ toJSON(matrix.target) }}
+      SHA: ${{ matrix.target.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - id: source
+        name: Verify the candidate journal, producer and artifact identity
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          info="$(python3 scripts/olympia/candidate-preview.py inspect)"
+          echo "info=$info" >> "$GITHUB_OUTPUT"
+      - name: Download and stage the tested static package
+        env:
+          INFO: ${{ steps.source.outputs.info }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          id="$(jq -er .artifact <<< "$INFO")"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/candidate.zip"
+          python3 scripts/olympia/candidate-preview.py stage "$RUNNER_TEMP/candidate.zip" "$RUNNER_TEMP/static-preview"
+      - name: Check the release branch's existing Pages deployment
+        id: original
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INFO: ${{ steps.source.outputs.info }}
+        run: |
+          set -euo pipefail
+          url="$(node scripts/olympia/verify-cloudflare-package.mjs "$RUNNER_TEMP/static-preview")"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+      - if: steps.original.outputs.url == ''
+        id: prepared
+        name: Identify the immutable Git tree for this Pages package
+        env:
+          INFO: ${{ steps.source.outputs.info }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 scripts/olympia/candidate-preview.py current
+          git fetch --quiet --depth=1 origin "$SHA"
+          expected="$(python3 scripts/olympia/cloudflare-preview-git.py "$RUNNER_TEMP/static-preview")"
+          found="$(EXPECTED="$expected" python3 scripts/olympia/cloudflare-preview-git.py resolve)"
+          echo "expected=$expected" >> "$GITHUB_OUTPUT"
+          echo "found=$found" >> "$GITHUB_OUTPUT"
+      - if: steps.original.outputs.url == '' && steps.prepared.outputs.found == ''
+        name: Obtain release App access for the preview ref
+        id: writer
+        uses: actions/create-github-app-token@v1
+        with:
+          app-id: ${{ secrets.OLYMPIA_RELEASE_APP_ID }}
+          private-key: ${{ secrets.OLYMPIA_RELEASE_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: alea-crusaders
+          permission-contents: write
+      - if: steps.original.outputs.url == '' && steps.prepared.outputs.found == ''
+        id: delivery
+        name: Create the preview ref and verify the accepted Git tree
+        env:
+          INFO: ${{ steps.source.outputs.info }}
+          EXPECTED: ${{ steps.prepared.outputs.expected }}
+          GH_TOKEN: ${{ github.token }}
+          GIT_WRITER: ${{ steps.writer.outputs.token }}
+        run: |
+          set -euo pipefail
+          python3 scripts/olympia/candidate-preview.py current
+          branch="$(jq -er .branch <<< "$EXPECTED")"
+          commit="$(jq -er .sha <<< "$EXPECTED")"
+          # An interrupted or concurrent push must be resolved against the
+          # immutable tree before any retry. An occupied ref is never replaced.
+          if ! GH_TOKEN="$GIT_WRITER" git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push --force-with-lease="refs/heads/$branch:" origin "$commit:refs/heads/$branch"; then
+            echo "Checking whether the expected preview ref already exists."
+          fi
+          hosting="$(python3 scripts/olympia/cloudflare-preview-git.py resolve)"
+          test -n "$hosting"
+          echo "hosting=$hosting" >> "$GITHUB_OUTPUT"
+      - if: steps.original.outputs.url == ''
+        id: native
+        name: Verify the Cloudflare App deployment and every static file
+        env:
+          HOSTING: ${{ steps.prepared.outputs.found || steps.delivery.outputs.hosting }}
+          INFO: ${{ steps.source.outputs.info }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          url="$(node scripts/olympia/verify-cloudflare-package.mjs "$RUNNER_TEMP/static-preview")"
+          test -n "$url"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+      - name: Record the verified address in the decision journal
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INFO: ${{ steps.source.outputs.info }}
+          NEW_URL: ${{ steps.original.outputs.url || steps.native.outputs.url }}
+          HOSTING: ${{ steps.prepared.outputs.found || steps.delivery.outputs.hosting }}
+        run: |
+          set -euo pipefail
+          python3 scripts/olympia/candidate-preview.py current
+          if [[ "$(jq -r .existing <<< "$INFO")" != "$NEW_URL" ]]; then
+            issue="$(jq -er .issue <<< "$TARGET")"
+            pr="$(jq -er .pr <<< "$TARGET")"
+            printf '## OLYMPIA verified preview\n\n- Release PR: #%s\n- Release head SHA: %s\n- Preview: %s\n' "$pr" "$SHA" "$NEW_URL" > "$RUNNER_TEMP/preview-receipt.md"
+            if [[ -n "$HOSTING" ]]; then
+              printf '%s %s\n' '- Pages hosting SHA:' "$(jq -er .sha <<< "$HOSTING")" >> "$RUNNER_TEMP/preview-receipt.md"
+            fi
+            gh issue comment "$issue" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/preview-receipt.md"
+          fi
+          echo "Verified preview for $SHA: $NEW_URL" >> "$GITHUB_STEP_SUMMARY"

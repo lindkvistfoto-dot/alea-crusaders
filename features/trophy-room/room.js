@@ -130,17 +130,25 @@ function openHonorInspector(kind,data,trigger){
   const close=makeElement('button','arcane-medal-display-close','×');close.type='button';close.setAttribute('aria-label','Stäng visning');close.addEventListener('click',()=>d.close());
   d.append(close,frame);d.addEventListener('click',e=>{if(e.target===d)d.close()});
   d.addEventListener('cancel',e=>{e.preventDefault();d.close()});
-  d.addEventListener('close',()=>{honorRequest++;honorFocus?.focus?.();honorFocus=null});
+  d.addEventListener('close',()=>{
+   // A previous close event can arrive after the next trophy was opened.
+   if(d.open)return;
+   honorRequest++;honorFocus?.focus?.();honorFocus=null;
+  });
   document.body.append(d);honorDialog=d;
  }
  const d=honorDialog,request=++honorRequest;honorFocus=trigger;
  d.querySelector('#arcaneHonorInspectorTitle').textContent=data.name||'';
  d.querySelector('.arcane-medal-display-type').textContent=kind==='award'?'Utmärkelse':'Badge';
  d.querySelector('.arcane-medal-display-description').textContent=data.description||'';
- d.querySelector('.arcane-medal-display-reason').textContent=kind==='award'?'Antal: '+data.count:'Guldstjärnor: '+data.stars;
+ d.querySelector('.arcane-medal-display-reason').textContent=kind==='award'?(root.ArcaneAwardRenderer.TIER_LABELS[data.tier] || 'Valör ej registrerad')+' · Antal: '+data.count:(data.stars?'Guldstjärnor: '+data.stars:'Ingen stjärnnivå registrerad');
  const art=d.querySelector('.arcane-honor-inspector-art');art.replaceChildren();
  const clone=data.art.cloneNode(true);clone.classList.add('arcane-honor-inspector-object');clone.removeAttribute('style');art.append(clone);
- if(kind==='badge'&&data.stars>0){const stars=makeElement('span','arcane-honor-inspector-stars','★'.repeat(Math.min(3,data.stars)));stars.setAttribute('aria-label',data.stars+' guldstjärnor');art.append(stars)}
+ if(kind==='badge' && data.stars){
+  const marker=makeElement('span','arcane-honor-inspector-stars');
+  root.ArcaneAwardRenderer.mountStars(marker,data.stars,data.starUrl);
+  art.append(marker);
+ }
  d.dataset.honorKind=kind;
  const frame=d.querySelector('.arcane-medal-display');frame.style.removeProperty('--medal-frame-image');frame.style.removeProperty('--medal-frame-ratio');
  if(!d.open)d.showModal();
@@ -162,7 +170,7 @@ function activateHonorSlot(slot,kind,data){
 }
 
 let badgeSequence=0;
-const earnedGoldStars=value=>{const level=Number(value);return Number.isInteger(level)?clamp(level,0,3):0};
+const { earnedGoldStars, STAR_KEY } = root.ArcaneAwardRenderer;
 async function renderBadges(){
  const wall=byId('trophyRoomBadgeWall'),picker=byId('trophyRoomCharacter');if(!wall||!picker)return;
  const seq=++badgeSequence;wall.replaceChildren();wall.hidden=true;
@@ -170,17 +178,20 @@ async function renderBadges(){
  const dbId=character?._dbId||character?.dbId||character?.data?.id||character?.id;
  if(!dbId||typeof root.dbJson!=='function')return;
  try{
-  const [grants,definitions,variants,assets]=await Promise.all([
+  const [grants,definitions,variants]=await Promise.all([
    root.dbJson('arcane_trophy_public_grants?select=honor_id,character_id,earned_gold_stars&character_id=eq.'+encodeURIComponent(dbId)),
    root.dbJson('arcane_trophy_public_definitions?select=id,name,description,category,status,visibility,published_variant_id,image_asset_id,badge_frame_assets&category=eq.badge'),
-   root.dbJson('arcane_trophy_public_variants?select=id,honor_id,status,allow_overhang,image_asset_id'),
-   root.dbJson('arcane_system_assets?select=asset_key,asset_path&asset_key=like.arcane-*')
+   root.dbJson('arcane_trophy_public_variants?select=id,honor_id,status,allow_overhang,image_asset_id')
   ]);
   if(seq!==badgeSequence)return;
   const grantByHonor=new Map((grants||[]).map(g=>[String(g.honor_id),g]));
-  const assetMap=new Map((assets||[]).map(a=>[a.asset_key,a]));
   const variantsById=new Map((variants||[]).map(v=>[String(v.id),v]));
   const awarded=(definitions||[]).filter(d=>grantByHonor.has(String(d.id))&&d.category==='badge'&&d.status==='active'&&d.visibility==='public').sort((a,b)=>String(a.name).localeCompare(String(b.name),'sv')).slice(0,9);
+  const urls=await trophyImageUrls(awarded.flatMap(d=>[
+   variantsById.get(String(d.published_variant_id))?.image_asset_id||d.image_asset_id,
+   d.badge_frame_assets?.[d.published_variant_id], STAR_KEY
+  ]));
+  if(seq!==badgeSequence)return;
   // Reserve nine positions; render each awarded badge only once.
   for(let index=0;index<9;index++){
    // Fill each row right-to-left, while preserving the nine fixed perspective slots.
@@ -192,18 +203,21 @@ async function renderBadges(){
    const selected=d.published_variant_id;
    const variant=variantsById.get(String(selected));
    const frameKey=d.badge_frame_assets?.[selected];
-   const relief=assetMap.get(variant?.image_asset_id||d.image_asset_id);
-   const frame=assetMap.get(frameKey);
+   const reliefUrl=urls.get(variant?.image_asset_id||d.image_asset_id);
+   const frameUrl=urls.get(frameKey);
    const art=document.createElement('div');art.className='trophy-room-badge-art'+(variant?.allow_overhang?' is-overhanging':'');
-   const reliefUrl=relief?.asset_path?systemAssetUrl(relief.asset_path):null;
-   const frameUrl=frame?.asset_path?systemAssetUrl(frame.asset_path):null;
    if(reliefUrl){const img=document.createElement('img');img.className='trophy-room-badge-relief';img.src=reliefUrl;img.alt=d.name;art.append(img)}
    else{const fallback=document.createElement('span');fallback.className='trophy-room-badge-label';fallback.textContent=d.name;art.append(fallback)}
    if(frameUrl){const img=document.createElement('img');img.className='trophy-room-badge-frame';img.src=frameUrl;img.alt='';art.append(img)}
    slot.append(art);
    const stars=earnedGoldStars(grantByHonor.get(String(d.id))?.earned_gold_stars);
-   if(stars){const marker=document.createElement('span');marker.className='trophy-room-badge-stars';marker.textContent='★'.repeat(stars);marker.setAttribute('aria-label',stars+' guldstjärnor');slot.append(marker)}
-   activateHonorSlot(slot,'badge',{name:d.name,description:d.description,stars,art});
+   const starUrl=urls.get(STAR_KEY);
+   if(stars){
+    const marker=makeElement('span','trophy-room-badge-stars');
+    root.ArcaneAwardRenderer.mountStars(marker,stars,starUrl);
+    slot.append(marker);
+   }
+   activateHonorSlot(slot,'badge',{name:d.name,description:d.description,stars,starUrl,art});
    wall.append(slot);
   }
   wall.hidden=awarded.length===0;draw();
@@ -243,16 +257,17 @@ async function renderAwards(){
  const dbId=character?._dbId||character?.dbId||character?.data?.id||character?.id;
  if(!dbId||typeof root.dbJson!=='function')return;
  try{
-  const [grants,definitions,assets,managedAssets]=await Promise.all([
-   root.dbJson('arcane_trophy_public_grants?select=honor_id,character_id,earned_gold_stars&character_id=eq.'+encodeURIComponent(dbId)),
-   root.dbJson('arcane_trophy_public_definitions?select=id,name,description,category,status,visibility,image_asset_id,badge_frame_assets&category=eq.award'),
-   root.dbJson('arcane_system_assets?select=asset_key,asset_path&asset_key=like.arcane-*'),
-   root.aleaHermesAleaImages?.loadAssets?.()||[]
+  const [grants,definitions]=await Promise.all([
+   root.dbJson('arcane_trophy_public_grants?select=*&character_id=eq.'+encodeURIComponent(dbId)),
+   root.dbJson('arcane_trophy_public_definitions?select=id,name,description,category,status,visibility,image_asset_id,badge_frame_assets&category=eq.award')
   ]);
   if(seq!==awardSequence)return;
   const counts=new Map();for(const grant of grants||[])counts.set(String(grant.honor_id),(counts.get(String(grant.honor_id))||0)+1);
-  const assetMap=new Map([...(assets||[]),...(managedAssets||[])].map(a=>[a.asset_key,a]));
   const awarded=(definitions||[]).filter(d=>counts.has(String(d.id))&&d.category==='award'&&d.status==='active'&&d.visibility==='public').sort((a,b)=>String(a.name).localeCompare(String(b.name),'sv')).slice(0,9);
+  const grantByHonor=new Map((grants||[]).map(g=>[String(g.honor_id),g]));
+  const entries=awarded.map(definition=>({definition,tier:grantByHonor.get(String(definition.id))?.award_tier}));
+  const mounts=await root.ArcaneAwardRenderer.prepareAwards(entries);
+  if(seq!==awardSequence)return;
   for(let index=0;index<9;index++){
    const row=Math.floor(index/3),col=index%3;
    // Mirror the right wall's right-to-left row filling.
@@ -260,19 +275,12 @@ async function renderAwards(){
    const slot=document.createElement('div');slot.className='trophy-room-badge-slot trophy-room-award-slot';
    if(!d){slot.classList.add('trophy-room-badge-empty');wall.append(slot);continue}
    slot.title=d.name;
-   const count=counts.get(String(d.id))||1,tier='bronze'; // Grants have no award-tier field; retain the current bronze fallback and count.
+   const count=counts.get(String(d.id))||1;
    const art=document.createElement('div');art.className='trophy-room-badge-art';
-   const award=root.ArcaneAwardRenderer?.awardRenderLayers(d.image_asset_id,tier)||{imageAssetId:d.image_asset_id||null,frameAssetKey:'arcane-award-frame-'+tier};
-   const asset=assetMap.get(award.imageAssetId);
-   const reliefUrl=d.image_asset_id?.startsWith('hermes-alea:')?root.aleaHermesAleaImages?.resolve(asset)||null:asset?.asset_path?systemAssetUrl(asset.asset_path):null;
-   const frameAsset=assetMap.get(award.frameAssetKey);
-   const frameUrl=frameAsset?.asset_path?systemAssetUrl(frameAsset.asset_path):null;
-   if(reliefUrl){const img=document.createElement('img');img.className='trophy-room-badge-relief';img.src=reliefUrl;img.alt=d.name;art.append(img)}
-   else{const fallback=document.createElement('span');fallback.className='trophy-room-badge-label';fallback.textContent=d.name;art.append(fallback)}
-   if(frameUrl){const img=document.createElement('img');img.className='trophy-room-badge-frame';img.src=frameUrl;img.alt='';art.append(img)}
+   mounts[index](art);
    slot.append(art);
    if(count>1){const marker=document.createElement('span');marker.className='trophy-room-award-count';marker.textContent='×'+count;slot.append(marker)}
-   activateHonorSlot(slot,'award',{name:d.name,description:d.description,count,art});
+   activateHonorSlot(slot,'award',{name:d.name,description:d.description,count,tier:entries[index].tier,art});
    wall.append(slot);
   }
   wall.hidden=awarded.length===0;positionAwardWall(viewport());
@@ -332,16 +340,7 @@ function zoom(delta){if(delta>0&&scale<1.5)focusWall();else if(delta<0&&scale>1.
 function availableCharacters(){try{if(typeof root.shopEligibleBuyers==='function')return root.shopEligibleBuyers()||[];if(typeof shopEligibleBuyers==='function')return shopEligibleBuyers()||[]}catch(e){console.warn('Trophy character roster unavailable',e)}return []}
 function renderCharacter(){const layer=byId('trophyRoomCharacterLayer'),cutout=byId('trophyRoomCharacterCutout'),picker=byId('trophyRoomCharacter');if(!layer||!cutout||!picker)return;const character=availableCharacters().find(c=>String(c.id)===picker.value);/* Uploaded Rollperson > Bilder > Helfigur (rustning); no synthesized equipment. */const images=character?.figureImages||character?.data?.figureImages;const src=images?.armored||'';const valid=typeof src==='string'&&src.startsWith('data:image/')&&/^data:image\/(?:png|jpeg|webp);base64,/i.test(src);layer.hidden=!valid;if(valid){cutout.src=src;cutout.alt=(character?.identity?.namn||character?.name||'Rollperson')+' i rustning'}else{cutout.removeAttribute('src');cutout.alt=''} }
 let medalSequence=0;
-function systemAssetUrl(path){
- if(typeof path!=='string'||!/^hermes\/system-asset\/[a-z0-9][a-z0-9_.-]*\/[a-f0-9]{64}\.webp$/.test(path)||typeof SUPABASE_URL!=='string'||!SUPABASE_URL)return null;
- return SUPABASE_URL.replace(/\/$/,'')+'/storage/v1/object/public/alea-hermes-public/'+path.split('/').map(encodeURIComponent).join('/');
-}
-function medalUrl(asset){
- if(asset?.asset_key?.startsWith('hermes-alea:'))return root.aleaHermesAleaImages?.resolve(asset)||null;
- const path=asset?.asset_path;
- if(typeof path!=='string'||!/^hermes\/system-asset\/arcane-adventure-medal-[a-z0-9-]+\/[a-f0-9]{64}\.webp$/.test(path))return null;
- return systemAssetUrl(path);
-}
+const { systemAssetUrl, trophyImageUrls } = root.ArcaneAwardRenderer;
 
 /* JAKOB 4A: the medal stays a separate asset; the display frame is a HERMES system asset. */
 const DISPLAY_FRAME_KEY='arcane-badge-frame-velvet-red'; // Published red velvet display for adventure medals.
@@ -420,16 +419,22 @@ async function renderMedals(){
  const dbId=character?._dbId||character?.dbId||character?.data?.id||character?.id;
  if(!dbId||typeof root.dbJson!=='function')return;
  try{
-  const [grants,definitions,assets,managedAssets]=await Promise.all([
-   root.dbJson('honor_grants?select=honor_id,character_id,revoked_at,granted_at,reason&character_id=eq.'+encodeURIComponent(dbId)+'&revoked_at=is.null'),
-   root.dbJson('honor_definitions?select=id,name,description,image_asset_id,status,visibility&type=eq.adventure'),
-   root.dbJson('arcane_system_assets?select=asset_key,asset_path&asset_key=like.arcane-adventure-medal-*'),
-   root.aleaHermesAleaImages?.loadAssets?.()||[]
+  const characterFilter='&character_id=eq.'+encodeURIComponent(dbId);
+  const [grants,definitions,visibleReasons]=await Promise.all([
+   root.dbJson('arcane_trophy_public_grants?select=honor_id,granted_at'+characterFilter),
+   root.dbJson('arcane_trophy_public_definitions?select=id,name,description,image_asset_id&category=eq.medal'),
+   root.dbJson('honor_grants?select=honor_id,granted_at,reason&revoked_at=is.null'+characterFilter)
   ]);
   if(seq!==medalSequence)return;
-  const active=new Map((Array.isArray(grants)?grants:[]).map(g=>[String(g.honor_id),g]));
-  const assetMap=new Map([...(Array.isArray(assets)?assets:[]),...(managedAssets||[])].map(a=>[a.asset_key,a]));
-  const awarded=(Array.isArray(definitions)?definitions:[]).filter(d=>active.has(String(d.id))&&d.status==='active'&&d.visibility==='public').sort((a,b)=>String(a.name).localeCompare(String(b.name),'sv')).map(d=>({name:d.name,description:d.description||'',grantedAt:active.get(String(d.id))?.granted_at,reason:active.get(String(d.id))?.reason||'',url:medalUrl(assetMap.get(d.image_asset_id))})).filter(d=>d.url);
+  const active=new Map((grants||[]).map(g=>[String(g.honor_id),g]));
+  const reasons=new Map((visibleReasons||[]).map(g=>[g.honor_id+'/'+g.granted_at,g.reason]));
+  const medals=(definitions||[]).filter(d=>active.has(String(d.id))).sort((a,b)=>String(a.name).localeCompare(String(b.name),'sv'));
+  const urls=await trophyImageUrls(medals.map(d=>d.image_asset_id));
+  if(seq!==medalSequence)return;
+  const awarded=medals.map(d=>{
+   const grantedAt=active.get(String(d.id)).granted_at;
+   return {name:d.name,description:d.description||'',grantedAt,reason:reasons.get(d.id+'/'+grantedAt)||'',url:urls.get(d.image_asset_id)};
+  }).filter(d=>d.url);
   // Only granted medals are rendered; no fixed capacity or empty placeholders.
   wall.style.setProperty('--medal-columns',String(Math.min(6,Math.max(1,awarded.length))));
   for(let i=0;i<awarded.length;i++){

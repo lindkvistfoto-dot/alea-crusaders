@@ -1,13 +1,16 @@
 import { Application, BlurFilter, Container, Graphics, RenderTexture, Sprite, Texture } from 'pixi.js';
+import { wallStrip, bakeWall } from './kartakademin-surfaces.js';
 import { bakeFlameParts, flames, flameWeights } from './kartakademin-flame.js';
 import { isFree, prepareFreeSight } from './kartakademin-mask.js';
 import { blockers, directionalReach, isBlocked, parallelBeamQuads, resolveOrigin, roomVisibility, visibilityPolygon } from './kartakademin-geometry.js';
 
-export async function mountLighting(host, map) {
+export async function mountLighting(host, map, readCamera) {
   const app = new Application();
   let lightTexture, target, frame, imageTexture;
   let destroyed = false;
+  let resizeObserver, cameraFrame, bitmap;
   const projections = new Map();
+  const wallProjections = new Map();
   function releaseProjection(entry) {
     for (const part of entry.parts) part.texture.destroy(true);
   }
@@ -48,16 +51,32 @@ export async function mountLighting(host, map) {
   context.fillStyle = gradient;
   context.fillRect(0, 0, 128, 128);
   try {
+    // Bake lighting once in map coordinates. The adventure camera samples the
+    // original artwork separately at the resolution of the visible viewport.
     const scale = Math.min(1, 2048 / Math.max(map.width, map.height));
     const width = Math.max(1, Math.round(map.width * scale));
     const height = Math.max(1, Math.round(map.height * scale));
-    await app.init({ width, height, preference: 'webgl', background: 0, autoStart: false, sharedTicker: false });
-    const bitmap = await createImageBitmap(await (await fetch(map.image_url)).blob());
+    await app.init({ width: readCamera ? 1 : width, height: readCamera ? 1 : height, preference: 'webgl',
+      background: 0, backgroundAlpha: readCamera ? 0 : 1, autoStart: false, sharedTicker: false });
+    bitmap = await createImageBitmap(await (await fetch(map.image_url)).blob());
+    const gl = app.renderer.gl;
+    const limit = gl ? gl.getParameter(gl.MAX_TEXTURE_SIZE) : app.renderer.gpu?.device?.limits.maxTextureDimension2D;
+    const longestSide = Math.max(bitmap.width, bitmap.height);
+    if (limit > 0 && longestSide > limit) {
+      const resized = await createImageBitmap(bitmap, {
+        resizeWidth: Math.max(1, Math.round(bitmap.width * limit / longestSide)),
+        resizeHeight: Math.max(1, Math.round(bitmap.height * limit / longestSide)),
+        resizeQuality: 'high',
+      });
+      bitmap.close();
+      bitmap = resized;
+    }
     imageTexture = Texture.from(bitmap);
     lightTexture = Texture.from(output);
     target = RenderTexture.create({ width, height });
     const world = new Container();
-    world.scale.set(width / map.width, height / map.height);
+    const scene = new Container();
+    app.stage.addChild(scene);
     const background = new Sprite(imageTexture);
     background.width = map.width;
     background.height = map.height;
@@ -71,26 +90,44 @@ export async function mountLighting(host, map) {
     world.addChild(discovery);
     world.mask = discovery;
     const blurLayer = new Container();
-    blurLayer.scale.copyFrom(world.scale);
     const blurred = new Sprite(imageTexture);
     blurred.width = map.width;
     blurred.height = map.height;
 
-    blurred.filters = [new BlurFilter({ strength: 7, quality: 2 })];
+    const roomBlur = new BlurFilter({ strength: 7, quality: 2 });
+    blurred.filters = [roomBlur];
     const unexplored = new Graphics();
     blurred.tint = 0xdddddd;
     blurLayer.addChild(blurred, unexplored);
     blurLayer.mask = unexplored;
     const unknown = new Graphics();
-    unknown.scale.copyFrom(world.scale);
-    app.stage.addChild(world, blurLayer, unknown);
+    if (readCamera) scene.addChild(new Graphics().rect(0, 0, map.width, map.height).fill(0));
+    scene.addChild(world, blurLayer, unknown);
+    scene.scale.set(width / map.width, height / map.height);
     const lightmap = new Container();
-    lightmap.scale.copyFrom(world.scale);
+    lightmap.scale.copyFrom(scene.scale);
     const ambient = new Graphics();
     lightmap.addChild(ambient);
     let lights = [];
     app.canvas.className = 'kartakademin-canvas';
     app.canvas.setAttribute('aria-hidden', 'true');
+
+    function drawCamera() {
+      cameraFrame = undefined;
+      const {width:w, height:h, x, y, scale:zoom} = readCamera();
+      if (!w || !h) return;
+      const density = window.devicePixelRatio || 1;
+      if (app.screen.width !== w || app.screen.height !== h || app.renderer.resolution !== density) {
+        app.renderer.resize(w, h, density);
+      }
+      scene.position.set(x, y);
+      scene.scale.set(zoom);
+      roomBlur.strength = 7 * zoom / scale;
+      app.render();
+    }
+    function syncCamera() {
+      if (readCamera && cameraFrame === undefined) cameraFrame = requestAnimationFrame(drawCamera);
+    }
 
     function paint(time) {
       for (const { sprites, light, flame } of lights) {
@@ -101,7 +138,7 @@ export async function mountLighting(host, map) {
         const power = light.intensity * (1 - motion * wave);
         const weights = flame && flameWeights(phase, motion, flame);
         for (const { sprite, index, sample } of sprites) {
-          sprite.alpha = Math.min(1, Math.max(0, power - index)) * (weights ? weights[sample] : 1);
+          sprite.alpha = Math.min(1, Math.max(0, power - index)) * (weights && sample !== undefined ? weights[sample] : 1);
         }
 
       }
@@ -122,9 +159,11 @@ export async function mountLighting(host, map) {
       discovery.clear();
       unexplored.clear();
       unknown.clear();
+      blurLayer.visible = false;
       if (previewAll) discovery.rect(0, 0, map.width, map.height).fill(0xffffff);
       else for (const area of areas) {
         const presentation = roomVisibility(area.status);
+        if (presentation === 'blur') blurLayer.visible = true;
         const layer = presentation === 'sharp' ? discovery : presentation === 'blur' ? unexplored : unknown;
         const d = area.shape_data;
         const color = layer === unknown ? 0 : 0xffffff;
@@ -137,6 +176,10 @@ export async function mountLighting(host, map) {
       const edges = blockers(config.geometry, 'light');
       const wallKey = JSON.stringify(edges);
       const activeProjections = new Set();
+      const activeWalls = new Set();
+      const faces = config.visibleFaces ?? config.geometry.filter(shape => shape.light && shape.face);
+      const faceKey = JSON.stringify(faces);
+      const walls = faces.map(wallStrip).filter(Boolean);
       // The player RPC intentionally omits light IDs.
       for (const [slot, light] of config.lights.entries()) {
         const origin = resolveOrigin(light, positions);
@@ -157,6 +200,43 @@ export async function mountLighting(host, map) {
           (moving.characterId && light.characterId === moving.characterId));
         const flame = !beingMoved && flames[light.type];
         const sprites = [];
+        // White illumination on the multiply target withdraws darkness without
+        // recolouring the original stone. Other colours retain their optical tint.
+        const neutralFlame = config.lightingModel === 'painted' && flames[light.type] &&
+          ['#ffb060', '#ffd59b', '#ff9349'].includes(light.color?.toLowerCase());
+        const tint = neutralFlame ? 0xffffff : light.color;
+        if (walls.length) {
+          const key = JSON.stringify([origin, range, direction, light.aperture, beam, width, softness, wallKey, faceKey]);
+          let entry = wallProjections.get(slot);
+          if (!entry || entry.key !== key || entry.mask !== freeSight) {
+            if (entry) releaseProjection(entry);
+            const radians = direction * Math.PI / 180;
+            const source = { origin, range, direction: [Math.cos(radians), Math.sin(radians)],
+              aperture: light.aperture, beam, width, softness };
+            const parts = [];
+            for (const wall of walls) {
+              const canvas = bakeWall(wall, source, edges, freeSight, scale);
+              if (canvas) parts.push({ wall, texture: Texture.from(canvas) });
+            }
+            entry = { key, mask: freeSight, parts };
+            wallProjections.set(slot, entry);
+          }
+          activeWalls.add(slot);
+          // A sibling of the floor mask. Only the marked strip may receive
+          // light on the solid side of the baseline.
+          for (const { wall, texture } of entry.parts) {
+            for (let index = 0; index < Math.ceil(Math.min(3, light.intensity)); index++) {
+              const sprite = new Sprite(texture);
+              sprite.position.set(...wall.a);
+              sprite.rotation = Math.atan2(wall.ty, wall.tx);
+              sprite.scale.set(wall.length / texture.width, wall.depth / texture.height);
+              sprite.tint = tint;
+              sprite.blendMode = 'add';
+              lightmap.addChild(sprite);
+              sprites.push({ sprite, index });
+            }
+          }
+        }
         if (flame) {
           const key = JSON.stringify([light.type, origin, range, light.direction, light.aperture, config.pixelsPerMeter]);
           let entry = projections.get(slot);
@@ -173,7 +253,7 @@ export async function mountLighting(host, map) {
               const sprite = new Sprite(part.texture);
               sprite.position.set(part.x, part.y);
               sprite.scale.set(1 / scale);
-              sprite.tint = light.color;
+              sprite.tint = tint;
               sprite.blendMode = 'add';
               layer.addChild(sprite);
               sprites.push({ sprite, index, sample });
@@ -186,7 +266,7 @@ export async function mountLighting(host, map) {
         const mask = new Graphics();
         if (beam === 'parallel') {
           const quads = parallelBeamQuads(origin, range, width, direction, edges, freeSight);
-          if (!quads.length) { mask.destroy(); layer.destroy(); continue; }
+          if (!quads.length) { mask.destroy(); layer.destroy(); lights.push({ sprites, light }); continue; }
           for (const quad of quads) mask.poly(quad).fill(0xffffff);
         } else {
           const overhead = beam === 'overhead';
@@ -201,7 +281,7 @@ export async function mountLighting(host, map) {
           sprite.width = beam === 'parallel' ? range : range * 2;
           sprite.height = beam === 'parallel' || beam === 'overhead' ? width : range * 2;
           if (beam === 'parallel' || beam === 'overhead') sprite.angle = direction;
-          sprite.tint = light.color;
+          sprite.tint = tint;
           sprite.blendMode = 'add';
           layer.addChild(sprite);
           sprites.push({ sprite, index });
@@ -227,6 +307,9 @@ export async function mountLighting(host, map) {
           projections.delete(id);
         }
       }
+      for (const [slot, entry] of wallProjections) {
+        if (!activeWalls.has(slot)) { releaseProjection(entry); wallProjections.delete(slot); }
+      }
       paint(performance.now());
       if (lights.some(({ light }) => light.motion > 0)) {
         const tick = time => {
@@ -240,11 +323,15 @@ export async function mountLighting(host, map) {
 
     function destroy() {
       destroyed = true;
+      resizeObserver?.disconnect();
+      cancelAnimationFrame(cameraFrame);
       cancelAnimationFrame(frame);
       lightmap.destroy({ children: true });
       app.destroy({ removeView: true }, { children: true });
       for (const entry of projections.values()) releaseProjection(entry);
       projections.clear();
+      for (const entry of wallProjections.values()) releaseProjection(entry);
+      wallProjections.clear();
       target.destroy(true);
       lightTexture.destroy(true);
       for (const texture of [...beamTextures.values(), ...retiredTextures]) texture.destroy(true);
@@ -253,12 +340,20 @@ export async function mountLighting(host, map) {
     }
 
     host.prepend(app.canvas);
-    return { update, destroy };
+    if (readCamera) {
+      drawCamera();
+      resizeObserver = new ResizeObserver(syncCamera);
+      resizeObserver.observe(host);
+    }
+    return { update, syncCamera, destroy };
   } catch (error) {
+    resizeObserver?.disconnect();
+    cancelAnimationFrame(cameraFrame);
     if (app.renderer) app.destroy({ removeView: true }, { children: true });
     target?.destroy(true);
     lightTexture?.destroy(true);
     imageTexture?.destroy(true);
+    bitmap?.close();
     throw error;
   }
 }

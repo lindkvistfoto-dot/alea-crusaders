@@ -648,7 +648,7 @@ async function shopCheckout(){
     if(index<0)throw new Error('Köparen kunde inte hittas.');
     chars[index]=draft;
     if(current&&String(current.id)===String(draft.id))current=draft;
-    localStorage.setItem('dod_chars_v03a',JSON.stringify(chars));
+    localStorage.setItem(globalThis.aleaCharacterCacheKey?.()||'dod_chars_v03a',JSON.stringify(chars));
     shopCart=[];saveShopCart();
     const status=document.getElementById('shopCartNotice');
     renderShopCart();

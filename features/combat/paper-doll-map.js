@@ -4,6 +4,12 @@
  const resolver=root.aleaCombatPaperDollResolver;
  const BASE_WIDTH=100.1;
  const STANDARD_BASE='arcane-bronze-ivory-pointed-hex-high-angle';
+ // Foot contact and crown from the approved Hero Class masters (Kryptans dörr).
+ const heroProfiles={
+  astrid:{aspect:1200/1311,x:.61,y:.903,crown:.024,meters:1.90},
+  lyra:{aspect:1086/1448,x:.563,y:.961,crown:.043,meters:1.80},
+  evalin:{aspect:1086/1448,x:.477,y:.925,crown:.243,meters:1.20}
+ };
  let assets={},loading=null,ready=false,poseRows=new Map(),poseLoading=null,racePoseRows=new Map(),races=[];
  const mapBounds=new Map(),pendingBounds=new Map();
  const failed=new Set(),checked=new Set();
@@ -12,7 +18,9 @@
   if(ready||!resolver||!root.aleaArcanePaperDollAssets||typeof dbJson!=='function'||typeof SUPABASE_URL==='undefined')return;
   loading=root.aleaArcanePaperDollAssets.load({dbJson,baseUrl:SUPABASE_URL}).then(result=>{
    const next=resolver.assetsByKey(result);
-   return Promise.all(Object.entries(next).map(([key,a])=>new Promise(resolve=>{
+   // The registry also contains unrelated maps, UI and award artwork.
+   const pieces=Object.entries(next).filter(([key])=>[STANDARD_BASE,resolver.BASE,resolver.STAND].includes(key)||Object.hasOwn(heroProfiles,key.replace(/^arcane-hero-class-/,'')));
+   return Promise.all(pieces.map(([key,a])=>new Promise(resolve=>{
     const img=new Image();
     img.onload=()=>{checked.add(key);resolve([key,a])};
     img.onerror=()=>{failed.add(key);resolve(null)};
@@ -22,9 +30,9 @@
    assets=Object.fromEntries(rows.filter(Boolean));
    ready=true;
    const poses=loadPublishedPoses();
-   loadPublishedRacePoses();
+   const racePoses=loadPublishedRacePoses();
    if(typeof renderCombat==='function')renderCombat();
-   return poses;
+   return Promise.all([poses,racePoses]);
   }).catch(err=>{console.warn('ARES systembilder kunde inte laddas',err)})
     .finally(()=>{loading=null});
   return loading;
@@ -47,7 +55,7 @@
  }
  function loadPublishedRacePoses(){
   if(typeof dbJson!=='function')return;
-  Promise.all([
+  return Promise.all([
    dbJson('rule_races?select=id,name'),
    dbJson('race_battle_poses?select=race_id,gender_variant,pose_key,image_path,base_key,mounting_profile,is_active,publication_status&publication_status=eq.published&is_active=eq.true')
   ]).then(([raceList,rows])=>{
@@ -144,13 +152,14 @@
    '" viewBox="'+[bounds.left,bounds.top,bounds.width,bounds.height].join(' ')+'" overflow="hidden"><image href="'+esc(src)+
    '" width="'+bounds.imageWidth+'" height="'+bounds.imageHeight+'"/></svg>';
  }
- function render(classic,actor,cell,g,stateClasses='',mapBaseWidth,collectArt){
+ function render(classic,actor,cell,g,stateClasses='',mapBaseWidth,collectArt,allowStand=false){
   // Preserve the combat engine's defeated skull/base instead of drawing an upright paper doll.
   if(actor?.status==='dead')return classic;
   if(!ready){load();return classic}
   const mapToken=Number.isFinite(mapBaseWidth)&&mapBaseWidth>0;
   if(!mapToken&&typeof combatFootprintShape!=='function')return classic;
-  const published=publishedPose(actor);
+  const adventureHero=allowStand&&actor?.side==='heroes';
+  const published=adventureHero?null:publishedPose(actor);
   const profile=published?.mounting_profile||{},cutout=profile.cutout||{},baseProfile=profile.base||{};
   // All single-hex combatants use High Angle regardless of the pose's workshop base.
   // Fall back to the original base only while High Angle is unavailable.
@@ -158,9 +167,9 @@
   if(mapToken&&!assets[STANDARD_BASE]?.src)return '';
   const chosenAssets={...assets,[resolver.BASE]:baseAsset};
   const publicPose=published?.image_path&&typeof SUPABASE_URL==='string'?SUPABASE_URL+'/storage/v1/object/public/alea-hermes-public/'+published.image_path:'';
-  const selected=resolver.resolve(actor,{assets:chosenAssets,footprint:mapToken?'single':combatFootprintShape(actor),battlePoseUrl:publicPose||pose(actor),portraitUrl:portrait(actor)});
-  if(mapToken&&selected.mode!=='battle-pose')return '';
-  if(mapToken&&collectArt)collectArt(selected.baseUrl,selected.poseUrl);
+  const selected=resolver.resolve(actor,{assets:chosenAssets,footprint:mapToken?'single':combatFootprintShape(actor),battlePoseUrl:adventureHero?'':publicPose||pose(actor),portraitUrl:portrait(actor)});
+  if(mapToken&&selected.mode!=='battle-pose'&&!(allowStand&&selected.mode==='portrait-stand'))return '';
+  if(mapToken&&collectArt)collectArt(selected.baseUrl,selected.poseUrl||selected.standUrl);
   if(selected.mode==='classic')return classic;
   // One base occupies the same hex as the classic marker; no hit geometry changes.
   // SCALE STANDARD: fit the visible High Angle base footprint to the map hex.
@@ -192,7 +201,7 @@
     '<image href="'+esc(selected.baseUrl)+'" x="'+(-baseWidth*baseScale/2)+'" y="'+(baseY-baseHeight*.63*baseScale)+'" width="'+(baseWidth*baseScale)+'" height="'+(baseHeight*baseScale)+'" preserveAspectRatio="xMidYMid meet"/>')+
    (isStand&&selected.portraitUrl?'<defs><clipPath id="'+clip+'"><ellipse cx="'+(portraitX+portraitW/2)+'" cy="'+(portraitY+portraitH/2)+'" rx="'+(portraitW/2)+'" ry="'+(portraitH/2)+'"/></clipPath></defs>'+
     '<image href="'+esc(selected.portraitUrl)+'" x="'+portraitX+'" y="'+portraitY+'" width="'+portraitW+'" height="'+portraitH+'" preserveAspectRatio="xMidYMid slice" clip-path="url(#'+clip+')"/>':'')+
-   (mapToken?mapArt(art,-artWidth/2+poseX,standBottom-poseY,artWidth,artHeight):
+   (mapToken&&!isStand?mapArt(art,-artWidth/2+poseX,standBottom-poseY,artWidth,artHeight):
     '<image href="'+esc(art)+'" x="'+(-artWidth/2+poseX)+'" y="'+(standBottom-artHeight-poseY)+'" width="'+artWidth+'" height="'+artHeight+'" preserveAspectRatio="xMidYMid meet"/>')+
 
 
@@ -211,5 +220,38 @@
   renderMapToken(characterId,BASE_WIDTH,(base,pose)=>{pending=[measureMapArt(base),measureMapArt(pose)]});
   return Promise.all(pending);
  }
- root.aleaCombatPaperDollMap=Object.freeze({render,load,renderMapToken,loadMapTokens,prepareMapToken});
+ function renderAdventureToken(actor,width,collectArt){
+  if(actor?.side==='heroes'&&typeof chars!=='undefined'){
+   const source=chars.find(c=>c._dbId===actor.source_id);
+   const key=Object.hasOwn(heroProfiles,source?.heroClassProfile)?source.heroClassProfile:source?.id;
+   const profile=Object.hasOwn(heroProfiles,key)?heroProfiles[key]:null,hero=assets['arcane-hero-class-'+key];
+   // The available Hero Class repertoire currently contains only the standard pose.
+   const catalog=root.aleaBattlePoseCatalog;
+   const selected=profile&&hero?.src&&catalog?.resolve(catalog.fromCharacter(source),['standard']);
+   if(selected?.poseId==='standard'){
+    const height=width/Math.sqrt(3)*profile.meters*1.1/(profile.y-profile.crown),w=height*profile.aspect;
+    return '<g class="combat-paper-doll-universal" data-hero-class="'+key+'" pointer-events="none">'+
+     '<image href="'+esc(hero.src)+'" x="'+(-w*profile.x)+'" y="'+(-height*profile.y)+'" width="'+w+'" height="'+height+'"/></g>';
+   }
+  }
+  const published=publishedPose(actor);
+  const cutout=published?.image_path;
+  // Only HERMES cutouts carry a standalone figure. A workshop composite can contain a baked base.
+  const src=/^hermes\/(?:race-)?battle-pose-cutout\//.test(cutout||'')?
+   SUPABASE_URL+'/storage/v1/object/public/alea-hermes-public/'+cutout:'';
+  if(src){
+   collectArt?.(src);
+   return '<g class="combat-paper-doll-universal" pointer-events="none">'+mapArt(src,-width*.42,0,width*.84,width*1.06)+'</g>';
+  }
+  const photo=portrait(actor);
+  if(photo)return '<image class="adventure-portrait" href="'+esc(photo)+'" x="'+(-width*.32)+'" y="'+(-width*.78)+'" width="'+(width*.64)+'" height="'+(width*.78)+'" preserveAspectRatio="xMidYMax meet"/>';
+  const initials=String(actor?.name_snapshot||'?').trim().split(/\s+/).slice(0,2).map(term=>term[0]).join('');
+  return '<text class="adventure-initials" text-anchor="middle" y="'+(-width*.08)+'" font-size="'+(width*.42)+'">'+esc(initials)+'</text>';
+ }
+ function prepareAdventureToken(actor){
+  const pending=[];
+  renderAdventureToken(actor,BASE_WIDTH,src=>pending.push(measureMapArt(src)));
+  return Promise.all(pending);
+ }
+ root.aleaCombatPaperDollMap=Object.freeze({render,load,renderAdventureToken,prepareAdventureToken,renderMapToken,loadMapTokens,prepareMapToken});
 })(globalThis);

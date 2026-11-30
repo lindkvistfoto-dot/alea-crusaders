@@ -1,6 +1,9 @@
 /* Isolate development browser state from the live ALEA app on the same origin. */
 (function(){
   'use strict';
+  // Cloudflare gives each DEV or preview deployment its own origin. Keep its
+  // existing local storage keys usable after deployment of this legacy shim.
+  if(location.hostname.endsWith('.alea-crusaders.pages.dev'))return;
   var prefix='alea:dev:';
   var proto=Storage.prototype;
   if(proto.__aleaDevStorageScopeV1)return;

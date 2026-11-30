@@ -31,6 +31,9 @@ const frodoUi=mountFrodo({
  request:(path,options)=>dbJson(path,options),
  isRealtimeConnected:()=>Boolean(window.galadrielMaterialApi?.connected())
 });
+window.aleaGatherGallery=frodoUi.gatherGallery;
+window.aleaPresentedImages=frodoUi.presentedImages;
+window.refreshExplorerPresentedImages=frodoUi.refreshPresentedImages;
 frodoUi.mount();
 const samUi=mountSam({
  legolas,

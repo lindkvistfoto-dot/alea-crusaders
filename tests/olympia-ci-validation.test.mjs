@@ -8,10 +8,10 @@ runInNewContext(source, sandbox);
 const assess = sandbox.olympiaCiValidation.assess;
 const sha = 'a'.repeat(40);
 const required = [
-  { name: 'check', status: 'completed', conclusion: 'success', head_sha: sha },
-  { name: 'guard', status: 'completed', conclusion: 'success', head_sha: sha },
-  { name: 'preview', status: 'completed', conclusion: 'success', head_sha: sha },
-  { name: 'Cloudflare Pages', status: 'completed', conclusion: 'success', head_sha: sha },
+  { name: 'check', app:{id:15368}, status: 'completed', conclusion: 'success', head_sha: sha },
+  { name: 'guard', app:{id:15368}, status: 'completed', conclusion: 'success', head_sha: sha },
+  { name: 'preview', app:{id:15368}, status: 'completed', conclusion: 'success', head_sha: sha },
+  { name: 'Cloudflare Pages', app:{id:85455}, status: 'completed', conclusion: 'success', head_sha: sha },
 ];
 const response = (runs = required, extra = {}) => ({ total_count: runs.length, check_runs: runs, sha, ...extra });
 
@@ -51,7 +51,7 @@ describe('OLYMPIA DEV approval API contract', () => {
     const ui = readFileSync(new URL('../olympia-v2/index.html', import.meta.url), 'utf8');
     expect(vite).toContain('resolve("supabase/functions/_shared/olympia-ci.js")');
     expect(vite).toContain('resolve("dist/olympia-v2/ci-validation.js")');
-    expect(ui).toContain('<script src="./ci-validation.js?v=20261114-ci-status-module-v2-fresh-approval"></script>');
+    expect(ui).toContain('<script src="./ci-validation.js?v=20261129-restoration-v3"></script>');
   });
   it('uses the existing DEV App token for exact-SHA CI reads without adding permission scopes', () => {
     const edge = readFileSync(new URL('../supabase/functions/olympia-control/index.ts', import.meta.url), 'utf8');
