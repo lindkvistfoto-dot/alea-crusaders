@@ -15,9 +15,9 @@ function id(name){
  const hex=createHash('md5').update('kandra:v1:'+name).digest('hex');
  return [hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join('-');
 }
-async function api(endpoint,token=null,body,expected=[200]){
+async function api(endpoint,token=null,body,expected=[200],headers={}){
  const res=await fetch(origin+endpoint,{method:body?'POST':'GET',redirect:'error',signal:AbortSignal.timeout(30000),
-  headers:{apikey:key,'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:body&&JSON.stringify(body)});
+  headers:{...headers,apikey:key,'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:body&&JSON.stringify(body)});
  assert.ok(expected.includes(res.status),endpoint.split('?')[0]+' HTTP '+res.status);
  const data=await res.text();return data?JSON.parse(data):null;
 }
@@ -49,6 +49,37 @@ try{
   assert.equal(history.length,peer===sessions.tjuv?1:0);
  }
  report.checks.push('private fixture conversation visible only to participants');
+ const [mage]=await api('/rest/v1/characters?id=eq.'+id('char-magiker')+'&campaign_id=eq.'+c+'&select=data',player);
+ const spellRules=await api('/rest/v1/rule_spells?spell_key=in.(eld,hela)&select=id,spell_key',player);
+ assert.equal(spellRules.length,2);
+ assert.deepEqual(mage.data.spells.map(spell=>spell.rule_id).sort(),spellRules.map(rule=>rule.id).sort());
+ assert.ok(mage.data.weapons.some(w=>w.equipId===mage.data.currentEquipment.rightHand.itemId));
+ assert.equal(mage.data.heroClassProfile,'lyra');
+ report.checks.push('Mira: spells, equipped weapon and Hero Class profile');
+ const objects=await api('/rest/v1/campaign_map_objects?campaign_id=eq.'+c+'&live=eq.false&select=id,map_id,movement_blocking,light_blocking',gm);
+ const door=objects.find(row=>row.id===id('object-Enkel trädörr'));
+ assert.equal(door?.map_id,id('map-vardshus'));
+ assert.equal(door.movement_blocking,true);
+ assert.equal(door.light_blocking,true);
+ assert.ok(objects.some(row=>row.id===id('object-Lykta') && row.map_id===id('map-krypta')));
+ const [academy]=await api('/rest/v1/campaign_map_academy?campaign_id=eq.'+c+'&map_id=eq.'+id('map-gata')+'&select=configuration',gm);
+ assert.ok(academy.configuration.lights.some(light=>light.type==='fackla' && light.on));
+ report.checks.push('door collision, lantern object and burning street torch');
+ const encounterHeaders={'x-client-info':'alea-adventure-combat'};
+ const [fight]=await api('/rest/v1/combat_instances?campaign_id=eq.'+c+'&map_id=eq.'+id('map-krypta')+'&status=eq.active&select=id,initiative',gm,null,[200],encounterHeaders);
+ assert.ok(fight,'Expected a prepared active encounter in Katakomberna');
+ assert.deepEqual(fight.initiative.order,[id('crypt-actor-vakt'),id('crypt-actor-skytt')]);
+ const actors=await api('/rest/v1/combatants?campaign_id=eq.'+c+'&combat_id=eq.'+fight.id+'&select=id,state',gm,null,[200],encounterHeaders);
+ for (const key of ['crypt-actor-vakt','crypt-actor-skytt']) {
+  const actor=actors.find(row=>row.id===id(key));
+  assert.equal(actor.state.initiative_total,actor.state.smi+actor.state.initiative_roll);
+ }
+ report.checks.push('prepared encounter: both opponents and initiative order');
+ const awards=await api('/rest/v1/honor_grants?character_id=eq.'+id('char-krigare')+'&select=honor_id,earned_gold_stars',gm);
+ for (const key of ['badge','brons','silver','guld','medalj']) assert.ok(awards.some(row=>row.honor_id===id('honor-'+key)));
+ const badge=await api('/rest/v1/honor_grants?honor_id=eq.'+id('honor-badge')+'&select=earned_gold_stars',gm);
+ assert.deepEqual(badge.map(row=>row.earned_gold_stars).sort(),[1,2,3]);
+ report.checks.push('badge stars 1–3, bronze/silver/gold awards and medal');
  const rpc='/rest/v1/rpc/read_arcane_gallery_image';
  assert.equal(await api(rpc,player,{p_campaign:c,p_source:'library',p_picture:id('link-brev')}),null);
  assert.equal((await api(rpc,player,{p_campaign:c,p_source:'library',p_picture:id('link-bud')})).id,id('link-bud'));
@@ -56,6 +87,11 @@ try{
  await api('/rest/v1/rpc/kandra_set_perspective',player,{p_campaign:c,p_role:'gm'},[403]);
  await api('/rest/v1/rpc/kandra_set_perspective',null,{p_campaign:c,p_role:'gm'},[401,403]);
  report.checks.push('player and anonymous perspective changes denied');
+ const positions=await api('/rest/v1/adventure_map_figures?map_id=eq.'+id('map-gata')+'&session_id=eq.'+id('session-active')+'&select=id,q,r&order=id',gm);
+ assert.equal(positions.length,6);
+ report.startHash=createHash('sha256').update(JSON.stringify({positions,initiative:fight.initiative.order,
+   weapon:mage.data.currentEquipment.rightHand.itemId,spells:spellRules.map(r=>r.id).sort(),door:door.id,
+   stars:badge.map(r=>r.earned_gold_stars).sort(),roster:roster.map(r=>r.id).sort()})).digest('hex');
  report.ok=true;
 }catch(e){report.ok=false;report.failure=e.message;process.exitCode=1;}
 finally{

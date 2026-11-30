@@ -1,4 +1,4 @@
-import {readFileSync} from 'node:fs';
+import {readFileSync,writeFileSync} from 'node:fs';
 import {afterAll,beforeAll,it,expect} from 'vitest';
 import {PGlite} from '@electric-sql/pglite';
 
@@ -10,6 +10,9 @@ const call=part=>"select kandra.reset(kandra.campaign(),'"+part+"',kandra.finger
 beforeAll(async()=>{
   await db.exec(`
     create role anon;create role authenticated;create schema kandra;
+    create table kandra.installation(version int primary key);
+    create table game_sessions(id int primary key,campaign_id uuid,status text);
+    create function kandra.id(text) returns uuid language sql as $$select md5($1)::uuid$$;
     create function kandra.campaign() returns uuid language sql as $$select '${campaign}'::uuid$$;
     create function kandra.assert_dev(c uuid) returns void language plpgsql as $$
     begin if c is distinct from kandra.campaign() then raise insufficient_privilege;end if;end$$;
@@ -46,6 +49,15 @@ beforeAll(async()=>{
   for(const [i,[rel,area,where,key]] of specs.entries()) await db.query(
     'insert into kandra.baseline values($1,$2::regclass,$3,$4,kandra.rows_for($2::regclass,$4),array[$5::text])',[i,rel,area,where,key]);
   await db.exec(reset.slice(reset.indexOf('create or replace function kandra.semantic'),reset.lastIndexOf('commit;')));
+  // Pad the disposable schema to the installer's real 33-table contract.
+  for(let n=specs.length;n<33;n++){
+    const table='fixture_'+n;
+    await db.exec('create table '+table+'(id int primary key,campaign_id uuid)');
+    await db.query("insert into kandra.baseline values($1,$2::regclass,'test',$3,'[]'::jsonb,array['id'])",[n,table,scope]);
+  }
+  const register=readFileSync(new URL('../ops/kandra/fixture-keys.sql',import.meta.url),'utf8');
+  await db.exec(register);
+  await db.exec(register);
 },30000);
 afterAll(()=>db.close());
 
@@ -62,16 +74,41 @@ it('restores turn pointers, missing actors, swapped positions and historical mes
     await db.exec(call('all'));
     expect((await db.query('select kandra.fingerprint(kandra.campaign()) digest')).rows[0].digest).toBe(before);
     expect((await db.query('select period from messenger_messages')).rows).toEqual([{period:'after'}]);
+    expect((await db.query('select active_actor_id from combat_instances where id=7')).rows).toEqual([{active_actor_id:7}]);
+    if(process.env.KANDRA_LOCAL_EVIDENCE){
+      const restored=(await db.query('select kandra.fingerprint(kandra.campaign()) digest')).rows[0].digest;
+      writeFileSync(process.env.KANDRA_LOCAL_EVIDENCE,JSON.stringify({engine:'PGlite',scope:'isolated reset regression',before,restored}));
+    }
   }finally{await db.exec('rollback');}
 });
 
-it('aborts before a cascading foreign-key delete could reach another campaign',async()=>{
+it('preserves unregistered Kandra rows and foreign dependencies',async()=>{
   await db.exec('begin isolation level serializable');
   try{
     await db.exec(`insert into campaign_maps values(7,'${campaign}','Temporary');
-      insert into another_feature values(1,'${other}',7);savepoint preflight`);
-    await expect(db.exec(call('maps'))).rejects.toThrow(/Dependent row/);
-    await db.exec('rollback to preflight');
+      insert into another_feature values(1,'${other}',7)`);
+    await db.exec(call('maps'));
     expect((await db.query('select map_id from another_feature')).rows).toEqual([{map_id:7}]);
+    expect((await db.query('select name from campaign_maps where id=7')).rows).toEqual([{name:'Temporary'}]);
+  }finally{await db.exec('rollback');}
+});
+
+it('refuses a permanent reset while a manual meeting is active',async()=>{
+  await db.exec('begin isolation level serializable');
+  try{
+    await db.exec(`insert into game_sessions values(1,'${campaign}','active')`);
+    await expect(db.exec(call('maps'))).rejects.toThrow(/active Kandra session/);
+  }finally{await db.exec('rollback');}
+});
+
+it('aborts a fixture-position repair if a foreign row depends on the figure',async()=>{
+  await db.exec('begin isolation level serializable');
+  try{
+    await db.exec(`create table dependent_note(id int primary key,campaign_id uuid,figure int references adventure_map_figures on delete cascade);
+      insert into dependent_note values(1,'${other}',1);
+      update adventure_map_figures set q=9 where id=1; savepoint before_reset`);
+    await expect(db.exec(call('figures'))).rejects.toThrow(/Dependent row/);
+    await db.exec('rollback to before_reset');
+    expect((await db.query('select figure from dependent_note')).rows).toEqual([{figure:1}]);
   }finally{await db.exec('rollback');}
 });

@@ -139,6 +139,9 @@ async function checkMobileScroll(width, height, resizedHeight) {
     await bottom();
     await screenshot('bottom');
     await openFileChooser();
+    assert.equal(await settings.evaluate(panel => panel.open), false);
+    await settings.locator('summary').tap();
+    assert.equal(await settings.evaluate(panel => panel.open), true);
     await settings.locator('summary').tap();
     assert.equal(await settings.evaluate(panel => panel.open), false);
 
@@ -158,7 +161,7 @@ async function checkMobileScroll(width, height, resizedHeight) {
     assert.equal(await page.locator('[data-zoom-percent]').textContent(), '156 %');
     await page.locator('[data-pan-tool]').tap();
     await page.locator('[data-pan-tool]').tap();
-    await page.locator('[data-fit-view]').tap();
+    await page.locator('[data-reset-view]').tap();
     assert.equal(await page.locator('[data-zoom-percent]').textContent(), '100 %');
 
     await roomRows.last().tap();
@@ -260,7 +263,7 @@ try {
     }
     await page.locator('[data-zoom-in]').click();
     assert.equal(await page.locator('[data-zoom-percent]').textContent(),'125 %');
-    await page.locator('[data-fit-view]').click();
+    await page.locator('[data-reset-view]').click();
     await page.locator('[data-mode-button=sight]').click();
     await page.locator('[data-mask-tool=paint]').click();
     assert.equal(await page.locator('[data-mask-tool=paint]').getAttribute('aria-pressed'),'true');

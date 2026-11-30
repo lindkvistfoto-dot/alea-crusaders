@@ -27,6 +27,10 @@ def serve():
         server.server_close()
         thread.join()
 
+DEV_SESSION = """localStorage.setItem('alea:dev:alea_supabase_session_dev',JSON.stringify({
+      access_token:'fixture.'+btoa(JSON.stringify({iss:'https://wkiuyklzzroavclnsxna.supabase.co/auth/v1',exp:Date.now()/1000+300}))+'.fixture'
+    }))"""
+
 def trial(browser, url, width, height, preview_ok):
     page = browser.new_page(viewport={"width": width, "height": height})
     errors = []
@@ -42,9 +46,7 @@ def trial(browser, url, width, height, preview_ok):
     candidate_blocked = True
     mergeability_probe = None
     page.on("pageerror", lambda error: errors.append(str(error)))
-    page.add_init_script("""localStorage.setItem('alea:dev:alea_supabase_session_dev',JSON.stringify({
-      access_token:'fixture.'+btoa(JSON.stringify({iss:'https://wkiuyklzzroavclnsxna.supabase.co/auth/v1',exp:Date.now()/1000+300}))+'.fixture'
-    }))""")
+    page.add_init_script(DEV_SESSION)
     pr = {"number": 41, "title": "Verifiera kandidat", "head": {"sha": HEAD}, "base": {"ref": "development"}, "state": "open"}
     parent = {**pr, "number": 40, "state": "closed", "merged_at": "2026-11-20T12:00:00Z", "merge_commit_sha": HEAD,
               "liveCandidateActive": True, "title": "DEV-merge och LIVE-kandidat"}
@@ -153,13 +155,19 @@ def trial(browser, url, width, height, preview_ok):
     try:
         page.goto(url)
         page.locator("#connection-health").get_by_text("Supabase Auth svarar inte just nu.", exact=False).wait_for()
-        assert "pull_request_list" not in actions
-        page.locator("#refresh").click()
+        assert actions == ["session_check"]
+        # Half of the trials recover hands-free, the others use the existing manual control.
+        if preview_ok:
+            page.locator("#refresh").click()
         conflict = page.locator("[data-pr='971']")
         conflict.locator("summary .pill").get_by_text("Godkänd CI · mergekonflikt i DEV",exact=True).wait_for()
         assert conflict.locator(".progress .step").nth(1).get_attribute("class") == "step done"
         assert conflict.locator(".progress .step").nth(2).get_attribute("class") == "step blocked"
         assert conflict.locator("[data-dev-approve]").is_disabled()
+        assert actions.count("session_check") == 2
+        assert actions.count("pull_request_list") == 1
+        assert actions.count("system_alert_list") == 1
+        assert "decision" not in actions and "approve_and_merge_dev" not in actions
         first_button = page.locator("[data-dev-approve='41']")
         first_button.wait_for(state="attached")
         before_reads = verified_prs.count(41)
@@ -320,9 +328,33 @@ def trial(browser, url, width, height, preview_ok):
     finally:
         page.close()
 
+def verify_denied_session(browser, url, status):
+    page = browser.new_page()
+    actions = []
+    page.add_init_script(DEV_SESSION)
+    page.clock.install()
+    def deny(route):
+        actions.append(route.request.post_data_json["action"])
+        message = {401: "Supabase Auth avvisade inloggningen (401).",
+                   403: "Kontot är inte auktoriserat att fatta OLYMPIA-beslut."}[status]
+        route.fulfill(status=status, json={"ok":False, "message":message},
+                      headers={"Access-Control-Allow-Origin":"*"})
+    page.route("**/functions/v1/olympia-control", deny)
+    try:
+        page.goto(url)
+        page.locator("#connection-health").get_by_text("Zeus-behörighet · problem",exact=False).wait_for()
+        page.clock.fast_forward(120000)
+        assert actions == ["session_check"]
+        assert not page.evaluate("window.olympiaV2ZeusVerified")
+    finally:
+        page.close()
+
 if __name__ == "__main__":
     with serve() as url, sync_playwright() as driver:
         browser = driver.chromium.launch(executable_path=environ.get("CHROMIUM_BIN"))
+        for status in [401,403]:
+            verify_denied_session(browser,url,status)
+            print("Avvisad verifiering",status,"OK",flush=True)
         for viewport in [(390,844),(844,390),(1440,900)]:
             for ready in [False, True]:
                 trial(browser,url,*viewport,ready)
