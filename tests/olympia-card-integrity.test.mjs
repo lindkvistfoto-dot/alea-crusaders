@@ -5,7 +5,7 @@ import {expect, it} from 'vitest';
 const window={};
 const file=path=>readFileSync(new URL('../olympia-v2/'+path,import.meta.url),'utf8');
 runInNewContext(file('card-state.js'),{window});
-const {candidateState,developmentState,recordedPublication}=window.olympiaCardState;
+const {candidateState,mergedState,developmentState,recordedPublication}=window.olympiaCardState;
 const receipt=JSON.parse(file('release-receipts.json'));
 const sha='a'.repeat(40);
 const decision={issue:{number:42},testedDevSha:sha};
@@ -61,4 +61,12 @@ it('parses the complete inline card renderer',()=>{
   const scripts=[...file('index.html').matchAll(/<script>([\s\S]*?)<\/script>/g)];
   expect(scripts.length).toBeGreaterThan(0);
   for(const [,script] of scripts)expect(()=>new Function(script)).not.toThrow();
+});
+
+it('requires both original DEV CI and actual DEV publication to finish all five milestones',()=>{
+  const terminal={candidate:publish,devEvidence:{ci:'success',deployed:true}};
+  expect(mergedState(terminal,false)).toMatchObject({devTest:'done',dev:'done',test:'done',live:'done',history:true});
+  for(const devEvidence of [undefined,{ci:'unknown',deployed:true},{ci:'success',deployed:false}]){
+    expect(mergedState({...terminal,devEvidence},false)).toMatchObject({history:false,live:'done',action:null});
+  }
 });

@@ -1,4 +1,5 @@
 import groupReceipt from "../../../olympia-v2/release-receipts.json" with { type: "json" };
+import currentIntegrated from "./integrated-current.json" with { type: "json" };
 import integrated from "./integrated-sources.json" with { type: "json" };
 import { type CandidateStatus, candidateReports, collectPages, deliveredFiles, integratedSource, publicationReceipt, withdrawnCandidate, withdrawnJournal } from "./reconciliation.ts";
 import { claimed, claimDecision, replacementLabel } from "./journal.ts";
@@ -390,7 +391,7 @@ async function workItem(token: string, itemId: string) {
     return {
       id: itemId, title: String(pr.title || "PR #" + number), purpose: String(pr.title || ""),
       expected_result: String(pr.body || "").slice(0, 2000), ready_for_human_acceptance: true,
-      dev_sha: String(pr.merge_commit_sha), pr_number: number, release_source_prs: [number],
+      dev_sha: String(pr.merge_commit_sha), head_sha: pr.head.sha, pr_number: number, release_source_prs: [number],
       changes: files.map(({filename, status, previous_filename}: any) => ({filename, status, previous_filename})),
       scopePaths: files.flatMap((file: any) => [file.filename, file.previous_filename].filter(Boolean)),
       features: changedFiles, images, image_count: images.length, image_status: "requires_verification", dev_url: "../",
@@ -633,6 +634,19 @@ function checkLiveBaseDependencies(token: string, item: any) {
   return baseDependencyBlocker(item, () => gh(token, "/repos/" + OWNER + "/" + REPO + "/git/trees/main?recursive=1"));
 }
 
+async function functionalCheck(token: string, requirement: any, published: string) {
+  const repository = OWNER + "/" + REPO;
+  const path = requirement?.workflow;
+  if (typeof path !== "string" || !/^\.github\/workflows\/[a-z0-9_-]+\.ya?ml$/.test(path)) return false;
+  const api = "/repos/" + repository + "/actions/";
+  const runs = requirement.runId === undefined
+    ? (await gh(token, api + "workflows/" + path.split("/").pop() + "/runs?head_sha=" + published + "&per_page=1")).workflow_runs
+    : Number.isSafeInteger(requirement.runId) && requirement.runId > 0 ? [await gh(token, api + "runs/" + requirement.runId)] : [];
+  const run = runs?.[0];
+  return run?.repository?.full_name === repository && run.head_sha === published && run.path === path &&
+    run.status === "completed" && run.conclusion === "success";
+}
+
 async function verifyRequirements(token: string, item: any, pr: any, changes: any[], published = false) {
   const api = "/repos/" + OWNER + "/" + REPO;
   const head = pr.head.sha;
@@ -652,6 +666,12 @@ async function verifyRequirements(token: string, item: any, pr: any, changes: an
   if (sourceTree && sourceTree.has(declarationPath) &&
       sourceTree.get(declarationPath) !== "100644:" + response.tree.find((n: any) => n.path === declarationPath)?.sha)
     throw Error("RELEASE_REQUIREMENT: Verifiera uppdragets ändrade beroendedeklaration i LIVE.");
+  const functional = registered?.functionalVerification;
+  if (functional !== undefined) {
+    if (published && !await functionalCheck(token, functional, head))
+      throw Error("RELEASE_REQUIREMENT: Verifiera uppdragets funktionella prov på publicerad LIVE-commit.");
+    delete registered.functionalVerification;
+  }
   await verifyInventory({ id: item.id, changes, registered, published, images: item.images || [], tree: response.tree, readFile,
     mergedPr: async (number: number) => {
       const dependency = await gh(token, api + "/pulls/" + number);
@@ -715,6 +735,8 @@ async function groupedRelease(token: string, issue: any, sourcePr: number, teste
   if (pr.state === "open") return {...status, stage: "group_review", message: "Det här beslutet ingår i den samlade granskningen i #" + number + "."};
   if (!pr.merged || !/^[a-f0-9]{40}$/.test(pr.merge_commit_sha) || (await manifestAt(pr.merge_commit_sha))?.sha !== file.sha) return null;
   const publication = await liveMergePublicationStatus(token, pr.merge_commit_sha);
+  if (publication.stage === "failed") return {...status, stage:"failed", blocked:true, liveMergeSha:pr.merge_commit_sha,
+    message:"Publiceringen av releasepaket #" + number + " misslyckades."};
   if (!publication.published) return {...status, stage: "group_pending", message: "Paketet är mergat. OLYMPIA väntar på publiceringskvittot."};
   const publishedSha = String(publication.publishedSha || "");
   if (!/^[a-f0-9]{40}$/.test(publishedSha) || (await manifestAt(publishedSha))?.sha !== file.sha) return null;
@@ -723,16 +745,26 @@ async function groupedRelease(token: string, issue: any, sourcePr: number, teste
   if (functional !== undefined) {
     // A group may declare an individual functional check. Only an observed
     // successful repository run on the served revision discharges it.
-    const run = Number.isSafeInteger(functional?.runId) && functional.runId > 0 &&
-      await read("/actions/runs/" + functional.runId);
-    if (!run || run.repository?.full_name !== repository || run.head_sha !== publishedSha ||
-        run.path !== functional.workflow || !/^\.github\/workflows\/[a-z0-9_-]+\.ya?ml$/.test(run.path) ||
-        run.status !== "completed" || run.conclusion !== "success")
+    if (!await functionalCheck(token, functional, publishedSha).catch(()=>false))
       remaining.push("Verifiera uppdragets funktionella prov på publicerad LIVE-commit.");
   }
   return {...status, remaining, stage: "group_published", publishedSha, liveMergeSha: pr.merge_commit_sha, releasePrSha: pr.head.sha, reviewedBase: pr.base.sha, message: "Det granskade kodpaketet finns i publicerad LIVE via #" + number + "."};
 }
 // A release-group membership proves the decision, not the contents of an individual port.
+async function mergedDevEvidence(token: string, item: any) {
+  const api = "/repos/" + OWNER + "/" + REPO;
+  const [ci, deployed] = await Promise.all([
+    Promise.all([gh(token, api + "/commits/" + item.head_sha + "/check-runs?per_page=100"),
+      gh(token, api + "/commits/" + item.head_sha + "/status")])
+      .then(([checks, status]) => assessCi(checks, status, item.head_sha).state).catch(() => "unknown"),
+    readPublication("development").then(async manifest => {
+      if (manifest.source_sha === item.dev_sha) return true;
+      const comparison = await gh(token, api + "/compare/" + item.dev_sha + "..." + manifest.source_sha);
+      return comparison.status === "ahead" && comparison.merge_base_commit?.sha === item.dev_sha;
+    }).catch(() => false),
+  ]);
+  return {ci, deployed};
+}
 async function sourcePublication(token: string, item: any, candidate: CandidateStatus, issue: number, tested: string) {
   const deployed = candidate.publishedSha;
   if (!deployed || !candidate.liveMergeSha) return candidate;
@@ -975,9 +1007,11 @@ async function reconcileFailure(token: string, item: any, body: string, issue: n
   const branch = await gh(token, api + "/git/ref/heads/main");
   const live = await readPublication("main");
   if (live.source_sha !== branch.object.sha) throw new Error("DEPLOYMENT_MANIFEST_UNVERIFIED");
-  if (live.source_sha === integrated.published && integrated.sources.some(entry => entry.pr === item.pr_number)) {
+  const receipt = [currentIntegrated, integrated].find(r => live.source_sha === r.published &&
+    r.sources.some(entry => entry.pr === item.pr_number && entry.source === item.dev_sha));
+  if (receipt) {
     const commit = await gh(token, api + "/git/commits/" + live.source_sha);
-    if (integratedSource(integrated, live.source_sha, commit.tree?.sha, item.pr_number, item.dev_sha))
+    if (integratedSource(receipt, live.source_sha, commit.tree?.sha, item.pr_number, item.dev_sha))
       return { ready: false, blocked: false, stage: "content_present", reasonCode: "SOURCE_DELTA_IN_LIVE",
         message: "Den granskade källändringen ger ingen ny kod på publicerad LIVE. Kontrollera externa resurser och releasehistorik före en ny kandidat.",
         publishedSha: live.source_sha };
@@ -1158,7 +1192,7 @@ async function inspectCandidate(token: string, item: any, issueNumber: number, t
       if (prerequisite) return { ...prerequisite, releasePr: candidatePr?.number, candidateRunUrl: runMatch?.[1] || null };
     }
     if (["LIVE_BASELINE_CHANGED", "CANDIDATE_HEAD_UNATTESTED"].includes(code) &&
-        integrated.sources.some(entry => entry.pr === item.pr_number)) {
+        [currentIntegrated, integrated].some(r => r.sources.some(entry => entry.pr === item.pr_number))) {
       const state = await reconcileFailure(token, item, body, issueNumber);
       if (state.stage === "content_present") return { ...state, releasePr: candidatePr?.number };
     }
@@ -1594,6 +1628,8 @@ async function handleRequest(req: Request): Promise<Response> {
           return fail("DEV-PR:ens merge-SHA har ändrats. Uppdatera OLYMPIA.", 409);
         }
 
+        const devEvidence = mergedDevEvidence(token, item);
+        const diagnostic = async (result: Record<string, unknown>) => json({...result, devEvidence: await devEvidence});
         const candidateIssues: any[] = [];
         let scanComplete = false;
         for (let page = 1; page <= 20; page++) {
@@ -1611,7 +1647,7 @@ async function handleRequest(req: Request): Promise<Response> {
           }
           if (issues.length < 100) { scanComplete = true; break; }
         }
-        if (!scanComplete) return json({ ok: true, state: "unknown", locked: false, message: "Journalen kunde inte genomsökas fullständigt. Ingen återställning tillåten." });
+        if (!scanComplete) return diagnostic({ ok: true, state: "unknown", locked: false, message: "Journalen kunde inte genomsökas fullständigt. Ingen återställning tillåten." });
         candidateIssues.sort((a, b) => Date.parse(b.issue.created_at || "") - Date.parse(a.issue.created_at || ""));
 
         let unlockedIssue: any = null;
@@ -1619,9 +1655,9 @@ async function handleRequest(req: Request): Promise<Response> {
           const issue = entry.issue;
           const testedDevSha = entry.testedDevSha;
           const group = await groupedRelease(token, issue, number, testedDevSha);
-          if (group) return json({ok: true, state: "grouped", issue: {number: issue.number, url: issue.html_url},
+          if (group) return diagnostic({ok: true, state: "grouped", issue: {number: issue.number, url: issue.html_url},
             testedDevSha, candidate: group.stage === "group_published" ? await sourcePublication(token, item, group, issue.number, testedDevSha) : group, message: group.message});
-          if (withdrawnJournal(issue)) return json({
+          if (withdrawnJournal(issue)) return diagnostic({
             ok: true, state: "withdrawn", locked: false, issue: { number: issue.number, url: issue.html_url },
             testedDevSha, candidate: withdrawnCandidate, message: withdrawnCandidate.message,
           });
@@ -1635,7 +1671,7 @@ async function handleRequest(req: Request): Promise<Response> {
             continue;
           }
           if (String(lock.object?.sha || "").toLowerCase() !== testedDevSha) {
-            return json({ ok: true, state: "inconsistent", locked: true, issue: { number: issue.number, url: issue.html_url }, message: "Kandidatlåset pekar på fel commit. Manuell granskning krävs." });
+            return diagnostic({ ok: true, state: "inconsistent", locked: true, issue: { number: issue.number, url: issue.html_url }, message: "Kandidatlåset pekar på fel commit. Manuell granskning krävs." });
           }
           let candidate: any = null;
           try {
@@ -1652,7 +1688,7 @@ async function handleRequest(req: Request): Promise<Response> {
             candidate = { ready: false, blocked: false, message: "Releasebegäran finns. Kandidatens aktuella status kunde inte verifieras; LIVE-beslut förblir låsta." };
           }
           if (candidate?.published) candidate = await sourcePublication(token, item, candidate, issue.number, testedDevSha);
-          return json({
+          return diagnostic({
             ok: true, state: "requested", locked: true, requestPresent: candidate?.reasonCode !== "CANDIDATE_REQUEST_INCOMPLETE" && Boolean(candidate?.stage), candidate,
             issue: { number: issue.number, url: issue.html_url },
             testedDevSha,
@@ -1662,13 +1698,13 @@ async function handleRequest(req: Request): Promise<Response> {
 
         if (!unlockedIssue) {
           const scope = await automaticReleaseScope(token, item);
-          if (scope) return json({ok: true, ...scope, locked: false, requestPresent: false, issue: null,
+          if (scope) return diagnostic({ok: true, ...scope, locked: false, requestPresent: false, issue: null,
             candidate: {ready: false, blocked: false, stage: scope.state, message: scope.message}});
           const prerequisite = await checkLiveBaseDependencies(token, item);
-          if (prerequisite) return json({ ok: true, state: "needs_review", locked: false, requestPresent: false,
+          if (prerequisite) return diagnostic({ ok: true, state: "needs_review", locked: false, requestPresent: false,
             issue: null, candidate: prerequisite, message: prerequisite.message });
         }
-        return json(unlockedIssue
+        return diagnostic(unlockedIssue
           ? { ok: true, state: "unlocked_issue", locked: false, requestPresent: false,
               issue: { number: unlockedIssue.number, url: unlockedIssue.html_url },
               message: "Releaseärende finns utan automatiskt lås. Manuell granskning krävs." }

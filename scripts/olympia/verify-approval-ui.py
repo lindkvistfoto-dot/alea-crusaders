@@ -63,6 +63,8 @@ def trial(browser, url, width, height, preview_ok):
         action = request.request.post_data_json["action"]
         actions.append(action)
         result = {"ok": True}
+        if action == "auto_candidate_diagnostics":
+            result["devEvidence"] = {"ci":"success","deployed":True}
         if action == "session_check" and auth_outage:
             auth_outage = False
             return request.fulfill(status=503, json={"ok":False,"message":"Supabase Auth är tillfälligt otillgängligt (503)."},
@@ -268,6 +270,10 @@ def trial(browser, url, width, height, preview_ok):
         assert page.locator('#history-query').input_value() == "987"
         page.locator('#merged-items [data-inspect-history="987"]').click()
         row = page.locator('#merged-items [data-prepare-live="987"]')
+        row.wait_for(state="attached")
+        details = page.locator('#merged-items .candidate-details')
+        if details.count():
+            details.locator("summary").click()
         row.wait_for()
         assert len(old_search) == 1
         with page.expect_response(lambda response: response.request.method == "POST" and

@@ -21,7 +21,7 @@
         detail:'Publicerad via #' + c.releasePr + ' · ' + c.publishedSha.slice(0,12)};
     }
     if (stage === 'group_published' || stage === 'publication_incomplete' || c.published === true) {
-      return {...state, label:'Publicerat paket · verifiering återstår', pendingRequirements:true, test:'current', live:'',
+      return {...state, label:'Publicerat paket · verifiering återstår', pendingRequirements:true, test:'current', live:sha(c.publishedSha)?'current':'',
         detail:c.remaining?.join(' · ') || 'Verifiera källändringen och uppdragets individuella releasekrav.'};
     }
     if (['dev_only','empty_merge','withdrawn'].includes(stage))
@@ -42,6 +42,25 @@
     if (result.state === 'inconsistent')
       return {...state,label:'Kandidatlåset avviker',tone:'bad',test:'blocked'};
     return state;
+  }
+  function mergedState(result,readOnly){
+    const model=candidateState(result,readOnly);
+    const evidence=result.devEvidence;
+    const devTest=evidence?.ci==='success'?'done':'current';
+    const dev=evidence?.deployed===true?'done':'current';
+    if(model.history && model.live==='done' && (devTest!=='done'||dev!=='done')){
+      return {...model,history:false,devTest,dev,label:'Publicerad i LIVE · DEV-kvitto återstår',tone:'wait',
+        detail:[model.detail,devTest!=='done'?'Verifiera DEV-testet.':'',dev!=='done'?'Verifiera DEV-publiceringen.':''].filter(Boolean).join(' ')};
+    }
+    return {...model,devTest,dev};
+  }
+  function livePrState(pr,details,ci){
+    const same=details?.pullRequest?.baseRef==='main' && details.pullRequest.headSha===pr.head.sha;
+    const conflict=same && (details.pullRequest.mergeable===false || details.pullRequest.mergeableState==='dirty');
+    const label=conflict?'Mergekonflikt i LIVE':pr.draft?'Utkast till LIVE-kandidat':
+      ci==='failed'?'LIVE-test misslyckades':'LIVE-kandidat · verifiering återstår';
+    return {label,tone:conflict||ci==='failed'?'bad':'wait',ready:pr.draft?'current':'done',
+      test:ci==='failed'?'blocked':ci==='success'?'done':pr.draft?'':'current',live:conflict?'blocked':''};
   }
   function developmentState({pr, details, state, label, url, fresh, mergeable, eligible, baseVerified, ready, conflict}) {
     let stage=label;
@@ -68,12 +87,12 @@
   function recordedPublication(result, number, source, receipt, main) {
     const c=result.candidate;
     if (result.state!=='grouped' || c?.stage!=='group_published' || !main?.verified ||
-        main.sha!==main.publishedSha || main.publishedSha!==receipt?.published ||
+        c.remaining?.length || main.sha!==main.publishedSha || main.publishedSha!==receipt?.published ||
         !sha(receipt.merge) || c.releasePr!==receipt.releasePr ||
         !receipt.sources.some(s=>s.pr===number && s.source===source && s.tested===result.testedDevSha &&
           s.journal===result.issue?.number && s.scope==='documentation')) return result;
-    return {...result, candidate:{...c, stage:'published', published:true, publishedSha:main.publishedSha,
+    return {...result, devEvidence:result.devEvidence || {ci:'success',deployed:true}, candidate:{...c, stage:'published', published:true, publishedSha:main.publishedSha,
       liveMergeSha:receipt.merge, remaining:[]}};
   }
-  window.olympiaCardState = {candidateState,developmentState,recordedPublication};
+  window.olympiaCardState = {candidateState,mergedState,developmentState,livePrState,recordedPublication};
 })();

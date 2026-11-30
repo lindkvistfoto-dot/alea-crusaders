@@ -180,6 +180,8 @@ function renderCandidateSummary(node){
  if(!summary||!card)return;
  const badge=card.querySelector('.pr-summary .pill');
  if(badge){badge.textContent=summary.label;badge.className='pill '+summary.state}
+ const dev=card.querySelector('[data-dev-publication]');
+ if(dev)dev.textContent=summary.dev==='done'?'Mergad och publicerad':'Mergad · publicering ej verifierad';
  const reason=card.querySelector('[data-live-reason]');
  if(reason){
   reason.textContent=summary.tone==='bad'||summary.pendingRequirements ? summary.detail : '';
@@ -190,7 +192,7 @@ function renderCandidateSummary(node){
  }
 }
 function applyCandidate(node,result){
- const model=window.olympiaCardState.candidateState(result,previewReadOnly);
+ const model=window.olympiaCardState.mergedState(result,previewReadOnly);
  candidateSummaries.set(node,{...model,state:model.tone});
  renderCandidateSummary(node);
  return model;
@@ -240,6 +242,8 @@ window.olympiaV2CheckCandidateStatuses=async(selected=null)=>{
      // Link only a candidate returned by the verified server diagnostic.
      // Do not infer parentage from PR titles, branch names, or numbers.
      const grouped=model.grouped;
+     const relation=node.closest('[data-pr]')?.querySelector('[data-live-child]');
+     if(relation)relation.remove();
      if(!grouped&&!model.history&&Number.isSafeInteger(candidate?.releasePr)&&candidate.releasePr>0){
       const parentCard=node.closest('[data-pr]');
       if(parentCard){
@@ -344,7 +348,7 @@ window.olympiaV2CheckCandidateStatuses=async(selected=null)=>{
       node.append(details);
      }
      window.olympiaV2PlaceCard?.(node,model);
-    }catch(error){candidateCacheUntil.delete(node);if(node.isConnected){node.textContent='LIVE-status kunde inte hämtas eller verifieras. '+explainConnection(error);applyCandidate(node,{message:node.textContent})}if(selected)throw error}
+    }catch(error){candidateCacheUntil.delete(node);if(node.isConnected){node.textContent='LIVE-status kunde inte hämtas eller verifieras. '+explainConnection(error);window.olympiaV2PlaceCard?.(node,applyCandidate(node,{message:node.textContent}))}if(selected)throw error}
     finally{renderingCandidates.delete(node)}
  };
  await Promise.all(Array.from({length:Math.min(2,targets.length)},async()=>{while(cursor<targets.length){const node=targets[cursor++];await runOne(node)}}));

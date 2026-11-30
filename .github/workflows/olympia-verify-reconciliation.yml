@@ -18,6 +18,7 @@ jobs:
         with:
           filter: blob:none
       - run: python scripts/olympia/rehearse-candidate.py --fetch --verify supabase/functions/olympia-control/integrated-sources.json
+      - run: python scripts/olympia/rehearse-candidate.py --fetch --verify supabase/functions/olympia-control/integrated-current.json
       - run: python scripts/olympia/rehearse-candidate.py --fetch --verify olympia-v2/release-receipts.json
       - uses: denoland/setup-deno@v2
         with:
