@@ -33,7 +33,21 @@ describe('LIVE migration history recovery', () => {
     const historical = new Set(manifest.historical_migrations.map((migration) => migration.active_marker.split('/').at(-1)));
     const expected = [...historical, ...manifest.pending_candidate_migrations].sort();
     expect(activeFiles).toEqual(expected);
-    expect(manifest.pending_candidate_migrations).toHaveLength(10);
+    expect(manifest.pending_candidate_migrations).toHaveLength(18);
+    const mapMigrations = [
+      ['20261117070000_arcane_object_library.sql', 'f12bcd983139865306cc7a742ef325c7965a788f5aa981ea33786fe8d6eb08be'],
+      ['20261117225000_arcane_kartakademin.sql', 'af947204424eb164e5b685832a42299ffae511b8d59db3b60f99e43f28491250'],
+      ['20261121143000_kartakademin_light_surfaces.sql', '225549331f6e419a6c523705657bdfc568669eda681a4d2231537647c1252829'],
+      ['20261121162549_arcane_polygon_studio_operations.sql', '82ca533a553e4ac7a570d0d8f6b0ed2352bd7d7806a6b8b0b5a9b36157de4a94'],
+      ['20261121164630_arcane_polygon_explicit_replay.sql', '1eaa2dbd15b9cf4f9f46279216916cdb02c462e582e3be56f72b7b4e5fac4b8c'],
+      ['20261122212206_adventure_map_figures.sql', '1dbf9b473fd3b2af735db628128d8c115438738bc89cb55c73d005755683660f'],
+      ['20261122224535_adventure_player_projection.sql', 'c229f68d5e519b5c0264d5750d1436cec4726216f3002c3917b4a66e6ad51a89'],
+      ['20261122225242_adventure_preview_lighting.sql', '63dc17262b8116364b00b4693d41f20825e381bf036f7e18daf07740a34eb68b'],
+    ];
+    for (const [name, sha256] of mapMigrations) {
+      const sql = await readFile(resolve(migrationsDir, name));
+      expect(createHash('sha256').update(sql).digest('hex')).toBe(sha256);
+    }
     const trophyArt = await readFile(resolve(migrationsDir, '20261129105521_trophy_room_art_recovery.sql'));
     expect(createHash('sha256').update(trophyArt).digest('hex')).toBe('ec113099030ef8493ffefde6394f65164b06dcdb66e31dd02f991cbfcc38ca8f');
     const awardTier = await readFile(resolve(migrationsDir, '20261129233724_honor_grant_award_tier.sql'));
