@@ -35,6 +35,7 @@ function harness({failAfterLock=false}={}){
   throw Error('Unexpected GitHub call '+path);
  };
  const deps={
+  automaticReleaseScope:async()=>null,
   checkLiveBaseDependencies:async()=>null,
   Deno:{env:{get:key=>key==='SUPABASE_URL'?'https://wkiuyklzzroavclnsxna.supabase.co':'enabled'}},OWNER:'example',REPO:'repo',
   workItem:async()=>({id:'PR-502',pr_number:502}),

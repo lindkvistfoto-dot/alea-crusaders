@@ -165,7 +165,7 @@ window.olympiaV2InvalidateCandidateStatuses=()=>{
  document.querySelectorAll('#cards [data-candidate-status]').forEach(node=>candidateCacheUntil.delete(node));
 };
 const renderingCandidates=new WeakSet();
-const lifecycleLabels={content_present:'Ingen ny koddifferens',preparing:'Förbereds',building:'Byggs',verifying:'Verifieras',ready_for_review:'Klar för granskning',blocked:'Blockerad',approved:'Beslut registrerat',publishing:'Publiceras',awaiting_publication:'Inväntar publicering',failed:'Misslyckad',stale:'Inaktuell',superseded:'Ersatt',cancelled:'Avbruten'};
+const lifecycleLabels={dev_only:'Klart i DEV',empty_merge:'Ingen ny DEV-ändring',content_present:'Ingen ny koddifferens',preparing:'Förbereds',building:'Byggs',verifying:'Verifieras',ready_for_review:'Klar för granskning',blocked:'Blockerad',approved:'Beslut registrerat',publishing:'Publiceras',awaiting_publication:'Inväntar publicering',failed:'Misslyckad',stale:'Inaktuell',superseded:'Ersatt',cancelled:'Avbruten'};
 function candidatePreviewLink(candidate){
  try{
   const url=new URL(candidate.previewUrl);
@@ -299,12 +299,13 @@ window.olympiaV2CheckCandidateStatuses=async(selected=null)=>{
        const run=document.createElement('a');run.className='action';run.href=workflowRunUrl;run.target='_blank';run.rel='noopener noreferrer';run.textContent='Visa misslyckad körning';node.append(run);
       }
       const staleBaseline=candidate.reasonCode==='LIVE_BASELINE_CHANGED'||candidate.reasonCode==='CANDIDATE_HEAD_UNATTESTED';
+      const incomplete=candidate.reasonCode==='CANDIDATE_REQUEST_INCOMPLETE';
       const blockedRun=candidate.reasonCode==='CANDIDATE_WORKFLOW_BLOCKED';
-      if((staleBaseline||(blockedRun&&(candidate.releasePr||candidate.releasePrNotCreated===true)))&&candidate.blocked&&Number.isSafeInteger(result.issue?.number)&&result.issue.number>0){
-       const rebuild=document.createElement('button');rebuild.type='button';rebuild.disabled=previewReadOnly;rebuild.className='action';rebuild.textContent=blockedRun?'Återuppta blockerad LIVE-kandidat':'Skapa ny LIVE-kandidat från aktuell LIVE';node.append(rebuild);
+      if((incomplete||staleBaseline||(blockedRun&&(candidate.releasePr||candidate.releasePrNotCreated===true)))&&candidate.blocked&&Number.isSafeInteger(result.issue?.number)&&result.issue.number>0){
+       const rebuild=document.createElement('button');rebuild.type='button';rebuild.disabled=previewReadOnly;rebuild.className='action';rebuild.textContent=incomplete?'Återställ byggbeställningen':blockedRun?'Återuppta blockerad LIVE-kandidat':'Skapa ny LIVE-kandidat från aktuell LIVE';node.append(rebuild);
        rebuild.addEventListener('click',async()=>{
         if(busy||!verified)return;
-        const order=blockedRun?'Återuppta den blockerade kandidaten':'Skapa en ny verifierad LIVE-kandidat';
+        const order=incomplete?'Återställ byggbeställningen på samma journal':blockedRun?'Återuppta den blockerade kandidaten':'Skapa en ny verifierad LIVE-kandidat';
         if(!confirm(order+' för PR #'+number+' från aktuell main? Ingen ändring publiceras till LIVE.'))return;
         busy=true;rebuild.disabled=true;line.textContent='Bygger om kandidaten mot aktuell LIVE-bas…';
         try{
