@@ -34,6 +34,12 @@ export function openConversation({page,notice,feedback,peer,inbox,isActive,secti
       const img=node('img','');img.src=by?.portrait || neutralPortrait;img.alt='';header.append(img);
       header.append(node('b','',by?.name || (mine?'Du':'Deltagare')));el.append(header);
     }
+    if (m.event_type === 'honor-granted' && m.destination === 'trophy-room' && !m.sender_id) {
+      const art = node('div','party-honor-art');
+      art.hidden = true;
+      el.append(art);
+      window.ArcaneAwardRenderer?.mountGrantedMessage(art, m.event_ref).catch(() => {});
+    }
     if(m.title) el.append(node('strong','party-event-title',(m.icon_key==='award'?'✦ ':'')+m.title));
     el.append(node('p','',m.body));
     if(m.destination==='trophy-room'){

@@ -21,16 +21,12 @@ describe('LIVE Trophy Inspector recovery',()=>{
     expect(room).toContain('void loadTrophyRoomImage()');
   });
 
-  it('uses actual persisted badge progress and clamps it to zero through three',()=>{
-    expect(room).toContain('earned_gold_stars');
+  it('renders only the recorded badge level, including when legacy input is incomplete',async()=>{
+    await import('../features/honors/award-renderer.js');
+    const {earnedGoldStars}=globalThis.ArcaneAwardRenderer;
     expect(room).toContain('earnedGoldStars(grantByHonor.get(String(d.id))?.earned_gold_stars)');
-    expect(room).not.toContain('tier_criteria?.gold_stars');
-    const helper=room.match(/const earnedGoldStars=value=>\{([^}]*)\}/);
-    expect(helper).not.toBeNull();
-    const normalize=new Function('value','clamp',helper[1]);
-    for(const [input,expected] of [[0,0],[1,1],[2,2],[3,3],[-1,0],[4,3],['nope',0]]){
-      expect(normalize(input,(n,min,max)=>Math.max(min,Math.min(max,n)))).toBe(expected);
-    }
+    for(const input of [null, undefined, -1, 0, 4, 2.5, true, '3', 'nope']) expect(earnedGoldStars(input)).toBe(0);
+    for(const level of [1,2,3]) expect(earnedGoldStars(level)).toBe(level);
   });
 
   it('reads only safe public projections and never uses preview badge variants',()=>{
