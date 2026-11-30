@@ -43,6 +43,11 @@
       "testedDevSha": "117d57aa5a1c0634c0cb827b8f1d5c54726591e1"
     },
     {
+      "issue": 967,
+      "sourcePr": 964,
+      "testedDevSha": "8fe6bbcf14f960c2359aec3decd78da5cfdb48db"
+    },
+    {
       "issue": 1008,
       "sourcePr": 1005,
       "testedDevSha": "e479d13512546fb17cc1974af4995641b4c599da"
