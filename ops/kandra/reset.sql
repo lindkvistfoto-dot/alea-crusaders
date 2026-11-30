@@ -94,15 +94,12 @@ begin
  if current_setting('transaction_isolation')<>'serializable' or confirmation is distinct from 'ÅTERSTÄLL KANDRA' then
    raise exception 'A deliberate serializable Kandra reset is required';end if;
  perform pg_advisory_xact_lock(hashtextextended(c::text,0));
- if observed is distinct from kandra.fingerprint(c,part) then raise exception 'Kandra changed: review again'; end if;
- if part in ('all','combat') then
-  -- Release only turn pointers to non-baseline actors in this same campaign, before FK checks.
-  update public.combat_instances f set active_actor_id=null,active_responder_id=null
-   where f.campaign_id=c and exists(select from public.combatants actor where actor.campaign_id=c and
-    actor.id in (f.active_actor_id,f.active_responder_id) and not exists (
-    select from kandra.baseline b,jsonb_array_elements(b.snapshot) x
-    where b.rel='public.combatants'::regclass and x->>'id'=actor.id::text));
+ if not exists(select from kandra.installation where version=3) then raise exception 'Register fixture keys first'; end if;
+ if current_setting('kandra_test.rehearsal',true) is distinct from 'rollback'
+    and exists(select from public.game_sessions where campaign_id=c and status='active') then
+   raise exception 'An active Kandra session is protected';
  end if;
+ if observed is distinct from kandra.fingerprint(c,part) then raise exception 'Kandra changed: review again'; end if;
  perform kandra.trim_extras(c,part);
  for a in select * from kandra.baseline where part='all' or area=part order by case when rel='public.adventure_hex_state'::regclass then 12.5 else ordinal end loop
   -- Reconcile natural notification side effects before restoring sender/recipient history.

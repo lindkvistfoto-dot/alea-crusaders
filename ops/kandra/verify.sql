@@ -3,7 +3,8 @@ begin isolation level serializable;
 set local lock_timeout='3s';
 set local statement_timeout='35s';
 select kandra.assert_dev(kandra.campaign());
-select pg_advisory_xact_lock(hashtextextended(kandra.campaign()::text,0));
+\ir reset-preflight.sql
+set local kandra_test.rehearsal='rollback';
 do $ids$
 declare c uuid:=kandra.campaign(); u uuid; k text;
 begin
@@ -51,6 +52,7 @@ begin
  -- The baseline is established inside this transaction only. This preserves manual progress on exit.
  perform kandra.reset(c,'all',kandra.fingerprint(c),'ÅTERSTÄLL KANDRA');
  before_state:=kandra.fingerprint(c);
+ perform set_config('kandra_test.baseline',before_state,true);
  perform set_config('request.headers','{"x-client-info":"alea-adventure-combat"}',true);
  select id into strict encounter from public.combat_instances where campaign_id=c and map_id=kandra.id('map-krypta') and status='active';
  perform set_config('request.jwt.claim.sub',kandra.id('user-sl')::text,true);
@@ -60,7 +62,17 @@ begin
  if (select count(*) from public.combatants a join public.adventure_map_figures f on f.id::text=a.source_instance_key
     where a.combat_id=encounter and f.session_id=meeting_key and (a.q,a.r)=(f.q,f.r))<>2 then raise exception 'Encounter positions changed';end if;
  update public.combatants set current_kp=1 where campaign_id=c and combat_id=encounter and id=kandra.id('crypt-actor-vakt');
- update public.adventure_map_figures set q=q-1 where campaign_id=c and id=kandra.id('figure-krigare');
+ declare street uuid:=kandra.id('map-gata'); figure uuid:=kandra.id('figure-krigare'); epoch int;
+ begin
+  select (public.read_adventure_hex(street,meeting_key,true)->>'epoch')::int into strict epoch;
+  perform public.command_adventure_hex(street,meeting_key,epoch,'setting','{"key":"grid","value":"always"}');
+  if public.read_adventure_hex(street,meeting_key,true)->'prefs'->>'grid' is distinct from 'always' then raise exception 'Hex preference failed'; end if;
+  select (public.read_adventure_hex(street,meeting_key,true)->>'epoch')::int into strict epoch;
+  perform public.command_adventure_hex(street,meeting_key,epoch,'move',jsonb_build_object('id',figure,'from','[2,4]'::jsonb,'path','[[1,4]]'::jsonb));
+  if not exists(select from public.adventure_map_figures where campaign_id=c and id=figure and (q,r)=(1,4)) then raise exception 'Hex move failed'; end if;
+ end;
+ if not exists(select from public.combat_instances where id=encounter and campaign_id=c and
+     initiative->'order'->>0=kandra.id('crypt-actor-vakt')::text) then raise exception 'Initiative order changed'; end if;
  delete from public.messenger_messages where request_id=kandra.id('letter-after') and thread_id in (select id from public.messenger_threads where campaign_id=c);
  begin
   insert into public.honor_grants(honor_id,character_id,granted_by) values(kandra.id('honor-brons'),kandra.id('char-krigare'),kandra.id('user-sl'));
@@ -83,11 +95,13 @@ begin
  if (select data->'live'->>'KP' from public.characters where campaign_id=c and id=kandra.id('char-krigare'))<>'2' then raise exception 'Partial reset touched character';end if;
  perform kandra.reset(c,'all',kandra.fingerprint(c),'ÅTERSTÄLL KANDRA');
  perform kandra.reset(c,'all',kandra.fingerprint(c),'ÅTERSTÄLL KANDRA');
+ if not exists (select from public.messenger_messages where seq=msg and request_id=kandra.id('rehearsal-note')) then
+    raise exception 'A message outside the registered snapshot was removed'; end if;
  if kandra.fingerprint(c)<>before_state then raise exception 'Reset not deterministic';end if;
  begin perform kandra.reset(gen_random_uuid(),'all',before_state,'ÅTERSTÄLL KANDRA');raise exception 'Wrong campaign reset accepted';
  exception when insufficient_privilege then null;end;
 end $rehearsal$;
-select jsonb_build_object('suite','kandra-v1','status','pass','transaction','rollback','baselineTables',(select count(*) from kandra.baseline),
+select jsonb_build_object('suite','kandra-v3','baseline',current_setting('kandra_test.baseline'),'restored',kandra.fingerprint(kandra.campaign()),'status','pass','transaction','rollback','baselineTables',(select count(*) from kandra.baseline),
  'checks',jsonb_build_array('ordinary owner SL','owner as player','own and peer character','gallery projection','role isolation',
- 'between meetings','combat pauses and resumes with positions','duplicate award denied','restored historical message and combat HP','targeted reset','stale approval','full reset twice','wrong campaign')) as result;
+ 'between meetings','combat pauses and resumes with positions','duplicate award denied','restored historical message and combat HP','hex settings and movement RPC','initiative order','unregistered message preserved','targeted reset','stale approval','full reset twice','wrong campaign')) as result;
 rollback;
