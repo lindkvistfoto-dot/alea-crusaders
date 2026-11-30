@@ -11,7 +11,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-
 function fail(message) { throw new Error(message); }
 function sha256(bytes) { return createHash('sha256').update(bytes).digest('hex'); }
 function authHeaders(key, extra = {}) {
-  return { apikey: key, authorization: `Bearer ${key}`, ...extra };
+  return key.startsWith('sb_secret_') ? { apikey: key, ...extra } :
+    { apikey: key, authorization: `Bearer ${key}`, ...extra };
 }
 function objectUrl(base, path) {
   return `${base.replace(/\/$/, '')}/storage/v1/object/${BUCKET}/${path.split('/').map(encodeURIComponent).join('/')}`;
@@ -34,9 +35,9 @@ async function storageRead(base, key, path, fetchImpl) {
 }
 async function verifiedBytes(base, key, image, fetchImpl, {allowMissing = false} = {}) {
   const response = await storageRead(base, key, image.webp_path, fetchImpl);
-  if (!response.ok && allowMissing && response.status === 404) {
+  if (!response.ok && allowMissing && (response.status === 404 || response.status === 400)) {
     const error = await response.clone().json().catch(() => ({}));
-    if (error.code === 'NoSuchKey') return null;
+    if (error.code === 'NoSuchKey' && (response.status === 404 || String(error.statusCode) === '404')) return null;
   }
   if (!response.ok) fail(`Storage read failed for ${image.asset_key} (${response.status}).`);
   const bytes = Buffer.from(await response.arrayBuffer());
