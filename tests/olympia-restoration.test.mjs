@@ -7,7 +7,7 @@ import { baseDependencyBlocker, verifyInventory, requirementMessage } from '../s
 import { claimDecision, claimed, replacementLabel } from '../supabase/functions/olympia-control/journal.ts';
 import '../supabase/functions/_shared/olympia-ci.js';
 
-import { candidateReports, deliveredFiles, publicationReceipt } from '../supabase/functions/olympia-control/reconciliation.ts';
+import { candidateReports, deliveredFiles, publicationReceipt, withdrawnJournal, withdrawnCandidate } from '../supabase/functions/olympia-control/reconciliation.ts';
 
 const src = readFileSync(new URL('../supabase/functions/olympia-control/index.ts', import.meta.url), 'utf8');
 const section = (from, to) => src.slice(src.indexOf(from), src.indexOf(to, src.indexOf(from)));
@@ -69,7 +69,7 @@ function scenario() {
     if (path.endsWith('/pulls/45/merge')) {test.merges++; test.events.push('merge'); return {merged:true,sha:'e'.repeat(40)};}
     throw Error('Missing GitHub fixture '+path);
   };
-  const deps = { integrated: {sources: []}, decisionJournal: async()=>[], candidateReports, deliveredFiles, publicationReceipt, baseDependencyBlocker, gh, replacementLabel, ghReadWithRetry:gh, githubToken:async()=> 'test-only', appBotLogin:async()=> 'olympia[bot]',
+  const deps = { integrated: {sources: []}, decisionJournal: async()=>[], withdrawnJournal, withdrawnCandidate, candidateReports, deliveredFiles, publicationReceipt, baseDependencyBlocker, gh, replacementLabel, ghReadWithRetry:gh, githubToken:async()=> 'test-only', appBotLogin:async()=> 'olympia[bot]',
     readPreviewReceipt, assessCi:globalThis.olympiaCiValidation.assess, verifyInventory, readPublication, claimDecision, claimed, requirementMessage,
     verifiedCandidatePreview:async(_token,sha)=>checkPreview(url,sha), isTransientCandidateReadError:()=>false,
     item, user:{id:'zeus-test',email:'zeus@example.invalid'}, token:'test-only', OWNER:'test',REPO:'test',
@@ -237,12 +237,15 @@ describe('isolated DEV session boundary',()=>{
   const js=stripTypeScriptTypes(prefix+' return fail("unexpected action",400); } catch {return fail("error",500)} }',{mode:'transform'});
   const authenticate=new Function('Deno','createClient','isAllowedOrigin','json','fail','PR_PREVIEW_ORIGIN',js+';return handleRequest');
   const origin='https://development.alea-crusaders.pages.dev';
-  async function session({project='wkiuyklzzroavclnsxna',email='zeus@example.invalid',confirmed=true,bearer='fixture',host=origin}={}) {
+  async function session({project='wkiuyklzzroavclnsxna',email='zeus@example.invalid',confirmed=true,bearer='fixture',host=origin,authStatus=null}={}) {
     const env={SUPABASE_URL:'https://'+project+'.supabase.co',SUPABASE_ANON_KEY:'fixture',OLYMPIA_ZEUS_EMAIL:'zeus@example.invalid'};
     const body=(payload,status=200)=>({payload,status});
-    const runner=authenticate({env:{get:k=>env[k]}},()=>({auth:{getUser:async()=>({data:{user:{email,email_confirmed_at:confirmed?'today':null}}})}}),value=>value===origin,body,(message,status)=>body({message},status),/^https:\/\/[0-9a-f]{8}\./);
+    const runner=authenticate({env:{get:k=>env[k]}},()=>({auth:{getUser:async()=>{if(authStatus==='timeout')throw Error('timeout');return {data:{user:{email,email_confirmed_at:confirmed?'today':null}},error:authStatus?(typeof authStatus==='object'?authStatus:{status:authStatus}):null}}}}),value=>value===origin,body,(message,status)=>body({message},status),/^https:\/\/[0-9a-f]{8}\./);
     return runner(new Request(origin,{method:'POST',headers:{Origin:host,Authorization:bearer?'Bearer '+bearer:''},body:JSON.stringify({action:'session_check'})}));
   }
+  it.each([[504,503],[429,503],['timeout',503],[{status:400,code:'bad_jwt'},401],[401,401],[403,401]])('classifies Auth failure %s before checking the account',async(authStatus,expected)=>{
+    expect((await session({authStatus})).status).toBe(expected);
+  });
   it('accepts only a confirmed allowed account in the DEV project',async()=>{
     expect((await session()).status).toBe(200);
     for(const invalid of [{confirmed:false},{email:'other@example.invalid'},{project:'wbmosmkirsitkonejzpg'},{bearer:''},{host:'https://example.invalid'}])

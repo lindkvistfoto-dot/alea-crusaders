@@ -38,6 +38,7 @@ def trial(browser, url, width, height, preview_ok):
     verified_prs = []
     delayed_status = []
     hold_next = False
+    auth_outage = True
     candidate_blocked = True
     mergeability_probe = None
     page.on("pageerror", lambda error: errors.append(str(error)))
@@ -52,7 +53,7 @@ def trial(browser, url, width, height, preview_ok):
               "body": "Underlag för Zeus granskning av databassteget till OLYMPIA PR-987. Den här PR:n är ett utkast mot main."}
     old_search = []
     def route(request):
-        nonlocal alert_reads, hold_next
+        nonlocal alert_reads, hold_next, auth_outage
         if request.request.url.startswith("http://127.0.0.1:"):
             return request.continue_()
         if "/functions/v1/olympia-control" not in request.request.url:
@@ -60,6 +61,10 @@ def trial(browser, url, width, height, preview_ok):
         action = request.request.post_data_json["action"]
         actions.append(action)
         result = {"ok": True}
+        if action == "session_check" and auth_outage:
+            auth_outage = False
+            return request.fulfill(status=503, json={"ok":False,"message":"Supabase Auth är tillfälligt otillgängligt (503)."},
+                                   headers={"Access-Control-Allow-Origin":"*"})
         if action == "pull_request_list":
             result.update(developmentSha=development_sha,pullRequests=[pr, review, {**pr, "number":971, "title":"Grön CI med mergekonflikt"},
                                        {**pr,"number":46,"title":"DEV-status under omräkning"}], historicalCandidates=[{"number": 930, "title": "Äldre bas", "body": "- Source DEV PRs: #927"},
@@ -147,6 +152,9 @@ def trial(browser, url, width, height, preview_ok):
     page.route("**/*", route)
     try:
         page.goto(url)
+        page.locator("#connection-health").get_by_text("Supabase Auth svarar inte just nu.", exact=False).wait_for()
+        assert "pull_request_list" not in actions
+        page.locator("#refresh").click()
         conflict = page.locator("[data-pr='971']")
         conflict.locator("summary .pill").get_by_text("Godkänd CI · mergekonflikt i DEV",exact=True).wait_for()
         assert conflict.locator(".progress .step").nth(1).get_attribute("class") == "step done"

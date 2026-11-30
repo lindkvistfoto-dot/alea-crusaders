@@ -24,6 +24,15 @@ export interface CandidateStatus {
   nextAction?: string;
 }
 
+export function withdrawnJournal(issue: { state?: string, state_reason?: string | null }) {
+  return issue.state === "closed" && issue.state_reason === "not_planned";
+}
+
+export const withdrawnCandidate: CandidateStatus = {
+  ready: false, blocked: false, stage: "withdrawn",
+  message: "LIVE-ärendet har avslutats utan fortsatt kandidatbeställning.",
+};
+
 const sha = /^[a-f0-9]{40}$/;
 
 export async function collectPages(read: (page: number) => Promise<any[]>) {

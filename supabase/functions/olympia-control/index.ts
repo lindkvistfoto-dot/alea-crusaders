@@ -1,5 +1,5 @@
 import integrated from "./integrated-sources.json" with { type: "json" };
-import { type CandidateStatus, candidateReports, collectPages, deliveredFiles, integratedSource, publicationReceipt } from "./reconciliation.ts";
+import { type CandidateStatus, candidateReports, collectPages, deliveredFiles, integratedSource, publicationReceipt, withdrawnCandidate, withdrawnJournal } from "./reconciliation.ts";
 import { claimed, claimDecision, replacementLabel } from "./journal.ts";
 import { baseDependencyBlocker, hasBaseDependencies, verifyInventory, requirementMessage } from "./requirements.ts";
 import { readPublication, checkPreview, readPreviewReceipt, cloudflareCheckUrl } from "./publication.ts";
@@ -112,7 +112,7 @@ async function githubToken(decision: string) {
   const tokenUrl = "https://api.github.com/app/installations/" + encodeURIComponent(installationId) + "/access_tokens";
   const tokenHeaders = { "Accept": "application/vnd.github+json", "Authorization": "Bearer " + jwt, "X-GitHub-Api-Version": "2022-11-28", "Content-Type": "application/json" };
   const res = await fetch(tokenUrl, {
-    method: "POST", headers: tokenHeaders, body: JSON.stringify({ permissions, repository_ids: [1403008145] }),
+    signal: AbortSignal.timeout(8000), method: "POST", headers: tokenHeaders, body: JSON.stringify({ permissions, repository_ids: [1403008145] }),
   });
   if (!res.ok) {
     const failure = await res.json().catch(() => ({}));
@@ -138,11 +138,15 @@ async function gh(token: string, path: string, init: RequestInit = {}) {
   } catch (_error) {
     throw new Error("GITHUB_REQUEST_FAILED_NETWORK");
   }
-  const data = await res.json().catch(() => ({}));
+  const data = await res.json().catch(error => {
+    if (error instanceof SyntaxError) return {};
+    throw new Error("GITHUB_REQUEST_FAILED_NETWORK");
+  });
   if (!res.ok) {
     const rateLimitReset = res.headers.get("x-ratelimit-reset");
-    const rateLimited = res.status === 403 &&
-      (res.headers.get("x-ratelimit-remaining") === "0" || /API rate limit exceeded/i.test(String(data.message || "")));
+    const retryAfter = Number(res.headers.get("retry-after"));
+    const rateLimited = [403, 429].includes(res.status) &&
+      (retryAfter > 0 || (res.status === 429 && Boolean(rateLimitReset)) || res.headers.get("x-ratelimit-remaining") === "0" || /(?:API|secondary) rate limit/i.test(String(data.message || "")));
     if (res.status === 403) {
       console.error("OLYMPIA GitHub read denied", JSON.stringify({
         method: init.method || "GET",
@@ -157,7 +161,10 @@ async function gh(token: string, path: string, init: RequestInit = {}) {
     if (init.method === "PUT" && /\/pulls\/[0-9]+\/merge$/.test(path)) {
       console.error("OLYMPIA GitHub merge rejected", JSON.stringify({ status: res.status, reason: String(data.message || "unknown").slice(0, 240) }));
     }
-    if (rateLimited) throw new Error("GITHUB_RATE_LIMITED_" + (rateLimitReset || ""));
+    if (rateLimited) {
+      const retryAt = retryAfter > 0 ? Math.ceil(Date.now() / 1000 + retryAfter) : 0;
+      throw new Error("GITHUB_RATE_LIMITED_" + (Math.max(retryAt, Number(rateLimitReset) || 0) || ""));
+    }
     throw new Error("GITHUB_REQUEST_FAILED_" + res.status);
   }
   return data;
@@ -297,6 +304,7 @@ async function autoPrepareLiveCandidate(token: string, number: number, actor: st
     if (existing || issues.length < 100) break;
     if (page === 20) throw new Error("AUTO_CANDIDATE_ISSUE_SCAN_INCOMPLETE");
   }
+  if (existing && existing.state === "closed") return { state: "closed", message: "Det tidigare kandidatbeslutet är avslutat." };
   const issue = existing || await gh(token, repoPath + "/issues", {
     method: "POST",
     body: JSON.stringify({ title: title(item, "pandoras_ask"), body: issueBody(item, {
@@ -313,6 +321,7 @@ async function appBotLogin() {
   if (!appId || !privateKey) throw new Error("OLYMPIA_BACKEND_NOT_CONFIGURED");
   const jwt = await appJwt(appId, privateKey);
   const res = await fetch("https://api.github.com/app", {
+    signal: AbortSignal.timeout(8000),
     headers: { "Accept": "application/vnd.github+json", "Authorization": "Bearer " + jwt, "X-GitHub-Api-Version": "2022-11-28" },
   });
   if (!res.ok) throw new Error("GITHUB_APP_IDENTITY_FAILED");
@@ -882,6 +891,7 @@ async function inspectCandidate(token: string, item: any, issueNumber: number, t
       !["- Beslut: PANDORAS ASK", "- Beslut: RELEASEPAKET"].some(value => decisionBody.includes(value))) {
     throw new Error("CANDIDATE_DECISION_MISMATCH");
   }
+  if (withdrawnJournal(issue)) return withdrawnCandidate;
   const comments = await candidateComments(token, issueNumber);
   const reports = candidateReports(comments, testedDevSha);
   const report = reports[0];
@@ -1137,14 +1147,30 @@ async function handleRequest(req: Request): Promise<Response> {
     const supabaseKey = Deno.env.get("SUPABASE_ANON_KEY") || Deno.env.get("SUPABASE_PUBLISHABLE_KEY");
     const allowedEmail = Deno.env.get("OLYMPIA_ZEUS_EMAIL")?.trim().toLowerCase();
     if (supabaseUrl !== "https://wkiuyklzzroavclnsxna.supabase.co" || !supabaseKey || !allowedEmail) return fail("Zeus-autentisering är inte konfigurerad i DEV.", 503);
-    const client = createClient(supabaseUrl, supabaseKey, { auth: { persistSession: false, autoRefreshToken: false } });
-    const { data: authData, error: authError } = await client.auth.getUser(bearer);
+    const boundedFetch: typeof fetch = (input, init) => {
+      const deadline = AbortSignal.timeout(8000);
+      const signal = init?.signal ? AbortSignal.any([init.signal, deadline]) : deadline;
+      return fetch(input, { ...init, signal });
+    };
+    const client = createClient(supabaseUrl, supabaseKey, {
+      global: { fetch: boundedFetch }, auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const { data: authData, error: authError } = await client.auth.getUser(bearer).catch(() => ({
+      data: { user: null }, error: { status: 503 },
+    }));
+    if (authError) {
+      if ([401, 403].includes(Number(authError.status)) ||
+          (Number(authError.status) === 400 && "code" in authError &&
+            ["bad_jwt", "session_not_found", "session_expired"].includes(String(authError.code))))
+        return fail("Supabase Auth avvisade inloggningen (401).", 401);
+      return fail("Supabase Auth är tillfälligt otillgängligt (503). Försök igen.", 503);
+    }
     const user = authData?.user;
-    if (authError || !user || !user.email_confirmed_at || user.email?.toLowerCase() !== allowedEmail) {
+    if (!user || !user.email_confirmed_at || user.email?.toLowerCase() !== allowedEmail) {
       return fail("Kontot är inte auktoriserat att fatta OLYMPIA-beslut.", 403);
     }
     const ideaClient = createClient(supabaseUrl, supabaseKey, {
-      global: { headers: { Authorization: auth } },
+      global: { headers: { Authorization: auth }, fetch: boundedFetch },
       auth: { persistSession: false, autoRefreshToken: false },
     });
 
@@ -1163,6 +1189,7 @@ async function handleRequest(req: Request): Promise<Response> {
       const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
       if (!serviceRoleKey) return fail("OLYMPIA alert storage is not configured.", 503);
       const alertClient = createClient(supabaseUrl, serviceRoleKey, {
+        global: { fetch: boundedFetch },
         auth: { persistSession: false, autoRefreshToken: false },
       });
       if (data.action === "system_alert_list") {
@@ -1430,7 +1457,7 @@ async function handleRequest(req: Request): Promise<Response> {
           for (const candidateIssue of issues) {
             const body = String(candidateIssue.body || "");
             if (!candidateIssue.pull_request && candidateIssue.user?.login === appLogin &&
-                candidateIssue.state === "open" &&
+                (candidateIssue.state === "open" || withdrawnJournal(candidateIssue)) &&
                 body.includes("- Beslut: PANDORAS ASK") &&
                 body.split("\n").includes("- Ärende-ID: PR-" + number)) {
               const testedMatch = body.match(/^- Testad DEV-commit \(full SHA\): ([0-9a-f]{40})$/mi);
@@ -1446,6 +1473,10 @@ async function handleRequest(req: Request): Promise<Response> {
         for (const entry of candidateIssues) {
           const issue = entry.issue;
           const testedDevSha = entry.testedDevSha;
+          if (withdrawnJournal(issue)) return json({
+            ok: true, state: "withdrawn", locked: false, issue: { number: issue.number, url: issue.html_url },
+            testedDevSha, candidate: withdrawnCandidate, message: withdrawnCandidate.message,
+          });
           const lockBranch = "olympia/auto-candidates/pr-" + number + "-" + testedDevSha;
           let lock: any = null;
           try {
@@ -1536,7 +1567,7 @@ async function handleRequest(req: Request): Promise<Response> {
           : requestedSha === sourceMergeSha
           ? journalSha
           : "";
-        if (issue.user?.login !== appLogin || issue.pull_request ||
+        if (issue.state !== "open" || issue.user?.login !== appLogin || issue.pull_request ||
             !body.includes("- Beslut: PANDORAS ASK") ||
             !body.split("\n").includes("- Ärende-ID: PR-" + number) ||
             !/^[0-9a-f]{40}$/.test(journalSha) || !sha) {
@@ -1988,6 +2019,12 @@ async function handleRequest(req: Request): Promise<Response> {
         }
 
         await verifyPublishedManifest("development", testedDevSha);
+        const orders = await decisionJournal(token, await appBotLogin());
+        const lastOrder = orders.filter(issue => {
+          const lines = String(issue.body || "").split("\n### Zeus kommentar")[0].split("\n");
+          return lines.includes("- Ärende-ID: " + item.id) && lines.includes("- Beslut: PANDORAS ASK");
+        }).sort((a, b) => b.number - a.number)[0];
+        if (lastOrder && withdrawnJournal(lastOrder)) return fail(withdrawnCandidate.message, 409);
         const acceptance = await recordDevAcceptance(writeToken, data.pullRequestNumber, user.email || "Zeus", testedDevSha, pr.head.sha);
         const liveCandidate = await autoPrepareLiveCandidate(writeToken, data.pullRequestNumber, user.email || "Zeus", acceptance);
         return json({
@@ -2027,6 +2064,7 @@ async function handleRequest(req: Request): Promise<Response> {
           ? "mutation($id:ID!){convertPullRequestToDraft(input:{pullRequestId:$id}){pullRequest{isDraft}}}"
           : "mutation($id:ID!){markPullRequestReadyForReview(input:{pullRequestId:$id}){pullRequest{isDraft}}}";
         const response = await fetch("https://api.github.com/graphql", {
+          signal: AbortSignal.timeout(10000),
           method: "POST",
           headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
           body: JSON.stringify({ query: mutation, variables: { id: node.node_id } }),
@@ -2221,6 +2259,7 @@ async function handleRequest(req: Request): Promise<Response> {
           const previousBody = String(previous.body || "");
           const previousTestedSha = previousBody.match(/- Testad DEV-commit \(full SHA\): ([0-9a-f]{40})/i)?.[1];
           if (!previousTestedSha || !await hasAcceptedFeatureVersion(token, issues as any[], item, previousTestedSha)) continue;
+          if (withdrawnJournal(previous)) return fail(withdrawnCandidate.message, 409);
           const comments = await gh(token, "/repos/" + OWNER + "/" + REPO + "/issues/" + previous.number + "/comments?per_page=100");
           const reports = (comments as any[]).filter(comment => {
             const body = String(comment.body || "");

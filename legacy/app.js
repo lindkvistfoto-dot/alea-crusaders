@@ -160,10 +160,19 @@ async function refreshSupabaseSession(){
   const previous=supabaseSession;
   if(!previous?.refresh_token)throw new Error('Inloggningen har gått ut. Logga in igen.');
   const response=await authFetch('/auth/v1/token?grant_type=refresh_token',{
-   method:'POST',body:JSON.stringify({refresh_token:previous.refresh_token})
+   method:'POST',signal:AbortSignal.timeout(8000),body:JSON.stringify({refresh_token:previous.refresh_token})
   });
   const fresh=await response.json().catch(()=>({}));
-  if(!response.ok||!fresh.access_token)throw new Error('Inloggningen kunde inte förnyas. Logga in igen.');
+  if(supabaseSession?.refresh_token!==previous.refresh_token)throw new Error('Inloggningen har ändrats.');
+  if(!response.ok||!fresh.access_token){
+   const rejected=[400,401,403].includes(response.status)&&
+    ['refresh_token_not_found','refresh_token_already_used','session_not_found','session_expired','user_banned','user_not_found','invalid_grant'].includes(fresh.error_code||fresh.code||fresh.error);
+   if(rejected&&projectSession()?.refresh_token===previous.refresh_token){
+    storeSession(null);supabaseProfile=null;
+    throw new Error('Inloggningen har gått ut. Logga in igen.');
+   }
+   throw new Error('Inloggningen kunde inte verifieras. Försök igen.');
+  }
   storeSession({...previous,...fresh,refresh_token:fresh.refresh_token||previous.refresh_token});
   return supabaseSession.access_token;
  })();
@@ -198,7 +207,7 @@ async function authFetch(path,options={}){
  }
  return response;
 }
-async function loadProfile(){if(!supabaseSession?.user?.id)return null;const auth={'Authorization':'Bearer '+supabaseSession.access_token};let path='/rest/v1/profiles?id=eq.'+encodeURIComponent(supabaseSession.user.id)+'&select=id,display_name,email,is_admin';let r=await authFetch(path,{headers:auth});if(!r.ok)throw new Error('Kunde inte läsa användarprofilen ('+r.status+').');let rows=await r.json();supabaseProfile=rows[0]||null;if(!supabaseProfile&&supabaseSession.user.email){path='/rest/v1/profiles?email=eq.'+encodeURIComponent(supabaseSession.user.email)+'&select=id,display_name,email,is_admin';r=await authFetch(path,{headers:auth});if(r.ok){rows=await r.json();supabaseProfile=rows[0]||null}}return supabaseProfile}
+async function loadProfile(){if(!supabaseSession?.user?.id)return null;const auth={'Authorization':'Bearer '+supabaseSession.access_token};const profileRequest=()=>({headers:auth,signal:AbortSignal.timeout(8000)});let path='/rest/v1/profiles?id=eq.'+encodeURIComponent(supabaseSession.user.id)+'&select=id,display_name,email,is_admin';let r=await authFetch(path,profileRequest());if(!r.ok)throw new Error('Kunde inte läsa användarprofilen ('+r.status+').');let rows=await r.json();supabaseProfile=rows[0]||null;if(!supabaseProfile&&supabaseSession.user.email){path='/rest/v1/profiles?email=eq.'+encodeURIComponent(supabaseSession.user.email)+'&select=id,display_name,email,is_admin';r=await authFetch(path,profileRequest());if(r.ok){rows=await r.json();supabaseProfile=rows[0]||null}}return supabaseProfile}
 function dbHeaders(extra={}){return {'Authorization':'Bearer '+supabaseSession.access_token,'Prefer':'return=representation',...extra}}
 function cleanCharacterForDb(c){let d=JSON.parse(JSON.stringify(c));delete d._dbId;delete d._persistedOwnerId;delete d._combatIconUrl;delete d.combatIconPath;delete d.roundBackgroundPath;return d}
 async function dbJson(path,options={}){let r=await authFetch('/rest/v1/'+path,{...options,headers:dbHeaders(options.headers||{})});let text=await r.text(),data=text?JSON.parse(text):null;if(!r.ok)throw new Error((data&&data.message)||('Databasfel '+r.status));return data}
@@ -1324,9 +1333,21 @@ async function syncCharacterToCentral(c){
 }
 function scheduleCentralSave(){if(!centralReady)return;clearTimeout(centralSaveTimer);centralSaveTimer=setTimeout(async()=>{try{for(let c of chars)await syncCharacterToCentral(c);localStorage.setItem(globalThis.aleaCharacterCacheKey?.()||'dod_chars_v03a',JSON.stringify(chars))}catch(e){console.error('Sparning till Supabase misslyckades',e)}},350)}
 function storeSession(x){supabaseSession=x?{...x}:null;if(supabaseSession&&!Number(supabaseSession.expires_at)&&Number(supabaseSession.expires_in)>0)supabaseSession.expires_at=Math.floor(Date.now()/1000)+Number(supabaseSession.expires_in);if(supabaseSession&&sessionBelongsToProject(supabaseSession))localStorage.setItem(SUPABASE_SESSION_KEY,JSON.stringify(supabaseSession));else{localStorage.removeItem(SUPABASE_SESSION_KEY);supabaseSession=null}}
-async function loginUser(){let email=$('loginEmail').value.trim(),password=$('loginPassword').value,b=$('loginScreen').querySelector('.login-submit');$('loginError').textContent='';b.disabled=true;b.textContent='Loggar in…';try{let r=await authFetch('/auth/v1/token?grant_type=password',{method:'POST',body:JSON.stringify({email,password})});let x=await r.json();if(!r.ok)throw new Error(x.error_description||x.msg||'Fel e-postadress eller lösenord.');storeSession(x);await loadProfile();if(!supabaseProfile)throw new Error('Användarprofil saknas.');$('loginPassword').value='';enterApp()}catch(e){storeSession(null);supabaseProfile=null;$('loginError').textContent=e.message||'Inloggningen misslyckades.'}finally{b.disabled=false;b.textContent='Logga in'}}
+async function loginUser(){let email=$('loginEmail').value.trim(),password=$('loginPassword').value,b=$('loginScreen').querySelector('.login-submit');$('loginError').textContent='';b.disabled=true;b.textContent='Loggar in…';try{let r=await authFetch('/auth/v1/token?grant_type=password',{method:'POST',body:JSON.stringify({email,password})});let x=await r.json();if(!r.ok)throw new Error(x.error_description||x.msg||'Fel e-postadress eller lösenord.');storeSession(x);await loadProfile();if(!supabaseProfile)throw new Error('Användarprofil saknas.');$('loginPassword').value='';enterApp()}catch(e){supabaseProfile=null;$('loginError').textContent=e.message||'Inloggningen misslyckades.'}finally{b.disabled=false;b.textContent='Logga in'}}
 async function logoutUser(){const perspective=document.getElementById('kandraPerspective');if(perspective)perspective.hidden=true;try{if(supabaseSession?.access_token)await authFetch('/auth/v1/logout',{method:'POST',headers:{'Authorization':'Bearer '+supabaseSession.access_token}})}catch(e){}adventureRequestedMap=null;adventurePlayerPreview=false;clearAdventureMap();window.aleaAdventureFigures?.close();window.aleaRefreshLocation?.clear?.();revokeMapImageUrls();revokeCombatIconUrls();revokeNpcPortraitUrls();storeSession(null);supabaseProfile=null;centralReady=false;centralCampaignId=null;centralCampaignRole=null;campaignDayState=null;campaignErfAwards=[];campaignCharacterRestStates=[];campaignLocationEventLinks=[];activeCombat=null;combatants=[];combatHexes=[];combatActions=[];combatLogRows=[];combatSelectedTargetId=null;campaignMaps=[];campaignActiveMapId=null;activeCampaignMap=null;current=null;editing=false;showLogin()}
-async function restoreSession(){supabaseSession=projectSession();if(!supabaseSession?.refresh_token)return false;try{let r=await authFetch('/auth/v1/token?grant_type=refresh_token',{method:'POST',body:JSON.stringify({refresh_token:supabaseSession.refresh_token})});let x=await r.json();if(!r.ok)throw 0;storeSession(x);await loadProfile();return !!supabaseProfile}catch(e){storeSession(null);supabaseProfile=null;return false}}
+async function restoreSession(){
+ supabaseSession=projectSession();
+ if(!supabaseSession?.refresh_token)return false;
+ try{
+  if(!supabaseSession.access_token||!supabaseSession.user?.id)await refreshSupabaseSession();
+  else await freshSupabaseAccessToken();
+  await loadProfile();
+  return !!supabaseProfile;
+ }catch(error){
+  supabaseProfile=null;
+  return false;
+ }
+}
 // Recovery uses the token from the email redirect, independently of any
 // regular ALEA session already stored in this browser.
 function recoveryUserRequest(token, password){
@@ -1458,7 +1479,10 @@ async function startPasswordRecovery(){
 async function initLogin(){
  if(await startPasswordRecovery())return;
  if(await restoreSession())enterApp();
- else showLogin();
+ else{
+  showLogin();
+  if(supabaseSession?.refresh_token)$('loginError').textContent='Inloggningen kunde inte verifieras. Ladda om sidan för att försöka igen med den sparade sessionen.';
+ }
 }
 function saveAdmin(){localStorage.setItem('dod_admin_v014',JSON.stringify(adminData))}
 function uid(prefix){return prefix+'_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,7)}

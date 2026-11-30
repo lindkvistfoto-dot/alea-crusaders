@@ -163,3 +163,15 @@ När GitHub ännu beräknar mergebarheten för en öppen DEV-PR läser statusvyn
 Vid läsning av PR-listan hämtas även GitHubs aktuella ref för `development`. En ändrad eller okänd bas ogiltigförklarar cachad DEV-status. Äldre, fördröjda kortsvar ignoreras efter en ny listläsning. När en positiv kontroll blir för gammal släcks både knappen och kortets granskningsbesked.
 
 DEV-kortet binder granskningen till PR-head och observerad DEV-bas. Före bekräftelserutan jämförs den aktuella basen med kortets bas. Servern jämför den godkända basen med GitHubs ref igen före beslutsjournalen. Journalen sparar den observerade basen som `reviewedBase` och behåller sitt befintliga lås. GitHubs squash-API skyddar atomiskt PR-head. Basavläsningen och mergen är två separata API-anrop.
+
+## Återupptagen körning 30 november 2026
+
+Cloudflares DEV-manifest och GitHubs development pekade på `e479d13512546fb17cc1974af4995641b4c599da` efter #1005. LIVE-manifestet och main pekade på `fc571ce6cfddc790cabb1cd6d88b7e9760517106` från #993. DEV körde version 109 av olympia-control. Reparationerna i #991, #992, #994, #995, #999 och #1002–#1004 finns i development.
+
+DEV-loggen för /auth/v1/user gav 1 591 svar med HTTP 200 och 17 med HTTP 504 mellan 29 november 16.30 UTC och 30 november 16.29 UTC. Ett avbrott i identitetskontrollen kunde ge HTTP 403 från OLYMPIA. ALEA kunde även radera en roterad session när profilen inte gick att läsa. Regressionerna täcker avbrott, återhämtning, ogiltiga inloggningar, nekad behörighet och upprepad verifiering från knappen Uppdatera status.
+
+GitHub hade 78 journaler med PANDORAS ASK i rubriken. Journal #874 för #871 är stängd som not_planned med Zeus uttryckliga DEV-beslut. Den tidigare blockerade byggkörningen ligger kvar som historik. #929 har redan nått LIVE genom #993. #943 och #954 bygger på en äldre LIVE-bas och saknar grundmodulerna för Kartakademin respektive Äventyrsvyn. En ren Git-sammanslagning av dessa båda PR mot main räcker inte för publicering.
+
+Den nya journalen #1008 för #1005 stannade i körning 46357508481. En isolerad repetition mot publicerad LIVE bekräftade konflikterna i features/trophy-room/room.js, index.html och vite.config.js. Kolumnen honor_grants.award_tier och migrationsversion 20261129233724 finns i DEV. Båda saknas i LIVE. Versionsposten för tidigare migrationsunderlag #988, 20261129105521, saknas också i LIVE. Undersökningen läste båda miljöernas schema och migrationshistorik.
+
+Nattens två uppdateringar av #971 finns på GitHub i ab051dc7 och 56137ce8. Det senare bygget hade sex lyckade workflows och ett Cloudflare-manifest för samma commit. En ny provmerge mot e479d135 bevarade alla tio Chronicle-filer och tog med aktuella DEV-ändringar. Trädet 7f7581ee klarade 2 234 tester och produktionsbygget. Vid inventeringen rapporterade GitHub inga köade, väntande eller pågående Actions-körningar i repot. En tidigare Work-sessions verktygs-ID kan inte utläsas ur GitHub.
