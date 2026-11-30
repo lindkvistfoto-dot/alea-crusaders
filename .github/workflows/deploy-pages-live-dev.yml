@@ -83,12 +83,28 @@ jobs:
           done
           node "live/scripts/hermes-core/promote-release-assets.mjs" "${ARGS[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: live/package-lock.json
+
+      - name: Build the reviewed LIVE browser modules
+        working-directory: live
+        env:
+          ALEA_BUILD_ENV: live
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+
       - name: Assemble live root and development subpath
         run: |
           mkdir -p _site/dev
-          rsync -a --delete --exclude='.git' live/ _site/
+          rsync -a --delete --exclude='.git' --exclude='/node_modules/' --exclude='/dist/' live/ _site/
+          rsync -a live/dist/ _site/
           rsync -a --delete --exclude='.git' development/ _site/dev/
           node live/scripts/isolate-live-pages.mjs _site
+          python3 live/scripts/verify-pages-bundle.py live/dist _site
           touch _site/.nojekyll
           test -s _site/index.html
           test -s _site/dev/index.html
@@ -169,6 +185,7 @@ jobs:
           EXPECTED_DEV_SHA: ${{ steps.manifest.outputs.dev_sha }}
         run: |
           set -euo pipefail
+          python3 live/scripts/verify-pages-bundle.py live/dist "$PAGE_URL"
           python3 - <<'PY'
           import json, os, urllib.request
           base = os.environ["PAGE_URL"].rstrip("/")
