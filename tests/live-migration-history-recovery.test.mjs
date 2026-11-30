@@ -33,7 +33,9 @@ describe('LIVE migration history recovery', () => {
     const historical = new Set(manifest.historical_migrations.map((migration) => migration.active_marker.split('/').at(-1)));
     const expected = [...historical, ...manifest.pending_candidate_migrations].sort();
     expect(activeFiles).toEqual(expected);
-    expect(manifest.pending_candidate_migrations).toHaveLength(9);
+    expect(manifest.pending_candidate_migrations).toHaveLength(10);
+    const trophyArt = await readFile(resolve(migrationsDir, '20261129105521_trophy_room_art_recovery.sql'));
+    expect(createHash('sha256').update(trophyArt).digest('hex')).toBe('ec113099030ef8493ffefde6394f65164b06dcdb66e31dd02f991cbfcc38ca8f');
     const awardTier = await readFile(resolve(migrationsDir, '20261129233724_honor_grant_award_tier.sql'));
     expect(createHash('sha256').update(awardTier).digest('hex')).toBe('ea432103ce370d085db30af510fa7f9fc8978e78b471f134532c2b52108d7c62');
   });
