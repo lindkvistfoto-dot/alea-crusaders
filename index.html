@@ -72,10 +72,17 @@
 </div>
 </div>
 </div></div></header><main><section id="landing" class="alea-landing">
-  <div class="landing-topline"><p>Välkommen till Alea Crusaders</p><span>Äventyret fortsätter här</span></div>
+  <section id="chronicleGrid" class="chronicle-grid" aria-label="Arcane Chronicle"></section>
+  <dialog id="arcaneChronicleDialog" aria-labelledby="chronicleTitle">
+    <form method="dialog"><button class="btn" aria-label="Stäng artikeln">Stäng ×</button></form>
+    <img alt="" class="chronicle-plate">
+    <div class="chronicle-reading"><small></small><h2 id="chronicleTitle"></h2><div class="chronicle-text"></div></div>
+  </dialog>
+  <div class="chronicle-links"><button class="btn" type="button" onclick="openCharacters()">Utforska rollfigurer →</button><button class="btn" type="button" onclick="openMap()">Öppna kartan</button></div>
+  <details class="chronicle-gallery"><summary>Bildgalleri</summary>
   <div class="landing-cinematic" aria-label="Utvald bild ur Alea Crusaders galleri">
     <div id="landingHeroFallback" class="landing-hero-fallback hidden" aria-hidden="true"></div>
-    <img id="landingHeroImage" src="./assets/targans-gille-clean.jpg" alt="Fantastisk värld" decoding="async" fetchpriority="high">
+    <img id="landingHeroImage" src="./assets/targans-gille-clean.jpg" alt="Fantastisk värld" decoding="async" loading="lazy">
     <div class="landing-logo-corner" aria-label="Alea Crusaders">
       <span class="landing-logo-mark" aria-hidden="true">✦</span>
       <span class="landing-logo-wordmark">ALEA<small>CRUSADERS</small></span>
@@ -84,10 +91,7 @@
       <span class="landing-hero-eyebrow">Drakar och Demoner · En värld av äventyr</span>
       <h2 id="landingImageTitle">Välkommen till äventyret</h2>
       <p id="landingImageSubtitle">Sagor som blir levande</p>
-      <div class="landing-start-buttons">
-        <button class="btn" type="button" onclick="openCharacters()">Utforska rollfigurer →</button>
-        <button class="btn secondary" type="button" onclick="openMap()">Öppna kartan</button>
-      </div>
+
     </div>
     <div class="landing-gallery-controls" aria-label="Bläddra i startsidans bildgalleri">
       <button class="landing-gallery-arrow" type="button" onclick="landingNextImage(-1)" aria-label="Föregående bild">‹</button>
@@ -95,6 +99,7 @@
       <button class="landing-gallery-arrow" type="button" onclick="landingNextImage(1)" aria-label="Nästa bild">›</button>
     </div>
   </div>
+  </details>
 </section><section id="home" class="hidden"><div class="homehead"><p class="muted">Välj rollfigur.</p><button class="btn addcharbtn" onclick="createCharacter()">+ Lägg till rollfigur</button></div><div id="cards" class="cards"></div><div id="adminHomeLink" class="hidden" style="margin-top:22px;padding-top:18px;border-top:1px solid rgba(184,145,82,.28)"><button class="btn" style="width:100%;justify-content:center;font-size:18px;padding:14px" onclick="openAdmin()">⚙ Administration</button><div id="mobileHomeVersion" class="mobile-home-version">Version v0.35.239</div></div></section><section id="shopPage" class="hidden">
   <div class="shop-shell">
     <section class="shop-hero shop-hero-photo">
