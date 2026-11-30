@@ -1,5 +1,6 @@
 import {createMessenger} from './messenger.js';
-import components from './components.json';
+import artRecords from './components.json';
+import {verifiedHonorImageUrl} from '../honors/honors-image-resolver.js';
 import {createPartyPanel,loadArt,partyFirstName,partyProfileName} from './panel.js';
 import honorArtStyles from '../honors/honor-art.css?inline';
 import styles from './panel.css?inline';
@@ -17,7 +18,7 @@ function start() {
   let inbox;
   const channelPeers=Object.fromEntries(['GROUP','SYSTEM'].map(id=>[id,{
     owner:id,channel:id,name:id==='GROUP'?'Följet':'System',
-    portrait:components.find(c=>c.key==='ARCANE_MESSENGER_'+id+'_PORTRAIT').url
+    portrait:verifiedHonorImageUrl(artRecords.find(c=>c.key==='ARCANE_MESSENGER_'+id+'_PORTRAIT'))
   }]));
   let lastToken, lastPage='', retryAfter=0, suspended=false;
 
@@ -41,7 +42,7 @@ function start() {
     function desktop(person, trigger, messages) {
       window.aleaPartyCharacters?.showParty(person,trigger,messages,details);
     }
-    panel=createPartyPanel(mountPoint,loadArt(components,host),{
+    panel=createPartyPanel(mountPoint,loadArt(artRecords.map(record=>({...record,url:verifiedHonorImageUrl(record)})),host),{
       onPortrait:(person,trigger)=>desktop(person,trigger,false),
       onRead:(person,trigger,intent=true)=>desktop(person,trigger,intent),
       onDetails(container,person,messages){
@@ -186,4 +187,4 @@ function start() {
   setInterval(()=>{if(!document.hidden && scope)refresh();},15000);
   refresh();
 }
-if (window.ALEA_SUPABASE_CONFIG?.name==='development' && window.parent===window) start();
+if (['development', 'live'].includes(window.ALEA_SUPABASE_CONFIG?.name) && window.parent === window) start();
