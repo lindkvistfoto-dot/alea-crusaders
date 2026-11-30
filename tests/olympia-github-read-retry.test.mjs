@@ -45,6 +45,13 @@ describe('OLYMPIA authenticated GitHub CI read recovery', () => {
     expect(waits).toEqual([]);
   });
 
+  it.each([403, 429])('honours Retry-After from GitHub (%i) without repeating the call',async status=>{
+    const fetchMock=vi.fn(async()=>response(status,'secondary rate limit',{'retry-after':'60'}));
+    const {ghReadWithRetry}=helpers(fetchMock);
+    await expect(ghReadWithRetry('app-token','/pulls/41')).rejects.toThrow(/^GITHUB_RATE_LIMITED_\d+$/);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it.each([429, 502, 503, 504])('retries safe HTTP %i reads a bounded number of times', async (status) => {
     const fetchMock = vi.fn(async () => response(status, 'temporary'));
     const waits = [];

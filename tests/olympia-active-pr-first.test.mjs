@@ -80,8 +80,10 @@ it('DEV approval requires fresh green CI and mergeability and remains disabled a
 it('transport aborts do not masquerade as Zeus or GitHub permission failures',()=>{
  expect(approval).toContain("function isTransportFailure(error)");
  expect(approval).toContain("connectionStages.github=isTransportFailure(error)?'pending':'error'");
- expect(approval).toContain("connectionStages.zeus=isTransportFailure(error)?'pending':'error'");
- expect(approval).toContain("verified=false;window.olympiaV2ZeusVerified=false");
+ const outage=approval.slice(approval.indexOf('function unavailable(error)'),approval.indexOf('window.olympiaV2Request='));
+ expect(outage).toContain("connectionStages.zeus='pending'");
+ expect(outage).toContain('setVerified(false)');
+ expect(approval).toContain('window.olympiaV2ZeusVerified=value&&!previewReadOnly');
  expect(approval).toContain('Statusen är overifierad; besluten förblir låsta.');
  expect(approval).toContain("const timeout=['auto_candidate_diagnostics','pull_request_candidate_parents'].includes(action.action)?60000:20000;");
  expect(approval).toContain("if(timedOut)throw Error('OLYMPIA_REQUEST_TIMEOUT')");

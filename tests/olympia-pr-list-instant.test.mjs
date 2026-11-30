@@ -10,7 +10,7 @@ const candidateHelper = edge.slice(edge.indexOf('async function fetchActiveCandi
 
 describe('OLYMPIA instant PR-list recovery', () => {
   it('verifies the ALEA session and Zeus before requesting GitHub PRs', () => {
-    const verify = frontend.slice(frontend.indexOf('async function verify()'), frontend.indexOf('function feedback'));
+    const verify = frontend.slice(frontend.indexOf('async function verifyConnection()'), frontend.indexOf('function feedback'));
     expect(verify.indexOf("window.olympiaV2Request({action:'session_check'}")).toBeLessThan(verify.indexOf("window.olympiaV2Request({action:'pull_request_list',includeCandidateParents:false}"));
     expect(verify).toContain('ALEA DEV-session och Zeus-behörighet verifierades.');
     expect(verify).toContain('window.olympiaV2Refresh?.(prListPromise)');
@@ -57,7 +57,7 @@ describe('OLYMPIA instant PR-list recovery', () => {
   });
 
   it('keeps verified session and Zeus status when the GitHub list fails', () => {
-    const verify = frontend.slice(frontend.indexOf('async function verify()'), frontend.indexOf('function feedback'));
+    const verify = frontend.slice(frontend.indexOf('async function verifyConnection()'), frontend.indexOf('function feedback'));
     expect(verify.indexOf("window.olympiaV2Request({action:'session_check'}")).toBeLessThan(verify.indexOf("window.olympiaV2Request({action:'pull_request_list',includeCandidateParents:false}"));
     expect(verify).toContain('await listDisplay');
     expect(frontend).toContain("connectionStages.github=isTransportFailure(error)?'pending':'error'");
@@ -73,7 +73,7 @@ describe('OLYMPIA instant PR-list recovery', () => {
     expect(edge).toContain('OLYMPIA PR list completed');
     expect(edge).toContain('authElapsedMs: Math.round(performance.now() - requestStartedAt)');
     expect(edge).toContain('listElapsedMs: Math.round(performance.now() - listStartedAt)');
-    expect(edge).toContain('authError || !user || !user.email_confirmed_at || user.email?.toLowerCase() !== allowedEmail');
+    expect(edge).toContain('!user || !user.email_confirmed_at || user.email?.toLowerCase() !== allowedEmail');
   });
 
   it('keeps pagination, separate lazy history and fresh approval checks intact', () => {

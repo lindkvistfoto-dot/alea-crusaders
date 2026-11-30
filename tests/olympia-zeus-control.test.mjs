@@ -1,3 +1,4 @@
+import {stripTypeScriptTypes} from 'node:module';
 import {describe,expect,it} from 'vitest';
 import {readFileSync} from 'node:fs';
 const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
@@ -266,7 +267,8 @@ describe('OLYMPIA ZEUS CONTROL baseline and acceptance queue',()=>{
     expect(edge).toContain('const [checks, status] = await Promise.all([');
     expect(edge).toContain('/commits/" + pr.head.sha + "/check-runs?per_page=100');
     expect(edge).toContain('/commits/" + pr.head.sha + "/status');
-    expect(edge).toContain('const requiredChecks = [/^check$/i, /^guard$/i, /^preview$/i]');
+    expect(edge).toContain('const ci = assessCi(checks, status, pr.head.sha);');
+    expect(edge).toContain('if (ci.state !== "success")');
     expect(edge).toContain('githubToken(data.decision)');
     expect(edge).toContain('pr.mergeable !== true');
     expect(edge).toContain('pr.user?.login !== appLogin');
@@ -353,14 +355,13 @@ describe('OLYMPIA ZEUS CONTROL baseline and acceptance queue',()=>{
     const edge=read('supabase/functions/olympia-control/index.ts');
     const page=read('olympia/zeus-control.html');
     expect(edge).toContain('async function currentDevPullRequest(token: string, number: number, headSha: string)');
-    expect(edge).toContain('pr.mergeable !== null');
-    expect(edge).toContain('await new Promise(resolve => setTimeout(resolve, 500))');
+    expect(edge).toContain('!pendingDevMergeability(pr)');
     expect(edge).toContain('PR_MERGEABILITY_UNKNOWN');
     expect(edge).toContain('PR_HAS_CONFLICTS');
     expect(edge).toContain('merge_method: "squash"');
-    expect(edge).toContain('if (refreshed.merged === true && refreshed.base?.ref === "development"');
-    expect(edge).toContain('async function recordDevAcceptance(token: string, number: number, actor: string)');
-    expect(edge).toContain('body.includes("- Ärende-ID: PR-" + number)');
+    expect(edge).toContain('if (refreshed.merged === true && refreshed.head?.sha === data.pullRequestHeadSha && refreshed.base?.ref === "development"');
+    expect(edge).toContain('async function recordDevAcceptance(token: string, number: number, actor: string, testedDevSha: string, previewHeadSha?: string)');
+    expect(edge).toContain('includes("- Ärende-ID: PR-" + number)');
     expect(edge).toContain('message: acceptanceWarning || "PR #" + data.pullRequestNumber + " squash-mergad till DEV. LIVE-förberedelse: " + liveCandidate.state');
     expect(edge).toContain('acceptanceWarning');
     expect(page).toContain('await window.olympiaRefreshPullRequests()');
@@ -468,21 +469,57 @@ describe('OLYMPIA ZEUS CONTROL baseline and acceptance queue',()=>{
     expect(page).toContain('savedApproval');
   });
 
-  it('retries GitHub mergeability when it is temporarily unknown',async()=>{
+  describe('GitHub mergeability in the overview and at DEV approval',()=>{
     const edge=read('supabase/functions/olympia-control/index.ts');
-    const start=edge.indexOf('async function currentDevPullRequest(');
-    const end=edge.indexOf('async function recordDevAcceptance(',start);
-    const source=edge.slice(start,end).replace('token: string, number: number, headSha: string','token, number, headSha').replace('): Promise<any> {',') {').replace('let pr: any = null;','let pr = null;');
+    const from=edge.indexOf('function pendingDevMergeability(');
+    const to=edge.indexOf('async function recordDevAcceptance(',from);
+    const source=stripTypeScriptTypes(edge.slice(from,to),{mode:'transform'});
     const sha='a'.repeat(40);
-    let calls=0;
-    const fakeGh=async()=>({state:'open',draft:false,base:{ref:'development'},head:{sha},mergeable:[null,null,true][calls++],mergeable_state:'clean'});
-    const resolve=new Function('gh','setTimeout','OWNER','REPO',source+';return currentDevPullRequest;')(fakeGh,fn=>fn(),'owner','repo');
-    await expect(resolve('token',42,sha)).resolves.toMatchObject({mergeable:true});
-    expect(calls).toBe(3);
-    calls=0;
-    const remainsUnknown=new Function('gh','setTimeout','OWNER','REPO',source+';return currentDevPullRequest;')(async()=>{calls++;return {state:'open',draft:false,base:{ref:'development'},head:{sha},mergeable:null}},fn=>fn(),'owner','repo');
-    await expect(remainsUnknown('token',42,sha)).rejects.toThrow('PR_MERGEABILITY_UNKNOWN');
-    expect(calls).toBe(4);
+    const open={state:'open',draft:false,base:{ref:'development'},head:{sha}};
+    const pending={mergeable:null,mergeable_state:'unknown'};
+    const clean={mergeable:true,mergeable_state:'clean'};
+    const dirty={mergeable:false,mergeable_state:'dirty'};
+    function simulate(responses){
+      let reads=0;
+      const waits=[];
+      const get=async()=>({...open,...responses[Math.min(reads++,responses.length-1)]});
+      const wait=(fn,ms)=>{waits.push(ms);fn()};
+      const api=new Function('gh','ghReadWithRetry','setTimeout','OWNER','REPO',source+
+        ';return {overview:readDevMergeability,approval:currentDevPullRequest};')(get,get,wait,'owner','repo');
+      return {api,waits,reads:()=>reads};
+    }
+    it('uses the same read in the published status action',()=>{
+      const action=edge.slice(edge.indexOf('if (data.action === "pull_request_status")'),edge.indexOf('if (data.action === "deployment_check" ||'));
+      expect(action).toContain('readDevMergeability(token, data.pullRequestNumber, data.pullRequestHeadSha)');
+    });
+    it.each([[dirty,'PR_HAS_CONFLICTS'],[clean,null]])('settles delayed results for both callers',async(outcome,error)=>{
+      for(const name of ['overview','approval']){
+        const {api,waits,reads}=simulate([pending,{mergeable:true,mergeable_state:'unknown'},outcome]);
+        const request=api[name]('token',971,sha);
+        if(error&&name==='approval')await expect(request).rejects.toThrow(error);
+        else await expect(request).resolves.toMatchObject(outcome);
+        expect(waits).toEqual([500,1000]);expect(reads()).toBe(3);
+      }
+    });
+    it('stops after a bounded wait and keeps unresolved approvals locked',async()=>{
+      for(const name of ['overview','approval']){
+        const {api,waits,reads}=simulate([pending]);
+        const request=api[name]('token',971,sha);
+        if(name==='approval')await expect(request).rejects.toThrow('PR_MERGEABILITY_UNKNOWN');
+        else await expect(request).resolves.toMatchObject(pending);
+        expect(waits).toEqual([500,1000,2000]);expect(reads()).toBe(4);
+      }
+    });
+    it.each([dirty,clean,{mergeable:true,mergeable_state:'blocked'}])('returns a settled result without polling',async(outcome)=>{
+      const {api,reads}=simulate([outcome]);
+      await expect(api.overview('token',971,sha)).resolves.toMatchObject(outcome);
+      expect(reads()).toBe(1);
+    });
+    it('stops reading when the reviewed code changes',async()=>{
+      const {api,reads}=simulate([pending,{...pending,head:{sha:'b'.repeat(40)}}]);
+      await expect(api.approval('token',971,sha)).rejects.toThrow('PR_HEAD_CHANGED');
+      expect(reads()).toBe(2);
+    });
   });
 
   it('opens the existing OLYMPIA admin section across the full viewport on mobile',()=>{
@@ -555,7 +592,7 @@ describe('OLYMPIA server-side deployment preflight',()=>{
     const block=page.slice(page.indexOf('async function renderBlockers(){'),page.indexOf('async function renderDecisions(){'));
     expect(edge).toContain('data.action === "deployment_check"');
     expect(edge).toContain('githubToken("deployment_check")');
-    expect(edge).toContain('verifyPublishedManifest("main", liveSha)');
+    expect(edge).toContain('environment("main"), environment("development")');
     expect(edge).toContain('verifyPublishedManifest("development", developmentSha)');
     expect(edge).toContain('? { contents: "read" }');
     expect(block).toContain('window.olympiaAuthenticatedRequest({action:"deployment_check"})');

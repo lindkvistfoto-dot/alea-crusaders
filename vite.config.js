@@ -16,8 +16,10 @@ const cloudflareBranch = process.env.CF_PAGES === "1" ? process.env.CF_PAGES_BRA
 const isDevelopmentBuild = process.env.CF_PAGES === "1"
   ? process.env.CF_PAGES_BRANCH === "development"
   : process.env.ALEA_BUILD_ENV === "development";
-const developmentOnlyBuildPlugins = isDevelopmentBuild
+const olympiaReviewBuild = /^(?:repair|fix)\/olympia-/.test(cloudflareBranch || "");
+const developmentOnlyBuildPlugins = (isDevelopmentBuild || olympiaReviewBuild)
   ? [
+      copyStaticTree("alea-copy-dev-storage-scope", "dev-storage-scope.js", "dev-storage-scope.js"),
       copyStaticTree("alea-copy-olympia", "olympia", "olympia"),
       copyStaticTree("alea-copy-olympia-v2", "olympia-v2", "olympia-v2"),
       {
@@ -51,6 +53,11 @@ const cloudflareDeploymentManifestPlugins = process.env.CF_PAGES === "1"
         const sourceSha = process.env.CF_PAGES_COMMIT_SHA || "";
         if (!/^[a-f0-9]{40}$/i.test(sourceSha)) throw new Error("Cloudflare Pages source SHA is unavailable.");
         const environment = branch === "main" ? "main" : branch === "development" ? "development" : "preview";
+        if (branch.startsWith("olympia/pr-") || branch.startsWith("candidate-")) {
+          this.emitFile({ type: "asset", fileName: "_headers",
+            source: "/*\n  Content-Security-Policy: connect-src 'self' https://wkiuyklzzroavclnsxna.supabase.co wss://wkiuyklzzroavclnsxna.supabase.co; form-action 'self'; object-src 'none'; frame-src 'self'\n",
+          });
+        }
         this.emitFile({
           type: "asset",
           fileName: "deployment-manifest.json",
@@ -67,6 +74,10 @@ export default defineConfig({
     copyStaticTree("alea-copy-legacy", "legacy", "legacy"),
     copyStaticTree("alea-copy-features", "features", "features"),
     copyStaticTree("alea-copy-preview", "preview", "preview"),
+    ...(isDevelopmentBuild || (cloudflareBranch && cloudflareBranch !== "main")
+      ? [copyStaticTree("alea-copy-party-panel-preview", "dev-tests/party-panel", "preview/party-panel"),
+         copyStaticTree("alea-copy-honours-preview", "dev-tests/honours", "preview/honours")]
+      : []),
     ...developmentOnlyBuildPlugins,
     ...cloudflareDeploymentManifestPlugins,
     ...liveBuildIsolationPlugins,

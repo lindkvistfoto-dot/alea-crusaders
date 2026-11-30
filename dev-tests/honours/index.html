@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="sv">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ARCANE HONOURS · Nivåjämförelse</title>
+<link rel="stylesheet" href="../../features/honors/honor-art.css">
+<style>
+*{box-sizing:border-box} body{margin:0;background:#191611;color:#f3e5cf;font:1rem/1.4 system-ui}
+main{max-width:960px;margin:auto;padding:clamp(14px,4vw,48px)} h1,h2{font-family:Georgia,serif;font-weight:500;line-height:1.1}
+h1{font-size:clamp(1.7rem,4vw,2.5rem)} h2{font-size:clamp(1.3rem,3vw,1.7rem);margin:1.2em 0 .6em}
+section{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(6px,2vw,20px)}
+figure{margin:0;background:#27231d;border:1px solid #514637;border-radius:8px;text-align:center;padding:clamp(6px,1.6vw,16px)}
+.art{position:relative;aspect-ratio:1;width:100%;margin:auto;max-width:205px}
+.badge .art{display:flex;flex-direction:column;align-items:center;justify-content:center}
+.badge .motif{width:75%;height:75%;object-fit:contain}.badge .arcane-badge-stars{height:15%;font-size:clamp(9px,2vw,21px)}
+figcaption{margin-top:.5em}p{color:#c6b99e;max-width:70ch} [role=alert]{color:#ffd092}
+</style>
+<script defer src="../../features/honors/award-renderer.js"></script><script type="module" src="./compare.js"></script>
+</head>
+<body><main><h1>ARCANE HONOURS</h1><p>DEV-prov med uttryckliga nivåer och publicerade HERMES-bilder. Jämförelsen läser och skriver inga tilldelningar.</p>
+<h2>Förödande slag</h2><section id="awards" aria-label="Utmärkelser"></section>
+<h2>Kurirens öga</h2><section id="badges" aria-label="Badges"></section><p role="alert" hidden></p>
+</main></body></html>

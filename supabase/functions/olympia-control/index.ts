@@ -1,3 +1,8 @@
+import integrated from "./integrated-sources.json" with { type: "json" };
+import { type CandidateStatus, candidateReports, collectPages, deliveredFiles, integratedSource, publicationReceipt, withdrawnCandidate, withdrawnJournal } from "./reconciliation.ts";
+import { claimed, claimDecision, replacementLabel } from "./journal.ts";
+import { baseDependencyBlocker, hasBaseDependencies, verifyInventory, requirementMessage } from "./requirements.ts";
+import { readPublication, checkPreview, readPreviewReceipt, cloudflareCheckUrl } from "./publication.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.58.0";
 import "../_shared/olympia-ci.js";
 
@@ -81,7 +86,7 @@ async function githubToken(decision: string) {
   const permissions: Record<string, string> = decision === "deployment_check" || decision === "current_refs"
     ? { contents: "read" }
     : decision === "pull_request_list"
-    ? { pull_requests: "read", issues: "read" }
+    ? { pull_requests: "read", issues: "read", contents: "read" }
     : decision === "pull_request_history"
     ? { pull_requests: "read", issues: "read" }
     : decision === "pull_request_status"
@@ -107,7 +112,7 @@ async function githubToken(decision: string) {
   const tokenUrl = "https://api.github.com/app/installations/" + encodeURIComponent(installationId) + "/access_tokens";
   const tokenHeaders = { "Accept": "application/vnd.github+json", "Authorization": "Bearer " + jwt, "X-GitHub-Api-Version": "2022-11-28", "Content-Type": "application/json" };
   const res = await fetch(tokenUrl, {
-    method: "POST", headers: tokenHeaders, body: JSON.stringify({ permissions, repository_ids: [1403008145] }),
+    signal: AbortSignal.timeout(8000), method: "POST", headers: tokenHeaders, body: JSON.stringify({ permissions, repository_ids: [1403008145] }),
   });
   if (!res.ok) {
     const failure = await res.json().catch(() => ({}));
@@ -115,6 +120,10 @@ async function githubToken(decision: string) {
     throw new Error("GITHUB_APP_TOKEN_FAILED_" + res.status);
   }
   const data = await res.json();
+  if (Object.entries(permissions).some(([name, level]) => {
+    const granted = data.permissions?.[name];
+    return granted !== "write" && granted !== "admin" && !(level === "read" && granted === "read");
+  })) throw new Error("GITHUB_APP_TOKEN_PERMISSIONS_UNVERIFIED");
   if (typeof data.token !== "string") throw new Error("GITHUB_APP_TOKEN_FAILED_RESPONSE");
   return data.token as string;
 }
@@ -122,17 +131,22 @@ async function gh(token: string, path: string, init: RequestInit = {}) {
   let res: Response;
   try {
     res = await fetch("https://api.github.com" + path, {
+      signal: AbortSignal.timeout(10000),
       ...init,
       headers: { "Accept": "application/vnd.github+json", "Authorization": "Bearer " + token, "X-GitHub-Api-Version": "2022-11-28", "Content-Type": "application/json", ...(init.headers || {}) },
     });
   } catch (_error) {
     throw new Error("GITHUB_REQUEST_FAILED_NETWORK");
   }
-  const data = await res.json().catch(() => ({}));
+  const data = await res.json().catch(error => {
+    if (error instanceof SyntaxError) return {};
+    throw new Error("GITHUB_REQUEST_FAILED_NETWORK");
+  });
   if (!res.ok) {
     const rateLimitReset = res.headers.get("x-ratelimit-reset");
-    const rateLimited = res.status === 403 &&
-      (res.headers.get("x-ratelimit-remaining") === "0" || /API rate limit exceeded/i.test(String(data.message || "")));
+    const retryAfter = Number(res.headers.get("retry-after"));
+    const rateLimited = [403, 429].includes(res.status) &&
+      (retryAfter > 0 || (res.status === 429 && Boolean(rateLimitReset)) || res.headers.get("x-ratelimit-remaining") === "0" || /(?:API|secondary) rate limit/i.test(String(data.message || "")));
     if (res.status === 403) {
       console.error("OLYMPIA GitHub read denied", JSON.stringify({
         method: init.method || "GET",
@@ -147,7 +161,10 @@ async function gh(token: string, path: string, init: RequestInit = {}) {
     if (init.method === "PUT" && /\/pulls\/[0-9]+\/merge$/.test(path)) {
       console.error("OLYMPIA GitHub merge rejected", JSON.stringify({ status: res.status, reason: String(data.message || "unknown").slice(0, 240) }));
     }
-    if (rateLimited) throw new Error("GITHUB_RATE_LIMITED_" + (rateLimitReset || ""));
+    if (rateLimited) {
+      const retryAt = retryAfter > 0 ? Math.ceil(Date.now() / 1000 + retryAfter) : 0;
+      throw new Error("GITHUB_RATE_LIMITED_" + (Math.max(retryAt, Number(rateLimitReset) || 0) || ""));
+    }
     throw new Error("GITHUB_REQUEST_FAILED_" + res.status);
   }
   return data;
@@ -177,38 +194,61 @@ function isTransientCandidateReadError(code: string) {
   return code.startsWith("GITHUB_RATE_LIMITED_") ||
     /^GITHUB_REQUEST_FAILED_(?:NETWORK|429|502|503|504)$/.test(code);
 }
-async function currentDevPullRequest(token: string, number: number, headSha: string) {
-  let pr: any = null;
-  for (let attempt = 0; attempt < 4; attempt++) {
-    pr = await gh(token, "/repos/" + OWNER + "/" + REPO + "/pulls/" + number);
-    if (pr.state !== "open" || pr.draft || pr.base?.ref !== "development" || pr.head?.sha !== headSha || pr.mergeable !== null) break;
-    if (attempt < 3) await new Promise(resolve => setTimeout(resolve, 500));
+async function decisionJournal(token: string, login: string) {
+  const issues = await collectPages(page => gh(token, "/repos/" + OWNER + "/" + REPO +
+    "/issues?state=all&per_page=100&creator=" + encodeURIComponent(login) + "&page=" + page));
+  return issues.filter(issue => !issue.pull_request && issue.user?.login === login);
+}
+async function developmentHead(token: string) {
+  const ref = await ghReadWithRetry(token, "/repos/" + OWNER + "/" + REPO + "/git/ref/heads/development");
+  const sha = ref.object?.sha;
+  if (typeof sha !== "string" || !/^[0-9a-f]{40}$/.test(sha)) throw new Error("DEV_BASE_UNVERIFIED");
+  return sha;
+}
+
+function pendingDevMergeability(pr: any) {
+  if (pr.mergeable === false || pr.mergeable_state === "dirty") return false;
+  return typeof pr.mergeable !== "boolean" || !pr.mergeable_state || pr.mergeable_state === "unknown";
+}
+
+async function readDevMergeability(token: string, number: number, headSha: string) {
+  const path = "/repos/" + OWNER + "/" + REPO + "/pulls/" + number;
+  let pr = await ghReadWithRetry(token, path);
+  for (const delay of [500, 1000, 2000]) {
+    if (pr.state !== "open" || pr.draft || pr.base?.ref !== "development" ||
+        pr.head?.sha !== headSha || !pendingDevMergeability(pr)) break;
+    await new Promise(resolve => setTimeout(resolve, delay));
+    pr = await gh(token, path);
   }
+  return pr;
+}
+
+async function currentDevPullRequest(token: string, number: number, headSha: string) {
+  const pr = await readDevMergeability(token, number, headSha);
   if (pr.state !== "open") throw new Error("PR_NOT_OPEN");
   if (pr.draft) throw new Error("PR_IS_DRAFT");
   if (pr.base?.ref !== "development") throw new Error("PR_NOT_TARGETING_DEV");
   if (pr.head?.sha !== headSha) throw new Error("PR_HEAD_CHANGED");
-  if (pr.mergeable === null) throw new Error("PR_MERGEABILITY_UNKNOWN");
+  if (pendingDevMergeability(pr)) throw new Error("PR_MERGEABILITY_UNKNOWN");
+  if (pr.mergeable === false || pr.mergeable_state === "dirty") throw new Error("PR_HAS_CONFLICTS");
   if (pr.mergeable !== true || pr.mergeable_state !== "clean") throw new Error("PR_NOT_MERGEABLE");
   return pr;
 }
-async function recordDevAcceptance(token: string, number: number, actor: string) {
+async function recordDevAcceptance(token: string, number: number, actor: string, testedDevSha: string, previewHeadSha?: string) {
   const item = await workItem(token, "PR-" + number);
-  const ref = await gh(token, "/repos/" + OWNER + "/" + REPO + "/git/ref/heads/development");
-  const testedDevSha = String(ref.object?.sha || "");
   if (!await verifyReleaseSources(token, item, testedDevSha)) throw new Error("DEV_ACCEPTANCE_SOURCE_UNVERIFIED");
   const appLogin = await appBotLogin();
-  const issues = await gh(token, "/repos/" + OWNER + "/" + REPO + "/issues?state=all&per_page=100&creator=" + encodeURIComponent(appLogin));
+  const issues = await decisionJournal(token, appLogin);
   const existing = (issues as any[]).find(issue => {
     const body = String(issue.body || "");
     return !issue.pull_request && body.includes("- Beslut: ACCEPTANS") &&
-      body.includes("- Ärende-ID: PR-" + number) &&
+      body.split("\n").includes("- Ärende-ID: PR-" + number) &&
       body.includes("- Testad DEV-commit (full SHA): " + testedDevSha);
   });
   if (existing) return { number: existing.number, url: existing.html_url, testedDevSha };
   const result = await gh(token, "/repos/" + OWNER + "/" + REPO + "/issues", {
     method: "POST",
-    body: JSON.stringify({ title: title(item, "accept"), body: issueBody(item, { decision: "accept", testedDevSha, releaseGroup: "PR #" + number }, actor) }),
+    body: JSON.stringify({ title: title(item, "accept"), body: issueBody(item, { decision: "accept", testedDevSha, previewHeadSha, releaseGroup: "PR #" + number }, actor) }),
   });
   return { number: result.number, url: result.html_url, testedDevSha };
 }
@@ -234,6 +274,8 @@ async function autoPrepareLiveCandidate(token: string, number: number, actor: st
   } catch (error) {
     if (!(error instanceof Error) || error.message !== "GITHUB_REQUEST_FAILED_404") throw error;
   }
+  const prerequisite = await checkLiveBaseDependencies(token, item);
+  if (prerequisite) return { state: "blocked", message: prerequisite.message };
   try {
     await gh(token, repoPath + "/git/refs", {
       method: "POST",
@@ -256,12 +298,13 @@ async function autoPrepareLiveCandidate(token: string, number: number, actor: st
     existing = issues.find((issue: any) => {
       const body = String(issue.body || "");
       return !issue.pull_request && body.includes("- Beslut: PANDORAS ASK") &&
-        body.includes("- Ärende-ID: PR-" + number) &&
+        body.split("\n").includes("- Ärende-ID: PR-" + number) &&
         body.includes("- Testad DEV-commit (full SHA): " + testedDevSha);
     });
     if (existing || issues.length < 100) break;
     if (page === 20) throw new Error("AUTO_CANDIDATE_ISSUE_SCAN_INCOMPLETE");
   }
+  if (existing && existing.state === "closed") return { state: "closed", message: "Det tidigare kandidatbeslutet är avslutat." };
   const issue = existing || await gh(token, repoPath + "/issues", {
     method: "POST",
     body: JSON.stringify({ title: title(item, "pandoras_ask"), body: issueBody(item, {
@@ -278,12 +321,25 @@ async function appBotLogin() {
   if (!appId || !privateKey) throw new Error("OLYMPIA_BACKEND_NOT_CONFIGURED");
   const jwt = await appJwt(appId, privateKey);
   const res = await fetch("https://api.github.com/app", {
+    signal: AbortSignal.timeout(8000),
     headers: { "Accept": "application/vnd.github+json", "Authorization": "Bearer " + jwt, "X-GitHub-Api-Version": "2022-11-28" },
   });
   if (!res.ok) throw new Error("GITHUB_APP_IDENTITY_FAILED");
   const data = await res.json();
   if (typeof data.slug !== "string") throw new Error("GITHUB_APP_IDENTITY_FAILED");
   return data.slug + "[bot]";
+}
+async function pullFiles(token: string, number: number, expected: number) {
+  if (!Number.isSafeInteger(expected) || expected < 1 || expected > 3000) throw new Error("SOURCE_PR_FILES_UNKNOWN");
+  const files: any[] = [];
+  for (let page = 1; files.length < expected; page++) {
+    const batch = await ghReadWithRetry(token, "/repos/" + OWNER + "/" + REPO + "/pulls/" + number + "/files?per_page=100&page=" + page);
+    if (!Array.isArray(batch) || !batch.length) throw new Error("SOURCE_PR_FILES_UNKNOWN");
+    files.push(...batch);
+    if (batch.length < 100) break;
+  }
+  if (files.length !== expected || new Set(files.map(file => file.filename)).size !== expected) throw new Error("SOURCE_PR_FILES_UNKNOWN");
+  return files;
 }
 async function workItem(token: string, itemId: string) {
   const generic = itemId.match(/^PR-([1-9][0-9]*)$/);
@@ -293,19 +349,30 @@ async function workItem(token: string, itemId: string) {
     if (pr.merged !== true || pr.base?.ref !== "development" || !/^[0-9a-f]{40}$/i.test(String(pr.merge_commit_sha || ""))) {
       throw new Error("SOURCE_PR_NOT_MERGED_TO_DEV");
     }
-    const files = await gh(token, "/repos/" + OWNER + "/" + REPO + "/pulls/" + number + "/files?per_page=100");
+    const files = await pullFiles(token, number, pr.changed_files);
     const ref = await gh(token, "/repos/" + OWNER + "/" + REPO + "/git/ref/heads/development");
     const comparison = await gh(token, "/repos/" + OWNER + "/" + REPO + "/compare/" + pr.merge_commit_sha + "..." + ref.object.sha);
     if (!(comparison.status === "identical" || comparison.status === "ahead" && comparison.merge_base_commit?.sha?.toLowerCase() === String(pr.merge_commit_sha).toLowerCase())) {
       throw new Error("SOURCE_PR_NOT_IN_DEV");
     }
     const changedFiles = Array.isArray(files) ? files.map((file: any) => String(file.filename || "")).filter(Boolean) : [];
-    if (!changedFiles.length) throw new Error("SOURCE_PR_FILES_UNKNOWN");
+    if (!changedFiles.length || changedFiles.length !== pr.changed_files) throw new Error("SOURCE_PR_FILES_UNKNOWN");
+    const queueFile = await gh(token, "/repos/" + OWNER + "/" + REPO + "/contents/olympia/work-items.json?ref=" + pr.merge_commit_sha).catch(error => {
+      if (error instanceof Error && error.message === "GITHUB_REQUEST_FAILED_404") return { encoding: "base64", content: btoa('{"items":[]}') };
+      throw error;
+    });
+    if (queueFile.encoding !== "base64") throw new Error("WORK_QUEUE_UNKNOWN");
+    const queue = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(queueFile.content), c => c.charCodeAt(0))));
+    if (!Array.isArray(queue.items)) throw new Error("WORK_QUEUE_UNKNOWN");
+    const matches = queue.items.filter((entry: any) => entry.id === itemId);
+    if (matches.length > 1 || matches.length && (!Array.isArray(matches[0].images) || matches[0].pr_number !== number)) throw new Error("WORK_QUEUE_UNKNOWN");
+    const images = matches[0]?.images || [];
     return {
       id: itemId, title: String(pr.title || "PR #" + number), purpose: String(pr.title || ""),
       expected_result: String(pr.body || "").slice(0, 2000), ready_for_human_acceptance: true,
       dev_sha: String(pr.merge_commit_sha), pr_number: number, release_source_prs: [number],
-      features: changedFiles, images: [], image_count: 0, image_status: "published", dev_url: "../",
+      changes: files.map(({filename, status, previous_filename}: any) => ({filename, status, previous_filename})),
+      features: changedFiles, images, image_count: images.length, image_status: "requires_verification", dev_url: "../",
       provenance: { source_pr: number },
     };
   }
@@ -372,11 +439,11 @@ function patchRangesOverlap(approvedPatch: unknown, laterPatch: unknown) {
 async function laterChangesOverlapAcceptedPatch(token: string, item: any, laterFiles: any[]) {
   const protectedPaths = new Set(Array.isArray(item.features) ? item.features : []);
   const relevant = laterFiles.filter(file => protectedPaths.has(String(file.filename || "")));
-  if (!relevant.length) return false;
+  if (!relevant.length) return null;
   const approvedPatches = new Map<string, string[]>();
   for (const number of item.release_source_prs || []) {
     const files = await gh(token, "/repos/" + OWNER + "/" + REPO + "/pulls/" + number + "/files?per_page=100");
-    if (!Array.isArray(files) || files.length >= 100) return true;
+    if (!Array.isArray(files) || files.length >= 100) return "PR #" + number;
     for (const file of files) {
       if (protectedPaths.has(String(file.filename || "")) && typeof file.patch === "string") {
         const patches = approvedPatches.get(file.filename) || [];
@@ -388,18 +455,18 @@ async function laterChangesOverlapAcceptedPatch(token: string, item: any, laterF
   for (const file of relevant) {
     const laterPatch = file.patch;
     const accepted = approvedPatches.get(file.filename) || [];
-    if (typeof laterPatch !== "string" || !accepted.length) return true;
+    if (typeof laterPatch !== "string" || !accepted.length) return file.filename;
     for (const acceptedPatch of accepted) {
       const overlap = patchRangesOverlap(acceptedPatch, laterPatch);
-      if (overlap !== false) return true;
+      if (overlap !== false) return file.filename;
     }
   }
-  return false;
+  return null;
 }
 async function hasAcceptedFeatureVersion(token: string, issues: any[], item: any, currentSha: string) {
   const acceptedIssues = issues.filter(issue => {
     const body = String(issue.body || "");
-    return body.includes("- Beslut: ACCEPTANS") && body.includes("- Ärende-ID: " + item.id);
+    return body.includes("- Beslut: ACCEPTANS") && body.split("\n").includes("- Ärende-ID: " + item.id);
   });
   const protectedPaths = new Set([...(Array.isArray(item.features) ? item.features : []), "tests/arcane-trophy-room.test.mjs"]);
   for (const issue of acceptedIssues) {
@@ -414,74 +481,71 @@ async function hasAcceptedFeatureVersion(token: string, issues: any[], item: any
   }
   return false;
 }
-async function startCandidateRequest(token: string, issueNumber: number, item: any, data: any) {
-  const ref = await gh(token, "/repos/" + OWNER + "/" + REPO + "/git/ref/heads/development");
-  const workflow = await gh(token, "/repos/" + OWNER + "/" + REPO + "/contents/.github/workflows/olympia-release-candidate.yml?ref=development");
-  const workflowBlobSha = String(workflow.sha || "");
-  if (!/^[0-9a-f]{40}$/i.test(workflowBlobSha)) throw new Error("CANDIDATE_WORKFLOW_UNKNOWN");
+async function workflowEvidence(token: string, path: string) {
+  try { return await gh(token, path); } catch (error) {
+    if (!(error instanceof Error) || error.message !== "GITHUB_REQUEST_FAILED_403" ||
+        !/^\/repos\/lindkvistfoto-dot\/alea-crusaders\/actions\/runs\/\d+(?:\/attempts\/\d+\/jobs\?per_page=100)?$/.test(path)) throw error;
+    const response = await fetch("https://api.github.com" + path, {redirect: "error", signal: AbortSignal.timeout(8000)});
+    if (!response.ok) throw error;
+    return await response.json();
+  }
+}
+async function startCandidateRequest(token: string, issueNumber: number, item: any, data: any, retryReport?: string) {
+  const api = "/repos/" + OWNER + "/" + REPO;
   const branch = "olympia/release-requests/decision-" + issueNumber;
-  let branchExists = false;
-  try {
-    await gh(token, "/repos/" + OWNER + "/" + REPO + "/git/ref/heads/" + encodeURIComponent(branch));
-    branchExists = true;
-  } catch (error) {
-    if (!(error instanceof Error) || error.message !== "GITHUB_REQUEST_FAILED_404") throw error;
-  }
-  if (!branchExists) {
-    await gh(token, "/repos/" + OWNER + "/" + REPO + "/git/refs", {
-      method: "POST",
-      body: JSON.stringify({ ref: "refs/heads/" + branch, sha: ref.object.sha }),
-    });
-  }
   const path = "olympia/release-requests/decision-" + issueNumber + ".json";
-  let current: any = null;
-  if (branchExists) {
+  const dev = (await gh(token, api + "/git/ref/heads/development")).object.sha;
+  const branchPath = api + "/git/ref/heads/" + encodeURIComponent(branch);
+  const optional = async (url: string) => {
+    try { return await gh(token, url); } catch (error) {
+      if (error instanceof Error && error.message === "GITHUB_REQUEST_FAILED_404") return null;
+      throw error;
+    }
+  };
+  let base = await optional(branchPath);
+  if (!base) {
     try {
-      current = await gh(token, "/repos/" + OWNER + "/" + REPO + "/contents/" + path + "?ref=" + encodeURIComponent(branch));
+      await gh(token, api + "/git/refs", {method: "POST", body: JSON.stringify({ref: "refs/heads/" + branch, sha: dev})});
     } catch (error) {
-      if (!(error instanceof Error) || error.message !== "GITHUB_REQUEST_FAILED_404") throw error;
+      if (!await optional(branchPath)) throw error;
     }
+    base = await gh(token, branchPath);
   }
+  const previousHead = base.object?.sha;
+  if (!previousHead) throw new Error("RELEASE_REQUEST_REF_UNVERIFIED");
+  const current = previousHead && await optional(api + "/contents/" + path + "?ref=" + previousHead);
   let attempt = 1;
-  if (current?.content) {
-    const previous = JSON.parse(atob(String(current.content).replace(/\\n/g, "")));
-    if (previous.issueNumber !== issueNumber || previous.itemId !== item.id ||
-        previous.testedDevSha !== data.testedDevSha || previous.decision !== "pandoras_ask") {
-      throw new Error("RELEASE_REQUEST_IDEMPOTENCY_MISMATCH");
-    }
+  if (current) {
+    const previous = JSON.parse(atob(current.content));
+    if (previous.issueNumber !== issueNumber || previous.itemId !== item.id || previous.testedDevSha !== data.testedDevSha ||
+        previous.decision !== "pandoras_ask") throw new Error("RELEASE_REQUEST_IDEMPOTENCY_MISMATCH");
+    if (!retryReport || previous.retryReport === retryReport) return branch;
+    const runId = retryReport.match(/^https:\/\/github\.com\/lindkvistfoto-dot\/alea-crusaders\/actions\/runs\/([1-9][0-9]*)$/)?.[1];
+    if (!runId) throw new Error("CANDIDATE_REPORT_INCOMPLETE");
+    const run = await workflowEvidence(token, api + "/actions/runs/" + runId);
+    if (run.head_branch !== branch || run.path !== ".github/workflows/olympia-release-candidate.yml") throw new Error("CANDIDATE_REPORT_INCOMPLETE");
+    if (run.head_sha !== previousHead || run.status !== "completed") return branch;
     attempt = Math.max(1, Number(previous.attempt) || 1) + 1;
   }
-  if (branchExists) {
-    await gh(token, "/repos/" + OWNER + "/" + REPO + "/git/refs/heads/" + encodeURIComponent(branch), {
-      method: "PATCH",
-      body: JSON.stringify({ sha: ref.object.sha, force: true }),
-    });
-    current = null;
-    try {
-      current = await gh(token, "/repos/" + OWNER + "/" + REPO + "/contents/" + path + "?ref=" + encodeURIComponent(branch));
-    } catch (error) {
-      if (!(error instanceof Error) || error.message !== "GITHUB_REQUEST_FAILED_404") throw error;
-    }
+  const [commit, workflow] = await Promise.all([gh(token, api + "/git/commits/" + dev),
+    gh(token, api + "/contents/.github/workflows/olympia-release-candidate.yml?ref=" + dev)]);
+  const workflowBlobSha = workflow.sha;
+  if (!/^[a-f0-9]{40}$/.test(workflowBlobSha)) throw new Error("CANDIDATE_WORKFLOW_UNKNOWN");
+  const request = { schema: "olympia-release-request/v1", issueNumber, itemId: item.id, prNumber: item.pr_number,
+    testedDevSha: data.testedDevSha, decision: data.decision, attempt, workflowBlobSha, retryReport };
+  const post = (url: string, body: any) => gh(token, api + url, {method: "POST", body: JSON.stringify(body)});
+  const tree = await post("/git/trees", {base_tree: commit.tree.sha, tree: [
+    {path, type: "blob", mode: "100644", content: JSON.stringify(request)}]});
+  const result = await post("/git/commits", {message: "olympia: prepare " + item.id + " attempt " + attempt,
+    tree: tree.sha, parents: [previousHead]});
+  try {
+    await gh(token, api + "/git/refs/heads/" + encodeURIComponent(branch), {
+      method: "PATCH", body: JSON.stringify({sha: result.sha, force: false}) });
+  } catch (error) {
+    // A timeout can follow a committed write. Re-read the exact winner before returning success.
+    const winner = await optional(api + "/contents/" + path + "?ref=" + encodeURIComponent(branch));
+    if (!winner || atob(winner.content) !== JSON.stringify(request)) throw error;
   }
-  const request = {
-    schema: "olympia-release-request/v1",
-    issueNumber,
-    itemId: item.id,
-    prNumber: item.pr_number,
-    testedDevSha: data.testedDevSha,
-    decision: data.decision,
-    attempt,
-    workflowBlobSha,
-  };
-  await gh(token, "/repos/" + OWNER + "/" + REPO + "/contents/" + path, {
-    method: "PUT",
-    body: JSON.stringify({
-      message: "olympia: " + (attempt > 1 ? "resume" : "start") + " verified release candidate for " + item.id,
-      content: btoa(JSON.stringify(request)),
-      branch,
-      ...(current?.sha ? { sha: current.sha } : {}),
-    }),
-  });
   return branch;
 }
 function issueBody(item: any, data: any, actor: string) {
@@ -493,7 +557,7 @@ function issueBody(item: any, data: any, actor: string) {
     needs_fix: "BEHÖVER RÄTTAS",
     final_approval: "SLUTGODKÄNNANDE LIVE",
   };
-  const comment = String(data.comment || "").trim().slice(0, 2000);
+  const comment = String(data.comment || "").trim().slice(0, 2000).split(/\r?\n/).map(line => "> " + line).join("\n");
   const acceptance = data.decision === "accept" || data.decision === "pandoras_ask" || data.decision === "release_package";
   return [
     "## OLYMPIA Zeus-beslut",
@@ -501,12 +565,14 @@ function issueBody(item: any, data: any, actor: string) {
     "- Beslut: " + decisionLabels[data.decision],
     "- Ärende-ID: " + item.id,
     "- PR: #" + item.pr_number,
+    ...(data.previewHeadSha ? ["- PR-preview (full SHA): " + data.previewHeadSha] : []),
+    ...(data.decision === "final_approval" ? ["- Kandidatbeslut: #" + data.candidateIssue, "- Release PR head: " + data.releasePrSha, "- Verifierat Git-träd: " + data.candidateTreeSha] : []),
     "- Testad DEV-commit (full SHA): " + data.testedDevSha,
     "- Verifierad ärende-SHA: " + item.dev_sha,
     "- Zeus-konto: " + actor,
     "- Registrerad: " + new Date().toISOString(),
     "- Mänsklig acceptans: " + (acceptance ? "Ja" : "Nej"),
-    "- Releasegrupp: " + (data.releaseGroup || "Ingen"),
+    "- Releasegrupp: " + String(data.releaseGroup || "Ingen").replace(/[\r\n]/g, " ").slice(0, 180),
     ...(data.decision === "final_approval" ? ["- Kandidatärende: #" + data.candidateIssue, "- Kandidat tree SHA: " + data.candidateTreeSha] : []),
     "",
     "### Zeus kommentar",
@@ -516,16 +582,8 @@ function issueBody(item: any, data: any, actor: string) {
   ].join("\n");
 }
 async function verifyPublishedManifest(environment: "main" | "development", sourceSha: string) {
-  const path = environment === "main" ? "/deployment-manifest.json" : "/dev/deployment-manifest.json";
-  const response = await fetch(PAGES_BASE + path + "?ts=" + Date.now(), {
-    headers: { "Accept": "application/json", "Cache-Control": "no-cache" },
-    signal: AbortSignal.timeout(10000),
-  });
-  if (!response.ok) throw new Error("DEPLOYMENT_MANIFEST_UNVERIFIED");
-  const manifest = await response.json();
-  if (manifest.environment !== environment || manifest.source_sha !== sourceSha) {
-    throw new Error("DEPLOYMENT_MANIFEST_UNVERIFIED");
-  }
+  const manifest = await readPublication(environment);
+  if (manifest.source_sha !== sourceSha) throw new Error("DEPLOYMENT_MANIFEST_UNVERIFIED");
 }
 async function liveMergePublicationStatus(token: string, mergeSha: string) {
   if (!/^[0-9a-f]{40}$/i.test(mergeSha || "")) return { onMain: false, published: false };
@@ -536,47 +594,111 @@ async function liveMergePublicationStatus(token: string, mergeSha: string) {
     const comparison = await gh(token, "/repos/" + OWNER + "/" + REPO + "/compare/" + mergeSha + "..." + liveSha);
     const onMain = ["ahead", "identical"].includes(String(comparison.status || ""));
     if (!onMain) return { onMain: false, published: false };
-    try {
-      await verifyPublishedManifest("main", liveSha);
-      return { onMain: true, published: true };
-    } catch (_) {
-      return { onMain: true, published: false };
+    const manifest = await readPublication("main").catch(() => null);
+    if (manifest) {
+      const deployed = manifest.source_sha === liveSha ? comparison :
+        await gh(token, "/repos/" + OWNER + "/" + REPO + "/compare/" + mergeSha + "..." + manifest.source_sha);
+      if (["ahead", "identical"].includes(deployed.status) && deployed.merge_base_commit?.sha === mergeSha) {
+        return { onMain: true, published: true, publishedSha: manifest.source_sha, stage: "published" };
+      }
     }
+    const runs = await gh(token, "/repos/" + OWNER + "/" + REPO + "/actions/runs?branch=main&event=push&head_sha=" + mergeSha).catch(() => null);
+    const run = runs?.workflow_runs?.find((r: any) => r.path === ".github/workflows/deploy-pages-live-dev.yml" && r.head_sha === mergeSha);
+    const stage = run?.status === "completed" && run.conclusion !== "success" ? "failed" :
+      run && run.status !== "completed" ? "publishing" : "awaiting_publication";
+    return { onMain: true, published: false, publishedSha: manifest?.source_sha || null, stage };
   } catch (_) {
     return { onMain: false, published: false };
   }
 }
 
-async function verifyCandidate(token: string, item: any, data: any) {
+function checkLiveBaseDependencies(token: string, item: any) {
+  return baseDependencyBlocker(item, () => gh(token, "/repos/" + OWNER + "/" + REPO + "/git/trees/main?recursive=1"));
+}
+
+async function verifyRequirements(token: string, item: any, pr: any, changes: any[]) {
+  const api = "/repos/" + OWNER + "/" + REPO;
+  const head = pr.head.sha;
+  const response = await gh(token, api + "/git/trees/" + head + "?recursive=1");
+  if (response.truncated !== false || !Array.isArray(response.tree)) throw new Error("CANDIDATE_SCOPE_NOT_ALLOWED");
+  const readFile = async (path: string) => {
+    const node = response.tree.find((n: any) => n.path === path && n.type === "blob" && n.mode === "100644");
+    if (!node) throw new Error("CANDIDATE_SCOPE_NOT_ALLOWED");
+    const blob = await gh(token, api + "/git/blobs/" + node.sha);
+    if (blob.encoding !== "base64") throw new Error("CANDIDATE_SCOPE_NOT_ALLOWED");
+    return Uint8Array.from(atob(blob.content), c => c.charCodeAt(0));
+  };
+  const declarationPath = "olympia/dependencies/" + item.id + ".json";
+  const registered = response.tree.some((n: any) => n.path === declarationPath)
+    ? JSON.parse(new TextDecoder().decode(await readFile(declarationPath))) : null;
+  await verifyInventory({ id: item.id, changes, registered, images: item.images || [], tree: response.tree, readFile,
+    mergedPr: async (number: number) => {
+      const dependency = await gh(token, api + "/pulls/" + number);
+      if (!dependency.merged || dependency.base?.ref !== "main") return false;
+      const comparison = await gh(token, api + "/compare/" + dependency.merge_commit_sha + "..." + pr.base.sha);
+      return ["identical", "ahead"].includes(comparison.status) && comparison.merge_base_commit?.sha === dependency.merge_commit_sha;
+    },
+  });
+}
+
+async function requireCurrentBaseRule(token: string) {
+  const api = "/repos/" + OWNER + "/" + REPO;
+  // GitHub's merge endpoint accepts an expected head, but has no expected-base
+  // parameter. Verify GitHub itself will reject a behind-base merge in flight.
+  const rules = await gh(token, api + "/rules/branches/main").catch(() => []);
+  if (Array.isArray(rules) && rules.some((rule: any) => rule.type === "required_status_checks" &&
+      rule.parameters?.strict_required_status_checks_policy === true && rule.parameters?.required_status_checks?.length)) return;
+  const classic = await gh(token, api + "/branches/main/protection/required_status_checks").catch(() => null);
+  if (!classic?.strict || !classic.contexts?.length) throw new Error("LIVE_BASE_PROTECTION_UNVERIFIED");
+}
+
+async function candidateComments(token: string, number: number) {
+  const comments: any[] = [];
+  for (let page = 1; page <= 20; page++) {
+    const batch = await gh(token, "/repos/" + OWNER + "/" + REPO + "/issues/" + number + "/comments?per_page=100&page=" + page);
+    if (!Array.isArray(batch)) throw new Error("CANDIDATE_REPORT_INCOMPLETE");
+    comments.push(...batch);
+    if (batch.length < 100) return comments;
+  }
+  throw new Error("CANDIDATE_REPORT_INCOMPLETE");
+}
+
+async function replacementStatus(token: string, pr: any) {
+  const labels = (pr.labels || []).filter((label: any) => String(label?.name || "").startsWith("olympia:replaced-by-"));
+  const match = labels.length === 1 && /^olympia:replaced-by-([1-9][0-9]*)$/.exec(labels[0].name);
+  const number = Number(match && match[1]);
+  if (Number.isSafeInteger(number) && number > pr.number) {
+    const next = await gh(token, "/repos/" + OWNER + "/" + REPO + "/pulls/" + number);
+    if (next.number === number && next.base?.ref === "main" && (next.state === "open" || next.merged_at))
+      return { ready: false, blocked: true, stage: "superseded", replacementPr: number, message: "Ersatt av LIVE-förslag #" + number + "." };
+  }
+  return { ready: false, blocked: true, stage: "blocked", message: "GitHub: verifiera ersättningsförslagets nummer, målgren och status." };
+}
+
+async function verifyCandidate(token: string, item: any, data: any, snapshot?: any) {
   if (!Number.isInteger(data.candidateIssue) || data.candidateIssue < 1 ||
       typeof data.candidateTreeSha !== "string" || !/^[0-9a-f]{40}$/i.test(data.candidateTreeSha) ||
       typeof data.releasePrSha !== "string" || !/^[0-9a-f]{40}$/i.test(data.releasePrSha)) {
     throw new Error("CANDIDATE_INPUT_INVALID");
   }
-  const appLogin = await appBotLogin();
-  const issue = await gh(token, "/repos/" + OWNER + "/" + REPO + "/issues/" + data.candidateIssue);
-  const decisionBody = String(issue.body || "");
-  if (issue.user?.login !== appLogin ||
-      !decisionBody.includes("- Ärende-ID: " + item.id) ||
+  const appLogin = snapshot?.appLogin ?? await appBotLogin();
+  const issue = snapshot?.issue ?? await gh(token, "/repos/" + OWNER + "/" + REPO + "/issues/" + data.candidateIssue);
+  const decisionBody = String(issue.body || "").split("\n### Zeus kommentar")[0];
+  if (issue.state !== "open" || issue.pull_request || issue.user?.login !== appLogin ||
+      !decisionBody.split("\n").includes("- Ärende-ID: " + item.id) ||
       !decisionBody.includes("- Testad DEV-commit (full SHA): " + data.testedDevSha) ||
       !["- Beslut: PANDORAS ASK", "- Beslut: RELEASEPAKET"].some(value => decisionBody.includes(value))) {
     throw new Error("CANDIDATE_DECISION_MISMATCH");
   }
-  const comments = await gh(token, "/repos/" + OWNER + "/" + REPO + "/issues/" + data.candidateIssue + "/comments?per_page=100");
-  const report = (comments as any[])
-    .filter(comment => {
-      const body = String(comment.body || "");
-      return comment.user?.login === "github-actions[bot]" &&
-        body.includes("## OLYMPIA release candidate") &&
-        body.includes("- Verified DEV SHA: " + data.testedDevSha);
-    })
-    .sort((a, b) => Date.parse(b.created_at || "") - Date.parse(a.created_at || ""))[0];
+  const comments = snapshot?.comments ?? await candidateComments(token, data.candidateIssue);
+  const report = candidateReports(comments, data.testedDevSha)[0];
   if (!report) throw new Error("CANDIDATE_NOT_READY");
   const body = String(report.body || "");
   const reportTreeMatch = body.match(/- Candidate tree SHA: ([0-9a-f]{40})/i);
-  if (!body.includes("READY_FOR_ZEUS_FINAL_APPROVAL") || !reportTreeMatch) {
+  if (!/(?:READY_FOR_REVIEW|READY_FOR_ZEUS_FINAL_APPROVAL)/.test(body) || !reportTreeMatch) {
     throw new Error("CANDIDATE_NOT_READY");
   }
+  const reportedHead = body.match(/^- Release head SHA: ([0-9a-f]{40})$/im)?.[1];
   const liveMatch = body.match(/- LIVE rollback baseline: ([0-9a-f]{40})/i);
   const prMatch = body.match(/- Release PR: #(\d+)/);
   if (!liveMatch || !prMatch) throw new Error("CANDIDATE_REPORT_INCOMPLETE");
@@ -589,36 +711,36 @@ async function verifyCandidate(token: string, item: any, data: any) {
     verifyPublishedManifest("main", live.sha),
     verifyPublishedManifest("development", developmentSha),
   ]);
-  const pr = await gh(token, "/repos/" + OWNER + "/" + REPO + "/pulls/" + prMatch[1]);
+  const pr = snapshot?.candidatePr ?? await gh(token, "/repos/" + OWNER + "/" + REPO + "/pulls/" + prMatch[1]);
+  if (replacementLabel(pr)) throw new Error("CANDIDATE_REPLACEMENT_REGISTERED");
   if (pr.state !== "open" || pr.base?.ref !== "main" || pr.base?.sha !== live.sha ||
-      pr.user?.login !== appLogin || pr.mergeable !== true) throw new Error("RELEASE_PR_NOT_VALID");
+      pr.user?.login !== appLogin || pr.draft !== false || pr.mergeable !== true) throw new Error("RELEASE_PR_NOT_VALID");
   if (!String(pr.body || "").includes("Zeus decision journal: #" + data.candidateIssue)) throw new Error("RELEASE_PR_DECISION_MISMATCH");
   const headCommit = await gh(token, "/repos/" + OWNER + "/" + REPO + "/commits/" + pr.head.sha);
   const currentTreeSha = String(headCommit.commit?.tree?.sha || "");
   if (pr.head.sha !== data.releasePrSha || !/^[0-9a-f]{40}$/i.test(currentTreeSha) ||
       currentTreeSha !== data.candidateTreeSha) throw new Error("CANDIDATE_HEAD_CHANGED");
-  const files = await gh(token, "/repos/" + OWNER + "/" + REPO + "/pulls/" + prMatch[1] + "/files?per_page=100");
+  if (!reportedHead || reportedHead !== pr.head.sha) throw new Error("CANDIDATE_HEAD_UNATTESTED");
+  if (currentTreeSha !== reportTreeMatch[1]) throw new Error("CANDIDATE_TREE_MISMATCH");
+  const files = await pullFiles(token, pr.number, pr.changed_files);
   const allowedFiles = new Set([...(Array.isArray(item.features) ? item.features : []), "tests/arcane-trophy-room.test.mjs"]);
+  if (item.images?.length) allowedFiles.add("olympia/release-manifests/decision-" + data.candidateIssue + ".json");
   const actualFiles = Array.isArray(files) ? files.map((file: any) => String(file.filename || "")) : [];
-  if (!actualFiles.length || actualFiles.some((filename: string) => !allowedFiles.has(filename))) {
+  if (actualFiles.length !== pr.changed_files || !actualFiles.length || actualFiles.some((filename: string) => !allowedFiles.has(filename)) ||
+      files.some((file: any) => file.previous_filename && !allowedFiles.has(file.previous_filename))) {
     throw new Error("CANDIDATE_SCOPE_NOT_ALLOWED");
   }
   const [checks, status] = await Promise.all([
     ghReadWithRetry(token, "/repos/" + OWNER + "/" + REPO + "/commits/" + pr.head.sha + "/check-runs?per_page=100"),
     ghReadWithRetry(token, "/repos/" + OWNER + "/" + REPO + "/commits/" + pr.head.sha + "/status"),
   ]);
-  const checkRuns = Array.isArray(checks.check_runs) ? checks.check_runs : [];
-  const requiredChecks = [/^check$/i, /^guard$/i, /^preview$/i];
-  const checkNames = checkRuns.map((check: any) => String(check.name || ""));
-  if (checkRuns.length === 0 || Number(checks.total_count) > checkRuns.length ||
-      requiredChecks.some(pattern => !checkNames.some(name => pattern.test(name))) ||
-      checkRuns.some((check: any) => check.status !== "completed" || !["success", "neutral", "skipped"].includes(check.conclusion))) {
-    throw new Error("CANDIDATE_CHECKS_NOT_GREEN");
-  }
-  if (Array.isArray(status.statuses) && status.statuses.length > 0 && status.state !== "success") {
-    throw new Error("CANDIDATE_STATUS_NOT_GREEN");
-  }
-  return { issue, pr, report, liveSha: live.sha, candidateTreeSha: currentTreeSha };
+  const ci = assessCi(checks, status, pr.head.sha);
+  if (ci.state === "pending") throw new Error("CANDIDATE_CI_IN_PROGRESS");
+  if (ci.state !== "success") throw new Error("CANDIDATE_CHECKS_NOT_GREEN");
+  if (pr.mergeable_state !== "clean") throw new Error("RELEASE_PR_NOT_VALID");
+  await verifyRequirements(token, item, pr, files);
+  await requireCurrentBaseRule(token);
+  return { issue, pr, report, comments, liveSha: live.sha, candidateTreeSha: currentTreeSha };
 }
 async function verifiedCandidatePreview(token: string, releasePrSha: string) {
   // First reuse any exact-SHA GitHub deployment already verified by OLYMPIA.
@@ -630,10 +752,10 @@ async function verifiedCandidatePreview(token: string, releasePrSha: string) {
         if (!/preview/i.test(String(deployment.environment || ""))) continue;
         const statuses = await gh(token, "/repos/" + OWNER + "/" + REPO + "/deployments/" + deployment.id + "/statuses?per_page=30");
         if (!Array.isArray(statuses)) continue;
-        const status = statuses.find((entry: any) => entry.state === "success" && entry.environment_url);
+        const status = statuses.slice(0, 1).find((entry: any) => entry.state === "success" && entry.environment_url);
         if (status) {
           const url = trustedCandidatePreviewUrl(status.environment_url);
-          if (url) return url;
+          if (url && await checkPreview(url, releasePrSha)) return url;
         }
       }
     }
@@ -669,7 +791,7 @@ async function verifiedCandidatePreview(token: string, releasePrSha: string) {
         if (deployment.environment !== "preview" || deployment.latest_stage?.status !== "success") continue;
         if (String(deployment.deployment_trigger?.metadata?.commit_hash || "").toLowerCase() !== releasePrSha.toLowerCase()) continue;
         const url = trustedCandidatePreviewUrl(deployment.url);
-        if (url) return url;
+        if (url && await checkPreview(url, releasePrSha)) return url;
       }
       if (payload.result.length < 20) break;
     }
@@ -685,27 +807,110 @@ function trustedCandidatePreviewUrl(value: unknown): string | null {
     return url.origin + "/";
   } catch (_) { return null; }
 }
-async function inspectCandidate(token: string, item: any, issueNumber: number, testedDevSha: string) {
+const treeCache = new Map<string, Map<string, string>>();
+async function immutableTree(token: string, sha: string) {
+  if (!/^[a-f0-9]{40}$/.test(sha)) throw new Error("TREE_UNVERIFIED");
+  const cached = treeCache.get(sha);
+  if (cached) return cached;
+  const data = await gh(token, "/repos/" + OWNER + "/" + REPO + "/git/trees/" + sha + "?recursive=1");
+  if (data.truncated !== false || !Array.isArray(data.tree)) throw new Error("TREE_UNVERIFIED");
+  const result = new Map<string, string>(data.tree.map((node: any) => [node.path, node.mode + ":" + node.sha]));
+  if (treeCache.size >= 8) treeCache.delete(treeCache.keys().next().value!);
+  treeCache.set(sha, result);
+  return result;
+}
+async function earlierPublication(token: string, reports: any[], item: any, issue: number, tested: string, login: string) {
+  const api = "/repos/" + OWNER + "/" + REPO;
+  const seen = new Set<string>();
+  for (const report of reports) {
+    const body = String(report.body || "");
+    const number = body.match(/^- Release PR: #([1-9][0-9]*) · /m)?.[1];
+    if (!number || seen.has(number) || !/^- Status: READY_FOR_(REVIEW|ZEUS_FINAL_APPROVAL)$/m.test(body)) continue;
+    const pr = await gh(token, api + "/pulls/" + number);
+    if (!pr.merged) { seen.add(number); continue; }
+    const head = await gh(token, api + "/git/commits/" + pr.head.sha);
+    if (!publicationReceipt(body, item.pr_number, issue, tested, pr, login, head.tree?.sha)) continue;
+    const actual = await liveMergePublicationStatus(token, pr.merge_commit_sha);
+    if (actual.published) return { ready: false, blocked: false, published: true, stage: "published",
+      releasePr: pr.number, releaseUrl: pr.html_url, liveMergeSha: pr.merge_commit_sha,
+      publishedSha: actual.publishedSha, message: "En tidigare kandidat från samma beslut har verifierats i publicerad LIVE." };
+  }
+  return null;
+}
+async function publishedSibling(token: string, journals: any[], item: any, current: number, tested: string, login: string) {
+  for (const issue of journals) {
+    if (issue.number === current || issue.pull_request || issue.user?.login !== login) continue;
+    const lines = String(issue.body || "").split("\n### Zeus kommentar")[0].split("\n");
+    if (!lines.includes("- Ärende-ID: " + item.id) || !lines.includes("- Testad DEV-commit (full SHA): " + tested) ||
+        !lines.some(line => ["- Beslut: PANDORAS ASK", "- Beslut: RELEASEPAKET"].includes(line))) continue;
+    const reports = candidateReports(await candidateComments(token, issue.number), tested);
+    const result = await earlierPublication(token, reports, item, issue.number, tested, login);
+    if (result) return result;
+  }
+  return null;
+}
+async function reconcileFailure(token: string, item: any, body: string, issue: number) {
+  const api = "/repos/" + OWNER + "/" + REPO;
+  const branch = await gh(token, api + "/git/ref/heads/main");
+  const live = await readPublication("main");
+  if (live.source_sha !== branch.object.sha) throw new Error("DEPLOYMENT_MANIFEST_UNVERIFIED");
+  if (live.source_sha === integrated.published && integrated.sources.some(entry => entry.pr === item.pr_number)) {
+    const commit = await gh(token, api + "/git/commits/" + live.source_sha);
+    if (integratedSource(integrated, live.source_sha, commit.tree?.sha, item.pr_number, item.dev_sha))
+      return { ready: false, blocked: false, stage: "content_present", reasonCode: "SOURCE_DELTA_IN_LIVE",
+        message: "Den granskade källändringen ger ingen ny kod på publicerad LIVE. Kontrollera externa resurser och releasehistorik före en ny kandidat.",
+        publishedSha: live.source_sha };
+  }
+  if (item.changes?.length && deliveredFiles(item.changes, await immutableTree(token, item.dev_sha), await immutableTree(token, live.source_sha))) {
+    return { ready: false, blocked: false, stage: "content_present", reasonCode: "SOURCE_FILES_IN_LIVE",
+      message: "Alla berörda filer matchar publicerad LIVE. Granska migrationer, resurser och releasekoppling före en ny kandidat.",
+      publishedSha: live.source_sha };
+  }
+  const baseline = body.match(/^- LIVE rollback baseline: ([a-f0-9]{40})$/m)?.[1];
+  const runId = body.match(/^- Workflow run: https:\/\/github\.com\/lindkvistfoto-dot\/alea-crusaders\/actions\/runs\/([1-9][0-9]*)$/m)?.[1];
+  let failedStep = "";
+  if (runId && /^- Felorsak: Se första felande kontrollen/m.test(body)) {
+    const run = await workflowEvidence(token, api + "/actions/runs/" + runId);
+    if (run.path === ".github/workflows/olympia-release-candidate.yml" && run.head_branch === "olympia/release-requests/decision-" + issue) {
+      const jobs = await workflowEvidence(token, api + "/actions/runs/" + runId + "/attempts/" + run.run_attempt + "/jobs?per_page=100");
+      failedStep = jobs.jobs?.flatMap((j: any) => j.steps || []).find((step: any) => step.conclusion === "failure")?.name || "";
+    }
+  }
+  const changed = baseline && baseline !== live.source_sha;
+  return { historicalFailure: Boolean(changed), failedStep, checkedBase: live.source_sha,
+    nextAction: changed ? "Den tidigare körningen använde en äldre LIVE-bas. Verifiera om kandidaten från samma DEV-beslut." :
+      "Kontrollera orsaken och kör om kandidatkontrollen efter rättning." };
+}
+async function inspectCandidate(token: string, item: any, issueNumber: number, testedDevSha: string): Promise<CandidateStatus> {
   const appLogin = await appBotLogin();
   const issue = await gh(token, "/repos/" + OWNER + "/" + REPO + "/issues/" + issueNumber);
-  const decisionBody = String(issue.body || "");
-  if (issue.user?.login !== appLogin ||
-      !decisionBody.includes("- Ärende-ID: " + item.id) ||
+  const decisionBody = String(issue.body || "").split("\n### Zeus kommentar")[0];
+  if (issue.pull_request || issue.user?.login !== appLogin ||
+      !decisionBody.split("\n").includes("- Ärende-ID: " + item.id) ||
       !decisionBody.includes("- Testad DEV-commit (full SHA): " + testedDevSha) ||
       !["- Beslut: PANDORAS ASK", "- Beslut: RELEASEPAKET"].some(value => decisionBody.includes(value))) {
     throw new Error("CANDIDATE_DECISION_MISMATCH");
   }
-  const comments = await gh(token, "/repos/" + OWNER + "/" + REPO + "/issues/" + issueNumber + "/comments?per_page=100");
-  const report = (comments as any[])
-    .filter(comment => {
-      const body = String(comment.body || "");
-      return comment.user?.login === "github-actions[bot]" &&
-        body.includes("## OLYMPIA release candidate") &&
-        body.includes("- Verified DEV SHA: " + testedDevSha);
-    })
-    .sort((a, b) => Date.parse(b.created_at || "") - Date.parse(a.created_at || ""))[0];
-  if (!report) return { ready: false, blocked: false, message: "Kandidatkontrollen har ännu inte rapporterat resultat." };
+  if (withdrawnJournal(issue)) return withdrawnCandidate;
+  const comments = await candidateComments(token, issueNumber);
+  const reports = candidateReports(comments, testedDevSha);
+  const report = reports[0];
+  if (!report) return { ready: false, blocked: false, stage: "preparing", message: "Kandidatkontrollen har ännu inte rapporterat resultat." };
   const body = String(report.body || "");
+  if (reports.length > 1 && !/^- Status: READY_FOR_(REVIEW|ZEUS_FINAL_APPROVAL)$/m.test(body)) {
+    const published = await earlierPublication(token, reports.slice(1), item, issueNumber, testedDevSha, appLogin);
+    if (published) return published;
+  }
+  if (/^- Status: BUILDING$/m.test(body)) {
+    const id = body.match(/^- Workflow run ID: ([1-9][0-9]*)$/m)?.[1];
+    const run = id && await gh(token, "/repos/" + OWNER + "/" + REPO + "/actions/runs/" + id);
+    if (!run || run.path !== ".github/workflows/olympia-release-candidate.yml" ||
+        run.head_branch !== "olympia/release-requests/decision-" + issueNumber)
+      return { ready: false, blocked: true, stage: "blocked", message: "GitHub: verifiera kandidatens byggkörning och beslutsgren." };
+    if (run.status !== "completed") return { ready: false, blocked: false, stage: "building", message: "GitHub Actions bygger kandidaten från det registrerade beslutet." };
+    if (run.conclusion === "cancelled") return { ready: false, blocked: true, stage: "cancelled", message: "GitHub Actions avbröt kandidatbygget." };
+    return { ready: false, blocked: true, stage: "failed", reasonCode: "CANDIDATE_WORKFLOW_BLOCKED", message: "Kandidatbygget avslutades utan verifierad slutrapport. Kontrollera körningen och återuppta vid behov." };
+  }
   const blocked = body.includes("- Status: BLOCKED");
   const treeMatch = body.match(/- Candidate tree SHA: ([0-9a-f]{40})/i);
   const runMatch = body.match(/- Workflow run: (https:\/\/[^\s]+)/i);
@@ -723,11 +928,19 @@ async function inspectCandidate(token: string, item: any, issueNumber: number, t
       }
     } catch (_error) { releasePrSha = null; releasePrTreeSha = null; }
   }
-  if (!body.includes("READY_FOR_ZEUS_FINAL_APPROVAL") || !treeMatch) {
+  if (!/(?:READY_FOR_REVIEW|READY_FOR_ZEUS_FINAL_APPROVAL)/.test(body) || !treeMatch) {
+    if (blocked) {
+      const prerequisite = await checkLiveBaseDependencies(token, item);
+      if (prerequisite) return { ...prerequisite, priorFailure: body.match(/^- Felorsak:\s*(.+)$/m)?.[1], candidateRunUrl: runMatch?.[1] || null };
+    }
+    const evidence = blocked ? await reconcileFailure(token, item, body, issueNumber) : null;
+    if (evidence?.stage === "content_present") return evidence;
     const blockedReasonMatch = body.match(/^- Felorsak:\s*(.+)$/im);
     return {
       ready: false,
       blocked,
+      ...evidence,
+      stage: blocked ? (evidence?.historicalFailure ? "stale" : "blocked") : "verifying",
       reasonCode: blocked ? "CANDIDATE_WORKFLOW_BLOCKED" : "CANDIDATE_NOT_READY",
       message: blocked ? "BLOCKERAD – LIVE-kandidat kunde inte skapas. Felorsak: " + (blockedReasonMatch?.[1]?.trim() || "Se felande kontroll i workflowloggen.") : "Kandidaten väntar på verifierad releasekontroll.",
       candidateRunUrl: runMatch?.[1] || null,
@@ -750,14 +963,15 @@ async function inspectCandidate(token: string, item: any, issueNumber: number, t
     String(candidatePr.body || "").includes("Zeus decision journal: #" + issueNumber) &&
     releasePrTreeSha === treeMatch[1]
   );
-  if (mergedReleaseIsForThisCandidate) {
+  if (mergedReleaseIsForThisCandidate && candidatePrMatch) {
     const publication = await liveMergePublicationStatus(token, String(candidatePr.merge_commit_sha));
     if (publication.onMain) {
       return {
         ready: false,
         published: publication.published,
-        blocked: false,
-        message: publication.published ? "Publicerad i LIVE · verifierad." : "LIVE-merge genomförd; inväntar verifierad Pages-publicering.",
+        stage: publication.stage, publishedSha: publication.publishedSha,
+        blocked: publication.stage === "failed",
+        message: publication.published ? "Publicerad i LIVE · verifierad." : publication.stage === "failed" ? "Pages-publiceringen misslyckades. Kontrollera deploykörningen och senast publicerad commit." : "LIVE-merge genomförd; inväntar verifierad Pages-publicering.",
         candidateTreeSha: treeMatch[1],
         releasePr: Number(candidatePrMatch[1]),
         releaseUrl: candidatePrMatch[2],
@@ -767,16 +981,25 @@ async function inspectCandidate(token: string, item: any, issueNumber: number, t
     }
   }
   try {
+    if (replacementLabel(candidatePr)) return await replacementStatus(token, candidatePr);
+    if (candidatePr?.state === "closed" && !candidatePr.merged_at)
+      return { ready: false, blocked: true, stage: "cancelled", message: "Avbruten. Kandidatens PR är stängd utan merge." };
     if (!releasePrSha || !releasePrTreeSha) throw new Error("CANDIDATE_HEAD_CHANGED");
     const verified = await verifyCandidate(token, item, {
       candidateIssue: issueNumber,
       candidateTreeSha: releasePrTreeSha,
       releasePrSha,
       testedDevSha,
-    });
+    }, { appLogin, issue, comments, candidatePr });
     const prMatch = String(report.body || "").match(/- Release PR: #(\d+) · (https:\/\/[^\s]+)/i);
     if (!prMatch) throw new Error("CANDIDATE_REPORT_INCOMPLETE");
+    const previewUrl = await readPreviewReceipt(verified.comments, verified.pr.head.sha, verified.pr.number) ||
+      await verifiedCandidatePreview(token, verified.pr.head.sha);
+    if (!previewUrl) throw new Error("CANDIDATE_PREVIEW_UNVERIFIED");
+    const permission = await githubToken("final_approval");
+    if (await claimed(gh, permission, "main", verified.pr.number, verified.pr.head.sha, verified.liveSha)) throw new Error("DECISION_ALREADY_CLAIMED");
     return {
+      readinessVersion: 3, stage: "ready_for_approval",
       ready: true,
       blocked: false,
       message: "Redo för LIVE – releaseförslag verifierat.",
@@ -784,28 +1007,43 @@ async function inspectCandidate(token: string, item: any, issueNumber: number, t
       releasePr: Number(prMatch[1]),
       releaseUrl: prMatch[2],
       releasePrSha: verified.pr.head.sha,
-      previewUrl: await verifiedCandidatePreview(token, verified.pr.head.sha),
+      previewUrl,
       candidateRunUrl: runMatch?.[1] || null,
       liveSha: verified.liveSha,
     };
   } catch (error) {
     const code = error instanceof Error ? error.message : "";
+    if (code === "LIVE_BASELINE_CHANGED" || code === "CANDIDATE_HEAD_UNATTESTED") {
+      const prerequisite = await checkLiveBaseDependencies(token, item);
+      if (prerequisite) return { ...prerequisite, releasePr: candidatePr?.number, candidateRunUrl: runMatch?.[1] || null };
+    }
+    if (["LIVE_BASELINE_CHANGED", "CANDIDATE_HEAD_UNATTESTED"].includes(code) &&
+        integrated.sources.some(entry => entry.pr === item.pr_number)) {
+      const state = await reconcileFailure(token, item, body, issueNumber);
+      if (state.stage === "content_present") return { ...state, releasePr: candidatePr?.number };
+    }
     const transientReadFailure = isTransientCandidateReadError(code);
     console.warn("OLYMPIA candidate verification failed", JSON.stringify({ code: code || "UNKNOWN" }));
     const messages: Record<string, string> = {
       GITHUB_RATE_LIMITED: "GitHub API-begränsningen hindrar CI-verifiering just nu. LIVE-beslut är låsta; försök igen senare.",
       GITHUB_REQUEST_FAILED_NETWORK: "GitHub API kunde inte nås under CI-verifieringen. LIVE-beslut är låsta; uppdatera status och försök igen.",
 
+      DECISION_ALREADY_CLAIMED: "Beslut finns redan. Kontrollera PR och beslutsjournal före ny release.",
       CANDIDATE_NOT_READY: "Kandidatrapporten är inte klar. LIVE är oförändrat.",
       CANDIDATE_REPORT_INCOMPLETE: "Kandidatrapporten saknar nödvändiga uppgifter.",
+      LIVE_BASE_PROTECTION_UNVERIFIED: "OLYMPIA spärrar LIVE-godkännandet här tills en administratör aktiverar obligatorisk check och uppdaterad gren vid merge till main.",
       LIVE_BASELINE_CHANGED: "LIVE har ändrats sedan kandidaten skapades. En ny kandidat behövs.",
       RELEASE_PR_NOT_VALID: "Releaseförslaget är inte öppet, mergebart och verifierat mot main.",
+      CANDIDATE_CI_IN_PROGRESS: "Förslaget kan granskas på GitHub. Godkännande väntar på avslutad CI.",
+      CANDIDATE_REPLACEMENT_REGISTERED: "En ersättning har registrerats på GitHub. Granska ersättningsförslaget.",
       CANDIDATE_CHECKS_NOT_GREEN: "Releaseförslagets CI-kontroller är inte godkända.",
       CANDIDATE_STATUS_NOT_GREEN: "Releaseförslagets statuskontroller är inte godkända.",
       RELEASE_PR_DECISION_MISMATCH: "Releaseförslaget pekar på ett annat Zeus-beslut.",
       CANDIDATE_HEAD_CHANGED: "Releaseförslaget har ändrats. Aktuell SHA och dess kontroller måste hämtas igen.",
+      CANDIDATE_HEAD_UNATTESTED: "Kandidatrapporten saknar verifierad aktuell PR-commit. Kör om kandidatbygget från beslutsjournalen.",
       CANDIDATE_TREE_MISMATCH: "Releaseförslagets kod avviker från den testade kandidaten.",
       DEPLOYMENT_MANIFEST_UNVERIFIED: "Aktuell DEV- eller LIVE-publicering kunde inte verifieras.",
+      CANDIDATE_PREVIEW_UNVERIFIED: "Cloudflare kunde inte verifiera preview-manifestet för kandidatens commit. Kontrollera preview-bygget.",
       CANDIDATE_SCOPE_NOT_ALLOWED: "Kandidaten innehåller ändringar utanför ärendets källomfattning.",
       GITHUB_REQUEST_FAILED_403: "GitHub nekade åtkomst till kandidatens CI-kontroller. LIVE-beslut är låsta.",
       GITHUB_APP_TOKEN_FAILED_422: "GitHub avvisade skapandet av en installations-token. LIVE-beslut är låsta tills åtkomsten kan verifieras.",
@@ -816,9 +1054,15 @@ async function inspectCandidate(token: string, item: any, issueNumber: number, t
     };
     return {
       ready: false,
-      blocked: !transientReadFailure,
+      blocked: !transientReadFailure && code !== "CANDIDATE_CI_IN_PROGRESS",
+      stage: code === "CANDIDATE_CI_IN_PROGRESS" ? "ready_for_review" : code === "LIVE_BASELINE_CHANGED" ? "stale" : code === "DECISION_ALREADY_CLAIMED" ? "approved" :
+        transientReadFailure ? "verifying" : "blocked",
       reasonCode: code || "CANDIDATE_VERIFICATION_FAILED",
-      message: messages[code] || "Kandidaten kunde inte verifieras. LIVE är oförändrat.",
+      message: requirementMessage(code) || messages[code] || "Kandidaten kunde inte verifieras. LIVE är oförändrat.",
+      ...(code === "LIVE_BASE_PROTECTION_UNVERIFIED" && candidatePr && releasePrSha ? {
+        previewUrl: await readPreviewReceipt(comments, releasePrSha, candidatePr.number),
+        releasePr: candidatePr.number,
+      } : {}),
       candidateTreeSha: releasePrTreeSha,
       releasePrSha,
       candidateRunUrl: runMatch?.[1] || null,
@@ -858,7 +1102,7 @@ async function fetchActiveCandidateParents(token: string, botLogin: string) {
   }
   const parentNumbers = [...new Set(candidateIssues
     .filter((issue: any) => !issue.pull_request && issue.user?.login === botLogin &&
-      String(issue.body || "").includes("- Beslut: PANDORAS ASK"))
+      String(issue.body || "").split("\n### Zeus kommentar")[0].includes("- Beslut: PANDORAS ASK"))
     .map((issue: any) => Number(String(issue.body || "").match(/^- Ärende-ID: PR-([1-9][0-9]*)$/m)?.[1] || 0))
     .filter((number: number) => Number.isSafeInteger(number) && number > 0))];
   const parents: any[] = [];
@@ -868,7 +1112,7 @@ async function fetchActiveCandidateParents(token: string, botLogin: string) {
       const number = parentNumbers[cursor++];
       const pr = await ghReadWithRetry(token, repoPath + "/pulls/" + number);
       if (pr.state === "closed" && pr.merged_at && pr.base?.ref === "development") {
-        parents.push({ ...pr, liveCandidateActive: true });
+        parents.push({ ...pr, liveCandidateActive: true, hasBaseDependencies: hasBaseDependencies("PR-" + number) });
       }
     }
   });
@@ -902,20 +1146,45 @@ async function handleRequest(req: Request): Promise<Response> {
     const supabaseUrl = Deno.env.get("SUPABASE_URL");
     const supabaseKey = Deno.env.get("SUPABASE_ANON_KEY") || Deno.env.get("SUPABASE_PUBLISHABLE_KEY");
     const allowedEmail = Deno.env.get("OLYMPIA_ZEUS_EMAIL")?.trim().toLowerCase();
-    if (!supabaseUrl || !supabaseKey || !allowedEmail) return fail("Zeus-autentisering är inte konfigurerad i DEV.", 503);
-    const client = createClient(supabaseUrl, supabaseKey, { auth: { persistSession: false, autoRefreshToken: false } });
-    const { data: authData, error: authError } = await client.auth.getUser(bearer);
+    if (supabaseUrl !== "https://wkiuyklzzroavclnsxna.supabase.co" || !supabaseKey || !allowedEmail) return fail("Zeus-autentisering är inte konfigurerad i DEV.", 503);
+    const fetchWithDeadline = (timeoutMs: number): typeof fetch => (input, init) => {
+      const deadline = AbortSignal.timeout(timeoutMs);
+      const signal = init?.signal ? AbortSignal.any([init.signal, deadline]) : deadline;
+      return fetch(input, { ...init, signal });
+    };
+    const boundedFetch = fetchWithDeadline(8000);
+    const client = createClient(supabaseUrl, supabaseKey, {
+      global: { fetch: fetchWithDeadline(15000) }, auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const { data: authData, error: authError } = await client.auth.getUser(bearer).catch(() => ({
+      data: { user: null }, error: { status: 503 },
+    }));
+    if (authError) {
+      if ([401, 403].includes(Number(authError.status)) ||
+          (Number(authError.status) === 400 && "code" in authError &&
+            ["bad_jwt", "session_not_found", "session_expired"].includes(String(authError.code))))
+        return fail("Supabase Auth avvisade inloggningen (401).", 401);
+      console.warn("OLYMPIA identity check unavailable", {
+        upstreamStatus: Number(authError.status) || null,
+        elapsedMs: Math.round(performance.now() - requestStartedAt),
+      });
+      return fail("Supabase Auth är tillfälligt otillgängligt (503). Försök igen.", 503);
+    }
     const user = authData?.user;
-    if (authError || !user || !user.email_confirmed_at || user.email?.toLowerCase() !== allowedEmail) {
+    if (!user || !user.email_confirmed_at || user.email?.toLowerCase() !== allowedEmail) {
       return fail("Kontot är inte auktoriserat att fatta OLYMPIA-beslut.", 403);
     }
     const ideaClient = createClient(supabaseUrl, supabaseKey, {
-      global: { headers: { Authorization: auth } },
+      global: { headers: { Authorization: auth }, fetch: boundedFetch },
       auth: { persistSession: false, autoRefreshToken: false },
     });
 
     const data = await req.json();
     if (!data || typeof data !== "object") return fail("Ogiltig begäran.", 400);
+    const previewReadOnly = PR_PREVIEW_ORIGIN.test(req.headers.get("Origin") || "");
+    if (previewReadOnly && !["session_check", "system_alert_list", "idea_list", "current_refs", "deployment_check", "publication_status",
+        "pull_request_list", "pull_request_candidate_parents", "pull_request_history", "pull_request_status", "candidate_check", "auto_candidate_diagnostics"].includes(data.action))
+      return fail("Förhandsvisningen har läsbehörighet. Öppna OLYMPIA i publicerad DEV för att fatta beslut.", 403);
     const requestId = typeof data.diagnostics?.requestId === "string" && /^[a-zA-Z0-9-]{8,80}$/.test(data.diagnostics.requestId)
       ? data.diagnostics.requestId
       : "untracked";
@@ -925,6 +1194,7 @@ async function handleRequest(req: Request): Promise<Response> {
       const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
       if (!serviceRoleKey) return fail("OLYMPIA alert storage is not configured.", 503);
       const alertClient = createClient(supabaseUrl, serviceRoleKey, {
+        global: { fetch: boundedFetch },
         auth: { persistSession: false, autoRefreshToken: false },
       });
       if (data.action === "system_alert_list") {
@@ -1124,7 +1394,7 @@ async function handleRequest(req: Request): Promise<Response> {
             if (!Array.isArray(issues)) throw new Error("LIVE_NOT_VERIFIED");
             decision = issues.find((issue: any) => {
               const body = String(issue.body || "");
-              return !issue.pull_request && body.includes("- Ärende-ID: PR-" + number) && body.includes("- PR: #" + number) &&
+              return !issue.pull_request && body.split("\n").includes("- Ärende-ID: PR-" + number) && body.includes("- PR: #" + number) &&
                 body.includes("- Beslut: PANDORAS ASK") && /^[0-9]+$/.test(String(issue.number));
             }) || null;
             if (decision || issues.length < 100) break;
@@ -1140,9 +1410,10 @@ async function handleRequest(req: Request): Promise<Response> {
             gh(token, "/repos/" + OWNER + "/" + REPO + "/git/ref/heads/main"),
           ]);
           if (!Array.isArray(closedReleasePrs)) throw new Error("LIVE_NOT_VERIFIED");
-          const releasePr = closedReleasePrs.find((candidate: any) => candidate.merged_at && candidate.base?.ref === "main" &&
+          const listed = closedReleasePrs.find((candidate: any) => candidate.merged_at && candidate.base?.ref === "main" &&
             String(candidate.body || "").includes("Zeus decision journal: #" + decision.number));
-          if (!releasePr || releasePr.merged !== true) throw new Error("LIVE_NOT_VERIFIED");
+          const releasePr = listed && await gh(token, "/repos/" + OWNER + "/" + REPO + "/pulls/" + listed.number);
+          if (!releasePr || releasePr.merged !== true || releasePr.base?.ref !== "main" || releasePr.user?.login !== decision.user?.login || !String(releasePr.body || "").split("\n").includes("- Zeus decision journal: #" + decision.number)) throw new Error("LIVE_NOT_VERIFIED");
           const releaseMergeSha = String(releasePr.merge_commit_sha || ""), mainSha = String(live.object?.sha || "");
           if (!/^[0-9a-f]{40}$/i.test(releaseMergeSha) || !/^[0-9a-f]{40}$/i.test(mainSha)) throw new Error("LIVE_NOT_VERIFIED");
           const releaseComparison = await gh(token, "/repos/" + OWNER + "/" + REPO + "/compare/" + releaseMergeSha + "..." + mainSha);
@@ -1191,9 +1462,9 @@ async function handleRequest(req: Request): Promise<Response> {
           for (const candidateIssue of issues) {
             const body = String(candidateIssue.body || "");
             if (!candidateIssue.pull_request && candidateIssue.user?.login === appLogin &&
-                candidateIssue.state === "open" &&
+                (candidateIssue.state === "open" || withdrawnJournal(candidateIssue)) &&
                 body.includes("- Beslut: PANDORAS ASK") &&
-                body.includes("- Ärende-ID: PR-" + number)) {
+                body.split("\n").includes("- Ärende-ID: PR-" + number)) {
               const testedMatch = body.match(/^- Testad DEV-commit \(full SHA\): ([0-9a-f]{40})$/mi);
               if (testedMatch) candidateIssues.push({ issue: candidateIssue, testedDevSha: testedMatch[1].toLowerCase() });
             }
@@ -1207,6 +1478,10 @@ async function handleRequest(req: Request): Promise<Response> {
         for (const entry of candidateIssues) {
           const issue = entry.issue;
           const testedDevSha = entry.testedDevSha;
+          if (withdrawnJournal(issue)) return json({
+            ok: true, state: "withdrawn", locked: false, issue: { number: issue.number, url: issue.html_url },
+            testedDevSha, candidate: withdrawnCandidate, message: withdrawnCandidate.message,
+          });
           const lockBranch = "olympia/auto-candidates/pr-" + number + "-" + testedDevSha;
           let lock: any = null;
           try {
@@ -1235,33 +1510,12 @@ async function handleRequest(req: Request): Promise<Response> {
           let candidate: any = null;
           try {
             candidate = await inspectCandidate(token, item, issue.number, testedDevSha);
+            if (candidate?.blocked || candidate?.ready || candidate?.stage === "content_present") {
+              candidate = await publishedSibling(token, candidateIssues.map(entry => entry.issue), item, issue.number, testedDevSha, appLogin) || candidate;
+            }
           } catch (error) {
             console.warn("OLYMPIA candidate diagnostics failed", error instanceof Error ? error.message : "unknown");
             candidate = { ready: false, blocked: false, message: "Releasebegäran finns. Kandidatens aktuella status kunde inte verifieras; LIVE-beslut förblir låsta." };
-          }
-          if (!candidate || candidate.blocked === false) {
-            try {
-              const comments = await gh(token, repoPath + "/issues/" + issue.number + "/comments?per_page=100");
-              if (!Array.isArray(comments)) throw new Error("CANDIDATE_JOURNAL_INVALID");
-              const latest = comments.filter((comment: any) =>
-                comment.user?.login === "github-actions[bot]" &&
-                String(comment.body || "").includes("## OLYMPIA release candidate") &&
-                String(comment.body || "").includes("- Verified DEV SHA: " + testedDevSha)
-              ).sort((a: any, b: any) => Date.parse(b.created_at || "") - Date.parse(a.created_at || ""))[0];
-              const body = String(latest?.body || "");
-              if (/^- Status: BLOCKED$/mi.test(body)) {
-                const reason = body.match(/^- Felorsak:\s*(.+)$/im)?.[1] || "Se felande kontroll i workflowloggen.";
-                const workflowRunUrl = body.match(/https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/actions\/runs\/\d+/)?.[0] || null;
-                candidate = {
-                  ready: false,
-                  blocked: true,
-                  message: "BLOCKERAD – LIVE-kandidat kunde inte skapas. Felorsak: " + reason,
-                  workflowRunUrl,
-                };
-              }
-            } catch (error) {
-              console.warn("OLYMPIA candidate journal status unavailable", error instanceof Error ? error.message : "unknown");
-            }
           }
           return json({
             ok: true, state: "requested", locked: true, requestPresent: true, candidate,
@@ -1271,6 +1525,11 @@ async function handleRequest(req: Request): Promise<Response> {
           });
         }
 
+        if (!unlockedIssue) {
+          const prerequisite = await checkLiveBaseDependencies(token, item);
+          if (prerequisite) return json({ ok: true, state: "needs_review", locked: false, requestPresent: false,
+            issue: null, candidate: prerequisite, message: prerequisite.message });
+        }
         return json(unlockedIssue
           ? { ok: true, state: "unlocked_issue", locked: false, requestPresent: false,
               issue: { number: unlockedIssue.number, url: unlockedIssue.html_url },
@@ -1298,7 +1557,7 @@ async function handleRequest(req: Request): Promise<Response> {
           appBotLogin(),
           workItem(token, "PR-" + number),
           gh(token, repoPath + "/issues/" + data.candidateIssue),
-          gh(token, repoPath + "/issues?state=all&per_page=100&creator=" + encodeURIComponent(await appBotLogin())),
+          decisionJournal(token, await appBotLogin()),
         ]);
         if (!Array.isArray(issues)) throw new Error("CANDIDATE_ISSUES_INVALID");
         const body = String(issue.body || "");
@@ -1313,9 +1572,9 @@ async function handleRequest(req: Request): Promise<Response> {
           : requestedSha === sourceMergeSha
           ? journalSha
           : "";
-        if (issue.user?.login !== appLogin || issue.pull_request ||
+        if (issue.state !== "open" || issue.user?.login !== appLogin || issue.pull_request ||
             !body.includes("- Beslut: PANDORAS ASK") ||
-            !body.includes("- Ärende-ID: PR-" + number) ||
+            !body.split("\n").includes("- Ärende-ID: PR-" + number) ||
             !/^[0-9a-f]{40}$/.test(journalSha) || !sha) {
           return fail("Kandidatbeslutet matchar inte den valda DEV-ändringen.", 409);
         }
@@ -1323,8 +1582,11 @@ async function handleRequest(req: Request): Promise<Response> {
           return fail("DEV-acceptansen saknas eller berörda filer har ändrats efter godkännandet.", 409);
         }
         const candidate = await inspectCandidate(token, item, data.candidateIssue, sha);
-        const staleBaseline = candidate.reasonCode === "LIVE_BASELINE_CHANGED";
+        if (await publishedSibling(token, issues, item, data.candidateIssue, sha, appLogin))
+          return fail("En tidigare kandidat för samma DEV-version finns redan i publicerad LIVE.", 409);
+        const staleBaseline = candidate.reasonCode === "LIVE_BASELINE_CHANGED" || candidate.reasonCode === "CANDIDATE_HEAD_UNATTESTED";
         const blockedRun = candidate.reasonCode === "CANDIDATE_WORKFLOW_BLOCKED" && candidate.blocked === true;
+        if (candidate.reasonCode === "LIVE_BASE_DEPENDENCIES_MISSING") return fail(candidate.message, 409);
         if (!staleBaseline && !blockedRun) {
           return fail("Kandidaten kan byggas om när LIVE-baslinjen ändrats eller dess tidigare releasekontroll blockerats.", 409);
         }
@@ -1354,7 +1616,7 @@ async function handleRequest(req: Request): Promise<Response> {
         const requestBranch = await startCandidateRequest(token, data.candidateIssue, item, {
           decision: "pandoras_ask",
           testedDevSha: sha,
-        });
+        }, candidate.candidateRunUrl ?? undefined);
         return json({
           ok: true,
           message: "Kandidaten återupptogs mot aktuell LIVE-bas. Ingen LIVE-publicering har skett.",
@@ -1393,12 +1655,19 @@ async function handleRequest(req: Request): Promise<Response> {
             console.warn("OLYMPIA legacy candidate relation unavailable", JSON.stringify({ requestId, code }));
             return [];
           });
-        const [developmentPrs, livePrs, candidateParents] = await Promise.all([
+        const [developmentPrs, livePrs, candidateParents, developmentSha] = await Promise.all([
           fetchOpenPrs("development"),
           fetchOpenPrs("main"),
           candidateParentsPromise,
+          developmentHead(token).catch(() => null),
         ]);
-        const open = [...developmentPrs, ...livePrs];
+        const liveHead = livePrs.length ? (await gh(token, repoPath + "/git/ref/heads/main")).object?.sha : null;
+        const historicalCandidates = livePrs.filter((pr: any) => {
+          const baseline = String(pr.body || "").match(/^- Prepared from LIVE baseline: ([0-9a-f]{40})$/m)?.[1];
+          return /^olympia\//.test(pr.head?.ref || "") && (replacementLabel(pr) || baseline && (!liveHead || baseline !== liveHead));
+        });
+        const historical = new Set(historicalCandidates.map((p: any) => p.number));
+        const open = [...developmentPrs, ...livePrs.filter((p: any) => !historical.has(p.number))];
         const byNumber = new Map<number, any>(open.map((pr: any) => [Number(pr.number), pr]));
         for (const parent of candidateParents) {
           if (!byNumber.has(Number(parent.number))) byNumber.set(Number(parent.number), parent);
@@ -1412,7 +1681,7 @@ async function handleRequest(req: Request): Promise<Response> {
           openPrCount: open.length,
           returnedCount: pullRequests.length,
         }));
-        return json({ ok: true, pullRequests });
+        return json({ ok: true, pullRequests, historicalCandidates, developmentSha });
       } catch (error) {
         const code = error instanceof Error ? error.message : "UNKNOWN";
         console.error("OLYMPIA GitHub PR list failed", JSON.stringify({ requestId, elapsedMs: Math.round(performance.now() - requestStartedAt), code }));
@@ -1505,13 +1774,25 @@ async function handleRequest(req: Request): Promise<Response> {
         const path = "/repos/" + OWNER + "/" + REPO;
         const token = await githubToken("pull_request_status");
         const [pr, status, checks] = await Promise.all([
-          ghReadWithRetry(token, path + "/pulls/" + data.pullRequestNumber),
+          readDevMergeability(token, data.pullRequestNumber, data.pullRequestHeadSha),
           ghReadWithRetry(token, path + "/commits/" + data.pullRequestHeadSha + "/status"),
           ghReadWithRetry(token, path + "/commits/" + data.pullRequestHeadSha + "/check-runs?per_page=100"),
         ]);
         if (pr.head?.sha !== data.pullRequestHeadSha) return fail("PR-versionen har ändrats. Uppdatera listan och hämta status igen.", 409);
+        let previewUrl = null;
+        let developmentSha: string | null = null;
+        if (pr.state === "open" && pr.draft === false && pr.base?.ref === "development" &&
+            pr.mergeable === true && pr.mergeable_state === "clean" && assessCi(checks, status, pr.head.sha).state === "success") {
+          previewUrl = await checkPreview(cloudflareCheckUrl(checks, pr.head.sha), pr.head.sha, pr.head.ref);
+          if (previewUrl) {
+            developmentSha = await developmentHead(token);
+            const permission = await githubToken("approve_and_merge_dev");
+            if (await claimed(gh, permission, "development", pr.number, pr.head.sha, pr.base.sha))
+              return fail("DEV-beslutet finns i journalen. Kontrollera PR och mergeutfall före nytt beslut.", 409);
+          }
+        }
         return json({
-          ok: true,
+          ok: true, previewUrl, developmentSha,
           pullRequest: { state: pr.state, draft: pr.draft, baseRef: String(pr.base?.ref || ""), headSha: String(pr.head?.sha || ""), mergeable: pr.mergeable, mergeableState: pr.mergeable_state },
           statuses: Array.isArray(status.statuses) ? status.statuses : [],
           combinedStatusState: String(status.state || 'unknown'),
@@ -1530,35 +1811,23 @@ async function handleRequest(req: Request): Promise<Response> {
         return fail("GitHub PR-status kunde inte verifieras säkert. CI är inte verifierad.", 502);
       }
     }
-    if (data.action === "deployment_check") {
-      try {
-        const token = await githubToken("deployment_check");
-        const [live, development] = await Promise.all([
-          gh(token, "/repos/" + OWNER + "/" + REPO + "/git/ref/heads/main"),
-          gh(token, "/repos/" + OWNER + "/" + REPO + "/git/ref/heads/development"),
-        ]);
-        const liveSha = String(live.object?.sha || "");
-        const developmentSha = String(development.object?.sha || "");
-        if (!/^[0-9a-f]{40}$/i.test(liveSha) || !/^[0-9a-f]{40}$/i.test(developmentSha)) {
-          throw new Error("BRANCH_SHA_UNVERIFIED");
+    if (data.action === "deployment_check" || data.action === "publication_status") {
+      const token = await githubToken("deployment_check");
+      const environment = async (branch: "main" | "development") => {
+        const ref = await gh(token, "/repos/" + OWNER + "/" + REPO + "/git/ref/heads/" + branch);
+        const sha = String(ref.object?.sha || "");
+        const manifest = await readPublication(branch).catch(() => null);
+        let version = null;
+        if (manifest) {
+          const pkg = await gh(token, "/repos/" + OWNER + "/" + REPO + "/contents/package.json?ref=" + manifest.source_sha).catch(() => null);
+          if (pkg?.content) version = JSON.parse(atob(pkg.content)).version;
         }
-        await Promise.all([
-          verifyPublishedManifest("main", liveSha),
-          verifyPublishedManifest("development", developmentSha),
-        ]);
-        return json({
-          ok: true,
-          message: "DEV och LIVE är publicerade från aktuella brancher.",
-          environments: {
-            main: { sha: liveSha },
-            development: { sha: developmentSha },
-          },
-        });
-      } catch (error) {
-        const code = error instanceof Error ? error.message : "";
-        console.error("OLYMPIA deployment preflight failed", code);
-        return fail("DEV/LIVE-publiceringen kunde inte verifieras just nu. Slutgodkännandet är låst; försök igen.", 409);
-      }
+        return { sha, publishedSha: manifest?.source_sha || null, version, verified: Boolean(manifest && sha === manifest.source_sha) };
+      };
+      const [main, development] = await Promise.all([environment("main"), environment("development")]);
+      if (data.action === "deployment_check" && !(main.verified && development.verified))
+        return fail("Publiceringsmanifestet matchar inte aktuell DEV- eller LIVE-gren.", 409);
+      return json({ ok: true, environments: { main, development }, publicationsVerified: main.verified && development.verified });
     }
     if (data.action === "approve_and_merge_dev") {
       if (!Number.isInteger(data.pullRequestNumber) || data.pullRequestNumber < 1 ||
@@ -1571,6 +1840,9 @@ async function handleRequest(req: Request): Promise<Response> {
         stage = "pr_validation";
         const path = "/repos/" + OWNER + "/" + REPO;
         const pr = await currentDevPullRequest(token, data.pullRequestNumber, data.pullRequestHeadSha);
+        // Older clients do not send a reviewed base. Bind their decision to the branch observed at preflight.
+        const reviewedBase = data.expectedDevelopmentSha === undefined ? await developmentHead(token) : data.expectedDevelopmentSha;
+        if (typeof reviewedBase !== "string" || !/^[0-9a-f]{40}$/.test(reviewedBase)) throw new Error("DEV_BASE_UNVERIFIED");
         stage = "ci_validation";
         const [checks, status] = await Promise.all([
           ghReadWithRetry(token, path + "/commits/" + data.pullRequestHeadSha + "/check-runs?per_page=100"),
@@ -1578,6 +1850,9 @@ async function handleRequest(req: Request): Promise<Response> {
         ]);
         const assessment = assessCi(checks, status, data.pullRequestHeadSha);
         if (assessment.state !== "success") throw new Error(assessment.code);
+        if (!await checkPreview(cloudflareCheckUrl(checks, pr.head.sha), pr.head.sha, pr.head.ref)) throw new Error("PR_PREVIEW_UNVERIFIED");
+        if (await developmentHead(token) !== reviewedBase) throw new Error("DEV_BASE_CHANGED");
+        await claimDecision(gh, token, { environment: "development", number: pr.number, head: pr.head.sha, base: pr.base.sha, actor: user.id, reviewedBase });
         stage = "github_merge";
         let mergeSha = "";
         try {
@@ -1589,7 +1864,7 @@ async function handleRequest(req: Request): Promise<Response> {
           else throw new Error("GITHUB_MERGE_NOT_CONFIRMED");
         } catch (mergeError) {
           const refreshed = await gh(token, path + "/pulls/" + data.pullRequestNumber);
-          if (refreshed.merged === true && refreshed.base?.ref === "development" &&
+          if (refreshed.merged === true && refreshed.head?.sha === data.pullRequestHeadSha && refreshed.base?.ref === "development" &&
               /^[0-9a-f]{40}$/i.test(String(refreshed.merge_commit_sha || ""))) {
             mergeSha = refreshed.merge_commit_sha;
           } else {
@@ -1603,7 +1878,7 @@ async function handleRequest(req: Request): Promise<Response> {
         let acceptance: any = null;
         let acceptanceWarning = "";
         try {
-          acceptance = await recordDevAcceptance(token, data.pullRequestNumber, user.email || "Zeus");
+          acceptance = await recordDevAcceptance(token, data.pullRequestNumber, user.email || "Zeus", mergeSha, pr.head.sha);
         } catch (acceptanceError) {
           acceptanceWarning = "GitHub-mergen lyckades, men DEV-journalen kunde inte uppdateras. Kontrollera journalen innan LIVE-steget.";
           console.error("OLYMPIA DEV acceptance record failed after confirmed merge", JSON.stringify({ pr: data.pullRequestNumber, mergeSha, code: acceptanceError instanceof Error ? acceptanceError.message : "UNKNOWN" }));
@@ -1611,9 +1886,27 @@ async function handleRequest(req: Request): Promise<Response> {
         let liveCandidate: any = { state: "disabled" };
         if (acceptance && !acceptanceWarning) {
           try {
+            await verifyPublishedManifest("development", mergeSha);
             liveCandidate = await autoPrepareLiveCandidate(token, data.pullRequestNumber, user.email || "Zeus", acceptance);
           } catch (candidateError) {
-            liveCandidate = { state: "failed", message: "DEV-merge lyckades, men LIVE-kandidaten kunde inte förberedas. Ingen LIVE-publicering skedde." };
+            const runtime = (globalThis as any).EdgeRuntime;
+            if (candidateError instanceof Error && candidateError.message === "DEPLOYMENT_MANIFEST_UNVERIFIED" &&
+                typeof runtime?.waitUntil === "function") {
+              const actor = user.email || "Zeus";
+              runtime.waitUntil((async () => {
+                for (const delay of [3000, 6000, 12000, 24000]) {
+                  await new Promise(resolve => setTimeout(resolve, delay));
+                  try { await verifyPublishedManifest("development", mergeSha); }
+                  catch (_) { continue; }
+                  // Atomic source lock allows one preparation, including concurrent operator recovery.
+                  await autoPrepareLiveCandidate(token, data.pullRequestNumber, actor, acceptance);
+                  return;
+                }
+              })().catch(() => console.warn("OLYMPIA candidate preparation needs reconciliation", data.pullRequestNumber)));
+            }
+            liveCandidate = candidateError instanceof Error && candidateError.message === "DEPLOYMENT_MANIFEST_UNVERIFIED"
+              ? { state: "awaiting_publication", message: "DEV-mergen är journalförd. Invänta Cloudflare-publiceringen och återuppta från det mergade DEV-kortet." }
+              : { state: "failed", message: "DEV-merge lyckades, men LIVE-kandidaten kunde inte förberedas. Ingen LIVE-publicering skedde." };
             console.error("OLYMPIA auto LIVE candidate failed after DEV merge", candidateError instanceof Error ? candidateError.message : "UNKNOWN");
           }
         }
@@ -1623,13 +1916,18 @@ async function handleRequest(req: Request): Promise<Response> {
         const code = error instanceof Error ? error.message : "UNKNOWN";
         console.error("OLYMPIA DEV merge failed", JSON.stringify({ pr: data.pullRequestNumber, stage, code }));
         const messages: Record<string, string> = {
+          DECISION_ALREADY_CLAIMED: "DEV-beslut finns redan. Kontrollera PR och beslutsjournal före nytt beslut.",
+          PR_PREVIEW_UNVERIFIED: "Cloudflare saknar verifierad preview för exakt PR-commit. Kontrollera bygget.",
           PR_NOT_OPEN: "PR:en är inte längre öppen. Uppdatera OLYMPIA för aktuell status.",
           PR_IS_DRAFT: "PR:en är fortfarande ett utkast och kan inte godkännas.",
           PR_NOT_TARGETING_DEV: "PR:en riktar sig inte till development.",
+          DEV_BASE_CHANGED: "Development har ändrats sedan granskningen. Uppdatera status före ett nytt beslut.",
+          DEV_BASE_UNVERIFIED: "Den granskade DEV-basen kunde inte verifieras. Uppdatera status.",
           PR_HEAD_CHANGED: "PR:en har ändrats sedan den visades. Uppdatera OLYMPIA och granska den nya versionen.",
           PR_MERGEABILITY_UNKNOWN: "GitHub kunde inte fastställa mergebarheten efter flera uppdateringar. Försök igen om en stund.",
           PR_HAS_CONFLICTS: "PR:en har konflikter och behöver rättas innan DEV-merge.",
           PR_NOT_MERGEABLE: "GitHub bekräftar inte att PR:en är mergebar. Kontrollera obligatoriska kontroller och branch protection.",
+          CI_PROVENANCE_UNKNOWN: "Verifiera GitHub Actions och Cloudflare som utgivare för aktuell PR-commit.",
           CI_PENDING: "CI körs fortfarande. Vänta in kontrollerna och försök igen.",
           CI_FAILED: "En eller flera obligatoriska CI-kontroller har underkänts. Ingen merge genomfördes.",
           CI_CHECKS_MISSING: "Obligatoriska CI-kontroller saknas. Ingen merge genomfördes.",
@@ -1695,6 +1993,8 @@ async function handleRequest(req: Request): Promise<Response> {
 
         const item = await workItem(token, "PR-" + data.pullRequestNumber);
         const devRef = await gh(token, repoPath + "/git/ref/heads/development");
+        const prerequisite = await checkLiveBaseDependencies(token, item);
+        if (prerequisite) return fail(prerequisite.message, 409);
         const testedDevSha = String(devRef.object?.sha || "");
         if (!/^[0-9a-f]{40}$/i.test(testedDevSha) ||
             !await verifyReleaseSources(token, item, testedDevSha)) {
@@ -1710,32 +2010,33 @@ async function handleRequest(req: Request): Promise<Response> {
         }
         const sourceFiles = new Set(item.features || []);
         const changedSourceFiles = comparison.files.filter((file: any) => sourceFiles.has(String(file.filename || "")));
-        if (changedSourceFiles.length && await laterChangesOverlapAcceptedPatch(token, item, changedSourceFiles)) {
-          return fail("Överlappande ändringar har ändrats efter DEV-mergen. Granska den aktuella DEV-versionen först.", 409);
+        const overlap = await laterChangesOverlapAcceptedPatch(token, item, changedSourceFiles);
+        if (overlap) {
+          return fail("Överlappande ändringar har ändrats efter DEV-mergen. Granska aktuell DEV-version av " + overlap + " innan en ny kandidat förbereds.", 409);
         }
 
         const [checkResponse, statusResponse] = await Promise.all([
           ghReadWithRetry(token, repoPath + "/commits/" + pr.head.sha + "/check-runs?per_page=100"),
           ghReadWithRetry(token, repoPath + "/commits/" + pr.head.sha + "/status"),
         ]);
-        const checkRuns = Array.isArray(checkResponse.check_runs) ? checkResponse.check_runs : [];
-        const statuses = Array.isArray(statusResponse.statuses) ? statusResponse.statuses : [];
-        if ((!checkRuns.length && !statuses.length) ||
-            Number(checkResponse.total_count) > checkRuns.length ||
-            checkRuns.some((check: any) => check.status !== "completed" ||
-              !["success", "neutral", "skipped"].includes(check.conclusion)) ||
-            (statuses.length > 0 && statusResponse.state !== "success")) {
+        if (assessCi(checkResponse, statusResponse, pr.head.sha).state !== "success") {
           return fail("PR-CI är inte helt godkänd. Vänta in kontrollerna innan LIVE-förberedelse.", 409);
         }
 
         await verifyPublishedManifest("development", testedDevSha);
-        const acceptance = await recordDevAcceptance(writeToken, data.pullRequestNumber, user.email || "Zeus");
+        const orders = await decisionJournal(token, await appBotLogin());
+        const lastOrder = orders.filter(issue => {
+          const lines = String(issue.body || "").split("\n### Zeus kommentar")[0].split("\n");
+          return lines.includes("- Ärende-ID: " + item.id) && lines.includes("- Beslut: PANDORAS ASK");
+        }).sort((a, b) => b.number - a.number)[0];
+        if (lastOrder && withdrawnJournal(lastOrder)) return fail(withdrawnCandidate.message, 409);
+        const acceptance = await recordDevAcceptance(writeToken, data.pullRequestNumber, user.email || "Zeus", testedDevSha, pr.head.sha);
         const liveCandidate = await autoPrepareLiveCandidate(writeToken, data.pullRequestNumber, user.email || "Zeus", acceptance);
         return json({
           ok: true,
           message: liveCandidate.state === "requested"
             ? "DEV-acceptansen registrerades och OLYMPIA förbereder en separat LIVE-kandidat. Ingen LIVE-publicering skedde."
-            : "DEV-acceptansen registrerades. LIVE-förberedelsens status behöver kontrolleras i OLYMPIA.",
+            : liveCandidate.message || "DEV-acceptansen registrerades. LIVE-förberedelsens status behöver kontrolleras i OLYMPIA.",
           acceptance,
           liveCandidate,
           testedDevSha,
@@ -1768,6 +2069,7 @@ async function handleRequest(req: Request): Promise<Response> {
           ? "mutation($id:ID!){convertPullRequestToDraft(input:{pullRequestId:$id}){pullRequest{isDraft}}}"
           : "mutation($id:ID!){markPullRequestReadyForReview(input:{pullRequestId:$id}){pullRequest{isDraft}}}";
         const response = await fetch("https://api.github.com/graphql", {
+          signal: AbortSignal.timeout(10000),
           method: "POST",
           headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
           body: JSON.stringify({ query: mutation, variables: { id: node.node_id } }),
@@ -1854,6 +2156,9 @@ async function handleRequest(req: Request): Promise<Response> {
       let candidate;
       try {
         candidate = await verifyCandidate(token, item, data);
+        const login = await appBotLogin();
+        if (await publishedSibling(token, await decisionJournal(token, login), item, data.candidateIssue, data.testedDevSha, login))
+          return fail("Samma verifierade utveckling har redan publicerats via en annan kandidat.", 409);
       } catch (error) {
         const code = error instanceof Error ? error.message : "";
         console.error("OLYMPIA LIVE final approval candidate verification failed", JSON.stringify({ code: code || "UNKNOWN" }));
@@ -1861,25 +2166,37 @@ async function handleRequest(req: Request): Promise<Response> {
           return fail("GitHub kunde inte verifiera releasekontrollerna just nu. Ingen LIVE-ändring gjordes; uppdatera status och försök igen.", 503);
         }
         const messages: Record<string, string> = {
+          CANDIDATE_REPLACEMENT_REGISTERED: "En ersättning har registrerats. Granska ersättningsförslaget på GitHub.",
+          CANDIDATE_CI_IN_PROGRESS: "CI pågår för releaseförslaget.",
           CANDIDATE_INPUT_INVALID: "Kandidatens ID eller SHA saknas.",
           CANDIDATE_DECISION_MISMATCH: "Kandidatbeslutet hör inte till det här ärendet.",
-          CANDIDATE_NOT_READY: "Releasekandidaten är inte verifierad. LIVE förblir oförändrat.",
+          DECISION_ALREADY_CLAIMED: "Beslut finns redan. Kontrollera PR och beslutsjournal före ny release.",
+      CANDIDATE_NOT_READY: "Releasekandidaten är inte verifierad. LIVE förblir oförändrat.",
           CANDIDATE_REPORT_INCOMPLETE: "Kandidatrapporten saknar nödvändiga uppgifter.",
-          LIVE_BASELINE_CHANGED: "LIVE har ändrats sedan kandidaten skapades. Skapa en ny kandidat.",
+          LIVE_BASE_PROTECTION_UNVERIFIED: "OLYMPIA spärrar LIVE-godkännandet här tills en administratör aktiverar obligatorisk check och uppdaterad gren vid merge till main.",
+      LIVE_BASELINE_CHANGED: "LIVE har ändrats sedan kandidaten skapades. Skapa en ny kandidat.",
           RELEASE_PR_NOT_VALID: "Releaseförslaget är inte öppet, mergebart och verifierat mot main.",
           CANDIDATE_CHECKS_NOT_GREEN: "Releaseförslagets CI-kontroller är inte godkända. LIVE förblir oförändrat.",
           CANDIDATE_STATUS_NOT_GREEN: "Releaseförslagets statuskontroller är inte godkända. LIVE förblir oförändrat.",
           RELEASE_PR_DECISION_MISMATCH: "Releaseförslaget pekar på ett annat Zeus-beslut.",
           CANDIDATE_HEAD_CHANGED: "Releaseförslaget har ändrats. Aktuell SHA och dess kontroller måste hämtas igen.",
-          CANDIDATE_TREE_MISMATCH: "Releaseförslagets kod avviker från den testade kandidaten.",
+          CANDIDATE_HEAD_UNATTESTED: "Kandidatrapporten saknar verifierad aktuell PR-commit. Kör om kandidatbygget från beslutsjournalen.",
+      CANDIDATE_TREE_MISMATCH: "Releaseförslagets kod avviker från den testade kandidaten.",
           DEPLOYMENT_MANIFEST_UNVERIFIED: "Aktuell DEV- eller LIVE-publicering kunde inte verifieras. Slutgodkännandet spärrades; ingen ändring gjordes i LIVE.",
         };
-        return fail(messages[code] || "Kandidaten kunde inte verifieras. LIVE förblir oförändrat.", 409);
+        return fail(requirementMessage(code) || messages[code] || "Kandidaten kunde inte verifieras. LIVE förblir oförändrat.", 409);
       }
       // LIVE approval requires a real, verified preview of the exact release PR SHA.
       // A green build artifact alone must never authorize publication.
-      const previewUrl = await verifiedCandidatePreview(token, candidate.pr.head.sha);
+      const previewUrl = await readPreviewReceipt(candidate.comments, candidate.pr.head.sha, candidate.pr.number) ||
+        await verifiedCandidatePreview(token, candidate.pr.head.sha);
       if (!previewUrl) return fail("Kandidatens Cloudflare-preview kunde inte verifieras. LIVE förblir oförändrat.", 409);
+      try {
+        await claimDecision(gh, token, { environment: "main", number: candidate.pr.number, head: data.releasePrSha,
+          base: candidate.liveSha, actor: user.id, issue: data.candidateIssue, tested: data.testedDevSha });
+      } catch (error) {
+        return fail("Releasebeslutets lås kunde inte bekräftas. Kontrollera beslutsjournalen och PR innan nästa försök.", 409);
+      }
       const approvalIssue = await gh(token, "/repos/" + OWNER + "/" + REPO + "/issues", {
         method: "POST",
         body: JSON.stringify({ title: title(item, data.decision), body: issueBody(item, { ...data, releaseGroup: "Kandidat #" + data.candidateIssue }, user.email) }),
@@ -1889,14 +2206,24 @@ async function handleRequest(req: Request): Promise<Response> {
         return fail("LIVE ändrades under slutgodkännandet. Skapa en ny kandidat; LIVE är oförändrat.", 409);
       }
       const releaseBeforeMerge = await gh(token, "/repos/" + OWNER + "/" + REPO + "/pulls/" + candidate.pr.number);
+      if (replacementLabel(releaseBeforeMerge)) return fail("En ersättning har registrerats för kandidaten. Granska ersättningsförslaget.", 409);
       if (releaseBeforeMerge.head?.sha !== data.releasePrSha) {
         return fail("Releaseförslagets SHA ändrades efter Zeus-godkännandet. Ingen merge genomfördes; hämta aktuell status igen.", 409);
       }
-      const merged = await gh(token, "/repos/" + OWNER + "/" + REPO + "/pulls/" + candidate.pr.number + "/merge", {
+      let merged;
+      try {
+        merged = await gh(token, "/repos/" + OWNER + "/" + REPO + "/pulls/" + candidate.pr.number + "/merge", {
         method: "PUT",
         body: JSON.stringify({ sha: data.releasePrSha, merge_method: "squash" }),
-      });
-      if (!merged.merged) return fail("Slutgodkännandet sparades, men GitHub kunde inte merge:a releaseförslaget. LIVE ändrades inte.", 502);
+        });
+      } catch (_) {
+        const observed = await gh(token, "/repos/" + OWNER + "/" + REPO + "/pulls/" + candidate.pr.number).catch(() => null);
+        if (observed?.merged !== true || observed.head?.sha !== data.releasePrSha || observed.base?.ref !== "main" ||
+            !/^[a-f0-9]{40}$/.test(observed.merge_commit_sha || ""))
+          return fail("Releasebeslut #" + approvalIssue.number + " är sparat. Mergeutfallet är obekräftat. Kontrollera PR och manifest innan återupptagning.", 502);
+        merged = { merged: true, sha: observed.merge_commit_sha };
+      }
+      if (!merged.merged || !/^[a-f0-9]{40}$/.test(merged.sha || "")) return fail("Slutgodkännandet sparades, men GitHub kunde inte merge:a releaseförslaget. LIVE ändrades inte.", 502);
       const finalBody = issueBody(item, { ...data, releaseGroup: "Kandidat #" + data.candidateIssue }, user.email) +
         "\n\n## OLYMPIA LIVE release\n- Merge SHA: " + merged.sha +
         "\n- Status: LIVE deploy startad; OLYMPIA verifierar publicerad version.";
@@ -1921,7 +2248,7 @@ async function handleRequest(req: Request): Promise<Response> {
     }
 
     if (data.decision === "pandoras_ask" || data.decision === "release_package") {
-      const issues = await gh(token, "/repos/" + OWNER + "/" + REPO + "/issues?state=all&per_page=100&creator=" + encodeURIComponent(await appBotLogin()));
+      const issues = await decisionJournal(token, await appBotLogin());
       const accepted = await hasAcceptedFeatureVersion(token, issues as any[], item, data.testedDevSha);
       if (!accepted) return fail("Godkänn ändringen i DEV först. Om berörda filer har ändrats sedan godkännandet behöver du prova igen.", 409);
       if (data.decision === "pandoras_ask") {
@@ -1930,13 +2257,14 @@ async function handleRequest(req: Request): Promise<Response> {
         const prior = (issues as any[]).filter(issue => {
           const body = String(issue.body || "");
           return issue.user?.login === appLogin && !issue.pull_request &&
-            body.includes("- Beslut: PANDORAS ASK") && body.includes("- Ärende-ID: " + item.id) &&
+            body.includes("- Beslut: PANDORAS ASK") && body.split("\n").includes("- Ärende-ID: " + item.id) &&
             /^[0-9a-f]{40}$/i.test(body.match(/- Testad DEV-commit \(full SHA\): ([0-9a-f]{40})/i)?.[1] || "");
         }).sort((a, b) => Date.parse(b.created_at || "") - Date.parse(a.created_at || ""));
         for (const previous of prior) {
           const previousBody = String(previous.body || "");
           const previousTestedSha = previousBody.match(/- Testad DEV-commit \(full SHA\): ([0-9a-f]{40})/i)?.[1];
           if (!previousTestedSha || !await hasAcceptedFeatureVersion(token, issues as any[], item, previousTestedSha)) continue;
+          if (withdrawnJournal(previous)) return fail(withdrawnCandidate.message, 409);
           const comments = await gh(token, "/repos/" + OWNER + "/" + REPO + "/issues/" + previous.number + "/comments?per_page=100");
           const reports = (comments as any[]).filter(comment => {
             const body = String(comment.body || "");
@@ -1947,7 +2275,7 @@ async function handleRequest(req: Request): Promise<Response> {
           const latest = reports[0];
           const baseline = String(latest?.body || "").match(/- LIVE rollback baseline: ([0-9a-f]{40})/i)?.[1];
           if (latest && baseline && baseline !== live.sha) continue;
-          if (latest?.body?.includes("READY_FOR_ZEUS_FINAL_APPROVAL")) {
+          if (/(?:READY_FOR_REVIEW|READY_FOR_ZEUS_FINAL_APPROVAL)/.test(String(latest?.body || ""))) {
             return json({
               ok: true,
               message: "LIVE-kandidaten för det här ärendet är redan förberedd. OLYMPIA återanvänder samma beslut och releaseförslag.",
@@ -1960,7 +2288,10 @@ async function handleRequest(req: Request): Promise<Response> {
             });
           }
           try {
-            const requestBranch = await startCandidateRequest(token, previous.number, item, { ...data, testedDevSha: previousTestedSha });
+            const state = await inspectCandidate(token, item, previous.number, previousTestedSha);
+            if (state.reasonCode !== "CANDIDATE_WORKFLOW_BLOCKED" || state.releasePrNotCreated !== true)
+              return fail(state.message || "Verifiera befintligt releaseärende före ny begäran.", 409);
+            const requestBranch = await startCandidateRequest(token, previous.number, item, { ...data, testedDevSha: previousTestedSha }, state.candidateRunUrl ?? undefined);
             return json({
               ok: true,
               message: "Pandoras ask återupptogs på samma beslut. Ingen dubblett av releaseförslaget skapas.",
@@ -2012,11 +2343,12 @@ async function handleRequest(req: Request): Promise<Response> {
   } catch (error) {
     const message = error instanceof Error ? error.message : "UNKNOWN";
     if (message === "OLYMPIA_BACKEND_NOT_CONFIGURED") return fail("GitHub App saknas i DEV-serverhemligheterna. Ingen skrivning utfördes.", 503);
+    if (message === "GITHUB_APP_TOKEN_PERMISSIONS_UNVERIFIED") return fail("GitHub kunde inte verifiera appens behörigheter för åtgärden.", 503);
     if (message === "WORK_QUEUE_UNKNOWN") return fail("Ärendekön kunde inte verifieras. Ingen skrivning utfördes.", 503);
     if (message === "WORK_ITEM_NOT_FOUND") return fail("Ärendet hittades inte.", 404);
     if (message === "SOURCE_PR_NOT_MERGED_TO_DEV" || message === "SOURCE_PR_NOT_IN_DEV") return fail("PR:en måste vara mergad till DEV innan den kan godkännas eller skickas vidare.", 409);
     if (message === "SOURCE_PR_FILES_UNKNOWN") return fail("PR:ens ändrade filer kunde inte läsas.", 502);
     console.error("OLYMPIA decision bridge failed", message);
-    return fail("Beslutet kunde inte sparas. Ingen ändring registrerades.", 502);
+    return fail("Åtgärdens utfall är obekräftat. Kontrollera GitHub-journalen, PR och publiceringsmanifestet innan ett nytt försök.", 502);
   }
 }
