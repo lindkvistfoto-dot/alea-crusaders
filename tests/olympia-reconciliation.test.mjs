@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { collectPages, candidateReports, deliveredFiles, integratedSource, publicationReceipt } from '../supabase/functions/olympia-control/reconciliation.ts';
+import { collectPages, candidateReports, deliveredFiles, integratedSource, publicationReceipt, withdrawnJournal, withdrawnCandidate } from '../supabase/functions/olympia-control/reconciliation.ts';
 
 const sha='a'.repeat(40), tree='b'.repeat(40), app='olympia[bot]';
 function report(id,status,tested=sha,actor='github-actions[bot]') {
@@ -72,4 +72,21 @@ it('expires a no-delta receipt when either commit, PR or deployed tree changes',
   expect(integratedSource(receipt,sha,tree,731,tree)).toBe(true);
   for(const args of [[tree,tree,731,tree],[sha,sha,731,tree],[sha,tree,732,tree],[sha,tree,731,sha]])
     expect(integratedSource(receipt,...args)).toBe(false);
+});
+
+it('keeps the withdrawn #874 order terminal even when an older build report is blocked',async()=>{
+  const edge=readFileSync(new URL('../supabase/functions/olympia-control/index.ts',import.meta.url),'utf8');
+  const start=edge.indexOf('async function inspectCandidate(');
+  const until=edge.indexOf('  const comments = await candidateComments(token, issueNumber);',start);
+  const js=stripTypeScriptTypes(edge.slice(start,until)+'throw Error("continued");}',{mode:'transform'});
+  const issue={state:'closed',state_reason:'not_planned',user:{login:app},
+    body:['- Ärende-ID: PR-871','- Beslut: PANDORAS ASK','- Testad DEV-commit (full SHA): '+sha].join('\n')};
+  const inspect=new Function('gh','appBotLogin','OWNER','REPO','withdrawnJournal','withdrawnCandidate',js+';return inspectCandidate;')(
+    async()=>issue,async()=>app,'owner','repo',withdrawnJournal,withdrawnCandidate);
+  const run=()=>inspect('token',{id:'PR-871'},874,sha);
+  expect(await run()).toMatchObject({ready:false,blocked:false,stage:'withdrawn'});
+  issue.state='open';
+  await expect(run()).rejects.toThrow('continued');
+  issue.state='closed';issue.state_reason='completed';
+  await expect(run()).rejects.toThrow('continued');
 });
