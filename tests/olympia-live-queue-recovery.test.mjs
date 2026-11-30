@@ -72,3 +72,29 @@ it('only treats a confirmed missing order on a verified journal as recoverable',
   await expect(run(() => file({...manifest, testedDevSha: parent}))).rejects.toThrow('MISMATCH');
   expect((await run(path => {expect(path.endsWith('?ref=' + parent)).toBe(true);return file(manifest);})).stage).toBe('preparing');
 });
+
+it('only links a release group for an exact committed journal, and verifies the deployed receipt after a merge', async () => {
+  const issue = {number: 1012, labels:[{name:'olympia:replaced-by-1027'}]};
+  const pr = {state:'open',base:{repo:{full_name:'o/r'},ref:'main'},head:{repo:{full_name:'o/r'},ref:'convergence/group',sha:dev},merged:false,merge_commit_sha:parent};
+  const entry = {issue:1012,sourcePr:971,testedDevSha:dev};
+  let deployed = false, receiptSha = other;
+  const gh = (_, path) => {
+    if (path.endsWith('/pulls/1027')) return pr;
+    expect(path).toContain('/contents/olympia/release-groups/pr-1027.json?ref=');
+    return {encoding:'base64',sha: path.endsWith(tree) ? receiptSha : other,size:200,
+      content:btoa(JSON.stringify({schema:'olympia-release-group/v1',releasePr:1027,journals:[entry]}))};
+  };
+  const group = extract('groupedRelease','async function replacementStatus(', {gh, OWNER:'o', REPO:'r',
+    liveMergePublicationStatus:()=>({published:deployed,publishedSha:tree})});
+  expect(await group('',issue,971,parent)).toBe(null);
+  expect((await group('',issue,971,dev)).stage).toBe('group_review');
+  expect(await group('',{...issue,labels:[]},971,dev)).toBe(null);
+  pr.head.repo.full_name='foreign/r';
+  expect(await group('',issue,971,dev)).toBe(null);
+  pr.head.repo.full_name='o/r';pr.state='closed';pr.merged=true;
+  expect((await group('',issue,971,dev)).stage).toBe('group_pending');
+  deployed=true;
+  expect((await group('',issue,971,dev)).stage).toBe('group_published');
+  receiptSha=dev;
+  expect(await group('',issue,971,dev)).toBe(null);
+});

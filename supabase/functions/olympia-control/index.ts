@@ -679,6 +679,41 @@ async function candidateComments(token: string, number: number) {
   throw new Error("CANDIDATE_REPORT_INCOMPLETE");
 }
 
+async function groupedRelease(token: string, issue: any, sourcePr: number, testedDevSha: string) {
+  const marks = (issue.labels || []).map((label: any) => String(label?.name || ""))
+    .filter((name: string) => name.startsWith("olympia:replaced-by-"));
+  const match = marks.length === 1 && /^olympia:replaced-by-([1-9][0-9]*)$/.exec(marks[0]);
+  if (!match) return null;
+  const number = Number(match[1]);
+  if (!Number.isSafeInteger(number)) return null;
+  const repository = OWNER + "/" + REPO;
+  const api = "/repos/" + repository;
+  const read = async (path: string) => {
+    try { return await gh(token, api + path); } catch (error) {
+      if (error instanceof Error && error.message === "GITHUB_REQUEST_FAILED_404") return null;
+      throw error;
+    }
+  };
+  const pr = await read("/pulls/" + number);
+  if (!pr || pr.base?.ref !== "main" || pr.base?.repo?.full_name !== repository ||
+      pr.head?.repo?.full_name !== repository || !pr.head.ref.startsWith("convergence/") ||
+      !/^[a-f0-9]{40}$/.test(pr.head.sha)) return null;
+  const manifestAt = (sha: string) => read("/contents/olympia/release-groups/pr-" + number + ".json?ref=" + sha);
+  const file = await manifestAt(pr.head.sha);
+  if (file?.encoding !== "base64" || !/^[a-f0-9]{40}$/.test(file.sha) || file.size > 65536) return null;
+  const manifest = JSON.parse(atob(file.content));
+  if (manifest.schema !== "olympia-release-group/v1" || manifest.releasePr !== number ||
+      !Array.isArray(manifest.journals) || !manifest.journals.some((j: any) =>
+        j.issue === issue.number && j.sourcePr === sourcePr && j.testedDevSha === testedDevSha)) return null;
+  const status = {ready: false, blocked: false, releasePr: number, releaseUrl: "https://github.com/" + repository + "/pull/" + number};
+  if (pr.state === "open") return {...status, stage: "group_review", message: "Det här beslutet ingår i den samlade granskningen i #" + number + "."};
+  if (!pr.merged || !/^[a-f0-9]{40}$/.test(pr.merge_commit_sha) || (await manifestAt(pr.merge_commit_sha))?.sha !== file.sha) return null;
+  const publication = await liveMergePublicationStatus(token, pr.merge_commit_sha);
+  if (!publication.published) return {...status, stage: "group_pending", message: "Paketet är mergat. OLYMPIA väntar på publiceringskvittot."};
+  const publishedSha = String(publication.publishedSha || "");
+  if (!/^[a-f0-9]{40}$/.test(publishedSha) || (await manifestAt(publishedSha))?.sha !== file.sha) return null;
+  return {...status, stage: "group_published", message: "Det granskade kodpaketet finns i publicerad LIVE via #" + number + "."};
+}
 async function replacementStatus(token: string, pr: any) {
   const labels = (pr.labels || []).filter((label: any) => String(label?.name || "").startsWith("olympia:replaced-by-"));
   const match = labels.length === 1 && /^olympia:replaced-by-([1-9][0-9]*)$/.exec(labels[0].name);
@@ -1517,6 +1552,9 @@ async function handleRequest(req: Request): Promise<Response> {
             ok: true, state: "withdrawn", locked: false, issue: { number: issue.number, url: issue.html_url },
             testedDevSha, candidate: withdrawnCandidate, message: withdrawnCandidate.message,
           });
+          const group = await groupedRelease(token, issue, number, testedDevSha);
+          if (group) return json({ok: true, state: "grouped", issue: {number: issue.number, url: issue.html_url},
+            testedDevSha, candidate: group, message: group.message});
           const lockBranch = "olympia/auto-candidates/pr-" + number + "-" + testedDevSha;
           let lock: any = null;
           try {
@@ -1610,6 +1648,8 @@ async function handleRequest(req: Request): Promise<Response> {
         if (!await hasAcceptedFeatureVersion(token, issues, item, sha)) {
           return fail("DEV-acceptansen saknas eller berörda filer har ändrats efter godkännandet.", 409);
         }
+        const group = await groupedRelease(token, issue, number, sha);
+        if (group) return fail(group.message, 409);
         const candidate = await inspectCandidate(token, item, data.candidateIssue, sha);
         if (await publishedSibling(token, issues, item, data.candidateIssue, sha, appLogin))
           return fail("En tidigare kandidat för samma DEV-version finns redan i publicerad LIVE.", 409);
