@@ -1,3 +1,5 @@
+@import "./chronicle.css";
+
 /* Alea Crusaders v0.35.62 — cinematic start page */
 .landing-route-nav{display:flex;align-items:center;gap:5px;flex:0 0 auto}
 .landing-route-nav .btn{font-weight:650;white-space:nowrap;padding:9px 13px}
