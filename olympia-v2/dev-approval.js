@@ -219,6 +219,8 @@ window.olympiaV2CheckCandidateStatuses=async(selected=null)=>{
     const number=Number(node.dataset.candidateStatus),sha=node.dataset.mergeSha||'';
     const requestKey=number+'|'+sha;
     renderCandidateSummary(node);
+    const cached=candidateSummaries.get(node);
+    if(cached && (candidateCacheUntil.get(node)||0)>Date.now())window.olympiaV2PlaceCard?.(node,cached);
     if(renderingCandidates.has(node)||(!selected&&(candidateCacheUntil.get(node)||0)>Date.now()))return;
     renderingCandidates.add(node);
     try{
@@ -348,7 +350,7 @@ window.olympiaV2CheckCandidateStatuses=async(selected=null)=>{
       node.append(details);
      }
      window.olympiaV2PlaceCard?.(node,model);
-    }catch(error){candidateCacheUntil.delete(node);if(node.isConnected){node.textContent='LIVE-status kunde inte hämtas eller verifieras. '+explainConnection(error);window.olympiaV2PlaceCard?.(node,applyCandidate(node,{message:node.textContent}))}if(selected)throw error}
+    }catch(error){candidateCacheUntil.delete(node);if(node.isConnected){node.textContent='LIVE-status kunde inte hämtas eller verifieras. '+explainConnection(error);window.olympiaV2PlaceCard?.(node,{...applyCandidate(node,{message:node.textContent}),unverified:true})}if(selected)throw error}
     finally{renderingCandidates.delete(node)}
  };
  await Promise.all(Array.from({length:Math.min(2,targets.length)},async()=>{while(cursor<targets.length){const node=targets[cursor++];await runOne(node)}}));

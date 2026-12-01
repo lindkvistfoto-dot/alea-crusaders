@@ -15,6 +15,11 @@
     const state = {label:labels[stage] || 'LIVE-status ej verifierad', tone:'wait',
       test:'current', live:'', history:false, action:null, detail:c.message || result.message || '',
       grouped:result.state === 'grouped' || String(stage || '').startsWith('group_')};
+    if (state.grouped && Number.isSafeInteger(c.releasePr) && c.releasePr > 0) {
+      // Older bridges attest package publication with group_published before reporting source receipts.
+      state.releasePackage = {number:c.releasePr, stage, published:stage === 'group_published' ||
+        (['published','publication_incomplete'].includes(stage) && sha(c.publishedSha) && sha(c.liveMergeSha))};
+    }
     if (c.published === true && sha(c.publishedSha) && sha(c.liveMergeSha) && !c.blocked &&
         Array.isArray(c.remaining) && c.remaining.length === 0 && Number.isSafeInteger(c.releasePr) && c.releasePr > 0) {
       return {...state, label:'Publicerad i LIVE', tone:'good', test:'done', live:'done', history:true,

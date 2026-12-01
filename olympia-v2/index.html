@@ -5,7 +5,9 @@
 .lanes{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:14px 0}.lane{border:1px solid #72583a;border-radius:12px;padding:14px;background:#191613}.lane h3{margin-top:0}.lane .actions{grid-template-columns:1fr}@media(max-width:650px){.lanes{grid-template-columns:1fr}}.system-alert-toggle{width:100%;text-align:left;border-left:5px solid #b73a37;background:#381b19;color:#fff0ec;font-weight:800}.system-alert-toggle.critical-active{animation:alert-pulse 1.3s ease-in-out infinite}@keyframes alert-pulse{0%,100%{box-shadow:0 0 0 0 rgba(235,60,50,.12)}50%{box-shadow:0 0 0 7px rgba(235,60,50,.3)}}.system-alert{border:1px solid #90544b;border-left:5px solid #e2433b;border-radius:10px;padding:13px;margin:12px 0;background:#2b1b19}.system-alert.is-warning{border-color:#ad883e;background:#2a2419}.system-alert-heading,.system-alert-actions{display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap}.system-alert-meta,.alert-acknowledged{color:#c6b7a9;font-size:.92em}.system-alert pre{white-space:pre-wrap;overflow-wrap:anywhere}.system-alert-health{border-top:1px solid #5d4b3b;margin-top:14px;padding-top:8px}.alert-acknowledged{font-weight:700;color:#f1c974}.olympia-mobile-nav{display:flex;gap:8px;overflow-x:auto;margin:12px 0}.olympia-mobile-nav a{white-space:nowrap;padding:10px 14px;border:1px solid #735737;border-radius:10px;text-decoration:none}.olympia-mobile-nav a[aria-current]{background:#49351f}@media(min-width:651px){.olympia-mobile-nav{display:none}}
 /* OLYMPIA Mobile V3: compact disclosure cards and two-column decision lanes. */
 .pr-disclosure{padding:0;overflow:hidden}.pr-summary{display:block;cursor:pointer;padding:13px 14px;list-style:none}.pr-summary::-webkit-details-marker{display:none}.pr-summary:focus-visible{outline:3px solid #f7d18b;outline-offset:-3px}.pr-summary .header{align-items:start}.pr-summary h2{font-size:1rem;line-height:1.25;margin:5px 0}.pr-summary small{font-size:.75rem}.pr-summary .progress{margin:11px 0 0}.pr-summary .step{padding-top:5px;font-size:10px}.pr-body{padding:0 12px 12px}.pr-disclosure .lanes{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin:10px 0}.pr-disclosure .lane{padding:9px;min-width:0}.pr-disclosure .lane h3{font-size:1rem;margin:0 0 8px}.pr-disclosure .lane .actions{gap:6px;margin-top:8px}.pr-disclosure .lane-controls{margin:8px 0}.pr-disclosure .lane>button{width:100%;margin-top:7px}.pr-disclosure .lane-menu[open]{z-index:2}.pr-disclosure .lane-menu summary{font-size:20px;line-height:1}.pr-disclosure .lane button,.pr-disclosure .lane a.action{font-size:12px;padding:9px 4px;overflow-wrap:anywhere}.pr-disclosure .lane .ci{display:block}.pr-disclosure .lane .ci>span{display:block;min-width:0;padding:8px;font-size:12px}.pr-disclosure .lane .ci strong{display:block}.pr-disclosure .notice{font-size:12px;padding:8px;margin:8px 0}.pr-disclosure .lane-menu{position:relative}.pr-disclosure .lane-menu summary{cursor:pointer;border:1px solid #947349;border-radius:8px;padding:7px;text-align:center;list-style:none}.pr-disclosure .lane-menu summary::-webkit-details-marker{display:none}.pr-disclosure .lane-menu button{width:100%;margin-top:5px}.pr-disclosure .lane-controls{display:grid;grid-template-columns:minmax(0,1fr) 36px;gap:4px}.pr-disclosure .lane-controls>button{min-width:0}.pr-disclosure .status-light{display:inline-block;width:9px;height:9px;border-radius:50%;background:#77716a;margin-right:5px}.pr-disclosure .status-light.success{background:#3ea776}.pr-disclosure .status-light.pending{background:#e5b95d}.pr-disclosure .status-light.failed{background:#d65750}.pr-disclosure .status-light.unknown{background:#77716a}.pr-disclosure .pr-activity{display:flex;gap:6px;align-items:center;margin-top:10px}.pr-disclosure .pr-activity [role=status]{flex:1;min-width:0;background:#2b251c;padding:9px;border-radius:8px;font-size:12px}.pr-disclosure .pr-activity button{padding:9px}.pr-disclosure .pr-log{font-size:12px}.pr-disclosure .step.blocked{border-color:#d65750;color:#ffaaa4}@media(max-width:650px){.pr-disclosure .lanes{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.pr-disclosure .lane{padding:7px}}
-.pr-summary [data-live-reason]{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;margin:8px 0 0}.pr-summary [data-live-reason][hidden],.pr-disclosure[open] > .pr-summary [data-live-reason]{display:none}.pr-child{margin-left:clamp(12px,4vw,32px);border-left:4px solid #a88451}.pr-child .pr-summary small{color:#d7b57e}</style><script src="./ci-validation.js?v=20261129-restoration-v3"></script></head><body>
+.pr-summary [data-live-reason]{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;margin:8px 0 0}.pr-summary [data-live-reason][hidden],.pr-disclosure[open] > .pr-summary [data-live-reason]{display:none}.pr-child{margin-left:clamp(12px,4vw,32px);border-left:4px solid #a88451}.pr-child .pr-summary small{color:#d7b57e}
+.release-package>summary{cursor:pointer;padding:4px 0}.release-package>summary strong{color:#e6bd76}.release-package>summary span{display:block;margin:4px 0 0 1.15em;font-size:.85rem}.release-package>a{display:inline-block;margin:.6em 0;color:#e6bd76}.package-members{margin:.5em 0 0 .45em;padding-left:clamp(8px,2vw,18px);border-left:2px solid #927446}.package-members>.panel{margin:6px 0}.package-members>details:not([open]) .progress{display:none}.package-members .pr-summary{padding:10px}.package-members .pr-summary h2{font-size:.95rem}#cards>[data-awaiting-placement]{display:none}
+</style><script src="./ci-validation.js?v=20261129-restoration-v3"></script></head><body>
 <header class="header"><div><small>ALEA ADMIN · DEV</small><h1>OLYMPIA 2.0</h1><p class="muted">En PR · ett kort · en verifierad status</p></div><div class="actions"><a href="./uppslag-ny.html" class="action">▤ UPPSLAG</a><a href="../" class="action">Till ALEA DEV</a></div></header>
 <nav class="olympia-mobile-nav" aria-label="OLYMPIA-paneler"><a aria-current="page" href="./index.html">PR-status</a><a href="#system-alerts">Larm</a><a href="./permissions.html">Permissions</a></nav>
 <section class="panel"><div class="header"><strong>GitHub-status</strong><button id="refresh" type="button">Uppdatera status</button></div><p id="global" role="status" aria-live="polite">Läser aktuella PR…</p><label>Visa PR <select id="filter"><option value="all">Alla öppna DEV- och LIVE-PR</option></select></label></section>
@@ -18,9 +20,9 @@
   <p id="system-alert-state" class="muted" role="status" hidden></p>
   <div id="system-alert-list" hidden aria-live="polite"></div>
   <div id="system-alert-health" class="system-alert-health"></div>
-</section><p id="dev-decision-status" class="notice" role="status" hidden></p><main id="cards" aria-label="PR-kort"></main>
+</section><p id="dev-decision-status" class="notice" role="status" hidden></p><div id="active-packages"></div><main id="cards" aria-label="PR-kort"></main>
 <footer class="muted">PR-flödet hanterar aktiva DEV/LIVE-beslut. UPPSLAG sparar framtida idéer och historiska PR-underlag utan GitHub-åtgärder.</footer>
-<script src="./card-state.js?v=1"></script><script>
+<script src="./release-packages.js?v=1"></script><script src="./card-state.js?v=2"></script><script>
 (()=>{'use strict';
 const cards=document.querySelector('#cards'),global=document.querySelector('#global'),filter=document.querySelector('#filter');
 const historyPanel=document.querySelector('#merged-history'),historyItems=document.querySelector('#merged-items'),historyStatus=document.querySelector('#history-status'),historyMore=document.querySelector('#history-more'),historyQuery=document.querySelector('#history-query');
@@ -37,28 +39,70 @@ function activePrFilterState(prs,requested='all'){const selected=prs.some(pr=>St
 function activePrCountLabel(total,visible){return visible===total?total+' aktiva DEV/LIVE-ärenden':visible+' av '+total+' aktiva DEV/LIVE-ärenden'}
 function syncPrFilter(prs,requested=filter.value){const state=activePrFilterState(prs,requested);filter.innerHTML='<option value="all">Aktuella DEV- och LIVE-PR</option>'+prs.map(pr=>'<option value="'+Number(pr.number)+'">#'+Number(pr.number)+'  · '+(((pr.base?.ref||pr.baseRef)==='main')?'LIVE':'DEV')+' · '+safe(pr.title)+'</option>').join('');filter.value=state.selected;return state}
 function writeCachedPrList(pullRequests,activeCandidateParents){try{const previous=readCachedPrList()?.pullRequests||[];const retained=activeCandidateParents===undefined?previous.filter(isActiveCandidateParent):activeCandidateParents.filter(isActiveCandidateParent);const unique=new Map();for(const pr of [...pullRequests,...retained]){const projected={number:Number(pr.number),title:String(pr.title||''),html_url:String(pr.html_url||''),baseRef:String(pr.base?.ref||pr.baseRef||''),state:String(pr.state||''),draft:Boolean(pr.draft),merged_at:pr.merged_at||null,updated_at:pr.updated_at||null,headSha:String(pr.head?.sha||pr.headSha||''),merge_commit_sha:String(pr.merge_commit_sha||''),liveCandidateActive:Boolean(pr.liveCandidateActive),livePublished:Boolean(pr.livePublished),hasBaseDependencies:pr.hasBaseDependencies===true};unique.set(projected.number,projected)}sessionStorage.setItem(prCacheKey,JSON.stringify({pullRequests:[...unique.values()],verifiedAt:Date.now()}))}catch(_){}}
-function showCachedPrList(){const cached=readCachedPrList();if(!cached)return false;const prs=activePrRows(cached.pullRequests,[],window.olympiaV2HiddenPrNumbers||[]);if(!prs.length)return false;const state=syncPrFilter(prs,filter.value);cards.replaceChildren();for(const pr of state.visibleRows){const section=document.createElement('section');section.className='panel';section.dataset.pr=String(pr.number);if(isActiveCandidateParent(pr)){section.dataset.liveParent='true';section.dataset.cachedPr='true';}const heading=document.createElement('strong');heading.textContent='PR #'+pr.number+' · '+((pr.baseRef||pr.base?.ref)==='main'?'LIVE':'DEV');const title=document.createElement('p');title.textContent=pr.title;const freshness=document.createElement('p');freshness.className='muted';freshness.textContent='Cachad lista · verifierad '+new Date(cached.verifiedAt).toLocaleTimeString('sv-SE')+' · CI och mergebarhet kontrolleras på nytt';section.append(heading,title,freshness);cards.append(section)}global.textContent=activePrCountLabel(prs.length,state.visibleRows.length)+' från senast verifierade cache · uppdaterar GitHub-status…';return true}
+function showCachedPrList(){const cached=readCachedPrList();if(!cached)return false;const prs=activePrRows(cached.pullRequests,[],window.olympiaV2HiddenPrNumbers||[]);if(!prs.length)return false;const standalone=prs.filter(pr=>!isActiveCandidateParent(pr));const state=syncPrFilter(standalone,filter.value);cards.replaceChildren();for(const pr of state.visibleRows){const section=document.createElement('section');section.className='panel';section.dataset.pr=String(pr.number);const heading=document.createElement('strong');heading.textContent='PR #'+pr.number+' · '+((pr.baseRef||pr.base?.ref)==='main'?'LIVE':'DEV');const title=document.createElement('p');title.textContent=pr.title;const freshness=document.createElement('p');freshness.className='muted';freshness.textContent='Cachad lista · verifierad '+new Date(cached.verifiedAt).toLocaleTimeString('sv-SE')+' · CI och mergebarhet kontrolleras på nytt';section.append(heading,title,freshness);cards.append(section)}global.textContent=activePrCountLabel(standalone.length,state.visibleRows.length)+' från senast verifierade cache · uppdaterar GitHub-status…';return true}
+const archive=document.querySelector('#completed-cards');
+const packages=createReleasePackages(document.querySelector('#active-packages'),archive);
+const visibleCandidateVersions=new Map();
 let currentRows=[];
+function reconcileActivePackages(parents){
+ const versions=new Map(parents.map(pr=>[Number(pr.number),pr.merge_commit_sha]));
+ for(const [number,{sha,card}] of completedCards){
+  if(!card.closest('#active-packages')||versions.get(number)===sha)continue;
+  packages.place(card,null);
+  completedCards.delete(number);
+ }
+}
+function queueFilter(rows,requested=filter.value){
+ const roots=packages.queueRows(rows.filter(pr=>!completed(pr)&&
+  (!isActiveCandidateParent(pr)||visibleCandidateVersions.get(Number(pr.number))===pr.merge_commit_sha)));
+ const state=syncPrFilter(roots,requested);
+ packages.select(state.selected);
+ return {state,roots};
+}
+function updateQueue(){
+ const selected=filter.value;
+ const {state,roots}=queueFilter(currentRows,selected);
+ for(const card of cards.querySelectorAll(':scope > [data-pr]')){
+  if(packages.has(card.dataset.pr))packages.attachParent(card);
+ }
+ global.textContent=activePrCountLabel(roots.length,state.visibleRows.length);
+ if(selected!==state.selected)queueMicrotask(()=>refresh());
+}
 window.olympiaV2PlaceCard=(node,model)=>{
  const card=node.closest('[data-pr]');
  if(!card)return;
+ delete card.dataset.awaitingPlacement;
+ if(card.closest('#old-releases'))return;
  const number=Number(card.dataset.pr);
- const archive=document.getElementById('completed-cards');
- if(!model.history){
-  if(completedCards.delete(number)&&card.parentElement===archive){card.remove();queueMicrotask(()=>refresh())}
+ const prior=completedCards.get(number);
+ // An unavailable diagnostic cannot change the last verified destination.
+ if(model.unverified && prior?.sha===node.dataset.mergeSha)return;
+ const info=model.releasePackage;
+ const historical=model.history||model.live==='done';
+ if(!info&&!historical){
+  const first=visibleCandidateVersions.get(number)!==node.dataset.mergeSha;
+  visibleCandidateVersions.set(number,node.dataset.mergeSha);
+  if(prior?.sha===node.dataset.mergeSha){
+   packages.place(prior.card,null);
+   if(prior.card!==card)prior.card.remove();
+   completedCards.delete(number);card.remove();queueMicrotask(()=>refresh());
+   updateQueue();
+  }else if(first)updateQueue();
   return;
  }
- if(card.parentElement===cards){
-  completedCards.set(number,{sha:node.dataset.mergeSha});
-  archive.querySelector('[data-pr="'+number+'"]')?.remove();
-  document.querySelector('#merged-items [data-history-pr="'+number+'"]')?.remove();
-  archive.append(card);card.open=false;filterHistoryCards();
-  const rows=currentRows.filter(pr=>!completed(pr));
-  const selected=filter.value;
-  const state=syncPrFilter(rows,selected);
-  global.textContent=activePrCountLabel(rows.length,state.visibleRows.length);
-  if(selected!==state.selected)queueMicrotask(()=>refresh());
- }
+ visibleCandidateVersions.delete(number);
+ if(prior?.card && prior.card!==card){packages.place(prior.card,null);prior.card.remove()}
+ // Retain the source card, including its evidence and actions, on refresh.
+ completedCards.set(number,{sha:node.dataset.mergeSha,card});
+ const historyRow=document.querySelector('#merged-items [data-history-pr="'+number+'"]');
+ const previousParent=card.parentElement;
+ packages.place(card,info);
+ if(!info && card.parentElement!==archive)archive.append(card);
+ if(previousParent!==card.parentElement)card.open=false;
+ historyRow?.remove();
+ if(info)document.querySelector('#merged-items [data-history-pr="'+info.number+'"]')?.remove();
+ filterHistoryCards();
+ updateQueue();
 };
 showCachedPrList();
 function ci(checks,status,sha){const assess=window.olympiaCiValidation?.assess;if(typeof assess!=="function")return ["unknown","CI-bedömningsmodulen kunde inte laddas. Uppdatera sidan."];const result=assess(checks,status,sha);return [result.state,result.label]}
@@ -97,7 +141,7 @@ if(reviewSource){
 if(pr.base?.ref==='main')return await liveCard(pr);
 
 
-if(pr.merged_at){return '<details class="panel pr-disclosure" data-live-parent="true" data-pr="'+id+'"><summary class="pr-summary"><div class="header"><div><small>PR #'+id+' · development</small><h2>'+safe(pr.title)+'</h2></div><span class="pill wait">LIVE-status kontrolleras</span></div><p data-live-reason class="muted" hidden></p><div class="progress">'+step('Ready','done')+step('Test','current','devTest')+step('DEV','current','dev')+step('Test','current','test')+step('LIVE','','live')+'</div></summary><div class="pr-body"><div class="notice">DEV-merge bekräftad · '+safe((pr.merge_commit_sha||'').slice(0,12))+'</div><div class="lanes"><section class="lane"><h3>DEV</h3><div class="ci"><span><strong data-dev-publication>Mergad till development</strong></span></div></section><section class="lane"><h3>LIVE</h3><div data-candidate-status="'+id+'" data-merge-sha="'+safe(pr.merge_commit_sha||'')+'" role="status"><span class="ci"><span><i class="status-light pending"></i><strong class="wait">Kontrollerar kandidat…</strong></span></span></div></section></div>'+activity(id)+'</div></details>'}
+if(pr.merged_at){return '<details class="panel pr-disclosure" data-awaiting-placement data-live-parent="true" data-pr="'+id+'"><summary class="pr-summary"><div class="header"><div><small>PR #'+id+' · development</small><h2>'+safe(pr.title)+'</h2></div><span class="pill wait">LIVE-status kontrolleras</span></div><p data-live-reason class="muted" hidden></p><div class="progress">'+step('Ready','done')+step('Test','current','devTest')+step('DEV','current','dev')+step('Test','current','test')+step('LIVE','','live')+'</div></summary><div class="pr-body"><div class="notice">DEV-merge bekräftad · '+safe((pr.merge_commit_sha||'').slice(0,12))+'</div><div class="lanes"><section class="lane"><h3>DEV</h3><div class="ci"><span><strong data-dev-publication>Mergad till development</strong></span></div></section><section class="lane"><h3>LIVE</h3><div data-candidate-status="'+id+'" data-merge-sha="'+safe(pr.merge_commit_sha||'')+'" role="status"><span class="ci"><span><i class="status-light pending"></i><strong class="wait">Kontrollerar kandidat…</strong></span></span></div></section></div>'+activity(id)+'</div></details>'}
 
 const details=pr.draft?{checkRuns:[],statuses:[],pullRequest:null}:await readPrStatus(id,sha);const checks={check_runs:details.checkRuns||[],total_count:details.checkRunsTotalCount,sha:details.checkRunSha},status={statuses:details.statuses||[],state:details.combinedStatusState||'unknown',sha:details.statusSha};const [state,label]=pr.draft?['unknown','CI pausad för Draft']:ci(checks,status,sha);if(state==='pending')pendingChecks=true;const url=details.previewUrl||null;const fresh=Number.isFinite(details.verifiedAt)&&Date.now()-details.verifiedAt<120000;const mergeable=details.pullRequest?.mergeable===true&&details.pullRequest?.mergeableState==='clean';const eligible=details.pullRequest?.state==='open'&&!details.pullRequest?.draft&&details.pullRequest?.baseRef==='development'&&details.pullRequest?.headSha===sha;const baseVerified=Boolean(listedDevelopmentSha)&&listedDevelopmentSha===details.developmentSha;const ready=state==='success'&&mergeable&&eligible&&fresh&&Boolean(url)&&baseVerified;const conflict=eligible&&fresh&&(details.pullRequest.mergeableState==='dirty'||details.pullRequest.mergeable===false);
 const {stage,notice,testStep,devStep,tone}=window.olympiaCardState.developmentState({pr,details,state,label,sha,url,fresh,mergeable,eligible,baseVerified,ready,conflict});
@@ -184,6 +228,7 @@ function archivedReleaseRow(pr){
 }
 function filterHistoryCards(){
  const query=historyQuery.value.trim().toLowerCase().replace(/^#/,'');
+ packages.searchHistory(query);
  for(const card of document.querySelectorAll('#completed-cards > [data-pr]')){
   card.hidden=!!query && card.dataset.pr!==query && !card.querySelector('h2')?.textContent.toLowerCase().includes(query);
  }
@@ -227,54 +272,57 @@ async function refresh(preloadedPrList=null){
   const prs=activePrRows(data.pullRequests||[],cachedParents,cachedHidden);
   currentRows=prs;
   const selected=filter.value;
-  const filterState=syncPrFilter(prs,selected);
-  const shown=filterState.visibleRows;
+  const {state:filterState,roots}=queueFilter(prs,selected);
+  const shown=prs.filter(pr=>filterState.selected==='all'||String(pr.number)===filterState.selected);
   // Render GitHub metadata before requesting per-PR CI and mergeability.
   const previousCandidates=new Map([...cards.querySelectorAll('[data-candidate-status]')].map(node=>[node.dataset.candidateStatus+'|'+node.dataset.mergeSha,node]));
-  cards.innerHTML=shown.map(pr=>'<section class="panel" data-pr="'+Number(pr.number)+'"><div class="header"><div><small>PR #'+Number(pr.number)+' · '+safe(pr.base?.ref)+'</small><h2>'+safe(pr.title)+'</h2></div><span class="pill">Status verifieras…</span></div><p class="muted">Färsk PR-information mottagen · aktuell CI och mergebarhet hämtas separat.</p></section>').join('');
+  cards.innerHTML=shown.map(pr=>'<section class="panel" '+(isActiveCandidateParent(pr)?'data-awaiting-placement ':'')+'data-pr="'+Number(pr.number)+'"><div class="header"><div><small>PR #'+Number(pr.number)+' · '+safe(pr.base?.ref)+'</small><h2>'+safe(pr.title)+'</h2></div><span class="pill">Status verifieras…</span></div><p class="muted">Färsk PR-information mottagen · aktuell CI och mergebarhet hämtas separat.</p></section>').join('');
   const statusRefresh=mapLimit(shown,5,async(pr,index)=>{
    if(candidateCycle!==candidateRefreshCycle)return;
    const id=Number(pr.number);let html;
    try{html=await card(pr)}catch(error){html='<section class="panel" data-pr="'+id+'">PR #'+id+': status kunde inte hämtas. '+safe(error?.message||error)+'</section>'}
    if(candidateCycle!==candidateRefreshCycle)return;
    const holder=document.createElement('div');holder.innerHTML=html;const next=holder.firstElementChild;const current=cards.querySelector('[data-pr="'+id+'"]');
-   if(current&&next){next.querySelectorAll('[data-candidate-status]').forEach(node=>{const old=previousCandidates.get(node.dataset.candidateStatus+'|'+node.dataset.mergeSha);if(old)node.replaceWith(old)});current.replaceWith(next)}
+   if(current&&next){next.querySelectorAll('[data-candidate-status]').forEach(node=>{const old=previousCandidates.get(node.dataset.candidateStatus+'|'+node.dataset.mergeSha);if(old)node.replaceWith(old)});current.replaceWith(next);packages.attachParent(next)}
    return index;
   });
   statusRefresh.then(()=>{if(candidateCycle===candidateRefreshCycle)window.olympiaV2CheckCandidateStatuses?.()});
   window.olympiaV2Request({action:'pull_request_candidate_parents'}).then(async candidateData=>{
    if(candidateCycle!==candidateRefreshCycle||candidateData?.ok!==true||!Array.isArray(candidateData.pullRequests))return;
    const freshCandidateParents=candidateData.pullRequests.filter(isActiveCandidateParent).filter(pr=>pr.hasBaseDependencies===true||!staleParents.has(Number(pr.number)));
+   reconcileActivePackages(freshCandidateParents);
    writeCachedPrList(data.pullRequests||[],freshCandidateParents);
    const updatedPrs=activePrRows(data.pullRequests||[],freshCandidateParents,cachedHidden);
    currentRows=updatedPrs;
    const priorSelection=filter.value;
-   const updatedFilter=syncPrFilter(updatedPrs,priorSelection);
-   const visibleParents=new Set(updatedFilter.visibleRows.filter(isActiveCandidateParent).map(pr=>Number(pr.number)));
+   const {state:updatedFilter,roots:updatedRoots}=queueFilter(updatedPrs,priorSelection);
+   const visibleParents=new Set(updatedPrs.filter(pr=>isActiveCandidateParent(pr)&&(updatedFilter.selected==='all'||String(pr.number)===updatedFilter.selected)).map(pr=>Number(pr.number)));
    if(updatedFilter.selected!==priorSelection){
-    const rerendered=await mapLimit(updatedFilter.visibleRows,5,async pr=>{
+    const rerendered=await mapLimit(updatedPrs.filter(pr=>updatedFilter.selected==='all'||String(pr.number)===updatedFilter.selected),5,async pr=>{
      let markup;
      try{markup=await card(pr)}catch(error){markup='<section class="panel" data-pr="'+Number(pr.number)+'">PR #'+Number(pr.number)+': status kunde inte hämtas. '+safe(error?.message||error)+'</section>'}
      const holder=document.createElement('div');holder.innerHTML=markup;return holder.firstElementChild;
     });
     if(candidateCycle!==candidateRefreshCycle)return;
     cards.replaceChildren(...rerendered.map(result=>result.value).filter(Boolean));
+    for(const card of [...cards.children])packages.attachParent(card);
    }else cards.querySelectorAll('[data-live-parent]').forEach(node=>{if(!visibleParents.has(Number(node.dataset.pr)))node.remove()});
    const candidates=freshCandidateParents.filter(pr=>visibleParents.has(Number(pr.number)));
    for(const pr of candidates){
     const holder=document.createElement('div');
     try{holder.innerHTML=await card(pr)}catch(error){holder.innerHTML='<section class="panel" data-live-parent="true" data-pr="'+Number(pr.number)+'">PR #'+Number(pr.number)+': LIVE-status kunde inte verifieras.</section>'}
     if(candidateCycle!==candidateRefreshCycle)return;
+    if(completed(pr))continue;
     const next=holder.firstElementChild,current=cards.querySelector('[data-pr="'+Number(pr.number)+'"]');
     if(next&&current?.dataset.cachedPr==='true')current.replaceWith(next);
     else if(next&&!current)cards.append(next);
    }
-   global.textContent=activePrCountLabel(updatedPrs.length,updatedFilter.visibleRows.length)+' · PR-lista uppdaterad '+new Date().toLocaleTimeString('sv-SE')+' · uppslag hämtas separat';
+   global.textContent=activePrCountLabel(updatedRoots.length,updatedFilter.visibleRows.length)+' · PR-lista uppdaterad '+new Date().toLocaleTimeString('sv-SE')+' · uppslag hämtas separat';
    window.olympiaV2CheckCandidateStatuses?.();
   }).catch(error=>{
    if(candidateCycle===candidateRefreshCycle)global.textContent+=' · LIVE-kandidatstatus ej verifierad';
   });
-  global.textContent=activePrCountLabel(prs.length,shown.length)+' · PR-lista uppdaterad '+new Date().toLocaleTimeString('sv-SE')+' · uppslag hämtas separat';
+  global.textContent=activePrCountLabel(roots.length,filterState.visibleRows.length)+' · PR-lista uppdaterad '+new Date().toLocaleTimeString('sv-SE')+' · uppslag hämtas separat';
   registryPromise.then(registryResult=>{if(registryResult.ok){window.olympiaV2HiddenPrNumbers=registryResult.value.hiddenPrNumbers||[];try{sessionStorage.setItem('olympia-v2-hidden-prs',JSON.stringify(window.olympiaV2HiddenPrNumbers))}catch(_){}}else global.textContent+=' · PR-filter kunde inte läsas'});
  }catch(error){prStatusCache.clear();listedDevelopmentSha=null;cards.querySelectorAll('[data-dev-approve]').forEach(button=>{invalidateDevApproval(button,'DEV-status kunde inte verifieras');const label=button.closest('.lane')?.querySelector('.ci strong');if(label){label.textContent='Status kunde inte verifieras';label.className='wait'}const light=button.closest('.lane')?.querySelector('.status-light');if(light)light.className='status-light unknown'});global.textContent='PR-listan kunde inte uppdateras: '+error.message+'. DEV-godkännanden är låsta tills aktuell status har verifierats.';}
  finally{refreshButton.disabled=false;refreshing=false;lastRefreshAt=Date.now()}
@@ -303,7 +351,7 @@ async function loadHistory(query=historyQueryValue,page=1,append=false){
  try{
   const result=await window.olympiaV2Request({action:'pull_request_history',query,page});
   if(request!==historyRequest)return;
-  const rows=(result.pullRequests||[]).filter(pr=>!completedCards.has(Number(pr.number))).map(pr=>{const merged=Boolean(pr.merged_at||pr.merged);const state=merged?'Mergad':'Stängd';const canPrepare=pr.base?.ref==='development'&&merged||pr.base?.ref==='history'&&!!pr.pull_request?.merged_at;return '<div data-history-pr="'+Number(pr.number)+'"><p><a href="'+safe(pr.html_url)+'" target="_blank" rel="noopener">#'+Number(pr.number)+'</a> · '+safe(pr.title)+' <span class="muted">· '+state+(pr.base?.ref==='development'?' · DEV':pr.base?.ref==='main'?' · LIVE':'')+'</span>'+(canPrepare?' <button class="action prepare-live-btn" type="button" data-inspect-history="'+Number(pr.number)+'">Visa verifierad status</button>':'')+'</p></div>'}).join('');
+  const rows=(result.pullRequests||[]).filter(pr=>!completedCards.has(Number(pr.number))&&!packages.has(pr.number)).map(pr=>{const merged=Boolean(pr.merged_at||pr.merged);const state=merged?'Mergad':'Stängd';const canPrepare=pr.base?.ref==='development'&&merged||pr.base?.ref==='history'&&!!pr.pull_request?.merged_at;return '<div data-history-pr="'+Number(pr.number)+'"><p><a href="'+safe(pr.html_url)+'" target="_blank" rel="noopener">#'+Number(pr.number)+'</a> · '+safe(pr.title)+' <span class="muted">· '+state+(pr.base?.ref==='development'?' · DEV':pr.base?.ref==='main'?' · LIVE':'')+'</span>'+(canPrepare?' <button class="action prepare-live-btn" type="button" data-inspect-history="'+Number(pr.number)+'">Visa verifierad status</button>':'')+'</p></div>'}).join('');
   historyItems.innerHTML=(append?historyItems.innerHTML:'')+rows;
   historyStatus.textContent=(result.totalCount===null?'Visar '+historyItems.querySelectorAll('p').length+' historiska PR.':result.totalCount+' träffar.')+(rows||document.querySelector('#completed-cards > :not([hidden])')?'':' Inga PR hittades.');
   historyMore.hidden=!result.hasMore;
@@ -380,4 +428,4 @@ historyPanel.addEventListener('click',async event=>{
 });
 window.olympiaV2Refresh=refresh;filter.addEventListener('change',()=>refresh());document.querySelector('#refresh').addEventListener('click',()=>{prStatusCache.clear();window.olympiaV2InvalidateCandidateStatuses?.();if(window.olympiaV2RefreshConnection)window.olympiaV2RefreshConnection();else refresh()});
 })();
-</script><script src="./session-client.js?v=20261117-shared-session-v1"></script><script src="./dev-approval.js?v=20261201-pr-card"></script><script src="./system-alerts.js?v=20261130-auth-backoff"></script></body></html>
+</script><script src="./session-client.js?v=20261117-shared-session-v1"></script><script src="./dev-approval.js?v=20261201-kodpaket"></script><script src="./system-alerts.js?v=20261130-auth-backoff"></script></body></html>

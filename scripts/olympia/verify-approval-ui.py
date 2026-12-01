@@ -359,6 +359,80 @@ def verify_denied_session(browser, url, status):
     finally:
         page.close()
 
+def verify_packages(browser, url, width, height):
+    page = browser.new_page(viewport={"width":width,"height":height})
+    page.add_init_script(DEV_SESSION)
+    published = False
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    def row(number, title, merged=False):
+        return {"number":number,"title":title,"base":{"ref":"development" if merged else "main"},
+                "head":{"sha":HEAD},"state":"closed" if merged else "open",
+                "merged_at":"2026-11-30" if merged else None, "merge_commit_sha":HEAD if merged else None,
+                "liveCandidateActive":merged}
+    sources = [row(n,t,True) for n,t in [(931,"Kartkontroller"),(1013,"OLYMPIA DEV"),(971,"Chronicle"),(964,"Spelarkartan")]]
+    def route(request):
+        if request.request.url.startswith("http://127.0.0.1:"):
+            return request.continue_()
+        if "/functions/v1/olympia-control" not in request.request.url:
+            return request.abort()
+        payload = request.request.post_data_json
+        action = payload["action"]
+        result = {"ok":True}
+        if action == "pull_request_list":
+            result.update(developmentSha=HEAD,pullRequests=[] if published else [row(1027,"Kartor och Chronicle")])
+        elif action == "pull_request_candidate_parents":
+            result["pullRequests"] = sources
+        elif action == "auto_candidate_diagnostics":
+            number = payload["pullRequestNumber"]
+            if number in (931,1013):
+                result["candidate"] = {"stage":"empty_merge" if number == 931 else "dev_only"}
+            else:
+                result["state"] = "grouped"
+                result["candidate"] = {"releasePr":1027,"stage":"group_review"}
+                if published:
+                    result["candidate"].update(stage="group_published" if number == 964 else "publication_incomplete",
+                                               liveMergeSha=HEAD,publishedSha="d"*40,remaining=["Verifiera Chronicle"])
+        elif action == "pull_request_history":
+            result.update(pullRequests=[*sources,row(1027,"Kartor och Chronicle")],totalCount=5)
+        request.fulfill(json=result,headers={"Access-Control-Allow-Origin":"*"})
+    page.route("**/*",route)
+    try:
+        page.goto(url)
+        group = page.locator('#active-packages [data-release-package="1027"]')
+        group.locator('summary').first.get_by_text("Samlad granskning · 2 ingående PR").wait_for()
+        assert page.locator('#filter option').count() == 2
+        group.locator('summary').first.click()
+        for number in [971,964]:
+            assert group.locator(f'.package-members > [data-pr="{number}"]').is_visible()
+        assert page.locator('#cards > [data-pr]').count() == 0
+        assert page.locator('#completed-cards > [data-pr]').count() == 2
+        page.locator('#filter').select_option('1027')
+        page.wait_for_function("!document.querySelector('#refresh').disabled")
+        assert group.is_visible()
+        published = True
+        page.locator('#refresh').click()
+        archive = page.locator('#completed-cards [data-release-package="1027"]')
+        archive.wait_for(state="attached")
+        page.locator('#merged-history > summary').click()
+        if not archive.evaluate("element=>element.open"):
+            archive.locator('summary').first.click()
+        archive.locator('[data-pr="971"] .pill').get_by_text('Publicerat paket · verifiering återstår').wait_for()
+        assert page.locator('#filter option').count() == 1
+        assert page.locator('#active-packages > *, #cards > [data-pr]').count() == 0
+        page.locator('#history-query').fill('971')
+        page.locator('#history-search button').click()
+        assert archive.locator('[data-pr="971"]').is_visible()
+        assert archive.locator('[data-pr="964"]').is_hidden()
+        page.locator('#refresh').click()
+        page.wait_for_function("!document.querySelector('#refresh').disabled")
+        assert page.locator('[data-release-package="1027"]').count() == 1
+        assert page.locator('#merged-items [data-history-pr="971"]').count() == 0
+        assert not errors, errors
+    finally:
+        page.close()
+
+
 if __name__ == "__main__":
     with serve() as url, sync_playwright() as driver:
         browser = driver.chromium.launch(executable_path=environ.get("CHROMIUM_BIN"))
@@ -366,6 +440,7 @@ if __name__ == "__main__":
             verify_denied_session(browser,url,status)
             print("Avvisad verifiering",status,"OK",flush=True)
         for viewport in [(390,844),(844,390),(1440,900)]:
+            verify_packages(browser,url,*viewport)
             for ready in [False, True]:
                 trial(browser,url,*viewport,ready)
                 print(viewport,"godkännbar" if ready else "blockerad","OK",flush=True)

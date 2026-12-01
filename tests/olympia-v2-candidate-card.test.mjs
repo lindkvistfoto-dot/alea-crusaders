@@ -85,7 +85,7 @@ describe('OLYMPIA candidate attached to original PR',()=>{
   expect(state.syncPrFilter(rows,'867').selected).toBe('all');
   expect(html).toContain('activePrRows(cached.pullRequests,[],window.olympiaV2HiddenPrNumbers||[])');
   expect(html).toContain('writeCachedPrList(data.pullRequests||[],freshCandidateParents)');
-  expect(html).toContain('activePrCountLabel(updatedPrs.length,updatedFilter.visibleRows.length)');
+  expect(html).toContain('activePrCountLabel(updatedRoots.length,updatedFilter.visibleRows.length)');
  });
  it('lets slow candidate-parent verification finish outside the fast PR-list path',()=>{
   expect(js).toContain("const timeout=['auto_candidate_diagnostics','pull_request_candidate_parents'].includes(action.action)?60000:20000;");
