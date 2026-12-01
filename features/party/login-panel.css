@@ -19,3 +19,11 @@
     height:calc(var(--party-vbottom,100dvh) - var(--party-top));
   }
 }
+
+@media (min-width:901px) and (pointer:fine), (min-width:901px) and (min-height:541px), (min-width:1001px) {
+  :host(.party-adventure) {
+    width:min(100%,700px);
+    top:var(--alea-header-bottom,72px);
+  }
+  :host(.party-adventure.party-full) { z-index:6700; }
+}

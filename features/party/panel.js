@@ -45,9 +45,9 @@ export function createPartyPanel(mount, art, {opened=false, onStatus, onRead, on
   const grip = mount.querySelector('#grip');
   const details = mount.querySelector('.party-details');
   const media = matchMedia(mobileScreen);
-  const supportsFull = () => Boolean(onDetails && media.matches);
+  let adventure=false, desktopAdventureOpened=false;
+  const supportsFull = () => Boolean(onDetails && (media.matches || adventure));
   let state = 0, roster = [], selected, records = new Map();
-  drawer.classList.toggle('three-states',Boolean(onDetails));
   const key = person => person.owner ?? person.name;
 
   const shared=drawer.querySelector('.party-shared-unread');
@@ -199,6 +199,7 @@ export function createPartyPanel(mount, art, {opened=false, onStatus, onRead, on
       const dy = event.clientY - drag.startY;
       if (Math.abs(dy)>6 && Math.abs(dy)>Math.abs(dx)) {drag=null; return;}
       if (Math.abs(dx)<5) return;
+      drag.captor.setPointerCapture(event.pointerId);
       drawer.classList.add('dragging');
       suppressClick = true;
     }
@@ -224,9 +225,21 @@ export function createPartyPanel(mount, art, {opened=false, onStatus, onRead, on
   drawer.onpointerup = event=>finish(event,false);
   drawer.onpointercancel = event=>finish(event,true);
   drawer.onlostpointercapture = event=>finish(event,true);
-  function resize() { setState(state); }
+  function resize() {
+    drawer.classList.toggle('three-states',supportsFull());
+    if (adventure && !media.matches && !desktopAdventureOpened) {
+      desktopAdventureOpened=true;
+      setState(Math.max(1,state));
+    } else setState(state);
+  }
+  function setAdventure(value) {
+    if (adventure===value) return;
+    adventure=value;
+    resize();
+  }
   media.addEventListener('change',resize);
   const observer=new ResizeObserver(positionWaitingLetter); observer.observe(drawer);
+  drawer.classList.toggle('three-states',supportsFull());
   setState(opened?1:0);
-  return {setPeople,setState,openPerson,setSharedUnread,setOpen:open=>setState(open?1:0),destroy(){observer.disconnect(); media.removeEventListener('change',resize);}};
+  return {setAdventure,setPeople,setState,openPerson,setSharedUnread,setOpen:open=>setState(open?1:0),destroy(){observer.disconnect(); media.removeEventListener('change',resize);}};
 }

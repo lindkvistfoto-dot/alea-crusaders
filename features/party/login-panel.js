@@ -78,6 +78,9 @@ function start() {
   }
   function paint() {
     const page=window.aleaRefreshLocation?.activePage() || 'landing';
+    const adventure=page==='mapPage';
+    host.classList.toggle('party-adventure',adventure);
+    panel.setAdventure(adventure);
     live?.move(page);
     lastPage=page;
     panel?.setSharedUnread(['GROUP','SYSTEM'].reduce((n,owner)=>n+Number(inbox?.info({owner})?.unread || 0),0));
