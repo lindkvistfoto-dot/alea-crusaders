@@ -42,6 +42,10 @@ async function main() {
       page.on('request',r=>{if(r.url().startsWith(backend+'/rest/v1/'))apiCount++;});
       page.on('websocket',s=>{if(s.url().includes('/realtime/'))channels++;});
       page.on('requestfailed',req=>{const url=new URL(req.url());if(url.origin===backend&&run.errors.length<10&&req.failure()?.errorText!=='net::ERR_ABORTED')run.errors.push(url.pathname+' '+req.failure()?.errorText);});
+      page.on('dialog',async dialog=>{
+        if(dialog.message().startsWith('Kunde inte läsa central data'))run.errors.push(dialog.message());
+        await dialog.dismiss();
+      });
       page.on('pageerror',e=>run.errors.push(e.name+': '+e.message.slice(0,140)));
       try {
         const start=Date.now();
@@ -98,6 +102,17 @@ async function main() {
         await page.getByLabel('Välj delad karta eller struktur').selectOption({label:'Katakomberna'});
         const frame=page.frameLocator('iframe.adventure-encounter-frame');
         await frame.locator('.combat-token-group').first().waitFor({timeout:90000});
+        const encounter = await frame.locator('body').evaluate(()=>({
+          id:activeCombat.id, map:activeCombat.map_id, campaign:centralCampaignId,
+          role:centralCampaignRole, status:activeCombat.status,
+          effects:ruleEffectsLoaded && ruleEffects.length>0
+        }));
+        assert.equal(encounter.id,await page.evaluate(()=>window.aleaAdventureEncounterContext(document.querySelector('iframe.adventure-encounter-frame').contentWindow).id));
+        assert.equal(encounter.map,await page.evaluate(()=>activeCampaignMap.id));
+        assert.equal(encounter.campaign,campaign);
+        assert.equal(encounter.role,role==='sl'?'gm':'player');
+        assert.equal(encounter.status,'active');
+        assert.ok(encounter.effects,'the resumed encounter has the Supabase effect registry');
         run.metrics.explorationToPreparedCombatMs=Date.now()-combatStart;
         for(const [layout,[width,height]] of Object.entries(sizes)){
           await page.setViewportSize({width,height});
