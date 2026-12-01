@@ -13,6 +13,6 @@ describe('OLYMPIA LIVE PR visibility',()=>{
   expect(live).toBeGreaterThan(-1);
   expect(dev).toBeGreaterThan(live);
   expect(html.slice(live,dev)).not.toContain('data-dev-approve');
-  expect(html.slice(live,dev)).toContain('Slutgodkännande sker endast via det verifierade LIVE-steget');
+  expect(html).toContain('Slutgodkännande sker endast via det verifierade LIVE-steget');
  });
 });

@@ -35,6 +35,16 @@ def verify_receipt(path, fetch=False):
         subprocess.run(['git', 'fetch', '--no-tags', '--depth=2', '--filter=blob:none', 'origin', *commits], check=True)
     for source in receipt['sources']:
         result = rehearse(receipt['published'], source['source'])
+        if 'releasePr' in receipt:
+            group_path = f"olympia/release-groups/pr-{receipt['releasePr']}.json"
+            group = json.loads(git('show', receipt['published'] + ':' + group_path).stdout)
+            if not any(j == {'issue': source['journal'], 'sourcePr': source['pr'], 'testedDevSha': source['tested']}
+                       for j in group['journals']):
+                raise ValueError('Missing source decision in published release group')
+            paths = git('diff', '--name-only', source['source'] + '^1', source['source']).stdout.decode().splitlines()
+            if source['scope'] != 'documentation' or sorted(paths) != sorted(source['paths']) or not all(
+                    path.endswith('.md') or path == 'hermes/core/manifest.json' for path in paths):
+                raise ValueError('Unreviewed release requirement or path')
         if result['state'] != 'no_delta' or result['tree'] != receipt['tree']:
             raise ValueError('Receipt does not reproduce for PR #' + str(source['pr']))
     print('Verified', len(receipt['sources']), 'source deltas against', receipt['published'])

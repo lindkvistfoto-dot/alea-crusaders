@@ -12,7 +12,7 @@ describe('OLYMPIA candidate attached to original PR',()=>{
  });
  it('verifies release readiness on server before presenting candidate',()=>{
   expect(edge).toContain('candidate = await inspectCandidate(token, item, issue.number, testedDevSha)');
-  expect(js).toContain('candidate?.ready===true');
+  expect(js).toContain('if(model.review)');
   expect(js).toContain('candidate.releasePr');
   expect(js).toContain('candidate.releaseUrl');
  });
@@ -32,7 +32,7 @@ describe('OLYMPIA candidate attached to original PR',()=>{
  });
  it('exposes approval only for verified candidates',()=>{
   expect(js).toContain('LIVE-beslut är låsta.');
-  expect(js).toContain('Number.isInteger(number)&&number>0&&Number.isInteger(candidate.releasePr)&&candidate.releasePr>0');
+  expect(js).toContain("model.action==='approve'");
   expect(js).toContain('approve.disabled=!candidateReady');
   expect(js).toContain("decision:'final_approval',itemId:'PR-'+number");
   expect(html).not.toContain('data-live-accept');

@@ -4,6 +4,7 @@ on:
     paths:
       - supabase/functions/olympia-control/**
       - supabase/functions/_shared/olympia-ci.js
+      - olympia-v2/release-receipts.json
       - scripts/olympia/rehearse-candidate.py
       - .github/workflows/olympia-verify-reconciliation.yml
 permissions:
@@ -17,6 +18,8 @@ jobs:
         with:
           filter: blob:none
       - run: python scripts/olympia/rehearse-candidate.py --fetch --verify supabase/functions/olympia-control/integrated-sources.json
+      - run: python scripts/olympia/rehearse-candidate.py --fetch --verify supabase/functions/olympia-control/integrated-current.json
+      - run: python scripts/olympia/rehearse-candidate.py --fetch --verify olympia-v2/release-receipts.json
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.9.6

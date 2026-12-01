@@ -162,10 +162,9 @@ document.addEventListener('click',async event=>{const button=event.target.closes
 const candidateRequests=new Map();
 const candidateCacheUntil=new WeakMap();
 window.olympiaV2InvalidateCandidateStatuses=()=>{
- document.querySelectorAll('#cards [data-candidate-status]').forEach(node=>candidateCacheUntil.delete(node));
+ document.querySelectorAll('[data-candidate-status]').forEach(node=>candidateCacheUntil.delete(node));
 };
 const renderingCandidates=new WeakSet();
-const lifecycleLabels={group_review:"Samlad granskning",group_pending:"Inväntar publicering",group_published:"Kodpaket publicerat",dev_only:'Klart i DEV',empty_merge:'Ingen ny DEV-ändring',content_present:'Ingen ny koddifferens',preparing:'Förbereds',building:'Byggs',verifying:'Verifieras',ready_for_review:'Klar för granskning',blocked:'Blockerad',approved:'Beslut registrerat',publishing:'Publiceras',awaiting_publication:'Inväntar publicering',failed:'Misslyckad',stale:'Inaktuell',superseded:'Ersatt',cancelled:'Avbruten'};
 function candidatePreviewLink(candidate){
  try{
   const url=new URL(candidate.previewUrl);
@@ -181,25 +180,40 @@ function renderCandidateSummary(node){
  if(!summary||!card)return;
  const badge=card.querySelector('.pr-summary .pill');
  if(badge){badge.textContent=summary.label;badge.className='pill '+summary.state}
+ const dev=card.querySelector('[data-dev-publication]');
+ if(dev)dev.textContent=summary.dev==='done'?'Mergad och publicerad':'Mergad · publicering ej verifierad';
  const reason=card.querySelector('[data-live-reason]');
- if(reason){reason.textContent=summary.reason;reason.hidden=!summary.reason}
- const note=card.querySelector('.pr-safety-note');
- if(note)note.hidden=summary.published||summary.closed;
+ if(reason){
+  reason.textContent=summary.tone==='bad'||summary.pendingRequirements ? summary.detail : '';
+  reason.hidden=!reason.textContent;
+ }
  for(const step of card.querySelectorAll('[data-live-stage]')){
-  const activeTest=!summary.closed&&step.dataset.liveStage==='test'&&!summary.published;
-  step.classList.toggle('done',summary.published);
-  step.classList.toggle('current',activeTest&&summary.state!=='bad');
-  step.classList.toggle('blocked',activeTest&&summary.state==='bad');
+  step.className='step '+summary[step.dataset.liveStage];
  }
 }
-function candidateBadge(node,label,state,published=false,reason='',closed=false){
- candidateSummaries.set(node,{label,state,published,reason,closed});
+function applyCandidate(node,result){
+ const model=window.olympiaCardState.mergedState(result,previewReadOnly);
+ candidateSummaries.set(node,{...model,state:model.tone});
  renderCandidateSummary(node);
+ return model;
+}
+let receipts;
+async function withRecordedPublication(result,number,sha){
+ if(result.state!=='grouped'||result.candidate?.stage!=='group_published')return result;
+ try{
+  receipts??=fetch('./release-receipts.json',{cache:'no-cache'}).then(response=>{
+   if(!response.ok)throw Error('RECEIPT_UNAVAILABLE');return response.json();
+  }).catch(error=>{receipts=null;throw error});
+  const receipt=await receipts;
+  if(!receipt.sources.some(s=>s.pr===number&&s.source===sha))return result;
+  const status=await window.olympiaV2Request({action:'publication_status'});
+  return window.olympiaCardState.recordedPublication(result,number,sha,receipt,status.environments?.main);
+ }catch(_){return result}
 }
 window.olympiaV2CheckCandidateStatuses=async(selected=null)=>{
  const targets=selected?[selected]:[...document.querySelectorAll('[data-candidate-status]')];
  if(!targets.length)return;
- if(!verified){if(selected)throw Error('Zeus-behörigheten är ännu inte verifierad.');targets.forEach(node=>{candidateBadge(node,'Ej verifierad','wait');node.textContent='LIVE-status väntar på Zeus-verifiering.'});return}
+ if(!verified){if(selected)throw Error('Zeus-behörigheten är ännu inte verifierad.');targets.forEach(node=>{applyCandidate(node,{});node.textContent='LIVE-status väntar på Zeus-verifiering.'});return}
  let cursor=0;
  const runOne=async node=>{
     const number=Number(node.dataset.candidateStatus),sha=node.dataset.mergeSha||'';
@@ -209,7 +223,7 @@ window.olympiaV2CheckCandidateStatuses=async(selected=null)=>{
     renderingCandidates.add(node);
     try{
      if(!Number.isSafeInteger(number)||number<1||!/^[a-f0-9]{40}$/i.test(sha)){
-      candidateBadge(node,'Ej verifierad','bad');node.textContent='Kandidatens DEV-mergeversion saknas. Teknisk granskning krävs.';return;
+      applyCandidate(node,{});node.textContent='Kandidatens DEV-mergeversion saknas. Teknisk granskning krävs.';return;
      }
      let request=candidateRequests.get(requestKey);
      if(!request){
@@ -217,17 +231,20 @@ window.olympiaV2CheckCandidateStatuses=async(selected=null)=>{
        .finally(()=>candidateRequests.delete(requestKey));
       candidateRequests.set(requestKey,request);
      }
-     const result=await request;
+     const result=await withRecordedPublication(await request,number,sha);
      candidateCacheUntil.set(node,Date.now()+180000);
      if(!node.isConnected)return;
      node.replaceChildren();
      const line=document.createElement('p');node.append(line);
      const candidate=result.candidate;
-     candidateBadge(node,'Verifieras','wait');
+     const model=applyCandidate(node,result);
+     line.textContent=model.detail;line.className=model.tone;
      // Link only a candidate returned by the verified server diagnostic.
      // Do not infer parentage from PR titles, branch names, or numbers.
-     const grouped=['group_review','group_pending','group_published'].includes(candidate?.stage);
-     if(!grouped&&Number.isSafeInteger(candidate?.releasePr)&&candidate.releasePr>0){
+     const grouped=model.grouped;
+     const relation=node.closest('[data-pr]')?.querySelector('[data-live-child]');
+     if(relation)relation.remove();
+     if(!grouped&&!model.history&&Number.isSafeInteger(candidate?.releasePr)&&candidate.releasePr>0){
       const parentCard=node.closest('[data-pr]');
       if(parentCard){
        let relation=parentCard.querySelector('[data-live-child]');
@@ -243,13 +260,7 @@ window.olympiaV2CheckCandidateStatuses=async(selected=null)=>{
        }
       }
      }
-     if(candidate?.stage==='withdrawn'){
-      candidateBadge(node,'Avslutad','muted',false,candidate.message,true);
-      line.className='muted';line.textContent=candidate.message;
-     }else if(candidate?.published===true){
-      candidateBadge(node,'Publicerad','good',true);line.className='good';line.textContent='Publicerad i LIVE · verifierad'+(candidate.liveMergeSha?' · '+candidate.liveMergeSha.slice(0,10):'');
-     }else if(candidate?.ready===true&&candidate.readinessVersion===3&&candidate.releasePr&&candidate.releaseUrl){
-      candidateBadge(node,'Klar för godkännande','good');line.className='good';line.textContent='LIVE-kandidat #'+candidate.releasePr+' · verifierad och redo för granskning.';
+     if(model.review){
       const checks=document.createElement('p');checks.className='good';checks.textContent='✓ Kontroller verifierade för aktuell SHA '+candidate.releasePrSha;node.append(checks);
       const link=document.createElement('a');link.className='action';link.href=candidate.releaseUrl;link.target='_blank';link.rel='noopener noreferrer';link.textContent='Visa verifierad LIVE-kandidat #'+candidate.releasePr;node.append(link);
       // A release PR is not a deploy preview. Never guess a Cloudflare URL.
@@ -263,8 +274,9 @@ window.olympiaV2CheckCandidateStatuses=async(selected=null)=>{
       }
       const note=document.createElement('p');note.className='muted';note.textContent=candidate.previewUrl?'Förhandsvisning och kandidatkontroller är verifierade. LIVE-godkännande kräver separat bekräftelse.':'Kandidatens tester är godkända. En versionsbunden förhandsvisning saknas ännu. LIVE-beslut är låsta.';review.append(note);
       const decisions=document.createElement('div');decisions.className='actions';
-      const candidateReady=!previewReadOnly&&candidate.readinessVersion===3&&Number.isInteger(number)&&number>0&&Number.isInteger(candidate.releasePr)&&candidate.releasePr>0&&result.issue?.number>0&&/^[a-f0-9]{40}$/i.test(result.testedDevSha||'')&&/^[a-f0-9]{40}$/i.test(candidate.candidateTreeSha||'')&&/^[a-f0-9]{40}$/i.test(candidate.releasePrSha||'')&&Boolean(candidate.previewUrl);
-      const approve=document.createElement('button');approve.type='button';approve.dataset.liveVerifiedAt=String(Date.now());approve.textContent='Godkänn LIVE';approve.disabled=!candidateReady;decisions.append(approve);
+      const candidateReady=model.action==='approve';
+      const approve=document.createElement('button');approve.type='button';approve.dataset.liveVerifiedAt=String(Date.now());approve.textContent='Godkänn LIVE';approve.disabled=!candidateReady;if(candidateReady)decisions.append(approve);
+
       if(candidateReady)approve.addEventListener('click',async()=>{
        if(busy||!verified||Date.now()-Number(approve.dataset.liveVerifiedAt)>=180000){approve.disabled=true;return}
        const confirmed=confirm('Godkänn LIVE-kandidat #'+candidate.releasePr+' för PR #'+number+'? Detta squash-mergar releaseförslaget till main och startar verklig LIVE-publicering. Åtgärden kan inte ångras automatiskt.');
@@ -281,15 +293,8 @@ window.olympiaV2CheckCandidateStatuses=async(selected=null)=>{
         // Do not enable retries without refreshing candidate and baseline status.
        }finally{busy=false}
       });
-      for(const label of ['Lägg i releasepaket','Omarbeta','Kasta']){
-       const control=document.createElement('button');control.type='button';control.disabled=true;control.textContent=label;decisions.append(control);
-      }
       review.append(decisions);node.append(review);
      }else if(candidate?.blocked){
-      const tone=candidate.historicalFailure?'wait':'bad';
-      line.className=tone;
-      line.textContent=[candidate.historicalFailure?'Tidigare kandidatbygge.':'',candidate.failedStep?'Felande steg: '+candidate.failedStep+'.':'',candidate.message,candidate.nextAction].filter(Boolean).join(' ')||'LIVE-kandidaten är blockerad.';
-      candidateBadge(node,lifecycleLabels[candidate.stage]||'Blockerad',tone,false,line.textContent);
       if(candidate.reasonCode==='LIVE_BASE_PROTECTION_UNVERIFIED'&&candidate.previewUrl){
        const link=candidatePreviewLink(candidate);
        if(link)node.append(link);
@@ -322,24 +327,28 @@ window.olympiaV2CheckCandidateStatuses=async(selected=null)=>{
        });
       }
      }
-     else if(candidate?.ready&&candidate.readinessVersion!==3){line.textContent='DEV-servern behöver publicera OLYMPIA V3 för att verifiera releasevillkoren.'}
-     else if(candidate){candidateBadge(node,lifecycleLabels[candidate.stage]||'Verifieras','wait');line.textContent=candidate.message||'LIVE-kandidat förbereds.';}
-     else {const labels={not_started:'Ingen automatisk LIVE-kandidat hittad för denna DEV-merge.',requested:'LIVE-kandidat begärd – verifiering pågår.',needs_review:'LIVE-förberedelsen behöver granskas.',unlocked_issue:'Releaseärende behöver granskas.',unknown:'LIVE-status kunde inte verifieras.',inconsistent:'LIVE-kandidatlåset behöver teknisk granskning.'};line.textContent=labels[result.state]||'LIVE-status okänd.';}
+     if(model.action==='prepare'&&node.closest('#merged-history')){
+      const prepare=document.createElement('button');prepare.type='button';prepare.dataset.prepareLive=number;
+      prepare.textContent='Förbered LIVE-kandidat';node.append(prepare);
+     }
+     if(result.issue?.number>0){
+      const journal=document.createElement('a');journal.className='action';journal.href='https://github.com/lindkvistfoto-dot/alea-crusaders/issues/'+Number(result.issue.number);
+      journal.textContent='Beslutsjournal #'+result.issue.number;node.append(journal);
+     }
      if(grouped&&Number.isSafeInteger(candidate.releasePr)&&candidate.releasePr>0){
       const group=document.createElement('a');group.className='action';group.href='https://github.com/lindkvistfoto-dot/alea-crusaders/pull/'+candidate.releasePr;
       group.target='_blank';group.rel='noopener noreferrer';group.textContent='Öppna releasepaket #'+candidate.releasePr;node.append(group);
      }
      // Keep the LIVE lane concise; diagnostic text and actions remain available on demand.
      if(node.isConnected && node.children.length>1){
-      const summaryText=line.textContent||'LIVE-status';
       const details=document.createElement('details');details.className='candidate-details';
       const summary=document.createElement('summary');summary.textContent='Visa LIVE-detaljer och åtgärder';
       details.append(summary);
-      while(node.firstChild)details.append(node.firstChild);
-      const compact=document.createElement('p');compact.className=line.className||'muted';compact.textContent=summaryText;
-      node.append(compact,details);
+      for(const child of [...node.children])if(child!==line)details.append(child);
+      node.append(details);
      }
-    }catch(error){candidateCacheUntil.delete(node);if(node.isConnected){node.textContent='LIVE-status kunde inte hämtas eller verifieras. '+explainConnection(error);candidateBadge(node,'Ej verifierad','wait',false,node.textContent)}if(selected)throw error}
+     window.olympiaV2PlaceCard?.(node,model);
+    }catch(error){candidateCacheUntil.delete(node);if(node.isConnected){node.textContent='LIVE-status kunde inte hämtas eller verifieras. '+explainConnection(error);window.olympiaV2PlaceCard?.(node,applyCandidate(node,{message:node.textContent}))}if(selected)throw error}
     finally{renderingCandidates.delete(node)}
  };
  await Promise.all(Array.from({length:Math.min(2,targets.length)},async()=>{while(cursor<targets.length){const node=targets[cursor++];await runOne(node)}}));

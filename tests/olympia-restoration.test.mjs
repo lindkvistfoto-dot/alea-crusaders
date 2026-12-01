@@ -69,7 +69,7 @@ function scenario() {
     if (path.endsWith('/pulls/45/merge')) {test.merges++; test.events.push('merge'); return {merged:true,sha:'e'.repeat(40)};}
     throw Error('Missing GitHub fixture '+path);
   };
-  const deps = { integrated: {sources: []}, decisionJournal: async()=>[], withdrawnJournal, withdrawnCandidate, candidateReports, deliveredFiles, publicationReceipt, baseDependencyBlocker, gh, replacementLabel, ghReadWithRetry:gh, githubToken:async()=> 'test-only', appBotLogin:async()=> 'olympia[bot]',
+  const deps = { currentIntegrated: {sources: []}, integrated: {sources: []}, decisionJournal: async()=>[], withdrawnJournal, withdrawnCandidate, candidateReports, deliveredFiles, publicationReceipt, baseDependencyBlocker, gh, replacementLabel, ghReadWithRetry:gh, githubToken:async()=> 'test-only', appBotLogin:async()=> 'olympia[bot]',
     readPreviewReceipt, assessCi:globalThis.olympiaCiValidation.assess, verifyInventory, readPublication, claimDecision, claimed, requirementMessage,
     verifiedCandidatePreview:async(_token,sha)=>checkPreview(url,sha), isTransientCandidateReadError:()=>false,
     item, user:{id:'zeus-test',email:'zeus@example.invalid'}, token:'test-only', OWNER:'test',REPO:'test',

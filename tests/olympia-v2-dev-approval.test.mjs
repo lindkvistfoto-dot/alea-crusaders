@@ -25,7 +25,7 @@ it('offers a gated recovery action for merged DEV PRs without publishing LIVE',(
 it('does not treat an empty legacy commit status as pending CI',()=>{
  expect(ci).toContain('statuses.length > 0 && status.state === "pending"');
  expect(ci).toContain('status.state !== "success"');
- expect(page).toContain('DEV-beslut kräver verifierad Zeus-session och godkänd CI');
+ expect(approval).toContain("assessment.state!=='success'");
 });
 it('reads PR and CI through the authenticated ALEA backend',()=>{
  expect(page).toContain("action:'pull_request_list'");
@@ -34,10 +34,10 @@ it('reads PR and CI through the authenticated ALEA backend',()=>{
  expect(approval).toContain('window.olympiaV2Request');
 });
 it('uses the journaled candidate DEV SHA for LIVE approval, not the source PR merge SHA',()=>{
- const handler=approval.slice(approval.indexOf('if(candidateReady)approve.addEventListener'),approval.indexOf("for(const label of ['Lägg i releasepaket'"));
+ const handler=approval.slice(approval.indexOf('if(candidateReady)approve.addEventListener'),approval.indexOf("review.append(decisions)"));
  expect(handler).toContain('testedDevSha:result.testedDevSha');
  expect(handler).not.toContain('testedDevSha:sha,');
- expect(approval).toContain("result.testedDevSha||''");
+ expect(handler).toContain("candidateIssue:result.issue.number");
 });
 
 it('parses the OLYMPIA DEV approval script before merge',()=>{

@@ -9,7 +9,7 @@ describe('OLYMPIA 2.0 LIVE candidate safety',()=>{
   expect(html).toContain('data-candidate-status');
   expect(html).not.toContain('data-live-accept');
   expect(html).not.toContain('data-live-pandora');
-  expect(html).toContain('LIVE-publicering kräver separat verifiering');
+  expect(html).not.toContain('LIVE-publicering kräver separat verifiering');
  });
  it('uses authenticated read-only candidate status',()=>{
   expect(js).toContain("action:'auto_candidate_diagnostics'");
@@ -55,7 +55,7 @@ describe('OLYMPIA 2.0 LIVE candidate safety',()=>{
   expect(resume).toContain('inspectCandidate(token, item, data.candidateIssue, sha)');
  });
  it('cache-busts the OLYMPIA client after changing recovery payload semantics',()=>{
-  expect(html).toContain('./dev-approval.js?v=20261130-live-queue');
+  expect(html).toContain('./dev-approval.js?v=20261201-pr-card');
   expect(html).toContain('./session-client.js?v=20261117-shared-session-v1');
  });
 });

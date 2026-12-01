@@ -34,6 +34,6 @@ describe('OLYMPIA LIVE decision safety contracts (no network writes)', () => {
   it('enables verified LIVE candidates while keeping other controls disabled', () => {
     expect(ui).toContain('approve.disabled=!candidateReady');
     expect(ui).not.toContain('number===524&&candidate.releasePr===528');
-    expect(ui).toContain('control.disabled=true');
+    expect(ui).not.toContain('decisions.append(control)');
   });
 });

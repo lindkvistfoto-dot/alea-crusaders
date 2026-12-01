@@ -1,0 +1,17 @@
+{
+  "releasePr": 1027,
+  "reviewedHead": "b67b655117c5e5ddd002087ec8bbae4adf2536ad",
+  "merge": "83f3249d618c7b2b86142ef8994f49e72c15e97c",
+  "published": "d2f7fecc2a6b57ff7eccac23959380ae20a9c2cc",
+  "tree": "068444a917e5f4067148b0dd6cb9fd92fb750758",
+  "sources": [
+    {
+      "pr": 926,
+      "source": "507755d2385ef5ec94158d5f9a4d1afa3f06ce86",
+      "tested": "507755d2385ef5ec94158d5f9a4d1afa3f06ce86",
+      "journal": 1021,
+      "scope": "documentation",
+      "paths": ["features/hermes-core/OPERATIONAL_ACCEPTANCE.md", "hermes/core/manifest.json", "hermes/core/queue/README.md"]
+    }
+  ]
+}
