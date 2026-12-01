@@ -4733,7 +4733,8 @@ renderDiceRollResult(rolls,total);
 diceRolling=false;$('rollDiceBtn').disabled=false;return}catch(e){console.error('3D-tärningar misslyckades, använder SVG-reserv',e);if(window.alea3dStatus)window.alea3dStatus('3D-motor: reservläge','error',e)}}
 let rolls=specs.map((s,i)=>{let raw=s===3?secureDie(6):secureDie(s);return{sides:s,value:s===3?Math.ceil(raw/2):raw,sourceSides:s===3?6:s,sourceValue:raw,pos:dieLanding(i,specs.length)}}),stage=$('diceStage');stage.classList.add('fallback-only');stage.innerHTML=rolls.map((r,i)=>{let side=i%2?-1:1,sx=side*(110+secureDie(80)),sy=-80-secureDie(90),base=secureDie(180)-90;return `<div class="svg-die d${r.sides} rolling" style="left:${r.pos.x}%;top:${r.pos.y}%;--sx:${sx}px;--sy:${sy}px;--r0:${base}deg;--r1:${base+280*side}deg;--r2:${base+510*side}deg;--r3:${base+690*side}deg;--r4:${base+790*side}deg;--rf:${secureDie(21)-11}deg;animation-delay:${Math.min(i*55,330)}ms" title="T${r.sides}: ${r.value}">${dieSvg(r.sides,r.value)}</div>`}).join('');await new Promise(r=>setTimeout(r,1650));[...stage.querySelectorAll('.svg-die')].forEach(el=>el.classList.remove('rolling'));let total=rolls.reduce((a,r)=>a+r.value,0);renderDiceRollResult(rolls,total);diceRolling=false;$('rollDiceBtn').disabled=false}
 
-initLogin();
+// Session restoration can finish before the later rule scripts and encounter module.
+document.addEventListener('DOMContentLoaded',initLogin,{once:true});
 
 
 window.leaveMapAreaEditor=leaveMapAreaEditor;
