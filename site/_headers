@@ -1,0 +1,2 @@
+/*
+  Content-Security-Policy: connect-src 'self' https://wkiuyklzzroavclnsxna.supabase.co wss://wkiuyklzzroavclnsxna.supabase.co; form-action 'self'; object-src 'none'; frame-src 'self'
