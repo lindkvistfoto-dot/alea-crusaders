@@ -117,5 +117,9 @@ export default defineConfig({
     outDir: "dist",
     emptyOutDir: true,
     target: "es2022",
+    ...((isDevelopmentBuild || (cloudflareBranch && cloudflareBranch !== "main"))
+      ? { rollupOptions: { input: { index: resolve("index.html"),
+          trophyAtmosphere: resolve("dev-tests/trophy-atmosphere/index.html") } } }
+      : {}),
   },
 });
