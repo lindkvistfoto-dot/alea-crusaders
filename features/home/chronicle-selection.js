@@ -17,3 +17,10 @@ export function edition(stories, session) {
   }
   return first.concat(rest).slice(0, 5);
 }
+
+export const squareKeys = Object.freeze(['demoner', 'drakar', 'skatt']);
+
+export function leadBackground(storyId) {
+  // Stable across reloads and independent of the story's desk/category.
+  return squareKeys[score('arcane-news-square', storyId) % squareKeys.length];
+}

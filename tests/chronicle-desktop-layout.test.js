@@ -1,0 +1,53 @@
+import { expect, test, vi } from 'vitest';
+import { edition, leadBackground, squareKeys } from '../features/home/chronicle-selection.js';
+import { stories } from '../features/home/chronicle-issue.js';
+
+test('square art is stable, generic, and all three masters are used', () => {
+  const keys = stories.map(story => leadBackground(story.id));
+  expect(keys).toEqual(stories.map(story => leadBackground(story.id)));
+  expect(new Set(keys)).toEqual(new Set(squareKeys));
+});
+
+test('desktop lead reuses the article and only requests square art at desktop widths', async () => {
+  vi.resetModules();
+  const makeNode = tag => {
+    const classes = new Set();
+    return {
+      tag, dataset: {}, isConnected: true,
+      classList: { add: value => classes.add(value), contains: value => classes.has(value) },
+      style: { setProperty: vi.fn() },
+      append(...children) { this.children = children; },
+      setAttribute() {},
+      addEventListener(event, callback) { this[event] = callback; },
+    };
+  };
+  const grid = {
+    replaceChildren(...cards) { this.cards = cards; this.firstElementChild = cards[0]; },
+  };
+  const dialogNodes = { img: {}, small: {}, h2: {}, '.chronicle-text': { replaceChildren() {} } };
+  const dialog = { querySelector: key => dialogNodes[key], addEventListener() {}, showModal: vi.fn() };
+  const nodes = { chronicleGrid: grid, arcaneChronicleDialog: dialog, loginScreen: { classList: { contains: () => true } } };
+  const viewport = { matches: false, addEventListener(_, listener) { this.change = listener; } };
+  const key = 'arcane-news-square-' + leadBackground(edition(stories, null)[0].id);
+  const dbJson = vi.fn(async query => query.includes('arcane-news-square-') ?
+    [{ asset_key: key, asset_path: 'hermes/system-asset/' + key + '/' + 'a'.repeat(64) + '.webp' }] : []);
+  vi.stubGlobal('window', { dbJson, matchMedia: () => viewport });
+  vi.stubGlobal('document', { getElementById: id => nodes[id], createElement: makeNode, addEventListener() {} });
+  vi.stubGlobal('MutationObserver', class { observe() {} });
+  vi.stubGlobal('Image', class { set src(_) { this.onload(); } });
+  try {
+    await import('../features/home/chronicle.js');
+    expect(grid.cards).toHaveLength(5);
+    expect(dbJson.mock.calls.flat().join(' ')).not.toContain('arcane-news-square-');
+    const lead = grid.firstElementChild;
+    expect(lead.classList.contains('chronicle-news-square')).toBe(false);
+    viewport.matches = true;
+    viewport.change({ matches: true });
+    await vi.waitFor(() => expect(lead.classList.contains('chronicle-news-square')).toBe(true));
+    expect(grid.firstElementChild).toBe(lead);
+    expect(lead.style.setProperty.mock.calls[0][1]).toContain(key);
+    lead.click();
+    expect(dialog.showModal).toHaveBeenCalledOnce();
+    expect(dialogNodes.h2.textContent).toBe(edition(stories, null)[0].title);
+  } finally { vi.unstubAllGlobals(); }
+});

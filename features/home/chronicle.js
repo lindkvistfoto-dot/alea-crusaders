@@ -1,5 +1,5 @@
 import { stories } from './chronicle-issue.js';
-import { edition } from './chronicle-selection.js';
+import { edition, leadBackground, squareKeys } from './chronicle-selection.js';
 import { verifiedHonorImageUrl } from '../honors/honors-image-resolver.js';
 
 const grid = document.getElementById('chronicleGrid');
@@ -11,35 +11,42 @@ const newsKeys = {
   'Besvärjelser':'besvarjelser', 'Färdigheter':'fardigheter',
   'Utmärkelser':'utmarkelser', 'Vapen':'vapen'
 };
-let newsAssetsPromise;
-function loadNewsAssets() {
-  if (!newsAssetsPromise) {
-    const keys = [...new Set(Object.values(newsKeys))].map(key => 'arcane-news-' + key);
-    newsAssetsPromise = Promise.resolve().then(() => window.dbJson(
+const desktop = window.matchMedia?.('(min-width: 901px)');
+const newsAssets = new Map();
+function loadNewsAssets(square) {
+  if (!newsAssets.has(square)) {
+    const keys = square ? squareKeys.map(key => 'arcane-news-square-' + key) :
+      [...new Set(Object.values(newsKeys))].map(key => 'arcane-news-' + key);
+    const pending = Promise.resolve().then(() => window.dbJson(
       'arcane_system_assets?select=asset_key,asset_path&asset_key=in.(' + keys.join(',') + ')'
     )).then(rows => new Map((Array.isArray(rows) ? rows : []).filter(row =>
       keys.includes(row.asset_key) && typeof row.asset_path === 'string' &&
       row.asset_path.startsWith('hermes/system-asset/' + row.asset_key + '/') &&
       /\/[a-f0-9]{64}\.webp$/.test(row.asset_path)
     ).map(row => [row.asset_key, verifiedHonorImageUrl(row)]))).catch(error => {
-      newsAssetsPromise = null;
+      newsAssets.delete(square);
       console.warn('ARCANE NEWS backgrounds unavailable', error);
       return new Map();
     });
+    newsAssets.set(square, pending);
   }
-  return newsAssetsPromise;
+  return newsAssets.get(square);
 }
-function applyNewsBackground(button, story) {
-  const key = newsKeys[story.category];
+function applyNewsBackground(button, key, square = false) {
   if (!key) return;
-  void loadNewsAssets().then(assets => {
-    const url = assets.get('arcane-news-' + key);
+  void loadNewsAssets(square).then(assets => {
+    const url = assets.get('arcane-news-' + (square ? 'square-' : '') + key);
     if (!url || !button.isConnected) return;
     const image = new Image();
     image.onload = () => {
       if (!button.isConnected) return;
       button.style.setProperty('--chronicle-news-background', 'url("' + url + '")');
-      button.classList.add('chronicle-news-themed');
+      if (square) {
+        button.dataset.newsSquare = key;
+        button.classList.add('chronicle-news-square');
+      } else {
+        button.classList.add('chronicle-news-themed');
+      }
     };
     image.src = url;
   });
@@ -73,12 +80,22 @@ function render(session) {
     copy.className = 'chronicle-copy';
     copy.append(node('small', story.category), node('strong', story.title), node('span', story.deck));
     button.append(image, copy);
-    if (index > 0) applyNewsBackground(button, story);
+    if (index > 0) applyNewsBackground(button, newsKeys[story.category]);
+    else {
+      button.dataset.newsLead = story.id;
+      if (desktop?.matches) applyNewsBackground(button, leadBackground(story.id), true);
+    }
     button.addEventListener('click', () => read(story, src));
     return button;
   });
   grid.replaceChildren(...cards);
 }
+desktop?.addEventListener('change', event => {
+  const button = grid.firstElementChild;
+  if (event.matches && button?.dataset.newsLead && !button.dataset.newsSquare) {
+    applyNewsBackground(button, leadBackground(button.dataset.newsLead), true);
+  }
+});
 dialog.addEventListener('click', e => { if (e.target === dialog) dialog.close(); });
 
 async function refresh() {
