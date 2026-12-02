@@ -6,6 +6,44 @@ const grid = document.getElementById('chronicleGrid');
 const dialog = document.getElementById('arcaneChronicleDialog');
 const login = document.getElementById('loginScreen');
 let issueKey, request = 0;
+const newsKeys = {
+  'Rollpersoner':'personer', 'Ereb Altor':'spelvarlden', 'Platser':'spelvarlden',
+  'Besvärjelser':'besvarjelser', 'Färdigheter':'fardigheter',
+  'Utmärkelser':'utmarkelser', 'Vapen':'vapen'
+};
+let newsAssetsPromise;
+function loadNewsAssets() {
+  if (!newsAssetsPromise) {
+    const keys = [...new Set(Object.values(newsKeys))].map(key => 'arcane-news-' + key);
+    newsAssetsPromise = Promise.resolve().then(() => window.dbJson(
+      'arcane_system_assets?select=asset_key,asset_path&asset_key=in.(' + keys.join(',') + ')'
+    )).then(rows => new Map((Array.isArray(rows) ? rows : []).filter(row =>
+      keys.includes(row.asset_key) && typeof row.asset_path === 'string' &&
+      row.asset_path.startsWith('hermes/system-asset/' + row.asset_key + '/') &&
+      /\/[a-f0-9]{64}\.webp$/.test(row.asset_path)
+    ).map(row => [row.asset_key, verifiedHonorImageUrl(row)]))).catch(error => {
+      newsAssetsPromise = null;
+      console.warn('ARCANE NEWS backgrounds unavailable', error);
+      return new Map();
+    });
+  }
+  return newsAssetsPromise;
+}
+function applyNewsBackground(button, story) {
+  const key = newsKeys[story.category];
+  if (!key) return;
+  void loadNewsAssets().then(assets => {
+    const url = assets.get('arcane-news-' + key);
+    if (!url || !button.isConnected) return;
+    const image = new Image();
+    image.onload = () => {
+      if (!button.isConnected) return;
+      button.style.setProperty('--chronicle-news-background', 'url("' + url + '")');
+      button.classList.add('chronicle-news-themed');
+    };
+    image.src = url;
+  });
+}
 function node(tag, value) {
   const element = document.createElement(tag);
   element.textContent = value;
@@ -21,7 +59,7 @@ function read(story, src) {
 function render(session) {
   if (session === issueKey) return;
   issueKey = session;
-  const cards = edition(stories, session).map(story => {
+  const cards = edition(stories, session).map((story, index) => {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'chronicle-card';
@@ -35,6 +73,7 @@ function render(session) {
     copy.className = 'chronicle-copy';
     copy.append(node('small', story.category), node('strong', story.title), node('span', story.deck));
     button.append(image, copy);
+    if (index > 0) applyNewsBackground(button, story);
     button.addEventListener('click', () => read(story, src));
     return button;
   });
