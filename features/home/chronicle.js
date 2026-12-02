@@ -1,5 +1,6 @@
 import { stories } from './chronicle-issue.js';
-import { edition, leadBackground, squareKeys } from './chronicle-selection.js';
+import { weaponEdition, weaponSeed, leadBackground, squareKeys } from './chronicle-selection.js';
+import { weaponStories, weaponImageUrl } from './chronicle-weapons.js';
 import { verifiedHonorImageUrl } from '../honors/honors-image-resolver.js';
 
 const grid = document.getElementById('chronicleGrid');
@@ -56,25 +57,50 @@ function node(tag, value) {
   element.textContent = value;
   return element;
 }
+function setArticleImage(image, story, src) {
+  image.hidden = !src;
+  image.alt = story.weapon_image_path ? story.title : '';
+  if (src) image.src = src;
+  else image.removeAttribute('src');
+}
 function read(story, src) {
-  dialog.querySelector('img').src = src;
+  setArticleImage(dialog.querySelector('img'), story, src);
   dialog.querySelector('small').textContent = story.category;
   dialog.querySelector('h2').textContent = story.title;
-  dialog.querySelector('.chronicle-text').replaceChildren(node('strong', story.deck), ...story.body.map(p => node('p', p)));
+  const text = dialog.querySelector('.chronicle-text');
+  if (story.weapon_image_path) {
+    text.replaceChildren(node('strong', story.deck));
+    for (const [heading, content] of [
+      ['Vapnet', story.description], ['Historia i vår värld', story.history],
+      ['En påhittad ALEA-legend', story.legend],
+    ]) {
+      const section = node('section', '');
+      section.append(node('h3', heading), node('p', content));
+      if (heading === 'Historia i vår värld' && story.source) {
+        const [label, href] = story.source;
+        const link = node('a', label);
+        link.href = href; link.target = '_blank'; link.rel = 'noopener noreferrer';
+        section.append(link);
+      }
+      text.append(section);
+    }
+  } else text.replaceChildren(node('strong', story.deck), ...story.body.map(p => node('p', p)));
   dialog.showModal();
 }
-function render(session) {
-  if (session === issueKey) return;
-  issueKey = session;
-  const cards = edition(stories, session).map((story, index) => {
+function render(session, campaign) {
+  const seed = weaponSeed(campaign, session);
+  if (seed === issueKey) return;
+  issueKey = seed;
+  const cards = weaponEdition(stories, weaponStories, session, seed).map((story, index) => {
     const button = document.createElement('button');
     button.type = 'button';
-    button.className = 'chronicle-card';
+    const isWeapon = Boolean(story.weapon_image_path);
+    button.className = isWeapon ? 'chronicle-card chronicle-weapon-card' : 'chronicle-card';
     if (['arcane-banner-skymning', 'arcane-trophy-room-v2.2'].includes(story.id)) button.dataset.landscape = '';
     button.setAttribute('aria-haspopup', 'dialog');
-    const src = verifiedHonorImageUrl(story);
+    const src = isWeapon ? weaponImageUrl(story) : verifiedHonorImageUrl(story);
     const image = document.createElement('img');
-    image.src = src;
+    setArticleImage(image, story, src);
     image.alt = '';
     const copy = document.createElement('span');
     copy.className = 'chronicle-copy';
@@ -106,14 +132,17 @@ async function refresh() {
     grid.replaceChildren();
     return;
   }
-  if (issueKey === undefined) render(null);
-  if (typeof centralCampaignId === 'undefined' || !centralCampaignId) return;
-  const campaign = centralCampaignId;
+  const campaign = typeof centralCampaignId === 'undefined' ? null : centralCampaignId;
+  if (issueKey === undefined || !campaign) render(null, campaign);
+  if (!campaign) return;
   try {
     const rows = await window.dbJson('game_sessions?campaign_id=eq.' + encodeURIComponent(campaign) +
       '&status=in.(active,paused)&select=id&order=started_at.desc,id.asc&limit=1');
-    if (token === request && campaign === centralCampaignId) render(rows[0]?.id || null);
-  } catch (error) { console.warn('Spelmötet för Arcane Chronicle kunde inte läsas.', error); }
+    if (token === request && campaign === centralCampaignId) render(rows[0]?.id || null, campaign);
+  } catch (error) {
+    if (token === request && campaign === centralCampaignId && issueKey?.split('/')[0] !== campaign) render(null, campaign);
+    console.warn('Spelmötet för Arcane Chronicle kunde inte läsas.', error);
+  }
 }
 window.aleaRefreshChronicleEdition = refresh;
 new MutationObserver(refresh).observe(login, { attributes: true, attributeFilter: ['class'] });

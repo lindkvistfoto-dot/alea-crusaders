@@ -24,3 +24,24 @@ export function leadBackground(storyId) {
   // Stable across reloads and independent of the story's desk/category.
   return squareKeys[score('arcane-news-square', storyId) % squareKeys.length];
 }
+
+// One weapon slot in each issue. Its selection is separate so 60 weapon
+// articles cannot crowd the four other desks out of the issue.
+export function weaponSeed(campaign, session, day = new Date().toISOString().slice(0, 10)) {
+  return (campaign || 'hall') + '/' + (session ? 'session-' + session : 'day-' + day);
+}
+
+export function weaponEdition(stories, weapons, session, seed) {
+  const rankedWeapons = [...weapons].sort((a, b) =>
+    score(seed, a.id) - score(seed, b.id) || a.id.localeCompare(b.id, 'sv'));
+  const weapon = rankedWeapons[0];
+  const otherStories = stories.filter(s => s.category !== 'Vapen');
+  if (!weapon) return edition(otherStories, session);
+  const marker = { id: 'arcane-weapon-desk', category: 'Vapen' };
+  const ranked = edition([...otherStories, marker], session);
+  const slot = ranked.findIndex(s => s === marker);
+  if (slot >= 0) ranked[slot] = weapon;
+  else if (ranked.length === 5) ranked[4] = weapon;
+  else ranked.push(weapon);
+  return ranked;
+}

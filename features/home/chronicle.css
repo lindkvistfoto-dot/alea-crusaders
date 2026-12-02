@@ -162,3 +162,17 @@
   .chronicle-card[data-news-square="skatt"] img {inset:44% 9% auto auto}
   .chronicle-card[data-news-square="skatt"] .chronicle-copy {inset:12% 10% auto 17%}
 }
+
+/* VAPEN uses the original transparent equipment cutout, never a round skill badge. */
+.chronicle-card.chronicle-weapon-card img {
+  object-fit:contain; border:0; border-radius:0;
+  filter:drop-shadow(0 3px 4px #130b04) drop-shadow(0 0 6px #f4c27a65);
+}
+.chronicle-plate[hidden] {display:none}
+.chronicle-text section {margin:1em 0}
+.chronicle-text section h3 {margin:0 0 .25em;color:#e3c18a;font-size:1.04em}
+.chronicle-text section p {margin:.2em 0 .45em}
+.chronicle-text section a {color:#ebc684;text-decoration:underline;text-underline-offset:.18em}
+.chronicle-card.chronicle-news-themed.chronicle-weapon-card img {
+  inset:7% auto 7% 3%;width:25%;height:86%;
+}

@@ -89,17 +89,6 @@ export const stories = [
     "asset_path": "hermes/spell/morkervag/f321efcd2028d1f4862a4e336f065f2b493f99ffe68ad1c917fc8dfc467e18f0.webp"
   },
   {
-    "id": "Enhandssvärd",
-    "category": "Vapen",
-    "title": "En hand om hjaltet",
-    "deck": "Svärdshanden berättar bara halva historien.",
-    "body": [
-      "Ett enhandssvärd lämnar den andra handen fri. I en korridor kan den hålla en lykta. När striden väntar kan samma hand i stället bära en sköld. Klingan är densamma, men valet förändrar vad äventyraren kan göra.",
-      "Titta på svärdsmotivet och föreställ dig hur rollpersonen bär vapnet före mötet. Är det redan draget, eller måste handen först lämna något annat? Det är en liten detalj som gör förberedelserna synliga vid spelbordet."
-    ],
-    "asset_path": "hermes/skill/enhandssvard/b764854dc2d6eb50eed06aeca65abbe4c5778e312745c9f673c81daa722907e5.webp"
-  },
-  {
     "id": "arcane-trophy-room-v2.2",
     "category": "Platser",
     "title": "Ett rum för minnen",
