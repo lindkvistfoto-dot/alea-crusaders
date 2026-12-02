@@ -5,6 +5,20 @@ set local statement_timeout='35s';
 select kandra.assert_dev(kandra.campaign());
 \ir reset-preflight.sql
 set local kandra_test.rehearsal='rollback';
+do $historical_tier$
+begin
+ if exists(select from pg_catalog.pg_attribute where attrelid='public.honor_grants'::regclass
+    and attname='award_tier' and attnum>0 and not attisdropped and not attnotnull) then
+  if kandra.baseline_semantic('public.honor_grants','[{"id":"fixture"}]')
+     is distinct from kandra.semantic('[{"id":"fixture","award_tier":null}]')
+   or kandra.baseline_semantic('public.honor_grants','[{"id":"fixture","award_tier":"gold"}]')
+     is distinct from kandra.semantic('[{"id":"fixture","award_tier":"gold"}]')
+   or kandra.baseline_semantic('public.characters','[{"id":"fixture"}]')
+     is distinct from kandra.semantic('[{"id":"fixture"}]') then
+    raise exception 'Historical award tier normalization failed';
+  end if;
+ end if;
+end $historical_tier$;
 do $ids$
 declare c uuid:=kandra.campaign(); u uuid; k text;
 begin
