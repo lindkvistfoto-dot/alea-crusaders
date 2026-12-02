@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="sv">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Troférummet · Levande ljus</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#100e0d;color:#e8d9bc;font:16px Georgia,serif}
+main{width:min(1280px,100%);margin:auto;padding:clamp(12px,3vw,32px)}
+header{display:flex;align-items:end;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+h1{font-size:clamp(29px,4vw,47px);line-height:1;margin:4px 0 0;color:#f0d7a4}
+.kicker{margin:0;color:#b9965c;letter-spacing:.16em;font-size:12px}
+.frame{position:relative;isolation:isolate;width:100%;aspect-ratio:16/9;overflow:hidden;border:1px solid #735533;background:#211411;box-shadow:0 12px 48px #000b}
+.scene{position:absolute;inset:0;transform-origin:center}
+.scene[data-closeup]{transform:translate(18%,4%) scale(1.63)}
+.scene>img{display:block;width:100%;height:100%;object-fit:contain}
+.controls{display:flex;gap:8px;flex-wrap:wrap}
+button{color:#ebd5ae;background:#302219;border:1px solid #89653e;border-radius:4px;padding:8px 13px;font:inherit;min-height:44px}
+button:focus-visible{outline:2px solid #f0d7a4;outline-offset:3px}
+footer{padding-top:14px;color:#bea988}
+#status{margin-top:7px;min-height:1em}
+</style>
+</head>
+<body><main id="showcase">
+<header><div><p class="kicker">ALEA CRUSADERS · PIXIJS</p><h1>Troférummet i levande ljus</h1></div>
+<div class="controls"><button id="fx" type="button" aria-pressed="true">Effekter på</button><button id="zoom" type="button" aria-pressed="false">Närbild</button></div></header>
+<div id="viewport" class="frame"><div id="scene" class="scene">
+<img id="painting" alt="Troférummet med brinnande eldfat och höga fönster" src="https://wkiuyklzzroavclnsxna.supabase.co/storage/v1/object/public/alea-hermes-public/hermes/system-asset/arcane-trophy-room-v2.2/c9e8d5d3807df1ded67669afbe64db33c5098f12082576e56e3a91fa2e05aa55.webp">
+</div></div>
+<footer>Solstrålar rör sig från fönstren, elden fladdrar i braserna och gnistor stiger med röken. Växla effekterna för att jämföra med originalet.<div id="status" role="status"></div></footer>
+</main><script type="module" src="./showcase.js"></script></body></html>
