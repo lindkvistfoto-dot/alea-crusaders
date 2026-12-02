@@ -7,7 +7,7 @@ select kandra.assert_dev(kandra.campaign());
 set local kandra_test.rehearsal='rollback';
 do $historical_tier$
 begin
- if exists(select from pg_catalog.pg_attribute where attrelid='public.honor_grants'::regclass
+ if exists(select from pg_catalog.pg_attribute where attrelid=pg_catalog.to_regclass('public.honor_grants')
     and attname='award_tier' and attnum>0 and not attisdropped and not attnotnull) then
   if kandra.baseline_semantic('public.honor_grants','[{"id":"fixture"}]')
      is distinct from kandra.semantic('[{"id":"fixture","award_tier":null}]')

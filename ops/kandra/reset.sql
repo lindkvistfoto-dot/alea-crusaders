@@ -53,7 +53,7 @@ $$;
 create or replace function kandra.baseline_semantic(target regclass, rows jsonb) returns jsonb
 language sql stable set search_path='' as $$
  select kandra.semantic(case
-  when target='public.honor_grants'::regclass
+  when target=pg_catalog.to_regclass('public.honor_grants')
    and exists(select from pg_catalog.pg_attribute
               where attrelid=target and attname='award_tier' and attnum>0 and not attisdropped and not attnotnull)
   then coalesce((select jsonb_agg(case when item ? 'award_tier' then item
