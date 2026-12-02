@@ -63,3 +63,32 @@
   .chronicle-card:first-child[data-landscape] img {height:100%}
   .chronicle-card:first-child .chronicle-copy {position:absolute; inset:auto 0 0; padding:32px 16px 14px; background:linear-gradient(transparent,#191612f2 35%)}
 }
+
+/* ARCANE NEWS: use the published banner as a complete, undistorted card. */
+.chronicle-card.chronicle-news-themed {
+  background:var(--chronicle-news-background) center / 100% 100% no-repeat;
+  border-color:transparent;
+  aspect-ratio:3/1;
+  min-height:0;
+  align-self:center;
+  display:block;
+}
+.chronicle-card.chronicle-news-themed img,
+.chronicle-card.chronicle-news-themed[data-landscape] img {
+  position:absolute; inset:12% auto 12% 4%; width:22%; height:76%;
+  object-fit:contain;
+}
+.chronicle-card.chronicle-news-themed .chronicle-copy {
+  position:absolute; inset:30% 23% 9% 29%;
+  padding:0; background:none; align-content:center; gap:3px; overflow:hidden;
+}
+.chronicle-card.chronicle-news-themed .chronicle-copy small {
+  position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%);
+}
+.chronicle-card.chronicle-news-themed .chronicle-copy strong {
+  font-size:clamp(12px,1.2vw,20px); line-height:1.12;
+}
+.chronicle-card.chronicle-news-themed .chronicle-copy>span {
+  font-size:clamp(10px,.85vw,14px); line-height:1.2;
+  display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;
+}
