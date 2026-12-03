@@ -31,6 +31,7 @@ test('desktop lead reuses the article and only requests square art at desktop wi
   const key = 'arcane-news-square-' + leadBackground(edition(stories, null)[0].id);
   const dbJson = vi.fn(async query => query.includes('arcane-news-square-') ?
     [{ asset_key: key, asset_path: 'hermes/system-asset/' + key + '/' + 'a'.repeat(64) + '.webp' }] : []);
+  vi.stubGlobal('ALEA_SUPABASE_CONFIG', { url: 'https://dev.example' });
   vi.stubGlobal('window', { dbJson, matchMedia: () => viewport });
   vi.stubGlobal('document', { getElementById: id => nodes[id], createElement: makeNode, addEventListener() {} });
   vi.stubGlobal('MutationObserver', class { observe() {} });

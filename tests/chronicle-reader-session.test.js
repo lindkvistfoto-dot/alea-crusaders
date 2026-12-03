@@ -9,6 +9,7 @@ test('a late session edition keeps the reader open until sign-out', async () => 
   const nodes = { chronicleGrid: grid, arcaneChronicleDialog: dialog, loginScreen: login };
   const app = { dbJson: () => request.promise };
   vi.stubGlobal('centralCampaignId', 'campaign');
+  vi.stubGlobal('ALEA_SUPABASE_CONFIG', { url: 'https://dev.example' });
   vi.stubGlobal('window', app);
   vi.stubGlobal('MutationObserver', class { observe() {} });
   vi.stubGlobal('document', {
