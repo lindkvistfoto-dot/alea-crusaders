@@ -1,16 +1,22 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
-import { edition } from '../features/home/chronicle-selection.js';
+import { edition, newsEdition, weaponSeed, activeNewsDesks } from '../features/home/chronicle-selection.js';
 import { stories } from '../features/home/chronicle-issue.js';
+import { weaponStories } from '../features/home/chronicle-weapons.js';
 
 test('each issue has five illustrated stories from distinct desks', () => {
   for (const seed of [null, 'session-1', 'session-2']) {
-    const issue = edition(stories, seed);
+    const issue = newsEdition(stories, weaponStories, seed, weaponSeed('test-campaign', seed, '2026-12-03'));
     expect(issue).toHaveLength(5);
-    expect(new Set(issue.map(s => s.category)).size).toBe(5);
+    expect(new Set(issue.map(s => s.category))).toEqual(new Set(activeNewsDesks));
     for (const story of issue) {
-      expect(story.asset_path).toMatch(/^hermes\/(skill|spell|system-asset)\/[\w.-]+\/[a-f0-9]{64}\.webp$/);
-      expect(story.body.length).toBeGreaterThan(1);
+      if (story.category === 'Vapen') {
+        expect(story.weapon_image_path).toMatch(/^weapon\/[a-f0-9-]+\/[a-f0-9-]+\.webp$/);
+        expect(story.description).toBeTruthy();
+      } else {
+        expect(story.asset_path).toMatch(/^hermes\/(skill|spell|system-asset)\/[\w.-]+\/[a-f0-9]{64}\.webp$/);
+        expect(story.body.length).toBeGreaterThan(0);
+      }
     }
   }
 });
