@@ -140,7 +140,7 @@ function readPilot(story, image, text, serial) {
 }
 function pilotEdition(cards) {
   const spell = stories.find(story => story.id === previewSpell);
-  const skill = skillPreview ? stories.find(story => story.id === 'spara') : null;
+  const skill = skillPreview ? stories.find(story => story.id === 'Spåra') : null;
   const next = cards.filter(story => story.category !== spell?.category && story.category !== skill?.category);
   if (spell) next.splice(previewMode === 'lead' ? 0 : 1, 0, {...spell, ...pilots[spell.id], spellPilot: true});
   if (skill) next.splice(spell && previewMode !== 'lead' ? 2 : 1, 0, {...skill, ...skillPilot, skillPilot: true});
