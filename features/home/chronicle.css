@@ -197,36 +197,27 @@
    to layout when the same reader opens an article from another desk. */
 .chronicle-armory-stage {display:contents}
 #arcaneChronicleDialog.chronicle-weapon-reader {
+  --arcane-weapon-master:url("./chronicle-weapon-master.webp");
   border:0;border-radius:12px;
   background:radial-gradient(ellipse at 50% 12%,#372c20,#191511 55%,#1b1612);
   box-shadow:0 24px 80px #040302d9,0 0 0 1px #ddbc8226;
 }
 .chronicle-weapon-reader .chronicle-armory-stage {
   display:block;position:relative;isolation:isolate;
-  margin:16px clamp(16px,5vw,36px) 0;
-  border-top:1px solid #bc95556e;
-  background:radial-gradient(ellipse at 50% 45%,#654a2a3d,transparent 71%);
+  aspect-ratio:1122 / 760;
 }
-.chronicle-weapon-reader .chronicle-armory-stage::before,
-.chronicle-weapon-reader .chronicle-armory-stage::after {
-  content:"";position:absolute;pointer-events:none;
-}
+/* Use the original upper slice of the approved master. Keep its proportions
+   rather than stretching the engraved emblem to the height of the text. */
 .chronicle-weapon-reader .chronicle-armory-stage::before {
-  inset:10% 12% 1%;
-  background:url("./chronicle-alea-emblem.svg") center/contain no-repeat;
-  opacity:.28;
-}
-.chronicle-weapon-reader .chronicle-armory-stage::after {
-  inset:-4px 0 auto;height:7px;
-  --arcane-corner:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'%3E%3Cpath d='M4 .7 7.3 4 4 7.3.7 4Z' fill='%23241b14' stroke='%23c59e60'/%3E%3C/svg%3E");
-  background:var(--arcane-corner) left center/7px 7px no-repeat,
-    var(--arcane-corner) right center/7px 7px no-repeat;
-  opacity:.74;
+  content:"";position:absolute;inset:0;pointer-events:none;
+  background:var(--arcane-weapon-master) center top / 100% auto no-repeat;
+  mask-image:linear-gradient(to bottom,#000 88%,transparent);
 }
 .chronicle-weapon-reader .chronicle-plate {
-  position:relative;box-sizing:border-box;
-  height:clamp(210px,36dvh,350px);
-  padding:15px clamp(28px,6vw,50px) 8px;object-fit:contain;object-position:center;
+  position:absolute;inset:0;box-sizing:border-box;
+  width:100%;height:100%;
+  padding:clamp(20px,4vw,36px) clamp(27px,6vw,48px) 8px;
+  object-fit:contain;object-position:center;
   filter:drop-shadow(0 11px 9px #0e0805ac);
 }
 .chronicle-weapon-reader .chronicle-reading {
@@ -246,12 +237,12 @@
 .chronicle-weapon-reader .chronicle-text section {margin:1.35em 0}
 .chronicle-weapon-reader .chronicle-text h3 {color:#ebd6b1}
 .chronicle-weapon-reader .chronicle-weapon-facts {
-  position:relative;border-block:1px solid #bd955570;padding:1em 0 .85em;font-family:system-ui,sans-serif;
+  position:relative;border-bottom:1px solid #bd955570;padding:1em 0 .85em;font-family:system-ui,sans-serif;
 }
 .chronicle-weapon-reader .chronicle-weapon-facts::before {
-  content:"";position:absolute;left:50%;top:-4px;width:7px;height:7px;
-  transform:translateX(-50%) rotate(45deg);
-  border:1px solid #bd9555;background:#1a1510;
+  content:"";position:absolute;inset:-6px 0 auto;height:12px;pointer-events:none;
+  background:var(--arcane-weapon-master) center calc(80.4% - 3.65px) / 100% auto no-repeat;
+  mask-image:linear-gradient(to bottom,transparent,#000 46%,#000 54%,transparent);
 }
 .chronicle-weapon-facts dl {
   margin:.6em 0 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,105px),1fr));

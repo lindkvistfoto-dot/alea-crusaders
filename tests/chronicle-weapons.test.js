@@ -72,3 +72,11 @@ test('Handyxa keeps the full article deck and has a shorter banner teaser', () =
     bannerDeck: 'Från vedbacken till äventyret.',
   });
 });
+
+test('editorial prose keeps the rule register out of the story', () => {
+  for (const article of weaponStories) {
+    const prose = [article.deck, article.bannerDeck, article.description, article.history, article.legend].join(' ');
+    expect(prose).not.toMatch(/spelregl|vapenreg|regelreg|spelkategori|spelklass|spelterm|spelvapen/i);
+  }
+  expect(weaponStories.find(s => s.title === 'Huggare')?.description).toContain('Ness Järnjacka');
+});
