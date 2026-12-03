@@ -74,3 +74,32 @@
 .explorer-image-viewer button{z-index:1;min-width:60px;min-height:40px;font-size:16px}
 .explorer-image-viewer.eg-floating-frame{inset:auto 12px 12px auto;margin:0;width:min(430px,94vw);height:min(330px,65dvh);z-index:10000}
 .explorer-image-viewer button{width:46px;height:46px;min-width:44px;border:0;padding:0;overflow:hidden;text-indent:-999px;background:transparent url("../skills/codex-assets/close-button.webp") center/contain no-repeat}
+
+/* Keep the gallery on the existing left rail, not in a second map-size frame. */
+#explorerGallery{padding:10px;display:grid;gap:8px;border:1px solid #5b4530;border-radius:8px}
+#explorerGallery::before,#explorerGallery .eg-divider{display:none}
+#explorerGallery .eg-heading{padding:0;text-align:left}
+#explorerGallery .eg-heading h3,#explorerGallery .eg-heading p{display:block;min-width:0;max-width:none;margin:0;text-align:left;border:0;text-transform:none;text-shadow:none}
+#explorerGallery .eg-heading h3{font-size:clamp(15px,4.2cqw,20px)}
+#explorerGallery .eg-heading p{font-size:13px;color:#cbb693;margin-top:3px}
+#explorerGallery .eg-location,#explorerGallery .eg-nav{margin:0;padding:8px 0 0;border:0;border-top:1px solid #4d3929;border-image:none}
+#explorerGallery h4{font-size:clamp(14px,4cqw,19px);margin:0 0 6px}
+#explorerGallery .eg-room-picker{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px;color:#d9c6a9;font-size:13px;margin:0 0 6px}
+#explorerGallery .eg-room-picker select{min-width:0;width:100%;min-height:36px;border:1px solid #71573b;border-radius:5px;background:#221912;color:#f5dfac;font:inherit;padding:5px}
+#explorerGallery .eg-thumbs{grid-auto-columns:clamp(48px,24%,76px);gap:5px}
+#explorerGallery .eg-thumbs button{padding:1px;border:1px solid #624b33;border-radius:4px}
+#explorerGallery .eg-thumbs button::after{display:none}
+#explorerGallery .eg-thumbs button[aria-pressed=true]{border-color:#e8bc78}
+#explorerGallery .eg-stage{width:100%;aspect-ratio:auto;min-height:56px;display:grid;place-items:center;margin-top:6px;background:none;border:0}
+#explorerGallery .eg-stage::after,#explorerGallery .eg-empty::before{display:none}
+#explorerGallery .eg-stage [data-do=full]{position:relative;inset:auto;width:auto;height:auto;max-width:100%;border:1px solid #73583a;border-radius:4px;background:#100d0a}
+#explorerGallery .eg-stage [data-do=full] img{width:auto;height:auto;max-width:100%;max-height:min(23dvh,152px);object-fit:contain}
+#explorerGallery .eg-stage [data-do=full]:disabled{width:100%;min-height:56px}
+#explorerGallery .eg-stage button:is([data-do=prev],[data-do=next],[data-do=expand]){width:34px;height:34px;background-color:#17110cdd;border:1px solid #745433;border-radius:4px}
+#explorerGallery [data-do=expand]{top:3px;right:3px}
+#explorerGallery output{bottom:2px;min-width:0;padding:1px 5px;background:#100d0ae6;border:0;border-radius:4px;font:12px/1.2 system-ui}
+#explorerGallery .eg-empty{padding:0 6px;font-size:13px}
+#explorerGallery .eg-actions button{min-height:36px;border:1px solid #71573b;border-image:none;border-radius:4px;background:#261c14}
+#explorerGallery .eg-actions{margin-top:5px}
+#explorerGallery .eg-status,#explorerGallery .eg-result{font-size:13px}
+.explorer-image-viewer{padding:2px;border:1px solid #927051;border-image:none}
