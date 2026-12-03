@@ -42,7 +42,10 @@ async function scenario(mobile) {
     page.on('framenavigated',async frame=>{
       if(!frame.url().endsWith('?view=adventure-encounter'))return;
       try{
-        await frame.waitForFunction(()=>window.aleaEnterEmbeddedEncounter);
+        // Let unauthenticated startup finish before installing the fixture.
+        // Otherwise initLogin can hide the child after the test shows it.
+        await frame.waitForFunction(()=>window.aleaEnterEmbeddedEncounter &&
+          !document.getElementById('loginScreen').classList.contains('hidden'));
         await frame.evaluate(async({campaign,manager})=>{
           centralCampaignId=campaign;centralCampaignRole=manager?'gm':'player';
           window.dbJson=window.panelFixtureRead;
@@ -135,7 +138,8 @@ async function scenario(mobile) {
     }
     async function enter(){
       await page.goto(origin,{waitUntil:'domcontentloaded'});
-      await page.waitForFunction(()=>window.aleaAdventureFigures);
+      await page.waitForFunction(()=>window.aleaAdventureFigures &&
+        !document.getElementById('loginScreen').classList.contains('hidden'));
       await page.evaluate(async ({manager,map,room,hero})=>{
         window.dbJson=window.panelFixtureRead;
         supabaseProfile={id:hero.character_id,display_name:manager?'Spelledare':'Spelare',is_admin:manager};
