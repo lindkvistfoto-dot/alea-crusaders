@@ -18,12 +18,12 @@ const newsAssets = new Map();
 const previewMode = new URLSearchParams(location.search).get('spell-news-preview');
 const pilots = {
   antimagi: {
-    title: 'När magin vänder åter', bannerDeck: 'Ett skydd som gav magin svar.',
+    title: 'När magin vänder åter', bannerTitle: 'Antimagi', bannerDeck: 'Skölden vände förbannelsen tillbaka.',
     legend: 'Lyktan vid södra porten',
     tale: 'När budbäraren nådde södra porten i Kandra väntade magikern Iria där. Hon hade lagt sin sköld över honom. Förbannelsen nådde fram men trängde inte igenom. Den vände tillbaka till sin kastare, och budbäraren hann över bron innan vakten ens hade släppt sin lykta.'
   },
   morkervag: {
-    title: 'I utkanten av ljuskäglan', bannerDeck: 'När skuggan blev en tillflykt.',
+    title: 'I utkanten av ljuskäglan', bannerTitle: 'Mörkerväg', bannerDeck: 'När skuggan blev en tillflykt.',
     legend: 'Vakten som såg åt fel håll',
     tale: 'På natten då valven under Kandra spärrades av lade magikern Sera Mörkerväg över sin följeslagare. Han väntade i en nisch tills vaktens lykta gled förbi. Först när muren åter låg i mörker tog han de sista stegen mot trappan.'
   }
@@ -236,7 +236,7 @@ function render(session, campaign) {
     const copy = document.createElement('span');
     copy.className = 'chronicle-copy';
     const teaser = index > 0 ? (story.bannerDeck ?? story.deck) : story.deck;
-    copy.append(node('small', story.category), node('strong', story.title), node('span', teaser));
+    copy.append(node('small', story.category), node('strong', story.bannerTitle ?? story.title), node('span', teaser));
     if (story.spellPilot) {
       const art = node('span', '');
       art.className = 'chronicle-spell-art';
