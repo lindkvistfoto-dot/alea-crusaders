@@ -92,8 +92,15 @@ function weaponFacts(story) {
 function read(story, src) {
   const isWeapon = Boolean(story.weapon_image_path);
   dialog.classList?.toggle('chronicle-weapon-reader', isWeapon);
-  setArticleImage(dialog.querySelector('img'), story, src);
-  dialog.querySelector('small').textContent = story.category;
+  const illustration = dialog.querySelector('img');
+  if (isWeapon && !illustration.parentElement.classList.contains('chronicle-armory-stage')) {
+    const stage = node('div', '');
+    stage.className = 'chronicle-armory-stage';
+    illustration.before(stage);
+    stage.append(illustration);
+  }
+  setArticleImage(illustration, story, src);
+  dialog.querySelector('small').textContent = isWeapon ? 'Arcane News · Vapen' : story.category;
   dialog.querySelector('h2').textContent = story.title;
   const text = dialog.querySelector('.chronicle-text');
   if (isWeapon) {

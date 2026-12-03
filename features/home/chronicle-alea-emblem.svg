@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none">
+  <title>ALEA Crusaders – svärd och lagerkrans</title>
+  <defs>
+    <linearGradient id="etched" x1="0" x2="1" y1="0" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#dfbc82"/><stop offset="1" stop-color="#a27c49"/>
+    </linearGradient>
+    <path id="leaf" d="M0 0C-6-4-10-12-8-22c8 2 15 11 8 22Z"/>
+    <g id="branch">
+      <path d="M96 204C59 195 39 166 38 134c-1-30 10-53 34-76" fill="none" stroke-width="2.1" stroke-linecap="round"/>
+      <g stroke-width="1">
+        <use href="#leaf" transform="translate(68 63)rotate(67)scale(.78)"/>
+        <use href="#leaf" transform="translate(59 74)rotate(-2)scale(.9)"/>
+        <use href="#leaf" transform="translate(51 83)rotate(69)scale(.91)"/>
+        <use href="#leaf" transform="translate(44 96)rotate(-18)"/>
+        <use href="#leaf" transform="translate(42 105)rotate(71)scale(1.02)"/>
+        <use href="#leaf" transform="translate(38 122)rotate(-35)"/>
+        <use href="#leaf" transform="translate(39 128)rotate(82)"/>
+        <use href="#leaf" transform="translate(40 149)rotate(-55)"/>
+        <use href="#leaf" transform="translate(44 156)rotate(90)"/>
+        <use href="#leaf" transform="translate(52 173)rotate(-72)"/>
+        <use href="#leaf" transform="translate(58 180)rotate(100)"/>
+        <use href="#leaf" transform="translate(71 191)rotate(-88)"/>
+        <use href="#leaf" transform="translate(80 197)rotate(107)scale(.88)"/>
+      </g>
+    </g>
+  </defs>
+  <g stroke="url(#etched)" fill="#b9955e" fill-opacity=".29" stroke-linejoin="round">
+    <use href="#branch"/><use href="#branch" transform="translate(256 0)scale(-1 1)"/>
+    <path d="M120 32l8-5 8 5-2 8-6 4-6-4zM123 42h10l3 39h-16zM98 85q30-12 60 0l-2 5q-28-8-56 0zM116 88h24v114l-12 24-12-24z" stroke-width="2.2"/>
+    <path d="M123 48l10-4m-10 12 11-4m-10 12 10-4m-10 12 11-4m-10 10 10-4M122 91v108l6 18 6-18V91m-6 0v126" fill="none" stroke-width="1.4"/>
+  </g>
+</svg>

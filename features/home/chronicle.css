@@ -193,25 +193,65 @@
   }
 }
 
-/* The reader is dark parchment and ink, not a second gleaming banner frame. */
+/* A shared engraved frontispiece. Keep the unstyled wrapper transparent
+   to layout when the same reader opens an article from another desk. */
+.chronicle-armory-stage {display:contents}
 #arcaneChronicleDialog.chronicle-weapon-reader {
-  border:0;border-radius:12px;background:#1a1714;
-  box-shadow:0 24px 80px #040302d9,0 0 0 1px #ddbc8230;
+  border:0;border-radius:12px;
+  background:radial-gradient(ellipse at 50% 12%,#372c20,#191511 55%,#1b1612);
+  box-shadow:0 24px 80px #040302d9,0 0 0 1px #ddbc8226;
+}
+.chronicle-weapon-reader .chronicle-armory-stage {
+  display:block;position:relative;isolation:isolate;
+  margin:16px clamp(16px,5vw,36px) 0;
+  border-top:1px solid #bc95556e;
+  background:radial-gradient(ellipse at 50% 45%,#654a2a3d,transparent 71%);
+}
+.chronicle-weapon-reader .chronicle-armory-stage::before,
+.chronicle-weapon-reader .chronicle-armory-stage::after {
+  content:"";position:absolute;pointer-events:none;
+}
+.chronicle-weapon-reader .chronicle-armory-stage::before {
+  inset:10% 12% 1%;
+  background:url("./chronicle-alea-emblem.svg") center/contain no-repeat;
+  opacity:.28;
+}
+.chronicle-weapon-reader .chronicle-armory-stage::after {
+  inset:-4px 0 auto;height:7px;
+  --arcane-corner:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'%3E%3Cpath d='M4 .7 7.3 4 4 7.3.7 4Z' fill='%23241b14' stroke='%23c59e60'/%3E%3C/svg%3E");
+  background:var(--arcane-corner) left center/7px 7px no-repeat,
+    var(--arcane-corner) right center/7px 7px no-repeat;
+  opacity:.74;
 }
 .chronicle-weapon-reader .chronicle-plate {
-  box-sizing:border-box;height:clamp(190px,32dvh,310px);
-  padding:28px 34px 12px;object-fit:contain;object-position:center;
-  background:radial-gradient(ellipse at 42% 26%,#5546347a,transparent 71%),
-    linear-gradient(#24201b,#1a1714);
+  position:relative;box-sizing:border-box;
+  height:clamp(210px,36dvh,350px);
+  padding:15px clamp(28px,6vw,50px) 8px;object-fit:contain;object-position:center;
+  filter:drop-shadow(0 11px 9px #0e0805ac);
 }
 .chronicle-weapon-reader .chronicle-reading {
-  background:linear-gradient(180deg,#1a1714,#221d18);
-  padding-top:clamp(12px,3vw,26px);
+  background:transparent;padding-top:clamp(10px,2.4vw,20px);
+}
+.chronicle-weapon-reader .chronicle-reading > small {
+  display:block;text-align:center;color:#d9b479;letter-spacing:.21em;
+}
+.chronicle-weapon-reader .chronicle-reading > h2 {
+  text-align:center;margin:8px 0 11px;
+  font-size:clamp(34px,6vw,56px);text-wrap:balance;
+}
+.chronicle-weapon-reader .chronicle-text > strong {
+  display:block;max-width:36ch;margin:0 auto 1.15em;text-align:center;
+  font-weight:400;font-style:italic;line-height:1.35;color:#e8d8ba;text-wrap:balance;
 }
 .chronicle-weapon-reader .chronicle-text section {margin:1.35em 0}
 .chronicle-weapon-reader .chronicle-text h3 {color:#ebd6b1}
 .chronicle-weapon-reader .chronicle-weapon-facts {
-  border-block:1px solid #d5b68b36;padding:.75em 0;font-family:system-ui,sans-serif;
+  position:relative;border-block:1px solid #bd955570;padding:1em 0 .85em;font-family:system-ui,sans-serif;
+}
+.chronicle-weapon-reader .chronicle-weapon-facts::before {
+  content:"";position:absolute;left:50%;top:-4px;width:7px;height:7px;
+  transform:translateX(-50%) rotate(45deg);
+  border:1px solid #bd9555;background:#1a1510;
 }
 .chronicle-weapon-facts dl {
   margin:.6em 0 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,105px),1fr));
