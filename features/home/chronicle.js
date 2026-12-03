@@ -18,9 +18,11 @@ const newsAssets = new Map();
 const previewMode = new URLSearchParams(location.search).get('spell-news-preview');
 const pilots = {
   antimagi: {
-    title: 'När magin vänder åter', bannerTitle: 'Antimagi', bannerDeck: 'Skölden vände förbannelsen tillbaka.',
+    title: 'När magin slocknar', bannerTitle: 'Antimagi', bannerDeck: 'När förbannelsen bröts.',
+    deck: 'Antimagi upphäver annan magi.',
+    body: ['När Antimagi upphäver en besvärjelse upphör dess verkan. Magin skickas inte tillbaka till den som kastade den.'],
     legend: 'Lyktan vid södra porten',
-    tale: 'När budbäraren nådde södra porten i Kandra väntade magikern Iria där. Hon hade lagt sin sköld över honom. Förbannelsen nådde fram men trängde inte igenom. Den vände tillbaka till sin kastare, och budbäraren hann över bron innan vakten ens hade släppt sin lykta.'
+    tale: 'När budbäraren nådde södra porten i Kandra väntade Iria vid bron. Hon upphävde förbannelsen. Lyktan fladdrade till, men budbäraren kom över bron.'
   },
   morkervag: {
     title: 'I utkanten av ljuskäglan', bannerTitle: 'Mörkerväg', bannerDeck: 'När skuggan blev en tillflykt.',
