@@ -4,7 +4,6 @@
   'use strict';
 
   const originalRender = window.renderMapLocationPhotos;
-  let galleryGeneration = 0;
   async function readNewLocationImages(campaignId, locationId, manager) {
     const links = await dbJson(
       'campaign_image_links?campaign_id=eq.' + encodeURIComponent(campaignId) +
@@ -48,7 +47,28 @@
 
   window.readExplorerImageBlob=readImageBlob;
 
+  // The left panel can browse a room without moving the map selection.
+  window.readExplorerRoomPhotos = async function(area){
+    const manager=adventureCanManage(), campaign=centralCampaignId;
+    if(!campaign || !area?.location_id || (!manager && area.status!=='explored'))return [];
+    const scope='campaign_id=eq.'+encodeURIComponent(campaign)+'&location_id=eq.'+encodeURIComponent(area.location_id);
+    const [linked,legacy]=await Promise.all([
+      readNewLocationImages(campaign, area.location_id, manager),
+      dbJson('campaign_location_assets?'+scope+(manager?'':'&player_visible=eq.true')+
+        '&asset_type=eq.image&select=id,title,storage_path,player_visible,sort_order&order=sort_order.asc')
+    ]);
+    const byPath=new Map();
+    for(const image of [...linked,...(legacy||[]).map(row=>({...row,storage_bucket:'campaign-location-assets',source:'legacy'}))]){
+      if(!manager && image.player_visible!==true)continue;
+      const key=image.storage_bucket+'/'+image.storage_path, existing=byPath.get(key);
+      if(existing)existing.player_visible ||= image.player_visible;
+      else byPath.set(key,image);
+    }
+    return [...byPath.values()];
+  };
+
   window.refreshExplorerRoomPhotos = async function(area){
+    if(window.aleaExplorerGallery?.enabled())return window.aleaExplorerGallery.refreshRoom(area?.id);
     const manager=adventureCanManage();
     if(!area?.location_id || (!manager && area.status!=='explored'))return;
     const token=mapLocationInfoToken;
@@ -57,39 +77,7 @@
   };
 
   window.renderMapLocationPhotos = async function renderCampaignMapGallery(legacyAssets) {
-    const generation = ++galleryGeneration;
-    const originalGallery = document.getElementById('mapLocationGallery');
-    if (!originalGallery) return;
-    const selectedArea = campaignMapAreas.find(area => area.id === mapSelectedAreaId);
-    if (!selectedArea?.location_id || !centralCampaignId) {
-      return originalRender?.((legacyAssets || []).filter(image => image.player_visible === true));
-    }
-    const selectedId = selectedArea.id, campaign = centralCampaignId, manager = adventureCanManage();
-    const stillCurrent = () => originalGallery.isConnected && mapSelectedAreaId===selectedId &&
-      generation===galleryGeneration && centralCampaignId===campaign && manager===adventureCanManage();
-    const legacy = (legacyAssets || []).filter(image => manager || image.player_visible === true)
-      .map(image => ({...image, storage_bucket:'campaign-location-assets', source:'legacy'}));
-    let linkedImages;
-    try {
-      linkedImages = await readNewLocationImages(campaign, selectedArea.location_id, manager);
-    } catch (error) {
-      console.warn('Kunde inte läsa länkade platsbilder:', error);
-      linkedImages = [];
-    }
-    if (!stillCurrent()) return;
-    const key = image => image.storage_bucket + '/' + image.storage_path;
-    const byPath = new Map();
-    for (const image of [...linkedImages, ...legacy]) {
-      const existing = byPath.get(key(image));
-      if (existing) existing.player_visible ||= image.player_visible;
-      else byPath.set(key(image),image);
-    }
-    const combined = [...byPath.values()];
-    if (window.aleaExplorerGallery?.enabled()) {
-      window.aleaExplorerGallery.room(selectedId, combined, readImageBlob);
-      return;
-    }
-    // Older app shells can still render their original location-asset gallery.
-    if (!window.aleaExplorerGallery) return originalRender?.(legacy.filter(image=>image.player_visible));
+    if(window.aleaExplorerGallery?.enabled())return window.aleaExplorerGallery.sync();
+    return originalRender?.((legacyAssets||[]).filter(image=>image.player_visible===true));
   };
 })();

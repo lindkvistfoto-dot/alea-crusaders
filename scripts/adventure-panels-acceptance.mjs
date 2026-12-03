@@ -42,7 +42,10 @@ async function scenario(mobile) {
     page.on('framenavigated',async frame=>{
       if(!frame.url().endsWith('?view=adventure-encounter'))return;
       try{
-        await frame.waitForFunction(()=>window.aleaEnterEmbeddedEncounter);
+        // Let unauthenticated startup finish before installing the fixture.
+        // Otherwise initLogin can hide the child after the test shows it.
+        await frame.waitForFunction(()=>window.aleaEnterEmbeddedEncounter &&
+          !document.getElementById('loginScreen').classList.contains('hidden'));
         await frame.evaluate(async({campaign,manager})=>{
           centralCampaignId=campaign;centralCampaignRole=manager?'gm':'player';
           window.dbJson=window.panelFixtureRead;
@@ -135,7 +138,8 @@ async function scenario(mobile) {
     }
     async function enter(){
       await page.goto(origin,{waitUntil:'domcontentloaded'});
-      await page.waitForFunction(()=>window.aleaAdventureFigures);
+      await page.waitForFunction(()=>window.aleaAdventureFigures &&
+        !document.getElementById('loginScreen').classList.contains('hidden'));
       await page.evaluate(async ({manager,map,room,hero})=>{
         window.dbJson=window.panelFixtureRead;
         supabaseProfile={id:hero.character_id,display_name:manager?'Spelledare':'Spelare',is_admin:manager};
@@ -152,7 +156,18 @@ async function scenario(mobile) {
       },{manager,map,room,hero});
       await page.locator('[data-figure-id="'+hero.id+'"]').waitFor({state:'attached'});
       await page.locator('#mapImage').evaluate(img=>img.decode());
-      if(!hex.round) await page.getByRole('img',{name:'Kryptporten'}).waitFor();
+      if(!hex.round){
+        const gallery=page.locator('#explorerGallery');
+        const image=gallery.getByRole('img',{name:'Kryptporten'});
+        if(!manager){
+          // A player can open a shared thumbnail; sharing alone must never fill the frame.
+          const thumb=gallery.getByRole('button',{name:'Kryptporten',exact:true});
+          await thumb.waitFor();
+          assert.equal(await image.isVisible(),false,'En delad bild ska inte visas automatiskt');
+          await thumb.click();
+        }
+        await image.waitFor();
+      }
       await page.evaluate(()=>{Object.assign(mapView,{scale:1.2,x:-75,y:-40,fitted:false});applyMapTransform();});
     }
     await enter();
@@ -278,7 +293,11 @@ async function scenario(mobile) {
         const zone=page.locator('.map-zone[data-area-id="'+room.id+'"]');
         await zone.scrollIntoViewIfNeeded();
         await zone.tap();
-        await page.getByRole('img',{name:'Kryptporten'}).waitFor();
+        const gallery=page.locator('#explorerGallery');
+        assert.equal(await gallery.getByRole('combobox',{name:'Välj rum för bilder'}).inputValue(),room.id);
+        const image=gallery.getByRole('img',{name:'Kryptporten'});
+        if(page===player.page&&!await image.isVisible())await gallery.getByRole('button',{name:'Kryptporten',exact:true}).click();
+        await image.waitFor();
       }
     }
     async function cameraControls(page){
