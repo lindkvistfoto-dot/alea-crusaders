@@ -159,13 +159,11 @@ async function scenario(mobile) {
       if(!hex.round){
         const gallery=page.locator('#explorerGallery');
         const image=gallery.getByRole('img',{name:'Kryptporten'});
-        if(!manager){
-          // A player can open a shared thumbnail; sharing alone must never fill the frame.
-          const thumb=gallery.getByRole('button',{name:'Kryptporten',exact:true});
-          await thumb.waitFor();
-          assert.equal(await image.isVisible(),false,'En delad bild ska inte visas automatiskt');
-          await thumb.click();
-        }
+        const thumb=gallery.getByRole('button',{name:'Kryptporten',exact:true});
+        await thumb.waitFor();
+        assert.equal(await image.isVisible(),false,'Inget rum ska visa en förvald bild');
+        assert.equal(await gallery.getByText('Övriga delade bilder',{exact:true}).count(),0);
+        await thumb.click();
         await image.waitFor();
       }
       await page.evaluate(()=>{Object.assign(mapView,{scale:1.2,x:-75,y:-40,fitted:false});applyMapTransform();});
@@ -296,7 +294,7 @@ async function scenario(mobile) {
         const gallery=page.locator('#explorerGallery');
         assert.equal(await gallery.getByRole('combobox',{name:'Välj rum för bilder'}).inputValue(),room.id);
         const image=gallery.getByRole('img',{name:'Kryptporten'});
-        if(page===player.page&&!await image.isVisible())await gallery.getByRole('button',{name:'Kryptporten',exact:true}).click();
+        if(!await image.isVisible())await gallery.getByRole('button',{name:'Kryptporten',exact:true}).click();
         await image.waitFor();
       }
     }

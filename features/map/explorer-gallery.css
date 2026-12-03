@@ -78,7 +78,7 @@
  color:#c7f7b7;box-shadow:inset 0 0 0 2px #151911,0 1px 3px #000b;
  font:700 clamp(14px,5.8cqw,22px)/1 system-ui;pointer-events:none
 }
-#explorerGallery :is(.eg-no-room,.eg-info,.eg-result,.eg-presented small,.eg-shared small){
+#explorerGallery :is(.eg-no-room,.eg-info,.eg-result,.eg-presented){
  display:block;margin:6px 0;color:var(--muted);font:13px/1.35 Georgia,serif
 }
 #explorerGallery .eg-result:empty{display:none}
