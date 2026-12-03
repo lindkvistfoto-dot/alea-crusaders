@@ -1,6 +1,6 @@
 import { stories } from './chronicle-issue.js';
 import { weaponEdition, weaponSeed, leadBackground, squareKeys } from './chronicle-selection.js';
-import { weaponStories, weaponImageUrl } from './chronicle-weapons.js';
+import { weaponStories, weaponImageUrl, weaponRuleId, weaponStatColumns, weaponStats } from './chronicle-weapons.js';
 import { verifiedHonorImageUrl } from '../honors/honors-image-resolver.js';
 
 const grid = document.getElementById('chronicleGrid');
@@ -63,20 +63,52 @@ function setArticleImage(image, story, src) {
   if (src) image.src = src;
   else image.removeAttribute('src');
 }
+function weaponFacts(story) {
+  const box = node('section', '');
+  box.className = 'chronicle-weapon-facts';
+  const content = node('div', '');
+  content.setAttribute('aria-live', 'polite');
+  content.append(node('p', 'Hämtar grundvärden …'));
+  box.append(node('h3', 'Grundvärden i spelet'), content);
+  const id = weaponRuleId(story);
+  const missing = () => content.replaceChildren(node('p', 'Grundvärdena kunde inte hämtas.'));
+  if (!id) { missing(); return box; }
+  void Promise.resolve().then(() => window.dbJson(
+    'rule_weapons?select=' + weaponStatColumns + '&id=eq.' + encodeURIComponent(id) + '&limit=1'
+  )).then(rows => {
+    if (!box.isConnected) return;
+    const values = rows?.[0]?.id === id ? weaponStats(rows[0]) : [];
+    if (!values.length) { missing(); return; }
+    const list = node('dl', '');
+    for (const [label, value] of values) {
+      const pair = node('div', '');
+      pair.append(node('dt', label), node('dd', value));
+      list.append(pair);
+    }
+    content.replaceChildren(list);
+  }).catch(() => { if (box.isConnected) missing(); });
+  return box;
+}
 function read(story, src) {
+  const isWeapon = Boolean(story.weapon_image_path);
+  dialog.classList?.toggle('chronicle-weapon-reader', isWeapon);
   setArticleImage(dialog.querySelector('img'), story, src);
   dialog.querySelector('small').textContent = story.category;
   dialog.querySelector('h2').textContent = story.title;
   const text = dialog.querySelector('.chronicle-text');
-  if (story.weapon_image_path) {
-    text.replaceChildren(node('strong', story.deck));
-    for (const [heading, content] of [
-      ['Vapnet', story.description], ['Historia i vår värld', story.history],
-      ['En påhittad ALEA-legend', story.legend],
+  if (isWeapon) {
+    text.replaceChildren(node('strong', story.deck), weaponFacts(story));
+    for (const [kind, heading, content] of [
+      ['description', 'Vapnet', story.description], ['history', 'Historia i vår värld', story.history],
+      ['legend', story.legendTitle, story.legend],
     ]) {
       const section = node('section', '');
+      if (kind === 'legend') {
+        section.className = 'chronicle-ereb-story';
+        section.append(node('small', 'Ereb Altor'));
+      }
       section.append(node('h3', heading), node('p', content));
-      if (heading === 'Historia i vår värld' && story.source) {
+      if (kind === 'history' && story.source) {
         const [label, href] = story.source;
         const link = node('a', label);
         link.href = href; link.target = '_blank'; link.rel = 'noopener noreferrer';
@@ -105,7 +137,13 @@ function render(session, campaign) {
     const copy = document.createElement('span');
     copy.className = 'chronicle-copy';
     copy.append(node('small', story.category), node('strong', story.title), node('span', story.deck));
-    button.append(image, copy);
+    if (isWeapon && index > 0) {
+      const detail = node('span', '');
+      detail.className = 'chronicle-weapon-detail';
+      detail.setAttribute('aria-hidden', 'true');
+      detail.append(image);
+      button.append(detail, copy);
+    } else button.append(image, copy);
     if (index > 0) applyNewsBackground(button, newsKeys[story.category]);
     else {
       button.dataset.newsLead = story.id;

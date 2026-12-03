@@ -173,6 +173,57 @@
 .chronicle-text section h3 {margin:0 0 .25em;color:#e3c18a;font-size:1.04em}
 .chronicle-text section p {margin:.2em 0 .45em}
 .chronicle-text section a {color:#ebc684;text-decoration:underline;text-underline-offset:.18em}
-.chronicle-card.chronicle-news-themed.chronicle-weapon-card img {
-  inset:7% auto 7% 3%;width:25%;height:86%;
+/* Like the combat equipment row: frame the top-right quarter of the art.
+   The viewport itself starts outside the card, but clips everything at its foot. */
+.chronicle-card.chronicle-weapon-card:not(:first-child) {
+  overflow:visible;z-index:1;
+}
+.chronicle-card.chronicle-weapon-card > .chronicle-weapon-detail {
+  position:absolute;z-index:2;pointer-events:none;overflow:hidden;
+  inset:-10% auto 10% 2%;width:36%;
+  mask-image:linear-gradient(to bottom,#000 95%,transparent);
+}
+.chronicle-grid .chronicle-card.chronicle-weapon-card > .chronicle-weapon-detail > img {
+  position:absolute;inset:0 0 auto auto;width:210%;height:210%;
+  max-width:none;max-height:none;object-fit:contain;object-position:top right;
+}
+@media(min-width:901px){
+  .chronicle-card.chronicle-news-square.chronicle-weapon-card > img {
+    width:55%;height:57%;margin-top:-2%;
+  }
+}
+
+/* The reader is dark parchment and ink, not a second gleaming banner frame. */
+#arcaneChronicleDialog.chronicle-weapon-reader {
+  border:0;border-radius:12px;background:#1a1714;
+  box-shadow:0 24px 80px #040302d9,0 0 0 1px #ddbc8230;
+}
+.chronicle-weapon-reader .chronicle-plate {
+  box-sizing:border-box;height:clamp(190px,32dvh,310px);
+  padding:28px 34px 12px;object-fit:contain;object-position:center;
+  background:radial-gradient(ellipse at 42% 26%,#5546347a,transparent 71%),
+    linear-gradient(#24201b,#1a1714);
+}
+.chronicle-weapon-reader .chronicle-reading {
+  background:linear-gradient(180deg,#1a1714,#221d18);
+  padding-top:clamp(12px,3vw,26px);
+}
+.chronicle-weapon-reader .chronicle-text section {margin:1.35em 0}
+.chronicle-weapon-reader .chronicle-text h3 {color:#ebd6b1}
+.chronicle-weapon-reader .chronicle-weapon-facts {
+  border-block:1px solid #d5b68b36;padding:.75em 0;font-family:system-ui,sans-serif;
+}
+.chronicle-weapon-facts dl {
+  margin:.6em 0 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,105px),1fr));
+  gap:.65em .8em;
+}
+.chronicle-weapon-facts dt {color:#c4ad90;font-size:.73em}
+.chronicle-weapon-facts dd {margin:0;color:#f5e8d1;font-weight:650;font-size:.89em}
+.chronicle-ereb-story {
+  border-inline-start:2px solid #ab8a5573;padding-inline-start:1em;
+}
+.chronicle-ereb-story small {display:block;margin-bottom:.3em}
+.chronicle-weapon-reader form button {
+  min-height:32px;padding:4px 10px;border:1px solid #e7d4b142;border-radius:20px;
+  background:#211b16e6;color:#f5e8d1;
 }
