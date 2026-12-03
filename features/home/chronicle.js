@@ -18,14 +18,14 @@ const newsAssets = new Map();
 const previewMode = new URLSearchParams(location.search).get('spell-news-preview');
 const pilots = {
   antimagi: {
-    title: 'När magin slocknar', bannerTitle: 'Antimagi', bannerDeck: 'När förbannelsen bröts.',
+    title: 'När magin slocknar', leadTitle: 'Antimagi', bannerTitle: 'Antimagi', bannerDeck: 'Förbannelsen bröts.',
     deck: 'Antimagi upphäver annan magi.',
     body: ['När Antimagi upphäver en besvärjelse upphör dess verkan. Magin skickas inte tillbaka till den som kastade den.'],
     legend: 'Lyktan vid södra porten',
     tale: 'När budbäraren nådde södra porten i Kandra väntade Serenya Eldslöja vid bron. Hon upphävde förbannelsen. Lyktan fladdrade till, men budbäraren kom över bron.'
   },
   morkervag: {
-    title: 'I utkanten av ljuskäglan', bannerTitle: 'Mörkerväg', bannerDeck: 'När skuggan blev en tillflykt.',
+    title: 'I utkanten av ljuskäglan', leadTitle: 'Mörkerväg', bannerTitle: 'Mörkerväg', bannerDeck: 'I skuggan gick de fria.',
     legend: 'Vakten som såg åt fel håll',
     tale: 'På natten då valven under Kandra spärrades av lade Odran Stjärnfall Mörkerväg över sin följeslagare. Han väntade i en nisch tills vaktens lykta gled förbi. Först när muren åter låg i mörker tog han de sista stegen mot trappan.'
   }
@@ -36,7 +36,7 @@ const skillPreview = new URLSearchParams(location.search).get('skill-news-previe
 const skillPilot = {
   title: 'Spåra',
   deck: 'Det sista spåret berättade en annan historia.',
-  bannerDeck: 'Ett avtryck ändrade allt.',
+  bannerDeck: 'Avtrycket gav svaret.',
   description: 'Spåra hjälper dig att upptäcka och följa spår efter människor och djur. Underlag, väder och spårens ålder avgör hur lätta de är att läsa.',
   legend: 'Fotspåret vid färjeläget',
   tale: 'Sällskapet trodde att kuriren hade tagit färjan från Kandra. Men under bryggan hittade Caelion Dimmspår ett avtryck av den lagade stöveln, med tån vänd uppströms. Han följde strandkanten i stället. Kuriren satt ännu under alarna med brevet innanför rocken.'
@@ -184,6 +184,7 @@ function applyNewsBackground(button, key, square = false) {
         button.dataset.newsSquare = key;
         button.classList.add('chronicle-news-square');
       } else {
+        button.dataset.newsDesk = key;
         button.classList.add('chronicle-news-themed');
       }
     };
@@ -295,7 +296,7 @@ function render(session, campaign) {
     const copy = document.createElement('span');
     copy.className = 'chronicle-copy';
     const teaser = index > 0 ? (story.bannerDeck ?? story.deck) : story.deck;
-    copy.append(node('small', story.category), node('strong', story.bannerTitle ?? story.title), node('span', teaser));
+    copy.append(node('small', story.category), node('strong', (index > 0 ? story.bannerTitle : story.leadTitle) ?? story.title), node('span', teaser));
     if (story.spellPilot) {
       const art = node('span', '');
       art.className = 'chronicle-spell-art';
