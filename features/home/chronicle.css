@@ -180,11 +180,11 @@
 }
 .chronicle-card.chronicle-weapon-card > .chronicle-weapon-detail {
   position:absolute;z-index:2;pointer-events:none;overflow:hidden;
-  inset:-10% auto 10% 2%;width:36%;
+  inset:-10% auto 10% 6%;width:29%;
   mask-image:linear-gradient(to bottom,#000 95%,transparent);
 }
 .chronicle-grid .chronicle-card.chronicle-weapon-card > .chronicle-weapon-detail > img {
-  position:absolute;inset:0 0 auto auto;width:210%;height:210%;
+  position:absolute;inset:0 0 auto auto;width:245%;height:210%;
   max-width:none;max-height:none;object-fit:contain;object-position:top right;
 }
 @media(min-width:901px){
@@ -268,7 +268,7 @@
   position:absolute; pointer-events:none; overflow:hidden;
 }
 .chronicle-card.chronicle-spell-card:not(:first-child) > .chronicle-spell-art {
-  inset:-15% auto 13% 0; width:34%;
+  inset:-15% auto 13% 1.1%; width:36.9%;
   mask-image:linear-gradient(to bottom,#000 88%,transparent);
 }
 .chronicle-grid .chronicle-card.chronicle-spell-card:not(:first-child) > .chronicle-spell-art > img {
@@ -279,12 +279,11 @@
 }
 /* Antimagi's broad vortex needs room for the visible edge of its arc. */
 .chronicle-grid .chronicle-card.chronicle-spell-card[data-spell-news="antimagi"]:not(:first-child) > .chronicle-spell-art {
-  inset-inline-start:0; width:29%;
   mask-image:linear-gradient(to bottom,#000 88%,transparent), linear-gradient(to right,#000 94%,transparent);
   mask-composite:intersect;
 }
 .chronicle-grid .chronicle-card.chronicle-spell-card[data-spell-news="antimagi"]:not(:first-child) > .chronicle-spell-art > img {
-  width:98%; height:110%;
+  width:98%; height:118%;
 }
 .chronicle-card.chronicle-spell-card:first-child > .chronicle-spell-art {
   inset:33% 0 1%; border-radius:3px;
@@ -382,11 +381,25 @@
   background:#211b16ed;color:#f5e8d1;
 }
 
-/* Keep the small cards on a common text rail, clear of the art at either end. */
+/* Start each small card's copy just after its subject instead of centering it in empty space. */
 .chronicle-grid .chronicle-card.chronicle-news-themed:not(:first-child) > .chronicle-copy {
-  inset:30% 25% 12% 40%;
+  inset:30% 25% 12% var(--news-copy-start,31%);
   grid-template-columns:minmax(0,1fr);
 }
+.chronicle-card.chronicle-weapon-card {--news-copy-start:37%}
+.chronicle-card.chronicle-spell-card {--news-copy-start:39.5%}
+.chronicle-card.chronicle-skill-card {--news-copy-start:32%}
+.chronicle-card[data-news-desk="utmarkelser"] {--news-copy-start:36%}
+
+/* The medal hangs across both horizontal edges, without changing the card height. */
+.chronicle-card[data-news-desk="utmarkelser"]:not(:first-child) {
+  overflow:visible; z-index:1;
+}
+.chronicle-card[data-news-desk="utmarkelser"]:not(:first-child) > img {
+  inset:-15% auto -15% -1%; width:35%; height:130%;
+  object-fit:contain; object-position:center;
+}
+
 .chronicle-grid .chronicle-card.chronicle-news-themed:not(:first-child) .chronicle-copy > strong {
   font-size:clamp(13px,1.35vw,22px); line-height:1.08; overflow-wrap:anywhere;
   display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden;
@@ -413,6 +426,6 @@
 }
 
 .chronicle-grid .chronicle-card:is(.chronicle-spell-card,.chronicle-skill-card,.chronicle-weapon-card):not(:first-child):not(.chronicle-news-themed) > .chronicle-copy {
-  position:absolute; inset:24% 7% 9% 40%; padding:0;
+  position:absolute; inset:24% 7% 9% var(--news-copy-start,40%); padding:0;
   align-content:center; background:none;
 }
