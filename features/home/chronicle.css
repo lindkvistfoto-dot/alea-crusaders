@@ -237,3 +237,10 @@
   inset-inline-start:40%;
   inset-inline-end:17%;
 }
+
+/* Keep the weapon teaser in the quiet space before the right-hand illustration. */
+.chronicle-card.chronicle-weapon-card:not(:first-child) > .chronicle-copy > span {
+  max-inline-size:min(21ch,67%);
+  text-wrap:balance;
+  overflow-wrap:anywhere;
+}
