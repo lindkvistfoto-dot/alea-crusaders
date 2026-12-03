@@ -21,7 +21,8 @@ setHints();
 reduced.addEventListener('change',()=>{stop();setHints();});
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();});
 function stop(){
- sequence++;clearTimeout(timer);cancelAnimationFrame(raf);raf=0;motion.classList.remove('is-playing');engine?.g.clear();
+ sequence++;clearTimeout(timer);cancelAnimationFrame(raf);raf=0;motion.classList.remove('is-playing');
+ if(engine){engine.g.clear();engine.app.render();}
 }
 function playCss(){
  stop();void motion.offsetWidth;motion.classList.add('is-playing');
