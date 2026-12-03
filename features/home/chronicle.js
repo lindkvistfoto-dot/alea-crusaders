@@ -1,5 +1,5 @@
 import { stories } from './chronicle-issue.js';
-import { weaponEdition, weaponSeed, leadBackground, squareKeys } from './chronicle-selection.js';
+import { newsEdition, weaponSeed, leadBackground, squareKeys } from './chronicle-selection.js';
 import { weaponStories, weaponImageUrl, weaponRuleId, weaponStatColumns, weaponStats } from './chronicle-weapons.js';
 import { verifiedHonorImageUrl } from '../honors/honors-image-resolver.js';
 
@@ -8,7 +8,7 @@ const dialog = document.getElementById('arcaneChronicleDialog');
 const login = document.getElementById('loginScreen');
 let issueKey, request = 0;
 const newsKeys = {
-  'Rollpersoner':'personer', 'Ereb Altor':'spelvarlden', 'Platser':'spelvarlden',
+  'Personer':'personer', 'Rollpersoner':'personer', 'Ereb Altor':'spelvarlden', 'Platser':'spelvarlden',
   'Besvärjelser':'besvarjelser', 'Färdigheter':'fardigheter',
   'Utmärkelser':'utmarkelser', 'Vapen':'vapen'
 };
@@ -275,7 +275,7 @@ function render(session, campaign) {
   const seed = weaponSeed(campaign, session);
   if (seed === issueKey) return;
   issueKey = seed;
-  const edition = weaponEdition(stories, weaponStories, session, seed);
+  const edition = newsEdition(stories, weaponStories, session, seed);
   const cards = (previewSpell || skillPreview ? pilotEdition(edition) : edition).map((story, index) => {
     const button = document.createElement('button');
     button.type = 'button';

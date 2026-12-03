@@ -25,11 +25,10 @@ export const stories = [
   {
     "id": "antimagi",
     "category": "Besvärjelser",
-    "title": "När magin vänder åter",
-    "deck": "Antimagi kan skicka en besvärjelse tillbaka till kastaren.",
+    "title": "När magin slocknar",
+    "deck": "Antimagi upphäver annan magi.",
     "body": [
-      "En magiker kan lägga Antimagi på en varelse eller ett föremål. När en besvärjelse möter skölden avgör effektgraden om den tränger igenom. En besvärjelse som skölden står emot studsar tillbaka mot sin kastare.",
-      "Det gör tidpunkten intressant. Den som förbereder skyddet behöver välja både vad som ska skyddas och när skölden gör störst nytta."
+      "När Antimagi upphäver en besvärjelse upphör dess verkan. Magin skickas inte tillbaka till den som kastade den."
     ],
     "asset_path": "hermes/spell/antimagi/4f106315f37cd7f96d7e2c327f8a983a8c598b9c1feffe2aec6d0fe7b3ca9e74.webp"
   },
