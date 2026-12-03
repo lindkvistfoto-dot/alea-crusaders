@@ -14,6 +14,92 @@ const newsKeys = {
 };
 const desktop = window.matchMedia?.('(min-width: 901px)');
 const newsAssets = new Map();
+// Design review only. The normal edition selector and spell cards stay unchanged.
+const previewMode = new URLSearchParams(location.search).get('spell-news-preview');
+const pilots = {
+  antimagi: {
+    title: 'När magin vänder åter', bannerDeck: 'Ett skydd som gav magin svar.',
+    legend: 'Lyktan vid södra porten',
+    tale: 'När budbäraren nådde södra porten i Kandra väntade magikern Iria där. Hon hade lagt sin sköld över honom. Förbannelsen nådde fram men trängde inte igenom. Den vände tillbaka till sin kastare, och budbäraren hann över bron innan vakten ens hade släppt sin lykta.'
+  },
+  morkervag: {
+    title: 'I utkanten av ljuskäglan', bannerDeck: 'När skuggan blev en tillflykt.',
+    legend: 'Vakten som såg åt fel håll',
+    tale: 'På natten då valven under Kandra spärrades av lade magikern Sera Mörkerväg över sin följeslagare. Han väntade i en nisch tills vaktens lykta gled förbi. Först när muren åter låg i mörker tog han de sista stegen mot trappan.'
+  }
+};
+const previewSpell = previewMode === 'lead' || previewMode === 'banner' ? 'antimagi' :
+  previewMode === 'morkervag' ? 'morkervag' : '';
+const spellRows = new Map();
+function pilotRow(key) {
+  if (!spellRows.has(key)) {
+    const pending = Promise.resolve().then(() => window.dbJson(
+      'rule_spells?select=spell_key,illustration_path,illustration_wide_path,cutout_path,range_text,duration_text,psy_cost_text&spell_key=eq.' + encodeURIComponent(key) + '&limit=1'
+    )).then(rows => {
+      if (rows?.[0]?.spell_key !== key) throw Error('Besvärjelsen saknas');
+      return rows[0];
+    });
+    spellRows.set(key, pending);
+    pending.catch(() => spellRows.delete(key));
+  }
+  return spellRows.get(key);
+}
+async function pilotImage(image, key, kind, isCurrent) {
+  try {
+    const row = await pilotRow(key);
+    const art = window.aleaSpellArt;
+    const {path} = art.artFor(row, kind);
+    const url = await art.resolveUrl(path);
+    if (!url || !isCurrent()) return;
+    const ready = new Image();
+    ready.src = url;
+    await ready.decode();
+    if (!isCurrent()) return;
+    image.src = url;
+    image.hidden = false;
+    image.closest('.chronicle-spell-card')?.classList.add('chronicle-spell-art-ready');
+  } catch (error) {
+    if (isCurrent()) console.warn('Spell news preview art could not load.', error);
+  }
+}
+let openedArticle = 0;
+function readPilot(story, image, text, serial) {
+  const pilot = pilots[story.id];
+  const facts = node('section', '');
+  facts.className = 'chronicle-weapon-facts';
+  const values = node('div', 'Hämtar grundvärden …');
+  values.setAttribute('aria-live', 'polite');
+  facts.append(node('h3', 'Grundvärden i spelet'), values);
+  const lore = node('section', '');
+  lore.className = 'chronicle-ereb-story';
+  lore.append(node('small', 'Berättelse från Ereb Altor'), node('h3', pilot.legend), node('p', pilot.tale));
+  text.replaceChildren(node('strong', story.deck), node('p', story.body[0]), facts, lore);
+  void pilotRow(story.id).then(row => {
+    if (openedArticle !== serial) return;
+    const list = node('dl', '');
+    for (const [label, value] of [['Räckvidd', row.range_text], ['Varaktighet', row.duration_text], ['Kostnad', row.psy_cost_text]]) {
+      if (!value) continue;
+      const pair = node('div', '');
+      pair.append(node('dt', label), node('dd', value));
+      list.append(pair);
+    }
+    values.replaceChildren(list);
+  }).catch(() => { if (openedArticle === serial) values.textContent = 'Grundvärdena kunde inte hämtas.'; });
+  void pilotImage(image, story.id, 'illustration', () => openedArticle === serial && dialog.open);
+}
+function pilotEdition(cards) {
+  const original = stories.find(story => story.id === previewSpell);
+  if (!original) return cards;
+  const next = cards.filter(story => story.category !== 'Besvärjelser');
+  const pilot = {...original, ...pilots[original.id], spellPilot: true};
+  next.splice(previewMode === 'lead' ? 0 : 1, 0, pilot);
+  // Preserve the reserved weapon slot, even if the displaced card was a weapon.
+  if (next.length > 5) {
+    const removable = next.findLastIndex(story => !story.spellPilot && !story.weapon_image_path);
+    next.splice(removable, 1);
+  }
+  return next;
+}
 function loadNewsAssets(square) {
   if (!newsAssets.has(square)) {
     const keys = square ? squareKeys.map(key => 'arcane-news-square-' + key) :
@@ -91,19 +177,23 @@ function weaponFacts(story) {
 }
 function read(story, src) {
   const isWeapon = Boolean(story.weapon_image_path);
+  const serial = ++openedArticle;
+  dialog.classList.toggle('chronicle-spell-reader', Boolean(story.spellPilot));
   dialog.classList?.toggle('chronicle-weapon-reader', isWeapon);
   const illustration = dialog.querySelector('img');
-  if (isWeapon && !illustration.parentElement.classList.contains('chronicle-armory-stage')) {
+  if ((isWeapon || story.spellPilot) && !illustration.parentElement.classList.contains('chronicle-armory-stage')) {
     const stage = node('div', '');
     stage.className = 'chronicle-armory-stage';
     illustration.before(stage);
     stage.append(illustration);
   }
-  setArticleImage(illustration, story, src);
-  dialog.querySelector('small').textContent = isWeapon ? 'Arcane News · Vapen' : story.category;
+  setArticleImage(illustration, story, story.spellPilot ? '' : src);
+  if (story.spellPilot) illustration.alt = 'Illustration: ' + (story.id === 'antimagi' ? 'Antimagi' : 'Mörkerväg');
+  dialog.querySelector('small').textContent = isWeapon ? 'Arcane News · Vapen' : story.spellPilot ? 'Arcane News · Besvärjelser' : story.category;
   dialog.querySelector('h2').textContent = story.title;
   const text = dialog.querySelector('.chronicle-text');
-  if (isWeapon) {
+  if (story.spellPilot) readPilot(story, illustration, text, serial);
+  else if (isWeapon) {
     text.replaceChildren(node('strong', story.deck), weaponFacts(story));
     for (const [kind, heading, content] of [
       ['description', 'Vapnet', story.description], ['history', 'Historia i vår värld', story.history],
@@ -130,11 +220,13 @@ function render(session, campaign) {
   const seed = weaponSeed(campaign, session);
   if (seed === issueKey) return;
   issueKey = seed;
-  const cards = weaponEdition(stories, weaponStories, session, seed).map((story, index) => {
+  const edition = weaponEdition(stories, weaponStories, session, seed);
+  const cards = (previewSpell ? pilotEdition(edition) : edition).map((story, index) => {
     const button = document.createElement('button');
     button.type = 'button';
     const isWeapon = Boolean(story.weapon_image_path);
     button.className = isWeapon ? 'chronicle-card chronicle-weapon-card' : 'chronicle-card';
+    if (story.spellPilot) button.classList.add('chronicle-spell-card');
     if (['arcane-banner-skymning', 'arcane-trophy-room-v2.2'].includes(story.id)) button.dataset.landscape = '';
     button.setAttribute('aria-haspopup', 'dialog');
     const src = isWeapon ? weaponImageUrl(story) : verifiedHonorImageUrl(story);
@@ -145,7 +237,14 @@ function render(session, campaign) {
     copy.className = 'chronicle-copy';
     const teaser = index > 0 ? (story.bannerDeck ?? story.deck) : story.deck;
     copy.append(node('small', story.category), node('strong', story.title), node('span', teaser));
-    if (isWeapon && index > 0) {
+    if (story.spellPilot) {
+      const art = node('span', '');
+      art.className = 'chronicle-spell-art';
+      art.setAttribute('aria-hidden', 'true');
+      art.append(image);
+      button.append(art, copy);
+      void pilotImage(image, story.id, index === 0 ? 'wide' : 'cutout', () => button.isConnected);
+    } else if (isWeapon && index > 0) {
       const detail = node('span', '');
       detail.className = 'chronicle-weapon-detail';
       detail.setAttribute('aria-hidden', 'true');
@@ -178,6 +277,7 @@ async function refresh() {
     grid.replaceChildren();
     return;
   }
+  if (previewSpell) { render(null, 'spell-news-preview'); return; }
   const campaign = typeof centralCampaignId === 'undefined' ? null : centralCampaignId;
   if (issueKey === undefined || !campaign) render(null, campaign);
   if (!campaign) return;

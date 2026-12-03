@@ -275,3 +275,78 @@
   text-wrap:balance;
   overflow-wrap:anywhere;
 }
+
+
+/* Spell news pilot: actual cutout above the existing banner, with a quiet text gutter. */
+.chronicle-grid .chronicle-card.chronicle-spell-card:not(:first-child) {
+  overflow:visible; z-index:1; display:block; min-height:0;
+  width:100%; aspect-ratio:3/1;
+}
+.chronicle-card.chronicle-spell-card > .chronicle-spell-art {
+  position:absolute; pointer-events:none; overflow:hidden;
+}
+.chronicle-card.chronicle-spell-card:not(:first-child) > .chronicle-spell-art {
+  inset:-15% auto 7% 3%; width:35%;
+  mask-image:linear-gradient(to bottom,#000 87%,transparent);
+}
+.chronicle-grid .chronicle-card.chronicle-spell-card:not(:first-child) > .chronicle-spell-art > img {
+  position:absolute; inset:0 auto auto 50%; transform:translateX(-50%);
+  width:120%; height:130%; max-width:none; max-height:none;
+  object-fit:contain; object-position:center top;
+  filter:drop-shadow(0 3px 4px #0b1014c9) drop-shadow(0 0 7px #8bd1da55);
+}
+.chronicle-grid .chronicle-card.chronicle-spell-card:not(:first-child) > .chronicle-copy {
+  position:absolute; inset:29% 15% 8% 40%; padding:0;
+  gap:3px; align-content:center; background:none;
+}
+.chronicle-grid .chronicle-card.chronicle-spell-card:not(:first-child) strong {
+  font-size:clamp(14px,1.55vw,23px); line-height:1.04;
+}
+.chronicle-card.chronicle-spell-card:not(:first-child) .chronicle-copy>span {
+  max-inline-size:21ch; font-size:clamp(11px,.94vw,14px);
+}
+.chronicle-card.chronicle-spell-card:first-child > .chronicle-spell-art {
+  inset:34% 4% 5%; border-radius:3px;
+  mask-image:linear-gradient(to bottom,transparent,#000 19% 83%,transparent);
+}
+.chronicle-grid .chronicle-card.chronicle-spell-card:first-child > .chronicle-spell-art > img {
+  position:absolute; inset:0; width:100%; height:100%; object-fit:cover; object-position:center;
+}
+.chronicle-grid .chronicle-card.chronicle-spell-card:first-child > .chronicle-copy {
+  z-index:1; inset:8% 10% auto; padding:0; background:none;
+  text-shadow:0 2px 6px #101015,0 1px 3px #101015;
+}
+.chronicle-card.chronicle-spell-card img[hidden] {display:none}
+
+/* Cool grimoire: the square illustration remains intact within the frame. */
+#arcaneChronicleDialog.chronicle-spell-reader {
+  border:1px solid #97774980; border-radius:10px;
+  background:radial-gradient(ellipse at 50% 12%,#242c30,#17191c 60%,#191715);
+}
+.chronicle-spell-reader .chronicle-armory-stage {
+  display:block; position:relative; isolation:isolate; text-align:center;
+  padding:clamp(23px,5vw,39px) clamp(22px,6vw,57px) 2px;
+}
+.chronicle-spell-reader .chronicle-armory-stage::before {
+  content:""; position:absolute; inset:0; z-index:-1;
+  background:url("./chronicle-weapon-master.webp") center top / 100% auto no-repeat;
+  opacity:.46; mask-image:linear-gradient(#000 35%,transparent 100%);
+}
+.chronicle-spell-reader .chronicle-plate {
+  display:block; width:min(100%,410px); height:auto; aspect-ratio:1;
+  margin:auto; object-fit:contain;
+  border:1px solid #c5a5738c; box-shadow:0 8px 26px #05080cd9;
+}
+.chronicle-spell-reader .chronicle-plate[hidden] {display:none}
+.chronicle-spell-reader .chronicle-reading {background:none; padding-top:18px}
+.chronicle-spell-reader .chronicle-reading > small,
+.chronicle-spell-reader .chronicle-reading > h2,
+.chronicle-spell-reader .chronicle-text > strong {
+  display:block; text-align:center; text-wrap:balance;
+}
+.chronicle-spell-reader .chronicle-text > strong {font-weight:400;font-style:italic;color:#d9cbb4}
+.chronicle-spell-reader .chronicle-weapon-facts {border-block:1px solid #a68a5c66;padding:13px 0}
+.chronicle-spell-reader form button {
+  min-height:36px;padding:4px 11px;border:1px solid #d5bd9466;border-radius:20px;
+  background:#211b16ed;color:#f5e8d1;
+}
