@@ -180,11 +180,11 @@
 }
 .chronicle-card.chronicle-weapon-card > .chronicle-weapon-detail {
   position:absolute;z-index:2;pointer-events:none;overflow:hidden;
-  inset:-10% auto 10% 6%;width:29%;
+  inset:-10% auto 10% 6.5%;width:34%;
   mask-image:linear-gradient(to bottom,#000 95%,transparent);
 }
 .chronicle-grid .chronicle-card.chronicle-weapon-card > .chronicle-weapon-detail > img {
-  position:absolute;inset:0 0 auto auto;width:245%;height:210%;
+  position:absolute;inset:0 0 auto auto;width:222%;height:210%;
   max-width:none;max-height:none;object-fit:contain;object-position:top right;
 }
 @media(min-width:901px){
@@ -386,7 +386,7 @@
   inset:30% 25% 12% var(--news-copy-start,31%);
   grid-template-columns:minmax(0,1fr);
 }
-.chronicle-card.chronicle-weapon-card {--news-copy-start:37%}
+.chronicle-card.chronicle-weapon-card {--news-copy-start:38.5%}
 .chronicle-card.chronicle-spell-card {--news-copy-start:39.5%}
 .chronicle-card.chronicle-skill-card {--news-copy-start:32%}
 .chronicle-card[data-news-desk="utmarkelser"] {--news-copy-start:36%}
