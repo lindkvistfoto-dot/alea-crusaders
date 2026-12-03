@@ -1,8 +1,15 @@
-const pixiMode=new URLSearchParams(location.search).get('fx')==='pixi';
-const current=document.getElementById(pixiMode?'pixiMode':'cssMode');
+const requested=new URLSearchParams(location.search).get('fx');
+const mode=requested==='pixi'||requested==='css'?requested:'hover';
+const pixiMode=mode==='pixi',liftMode=mode==='hover';
+document.body.dataset.motionMode=mode;
+const current=document.getElementById({pixi:'pixiMode',css:'cssMode',hover:'hoverMode'}[mode]);
 current.setAttribute('aria-current','page');
 const stage=document.querySelector('.lead');
 const motion=stage.querySelector('.motion');
+if(liftMode){
+ const art=stage.querySelector('.template').getAttribute('src');
+ stage.querySelector('.lead-inner').style.setProperty('--lead-art','url('+JSON.stringify(art)+')');
+}
 const replay=document.getElementById('replay');
 const status=document.getElementById('status');
 const hint=document.getElementById('hint');
@@ -11,11 +18,13 @@ const reduced=matchMedia('(prefers-reduced-motion: reduce)');
 const hover=matchMedia('(hover: hover)');
 const PIXI='https://cdn.jsdelivr.net/npm/pixi.js@8.15.0/dist/pixi.min.mjs';
 let engine,raf=0,sequence=0,loading=false,timer,failed=false;
+const lifts=Array.from(document.querySelectorAll('.lead,.person,.medal'));
 function setStatus(text){status.textContent=text;}
 function setHints(){
- hint.textContent=reduced.matches?'Rörelse är avstängd enligt din enhets inställning.':pixiMode?'Hovra över Antimagi eller spela upp för att se gnistorna.':'Hovra över korten eller spela upp Antimagi.';
+ hint.textContent=reduced.matches?'Rörelse är avstängd enligt din enhets inställning.':liftMode?(hover.matches?'Hovra över Antimagi, Evalin eller Svavelvinter.':'Prova med Visa motivlyftet. Ett tryck på kortet öppnar artikeln.'):pixiMode?'Hovra över Antimagi eller spela upp för att se gnistorna.':'Hovra över korten eller spela upp Antimagi.';
+ replay.textContent=liftMode?'Visa motivlyftet':'Spela upp Antimagi';
  replay.disabled=reduced.matches;
- budget.textContent=pixiMode?'PixiJS laddas först när effekten startar.':'CSS-läget laddar inget animationsbibliotek.';
+ budget.textContent=liftMode?'Motivlyft · 2,5 % på huvudmotivet, 5 % på Evalin och medaljen.':pixiMode?'PixiJS laddas först när effekten startar.':'CSS-pulsen laddar inget animationsbibliotek.';
 }
 setHints();
 reduced.addEventListener('change',()=>{stop();setHints();});
@@ -23,6 +32,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();});
 function stop(){
  sequence++;clearTimeout(timer);cancelAnimationFrame(raf);raf=0;motion.classList.remove('is-playing');
  if(engine){engine.g.clear();engine.app.render();}
+ for(const card of lifts)card.classList.remove('is-sampling');
 }
 function playCss(){
  stop();void motion.offsetWidth;motion.classList.add('is-playing');
@@ -110,10 +120,15 @@ async function playPixi(){
 }
 function play(){
  if(reduced.matches||document.hidden)return;
- if(pixiMode)void playPixi();else playCss();
+ if(liftMode){
+  stop();
+  for(const card of lifts)card.classList.add('is-sampling');
+  setStatus('Visar motivlyftet.');
+  timer=setTimeout(()=>{for(const card of lifts)card.classList.remove('is-sampling');setStatus('Motivlyftet är klart.');},1250);
+ }else if(pixiMode)void playPixi();else playCss();
 }
 replay.addEventListener('click',play);
-stage.addEventListener('pointerenter',event=>{if(hover.matches&&event.pointerType!=='touch')play();});
+stage.addEventListener('pointerenter',event=>{if(!liftMode&&hover.matches&&event.pointerType!=='touch')play();});
 const articles={
  spell:['Besvärjelser','Antimagi','Antimagi upphäver annan magi. Förbannelsen slocknade vid Serenya Eldslöjas hand. Den skickades inte tillbaka till den som hade kastat den.'],
  person:['Personer','Evalin Hugger från Caddo','Näbben gör Evalin lätt att känna igen. Det gjorde också det orädda sättet hon hälsade på folk i hamnar där hon aldrig hade satt sin fot förut.'],

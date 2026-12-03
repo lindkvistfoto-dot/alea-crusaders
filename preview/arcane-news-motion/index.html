@@ -1,12 +1,12 @@
 <!doctype html>
-<html lang="sv"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="dark"><title>ARCANE NEWS · CSS eller PixiJS</title><link rel="stylesheet" href="motion.css"></head>
+<html lang="sv"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="dark"><title>ARCANE NEWS · Rörelseprov</title><link rel="stylesheet" href="motion.css"></head>
 <body><main>
 <header class="masthead">
   <div class="brand"><span class="emblem" aria-hidden="true">✦</span><div><p>ALEA CRUSADERS</p><h1>Arcane News</h1></div></div>
   <div class="mastnote">MOTIONSTUDIE <span>·</span> FÖRHANDSVISNING</div>
 </header>
 <section class="toolbar" aria-label="Jämför effekter">
-  <nav aria-label="Välj teknik"><a href="?fx=css" id="cssMode">CSS</a><a href="?fx=pixi" id="pixiMode">PixiJS</a></nav>
+  <nav aria-label="Välj teknik"><a href="?fx=hover" id="hoverMode">Motivlyft</a><a href="?fx=css" id="cssMode">CSS-puls</a><a href="?fx=pixi" id="pixiMode">PixiJS</a></nav>
   <div class="hint" id="hint">Hovra över korten eller spela upp effekten.</div>
   <button type="button" class="replay" id="replay">Spela upp Antimagi</button>
 </section>
@@ -14,7 +14,7 @@
 <section class="edition" aria-label="Dagens Arcane News">
   <button type="button" class="story lead" data-story="spell">
     <img alt="" class="template" src="https://wkiuyklzzroavclnsxna.supabase.co/storage/v1/object/public/alea-hermes-public/hermes/system-asset/arcane-news-square-drakar/588aa9a86e643250da5b6e212fe44663b7ffc67e9843f4c0e7d35e9759904211.webp" fetchpriority="high">
-    <span class="lead-veil" aria-hidden="true"></span>
+    <span class="lead-inner" aria-hidden="true"></span><span class="lead-veil" aria-hidden="true"></span>
     <img alt="" class="spell-art" src="https://wkiuyklzzroavclnsxna.supabase.co/storage/v1/object/public/alea-hermes-public/hermes/spell/antimagi/4f106315f37cd7f96d7e2c327f8a983a8c598b9c1feffe2aec6d0fe7b3ca9e74.webp">
     <span class="motion" aria-hidden="true"><span class="incoming"></span><span class="impact"></span><span class="ring"></span><span class="spark"></span></span>
     <span class="lead-copy"><span>Besvärjelser</span><strong>Antimagi</strong><small>Antimagi upphäver annan magi.</small></span>
@@ -26,7 +26,7 @@
     <button class="story small weapon" data-story="weapon" type="button"><img class="template" alt="" src="https://wkiuyklzzroavclnsxna.supabase.co/storage/v1/object/public/alea-hermes-public/hermes/system-asset/arcane-news-vapen/cee33c0b2a77199e3603be20369f9e5e39901177e9d04a4eb205a2b8b74b3322.webp"><span class="subject-window"><img class="subject" alt="" src="https://wkiuyklzzroavclnsxna.supabase.co/storage/v1/object/public/alea-equipment-art/weapon/75aabc82-a7e0-4de3-ac4d-200ce9365946/374d2306-a2b7-44c4-8496-c6680a1fea6e.webp"></span><span class="small-fx" aria-hidden="true"></span><span class="copy"><strong>Handyxa</strong><small>Från vedbacken till äventyret.</small></span></button>
   </div>
 </section>
-<footer><span id="budget"></span><span>Samma motiv och typografi i båda lägen. Småkorten använder CSS i båda.</span></footer>
+<footer><span id="budget"></span><span>Samma motiv och typografi i alla lägen.</span></footer>
 </main>
 <dialog id="article"><form method="dialog"><button autofocus aria-label="Stäng artikel">Stäng</button></form><p id="article-kind"></p><h2 id="article-title"></h2><p id="article-text"></p></dialog>
 <script type="module" src="motion.js"></script>
