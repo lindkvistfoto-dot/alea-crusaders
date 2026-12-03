@@ -75,7 +75,10 @@ export function connectEncounterCamera(context) {
     root.style.setProperty('--encounter-gap',style.columnGap);
     root.style.setProperty('--encounter-map-height',viewport.offsetHeight+'px');
     window.combatMapApplyView();
-    context.height(Math.ceil(shell.getBoundingClientRect().height));
+    // The embedded document can report zero during its first layout. Keep
+    // the parent viewport usable so the child can complete that layout.
+    const height=Math.ceil(shell.getBoundingClientRect().height);
+    if(height>0)context.height(height);
   }
   if(!context.gm){
     // The parent raster is already server-redacted. Clip tactical terrain,
