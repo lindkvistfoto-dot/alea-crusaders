@@ -359,3 +359,54 @@
   min-height:36px;padding:4px 11px;border:1px solid #d5bd9466;border-radius:20px;
   background:#211b16ed;color:#f5e8d1;
 }
+
+
+/* Skills keep their own circular icon and the original rectangular desk frame. */
+.chronicle-grid .chronicle-card.chronicle-skill-card:not(:first-child) {
+  display:block; min-height:0; width:100%; aspect-ratio:3/1;
+}
+.chronicle-grid .chronicle-card.chronicle-skill-card:not(:first-child) > img {
+  position:absolute; inset:12% auto 12% 4%; width:25%; height:76%;
+  object-fit:contain; object-position:center; border:0; border-radius:0;
+  filter:drop-shadow(0 3px 4px #150f07c7);
+}
+.chronicle-grid .chronicle-card.chronicle-skill-card:not(:first-child) > .chronicle-copy {
+  position:absolute; inset:30% 20% 9% 33%; padding:0;
+  gap:3px; align-content:center; background:none;
+}
+.chronicle-grid .chronicle-card.chronicle-skill-card:not(:first-child) strong {
+  font-size:clamp(15px,1.65vw,24px); line-height:1.04;
+}
+.chronicle-grid .chronicle-card.chronicle-skill-card:not(:first-child) .chronicle-copy>span {
+  font-size:clamp(11px,.94vw,14px);
+}
+#arcaneChronicleDialog.chronicle-skill-reader {
+  border:1px solid #aa855579; border-radius:10px;
+  background:radial-gradient(ellipse at 50% 12%,#372c22,#1a1713 64%,#171411);
+}
+.chronicle-skill-reader .chronicle-armory-stage {
+  display:block; position:relative; isolation:isolate; text-align:center;
+  padding:clamp(23px,5vw,39px) clamp(22px,6vw,57px) 2px;
+}
+.chronicle-skill-reader .chronicle-armory-stage::before {
+  content:""; position:absolute; inset:0; z-index:-1;
+  background:url("./chronicle-weapon-master.webp") center top / 100% auto no-repeat;
+  opacity:.46; mask-image:linear-gradient(#000 35%,transparent 100%);
+}
+.chronicle-skill-reader .chronicle-plate {
+  display:block; width:min(100%,410px); height:auto; aspect-ratio:1;
+  margin:auto; object-fit:contain; border:1px solid #c5a5738c;
+  box-shadow:0 8px 26px #050403d9;
+}
+.chronicle-skill-reader .chronicle-plate[hidden] {display:none}
+.chronicle-skill-reader .chronicle-reading {background:none; padding-top:18px}
+.chronicle-skill-reader .chronicle-reading > small,
+.chronicle-skill-reader .chronicle-reading > h2,
+.chronicle-skill-reader .chronicle-text > strong {
+  display:block; text-align:center; text-wrap:balance;
+}
+.chronicle-skill-reader .chronicle-text > strong {font-weight:400;font-style:italic;color:#d9cbb4}
+.chronicle-skill-reader form button {
+  min-height:36px;padding:4px 11px;border:1px solid #d5bd9466;border-radius:20px;
+  background:#211b16ed;color:#f5e8d1;
+}
