@@ -4470,7 +4470,7 @@ function mapPointerUp(e){
  else if(mapPointers.size===1){let p=[...mapPointers.values()][0];mapDragStart={x:p.x,y:p.y,mx:mapView.x,my:mapView.y};mapPinchStart=null}
  if(shouldOpen){
   let a=campaignMapAreas.find(x=>x.id===areaId);
-  openMapLocationInfoByArea(areaId);
+  openMapLocationInfoByArea(areaId,false,true);
   if(adventureCanManage()&&a)openMapStatusMenu(e,a);
  }
  mapPointerAreaId=null;
@@ -4529,11 +4529,14 @@ async function setCampaignEventStatusFromMap(eventId,status){
   showBackupToast(status==='active'?'✓ Händelsen aktiverad':'✓ Händelsen avslutad')
  }catch(err){alert('Kunde inte ändra händelsen: '+err.message)}
 }
-async function openMapLocationInfoByArea(areaId,keepToken){
+async function openMapLocationInfoByArea(areaId,keepToken,fromMapClick=false){
  let a=campaignMapAreas.find(function(x){return x.id===areaId});if(!a)return;
  if(!adventureCanManage()&&a.status!=='explored')return;
  const token=++mapLocationInfoToken;
- mapSelectedAreaId=a.id;globalThis.aleaExplorerGallery?.sync();renderMapPanel();
+ mapSelectedAreaId=a.id;
+ if(fromMapClick)globalThis.aleaExplorerGallery?.mapSelected?.(a.id);
+ else globalThis.aleaExplorerGallery?.sync();
+ renderMapPanel();
  let imagesName=$('mapLocationImagesName');if(imagesName)imagesName.textContent=a.name||'Plats';
  let gallery=$('mapLocationGallery');if(gallery){gallery.classList.remove('campaign-map-image-gallery');gallery.innerHTML='<div class="map-location-loading">Laddar delade bilder…</div>'}
  let p=$('mapLocationPanel');if(!p)return;

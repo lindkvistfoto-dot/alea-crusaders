@@ -1,7 +1,7 @@
 <!doctype html><html lang="sv"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/features/map/triptych.css"><link rel="stylesheet" href="/features/map/explorer-gallery.css">
-<title>Förhandsvisning · Bilder per rum</title><style>body{margin:12px;background:#1a110c;color:#f5dfac}.mapmain{min-height:180px;background:#33251b}.map-location-panel{padding:10px}.demo{padding:10px 0}.demo a{color:#f0bb76;margin-right:12px}.demo p{margin:4px 0 8px}</style>
-<div class="demo"><strong>Förhandsvisning med testbilder</strong><p>Prova bildpanelen som SL eller spelare. Ingenting sparas i kampanjen.</p><a href="?gm">SL-vy</a><a href="?player">Spelarvy</a></div><div id="loginScreen" class="hidden"></div><main id="mapPage"><div class="mapworkarea">
-<aside class="map-location-images-panel"><div id="mapLocationImagesPanel"><div id="explorerGallery" hidden></div></div></aside><div class="mapmain">Äventyrskartan</div><aside class="map-location-panel">Rum och beskrivning</aside>
+<title>Förhandsvisning · Bilder per rum</title><style>body{margin:12px;background:#1a110c;color:#f5dfac}.mapmain{min-height:100px;border:1px solid #57412b;border-radius:6px;padding:12px;background:#231b13}.mapmain button{margin:8px 8px 0 0;padding:8px;border:1px solid #98754c;border-radius:5px;background:#35271a;color:#f5dfac}.mapmain button[aria-pressed=true]{border-color:#edb766}.map-location-panel{padding:10px}.demo{padding:10px 0}.demo a{color:#f0bb76;margin-right:12px}.demo p{margin:4px 0 8px}</style>
+<div class="demo"><strong>ARCANE GALLERY · förhandsvisning</strong><p>Testbilder och simulerad karta. Ingenting sparas i kampanjen.</p><a href="?gm">SL-vy</a><a href="?player">Spelarvy</a></div><div id="loginScreen" class="hidden"></div><main id="mapPage"><div class="mapworkarea">
+<aside class="map-location-images-panel"><div id="mapLocationImagesPanel"><div id="explorerGallery" hidden></div></div></aside><div class="mapmain">Äventyrskartan<div id="demoMap"></div></div><aside class="map-location-panel">Rum och beskrivning</aside>
 </div></main>
 <script>
 let centralCampaignId='campaign', adventurePlayerPreview=false, campaignActiveMapId='map', activeCampaignMap={id:'map',name:'Revolutionen i Kandra',player_visible:true};
@@ -11,9 +11,22 @@ function activeUser(){return {id:gm?'gm':'player'}}
 function adventureCanManage(){return gm&&!adventurePlayerPreview}
 function requestedAdventureMap(){return null}
 const ALEA_SUPABASE_CONFIG={endpoint:path=>path};
-let campaignMapAreas=[{id:'door',name:'Porten',location_id:'r1',status:'explored'},{id:'cellar',name:'Källaren',location_id:'r2',status:'explored'},{id:'secret',name:'Hemligt rum',location_id:'r3',status:'hidden'}];
-const images=[{id:'a',title:'Portbild',location_id:'r1',storage_path:'port.svg',player_visible:true},{id:'b',title:'Nyckel',location_id:'r1',storage_path:'key.svg',player_visible:false},{id:'e',title:'Portvakten',location_id:'r1',storage_path:'guard.svg',player_visible:false},{id:'c',title:'Källarbild',location_id:'r2',storage_path:'cellar.svg',player_visible:true},{id:'d',title:'Spoiler',location_id:'r3',storage_path:'secret.svg',player_visible:false}];
-window.fixture={images,calls:[],switchToPlayer(){adventurePlayerPreview=true;window.aleaExplorerGallery.sync();}};
+let campaignMapAreas=[{id:'door',name:'Porten',location_id:'r1',status:'explored'},{id:'cellar',name:'Källaren',location_id:'r2',status:'explored'},{id:'secret',name:'Hemligt rum',location_id:'r3',status:'unknown'},{id:'empty',name:'Trappan',location_id:null,status:'explored'},{id:'unexplored',name:'Arkivet',location_id:null,status:'unexplored'}];
+const images=[{id:'a',title:'Portbild',location_id:'r1',storage_path:'port.svg',player_visible:true},{id:'b',title:'Nyckel',location_id:'r1',storage_path:'key.svg',player_visible:false},{id:'e',title:'Gränden',location_id:'r1',storage_path:'guard.svg',player_visible:false},{id:'c',title:'Källarbild',location_id:'r2',storage_path:'cellar.svg',player_visible:true},{id:'d',title:'Spoiler',location_id:'r3',storage_path:'secret.svg',player_visible:false}];
+if(new URL(location.href).searchParams.has('empty'))for(const image of images)image.player_visible=false;
+function renderDemoMap(){
+ document.getElementById('demoMap').replaceChildren(...campaignMapAreas.filter(x=>adventureCanManage()||x.status==='explored').map(room=>{
+  const button=document.createElement('button');button.textContent=room.name;
+  button.setAttribute('aria-pressed',String(mapSelectedAreaId===room.id));
+  button.onclick=()=>{mapSelectedAreaId=room.id;window.aleaExplorerGallery.mapSelected(room.id);renderDemoMap();};
+  return button;
+ }));
+}
+window.fixture={images,calls:[],switchToPlayer(){adventurePlayerPreview=true;window.aleaExplorerGallery.sync();renderDemoMap();},
+ async playerEvent(mode,picture){
+  fixture.incoming=picture;await window.aleaExplorerGallery.receive('demo',{mode,id:'event',ref:'ref'},()=>true);
+ }};
+renderDemoMap();
 async function dbJson(path,req){
  fixture.calls.push(path);
  if(path.startsWith('campaign_location_assets?')){
@@ -29,10 +42,15 @@ async function dbJson(path,req){
   if(data.p_action==='revoke')row.player_visible=false;
   return {mode:'refresh'};
  }
- if(path.startsWith('rpc/read_arcane_reveal')||path.startsWith('rpc/read_arcane_gallery_image'))return images[0].player_visible?images[0]:null;
+ if(path.startsWith('rpc/read_arcane_reveal')||path.startsWith('rpc/read_arcane_gallery_image')){
+  const {p_picture}=JSON.parse(req.body);return images.find(x=>x.id===(p_picture||fixture.incoming)&&x.player_visible)||null;
+ }
  return [];
 }
 function encodeStoragePath(s){return s}
-function locationAssetStorageFetch(target){return fetch(target.includes('key.svg')?'./portrait.svg':'./picture.svg')}
+function locationAssetStorageFetch(target){
+ const name=String(target).split('/').pop()?.split('.')[0];
+ return fetch('./'+({port:'port',key:'key',guard:'lane',cellar:'lane',secret:'key'}[name]||'port')+'.webp');
+}
 </script>
 <script src="/features/material/map-image-gallery.js"></script><script type="module" src="/features/map/explorer-gallery.js"></script>
