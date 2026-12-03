@@ -286,8 +286,8 @@
   position:absolute; pointer-events:none; overflow:hidden;
 }
 .chronicle-card.chronicle-spell-card:not(:first-child) > .chronicle-spell-art {
-  inset:-15% auto 7% 3%; width:35%;
-  mask-image:linear-gradient(to bottom,#000 87%,transparent);
+  inset:-15% auto 13% 1.1%; width:36.9%;
+  mask-image:linear-gradient(to bottom,#000 88%,transparent);
 }
 .chronicle-grid .chronicle-card.chronicle-spell-card:not(:first-child) > .chronicle-spell-art > img {
   position:absolute; inset:0 auto auto 50%; transform:translateX(-50%);
@@ -306,8 +306,8 @@
   max-inline-size:21ch; font-size:clamp(11px,.94vw,14px);
 }
 .chronicle-card.chronicle-spell-card:first-child > .chronicle-spell-art {
-  inset:34% 4% 5%; border-radius:3px;
-  mask-image:linear-gradient(to bottom,transparent,#000 19% 83%,transparent);
+  inset:33% 0 1%; border-radius:3px;
+  mask-image:linear-gradient(to bottom,transparent,#000 17% 86%,transparent);
 }
 .chronicle-grid .chronicle-card.chronicle-spell-card:first-child > .chronicle-spell-art > img {
   position:absolute; inset:0; width:100%; height:100%; object-fit:cover; object-position:center;
@@ -315,6 +315,10 @@
 .chronicle-grid .chronicle-card.chronicle-spell-card:first-child > .chronicle-copy {
   z-index:1; inset:8% 10% auto; padding:0; background:none;
   text-shadow:0 2px 6px #101015,0 1px 3px #101015;
+}
+@media (min-width:901px) {
+  /* The desktop master includes a decorative frame in its background image. */
+  .chronicle-card.chronicle-spell-card:first-child > .chronicle-spell-art {inset-inline:1.75%}
 }
 .chronicle-card.chronicle-spell-card img[hidden] {display:none}
 
