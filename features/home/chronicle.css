@@ -227,3 +227,13 @@
   min-height:32px;padding:4px 10px;border:1px solid #e7d4b142;border-radius:20px;
   background:#211b16e6;color:#f5e8d1;
 }
+
+/* Weapon art extends to 38% of the card. Reserve a gutter before the text
+   without shrinking the cutout or shifting the other desks. */
+.chronicle-card.chronicle-weapon-card:not(:first-child) > .chronicle-copy {
+  position:absolute;
+  inset-block:30% 9%;
+  padding:0;
+  inset-inline-start:40%;
+  inset-inline-end:17%;
+}

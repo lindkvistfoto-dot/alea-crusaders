@@ -65,3 +65,10 @@ test('facts keep numeric zero and include ranged values only when present', () =
   ]);
   expect(weaponStats(null)).toEqual([]);
 });
+
+test('Handyxa keeps the full article deck and has a shorter banner teaser', () => {
+  expect(weaponStories.find(s => s.title === 'Handyxa')).toMatchObject({
+    deck: 'En yxa i gränslandet mellan verkstad och resa.',
+    bannerDeck: 'Från vedbacken till äventyret.',
+  });
+});

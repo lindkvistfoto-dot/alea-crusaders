@@ -136,7 +136,8 @@ function render(session, campaign) {
     image.alt = '';
     const copy = document.createElement('span');
     copy.className = 'chronicle-copy';
-    copy.append(node('small', story.category), node('strong', story.title), node('span', story.deck));
+    const teaser = index > 0 ? (story.bannerDeck ?? story.deck) : story.deck;
+    copy.append(node('small', story.category), node('strong', story.title), node('span', teaser));
     if (isWeapon && index > 0) {
       const detail = node('span', '');
       detail.className = 'chronicle-weapon-detail';
