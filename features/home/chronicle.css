@@ -295,6 +295,14 @@
   object-fit:contain; object-position:center top;
   filter:drop-shadow(0 3px 4px #0b1014c9) drop-shadow(0 0 7px #8bd1da55);
 }
+/* Antimagi's broad vortex needs room for the visible edge of its arc. */
+.chronicle-grid .chronicle-card.chronicle-spell-card[data-spell-news="antimagi"]:not(:first-child) > .chronicle-spell-art {
+  mask-image:linear-gradient(to bottom,#000 88%,transparent), linear-gradient(to right,#000 94%,transparent);
+  mask-composite:intersect;
+}
+.chronicle-grid .chronicle-card.chronicle-spell-card[data-spell-news="antimagi"]:not(:first-child) > .chronicle-spell-art > img {
+  width:98%; height:118%;
+}
 .chronicle-grid .chronicle-card.chronicle-spell-card:not(:first-child) > .chronicle-copy {
   position:absolute; inset:29% 15% 8% 40%; padding:0;
   gap:3px; align-content:center; background:none;
@@ -361,12 +369,12 @@
 }
 
 
-/* Skills keep their own circular icon and the original rectangular desk frame. */
+/* The round skill seal overlaps only the left edge of the desk frame. */
 .chronicle-grid .chronicle-card.chronicle-skill-card:not(:first-child) {
-  display:block; min-height:0; width:100%; aspect-ratio:3/1;
+  display:block; min-height:0; width:100%; aspect-ratio:3/1; overflow:visible; z-index:1;
 }
 .chronicle-grid .chronicle-card.chronicle-skill-card:not(:first-child) > img {
-  position:absolute; inset:12% auto 12% 4%; width:25%; height:76%;
+  position:absolute; inset:5% auto 5% clamp(-12px,-3.3%,-6px); width:31%; height:90%;
   object-fit:contain; object-position:center; border:0; border-radius:0;
   filter:drop-shadow(0 3px 4px #150f07c7);
 }

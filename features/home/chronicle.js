@@ -22,12 +22,12 @@ const pilots = {
     deck: 'Antimagi upphäver annan magi.',
     body: ['När Antimagi upphäver en besvärjelse upphör dess verkan. Magin skickas inte tillbaka till den som kastade den.'],
     legend: 'Lyktan vid södra porten',
-    tale: 'När budbäraren nådde södra porten i Kandra väntade Iria vid bron. Hon upphävde förbannelsen. Lyktan fladdrade till, men budbäraren kom över bron.'
+    tale: 'När budbäraren nådde södra porten i Kandra väntade Serenya Eldslöja vid bron. Hon upphävde förbannelsen. Lyktan fladdrade till, men budbäraren kom över bron.'
   },
   morkervag: {
     title: 'I utkanten av ljuskäglan', bannerTitle: 'Mörkerväg', bannerDeck: 'När skuggan blev en tillflykt.',
     legend: 'Vakten som såg åt fel håll',
-    tale: 'På natten då valven under Kandra spärrades av lade magikern Sera Mörkerväg över sin följeslagare. Han väntade i en nisch tills vaktens lykta gled förbi. Först när muren åter låg i mörker tog han de sista stegen mot trappan.'
+    tale: 'På natten då valven under Kandra spärrades av lade Odran Stjärnfall Mörkerväg över sin följeslagare. Han väntade i en nisch tills vaktens lykta gled förbi. Först när muren åter låg i mörker tog han de sista stegen mot trappan.'
   }
 };
 const previewSpell = previewMode === 'lead' || previewMode === 'banner' ? 'antimagi' :
@@ -39,7 +39,7 @@ const skillPilot = {
   bannerDeck: 'Ett avtryck ändrade allt.',
   description: 'Spåra hjälper dig att upptäcka och följa spår efter människor och djur. Underlag, väder och spårens ålder avgör hur lätta de är att läsa.',
   legend: 'Fotspåret vid färjeläget',
-  tale: 'Sällskapet trodde att kuriren hade tagit färjan från Kandra. Men under bryggan hittade Nera ett avtryck av den lagade stöveln, med tån vänd uppströms. Hon följde strandkanten i stället. Kuriren satt ännu under alarna med brevet innanför rocken.'
+  tale: 'Sällskapet trodde att kuriren hade tagit färjan från Kandra. Men under bryggan hittade Caelion Dimmspår ett avtryck av den lagade stöveln, med tån vänd uppströms. Han följde strandkanten i stället. Kuriren satt ännu under alarna med brevet innanför rocken.'
 };
 let skillSquare;
 function skillIllustration() {
@@ -281,7 +281,10 @@ function render(session, campaign) {
     button.type = 'button';
     const isWeapon = Boolean(story.weapon_image_path);
     button.className = isWeapon ? 'chronicle-card chronicle-weapon-card' : 'chronicle-card';
-    if (story.spellPilot) button.classList.add('chronicle-spell-card');
+    if (story.spellPilot) {
+      button.classList.add('chronicle-spell-card');
+      button.dataset.spellNews = story.id;
+    }
     if (story.skillPilot) button.classList.add('chronicle-skill-card');
     if (['arcane-banner-skymning', 'arcane-trophy-room-v2.2'].includes(story.id)) button.dataset.landscape = '';
     button.setAttribute('aria-haspopup', 'dialog');
