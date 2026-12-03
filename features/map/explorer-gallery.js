@@ -12,8 +12,7 @@ root.innerHTML='<div class="eg-heading"><span class="eg-eyebrow">ALEA CRUSADERS<
  '<section class="eg-location"><label class="eg-room-picker"><span>Bilder per rum</span><select aria-label="Välj rum för bilder"></select></label>'+
  '<figure class="eg-stage" aria-label="Delningsram" hidden>'+btn('full','Öppna bilden i helskärm','<img alt="" hidden><span class="eg-empty"></span>')+'</figure>'+
  '<div class="eg-room-thumbs eg-thumbs"></div><p class="eg-no-room"></p>'+
- '<div class="eg-presented" hidden><small>Visas av SL</small><div class="eg-thumbs"></div></div>'+
- '<div class="eg-shared" hidden><small>Övriga delade bilder</small><div class="eg-thumbs"></div></div>'+
+ '<p class="eg-presented" hidden>Visas av SL</p>'+
  '<p class="eg-result" role="status"></p></section>'+
  '<section class="eg-nav"><h4>'+icon('ICON_MAP')+'Karta / Struktur'+btn('info','Om kartvisning','i')+'</h4>'+
  '<p class="eg-info" hidden>Följ gruppens karta eller studera en delad karta på egen hand. Spelledaren kan samla gruppen igen.</p>'+
@@ -29,16 +28,23 @@ document.body.append(dialog);
 const fullImage=dialog.querySelector('img');
 dialog.querySelector('button').onclick=()=>dialog.close();
 dialog.onclick=e=>{if(e.target===dialog)dialog.close();};
-dialog.onclose=()=>{if(dialog.open)return;fullImage.removeAttribute('src');if(!root.hidden&&!control('full').disabled)(returnFocus?.isConnected ? returnFocus : control('full')).focus({preventScroll:true}); returnFocus=null;};
-let scope='',roomKey='',roomRows=[],shared=[],selected='',shown='',liveToken='',pendingRoom=false;
+dialog.onclose=()=>{
+ if(dialog.open)return;
+ fullImage.removeAttribute('src');
+ const fallback=control('full').disabled?null:control('full');
+ if(!root.hidden)(returnFocus?.isConnected?returnFocus:fallback)?.focus({preventScroll:true});
+ returnFocus=null;fullscreenThumb=null;
+};
+let scope='',roomKey='',roomRows=[],selected='',shown='',pendingRoom=false;
 let menuKey='',thumbKey='',busyRoom=false,artLoading=false,artReady=false,artRetry=0;
 const media=new Map();
 let galleryAreaId='', mapAreaId='', mapKey='', roomMenuKey='', roomRequest=0;
 let galleryFailed=false;
-let presented=null, requestedWindow='', windowValid=null, externalKey='', sharedKey='', returnFocus=null, previewRequest=0;
+let presented=null, requestedWindow='', windowValid=null, returnFocus=null, previewRequest=0;
+let fullscreenThumb=null;
 const pending=new Map();
 const extra=()=>presented&&!roomRows.some(r=>r.id===presented.id)?presented:null;
-const rows=()=>[...roomRows,...(extra()?[presented]:[]),...shared];
+const rows=()=>[...roomRows,...(extra()?[presented]:[])];
 const manage=()=>adventureCanManage() && !!activeUser();
 const rooms=()=>campaignMapAreas.filter(a=>manage()||a.status==='explored');
 const area=()=>rooms().find(a=>a.id===galleryAreaId);
@@ -51,10 +57,9 @@ function release(){
  roomRequest++;previewRequest++;pending.clear();galleryAreaId='';mapAreaId='';mapKey='';roomMenuKey='';galleryFailed=false;
  for(const [id,entry] of media)forget(id,entry);
  if(dialog.open)dialog.close();
- presented=null;requestedWindow='';windowValid=null;externalKey='';sharedKey='';returnFocus=null;$('.eg-result').textContent='';
- roomRows=[];shared=[];selected='';shown='';roomKey='';liveToken='';thumbKey='';menuKey='';pendingRoom=false;
- $('.eg-presented .eg-thumbs').replaceChildren();$('.eg-presented').hidden=true;
- $('.eg-shared .eg-thumbs').replaceChildren();$('.eg-shared').hidden=true;
+ presented=null;requestedWindow='';windowValid=null;returnFocus=null;fullscreenThumb=null;$('.eg-result').textContent='';
+ roomRows=[];selected='';shown='';roomKey='';thumbKey='';menuKey='';pendingRoom=false;
+ $('.eg-presented').hidden=true;
  fullImage.removeAttribute('src');fullImage.alt='';strip.replaceChildren();mainImage.removeAttribute('src');mainImage.alt='';mainImage.hidden=true;
 }
 async function load(row){
@@ -70,6 +75,7 @@ async function load(row){
 }
 function openPicture(){
  if(mainImage.hidden || !mainImage.getAttribute('src'))return;
+ fullscreenThumb=null;
  fullImage.src=mainImage.src;fullImage.alt=mainImage.alt;
  if(!dialog.open)dialog.showModal();
 }
@@ -95,6 +101,7 @@ async function openThumbnail(row, focus){
  const url=await load(row);
  if(!url||token!==previewRequest||stamp!==scope||!rows().some(r=>r.id===row.id&&r.version===row.version))return;
  returnFocus=focus;
+ fullscreenThumb={id:row.id,version:row.version};
  fullImage.src=url;fullImage.alt=row.title||'Bild';
  if(!dialog.open)dialog.showModal();
 }
@@ -105,10 +112,11 @@ function openRequested(){
 function paintSelected(){
  const all=rows(),r=all.find(x=>x.id===selected);
  paintThumbControls();
+ $('.eg-presented').hidden=!r || extra()?.id!==r.id;
  if(!r){
   $('.eg-stage').hidden=true;
   shown='';mainImage.removeAttribute('src');mainImage.alt='';mainImage.hidden=true;
-  if(dialog.open)dialog.close();
+  if(dialog.open&&!fullscreenThumb)dialog.close();
   empty.textContent=pendingRoom?'Hämtar platsens bilder …':'Inga delade bilder ännu';empty.hidden=false;
   control('full').disabled=true;return;
  }
@@ -117,7 +125,7 @@ function paintSelected(){
  if(shown===current){if(requestedWindow && !mainImage.hidden)openRequested();return;}
  shown=current;mainImage.hidden=true;mainImage.removeAttribute('src');empty.hidden=false;empty.textContent='Hämtar bilden …';
  control('full').disabled=true;
- if(dialog.open)dialog.close();
+ if(dialog.open&&!fullscreenThumb)dialog.close();
  void load(r).then(async url=>{
   if(shown!==current||!url){if(shown===current){empty.textContent='Bilden kunde inte läsas.';shown='';}return;}
   mainImage.src=url;mainImage.alt=r.title||'Delad bild';
@@ -130,20 +138,13 @@ function paintSelected(){
 function paintPhotos(){
  const all=rows(),valid=new Map(all.map(r=>[r.id,r.version]));
  for(const [id,e] of media)if(!valid.has(id)||valid.get(id)!==e.version)forget(id,e);
- // For players, sharing adds a thumbnail, not a selection. Only a player click or a presentation sets the frame.
- if(!valid.has(selected))selected=manage()?roomRows[0]?.id||shared.at(-1)?.id||'':'';
+ // An open room never preselects a picture. Only a click or an explicit presentation fills the frame.
+ if(!valid.has(selected))selected='';
+ if(fullscreenThumb&&valid.get(fullscreenThumb.id)!==fullscreenThumb.version){
+  fullscreenThumb=null;if(dialog.open)dialog.close();
+ }
  const key=JSON.stringify(roomRows.map(r=>[r.id,r.version,r.title,manage()]));
  if(thumbKey!==key){thumbKey=key;strip.replaceChildren(...roomRows.map(r=>thumbnail(r,manage())));}
- const other=extra(),otherBox=$('.eg-presented');
- const nextExternal=other?other.id+'|'+other.version:'';
- if(nextExternal!==externalKey){
-  externalKey=nextExternal;
-  otherBox.querySelector('.eg-thumbs').replaceChildren(...(other?[thumbnail(other)]:[]));
- }
- otherBox.hidden=!other;
- const sharedBox=$('.eg-shared'), nextShared=JSON.stringify(shared.map(r=>[r.id,r.version,r.title]));
- if(nextShared!==sharedKey){sharedKey=nextShared;sharedBox.querySelector('.eg-thumbs').replaceChildren(...shared.map(r=>thumbnail(r)));}
- sharedBox.hidden=!shared.length;
  const msg=$('.eg-no-room');msg.hidden=roomRows.length>0;
  msg.textContent=galleryFailed?'Kunde inte läsa rummets bilder.':pendingRoom?'Hämtar bilder …':area()?(manage()?'Det finns inga bilder i rummet.':'Inga delade bilder i rummet.'):'Det finns inga rum med tillgängliga bilder.';
  paintSelected();
@@ -168,15 +169,6 @@ function thumbnail(row,manager=false){
   mark.title='Delad med spelarna';tile.append(mark);
  }
  void load(row).then(url=>{if(url&&b.isConnected)img.src=url;});return tile;
-}
-function readShared(){
- const feed=window.aleaPresentedImages?.()||{rows:[],live:'',revision:-1};
- shared=feed.rows;
- const next=feed.revision+'|'+feed.live;
- if(feed.live&&next!==liveToken&&shared.some(r=>r.id==='material:'+feed.live)){
-  if(!manage() && (!presented || liveToken)){requestedWindow='';selected='material:'+feed.live;}liveToken=next;
- }
- if(!feed.live)liveToken=next;
 }
 function sync(mapClickId){
  const authenticated=!!centralCampaignId&&!!activeUser()&&document.getElementById('loginScreen').classList.contains('hidden');
@@ -212,7 +204,7 @@ function sync(mapClickId){
  const free=Boolean(requestedAdventureMap(maps));
  control('follow').setAttribute('aria-pressed',String(!free));control('free').setAttribute('aria-pressed',String(free));
  control('free').disabled=!activeCampaignMap;control('follow').disabled=!campaignActiveMapId;
- readShared();paintPhotos();void ensureArt();
+ paintPhotos();void ensureArt();
 }
 function chooseRoom(id){
  const nextKey=mapKey+'|'+id;
@@ -311,17 +303,15 @@ root.onclick=e=>{
  else if(action==='free' && activeCampaignMap){adventureRequestedMap={campaign:centralCampaignId,id:activeCampaignMap.id};sync();picker.focus();}
 };
 picker.onchange=()=>{void selectAdventureMap(picker.value,{free:true});};
-window.addEventListener('alea:presented-images',()=>{if(!root.hidden){readShared();paintPhotos();}});
-// Folder changes are signalled by Galadriel. Recheck the authorized history
-// after returning to a tab and during long sessions if a signal was missed.
-let checkingHistory=false;
-async function recheckHistory(){
- if(document.hidden||checkingHistory||(!usable()&&!presented))return;
- checkingHistory=true;
- try{await Promise.all([window.refreshExplorerPresentedImages?.(),recheckPresented()]);}finally{checkingHistory=false;}
+// Recheck only an explicit SL presentation after reconnecting or returning to the tab.
+let checkingPresentation=false;
+async function recheckPresentation(){
+ if(document.hidden||checkingPresentation||!presented)return;
+ checkingPresentation=true;
+ try{await recheckPresented();}finally{checkingPresentation=false;}
 }
-document.addEventListener('visibilitychange',recheckHistory);
-window.setInterval(recheckHistory,30000);
+document.addEventListener('visibilitychange',recheckPresentation);
+window.setInterval(recheckPresentation,30000);
 const lifecycle=new MutationObserver(sync);
 for(const el of [page,work,holder,document.getElementById('loginScreen')])lifecycle.observe(el,{attributes:true,attributeFilter:['class']});
 window.setInterval(async()=>{
