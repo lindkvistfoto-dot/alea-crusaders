@@ -429,3 +429,43 @@
   position:absolute; inset:24% 7% 9% var(--news-copy-start,40%); padding:0;
   align-content:center; background:none;
 }
+
+/* Only the subject moves. Keep artwork frames, headlines and hit areas fixed. */
+@media (prefers-reduced-motion:no-preference) {
+  .chronicle-grid .chronicle-card:first-child > img,
+  .chronicle-grid .chronicle-card:first-child > .chronicle-spell-art > img {
+    --chronicle-lift-scale:1.025;
+    --chronicle-lift-y:0%;
+    transform-origin:53% 55%;
+    transition:scale 370ms cubic-bezier(.2,.65,.25,1);
+  }
+  .chronicle-grid .chronicle-card:not(:first-child):is([data-news-desk="personer"],[data-news-desk="utmarkelser"]) > img {
+    --chronicle-lift-scale:1.05;
+    --chronicle-lift-y:-3%;
+    transform-origin:50% 70%;
+    transition:scale 320ms cubic-bezier(.2,.65,.25,1), translate 320ms cubic-bezier(.2,.65,.25,1);
+  }
+  .chronicle-grid .chronicle-card:not(:first-child):is([data-news-desk="personer"],[data-news-desk="utmarkelser"]) {
+    transition:box-shadow 260ms ease;
+  }
+  .chronicle-grid .chronicle-card:first-child:focus-visible > img,
+  .chronicle-grid .chronicle-card:first-child:focus-visible > .chronicle-spell-art > img,
+  .chronicle-grid .chronicle-card:not(:first-child):is([data-news-desk="personer"],[data-news-desk="utmarkelser"]):focus-visible > img {
+    scale:var(--chronicle-lift-scale);
+    translate:0 var(--chronicle-lift-y);
+  }
+  .chronicle-grid .chronicle-card:not(:first-child):is([data-news-desk="personer"],[data-news-desk="utmarkelser"]):focus-visible {
+    box-shadow:0 0 8px #f4a54b37;
+  }
+}
+@media (hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference) {
+  .chronicle-grid .chronicle-card:first-child:hover > img,
+  .chronicle-grid .chronicle-card:first-child:hover > .chronicle-spell-art > img,
+  .chronicle-grid .chronicle-card:not(:first-child):is([data-news-desk="personer"],[data-news-desk="utmarkelser"]):hover > img {
+    scale:var(--chronicle-lift-scale);
+    translate:0 var(--chronicle-lift-y);
+  }
+  .chronicle-grid .chronicle-card:not(:first-child):is([data-news-desk="personer"],[data-news-desk="utmarkelser"]):hover {
+    box-shadow:0 0 8px #f4a54b37;
+  }
+}
