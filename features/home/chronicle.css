@@ -180,11 +180,11 @@
 }
 .chronicle-card.chronicle-weapon-card > .chronicle-weapon-detail {
   position:absolute;z-index:2;pointer-events:none;overflow:hidden;
-  inset:-10% auto 10% 2%;width:36%;
+  inset:-10% auto 10% 6.5%;width:34%;
   mask-image:linear-gradient(to bottom,#000 95%,transparent);
 }
 .chronicle-grid .chronicle-card.chronicle-weapon-card > .chronicle-weapon-detail > img {
-  position:absolute;inset:0 0 auto auto;width:210%;height:210%;
+  position:absolute;inset:0 0 auto auto;width:222%;height:210%;
   max-width:none;max-height:none;object-fit:contain;object-position:top right;
 }
 @media(min-width:901px){
@@ -259,19 +259,173 @@
   background:#211b16e6;color:#f5e8d1;
 }
 
-/* Weapon art extends to 38% of the card. Reserve a gutter before the text
-   without shrinking the cutout or shifting the other desks. */
-.chronicle-card.chronicle-weapon-card:not(:first-child) > .chronicle-copy {
-  position:absolute;
-  inset-block:30% 9%;
-  padding:0;
-  inset-inline-start:40%;
-  inset-inline-end:17%;
+/* Spell news pilot: actual cutout above the existing banner, with a quiet text gutter. */
+.chronicle-grid .chronicle-card.chronicle-spell-card:not(:first-child) {
+  overflow:visible; z-index:1; display:block; min-height:0;
+  width:100%; aspect-ratio:3/1;
+}
+.chronicle-card.chronicle-spell-card > .chronicle-spell-art {
+  position:absolute; pointer-events:none; overflow:hidden;
+}
+.chronicle-card.chronicle-spell-card:not(:first-child) > .chronicle-spell-art {
+  inset:-15% auto 13% 1.1%; width:36.9%;
+  mask-image:linear-gradient(to bottom,#000 88%,transparent);
+}
+.chronicle-grid .chronicle-card.chronicle-spell-card:not(:first-child) > .chronicle-spell-art > img {
+  position:absolute; inset:0 auto auto 50%; transform:translateX(-50%);
+  width:120%; height:130%; max-width:none; max-height:none;
+  object-fit:contain; object-position:center top;
+  filter:drop-shadow(0 3px 4px #0b1014c9) drop-shadow(0 0 7px #8bd1da55);
+}
+/* Antimagi's broad vortex needs room for the visible edge of its arc. */
+.chronicle-grid .chronicle-card.chronicle-spell-card[data-spell-news="antimagi"]:not(:first-child) > .chronicle-spell-art {
+  mask-image:linear-gradient(to bottom,#000 88%,transparent), linear-gradient(to right,#000 94%,transparent);
+  mask-composite:intersect;
+}
+.chronicle-grid .chronicle-card.chronicle-spell-card[data-spell-news="antimagi"]:not(:first-child) > .chronicle-spell-art > img {
+  width:98%; height:118%;
+}
+.chronicle-card.chronicle-spell-card:first-child > .chronicle-spell-art {
+  inset:33% 0 1%; border-radius:3px;
+  mask-image:linear-gradient(to bottom,transparent,#000 17% 86%,transparent);
+}
+.chronicle-grid .chronicle-card.chronicle-spell-card:first-child > .chronicle-spell-art > img {
+  position:absolute; inset:0; width:100%; height:100%; object-fit:cover; object-position:center;
+}
+.chronicle-grid .chronicle-card.chronicle-spell-card:first-child > .chronicle-copy {
+  z-index:1; inset:5% 10% auto; padding:0; gap:3px; background:none;
+  text-shadow:0 2px 6px #101015,0 1px 3px #101015;
+}
+@media (max-width:560px) {
+  .chronicle-grid .chronicle-card.chronicle-spell-card:first-child .chronicle-copy > strong {
+    font-size:clamp(27px,8vw,42px);
+  }
+}
+@media (min-width:901px) {
+  /* The desktop master includes a decorative frame in its background image. */
+  .chronicle-card.chronicle-spell-card:first-child > .chronicle-spell-art {inset-inline:1.75%}
+}
+.chronicle-card.chronicle-spell-card img[hidden] {display:none}
+
+/* Cool grimoire: the square illustration remains intact within the frame. */
+#arcaneChronicleDialog.chronicle-spell-reader {
+  border:1px solid #97774980; border-radius:10px;
+  background:radial-gradient(ellipse at 50% 12%,#242c30,#17191c 60%,#191715);
+}
+.chronicle-spell-reader .chronicle-armory-stage {
+  display:block; position:relative; isolation:isolate; text-align:center;
+  padding:clamp(23px,5vw,39px) clamp(22px,6vw,57px) 2px;
+}
+.chronicle-spell-reader .chronicle-armory-stage::before {
+  content:""; position:absolute; inset:0; z-index:-1;
+  background:url("./chronicle-weapon-master.webp") center top / 100% auto no-repeat;
+  opacity:.46; mask-image:linear-gradient(#000 35%,transparent 100%);
+}
+.chronicle-spell-reader .chronicle-plate {
+  display:block; width:min(100%,410px); height:auto; aspect-ratio:1;
+  margin:auto; object-fit:contain;
+  border:1px solid #c5a5738c; box-shadow:0 8px 26px #05080cd9;
+}
+.chronicle-spell-reader .chronicle-plate[hidden] {display:none}
+.chronicle-spell-reader .chronicle-reading {background:none; padding-top:18px}
+.chronicle-spell-reader .chronicle-reading > small,
+.chronicle-spell-reader .chronicle-reading > h2,
+.chronicle-spell-reader .chronicle-text > strong {
+  display:block; text-align:center; text-wrap:balance;
+}
+.chronicle-spell-reader .chronicle-text > strong {font-weight:400;font-style:italic;color:#d9cbb4}
+.chronicle-spell-reader .chronicle-weapon-facts {border-block:1px solid #a68a5c66;padding:13px 0}
+.chronicle-spell-reader form button {
+  min-height:36px;padding:4px 11px;border:1px solid #d5bd9466;border-radius:20px;
+  background:#211b16ed;color:#f5e8d1;
 }
 
-/* Keep the weapon teaser in the quiet space before the right-hand illustration. */
-.chronicle-card.chronicle-weapon-card:not(:first-child) > .chronicle-copy > span {
-  max-inline-size:min(21ch,67%);
-  text-wrap:balance;
-  overflow-wrap:anywhere;
+
+/* The round skill seal overlaps only the left edge of the desk frame. */
+.chronicle-grid .chronicle-card.chronicle-skill-card:not(:first-child) {
+  display:block; min-height:0; width:100%; aspect-ratio:3/1; overflow:visible; z-index:1;
+}
+.chronicle-grid .chronicle-card.chronicle-skill-card:not(:first-child) > img {
+  position:absolute; inset:11% auto 11% clamp(-15px,-3.6%,-7px); width:26%; height:78%;
+  object-fit:contain; object-position:center; border:0; border-radius:0;
+  filter:drop-shadow(0 3px 4px #150f07c7);
+}
+#arcaneChronicleDialog.chronicle-skill-reader {
+  border:1px solid #aa855579; border-radius:10px;
+  background:radial-gradient(ellipse at 50% 12%,#372c22,#1a1713 64%,#171411);
+}
+.chronicle-skill-reader .chronicle-armory-stage {
+  display:block; position:relative; isolation:isolate; text-align:center;
+  padding:clamp(23px,5vw,39px) clamp(22px,6vw,57px) 2px;
+}
+.chronicle-skill-reader .chronicle-armory-stage::before {
+  content:""; position:absolute; inset:0; z-index:-1;
+  background:url("./chronicle-weapon-master.webp") center top / 100% auto no-repeat;
+  opacity:.46; mask-image:linear-gradient(#000 35%,transparent 100%);
+}
+.chronicle-skill-reader .chronicle-plate {
+  display:block; width:min(100%,410px); height:auto; aspect-ratio:1;
+  margin:auto; object-fit:contain; border:1px solid #c5a5738c;
+  box-shadow:0 8px 26px #050403d9;
+}
+.chronicle-skill-reader .chronicle-plate[hidden] {display:none}
+.chronicle-skill-reader .chronicle-reading {background:none; padding-top:18px}
+.chronicle-skill-reader .chronicle-reading > small,
+.chronicle-skill-reader .chronicle-reading > h2,
+.chronicle-skill-reader .chronicle-text > strong {
+  display:block; text-align:center; text-wrap:balance;
+}
+.chronicle-skill-reader .chronicle-text > strong {font-weight:400;font-style:italic;color:#d9cbb4}
+.chronicle-skill-reader form button {
+  min-height:36px;padding:4px 11px;border:1px solid #d5bd9466;border-radius:20px;
+  background:#211b16ed;color:#f5e8d1;
+}
+
+/* Start each small card's copy just after its subject instead of centering it in empty space. */
+.chronicle-grid .chronicle-card.chronicle-news-themed:not(:first-child) > .chronicle-copy {
+  inset:30% 25% 12% var(--news-copy-start,31%);
+  grid-template-columns:minmax(0,1fr);
+}
+.chronicle-card.chronicle-weapon-card {--news-copy-start:38.5%}
+.chronicle-card.chronicle-spell-card {--news-copy-start:39.5%}
+.chronicle-card.chronicle-skill-card {--news-copy-start:32%}
+.chronicle-card[data-news-desk="utmarkelser"] {--news-copy-start:36%}
+
+/* The medal hangs across both horizontal edges, without changing the card height. */
+.chronicle-card[data-news-desk="utmarkelser"]:not(:first-child) {
+  overflow:visible; z-index:1;
+}
+.chronicle-card[data-news-desk="utmarkelser"]:not(:first-child) > img {
+  inset:-15% auto -15% -1%; width:35%; height:130%;
+  object-fit:contain; object-position:center;
+}
+
+.chronicle-grid .chronicle-card.chronicle-news-themed:not(:first-child) .chronicle-copy > strong {
+  font-size:clamp(13px,1.35vw,22px); line-height:1.08; overflow-wrap:anywhere;
+  display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden;
+}
+.chronicle-grid .chronicle-card.chronicle-news-themed:not(:first-child) .chronicle-copy > span {
+  font-size:clamp(10px,.92vw,14px); overflow-wrap:anywhere;
+}
+@media (max-width:900px) {
+  .chronicle-grid {gap:8px}
+  /* Correct for transparent top/bottom margins in the published 3:1 art.
+     The decorative frames occupy about 82% of each card after adjustment. */
+  .chronicle-card.chronicle-news-themed:not(:first-child) {
+    background-size:100% var(--news-frame-scale,100%);
+  }
+  .chronicle-card[data-news-desk="besvarjelser"],
+  .chronicle-card[data-news-desk="personer"] {--news-frame-scale:108%}
+  .chronicle-card[data-news-desk="utmarkelser"],
+  .chronicle-card[data-news-desk="spelvarlden"] {--news-frame-scale:91%}
+}
+@media (min-width:561px) and (max-width:900px) {
+  .chronicle-grid {grid-auto-rows:auto}
+  .chronicle-card:first-child {min-height:230px}
+  .chronicle-card:not(:first-child):not(.chronicle-news-themed) {min-height:125px}
+}
+
+.chronicle-grid .chronicle-card:is(.chronicle-spell-card,.chronicle-skill-card,.chronicle-weapon-card):not(:first-child):not(.chronicle-news-themed) > .chronicle-copy {
+  position:absolute; inset:24% 7% 9% var(--news-copy-start,40%); padding:0;
+  align-content:center; background:none;
 }

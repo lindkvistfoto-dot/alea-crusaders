@@ -14,7 +14,7 @@ test('a late session edition keeps the reader open until sign-out', async () => 
   vi.stubGlobal('MutationObserver', class { observe() {} });
   vi.stubGlobal('document', {
     getElementById: id => nodes[id],
-    createElement: () => ({ dataset: {}, append() {}, setAttribute() {}, addEventListener() {} }),
+    createElement: () => ({ dataset: {}, classList: { add() {} }, append() {}, setAttribute() {}, addEventListener() {} }),
     addEventListener() {},
   });
   try {

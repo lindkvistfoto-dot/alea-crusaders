@@ -25,7 +25,7 @@ test('desktop lead reuses the article and only requests square art at desktop wi
     replaceChildren(...cards) { this.cards = cards; this.firstElementChild = cards[0]; },
   };
   const dialogNodes = { img: {}, small: {}, h2: {}, '.chronicle-text': { replaceChildren() {} } };
-  const dialog = { querySelector: key => dialogNodes[key], addEventListener() {}, showModal: vi.fn() };
+  const dialog = { classList: { toggle: vi.fn() }, querySelector: key => dialogNodes[key], addEventListener() {}, showModal: vi.fn() };
   const nodes = { chronicleGrid: grid, arcaneChronicleDialog: dialog, loginScreen: { classList: { contains: () => true } } };
   const viewport = { matches: false, addEventListener(_, listener) { this.change = listener; } };
   const key = 'arcane-news-square-' + leadBackground(edition(stories, null)[0].id);
@@ -35,7 +35,7 @@ test('desktop lead reuses the article and only requests square art at desktop wi
   vi.stubGlobal('window', { dbJson, matchMedia: () => viewport });
   vi.stubGlobal('document', { getElementById: id => nodes[id], createElement: makeNode, addEventListener() {} });
   vi.stubGlobal('MutationObserver', class { observe() {} });
-  vi.stubGlobal('Image', class { set src(_) { this.onload(); } });
+  vi.stubGlobal('Image', class { set src(_) { this.onload?.(); } });
   try {
     await import('../features/home/chronicle.js');
     expect(grid.cards).toHaveLength(5);

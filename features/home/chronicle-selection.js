@@ -45,3 +45,23 @@ export function weaponEdition(stories, weapons, session, seed) {
   else ranked.push(weapon);
   return ranked;
 }
+
+
+// Keep paused desks in the story catalogue. Each active desk gets at most one
+// card; headline position and stories still follow the existing edition seed.
+export const activeNewsDesks = Object.freeze(['Personer', 'Vapen', 'Besvärjelser', 'Färdigheter', 'Utmärkelser']);
+
+export function newsEdition(stories, weapons, session, seed) {
+  const available = stories.flatMap(story => {
+    const category = story.category === 'Rollpersoner' ? 'Personer' : story.category;
+    if (!activeNewsDesks.includes(category) || category === 'Vapen') return [];
+    return [category === story.category ? story : { ...story, category }];
+  });
+  const selected = weaponEdition(available, weapons, session, seed);
+  const seen = new Set();
+  return selected.filter(story => {
+    if (seen.has(story.category)) return false;
+    seen.add(story.category);
+    return true;
+  });
+}
