@@ -14,9 +14,8 @@ const newsKeys = {
 };
 const desktop = window.matchMedia?.('(min-width: 901px)');
 const newsAssets = new Map();
-// Design review only. The normal edition selector and spell cards stay unchanged.
-const previewMode = new URLSearchParams(location.search).get('spell-news-preview');
-const pilots = {
+// Editorial details for the stories in the current spell catalogue.
+const spellArticles = {
   antimagi: {
     title: 'När magin slocknar', leadTitle: 'Antimagi', bannerTitle: 'Antimagi', bannerDeck: 'Förbannelsen bröts.',
     deck: 'Antimagi upphäver annan magi.',
@@ -30,10 +29,7 @@ const pilots = {
     tale: 'På natten då valven under Kandra spärrades av lade Odran Stjärnfall Mörkerväg över sin följeslagare. Han väntade i en nisch tills vaktens lykta gled förbi. Först när muren åter låg i mörker tog han de sista stegen mot trappan.'
   }
 };
-const previewSpell = previewMode === 'lead' || previewMode === 'banner' ? 'antimagi' :
-  previewMode === 'morkervag' ? 'morkervag' : '';
-const skillPreview = new URLSearchParams(location.search).get('skill-news-preview') === 'spara';
-const skillPilot = {
+const trackingArticle = {
   title: 'Spåra',
   deck: 'Det sista spåret berättade en annan historia.',
   bannerDeck: 'Avtrycket gav svaret.',
@@ -41,36 +37,41 @@ const skillPilot = {
   legend: 'Fotspåret vid färjeläget',
   tale: 'Sällskapet trodde att kuriren hade tagit färjan från Kandra. Men under bryggan hittade Caelion Dimmspår ett avtryck av den lagade stöveln, med tån vänd uppströms. Han följde strandkanten i stället. Kuriren satt ännu under alarna med brevet innanför rocken.'
 };
-let skillSquare;
-function skillIllustration() {
-  if (!skillSquare) {
+const skillKeys = { 'Spåra': 'spara', 'Grottorientering': 'grottorientering' };
+const skillSquares = new Map();
+function skillIllustration(key) {
+  if (!skillSquares.has(key)) {
     const pending = Promise.resolve().then(() => window.dbJson(
-      'rule_skills?select=id,illustration_path&id=eq.spara&limit=1'
+      'rule_skills?select=id,illustration_path&id=eq.' + encodeURIComponent(key) + '&limit=1'
     )).then(async rows => {
       const row = rows?.[0];
       const path = row?.illustration_path;
-      if (row?.id !== 'spara' || !window.aleaSkillArt?.validPath(path, row.id, 'illustration')) {
-        throw Error('Spåras kvadratiska illustration saknas');
+      if (row?.id !== key || !window.aleaSkillArt?.validPath(path, key, 'illustration')) {
+        throw Error('Färdighetens illustration saknas');
       }
       const response = await mapStorageFetch('object/alea-skill-art/' + path.split('/').map(encodeURIComponent).join('/'), {method:'GET'});
-      if (!response.ok) throw Error('Spåras illustration kunde inte hämtas');
+      if (!response.ok) throw Error('Färdighetens illustration kunde inte hämtas');
       const blob = await response.blob();
       if (!blob.size || !blob.type.startsWith('image/')) throw Error('Ogiltig illustration');
       return URL.createObjectURL(blob);
     });
-    skillSquare = pending;
-    pending.catch(() => { if (skillSquare === pending) skillSquare = undefined; });
+    skillSquares.set(key, pending);
+    pending.catch(() => { if (skillSquares.get(key) === pending) skillSquares.delete(key); });
   }
-  return skillSquare;
+  return skillSquares.get(key);
 }
-function readSkillPilot(image, text, serial) {
-  const technique = node('section', '');
-  technique.append(node('h3', 'Att läsa ett spår'), node('p', skillPilot.description));
-  const lore = node('section', '');
-  lore.className = 'chronicle-ereb-story';
-  lore.append(node('small', 'Berättelse från Ereb Altor'), node('h3', skillPilot.legend), node('p', skillPilot.tale));
-  text.replaceChildren(node('strong', skillPilot.deck), technique, lore);
-  void skillIllustration().then(async url => {
+function readSkill(story, image, text, serial) {
+  if (story.id === 'Spåra') {
+    const technique = node('section', '');
+    technique.append(node('h3', 'Att läsa ett spår'), node('p', trackingArticle.description));
+    const lore = node('section', '');
+    lore.className = 'chronicle-ereb-story';
+    lore.append(node('small', 'Berättelse från Ereb Altor'), node('h3', trackingArticle.legend), node('p', trackingArticle.tale));
+    text.replaceChildren(node('strong', story.deck), technique, lore);
+  } else {
+    text.replaceChildren(node('strong', story.deck), ...story.body.map(p => node('p', p)));
+  }
+  void skillIllustration(story.skillNews).then(async url => {
     const ready = new Image();
     ready.src = url;
     await ready.decode();
@@ -78,11 +79,11 @@ function readSkillPilot(image, text, serial) {
     image.src = url;
     image.hidden = false;
   }).catch(error => {
-    if (openedArticle === serial) console.warn('Skill news preview art could not load.', error);
+    if (openedArticle === serial && dialog.open) console.warn('ARCANE NEWS skill illustration unavailable.', error);
   });
 }
 const spellRows = new Map();
-function pilotRow(key) {
+function spellRow(key) {
   if (!spellRows.has(key)) {
     const pending = Promise.resolve().then(() => window.dbJson(
       'rule_spells?select=spell_key,illustration_path,illustration_wide_path,cutout_path,range_text,duration_text,psy_cost_text&spell_key=eq.' + encodeURIComponent(key) + '&limit=1'
@@ -95,9 +96,9 @@ function pilotRow(key) {
   }
   return spellRows.get(key);
 }
-async function pilotImage(image, key, kind, isCurrent) {
+async function loadSpellImage(image, key, kind, isCurrent) {
   try {
-    const row = await pilotRow(key);
+    const row = await spellRow(key);
     const art = window.aleaSpellArt;
     const {path} = art.artFor(row, kind);
     const url = await art.resolveUrl(path);
@@ -110,12 +111,12 @@ async function pilotImage(image, key, kind, isCurrent) {
     image.hidden = false;
     image.closest('.chronicle-spell-card')?.classList.add('chronicle-spell-art-ready');
   } catch (error) {
-    if (isCurrent()) console.warn('Spell news preview art could not load.', error);
+    if (isCurrent()) console.warn('ARCANE NEWS spell illustration unavailable.', error);
   }
 }
 let openedArticle = 0;
-function readPilot(story, image, text, serial) {
-  const pilot = pilots[story.id];
+function readSpell(story, image, text, serial) {
+  const article = spellArticles[story.id];
   const facts = node('section', '');
   facts.className = 'chronicle-weapon-facts';
   const values = node('div', 'Hämtar grundvärden …');
@@ -123,9 +124,9 @@ function readPilot(story, image, text, serial) {
   facts.append(node('h3', 'Grundvärden i spelet'), values);
   const lore = node('section', '');
   lore.className = 'chronicle-ereb-story';
-  lore.append(node('small', 'Berättelse från Ereb Altor'), node('h3', pilot.legend), node('p', pilot.tale));
-  text.replaceChildren(node('strong', story.deck), node('p', story.body[0]), facts, lore);
-  void pilotRow(story.id).then(row => {
+  lore.append(node('small', 'Berättelse från Ereb Altor'), node('h3', article.legend), node('p', article.tale));
+  text.replaceChildren(node('strong', story.deck), ...story.body.map(p => node('p', p)), facts, lore);
+  void spellRow(story.id).then(row => {
     if (openedArticle !== serial) return;
     const list = node('dl', '');
     for (const [label, value] of [['Räckvidd', row.range_text], ['Varaktighet', row.duration_text], ['Kostnad', row.psy_cost_text]]) {
@@ -136,21 +137,17 @@ function readPilot(story, image, text, serial) {
     }
     values.replaceChildren(list);
   }).catch(() => { if (openedArticle === serial) values.textContent = 'Grundvärdena kunde inte hämtas.'; });
-  void pilotImage(image, story.id, 'illustration', () => openedArticle === serial && dialog.open);
+  void loadSpellImage(image, story.id, 'illustration', () => openedArticle === serial && dialog.open);
 }
-function pilotEdition(cards) {
-  const spell = stories.find(story => story.id === previewSpell);
-  const skill = skillPreview ? stories.find(story => story.id === 'Spåra') : null;
-  const next = cards.filter(story => story.category !== spell?.category && story.category !== skill?.category);
-  if (spell) next.splice(previewMode === 'lead' ? 0 : 1, 0, {...spell, ...pilots[spell.id], spellPilot: true});
-  if (skill) next.splice(spell && previewMode !== 'lead' ? 2 : 1, 0, {...skill, ...skillPilot, skillPilot: true});
-  // Preserve both pilot desks and the reserved weapon slot.
-  while (next.length > 5) {
-    const removable = next.findLastIndex(story => !story.spellPilot && !story.skillPilot && !story.weapon_image_path);
-    if (removable < 0) break;
-    next.splice(removable, 1);
+function presentStory(story) {
+  if (story.category === 'Besvärjelser' && Object.hasOwn(spellArticles, story.id)) {
+    return {...story, ...spellArticles[story.id], spellNews: true};
   }
-  return next;
+  if (story.category === 'Färdigheter' && Object.hasOwn(skillKeys, story.id)) {
+    const copy = story.id === 'Spåra' ? trackingArticle : {};
+    return {...story, ...copy, skillNews: skillKeys[story.id]};
+  }
+  return story;
 }
 function loadNewsAssets(square) {
   if (!newsAssets.has(square)) {
@@ -231,24 +228,24 @@ function weaponFacts(story) {
 function read(story, src) {
   const isWeapon = Boolean(story.weapon_image_path);
   const serial = ++openedArticle;
-  dialog.classList.toggle('chronicle-spell-reader', Boolean(story.spellPilot));
-  dialog.classList.toggle('chronicle-skill-reader', Boolean(story.skillPilot));
+  dialog.classList.toggle('chronicle-spell-reader', Boolean(story.spellNews));
+  dialog.classList.toggle('chronicle-skill-reader', Boolean(story.skillNews));
   dialog.classList?.toggle('chronicle-weapon-reader', isWeapon);
   const illustration = dialog.querySelector('img');
-  if ((isWeapon || story.spellPilot || story.skillPilot) && !illustration.parentElement.classList.contains('chronicle-armory-stage')) {
+  if ((isWeapon || story.spellNews || story.skillNews) && !illustration.parentElement.classList.contains('chronicle-armory-stage')) {
     const stage = node('div', '');
     stage.className = 'chronicle-armory-stage';
     illustration.before(stage);
     stage.append(illustration);
   }
-  setArticleImage(illustration, story, story.spellPilot || story.skillPilot ? '' : src);
-  if (story.spellPilot) illustration.alt = 'Illustration: ' + (story.id === 'antimagi' ? 'Antimagi' : 'Mörkerväg');
-  if (story.skillPilot) illustration.alt = 'Illustration: Spåra';
-  dialog.querySelector('small').textContent = isWeapon ? 'Arcane News · Vapen' : story.spellPilot || story.skillPilot ? 'Arcane News · ' + story.category : story.category;
+  setArticleImage(illustration, story, src);
+  if (story.spellNews) illustration.alt = 'Illustration: ' + (story.id === 'antimagi' ? 'Antimagi' : 'Mörkerväg');
+  if (story.skillNews) illustration.alt = 'Illustration: ' + story.id;
+  dialog.querySelector('small').textContent = isWeapon ? 'Arcane News · Vapen' : (story.spellNews || story.skillNews) ? 'Arcane News · ' + story.category : story.category;
   dialog.querySelector('h2').textContent = story.title;
   const text = dialog.querySelector('.chronicle-text');
-  if (story.spellPilot) readPilot(story, illustration, text, serial);
-  else if (story.skillPilot) readSkillPilot(illustration, text, serial);
+  if (story.spellNews) readSpell(story, illustration, text, serial);
+  else if (story.skillNews) readSkill(story, illustration, text, serial);
   else if (isWeapon) {
     text.replaceChildren(node('strong', story.deck), weaponFacts(story));
     for (const [kind, heading, content] of [
@@ -277,16 +274,16 @@ function render(session, campaign) {
   if (seed === issueKey) return;
   issueKey = seed;
   const edition = newsEdition(stories, weaponStories, session, seed);
-  const cards = (previewSpell || skillPreview ? pilotEdition(edition) : edition).map((story, index) => {
+  const cards = edition.map(presentStory).map((story, index) => {
     const button = document.createElement('button');
     button.type = 'button';
     const isWeapon = Boolean(story.weapon_image_path);
     button.className = isWeapon ? 'chronicle-card chronicle-weapon-card' : 'chronicle-card';
-    if (story.spellPilot) {
+    if (story.spellNews) {
       button.classList.add('chronicle-spell-card');
       button.dataset.spellNews = story.id;
     }
-    if (story.skillPilot) button.classList.add('chronicle-skill-card');
+    if (story.skillNews) button.classList.add('chronicle-skill-card');
     if (['arcane-banner-skymning', 'arcane-trophy-room-v2.2'].includes(story.id)) button.dataset.landscape = '';
     button.setAttribute('aria-haspopup', 'dialog');
     const src = isWeapon ? weaponImageUrl(story) : verifiedHonorImageUrl(story);
@@ -297,13 +294,13 @@ function render(session, campaign) {
     copy.className = 'chronicle-copy';
     const teaser = index > 0 ? (story.bannerDeck ?? story.deck) : story.deck;
     copy.append(node('small', story.category), node('strong', (index > 0 ? story.bannerTitle : story.leadTitle) ?? story.title), node('span', teaser));
-    if (story.spellPilot) {
+    if (story.spellNews) {
       const art = node('span', '');
       art.className = 'chronicle-spell-art';
       art.setAttribute('aria-hidden', 'true');
       art.append(image);
       button.append(art, copy);
-      void pilotImage(image, story.id, index === 0 ? 'wide' : 'cutout', () => button.isConnected);
+      void loadSpellImage(image, story.id, index === 0 ? 'wide' : 'cutout', () => button.isConnected);
     } else if (isWeapon && index > 0) {
       const detail = node('span', '');
       detail.className = 'chronicle-weapon-detail';
@@ -337,7 +334,6 @@ async function refresh() {
     grid.replaceChildren();
     return;
   }
-  if (previewSpell || skillPreview) { render(null, 'news-design-preview'); return; }
   const campaign = typeof centralCampaignId === 'undefined' ? null : centralCampaignId;
   if (issueKey === undefined || !campaign) render(null, campaign);
   if (!campaign) return;
