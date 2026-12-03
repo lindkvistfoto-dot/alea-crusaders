@@ -12,7 +12,7 @@ function adventureCanManage(){return gm&&!adventurePlayerPreview}
 function requestedAdventureMap(){return null}
 const ALEA_SUPABASE_CONFIG={endpoint:path=>path};
 let campaignMapAreas=[{id:'door',name:'Porten',location_id:'r1',status:'explored'},{id:'cellar',name:'Källaren',location_id:'r2',status:'explored'},{id:'secret',name:'Hemligt rum',location_id:'r3',status:'hidden'}];
-const images=[{id:'a',title:'Portbild',location_id:'r1',storage_path:'port.svg',player_visible:true},{id:'b',title:'Nyckel',location_id:'r1',storage_path:'key.svg',player_visible:false},{id:'c',title:'Källarbild',location_id:'r2',storage_path:'cellar.svg',player_visible:true},{id:'d',title:'Spoiler',location_id:'r3',storage_path:'secret.svg',player_visible:false}];
+const images=[{id:'a',title:'Portbild',location_id:'r1',storage_path:'port.svg',player_visible:true},{id:'b',title:'Nyckel',location_id:'r1',storage_path:'key.svg',player_visible:false},{id:'e',title:'Portvakten',location_id:'r1',storage_path:'guard.svg',player_visible:false},{id:'c',title:'Källarbild',location_id:'r2',storage_path:'cellar.svg',player_visible:true},{id:'d',title:'Spoiler',location_id:'r3',storage_path:'secret.svg',player_visible:false}];
 window.fixture={images,calls:[],switchToPlayer(){adventurePlayerPreview=true;window.aleaExplorerGallery.sync();}};
 async function dbJson(path,req){
  fixture.calls.push(path);
@@ -23,6 +23,7 @@ async function dbJson(path,req){
  if(path.startsWith('rpc/command_arcane_reveal')){
   if(!adventureCanManage())throw Error('Endast SL');
   const data=JSON.parse(req.body), row=images.find(x=>x.id===data.p_picture);
+  await new Promise(resolve=>setTimeout(resolve,200));
   fixture.action=data.p_action;
   if(data.p_action==='share_only')row.player_visible=true;
   if(data.p_action==='revoke')row.player_visible=false;
@@ -32,6 +33,6 @@ async function dbJson(path,req){
  return [];
 }
 function encodeStoragePath(s){return s}
-function locationAssetStorageFetch(){return fetch('./picture.svg')}
+function locationAssetStorageFetch(target){return fetch(target.includes('key.svg')?'./portrait.svg':'./picture.svg')}
 </script>
 <script src="/features/material/map-image-gallery.js"></script><script type="module" src="/features/map/explorer-gallery.js"></script>
