@@ -4,6 +4,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest';
 
 const migration = readFileSync(new URL('../supabase/migrations/20261204050000_chronicle_detailed_event_ledger.sql', import.meta.url), 'utf8');
 const statistics = readFileSync(new URL('../supabase/migrations/20261204052000_chronicle_character_statistics.sql', import.meta.url), 'utf8');
+const playStatistics = readFileSync(new URL('../supabase/migrations/20261204120000_chronicle_play_statistics.sql', import.meta.url), 'utf8');
 const uuid = (n) => '00000000-0000-0000-0000-' + String(n).padStart(12, '0');
 const campaign = uuid(1), otherCampaign = uuid(2), session = uuid(3), combat = uuid(4), map = uuid(5);
 const hero = uuid(6), skeleton = uuid(7), orc = uuid(8), monster1 = uuid(9), monster2 = uuid(10);
@@ -33,6 +34,16 @@ beforeAll(async () => {
   await db.exec(`
     create role anon; create role authenticated;
     create schema private;
+    create schema auth;
+    create function auth.uid() returns uuid language sql stable as $$
+      select nullif(current_setting('app.player_id',true),'')::uuid $$;
+    create table public.characters(id uuid primary key,campaign_id uuid,owner_id uuid,name text);
+    create table public.game_session_participants(session_id uuid,campaign_id uuid,character_id uuid);
+    create table public.campaign_journal_entries (
+      id uuid primary key, campaign_id uuid, event_type text, title text, outcome text,
+      details jsonb, created_by uuid default auth.uid()
+    );
+
     grant usage on schema private to authenticated;
     create function private.is_admin() returns boolean language sql stable as $$
       select nullif(current_setting('app.role',true),'') = 'admin' $$;
@@ -41,6 +52,7 @@ beforeAll(async () => {
         nullif(current_setting('app.campaign',true),'') = $1::text $$;
     create table public.campaigns (id uuid primary key);
     create table public.game_sessions (id uuid primary key,campaign_id uuid not null,status text,session_date date);
+    grant select on public.game_sessions, public.game_session_participants to authenticated;
     create table public.combat_instances (id uuid primary key,campaign_id uuid,session_id uuid,map_id uuid);
     create table public.combatants (
       id uuid primary key, combat_id uuid, campaign_id uuid, source_type text, source_id uuid,
@@ -67,6 +79,7 @@ beforeAll(async () => {
   `);
   await db.exec(migration);
   await db.exec(statistics);
+  await db.exec(playStatistics);
 }, 30_000);
 afterAll(async () => db?.close());
 
@@ -170,4 +183,48 @@ test('raw and effective history are read-only and restricted to a GM of the camp
 test('removing a combat does not silently erase the durable facts', async () => {
   await db.query('delete from public.combat_instances where id=$1',[combat]);
   expect(await facts('combat.defeat')).toHaveLength(1);
+});
+
+
+test('attributes final journal rolls by verified character and live game meeting; skips old, mismatched and unowned entries', async () => {
+  const who = uuid(25), stranger=uuid(26);
+  await db.exec(`set app.role='player'; set app.player_id='${who}'; update public.game_sessions set status='active' where id='${session}';
+    insert into public.characters values ('${player}','${campaign}','${who}','Astrid'),
+      ('${stranger}','${otherCampaign}','${who}','Other'),
+      ('${uuid(27)}','${campaign}','${stranger}','Not owned');
+    insert into public.game_session_participants values ('${session}','${campaign}','${player}');`);
+  async function journal(id, kind, actor, extra, outcome='perfect') {
+    await db.query('insert into public.campaign_journal_entries (id,campaign_id,event_type,title,outcome,details) values ($1,$2,$3,$4,$5,$6) on conflict do nothing',
+      [uuid(id),campaign,kind,kind,outcome,JSON.stringify({first:1,confirmation:5,fv:12,...extra, ...(actor===undefined?{}:{chronicle:{version:1,character_id:actor,skill_key:'tracking',spell_key:'light'}})})]);
+  }
+  await journal(31,'skill',player,{});
+  await journal(31,'skill',player,{});
+  await journal(32,'skill',stranger,{});
+  await journal(33,'skill',undefined,{});
+  await journal(34,'skill',uuid(27),{});
+  await journal(35,'spell',player,{roll:17},'fail');
+  await journal(36,'dice',null,{rolls:[{sides:20,value:14}],total:14},'');
+  await db.query("update public.game_sessions set status='paused' where id=$1",[session]);
+  await journal(37,'skill',player,{});
+  expect(await facts('play.skill_resolved')).toMatchObject([
+    {actor_source_id:player,session_id:session,payload:{skill_key:'tracking',result:{first:1,confirmation:5,fv:12,outcome:'perfect'}}},
+    {actor_source_id:player,session_id:null},
+  ]);
+  await db.exec(`set app.role='gm'; set app.campaign='${campaign}'`);
+  const stats=(scope,id)=>rows('select * from public.chronicle_character_statistics($1,$2,$3)',[player,scope,id]);
+  expect(await stats('session',session)).toEqual(expect.arrayContaining([
+    {metric:'skill_checks',dimension:'skill_key',dimension_value:'tracking',total:1},
+    {metric:'sessions_attended',dimension:null,dimension_value:null,total:1},
+    {metric:'sessions_with_activity',dimension:null,dimension_value:null,total:1},
+    {metric:'spells',dimension:'spell_key',dimension_value:'light',total:1},
+  ]));
+  expect(await stats('career',null)).toContainEqual({metric:'skill_checks',dimension:null,dimension_value:null,total:2});
+  const summary=()=>rows('select * from public.chronicle_session_statistics($1)',[session]);
+  await db.exec(`set role authenticated; set app.role='gm'; set app.campaign='${otherCampaign}'`);
+  try {
+    expect(await summary()).toEqual([]);
+    expect(await stats('career',null)).toEqual([]);
+    await db.exec(`set app.campaign='${campaign}'`);
+    expect(await summary()).toMatchObject([{skill_checks:1,spells:2,free_dice_rolls:1,participants:1}]);
+  } finally {await db.exec('reset role')}
 });
