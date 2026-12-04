@@ -3,6 +3,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 
 const migration = readFileSync(new URL('../supabase/migrations/20261204050000_chronicle_detailed_event_ledger.sql', import.meta.url), 'utf8');
+const statistics = readFileSync(new URL('../supabase/migrations/20261204052000_chronicle_character_statistics.sql', import.meta.url), 'utf8');
 const uuid = (n) => '00000000-0000-0000-0000-' + String(n).padStart(12, '0');
 const campaign = uuid(1), otherCampaign = uuid(2), session = uuid(3), combat = uuid(4), map = uuid(5);
 const hero = uuid(6), skeleton = uuid(7), orc = uuid(8), monster1 = uuid(9), monster2 = uuid(10);
@@ -65,6 +66,7 @@ beforeAll(async () => {
       ('${foreignCombatant}','${combat}','${otherCampaign}','monster','${monster1}','Dolt mål','{}',2,3);
   `);
   await db.exec(migration);
+  await db.exec(statistics);
 }, 30_000);
 afterAll(async () => db?.close());
 
@@ -130,10 +132,31 @@ test('logs session status changes but not no-op updates', async () => {
   ]);
 });
 
+test('rebuilds career, campaign, session and combat stats without double-counting spell damage or foes', async () => {
+  const stat = (scope, scopeId, id=player) => rows(
+    'select * from public.chronicle_character_statistics($1,$2,$3)',[id,scope,scopeId]);
+  for (const [scope, id] of [['career',null],['campaign',campaign],['session',session],['combat',combat]]) {
+    expect(await stat(scope,id)).toEqual(expect.arrayContaining([
+      {metric:'defeats',dimension:'target_race',dimension_value:'Skelett',total:1},
+      {metric:'attacks',dimension:null,dimension_value:null,total:1},
+      {metric:'net_damage',dimension:null,dimension_value:null,total:21},
+      {metric:'spells',dimension:null,dimension_value:null,total:1},
+    ]));
+  }
+  expect(await stat('campaign',otherCampaign)).toEqual([]);
+  expect(await stat('career',null,uuid(100))).toEqual([]);
+  expect(await stat('nonsense',combat)).toEqual([]);
+  await put(uuid(19),{result:attack()});
+  try {
+    expect((await stat('career',null)).filter(x=>x.metric==='defeats' && x.dimension===null)).toMatchObject([{total:1}]);
+  } finally { await db.query('delete from public.combat_actions where id=$1',[uuid(19)]); }
+});
+
 test('raw and effective history are read-only and restricted to a GM of the campaign', async () => {
   await db.exec("set role authenticated; set app.role='gm'; set app.campaign='"+otherCampaign+"'");
   try {
     expect(await facts('combat.defeat')).toHaveLength(0);
+    expect(await rows('select * from public.chronicle_character_statistics($1)',[player])).toEqual([]);
     await db.exec("set app.campaign='"+campaign+"'; set app.role='player'");
     expect(await rows('select * from public.chronicle_events')).toHaveLength(0);
     await db.exec("set app.role='gm'");

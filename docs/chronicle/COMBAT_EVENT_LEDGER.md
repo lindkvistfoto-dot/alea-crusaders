@@ -54,3 +54,18 @@ migration with a disposable Postgres database (PGlite), including replay/undo,
 multiple targets, nonfatal damage, sessions and access isolation. After DEV
 deployment, verify the migration first, then resolve and undo a controlled
 attack in a test campaign before treating the ledger as a source of badges.
+
+## First statistics API
+
+`chronicle_character_statistics(character_id, scope, scope_id)` returns
+observed totals for career, campaign, speltillfälle (`session`), or combat. It
+runs as the caller, so a GM's career query includes only campaigns they may
+inspect. No row means no recorded evidence, not proof of zero.
+
+The first metrics are attacks (including by weapon), hits, parry and spell
+attempts, perfect rolls, fumbles, reported net damage, and distinct defeats.
+Defeats can be grouped by the captured monster key or target race; repeated
+downings of the same combatant in one encounter do not inflate the total. The
+first use case is the eventual Skelett badge: a career query for defeats in
+target race `Skelett`, with thresholds 1/10/25 applied by the badge evaluator
+when it is implemented. No award rule is installed by this migration.
