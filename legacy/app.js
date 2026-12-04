@@ -4568,7 +4568,7 @@ async function openMapLocationInfoByArea(areaId,keepToken,fromMapClick=false){
   window.aleaAdventureFigures?.mountRoomObjects?.(p,a);
  }
 }
-const DICE_SIDES=[3,4,6,8,10,20,100];let diceSelection={3:0,4:0,6:0,8:0,10:0,20:0,100:0},diceReturn='home',diceRolling=false,diceRollContext=null;
+const DICE_SIDES=[3,4,6,8,10,20,100];let diceSelection={3:0,4:0,6:0,8:0,10:0,20:0,100:0},diceReturn='home',diceRolling=false,diceRollContext=null,diceJournalContext=null;
 function renderDicePicker(){let el=$('diceTypes');if(!el)return;el.innerHTML=DICE_SIDES.map(s=>{let n=diceSelection[s]||0;return `<div class="die-pick ${n?'active':''}"><div class="die-icon quick-drag-source" data-die="${s}" onpointerdown="startQuickDieDrag(event,${s})" title="Dra T${s} till skålen för snabbslag"><span class="poly-die d${s}">T${s}</span></div><div class="die-count"><button type="button" onclick="changeDieCount(${s},-1)" aria-label="Minska antal T${s}">−</button><b>${n}</b><button type="button" onclick="changeDieCount(${s},1)" aria-label="Öka antal T${s}">+</button></div></div>`}).join('')}
 function changeDieCount(s,d){diceSelection[s]=Math.max(0,Math.min(20,(diceSelection[s]||0)+d));renderDicePicker()}
 function clearDiceSelection(){DICE_SIDES.forEach(s=>diceSelection[s]=0);renderDicePicker()}
@@ -4635,6 +4635,7 @@ async function quickRollSingleDie(s){
    if(!rawRoll)throw new Error('Ogiltigt eller saknat 3D-resultat');
    let raw=Number(rawRoll.value),value=s===3?Math.ceil(raw/2):raw;
    $('diceResult').innerHTML=`<div class="expr">1T${s}</div><div>${value}</div><div class="total">Totalt: ${value}</div>`;
+   recordFreeDiceRoll([{sides:s,value,sourceSides:physical,sourceValue:raw}],value);
    diceRolling=false;$('rollDiceBtn').disabled=false;return;
   }catch(e){console.error('Snabbslag i 3D misslyckades, använder SVG-reserv',e)}
  }
@@ -4644,9 +4645,10 @@ async function quickRollSingleDie(s){
  stage.innerHTML=`<div class="svg-die d${physical} rolling" style="left:42%;top:36%;--sx:-150px;--sy:-120px;--r0:-60deg;--r1:250deg;--r2:480deg;--r3:650deg;--r4:780deg;--rf:4deg" title="T${s}: ${value}">${dieSvg(physical,raw)}</div>`;
  await new Promise(r=>setTimeout(r,1650));stage.querySelector('.svg-die')?.classList.remove('rolling');
  $('diceResult').innerHTML=`<div class="expr">1T${s}</div><div>${value}</div><div class="total">Totalt: ${value}</div>`;
+ recordFreeDiceRoll([{sides:s,value,sourceSides:physical,sourceValue:raw}],value);
  diceRolling=false;$('rollDiceBtn').disabled=false;
 }
-function openDice(context=null){diceRollContext=context;diceReturn=!$('combatPage').classList.contains('hidden')?'combat':(!$('mapPage').classList.contains('hidden')?'map':(!$('view').classList.contains('hidden')?'view':(!$('admin').classList.contains('hidden')?'admin':'home')));['home','view','admin','mapPage','combatPage'].forEach(id=>$(id).classList.add('hidden'));$('dicePage').classList.remove('hidden');$('back').classList.add('hidden');$('editBtn').classList.add('hidden');$('cancelEditBtn').classList.add('hidden');renderDicePicker();requestAnimationFrame(()=>requestAnimationFrame(()=>window.alea3dPrepare?.()))}
+function openDice(context=null){diceRollContext=context;diceReturn=!$('combatPage').classList.contains('hidden')?'combat':(!$('mapPage').classList.contains('hidden')?'map':(!$('view').classList.contains('hidden')?'view':(!$('admin').classList.contains('hidden')?'admin':'home')));diceJournalContext={campaign_id:centralCampaignId,character_id:context||diceReturn==='view'?current?._dbId||null:null,actor_name:context||diceReturn==='view'?current?.identity?.namn||'':''};['home','view','admin','mapPage','combatPage'].forEach(id=>$(id).classList.add('hidden'));$('dicePage').classList.remove('hidden');$('back').classList.add('hidden');$('editBtn').classList.add('hidden');$('cancelEditBtn').classList.add('hidden');renderDicePicker();requestAnimationFrame(()=>requestAnimationFrame(()=>window.alea3dPrepare?.()))}
 const BASE_ID_MAP={STY:'Styrka',FYS:'Fysik',STO:'Storlek',SMI:'Smidighet',INT:'Intelligens',PSY:'Psykisk kraft',KAR:'Karisma'};
 function skillRollTarget(sk,r=findRuleSkill(sk)){
  let fv=Number(sk?.fv);
@@ -4773,7 +4775,8 @@ function renderResolvedSkillRoll(ctx,outcome,second=null){
  $('diceResult').innerHTML=skillRollContextLine(ctx)+seq+'<div class="roll-outcome '+meta.cls+'">'+expertOutcomeHtml(outcome)+'</div>'+(skillOutcomeEarnsErf(outcome)?'<div id="skillErfAward" class="skill-erf-award">Kontrollerar ERF…</div>':'');
  ctx.skillPhase='done';ctx.skillOutcome=outcome;ctx.skillSecondRoll=second;
  window.aleaJournalRecord?.({event_type:'skill',title:ctx.skillName||'Färdighetsslag',
-  actor_name:current?.identity?.namn||'',outcome,
+  actor_name:diceJournalContext?.actor_name||'',outcome,
+  chronicle:{...diceJournalContext,skill_key:ctx.skillId||null},
   message:'1T20: '+ctx.skillFirstRoll+(second==null?'':' · Kontroll: '+second)+' · FV '+ctx.target+' · '+(expertOutcomePresentation(outcome).label||outcome),
   details:{first:ctx.skillFirstRoll,confirmation:second,fv:ctx.target,difficulty:ctx.difficulty,modifier:ctx.modifier}});
  if(skillOutcomeEarnsErf(outcome))awardErfFromSkillRoll(ctx,outcome)
@@ -4924,7 +4927,8 @@ function rollSpell(i,effectGrade=1){
  if(effectGrade>psy){alert(psy>0?'Du har inte tillräckligt med PSY för den effektgraden.':'Du har inga PSY-poäng kvar.');return}
  let name=sp.name||'Besvärjelse';
  DICE_SIDES.forEach(s=>diceSelection[s]=0);diceSelection[20]=1;
- openDice({type:'spell',spellIndex:i,spellName:name,target:fv,effectGrade});
+ const rule=findRuleSpell(sp);
+ openDice({type:'spell',spellIndex:i,spellName:name,spellKey:rule?.spell_key||rule?.id||null,target:fv,effectGrade});
  $('diceResult').innerHTML=`<div class="dice-context">Besvärjelse: <b>${escAttr(name)}</b> · FV <b>${fv}</b> · Effektgrad <b>${effectGrade}</b> · kostnad <b>${effectGrade} PSY</b></div><div class="muted">1T20 förbereds…</div>`;
  scheduleAutomaticDiceRoll();
 }
@@ -4934,7 +4938,8 @@ function renderDiceRollResult(rolls,total){
   let ctx=diceRollContext,target=Number(ctx.target),roll=Number(rolls[0].value),valid=validDieValue(roll,20),ok=valid&&Number.isFinite(target)&&roll<=target,eg=Math.max(1,Number(ctx.effectGrade)||1);
   let psyText=Number.isFinite(Number(ctx.psyAfter))?` · PSY <b>${ctx.psyBefore} → ${ctx.psyAfter}</b>`:'',outcome=ok?'success':'fail';$('diceResult').innerHTML=`<div class="dice-context">Besvärjelse: <b>${escAttr(ctx.spellName)}</b> · FV <b>${target}</b> · Effektgrad <b>${eg}</b>${psyText}</div><div class="expr">1T20</div><div>${roll}</div>`+'<div class="roll-outcome '+outcome+'">'+expertOutcomeHtml(outcome)+'</div>';
   window.aleaJournalRecord?.({event_type:'spell',title:ctx.spellName||'Besvärjelse',
-   actor_name:current?.identity?.namn||'',outcome,
+   actor_name:diceJournalContext?.actor_name||'',outcome,
+   chronicle:{...diceJournalContext,spell_key:ctx.spellKey||null},
    message:'1T20: '+roll+' · FV '+target+' · EG '+eg+' · PSY '+(ctx.psyBefore??'—')+' → '+(ctx.psyAfter??'—')+' · '+(ok?'Lyckat':'Misslyckat'),
    details:{roll,fv:target,effect_grade:eg,psy_before:ctx.psyBefore,psy_after:ctx.psyAfter}});
   return;
@@ -4945,8 +4950,14 @@ function renderDiceRollResult(rolls,total){
   handleSkillDieResult(ctx,roll);return;
  }
  $('diceResult').innerHTML=`<div class="expr">${diceExpression(rolls)}</div><div>${detail}</div><div class="total">Totalt: ${total}</div>`;
- window.aleaJournalRecord?.({event_type:'dice',title:'Tärningsslag',actor_name:current?.identity?.namn||activeUser()?.name||'',
-  message:diceExpression(rolls)+' = '+total+' ('+detail+')',details:{rolls,total}});
+ recordFreeDiceRoll(rolls,total);
+}
+function recordFreeDiceRoll(rolls,total){
+ const detail=rolls.map(r=>r.value).join(' + ');
+ const journal=diceJournalContext;
+ window.aleaJournalRecord?.({event_type:'dice',title:'Tärningsslag',actor_name:journal?.actor_name||activeUser()?.name||'',
+  chronicle:journal,message:diceExpression(rolls)+' = '+total+' ('+detail+')',
+  details:{rolls:rolls.map(({sides,value,sourceSides,sourceValue})=>({sides,value,sourceSides,sourceValue})),total}});
 }
 function closeDice(){$('dicePage').classList.add('hidden');if(diceReturn==='combat'){$('combatPage').classList.remove('hidden')}else if(diceReturn==='map'){$('mapPage').classList.remove('hidden')}else if(diceReturn==='view'&&current){$('view').classList.remove('hidden');$('back').classList.remove('hidden');$('editBtn').classList.remove('hidden')}else if(diceReturn==='admin'&&activeUser()?.admin){$('admin').classList.remove('hidden')}else{$('home').classList.remove('hidden');renderCards()}}
 function secureDie(sides){let max=0x100000000-(0x100000000%sides),a=new Uint32Array(1),v;do{crypto.getRandomValues(a);v=a[0]}while(v>=max);return(v%sides)+1}

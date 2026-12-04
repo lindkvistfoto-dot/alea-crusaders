@@ -63,10 +63,17 @@ async function jRefresh(){
 }
 async function jRecord(ev){
  if(!jAuth()||!ev||!['skill','spell','dice','note'].includes(ev.event_type))return;
+ const details=ev.details&&typeof ev.details==='object'?{...ev.details}:{};
+ // The database independently verifies character ownership and meeting scope.
+ if(ev.chronicle&&['skill','spell','dice'].includes(ev.event_type)){
+  if(ev.chronicle.campaign_id!==jCampaign())return;
+  const {character_id,skill_key,spell_key}=ev.chronicle;
+  details.chronicle={version:1,character_id,skill_key,spell_key};
+ }
  const data={campaign_id:jCampaign(),event_type:ev.event_type,title:String(ev.title||'Händelse').slice(0,180),
   message:String(ev.message||'').slice(0,2000),actor_name:String(ev.actor_name||'').slice(0,160),
   outcome:String(ev.outcome||'').slice(0,50),player_visible:ev.player_visible!==false,
-  details:ev.details&&typeof ev.details==='object'?ev.details:{}};
+  details};
  await dbJson('campaign_journal_entries',{method:'POST',headers:{Prefer:'return=minimal'},body:JSON.stringify(data)});
  void jRefresh();
 }
