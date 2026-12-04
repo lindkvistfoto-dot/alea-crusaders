@@ -110,3 +110,38 @@
  #spellCodexModal #spellCodexTitle.is-scrolling .spell-codex-title-viewport{overflow-x:auto;scrollbar-width:none}
  #spellCodexModal #spellCodexTitle.is-scrolling .spell-codex-title-viewport::-webkit-scrollbar{display:none}
 }
+
+/* The rollperson view uses the same Codex as Admin, with an in-play stat strip. */
+#spellCodexModal.spell-codex-player > .modal{padding:0}
+#spellCodexModal.spell-codex-player .spell-codex-hero:not(.has-art){display:none}
+#spellCodexModal.spell-codex-player .spell-codex-hero.is-square img{
+ width:auto;max-width:100%;margin-inline:auto
+}
+#spellCodexModal.spell-codex-player .spell-codex-stats{padding-bottom:8px}
+#spellCodexModal.spell-codex-player .spell-codex-facts{padding-top:0}
+#spellCodexModal.spell-codex-player .spell-codex-description{
+ background:#dfc495 url("../skills/codex-assets/parchment-neutral.webp") center/100% 100% no-repeat
+}
+#spellCodexModal.spell-codex-player .spell-codex-description h4{
+ margin:18px 0 5px;color:#3d2b1a;font:700 16px/1.2 Georgia,serif
+}
+#spellCodexModal.spell-codex-player .spell-codex-description .spell-codex-reference{
+ margin-top:17px;font-size:13px;color:#634d35
+}
+@media(max-width:560px){
+ #spellCodexModal.spell-codex-player .modalhead{grid-template-columns:29% minmax(0,1fr) 29%}
+ #spellCodexModal.spell-codex-player .spell-codex-stats{
+  grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,2fr) minmax(0,1.35fr)
+ }
+ #spellCodexModal.spell-codex-player .spell-codex-facts{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #spellCodexModal.spell-codex-player .spell-codex-stat{min-height:48px}
+}
+#spellCodexModal.spell-codex-player .spell-codex-hero:not(.is-square)::after{
+ content:"";position:absolute;inset:0;pointer-events:none;
+ background:url("../skills/codex-assets/wide-frame.svg") center/100% 100% no-repeat
+}
+@media(max-width:560px){
+ #spellCodexModal.spell-codex-player .modalhead{--spell-icon-size:clamp(62px,21vw,82px)}
+ #spellCodexModal.spell-codex-player .spell-codex-icon{left:4.5%}
+ #spellCodexModal.spell-codex-player .modalclose{right:4.5%;width:clamp(54px,16vw,66px);height:clamp(54px,16vw,66px)}
+}
