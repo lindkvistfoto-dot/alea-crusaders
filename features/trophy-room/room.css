@@ -226,7 +226,7 @@ main:has(> #trophyRoomPage:not(.hidden)){
 
 /* A shared center for award and badge. Stars get space above the badge without moving its center. */
 #arcaneHonorInspector .arcane-honor-inspector-art{
- width:48%;aspect-ratio:1;display:grid;place-items:center;overflow:visible;
+ width:54%;aspect-ratio:1;display:grid;place-items:center;overflow:visible;
 }
 #arcaneHonorInspector .arcane-honor-inspector-object{
  position:relative;width:100%;height:100%;aspect-ratio:1;
@@ -250,8 +250,8 @@ main:has(> #trophyRoomPage:not(.hidden)){
  color:#f6cb62;font-size:clamp(12px,2vw,25px);letter-spacing:.12em;
  text-shadow:0 2px 3px #000,0 0 6px #3d260a;
 }
-#arcaneHonorInspector[data-honor-kind="badge"] .arcane-honor-inspector-art{width:38%}
+#arcaneHonorInspector[data-honor-kind="badge"] .arcane-honor-inspector-art{width:52%}
 #arcaneHonorInspector[data-honor-kind="badge"] .arcane-honor-inspector-stars{
- bottom:auto;top:-23%;left:50%;right:auto;transform:translateX(-50%);
+ bottom:calc(100% + 4px);top:auto;left:50%;right:auto;transform:translateX(-50%);
  width:max-content;white-space:nowrap;
 }
