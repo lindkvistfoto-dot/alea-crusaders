@@ -141,7 +141,7 @@ function openHonorInspector(kind,data,trigger){
  d.querySelector('#arcaneHonorInspectorTitle').textContent=data.name||'';
  d.querySelector('.arcane-medal-display-type').textContent=kind==='award'?'Utmärkelse':'Badge';
  d.querySelector('.arcane-medal-display-description').textContent=data.description||'';
- d.querySelector('.arcane-medal-display-reason').textContent=kind==='award'?(root.ArcaneAwardRenderer.TIER_LABELS[data.tier] || 'Valör ej registrerad')+' · Antal: '+data.count:(data.stars?'Guldstjärnor: '+data.stars:'Ingen stjärnnivå registrerad');
+ d.querySelector('.arcane-medal-display-reason').textContent=kind==='award'?(root.ArcaneAwardRenderer.TIER_LABELS[data.tier] || 'Valör ej registrerad')+' · Antal: '+data.count:((data.tier&&root.ArcaneAwardRenderer.TIER_LABELS[data.tier]?'Nivå: '+root.ArcaneAwardRenderer.TIER_LABELS[data.tier]+' · ':'')+(data.stars?'Guldstjärnor: '+data.stars:'Ingen stjärnnivå registrerad'));
  const art=d.querySelector('.arcane-honor-inspector-art');art.replaceChildren();
  const clone=data.art.cloneNode(true);clone.classList.add('arcane-honor-inspector-object');clone.removeAttribute('style');art.append(clone);
  if(kind==='badge' && data.stars){
@@ -179,7 +179,7 @@ async function renderBadges(){
  if(!dbId||typeof root.dbJson!=='function')return;
  try{
   const [grants,definitions,variants]=await Promise.all([
-   root.dbJson('arcane_trophy_public_grants?select=honor_id,character_id,earned_gold_stars&character_id=eq.'+encodeURIComponent(dbId)),
+   root.dbJson('arcane_trophy_public_grants?select=honor_id,character_id,earned_gold_stars,award_tier&character_id=eq.'+encodeURIComponent(dbId)),
    root.dbJson('arcane_trophy_public_definitions?select=id,name,description,category,status,visibility,published_variant_id,image_asset_id,badge_frame_assets&category=eq.badge'),
    root.dbJson('arcane_trophy_public_variants?select=id,honor_id,status,allow_overhang,image_asset_id')
   ]);
@@ -187,9 +187,11 @@ async function renderBadges(){
   const grantByHonor=new Map((grants||[]).map(g=>[String(g.honor_id),g]));
   const variantsById=new Map((variants||[]).map(v=>[String(v.id),v]));
   const awarded=(definitions||[]).filter(d=>grantByHonor.has(String(d.id))&&d.category==='badge'&&d.status==='active'&&d.visibility==='public').sort((a,b)=>String(a.name).localeCompare(String(b.name),'sv')).slice(0,9);
+  const tierFrames={bronze:'arcane-badge-frame-patinated-bronze',silver:'arcane-badge-frame-polished-silver',gold:'arcane-badge-frame-gold'};
+  const badgeFrameKey=d=>tierFrames[grantByHonor.get(String(d.id))?.award_tier]||d.badge_frame_assets?.[d.published_variant_id];
   const urls=await trophyImageUrls(awarded.flatMap(d=>[
    variantsById.get(String(d.published_variant_id))?.image_asset_id||d.image_asset_id,
-   d.badge_frame_assets?.[d.published_variant_id], STAR_KEY
+   badgeFrameKey(d), STAR_KEY
   ]));
   if(seq!==badgeSequence)return;
   // Reserve nine positions; render each awarded badge only once.
@@ -202,7 +204,7 @@ async function renderBadges(){
    slot.title=d.name;
    const selected=d.published_variant_id;
    const variant=variantsById.get(String(selected));
-   const frameKey=d.badge_frame_assets?.[selected];
+   const frameKey=badgeFrameKey(d);
    const reliefUrl=urls.get(variant?.image_asset_id||d.image_asset_id);
    const frameUrl=urls.get(frameKey);
    const art=document.createElement('div');art.className='trophy-room-badge-art'+(variant?.allow_overhang?' is-overhanging':'');
@@ -217,7 +219,7 @@ async function renderBadges(){
     root.ArcaneAwardRenderer.mountStars(marker,stars,starUrl);
     slot.append(marker);
    }
-   activateHonorSlot(slot,'badge',{name:d.name,description:d.description,stars,starUrl,art});
+   activateHonorSlot(slot,'badge',{name:d.name,description:d.description,stars,starUrl,tier:grantByHonor.get(String(d.id))?.award_tier,art});
    wall.append(slot);
   }
   wall.hidden=awarded.length===0;draw();
