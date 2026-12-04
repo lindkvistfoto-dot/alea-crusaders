@@ -424,7 +424,9 @@
   background:radial-gradient(circle,#39291c,#120d0a);
   box-shadow:0 0 0 3px #392316,0 2px 12px #0009;
 }
-.combat-turn-panel .combat-turn-portrait img{width:100%;height:100%;object-fit:cover}
+/* The gold circle clips the ordinary portrait; do not inherit hex clipping. */
+.combat-turn-panel .combat-turn-portrait :is(img,b){clip-path:none}
+.combat-turn-panel .combat-turn-portrait img{width:100%;height:100%;object-fit:cover;object-position:center}
 .combat-turn-panel .combat-turn-identity{align-self:center;z-index:2}
 .combat-turn-panel .combat-turn-vitals>div{padding-block:5px}
 @media(min-width:700px){
