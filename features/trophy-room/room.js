@@ -125,7 +125,7 @@ function openHonorInspector(kind,data,trigger){
   const art=makeElement('div','arcane-honor-inspector-art');cushion.append(art);
   const parchment=makeElement('section','arcane-medal-display-parchment'),story=makeElement('div','arcane-medal-display-story');
   const title=makeElement('h2','arcane-medal-display-title');title.id='arcaneHonorInspectorTitle';
-  story.append(title,makeElement('p','arcane-medal-display-type'),makeElement('p','arcane-medal-display-description'),makeElement('p','arcane-medal-display-reason'));
+  story.append(makeElement('p','arcane-medal-display-type'),title,makeElement('p','arcane-medal-display-description'),makeElement('p','arcane-medal-display-reason'));
   parchment.append(story);frame.append(cushion,parchment);
   const close=makeElement('button','arcane-medal-display-close','×');close.type='button';close.setAttribute('aria-label','Stäng visning');close.addEventListener('click',()=>d.close());
   d.append(close,frame);d.addEventListener('click',e=>{if(e.target===d)d.close()});
