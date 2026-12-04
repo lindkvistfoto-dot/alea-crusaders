@@ -1,0 +1,37 @@
+*{box-sizing:border-box}
+:root{color-scheme:dark;--gold:#e4c384;--cream:#f7ecd9;--muted:#c9b698;--line:#684b2d;--paper:#241a16;background:#130f0d;color:var(--cream);font-family:system-ui,sans-serif}
+body{margin:0;background:radial-gradient(ellipse at 60% 0%,#3b271a 0%,transparent 54%);min-height:100vh}
+main{width:min(980px,100%);margin:auto;padding:clamp(16px,4vw,48px)}
+header{padding:10px 0 23px;border-bottom:1px solid var(--line);margin-bottom:20px}
+.brand,.flag,.step{font-size:.72rem;letter-spacing:.15em;font-weight:700;color:var(--gold)}
+.flag{margin-top:12px;display:inline-block;border:1px solid #977144;border-radius:20px;padding:5px 10px}
+h1,h2,h3{font-family:Georgia,serif;color:#f5e1b5}
+h1{font-size:clamp(2.4rem,7vw,4.7rem);font-weight:500;line-height:1;margin:14px 0}
+h2{font-size:clamp(1.45rem,3vw,2rem);font-weight:500;margin:6px 0 16px}
+h3{margin:16px 0 6px}
+p{margin:6px 0;line-height:1.55}
+.surface{display:grid;grid-template-columns:1.35fr 1fr;gap:16px}
+section{min-width:0;background:linear-gradient(145deg,#2c1f19,#1c1511);border:1px solid var(--line);border-radius:11px;padding:clamp(14px,3vw,28px);box-shadow:inset 0 0 0 3px #100c0988,0 6px 20px #0005}
+.choices,.buttons,.utility{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.choices label{display:grid;gap:4px;flex:1 1 124px;font-size:.81rem}
+button,select{font:inherit;color:var(--cream);min-height:44px;background:#31231c;border:1px solid #826045;border-radius:7px;padding:7px 10px}
+button{cursor:pointer;font-size:.88rem}
+button.primary{background:#855c2a;border-color:#c19655}
+button:disabled{opacity:.5;cursor:default}
+button:not(:disabled):hover{background:#533927}
+:focus-visible{outline:2px solid #e8c680;outline-offset:3px}
+#status{min-height:3em;font-size:.92rem;color:var(--gold)}
+.caption,footer{font-size:.83rem;color:var(--muted)}
+.log{font-size:.83rem;max-height:160px;overflow:auto;padding-left:22px}
+.log li{padding:4px 0}
+.log li[data-corrected]{text-decoration:line-through;color:var(--muted)}
+.trophy{text-align:center}
+.medal{--metal:#a28459;width:min(165px,70%);aspect-ratio:1;margin:18px auto;border:5px solid var(--metal);border-radius:50%;display:grid;place-items:center;background:radial-gradient(#172435,#101622 74%);box-shadow:inset 0 0 0 3px #090706,0 0 14px #000}
+.medal svg{width:63%;height:63%}
+.medal[data-tier=empty]{opacity:.66}
+.medal[data-tier=bronze]{--metal:#b48349}
+.medal[data-tier=silver]{--metal:#bdc7c9}
+.medal[data-tier=gold]{--metal:#e4b85e;box-shadow:inset 0 0 0 3px #171107,0 0 22px #ac74364d}
+#tier{font-size:1.23rem;color:var(--gold)}
+footer{margin-top:18px}
+@media(max-width:680px){.surface{grid-template-columns:1fr}}
