@@ -131,8 +131,9 @@ async function syncFX(){
  if(!should){
   fx?.pause();status.textContent=style==='flat'?'Statiskt rutnät':'Stilla ljus';return;
  }
- if(fx){fx.resume();status.textContent='PixiJS · levande ljus';return;}
- if(fxFailed||fxLoading)return;
+ if(fx){fx.resume();status.textContent=fx.label;return;}
+ if(fxFailed){status.textContent='Stilla ljus · grafikreserv';return;}
+ if(fxLoading)return;
  fxLoading=true;
  try{
   const {createEffects}=await import('./effects.js');
@@ -140,7 +141,7 @@ async function syncFX(){
   fx=await createEffects(fxHost,()=>cellById.get(pos.get('astrid')));
   if(destroyed){fx.destroy();fx=null;return;}
   if(!canAnimate()){fx.pause();return;}
-  fx.resume();status.textContent='PixiJS · levande ljus';
+  fx.resume();status.textContent=fx.label;
  }catch(error){fxFailed=true;status.textContent='Stilla ljus · grafikreserv';console.warn('Hexatmosfär inaktiv:',error);}
  finally{fxLoading=false;}
 }
