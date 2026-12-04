@@ -226,7 +226,7 @@ main:has(> #trophyRoomPage:not(.hidden)){
 
 /* A shared center for award and badge. Stars get space above the badge without moving its center. */
 #arcaneHonorInspector .arcane-honor-inspector-art{
- width:48%;aspect-ratio:1;display:grid;place-items:center;overflow:visible;
+ width:54%;aspect-ratio:1;display:grid;place-items:center;overflow:visible;
 }
 #arcaneHonorInspector .arcane-honor-inspector-object{
  position:relative;width:100%;height:100%;aspect-ratio:1;
@@ -250,8 +250,39 @@ main:has(> #trophyRoomPage:not(.hidden)){
  color:#f6cb62;font-size:clamp(12px,2vw,25px);letter-spacing:.12em;
  text-shadow:0 2px 3px #000,0 0 6px #3d260a;
 }
-#arcaneHonorInspector[data-honor-kind="badge"] .arcane-honor-inspector-art{width:38%}
+#arcaneHonorInspector[data-honor-kind="badge"] .arcane-honor-inspector-art{width:52%}
 #arcaneHonorInspector[data-honor-kind="badge"] .arcane-honor-inspector-stars{
- bottom:auto;top:-23%;left:50%;right:auto;transform:translateX(-50%);
+ bottom:calc(100% + 4px);top:auto;left:50%;right:auto;transform:translateX(-50%);
  width:max-content;white-space:nowrap;
 }
+
+/* ARCANE NEWS silhouette for honor detail text; the medal parchment is independent. */
+#arcaneHonorInspector .arcane-medal-display-parchment{
+ --honor-corner:clamp(10px,1.3vw,16px);
+ position:relative;isolation:isolate;display:flex;overflow:hidden;
+ border:0;border-radius:0;
+ background:linear-gradient(143deg,#805832 2%,#eac88d 22%,#806039 58%,#d1a569 92%,#775031);
+}
+#arcaneHonorInspector .arcane-medal-display-parchment,
+#arcaneHonorInspector .arcane-medal-display-parchment::before{
+ clip-path:polygon(var(--honor-corner) 0,calc(100% - var(--honor-corner)) 0,100% var(--honor-corner),100% calc(100% - var(--honor-corner)),calc(100% - var(--honor-corner)) 100%,var(--honor-corner) 100%,0 calc(100% - var(--honor-corner)),0 var(--honor-corner));
+}
+#arcaneHonorInspector .arcane-medal-display-parchment::before{
+ content:"";position:absolute;inset:1.5px;z-index:-1;pointer-events:none;
+ --honor-corner:clamp(9px,calc(1.3vw - 1px),15px);
+ background:radial-gradient(ellipse at 86% 0%,#3c2a1c,#241a14 48%,#17120f 100%);
+}
+#arcaneHonorInspector .arcane-medal-display-story{
+ min-height:0;min-width:0;padding-inline-end:4px;
+ color:#f0dfc7;text-align:left;text-shadow:none;
+}
+#arcaneHonorInspector .arcane-medal-display-type{
+ margin:0 0 .45rem;color:#e3b878;font:600 clamp(11px,1.2vw,13px)/1.3 Georgia,serif;
+ letter-spacing:.13em;
+}
+#arcaneHonorInspector .arcane-medal-display-title{
+ margin:0;color:#fff0d6;font:600 clamp(23px,3vw,37px)/1.12 Georgia,serif;
+}
+#arcaneHonorInspector .arcane-medal-display-description{margin:.65rem 0 0}
+#arcaneHonorInspector .arcane-medal-display-description:empty{display:none}
+#arcaneHonorInspector .arcane-medal-display-reason{margin:.7rem 0 0;color:#dcc49f}
