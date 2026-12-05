@@ -534,12 +534,12 @@
    above the frame. The image wrappers do not move or receive pointer events. */
 @media(min-width:901px){
   #chronicleGrid .chronicle-card[data-news-weapon="weapon-2127090b-4137-4edf-ad44-85bb8109f0c8"]:not(:first-child) > .chronicle-weapon-detail {
-    overflow:visible; clip-path:inset(-26% 0 0); mask-image:none;
+    overflow:visible; clip-path:inset(-26% -10% 0 0); mask-image:none;
   }
   #chronicleGrid .chronicle-card[data-news-weapon="weapon-2127090b-4137-4edf-ad44-85bb8109f0c8"]:not(:first-child) > .chronicle-weapon-detail > img {
-    /* Keep the point inboard at the right and give it room to rise. The
-       shaft exits the lower-left corner, where the wrapper clips it. */
-    inset:10% 5% auto auto; transform-origin:100% 0%;
+    /* The shaft meets the lower-left border around this anchor.
+       Grow around it instead of sliding the whole cutout upward. */
+    inset:10% 5% auto auto; transform-origin:57% 43%;scale:1.10;
   }
   #chronicleGrid .chronicle-person-card:not(:first-child) {
     overflow:visible;
@@ -558,4 +558,11 @@
   #chronicleGrid .chronicle-person-card:not(:first-child):hover > .chronicle-shoulder-art > img {
     scale:1.08; translate:0 -17%;
   }
+}
+
+@media(min-width:901px) and (prefers-reduced-motion:no-preference) {
+  #chronicleGrid .chronicle-card[data-news-weapon="weapon-2127090b-4137-4edf-ad44-85bb8109f0c8"]:not(:first-child):focus-visible > .chronicle-weapon-detail > img {scale:1.14;translate:0 -1%}
+}
+@media(min-width:901px) and (hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference) {
+  #chronicleGrid .chronicle-card[data-news-weapon="weapon-2127090b-4137-4edf-ad44-85bb8109f0c8"]:not(:first-child):hover > .chronicle-weapon-detail > img {scale:1.14;translate:0 -1%}
 }
