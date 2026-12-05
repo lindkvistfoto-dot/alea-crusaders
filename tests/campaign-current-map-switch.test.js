@@ -59,7 +59,7 @@ function activateContext({failUpsert=false,failRefresh=false,viewerOpen=true}={}
    return [];
   }
  };
- vm.runInNewContext(sourceBetween('async function activateCampaignMapById(id){','async function toggleMapPlayerVisibility(id){'),ctx);
+ vm.runInNewContext(sourceBetween('async function activateCampaignMapById(id,detailTravel=null){','async function toggleMapPlayerVisibility(id){'),ctx);
  return {ctx,calls,toasts,alerts,viewed};
 }
 describe('Kampanjkarta – välj en annan aktuell karta (v0.34.89)',()=>{

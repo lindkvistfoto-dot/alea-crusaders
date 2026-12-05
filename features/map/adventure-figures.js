@@ -1,4 +1,4 @@
-import {currentEncounter,startEncounter,displayEncounter,syncEncounterCamera,transitionMessage} from './adventure-encounter.js';
+import {currentEncounter,startEncounter,displayEncounter,finishPausedEncounter,syncEncounterCamera,transitionMessage} from './adventure-encounter.js';
 import {readPanelTurn,renderAdventurePanels} from './adventure-panels.js';
 import {createObjectEditor} from './object-library.js';
 import './adventure-figures.css';
@@ -165,7 +165,8 @@ function renderBoard(v) {
     scenes.map(scene=>'<option value="'+escAttr(scene.id)+'" '+(v.seedScene===scene.id?'selected':'')+'>'+escAttr(scene.name)+'</option>').join('')+'</select></label>':'';
   const fightButton=v?.gm && v.ready && v.session && !v.encounter && !v.pausedEncounter && v.grid ?
     selectScene+'<button class="btn" data-action="start-encounter" '+(v.busy?'disabled':'')+'>'+(v.seedScene&&!v.rows.length?'Flytta scenens figurer hit och starta strid':'Starta strid på kartan')+'</button>':'';
-  const content='<div data-map-controls></div>'+fightButton+(v?.gm?'<section class="slcb-module"><button class="btn" type="button" data-objects-toggle aria-expanded="'+Boolean(v.objects?.active)+'">'+(v.objects?.active?'Avsluta objektredigering':'Objekt')+'</button><div data-object-panel></div></section><section class="slcb-module"><h3>Figurer</h3>'+toolPanel(v)+'</section>'+(v.session&&v.hexLoaded?hexPanel(v.hex):''):'');
+  const finishButton=v?.gm&&v.pausedEncounter?'<button class="btn" type="button" data-action="finish-paused-encounter" '+(v.busy?'disabled':'')+'>Avsluta pausad strid</button>':'';
+  const content='<div data-map-controls></div>'+fightButton+finishButton+(v?.gm?'<section class="slcb-module"><button class="btn" type="button" data-objects-toggle aria-expanded="'+Boolean(v.objects?.active)+'">'+(v.objects?.active?'Avsluta objektredigering':'Objekt')+'</button><div data-object-panel></div></section><section class="slcb-module"><h3>Figurer</h3>'+toolPanel(v)+'</section>'+(v.session&&v.hexLoaded?hexPanel(v.hex):''):'');
   const html=owner?slControlBoardHtml({open:boardOpen,panelId:'adventureFigurePanel',toggle:'aleaAdventureFigures.toggle()',context,panel:boardOpen?content:''}):'<div data-map-controls></div>';
   if(board.htmlSignature!==html){
     const hexExpanded=board.querySelector('.hex-settings details')?.open;
@@ -591,6 +592,11 @@ board.addEventListener('click',async e=>{
   if(!action||!v?.gm)return;
   if(action==='session'){window.openGameSessionPanel();return;}
   if(!ready(v))return;
+  if(action==='finish-paused-encounter'){
+    const id=v.pausedEncounter;if(!id)return;
+    try{await finishPausedEncounter(v);}catch(error){notice(error.message);}
+    return;
+  }
   if(action==='start-encounter'){
     await startMapEncounter(v);
     return;
@@ -645,7 +651,7 @@ document.addEventListener('pointerdown',e=>{
     if(piece&&v.layer.contains(piece)){e.preventDefault();e.stopPropagation();swallowClick=true;selectPiece(v,piece.dataset.figureId);}
     return;
   }
-  if(!ready(v))return;
+  if(!ready(v)||window.aleaDetailMaps?.picking())return;
   if(drag?.mode==='armed'&&viewport.contains(e.target)){
     e.stopPropagation();e.preventDefault();drag.point=point;drag.pointerId=e.pointerId;drag.start=point;
     document.documentElement.setPointerCapture?.(e.pointerId);updatePointer();
@@ -706,7 +712,13 @@ function mountRoomObjects(panel,area){
   const host=document.createElement('section');host.className='map-location-section living-room-objects';
   panel.append(host);view.objects.room(host,area);
 }
-window.aleaAdventureFigures=Object.freeze({sync,syncCamera,refresh,sessionChanged,setGeometry,geometryError,close,toggle,mountRoomObjects});
+function entranceHex(event){
+ const v=view;
+ if(!v?.gm||!v.grid||v.map.id!==activeCampaignMap?.id||!v.objects)return null;
+ const cell=adventureCell(v.map,v.grid,mapPointer(event,v.layer),v.rows,null);
+ return cell&&!v.objects.blocks([cell.x,cell.y])?cell:null;
+}
+window.aleaAdventureFigures=Object.freeze({entranceHex,sync,syncCamera,refresh,sessionChanged,setGeometry,geometryError,close,toggle,mountRoomObjects});
 if(typeof activeCampaignMap!=='undefined' && !page.classList.contains('hidden'))renderMapPanel();
 
 const header=document.querySelector('.alea-app-header');
