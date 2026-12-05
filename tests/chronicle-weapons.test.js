@@ -1,6 +1,6 @@
 import {expect, test} from 'vitest';
 import {stories} from '../features/home/chronicle-issue.js';
-import {weaponEdition, weaponSeed} from '../features/home/chronicle-selection.js';
+import {newsEdition} from '../features/home/chronicle-selection.js';
 import {weaponStories, weaponImageUrl, weaponRuleId, weaponStats} from '../features/home/chronicle-weapons.js';
 
 test('contains one unique illustrated and sourced story per published catalogue weapon', () => {
@@ -21,30 +21,20 @@ test('contains one unique illustrated and sourced story per published catalogue 
   expect(weaponImageUrl(weaponStories[0],'https://dev.example/a')).toBeNull();
 });
 
-test('one slot rotates between sessions while the issue keeps five distinct desks', () => {
-  const session = 'session-27';
-  const seed = weaponSeed('kandra', session);
-  const a = weaponEdition(stories, weaponStories, session, seed);
-  expect(weaponEdition(stories, [...weaponStories].reverse(), session, seed)).toEqual(a);
-  const chosen = Array.from({length:400}, (_, i) => {
-    const s = 'session-' + i;
-    const issue = weaponEdition(stories, weaponStories, s, weaponSeed('kandra', s));
+test('one slot rotates daily through the entire weapon catalogue before repeating', () => {
+  const date = 20787;
+  const a = newsEdition(stories, weaponStories, 'kandra', date);
+  expect(newsEdition(stories, weaponStories.toReversed(), 'kandra', date)).toEqual(a);
+  expect(newsEdition(stories, weaponStories, 'other', date)).not.toEqual(a);
+  const chosen = Array.from({length:61}, (_, i) => {
+    const issue = newsEdition(stories, weaponStories, 'kandra', date + i);
     expect(new Set(issue.map(s => s.category)).size).toBe(5);
     expect(issue.filter(s => s.category === 'Vapen')).toHaveLength(1);
     return issue.find(s => s.category === 'Vapen').id;
   });
-  expect(new Set(chosen).size).toBeGreaterThan(52);
-});
-
-test('no active session uses a daily per-campaign seed without reshuffling on refresh', () => {
-  const d = '2026-12-02';
-  const seed = weaponSeed('kandra', null, d);
-  expect(weaponSeed('kandra', null, d)).toBe(seed);
-  expect(weaponSeed('kandra', null, '2026-12-03')).not.toBe(seed);
-  expect(weaponSeed('other', null, d)).not.toBe(seed);
-  expect(weaponSeed('kandra','active',d)).toBe(weaponSeed('kandra','active','2026-12-03'));
-  expect(weaponEdition(stories,weaponStories,null,seed)).toHaveLength(5);
-  expect(weaponEdition(stories,weaponStories,null,seed).some(x => x.category === 'Vapen')).toBe(true);
+  expect(new Set(chosen.slice(0, 60)).size).toBe(60);
+  expect(chosen[60]).toBe(chosen[0]);
+  for (let i = 1; i < chosen.length; i++) expect(chosen[i]).not.toBe(chosen[i - 1]);
 });
 
 test('all Ereb Altor vignettes have their own headline and a registry identity', () => {

@@ -6,10 +6,9 @@ export const stories = [
     "title": "Evalin Hugger från Caddo",
     "deck": "En anka från Caddo tar plats bland hjältarna.",
     "body": [
-      "Börja med silhuetten. Näbben gör Evalin lätt att känna igen också när figurerna står tätt på kartan. Här kan man studera samma gestalt i större format, med dräktens färger och utrustningens små detaljer synliga.",
+      "Evalins näbb gör henne lätt att känna igen. I porträttet syns några av de små detaljerna som ger hennes gestalt personlighet.",
       "Evalins namn bär med sig en plats. Vid spelbordet kan en fråga om Caddo räcka för att öppna ett samtal: Vad skulle hon känna igen i en främmande hamn, och vad skulle få henne att längta hem?"
-    ],
-    "asset_path": "hermes/system-asset/arcane-hero-class-evalin/fa8bb32263fddc582e0eb9ba52ccd807aa9543f255bb4aee6050f38fa1b33e59.webp"
+    ]
   },
   {
     "id": "arcane-banner-skymning",
@@ -60,12 +59,11 @@ export const stories = [
     "id": "arcane-hero-class-lyra",
     "category": "Rollpersoner",
     "title": "Lyra Gråväv",
-    "deck": "Magikern sedd ur kartans perspektiv.",
+    "deck": "Möt magikern bakom besvärjelserna.",
     "body": [
       "När en magiker beskrivs vid bordet hamnar besvärjelserna lätt i förgrunden. Här får Lyra Gråvävs gestalt stå för berättelsen. Betrakta figuren på nära håll och välj den detalj som först skulle fånga en medresenärs blick.",
       "Prova att presentera Lyra för någon som ännu inte sett henne kasta en besvärjelse. Vilket intryck ger hållningen? Vad avslöjar utrustningen? Det är en annan ingång till samma rollperson."
-    ],
-    "asset_path": "hermes/system-asset/arcane-hero-class-lyra/2406037f517ab9e6090e74483540aaa11ca11efcdee6bf4220b33a4e63dea307.webp"
+    ]
   },
   {
     "id": "Grottorientering",
