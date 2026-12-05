@@ -167,3 +167,12 @@ html.adventure-tactical-overlay {overflow:hidden;color-scheme:normal}
 .adventure-tactical-overlay[data-stacked] #combatPage .combat-board-wrap {order:-1;width:100%}
 .adventure-tactical-overlay:not([data-stacked]) #combatPage :is(.combat-left-column,.combat-center-column){display:flex;flex-direction:column}
 .adventure-tactical-overlay .combat-map-svg {touch-action:none}
+
+/* Screen-sized only in the exploration overview; map position is unchanged. */
+.adventure-overview-marker {transform:scale(var(--overview-marker-scale, 1))}
+.adventure-overview-hit {fill:transparent;pointer-events:all}
+.adventure-overview-fill {fill:#241911;stroke:#20140d;stroke-width:2}
+.adventure-overview-portrait {clip-path:circle(50%);pointer-events:none}
+.adventure-overview-initials {fill:#fff0cb;font:bold 12px Georgia,serif;pointer-events:none}
+.adventure-overview-ring {fill:none;stroke:#c6a567;stroke-width:2;pointer-events:none}
+[data-selected] .adventure-overview-ring {stroke:#e6fff6;stroke-width:2.5}
