@@ -116,6 +116,16 @@ body:has(#mapPage:not(.hidden)) main:has(#mapPage) {
   #mapPage [data-mode="battle"][aria-pressed="true"] {--adventure-mode-art:url("../../assets/navigation/combat-active.avif")}
 }
 
+/* Wide monitors already have a black gutter: use it without shrinking the map. */
+@media(min-width:1920px) {
+  #mapPage .mappage:has(.adventure-mode-switch:not([hidden])) {
+    position:relative;display:block;padding-inline-end:0;
+  }
+  #mapPage .adventure-mode-switch:not([hidden]) {
+    position:absolute;inset-block-start:0;inset-inline-start:calc(100% + 12px);width:112px;
+  }
+}
+
 #mapPage aside:not(.in-battle) > .battle-content,
 #mapPage aside.in-battle > .exploration-content {display:none}
 #mapPage .battle-content ol {padding-inline-start:1.6rem}
