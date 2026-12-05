@@ -48,6 +48,19 @@ create or replace function kandra.semantic(rows jsonb) returns jsonb language sq
  select coalesce(jsonb_agg(val order by val),'[]') from
  (select value-array['updated_at','revision'] val from jsonb_array_elements(rows)) s
 $$;
+-- Match the historical absence of award_tier to the migration's explicit NULL.
+-- Do not ignore a stored tier, normalize other fields, or rewrite the baseline.
+create or replace function kandra.baseline_semantic(target regclass, rows jsonb) returns jsonb
+language sql stable set search_path='' as $$
+ select kandra.semantic(case
+  when target=pg_catalog.to_regclass('public.honor_grants')
+   and exists(select from pg_catalog.pg_attribute
+              where attrelid=target and attname='award_tier' and attnum>0 and not attisdropped and not attnotnull)
+  then coalesce((select jsonb_agg(case when item ? 'award_tier' then item
+                                     else item || '{"award_tier":null}'::jsonb end)
+                 from jsonb_array_elements(rows) x(item)), '[]'::jsonb)
+  else rows end)
+$$;
 create or replace function kandra.fingerprint(c uuid,part text default 'all') returns text
 language plpgsql stable as $$
 declare result text;
@@ -88,7 +101,7 @@ end $$;
 -- No RPC or grants. Data changes require serializable isolation and a fresh operator decision.
 create or replace function kandra.reset(c uuid,part text,observed text,confirmation text)
 returns void language plpgsql set search_path='' as $$
-declare a kandra.baseline; item jsonb; child record; used boolean; predicate text; assignments text; field_list text; n int;
+declare a kandra.baseline; item jsonb; child record; used boolean; predicate text; assignments text; field_list text; mismatches text;
 begin
  perform kandra.assert_dev(c);
  if current_setting('transaction_isolation')<>'serializable' or confirmation is distinct from 'ÅTERSTÄLL KANDRA' then
@@ -104,7 +117,7 @@ begin
  for a in select * from kandra.baseline where part='all' or area=part order by case when rel='public.adventure_hex_state'::regclass then 12.5 else ordinal end loop
   -- Reconcile natural notification side effects before restoring sender/recipient history.
   if a.rel='public.messenger_threads'::regclass and part='all' then perform kandra.trim_extras(c,'messages');end if;
-  if kandra.semantic(kandra.rows_for(a.rel,a.scope))=kandra.semantic(a.snapshot) then continue;end if;
+  if kandra.semantic(kandra.rows_for(a.rel,a.scope))=kandra.baseline_semantic(a.rel,a.snapshot) then continue;end if;
   if a.rel='public.combat_instances'::regclass then
    select coalesce(jsonb_agg(x||'{"active_actor_id":null,"active_responder_id":null}'),'[]') into a.snapshot from jsonb_array_elements(a.snapshot) x;
   end if;
@@ -136,9 +149,12 @@ begin
   where base.rel='public.combat_instances'::regclass and f.campaign_id=c and f.id=b.id and
    (f.active_actor_id,f.active_responder_id) is distinct from (b.active_actor_id,b.active_responder_id);
  end if;
- select count(*) into n from kandra.baseline where (part='all' or area=part) and
-   kandra.semantic(kandra.rows_for(rel,scope))<>kandra.semantic(snapshot);
- if n<>0 then raise exception 'Baseline mismatch: entire reset rolled back';end if;
+ select string_agg(rel::text, ', ' order by ordinal) into mismatches
+ from kandra.baseline where (part='all' or area=part) and
+   kandra.semantic(kandra.rows_for(rel,scope))<>kandra.baseline_semantic(rel,snapshot);
+ if mismatches is not null then
+   raise exception 'Baseline mismatch: entire reset rolled back' using detail=mismatches;
+ end if;
 end $$;
 revoke all on all functions in schema kandra from public,anon,authenticated;
 revoke all on all tables in schema kandra from public,anon,authenticated;

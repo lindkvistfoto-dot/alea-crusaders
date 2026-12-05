@@ -112,3 +112,22 @@ it('aborts a fixture-position repair if a foreign row depends on the figure',asy
     expect((await db.query('select figure from dependent_note')).rows).toEqual([{figure:1}]);
   }finally{await db.exec('rollback');}
 });
+
+it('compares historical honor grants before and after the nullable tier migration',async()=>{
+  const compare=async(table,rows)=>{
+    const result=await db.query('select kandra.baseline_semantic($1::regclass,$2::jsonb) as snapshot',[table,JSON.stringify(rows)]);
+    return result.rows[0].snapshot;
+  };
+  const old=[{id:1}],current=[{id:1,award_tier:null}],gold=[{id:1,award_tier:'gold'}];
+  await db.exec('begin');
+  try{
+    expect(await compare('public.campaign_maps',old)).toEqual(old);
+    await db.exec('create table public.honor_grants(id int primary key)');
+    expect(await compare('public.honor_grants',old)).toEqual(old);
+    await db.exec('alter table public.honor_grants add column award_tier text');
+    expect(await compare('public.honor_grants',old)).toEqual(current);
+    expect(await compare('public.honor_grants',current)).toEqual(current);
+    expect(await compare('public.honor_grants',gold)).toEqual(gold);
+    expect(await compare('public.campaign_maps',old)).toEqual(old);
+  }finally{await db.exec('rollback');}
+});
