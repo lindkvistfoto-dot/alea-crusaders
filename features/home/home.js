@@ -14,6 +14,7 @@
   const el = id => document.getElementById(id);
   const landing = el('landing');
   const roster = el('home');
+  const gallery = landing?.querySelector('.chronicle-gallery');
   if (!landing || !roster || typeof window.goHome !== 'function') return;
   const previousGoHome = window.goHome;
   // Load the magazine with its route, independently of the dice renderer.
@@ -89,7 +90,6 @@
     characterMode = false;
     hideOtherPages('landing');
     hideSection(landing, false);
-    pickRandomImage();
     setNavigation();
     window.scrollTo?.(0, 0);
   }
@@ -159,6 +159,10 @@
 
   // Before authentication the app's existing login page remains authoritative.
   hideSection(roster, true);
-  if (currentIndex === -1) pickRandomImage();
+  function loadOpenGallery() {
+    if (gallery?.open && currentIndex === -1) pickRandomImage();
+  }
+  gallery?.addEventListener('toggle', loadOpenGallery);
+  loadOpenGallery();
   reconcile();
 })();
