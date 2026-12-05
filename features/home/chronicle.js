@@ -283,6 +283,7 @@ function render(campaign, day) {
     button.type = 'button';
     const isWeapon = Boolean(story.weapon_image_path);
     button.className = isWeapon ? 'chronicle-card chronicle-weapon-card' : 'chronicle-card';
+    if (isWeapon) button.dataset.newsWeapon = story.id;
     if (story.spellNews) {
       button.classList.add('chronicle-spell-card');
       button.dataset.spellNews = story.id;
