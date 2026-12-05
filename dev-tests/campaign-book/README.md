@@ -1,5 +1,5 @@
 # ARCANE Kampanjboken · isolerad DEV-förhandsvisning
-Öppna grenens Cloudflare Pages-länk med `?kampanjbok=1` och logga in med ett vanligt DEV-konto. Alternativt öppna boken från knappen på förstasidan. Boken följer Aleas aktiva kampanj; den väljer inte egen kampanj. Lokal opt-in: `ALEA_CAMPAIGN_BOOK_PREVIEW=1 npm run dev`. Ordinarie DEV/LIVE-byggen inkluderar inte vyn. Ingen migration eller skrivning.
+Öppna ordinarie DEV eller grenens Cloudflare Pages-länk med `?kampanjbok=1` och logga in med ett vanligt DEV-konto. Alternativt öppna boken från knappen på förstasidan. Boken följer Aleas aktiva kampanj; den väljer inte egen kampanj. Lokal opt-in: `ALEA_CAMPAIGN_BOOK_PREVIEW=1 npm run dev`. Ordinarie DEV inkluderar vyn. LIVE inkluderar den inte. Ingen migration eller skrivning.
  
 Rollpersoner och porträtt hämtas från appens behörighetskontrollerade rollpersonslista. Spelarnamn hämtas endast för kampanjens medlemskonton, endast som visningsnamn. Möten och historiska deltagarnamn kommer från spelmötesregistret. Sammanfattning läses endast för avslutade möten. Antal är exakta med ordinarie RLS; visningen skiljer saknad uppgift från noll. Pågående strider räknas, inte ännu ej startade uppställningar. Utforskade platser är nuläge, inte möteshistorik.
 

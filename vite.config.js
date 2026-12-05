@@ -16,7 +16,7 @@ const cloudflareBranch = process.env.CF_PAGES === "1" ? process.env.CF_PAGES_BRA
 const isDevelopmentBuild = process.env.CF_PAGES === "1"
   ? process.env.CF_PAGES_BRANCH === "development"
   : process.env.ALEA_BUILD_ENV === "development";
-const campaignBookPreview = cloudflareBranch === "preview/campaign-book" ||
+const campaignBookPreview = isDevelopmentBuild || cloudflareBranch === "preview/campaign-book" ||
   (!cloudflareBranch && process.env.ALEA_CAMPAIGN_BOOK_PREVIEW === "1");
 const olympiaReviewBuild = /^(?:repair|fix)\/olympia-/.test(cloudflareBranch || "");
 const developmentOnlyBuildPlugins = (isDevelopmentBuild || olympiaReviewBuild)
