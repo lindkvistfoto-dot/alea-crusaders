@@ -16,6 +16,8 @@ const cloudflareBranch = process.env.CF_PAGES === "1" ? process.env.CF_PAGES_BRA
 const isDevelopmentBuild = process.env.CF_PAGES === "1"
   ? process.env.CF_PAGES_BRANCH === "development"
   : process.env.ALEA_BUILD_ENV === "development";
+const campaignBookPreview = cloudflareBranch === "preview/campaign-book" ||
+  (!cloudflareBranch && process.env.ALEA_CAMPAIGN_BOOK_PREVIEW === "1");
 const olympiaReviewBuild = /^(?:repair|fix)\/olympia-/.test(cloudflareBranch || "");
 const developmentOnlyBuildPlugins = (isDevelopmentBuild || olympiaReviewBuild)
   ? [
@@ -78,6 +80,12 @@ export default defineConfig({
       ? [copyStaticTree("alea-copy-party-panel-preview", "dev-tests/party-panel", "preview/party-panel"),
          copyStaticTree("alea-copy-honours-preview", "dev-tests/honours", "preview/honours")]
       : []),
+    ...(campaignBookPreview ? [{
+      name: "alea-campaign-book-isolated-preview",
+      transformIndexHtml: { order: "pre", handler(html) {
+        return { html, tags: [{ tag: "script", attrs: { type: "module", src: "/dev-tests/campaign-book/app.js" }, injectTo: "body" }] };
+      } },
+    }] : []),
     ...developmentOnlyBuildPlugins,
     ...cloudflareDeploymentManifestPlugins,
     ...liveBuildIsolationPlugins,
