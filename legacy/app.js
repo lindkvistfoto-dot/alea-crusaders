@@ -931,8 +931,37 @@ function ruleWeaponAnimationMotionEditor(record){
    '<option value="'+key+'"'+(key===selected?' selected':'')+'>'+label+'</option>').join('')+
   '</select></label><small id="rwAnimationMotionHint" class="muted">'+hint+'</small></div>';
 }
+function ruleWeaponMotionPreviewEditor(){
+ return '<section class="weapon-motion-preview wide" id="rwMotionPreview" aria-label="Rörelseprov">'+
+  '<strong>Rörelseprov</strong><div class="weapon-motion-controls">'+
+  '<label>Prova rörelse<select aria-label="Prova rörelse" data-motion-trial><option value="">Använd valt vapen</option><option value="sweep">Svep</option><option value="thrust">Stöt</option><option value="projectile">Projektil</option></select></label>'+
+  '<label>Hand<select aria-label="Hand" data-motion-hand><option value="right">Höger</option><option value="left">Vänster</option></select></label>'+
+  '<label class="weapon-motion-check"><input type="checkbox" data-motion-slow> Halv hastighet</label>'+
+  '<label class="weapon-motion-check"><input type="checkbox" data-motion-mark> Visa markeringar</label>'+
+  '<button class="smallbtn" type="button" data-motion-play>Förhandsvisa rörelse</button>'+
+  '<button class="smallbtn" type="button" data-motion-stop hidden>Stäng prov</button></div>'+
+  '<div class="weapon-motion-canvas" data-motion-host hidden></div>'+
+  '<small class="weapon-motion-legend" data-motion-legend hidden>Gul: grepp · Blå pil: riktning · Ljus punkt: spets · Kopparring: kontaktpunkt i provet</small>'+
+  '<small class="weapon-motion-status" data-motion-status role="status">Provar valen i formuläret utan att spara eller slå tärning.</small></section>';
+}
+function bindRuleWeaponMotionPreview(r){
+ window.aleaWeaponMotionPreview?.bind($('rwMotionPreview'),()=>({
+  name:$('rwName')?.value||'',category:$('rwCategory')?.value||'melee',
+  weaponClass:$('rwWeaponClassId')?.value||'',motion:$('rwAnimationMotion')?.value||'',
+  length:$('rwLength')?.value,
+  source(mode){
+   const category=$('rwCategory')?.value||'melee';
+   const ammo=mode==='projectile'&&category==='projectile';
+   const row=ammo?ruleProjectileFromKey($('rwProjectileKey')?.value):r;
+   const reference=(row&&window.aleaHermesAssetResolver?.reference(row))||row?.image_path||null;
+   if(!ammo&&ruleWeaponImagePreviewUrl)return {url:ruleWeaponImagePreviewUrl,reference:null};
+   return {url:window.aleaEquipmentArt?.src(reference)||'',reference};
+  }
+ }));
+}
 function editRuleWeapon(id=''){
  if(!activeUser()?.admin)return;let r=id?ruleWeapons.find(x=>x.id===id):null;
+ window.aleaWeaponMotionPreview?.close();
  clearRuleWeaponImageDraft();
  let category=r?.category||'melee',handling=r?.handling||'1H',tags=Array.isArray(r?.tags)?r.tags.join(', '):'';
  $('adminEditorTitle').textContent=r?'Redigera vapen':'Lägg till vapen';
@@ -946,6 +975,7 @@ function editRuleWeapon(id=''){
    '<label>Färdighet<select id="rwSkillId">'+ruleWeaponSkillOptions(r?.skill_id||'')+'</select></label>'+
    '<label>Vapenslag<select id="rwWeaponClassId">'+ruleWeaponSkillOptions(r?.weapon_class||'')+'</select></label>'+
    ruleWeaponAnimationMotionEditor(r)+
+   ruleWeaponMotionPreviewEditor()+
    '<label>Grepp<select id="rwHandling"><option value="1H" '+(handling==='1H'?'selected':'')+'>1H</option><option value="1-2H" '+(handling==='1-2H'?'selected':'')+'>1–2H</option><option value="2H" '+(handling==='2H'?'selected':'')+'>2H</option></select></label>'+
    '<label>STY-grupp<input id="rwStrengthGroup" type="number" min="0" step="1" value="'+escAttr(r?.strength_group??0)+'"></label>'+
    '<label>Skada<input id="rwDamage" value="'+escAttr(r?.damage||'')+'" placeholder="t.ex. 1T8+1"></label>'+
@@ -969,7 +999,8 @@ function editRuleWeapon(id=''){
   if(el)el.addEventListener(fieldId==='rwName'||fieldId==='rwTags'?'input':'change',syncRuleWeaponProjectileEditor)
  }
  $('rwProjectileKey')?.addEventListener('change',syncRuleWeaponProjectileEditor);
- syncRuleWeaponProjectileEditor()
+ syncRuleWeaponProjectileEditor();
+ bindRuleWeaponMotionPreview(r)
 }
 async function saveRuleWeapon(id=''){
  if(!activeUser()?.admin)return;let name=$('rwName')?.value.trim()||'';if(!name){alert('Namn måste anges.');return}
@@ -1709,6 +1740,7 @@ async function closeAdmin(){if(!$('mapAreaEditor').classList.contains('hidden')&
 function renderAdmin(){let ut=$('userTable');ut.innerHTML=`<div class="ahead">Namn</div><div class="ahead emailcol">E-post</div><div class="ahead">Admin</div><div class="ahead">Åtgärd</div>`+adminData.users.map(u=>`<div>${escAttr(u.name||'—')}</div><div class="emailcol">${escAttr(u.email||'—')}</div><div>${u.admin?'Ja':'Nej'}</div><div class="adminactions"><button class="smallbtn" onclick="editUser('${u.id}')">✎</button><button class="deletebtn" onclick="deleteUser('${u.id}')">×</button></div>`).join('');let ct=$('campaignTable');ct.innerHTML=`<div class="ahead">Namn</div><div class="ahead">Spelare</div><div class="ahead slcol">SL</div><div class="ahead">Åtgärd</div>`+adminData.campaigns.map(c=>`<div>${escAttr(c.name||'—')}</div><div>${(c.players||[]).map(userName).map(escAttr).join(', ')||'—'}</div><div class="slcol">${(c.gms||[]).map(userName).map(escAttr).join(', ')||'—'}</div><div class="adminactions"><button class="smallbtn" onclick="editCampaign('${c.id}')">✎</button><button class="deletebtn" onclick="deleteCampaign('${c.id}')">×</button></div>`).join('');let dd=$('currentCampaign');dd.innerHTML=`<option value="">Ingen vald</option>`+adminData.campaigns.map(c=>`<option value="${escAttr(c.id)}" ${adminData.currentCampaignId===c.id?'selected':''}>${escAttr(c.name||'Namnlös kampanj')}</option>`).join('');renderCurrentCampaignGM();renderAdminMaps();renderAdminCampaignContent();renderAdminCombatSceneList();renderAdminSkills();renderAdminSpells();renderAdminMagicSchools();renderAdminProfessions();renderAdminRaces();renderAdminSocialStands();renderAdminWeapons();renderAdminArmors();renderAdminShields();renderAdminOverviewCounts()}function renderCurrentCampaignGM(){let el=$('currentCampaignGM');if(!el)return;let c=adminData.campaigns.find(x=>x.id===adminData.currentCampaignId);el.innerHTML=c?`SL: <b>${(c.gms||[]).map(userName).map(escAttr).join(', ')||'Ingen angiven'}</b>`:''}
 function setCurrentCampaign(id){adminData.currentCampaignId=id;saveAdmin();renderCurrentCampaignGM()}
 function closeAdminEditor(){
+ window.aleaWeaponMotionPreview?.close();
  window.aleaSkillArt?.closeEditor();
  let st=eventCombatEditorState;
  if(st?.pendingUploadPath&&st.pendingUploadPath!==st.originalBackgroundPath){
