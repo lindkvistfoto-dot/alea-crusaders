@@ -293,7 +293,9 @@ function render(campaign, day) {
     if (isPerson) button.classList.add('chronicle-person-card');
     if (['arcane-banner-skymning', 'arcane-trophy-room-v2.2'].includes(story.id)) button.dataset.landscape = '';
     button.setAttribute('aria-haspopup', 'dialog');
-    const src = isWeapon ? weaponImageUrl(story) : isPerson ? null : verifiedHonorImageUrl(story);
+    // Keep the desk background while the correctly framed spell art decodes.
+    // The square reference icon is not a placeholder for wide/cutout art.
+    const src = isWeapon ? weaponImageUrl(story) : (isPerson || story.spellNews) ? null : verifiedHonorImageUrl(story);
     const image = document.createElement('img');
     setArticleImage(image, story, src);
     image.alt = '';

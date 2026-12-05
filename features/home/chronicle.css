@@ -586,3 +586,14 @@
     transform-origin:50% 90%;
   }
 }
+
+/* Put the painted lower frame in front of the enlarging portrait, not
+   just behind the clip edge. The upper overhang remains unobstructed. */
+.chronicle-card .chronicle-spell-art > img[hidden] {display:none}
+@media(min-width:901px){
+  #chronicleGrid .chronicle-person-card[data-news-desk="personer"]:not(:first-child)::after {
+    content:""; position:absolute; inset:0; z-index:3; pointer-events:none;
+    background:var(--chronicle-news-background) center / 100% 100% no-repeat;
+    clip-path:inset(85.85% 0 12.15%);
+  }
+}

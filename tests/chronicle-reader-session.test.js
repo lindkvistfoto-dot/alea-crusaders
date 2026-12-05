@@ -84,3 +84,45 @@ test('open person art is discarded when refreshed roster no longer authorizes it
     expect(plate.src).toBeUndefined();
   } finally {vi.unstubAllGlobals()}
 });
+
+test('spell lead waits for its wide illustration instead of flashing the square icon', async () => {
+  vi.resetModules();
+  vi.useFakeTimers({toFake:['Date']});
+  vi.setSystemTime(new Date('2027-01-09T12:00:00Z'));
+  let finishDecode;
+  const decoded = new Promise(resolve => {finishDecode=resolve;});
+  const grid = {replaceChildren(...cards){this.cards=cards;}};
+  const nodes = {
+    chronicleGrid:grid,
+    loginScreen:{classList:{contains:()=>true}},
+    arcaneChronicleDialog:{addEventListener(){}}
+  };
+  const makeNode = () => ({
+    dataset:{}, isConnected:true, classList:{add(){}},
+    append(...children){this.children=children;}, closest(){return null;},
+    setAttribute(){}, addEventListener(){}, removeAttribute(){delete this.src;}
+  });
+  const artFor=vi.fn((_row,kind)=>({path:kind}));
+  vi.stubGlobal('centralCampaignId','qa-2');
+  vi.stubGlobal('activeUser',()=>({id:'player'}));
+  vi.stubGlobal('centralReady',true);
+  vi.stubGlobal('ALEA_SUPABASE_CONFIG',{url:'https://dev.example'});
+  vi.stubGlobal('MutationObserver',class {observe(){}});
+  vi.stubGlobal('Image',class {decode(){return decoded;}});
+  vi.stubGlobal('document',{getElementById:id=>nodes[id],createElement:makeNode,addEventListener(){}});
+  vi.stubGlobal('window',{
+    dbJson:async query=>query.startsWith('rule_spells?')?[{spell_key:'antimagi'}]:[],
+    aleaSpellArt:{artFor,resolveUrl:async kind=>'https://dev.example/'+kind+'.webp'}
+  });
+  try {
+    await import('../features/home/chronicle.js');
+    expect(grid.cards[0].dataset.newsLead).toBe('antimagi');
+    const image=grid.cards[0].children[0].children[0];
+    await vi.waitFor(()=>expect(artFor).toHaveBeenCalledWith({spell_key:'antimagi'},'wide'));
+    expect(image.hidden).toBe(true);
+    expect(image.src).toBeUndefined();
+    finishDecode();
+    await vi.waitFor(()=>expect(image.src).toBe('https://dev.example/wide.webp'));
+    expect(image.hidden).toBe(false);
+  } finally {vi.unstubAllGlobals();vi.useRealTimers();}
+});
