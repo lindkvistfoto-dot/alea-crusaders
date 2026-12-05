@@ -94,6 +94,9 @@ export async function compareCombatPanels(browser,origin,output){
         await page.waitForFunction(()=>document.querySelector('#nativeEncounterFixture')?.contentWindow?.aleaEnterEmbeddedEncounter);
       }
       const frame=embedded?page.frames().find(f=>f.url().endsWith('?view=adventure-encounter')):page.mainFrame();
+      // A loaded runtime is not a completed auth bootstrap. Wait for the
+      // unauthenticated fixture to settle before it reveals the test shell.
+      await frame.waitForFunction(()=>!document.getElementById('loginScreen').classList.contains('hidden'));
       await frame.evaluate(async({fight,map,embedded,gm})=>{
         centralCampaignId=fight.campaign_id;centralCampaignRole=gm?'gm':'player';
         document.querySelector('#loginScreen').classList.add('hidden');

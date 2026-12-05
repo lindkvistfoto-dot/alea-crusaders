@@ -1,5 +1,6 @@
 // Run against a locally served DEV build:
 // node scripts/adventure-panels-acceptance.mjs http://127.0.0.1:4173 crypt.webp visual-results/panels
+import {inspectSlTools} from './adventure-sl-tools-acceptance.mjs';
 import {compareCombatPanels} from './adventure-encounter-acceptance.mjs';
 import {chromium} from 'playwright';
 import assert from 'node:assert/strict';
@@ -14,6 +15,7 @@ await fs.mkdir(output, {recursive:true});
 const art = JSON.parse(await fs.readFile(new URL('../tests/fixtures/adventure-figure-art.json', import.meta.url)));
 const browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH, args:['--enable-unsafe-swiftshader']});
 const failures = [];
+const slToolsOnly=process.argv.includes('--sl-tools');
 
 async function scenario(mobile) {
   const device = mobile ? 'mobile' : 'desktop';
@@ -249,6 +251,15 @@ async function scenario(mobile) {
       }
     }
     const toggle=gm.page.locator('#adventureSlBoard .slcb-toggle');
+    if(slToolsOnly){
+      await mode('battle');
+      if(await toggle.getAttribute('aria-expanded')!=='true')await toggle.click();
+      await gm.page.locator('[data-instance="'+guard.id+'"] [data-action=visibility]').click();
+      await player.page.locator('[data-figure-id="'+guard.id+'"]').waitFor({state:'attached'});
+      await gm.page.locator('[data-action=start-encounter]').click();
+      await inspectSlTools({gm:gm.page,player:player.page,mobile,output});
+      return;
+    }
     await inspect('utforskning-av',false,false);
     await mode('battle');await inspect('strid-av',true,false);
     await toggle.click();
@@ -360,6 +371,7 @@ async function scenario(mobile) {
       },{id:hero.id,source:hero.character_id});
       assert.ok(sameArt,'Samma Hero Class-original, fotpunkt och skala i båda lägena');
     }
+    await inspectSlTools({gm:gm.page,player:player.page,mobile,output});
     await cameraControls(gm.page);
     const playerMask=player.page.frameLocator('.adventure-encounter-frame').locator('#encounter-discovery rect');
     assert.equal(await playerMask.getAttribute('width'),'650');
@@ -398,7 +410,7 @@ async function scenario(mobile) {
 }
 
 try{
-  await compareCombatPanels(browser,origin,output);
+  if(!slToolsOnly)await compareCombatPanels(browser,origin,output);
   for(const mobile of [false,true]) await scenario(mobile);
   await fs.writeFile(path.join(output,'result.json'),JSON.stringify({failures},null,2));
   assert.equal(failures.length,0,failures.join('\n'));

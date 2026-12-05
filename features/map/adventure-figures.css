@@ -215,3 +215,18 @@ html.adventure-tactical-overlay {overflow:hidden;color-scheme:normal}
 .adventure-overview-initials {fill:#fff0cb;font:bold 12px Georgia,serif;pointer-events:none}
 .adventure-overview-ring {fill:none;stroke:#c6a567;stroke-width:2;pointer-events:none}
 [data-selected] .adventure-overview-ring {stroke:#e6fff6;stroke-width:2.5}
+
+/* Stacked, active encounter only: the GM board belongs beside the map tools,
+   before the long turn/order cards. Never insert an extra (or player) board. */
+.adventure-tactical-overlay[data-stacked] #combatPage .combat-shell-live:has(.sl-control-board) .combat-board-wrap {order:-2}
+.adventure-tactical-overlay[data-stacked] #combatPage .combat-below-map:has(.sl-control-board) {display:contents}
+.adventure-tactical-overlay[data-stacked] #combatPage .combat-below-map > .sl-control-board {order:-1;width:100%}
+.adventure-tactical-overlay[data-stacked] #combatPage .sl-control-board .slcb-panel {
+ position:static;box-sizing:border-box;margin-top:4px;max-height:min(28rem,60svh);
+}
+.adventure-tactical-overlay[data-stacked] #combatPage .slcb-tabs {
+ display:grid;grid-template-columns:repeat(auto-fit,minmax(min(6rem,100%),1fr));gap:4px;
+}
+.adventure-tactical-overlay[data-stacked] #combatPage .slcb-tab {
+ min-height:44px;min-width:0;padding:4px;line-height:1.15;white-space:normal;
+}

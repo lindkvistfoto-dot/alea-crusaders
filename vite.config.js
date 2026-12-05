@@ -110,6 +110,11 @@ export default defineConfig({
       },
     },
     copyStaticTree("alea-copy-dice-assets", "alea-dicebox-assets-v1.1.4", "alea-dicebox-assets-v1.1.4"),
+    // Combat renders these fallback image URLs in markup (rather than Vite imports).
+    copyStaticTree("alea-copy-combat-actions", "assets/combat-actions", "assets/combat-actions"),
+    // The equipment switch is composed at runtime and its four URLs must stay stable.
+    copyStaticTree("alea-copy-mounted-switch", "assets/arcane-mounted-switch", "assets/arcane-mounted-switch"),
+    copyStaticTree("alea-copy-round-pilot", "assets/combat/round-hero-battle-pilot.avif", "assets/combat/round-hero-battle-pilot.avif"),
     copyStaticTree("alea-copy-committed-round-art", "assets/combat/round", "assets/combat/round"),
     copyStaticTree("alea-copy-arcane-system-art", "assets/arcane/system", "assets/arcane/system"),
     {

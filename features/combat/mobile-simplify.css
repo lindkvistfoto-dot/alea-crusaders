@@ -288,18 +288,21 @@
  }
 }
 
-/* ARCANE mounted switch: parked outside the equipment frame on its left.
-   Availability rules remain unchanged until mount inventory is integrated. */
-#combatPage .combat-turn-panel .combat-turn-stats{position:relative;overflow:visible}
+/* Keep the walking/mounted dial attached to the equipment frame. The old
+   negative offset clipped the hit targets at the embedded viewport's edge.
+   Reserve its own strip and reuse the published artwork plus original buttons. */
+#combatPage .combat-turn-panel > .combat-turn-stats:has(.combat-equipment-mount){
+ --mount-width:58px;
+ padding-inline-start:calc(var(--mount-width) + 10px);
+ min-height:calc(var(--mount-width) * 998 / 646 + 6px);
+ position:relative;
+}
 #combatPage .combat-turn-panel .combat-equipment-mount{
- position:absolute;left:0;top:50%;transform:translate(-68%,-50%);
- z-index:7;overflow:visible;pointer-events:none;
+ position:absolute;inset:auto auto 50% 4px;transform:translateY(50%);
+ padding:0!important;z-index:2;pointer-events:none;
 }
 #combatPage .combat-turn-panel .combat-equipment-mount .arcane-mount-switch{
- position:relative;left:auto;top:auto;transform:none;
- width:clamp(100px,10vw,150px);max-width:none;pointer-events:auto;
-}
-@media(max-width:699px){
- #combatPage .combat-turn-panel .combat-equipment-mount{transform:translate(-28%,-50%)}
- #combatPage .combat-turn-panel .combat-equipment-mount .arcane-mount-switch{width:76px}
+ position:relative;display:block;box-sizing:border-box;width:var(--mount-width);
+ aspect-ratio:646 / 998;height:auto;min-width:0;padding:0;border:0;
+ background:transparent;box-shadow:none;overflow:visible;pointer-events:auto;
 }
