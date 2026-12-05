@@ -1936,7 +1936,7 @@ function combatSlashSpriteOnMap(group,target,size,style,variant,rotation=0){
  return{stop}
 }
 
-function combatStartMeleeFx(actor,target){
+function combatStartMeleeFx(actor,target,weapon=null){
  const svg=document.querySelector('#combatPage .combat-board .combat-map-svg');
  const g=combatRuntimeGeometry();
  if(!svg||!g||window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches)return null;
@@ -1957,6 +1957,27 @@ function combatStartMeleeFx(actor,target){
  if(!a||!b)return null;
  const dx=b.x-a.x,dy=b.y-a.y,distance=Math.hypot(dx,dy);
  if(!Number.isFinite(distance)||distance<.01)return null;
+ // Explicit, local DEV opt-in. The regular attack and result pipeline is unchanged.
+ const trial=window.aleaBattleWeaponMotion;
+ let parentLocation=null;
+ try{parentLocation=window.parent===window?null:window.parent.location;}catch{}
+ if(weapon&&!weapon._unarmed&&trial?.previewEnabled(window.ALEA_SUPABASE_CONFIG,window.location,parentLocation)&&combatCanManage()){
+  const rule=ruleWeaponForItem(weapon),mode=rule?.animation_motion;
+  const reference=rule?.image_path||null;
+  const resolved=(rule&&window.aleaHermesAssetResolver?.reference(rule))||reference;
+  const url=trial.canPlay(reference)&&window.aleaEquipmentArt?.src(resolved);
+  if(url&&(mode==='sweep'||mode==='thrust')){
+   let fallback=null,outcome=null,stopped=false;
+   const played=trial.play({svg,a,b,mode,url,reference,
+    hand:trial.visualHand(combatAttackProfile(actor),String(weapon.equipId||weapon.id||'')),
+    onFailure:()=>{if(!stopped){fallback=combatStartMeleeFx(actor,target);if(outcome)fallback?.finish(outcome);}}
+   });
+   if(played)return {
+    finish(value){outcome=value;played.finish(value);fallback?.finish(value);},
+    stop(){stopped=true;played.stop();fallback?.stop();}
+   };
+  }
+ }
  const ux=dx/distance,uy=dy/distance,px=-uy,py=ux,size=Math.max(9,Number(g.size)||15);
  const slashVariant=1+Math.floor(Math.random()*5);
  // Cache likely result colors while the 3D dice are rolling.
@@ -2041,7 +2062,7 @@ async function combatResolveAttackAction(actor,target,action,weapon,attackMode='
  const fv=combatAttackFv(weapon,actor);
  if(fv==null)throw new Error((weapon?.name||'Vapnet')+' saknar ett giltigt FV.');
  const label=(weapon?.name||'Vapen')+' · '+actor.name_snapshot+' → '+target.name_snapshot;
- const meleeFx=attackMode==='melee'?combatStartMeleeFx(actor,target):null;
+ const meleeFx=attackMode==='melee'?combatStartMeleeFx(actor,target,weapon):null;
  // Visual-only HERMES cue: never await it and never alter dice or damage.
  if(attackMode==='melee')window.aleaAnimations?.play('melee.attack',{target});
  else if(attackMode==='ranged')window.aleaAnimations?.play('ranged.attack',{target});

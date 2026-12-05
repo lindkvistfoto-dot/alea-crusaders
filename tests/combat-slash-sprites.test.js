@@ -22,7 +22,7 @@ describe('Cethiel CC0 sprites integrated in live melee combat v0.35.32',()=>{
   const action=runtime.slice(runtime.indexOf('function combatStartMeleeFx('),runtime.indexOf('async function combatResolveAttackAction('));
   expect(action).toContain("spriteAnimation=combatSlashSpriteOnMap(fx,b,size,style,slashVariant,rotation)");
   expect(action).toContain("add('path','combat-melee-slash'"); // SVG fallback stays in place.
-  expect(runtime).toContain("const meleeFx=attackMode==='melee'?combatStartMeleeFx(actor,target):null");
+  expect(runtime).toContain("const meleeFx=attackMode==='melee'?combatStartMeleeFx(actor,target,weapon):null");
   expect(runtime).toContain("meleeFx?.finish(rolled.outcome)");
   expect(runtime).toContain("image.addEventListener('error',stop");
   expect(css).toContain(".combat-melee-fx.slash-sprite-active .combat-melee-slash");
