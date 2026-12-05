@@ -566,3 +566,19 @@
 @media(min-width:901px) and (hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference) {
   #chronicleGrid .chronicle-card[data-news-weapon="weapon-2127090b-4137-4edf-ad44-85bb8109f0c8"]:not(:first-child):hover > .chronicle-weapon-detail > img {scale:1.14;translate:0 -1%}
 }
+
+/* The HERMES frames are painted inside a transparent 1536 × 512 canvas.
+   Clip to that painted silhouette, not the outer card box. The bevel on
+   the weapon frame keeps the cropped shaft tucked into its lower corner. */
+#chronicleGrid .chronicle-card[data-news-desk="vapen"][data-news-weapon="weapon-2127090b-4137-4edf-ad44-85bb8109f0c8"]:not(:first-child) > .chronicle-weapon-detail {
+  overflow:visible;mask-image:none;
+  clip-path:polygon(3.2% -26%,110% -26%,110% 90.5%,6.1% 90.5%,3.2% 87.6%);
+}
+#chronicleGrid .chronicle-person-card[data-news-desk="personer"]:not(:first-child) > .chronicle-shoulder-art {
+  clip-path:inset(-26% 0 2.5%);mask-image:none;
+}
+@media(min-width:901px){
+  #chronicleGrid .chronicle-person-card[data-news-desk="personer"]:not(:first-child) > .chronicle-shoulder-art {
+    clip-path:inset(-26% 0 10%);
+  }
+}
