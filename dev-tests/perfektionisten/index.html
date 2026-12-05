@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="sv"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Perfektionisten · ALEA Chronicle</title><link rel="stylesheet" href="./style.css"></head>
+<body><main>
+<header><div class="brand">ALEA CRUSADERS</div><div class="flag">ISOLERAD FÖRHANDSVISNING</div><h1>Perfektionisten</h1>
+<p>Från färdighetsslag till en plats i troférummet. Inga riktiga kampanjdata eller utdelningar.</p></header>
+<div class="surface">
+<section class="controls" aria-labelledby="test-heading">
+<p class="step">01 · CHRONICLE</p><h2 id="test-heading">Prova ett spelmöte</h2>
+<div class="choices"><label>Rollperson<select id="character"><option value="lyra">Lyra Gråväv</option><option value="astrid">Astrid</option></select></label>
+<label>Spelmöte<select id="meeting"><option value="gate">Porten</option><option value="library">Arkivet</option><option value="none">Utanför spelmöte</option></select></label></div>
+<p class="caption">Provregel: 2 / 3 / 5 perfekta färdighetsslag inom samma möte. Kontrollslaget är del av samma färdighetsslag.</p>
+<div class="buttons"><button id="roll" class="primary">Slå 1 på D20</button><button id="confirm" disabled>Lyckat kontrollslag</button><button id="fail" disabled>Missat kontrollslag</button><button id="special" title="Ett färdighetsslag som redan har blivit särskilt">Lägg till ett särskilt slag</button></div>
+<p id="status" role="status">Redo att prova.</p>
+<div class="utility"><button id="undo" disabled>Rätta senaste slaget</button><button id="example">Ladda exempel</button><button id="reset">Börja om</button></div>
+<h3>Logg för urvalet</h3><ol id="log" class="log"></ol>
+</section>
+<section class="trophy" aria-labelledby="trophy-heading">
+<p class="step">02 · TROFÉRUM</p><h2 id="trophy-heading">En utmärkelse</h2>
+<div class="medal" id="medal" data-tier="empty">
+<svg viewBox="0 0 120 120" aria-hidden="true"><defs><linearGradient id="l"><stop stop-color="#dfbb7a"/><stop offset="1" stop-color="#b98942"/></linearGradient></defs>
+<path d="M60 10 101 35 101 82 60 108 19 82 19 35Z M60 10 37 47 19 82 M60 10 83 47 101 82 M37 47 83 47 60 89Z M101 35 83 47 M19 35 37 47 M19 82 60 89 101 82 M60 89 60 108" fill="none" stroke="url(#l)" stroke-width="2.3" stroke-linejoin="round"/>
+<text x="60" y="71" text-anchor="middle" fill="#f2dfa9" font-size="21">1</text></svg></div>
+<h3>Perfektionisten</h3><p id="tier">Ingen nivå ännu</p><p id="count">0 kvalificerade spelmöten</p>
+<p id="best" class="caption">Bästa möte: 0 perfekta slag</p>
+</section></div>
+<footer>Visar beräknat utfall, inte en tilldelad utmärkelse. Provnivåerna är inte fastställda i Admin.</footer>
+</main><script type="module" src="./demo.mjs"></script></body></html>
