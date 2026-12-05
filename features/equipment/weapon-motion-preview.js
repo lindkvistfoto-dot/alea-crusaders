@@ -4,7 +4,9 @@ const WIDTH=480, HEIGHT=230, ORIGIN=[135,135], TAU=Math.PI*2;
 const MOTIONS={sweep:'Svep',thrust:'Stöt',projectile:'Projektil'};
 const hints=Object.freeze({
  '80ae140a-fcd4-439c-8ac0-01d94f955971.webp':{grip:[.904,.121],tip:[.067,.974]},
- 'eca455e5-3685-4f0b-b7a9-e2c0c0e6c315.webp':{grip:[.848,.167],tip:[.022,.968],edge:-1}
+ 'eca455e5-3685-4f0b-b7a9-e2c0c0e6c315.webp':{grip:[.848,.167],tip:[.022,.968],edge:-1},
+ 'cc441df1-4137-4351-b477-69f0df42f303.webp':{grip:[.913,.093],tip:[.012,.981],edge:-1},
+ '3db4c7b7-99fc-4e65-b75f-c6906d82ef93.webp':{grip:[.917,.125],tip:[.009,.99],edge:-1}
 });
 let active=null, generation=0, stopRun=null;
 const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
@@ -33,6 +35,15 @@ export function motionPose(mode,t,hand='right'){
  let deg=sweepAngles[0][0];
  if(index>0){const [a,start]=sweepAngles[index-1], [b,end]=sweepAngles[index];deg=a+(b-a)*(t-start)/(end-start)}
  return {x:Math.sin(Math.PI*t)*22-6,y:0,angle:(deg+90)*TAU/360*(hand==='left'?-1:1)};
+}
+export function weaponMotionArtHint(reference){
+ const basename=String(reference||'').split('/').pop();
+ return Object.hasOwn(hints,basename)?hints[basename]:null;
+}
+export function spriteReflection(mode,hand,edge){
+ // During the forward stroke, the right-hand sweep moves to the positive
+ // side of the grip-to-tip axis, and the left-hand sweep to the negative.
+ return mode==='sweep'&&((hand==='left')!==(edge===-1))?-1:1;
 }
 function disposeView(view){
  view.app.destroy({removeView:true},{children:true,texture:false,textureSource:false});
@@ -68,7 +79,7 @@ async function loadView(host,url,id,reference){
   const img=new Image();img.crossOrigin='anonymous';img.src=url;await img.decode();
   if(generation!==id||!host.isConnected){disposeView(view);return null}
   view.texture=PIXI.Texture.from(img);
-  const known=hints[String(reference||'').split('/').pop()];
+  const known=weaponMotionArtHint(reference);
   const measured=known||estimate(img);
   const stageBackground=new PIXI.Graphics(), marker=new PIXI.Graphics(), rig=new PIXI.Container(), blade=new PIXI.Sprite(view.texture);
   rig.addChild(blade);app.stage.addChild(stageBackground,rig,marker);
@@ -84,13 +95,13 @@ function render(view,opts,t){
  const {rig,blade,marker,measured,stageBackground,axis,app}=view;
  const {mode,hand,mark,length}=opts, p=motionPose(mode,t,hand), span=visualLength(length,mode);
  const sz=span/Math.max(1,Math.hypot(...axis));
- const mirror=mode==='sweep'&&((hand==='left')!==(measured.edge===-1));
+ const reflection=spriteReflection(mode,hand,measured.edge);
  rig.position.set(ORIGIN[0]+p.x,ORIGIN[1]+p.y);
  rig.rotation=p.angle;
  rig.scale.set(1,mode==='sweep'?.67:1);
  // Align asset axis first; local reflection tracks the selected hand/edge.
- blade.rotation=(mirror?-1:1)*-Math.atan2(axis[1],axis[0]);
- blade.scale.set(sz,(mirror?-1:1)*sz);
+ blade.rotation=reflection*-Math.atan2(axis[1],axis[0]);
+ blade.scale.set(sz,reflection*sz);
  marker.clear();stageBackground.clear();
  const contact=ORIGIN[0]+(mode==='projectile'?370-ORIGIN[0]:span+(mode==='thrust'?70:20));
  stageBackground.circle(contact,ORIGIN[1],22).stroke({color:0xc2a077,alpha:.40,width:1});
@@ -124,7 +135,7 @@ export function bindWeaponMotionPreview(panel,read){
    let previous=0;
    const paint=t=>{previous=t;opts.mark=mark.checked;render(view,opts,t);legend.hidden=!opts.mark};
    const lengthText=String(data.length??'').trim()!==''?' · Vapenlängd '+data.length:' · Standardlängd i provet';
-   status.textContent=MOTIONS[mode]+(mode==='projectile'?'':lengthText)+(view.measured.estimated?' · Grepp och spets uppskattade':' · Grepp och spets utmärkta')+'. Ingen träff eller parad simuleras.';
+   status.textContent=MOTIONS[mode]+(mode==='projectile'?'':lengthText)+(view.measured.estimated?' · Grepp och spets uppskattade':' · Grepp och spets utmärkta')+(mode==='sweep'&&view.measured.edge?' · Egg kalibrerad':'')+'. Ingen träff eller parad simuleras.';
    const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
    mark.onchange=()=>{if(active===view)paint(previous)};
    if(reduce){paint(mode==='sweep'?.50:.60);return}
