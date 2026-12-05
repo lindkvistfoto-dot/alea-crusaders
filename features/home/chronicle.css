@@ -551,12 +551,12 @@
 }
 @media(min-width:901px) and (prefers-reduced-motion:no-preference) {
   #chronicleGrid .chronicle-person-card:not(:first-child):focus-visible > .chronicle-shoulder-art > img {
-    scale:1.08; translate:0 -17%;
+    scale:1.17; translate:0 0;
   }
 }
 @media(min-width:901px) and (hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference) {
   #chronicleGrid .chronicle-person-card:not(:first-child):hover > .chronicle-shoulder-art > img {
-    scale:1.08; translate:0 -17%;
+    scale:1.17; translate:0 0;
   }
 }
 
@@ -580,5 +580,9 @@
 @media(min-width:901px){
   #chronicleGrid .chronicle-person-card[data-news-desk="personer"]:not(:first-child) > .chronicle-shoulder-art {
     clip-path:inset(-26% 0 10%);
+  }
+  /* Keep the same point on the visible lower edge as the portrait scales. */
+  #chronicleGrid .chronicle-person-card:not(:first-child) > .chronicle-shoulder-art > img {
+    transform-origin:50% 90%;
   }
 }
