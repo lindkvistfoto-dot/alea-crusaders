@@ -32,3 +32,55 @@ test('news ignores game sessions, keeps the reader open on refresh and closes it
     vi.unstubAllGlobals();
   }
 });
+
+test('open person art is discarded when refreshed roster no longer authorizes it', async () => {
+  vi.resetModules();
+  const valid = 'data:image/webp;base64,AAAA';
+  const roster = ['Evalin Hugger', 'Lyra Gråväv'].map((namn, i) => ({
+    _dbId: 'approved-' + i, identity:{namn}, figureImages:{base:valid}
+  }));
+  function makeNode() {
+    const tags = new Set();
+    return {
+      dataset: {}, classList:{add: tag => tags.add(tag), toggle(){}}, append(){},
+      get isPerson(){return tags.has('chronicle-person-card')},
+      setAttribute(){}, addEventListener(_type, callback){this.click=callback},
+      removeAttribute(){delete this.src}
+    };
+  }
+  const plate = makeNode();
+  const nodes = {
+    chronicleGrid:{replaceChildren(...cards){this.cards=cards}},
+    loginScreen:{classList:{contains:()=>true}}
+  };
+  const dialogNodes = { img:plate, h2:makeNode(), small:makeNode(), '.chronicle-text':{replaceChildren(){}} };
+  nodes.arcaneChronicleDialog = {
+    open:false, classList:{toggle(){}}, addEventListener(){},
+    close(){this.open=false}, showModal(){this.open=true},
+    querySelector:key=>dialogNodes[key]
+  };
+  const app = { dbJson: async () => [] };
+  vi.stubGlobal('centralCampaignId','campaign');
+  vi.stubGlobal('centralReady',true);
+  vi.stubGlobal('activeUser',()=>({id:'player'}));
+  vi.stubGlobal('chars',roster);
+  vi.stubGlobal('window',app);
+  vi.stubGlobal('document',{getElementById:id=>nodes[id],createElement:makeNode,addEventListener(){}});
+  vi.stubGlobal('MutationObserver',class {observe(){}});
+  try {
+    await import('../features/home/chronicle.js');
+    // Identify public Personer title without depending on which desk is lead.
+    for (const card of nodes.chronicleGrid.cards) {
+      if (!card.isPerson) continue;
+      card.click();
+      break;
+    }
+    expect(nodes.arcaneChronicleDialog.open).toBe(true);
+    expect(plate.src).toBe(valid);
+    globalThis.chars = [];
+    app.aleaRefreshChronicleEdition();
+    expect(nodes.arcaneChronicleDialog.open).toBe(false);
+    expect(plate.hidden).toBe(true);
+    expect(plate.src).toBeUndefined();
+  } finally {vi.unstubAllGlobals()}
+});

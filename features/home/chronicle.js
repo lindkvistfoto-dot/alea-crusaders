@@ -7,7 +7,7 @@ import { verifiedHonorImageUrl } from '../honors/honors-image-resolver.js';
 const grid = document.getElementById('chronicleGrid');
 const dialog = document.getElementById('arcaneChronicleDialog');
 const login = document.getElementById('loginScreen');
-let issueDay, issueCampaign;
+let issueDay, issueCampaign, issueAccount, readerPerson;
 const portraitCards = new Map();
 const newsKeys = {
   'Personer':'personer', 'Rollpersoner':'personer', 'Ereb Altor':'spelvarlden', 'Platser':'spelvarlden',
@@ -230,7 +230,8 @@ function weaponFacts(story) {
 function read(story, src) {
   const isWeapon = Boolean(story.weapon_image_path);
   const serial = ++openedArticle;
-  dialog.classList.toggle('chronicle-person-reader', story.category === 'Personer');
+  readerPerson = story.category === 'Personer' ? { story, src } : null;
+  dialog.classList.toggle('chronicle-person-reader', Boolean(readerPerson));
   dialog.classList.toggle('chronicle-spell-reader', Boolean(story.spellNews));
   dialog.classList.toggle('chronicle-skill-reader', Boolean(story.skillNews));
   dialog.classList?.toggle('chronicle-weapon-reader', isWeapon);
@@ -340,43 +341,60 @@ dialog.addEventListener('click', e => { if (e.target === dialog) dialog.close();
 
 function resetReader() {
   if (dialog.open) dialog.close();
-  if (dialog.classList?.contains?.('chronicle-person-reader')) {
-    dialog.querySelector('img').removeAttribute('src');
-  }
+  if (readerPerson) setArticleImage(dialog.querySelector('img'), readerPerson.story, null);
+  readerPerson = null;
+}
+function clearIssue() {
+  issueDay = issueCampaign = issueAccount = undefined;
+  portraitCards.clear();
+  grid.replaceChildren();
 }
 function refresh() {
   if (!login.classList.contains('hidden')) {
     resetReader();
-    issueDay = issueCampaign = undefined;
-    portraitCards.clear();
-    grid.replaceChildren();
+    clearIssue();
     return;
   }
   const campaign = typeof centralCampaignId === 'undefined' ? null : centralCampaignId;
+  const account = typeof activeUser === 'function' ? (activeUser()?.id ?? null) : null;
+  if (issueDay !== undefined && (issueCampaign !== campaign || issueAccount !== account)) {
+    resetReader();
+    clearIssue();
+  }
   // Do not briefly render the hall edition or use a cached sheet while the
   // signed-in account's authorized campaign roster is still being loaded.
   const loadingRoster = typeof centralReady !== 'undefined' && !centralReady;
   if (loadingRoster) {
-    if (issueCampaign !== undefined && issueCampaign !== campaign) {
-      resetReader();
-      issueDay = issueCampaign = undefined;
-      portraitCards.clear();
-      grid.replaceChildren();
+    for (const portrait of portraitCards.values()) {
+      if (!portrait.src) continue;
+      portrait.src = null;
+      setArticleImage(portrait.image, portrait.story, null);
     }
+    if (readerPerson?.src) resetReader();
     return;
   }
   const day = stockholmNewsDay();
-  if (issueDay !== day || issueCampaign !== campaign) {
-    if (issueCampaign !== undefined && issueCampaign !== campaign) resetReader();
+  if (issueDay !== day) {
+    issueAccount = account;
     render(campaign, day);
   }
-  const roster = campaign && typeof centralReady !== 'undefined' && centralReady &&
+  const roster = campaign && account && typeof centralReady !== 'undefined' && centralReady &&
     typeof chars !== 'undefined' ? chars : [];
   for (const [id, portrait] of portraitCards) {
     const src = personArt(id, roster);
     if (src === portrait.src) continue;
     portrait.src = src;
     setArticleImage(portrait.image, portrait.story, src);
+  }
+  // The open article may no longer be in today's issue. Inspect its own
+  // authorization, not whether it happens to be in the new selection.
+  if (readerPerson?.src) {
+    const src = personArt(readerPerson.story.id, roster);
+    if (!src) resetReader();
+    else if (src !== readerPerson.src) {
+      readerPerson.src = src;
+      setArticleImage(dialog.querySelector('img'), readerPerson.story, src);
+    }
   }
 }
 window.aleaRefreshChronicleEdition = refresh;
