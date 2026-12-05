@@ -110,3 +110,15 @@
  position:absolute;right:12px;top:12px;min-width:58px;min-height:44px;z-index:1;
  font:16px Georgia;background:#201a15;color:#fff3d8;border:1px solid #bd9454;border-radius:5px
 }
+
+#explorerGallery [data-do="add-image"]:not([hidden]){display:block;margin:.4rem 0 .7rem}
+.place-image-author{box-sizing:border-box;width:min(34rem,calc(100% - 1.5rem));max-height:calc(100dvh - 2rem);overflow:auto;padding:1.15rem;border:1px solid #8a6536;border-radius:12px;background:#231a13;color:#f6e5c7}
+.place-image-author::backdrop{background:#0e0a07b8}
+.place-image-author header{display:flex;align-items:center;justify-content:space-between;gap:.75rem}
+.place-image-author h2{margin:0;font-size:1.25rem}
+.place-image-author p{margin:.65rem 0}
+.place-image-author form{display:grid;gap:.6rem;padding:.75rem 0;border-top:1px solid #6c523b}
+.place-image-author label{display:grid;min-width:0;gap:.25rem}
+.place-image-author input,.place-image-author select{box-sizing:border-box;width:100%;min-width:0}
+.place-image-author form button{justify-self:start}
+#locationLibraryImages .location-asset-row{display:flex;flex-wrap:wrap;justify-content:space-between;gap:.5rem}
