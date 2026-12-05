@@ -151,17 +151,44 @@ export function displayEncounter(view){
     }
     return;
   }
+  mountEncounter(view,id);
+}
+function mountEncounter(view,id,paused=false){
   const frame=document.createElement('iframe');
   frame.className='adventure-encounter-frame';frame.hidden=true;frame.inert=true;
   frame.title='Strid på '+view.map.name;
-  const entry=mounted={view,id,frame,revision:0};
+  const entry=mounted={view,id,frame,revision:0,paused,finishingPaused:paused};
   let ready,fail;
-  const started=new Promise((resolve,reject)=>{ready=resolve;fail=reject;});
+  entry.started=new Promise((resolve,reject)=>{ready=resolve;fail=reject;});
   entry.ready=ready;entry.fail=fail;
-  transitionMessage(view.transitionLabel||'Laddar striden …');
-  loadPanels(entry,()=>started);
+  if(!paused){
+    transitionMessage(view.transitionLabel||'Laddar striden …');
+    loadPanels(entry,()=>entry.started);
+  }
   frame.addEventListener('error',fail,{once:true});
   frame.src='?view=adventure-encounter';work.append(frame);
+  return entry;
+}
+export async function finishPausedEncounter(view){
+  const id=view?.pausedEncounter;
+  if(!view?.gm||!id)throw Error('Den pausade striden saknas.');
+  const entry=mounted?.view===view&&mounted.id===id?mounted:mountEncounter(view,id,true);
+  if(entry.finishPending)return;
+  entry.finishingPaused=true;entry.finishPending=true;
+  let timeout;
+  try{
+    await Promise.race([entry.started,new Promise((_,reject)=>{
+      timeout=setTimeout(()=>reject(Error('Striden kunde inte läsas i tid.')),45000);
+    })]);
+    if(mounted!==entry || view.pausedEncounter!==id)return;
+    const finish=entry.frame.contentWindow?.aleaReturnToExploration;
+    if(!finish)throw Error('Striden kunde inte öppnas för avslut.');
+    await finish();
+  }finally{
+    clearTimeout(timeout);
+    entry.finishingPaused=false;entry.finishPending=false;
+    if(mounted===entry&&entry.paused)dispose();
+  }
 }
 export function syncEncounterCamera(){mounted?.applyCamera?.();}
 // The child can only attach to the frame created for this map and session.
@@ -170,12 +197,15 @@ window.aleaAdventureEncounterContext=child=>{
   const entry=mounted,{view,id,frame}=entry;
   return {id,viewport,observeEncounter:view.observeEncounter,
     async confirm(...args){
-      if(mounted!==entry || !view.encounter)return false;
+      const available=()=>mounted===entry &&
+        (view.encounter===id || (view.gm&&entry.finishingPaused&&view.pausedEncounter===id));
+      if(!available())return false;
       entry.confirming=true;
-      try{return await askConfirm(...args) && mounted===entry && view.encounter===id;}
+      try{return await askConfirm(...args) && available();}
       finally{entry.confirming=false;}
     },
     get active(){return mounted===entry && view.encounter===id;},
+    get finishingPaused(){return entry.finishingPaused&&view.gm&&view.pausedEncounter===id;},
     bootstrap:userId=>adventureEncounterBootstrap(view,userId),
     pickRoom(x,y){
       const point=new DOMPoint(x,y);
@@ -314,12 +344,15 @@ export async function enterEmbeddedEncounter(){
   const resume=async()=>{
     document.getElementById('combatPage').classList.remove('hidden');
     const fight=await loadActiveCombat(context.id,{preserveSelectedTarget:true});
-    if(!fight || fight.status!=='active' || !document.querySelector('.combat-board .combat-map-svg'))throw Error('Stridsdata saknas.');
+    if(!fight || (context.finishingPaused ? fight.status!=='paused' :
+      fight.status!=='active' || !document.querySelector('.combat-board .combat-map-svg')))throw Error('Stridsdata saknas.');
     if(context.active===false)suspend();else combatStartPlayerSync();
   };
   context.attach?.({layout,applyCamera:window.combatMapApplyView,mask:window.aleaUpdateTacticalDiscovery,resume,suspend});
-  try {await resume();context.ready?.();}
-  catch(error){context.fail?.(error);return;}
-  if(context.gm)window.aleaReturnToExploration=()=>window.combatFinishAndRecover();
+  try {
+    await resume();
+    if(context.gm)window.aleaReturnToExploration=()=>window.combatFinishAndRecover();
+    context.ready?.();
+  }catch(error){context.fail?.(error);}
 }
 window.aleaEnterEmbeddedEncounter=enterEmbeddedEncounter;
