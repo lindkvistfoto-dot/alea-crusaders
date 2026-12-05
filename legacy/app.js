@@ -918,6 +918,19 @@ function chooseRuleWeaponImage(file){
  const preview=$('rwImagePreview');if(preview)preview.innerHTML='<img src="'+escAttr(ruleWeaponImagePreviewUrl)+'" alt="Förhandsvisning av vald vapenbild">';
  const status=$('rwImageStatus');if(status)status.textContent='Ny bild vald. Den laddas upp med HERMES ALEA när du sparar.';
 }
+const RULE_WEAPON_ANIMATION_MOTIONS=Object.freeze({sweep:'Svep',thrust:'Stöt',projectile:'Projektil'});
+function ruleWeaponAnimationMotionEditor(record){
+ const ready=!ruleWeapons.length||ruleWeapons.some(weapon=>Object.hasOwn(weapon,'animation_motion'));
+ const selected=record?.animation_motion||'';
+ const hint=ready?'Visuell grundrörelse. Ändrar inte kategori, ammunition eller stridsregler.':
+  'Valet blir redigerbart när vapenregistret har uppdaterats.';
+ return '<div class="wide"><label for="rwAnimationMotion">Animationsrörelse'+
+  '<select id="rwAnimationMotion" aria-describedby="rwAnimationMotionHint"'+(ready?'':' disabled')+'>'+
+  '<option value="">Ej vald</option>'+
+  Object.entries(RULE_WEAPON_ANIMATION_MOTIONS).map(([key,label])=>
+   '<option value="'+key+'"'+(key===selected?' selected':'')+'>'+label+'</option>').join('')+
+  '</select></label><small id="rwAnimationMotionHint" class="muted">'+hint+'</small></div>';
+}
 function editRuleWeapon(id=''){
  if(!activeUser()?.admin)return;let r=id?ruleWeapons.find(x=>x.id===id):null;
  clearRuleWeaponImageDraft();
@@ -932,6 +945,7 @@ function editRuleWeapon(id=''){
    '<div class="weapon-projectile-preview wide" id="rwProjectilePreview" aria-live="polite"></div>'+ 
    '<label>Färdighet<select id="rwSkillId">'+ruleWeaponSkillOptions(r?.skill_id||'')+'</select></label>'+
    '<label>Vapenslag<select id="rwWeaponClassId">'+ruleWeaponSkillOptions(r?.weapon_class||'')+'</select></label>'+
+   ruleWeaponAnimationMotionEditor(r)+
    '<label>Grepp<select id="rwHandling"><option value="1H" '+(handling==='1H'?'selected':'')+'>1H</option><option value="1-2H" '+(handling==='1-2H'?'selected':'')+'>1–2H</option><option value="2H" '+(handling==='2H'?'selected':'')+'>2H</option></select></label>'+
    '<label>STY-grupp<input id="rwStrengthGroup" type="number" min="0" step="1" value="'+escAttr(r?.strength_group??0)+'"></label>'+
    '<label>Skada<input id="rwDamage" value="'+escAttr(r?.damage||'')+'" placeholder="t.ex. 1T8+1"></label>'+
@@ -966,6 +980,11 @@ async function saveRuleWeapon(id=''){
  if(category!=='melee'&&!ruleProjectileFromKey(projectileKey)){
   alert('Välj en giltig projektiltyp innan du sparar avstånds- eller kastvapnet.');return
  }
+ const motionField=$('rwAnimationMotion');
+ const animationMotion=motionField?.value||null;
+ if(motionField&&!motionField.disabled&&animationMotion&&!Object.hasOwn(RULE_WEAPON_ANIMATION_MOTIONS,animationMotion)){
+  alert('Välj en giltig animationsrörelse.');return
+ }
  const imageFile=ruleWeaponImageDraft;
  const oldRecord=id?ruleWeapons.find(x=>String(x.id)===String(id)):null;
  let saved=false;
@@ -978,6 +997,7 @@ async function saveRuleWeapon(id=''){
    skill_id:skillId,
    weapon_class:$('rwWeaponClassId')?.value||'',
    projectile_key:projectileKey,
+   ...(motionField&&!motionField.disabled?{animation_motion:animationMotion}:{}),
    handling:$('rwHandling')?.value||'1H',
    strength_group:ruleWeaponNumberValue('rwStrengthGroup',{integer:true}),
    damage:$('rwDamage')?.value.trim()||'',
