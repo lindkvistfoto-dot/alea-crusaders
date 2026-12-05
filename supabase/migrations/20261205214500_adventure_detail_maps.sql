@@ -101,6 +101,24 @@ create trigger adventure_encounter_session_slot
 before insert or update of status,session_id,map_id,settings on public.combat_instances
 for each row execute function private.guard_adventure_encounter_slot();
 
+-- Portrait drag and SL's figure picker share an upsert. Allow spontaneous
+-- placement without a linked map, but not removing a participant from an open fight.
+create function private.keep_adventure_hero_on_encounter_map() returns trigger
+language plpgsql security definer set search_path='' as $$
+begin
+ if exists(select from public.combat_instances i join public.combatants c on c.combat_id=i.id
+   where i.campaign_id=old.campaign_id and i.session_id=old.session_id and i.map_id=old.map_id
+     and i.settings->>'origin'='adventure' and i.status in ('setup','active','paused')
+     and c.source_type='character' and c.source_id=old.character_id) then
+  raise exception 'Rollpersonen är med i en öppen strid. Avsluta striden innan du flyttar figuren till en annan karta.';
+ end if;
+ return new;
+end $$;
+create trigger adventure_hero_encounter_map before update of map_id on public.adventure_map_figures
+ for each row when(old.character_id is not null and old.map_id is distinct from new.map_id)
+ execute function private.keep_adventure_hero_on_encounter_map();
+revoke all on function private.keep_adventure_hero_on_encounter_map() from public,anon,authenticated;
+
 create function public.travel_adventure_detail_map(p_campaign uuid,p_session uuid,p_from uuid,p_to uuid)
 returns table(campaign_id uuid,active_map_id uuid)
 language plpgsql security definer set search_path='' as $$

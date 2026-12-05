@@ -18,6 +18,10 @@ it('carries the same group into detail and out; rolls back invalid arrivals and 
  const go=(from,to)=>read('select * from travel_adventure_detail_map($1,$2,$3,$4)',[c,s,from,to]);
  const party=()=>read('select id,map_id,q,r from adventure_map_figures where character_id is not null order by id');
  const current=()=>read('select active_map_id from campaign_map_settings');
+ const portraitDrop=(id,character,map,q,r)=>read(
+  'insert into adventure_map_figures values($1,$2,$3,$4,$5,$6,$7,true) '+
+  'on conflict(session_id,character_id) do update set map_id=excluded.map_id,q=excluded.q,r=excluded.r returning id',
+  [id,s,map,character,c,q,r]);
  const fight=(id,map,status='active')=>read("insert into combat_instances values($1,$2,$3,$4,$5,'{\"origin\":\"adventure\"}')",[id,c,s,map,status]);
  try{
   await db.exec(`
@@ -61,6 +65,11 @@ it('carries the same group into detail and out; rolls back invalid arrivals and 
   await expect(save(extmap,[[3,4]])).rejects.toThrow();
   await expect(save(d,[[98,6]])).rejects.toThrow(/blockerad/);
   const original=await party();
+  // No portal or entry hexes configured: the same upsert the portrait uses still works.
+  expect(await portraitDrop(crypto.randomUUID(),hero,d,3,4)).toEqual([{id:f1}]);
+  expect(await current()).toEqual([{active_map_id:o}]);
+  expect(await portraitDrop(crypto.randomUUID(),hero,o,8,6)).toEqual([{id:f1}]);
+  expect(await party()).toEqual(original);
   await save(d,[[2,4],[3,4]]);
   await expect(go(o,d)).rejects.toThrow(/inte tillräckligt/);
   expect(await party()).toEqual(original);
@@ -84,16 +93,21 @@ it('carries the same group into detail and out; rolls back invalid arrivals and 
    .toEqual([{map_id:d,q:2,player_visible:false}]);
   await expect(go(o,d)).rejects.toThrow(/ändrats/);
   await fight(b1,d);
+  await read("insert into combatants values($1,'character',$2,$3)",[b1,hero,f1]);
+  await expect(portraitDrop(crypto.randomUUID(),hero,o,8,6)).rejects.toThrow(/med i en öppen strid/);
   await expect(fight(b2,o)).rejects.toThrow(/redan en öppen strid/);
   await read("update combat_instances set status='paused' where id=$1",[b1]);
   await expect(go(d,o)).rejects.toThrow(/Avsluta den öppna striden/);
   await expect(fight(b2,o)).rejects.toThrow(/redan en öppen strid/);
-  await read("insert into combatants values($1,'character',$2,$3)",[b1,hero,f1]);
+  await expect(portraitDrop(crypto.randomUUID(),hero,o,8,6)).rejects.toThrow(/med i en öppen strid/);
   await read("update combat_instances set status='active' where id=$1",[b1]);
   await read("update combat_instances set status='paused' where id=$1",[b1]);
   await read("insert into combatants values($1,'character',$2,$3)",[b1,friend,crypto.randomUUID()]);
   await expect(read("update combat_instances set status='active' where id=$1",[b1])).rejects.toThrow(/rollpersoner saknas/);
   await read("update combat_instances set status='completed' where id=$1",[b1]);
+  const startCell=(await party()).find(row=>row.id===f1);
+  expect(await portraitDrop(crypto.randomUUID(),hero,o,8,6)).toEqual([{id:f1}]);
+  expect(await portraitDrop(crypto.randomUUID(),hero,d,startCell.q,startCell.r)).toEqual([{id:f1}]);
   await go(d,o);
   expect(await party()).toEqual(original);
   await go(o,other);
