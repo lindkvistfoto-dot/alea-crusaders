@@ -7,7 +7,7 @@ const styles=readFileSync(new URL('../src/styles/app.css',import.meta.url),'utf8
 describe('Melee visual choreography on combat hex map',()=>{
  it('starts before the dice are rolled, then resolves from the actual Expert result',()=>{
   const hook=runtime.indexOf('async function combatResolveAttackAction(');
-  const start=runtime.indexOf("const meleeFx=attackMode==='melee'?combatStartMeleeFx(actor,target):null;",hook);
+  const start=runtime.indexOf("const meleeFx=attackMode==='melee'?combatStartMeleeFx(actor,target,weapon):null;",hook);
   const roll=runtime.indexOf('rolled=await combatExpertRoll(label,fv)',start);
   const finish=runtime.indexOf('meleeFx?.finish(rolled.outcome)',roll);
   expect(start).toBeGreaterThan(hook);
