@@ -1,6 +1,6 @@
 import {describe,it,expect} from 'vitest';
 import {readFileSync} from 'node:fs';
-import {motionForWeapon,motionPose,visualLength,spriteReflection,weaponMotionArtHint} from '../features/equipment/weapon-motion-preview.js';
+import {motionForWeapon,motionPose,visualLength,spriteReflection,weaponMotionArtHint,placeMotionArt} from '../features/equipment/weapon-motion-preview.js';
 
 describe('isolated weapon motion preview',()=>{
  it('uses the editor choice first, then uses movement hints by class/category',()=>{
@@ -43,6 +43,24 @@ describe('isolated weapon motion preview',()=>{
    expect(spriteReflection('projectile',hand,art.edge)).toBe(1);
   }
   expect(weaponMotionArtHint('replacement.webp')).toBeNull();
+ });
+ it.each([
+  ['e74d6a89-f895-4877-93c4-b832484ebb16.webp',[.938,.191]],
+  ['01b381d4-359e-4aac-a048-7cf89c2fc505.webp',[.942,.248]],
+ ])('takes the grip from the lower left and leads with the hammer face in %s',(reference,face)=>{
+  const art=weaponMotionArtHint(reference), located=placeMotionArt(art,900,900);
+  expect(located.grip[0]).toBeLessThan(.3);
+  expect(located.grip[1]).toBeGreaterThan(.7);
+  expect(located.axis[0]).toBeGreaterThan(0);
+  expect(located.axis[1]).toBeLessThan(0);
+  expect(placeMotionArt(art,900,900,true)).toEqual(located);
+  const [dx,dy]=located.axis;
+  expect(Math.sign(dx*(face[1]-art.grip[1])-dy*(face[0]-art.grip[0]))).toBe(art.edge);
+ });
+ it('swaps just the visual endpoints of uncalibrated art',()=>{
+  const measured={grip:[.75,.25],tip:[.25,.75],estimated:true};
+  expect(placeMotionArt(measured,400,200)).toEqual({grip:measured.grip,axis:[-200,100]});
+  expect(placeMotionArt(measured,400,200,true)).toEqual({grip:measured.tip,axis:[200,-100]});
  });
  it('attaches the editor view and closes it from the real editor lifecycle',()=>{
   const text=readFileSync(new URL('../legacy/app.js',import.meta.url),'utf8');

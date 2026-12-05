@@ -6,7 +6,9 @@ const hints=Object.freeze({
  '80ae140a-fcd4-439c-8ac0-01d94f955971.webp':{grip:[.904,.121],tip:[.067,.974]},
  'eca455e5-3685-4f0b-b7a9-e2c0c0e6c315.webp':{grip:[.848,.167],tip:[.022,.968],edge:-1},
  'cc441df1-4137-4351-b477-69f0df42f303.webp':{grip:[.913,.093],tip:[.012,.981],edge:-1},
- '3db4c7b7-99fc-4e65-b75f-c6906d82ef93.webp':{grip:[.917,.125],tip:[.009,.99],edge:-1}
+ '3db4c7b7-99fc-4e65-b75f-c6906d82ef93.webp':{grip:[.917,.125],tip:[.009,.99],edge:-1},
+ 'e74d6a89-f895-4877-93c4-b832484ebb16.webp':{grip:[.218,.767],tip:[.813,.137],edge:1,head:true},
+ '01b381d4-359e-4aac-a048-7cf89c2fc505.webp':{grip:[.223,.754],tip:[.740,.165],edge:1,head:true}
 });
 let active=null, generation=0, stopRun=null;
 const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
@@ -44,6 +46,16 @@ export function spriteReflection(mode,hand,edge){
  // During the forward stroke, the right-hand sweep moves to the positive
  // side of the grip-to-tip axis, and the left-hand sweep to the negative.
  return mode==='sweep'&&((hand==='left')!==(edge===-1))?-1:1;
+}
+export function placeMotionArt(measured,width,height,swap=false){
+ const flip=swap&&measured.estimated;
+ const [grip,tip]=flip?[measured.tip,measured.grip]:[measured.grip,measured.tip];
+ return {grip,axis:[(tip[0]-grip[0])*width,(tip[1]-grip[1])*height]};
+}
+function aimArt(view,swap=false){
+ const {grip,axis}=placeMotionArt(view.measured,view.width,view.height,swap);
+ view.blade.anchor.set(...grip);
+ view.axis=axis;
 }
 function disposeView(view){
  view.app.destroy({removeView:true},{children:true,texture:false,textureSource:false});
@@ -83,10 +95,8 @@ async function loadView(host,url,id,reference){
   const measured=known||estimate(img);
   const stageBackground=new PIXI.Graphics(), marker=new PIXI.Graphics(), rig=new PIXI.Container(), blade=new PIXI.Sprite(view.texture);
   rig.addChild(blade);app.stage.addChild(stageBackground,rig,marker);
-  blade.anchor.set(...measured.grip);
-  view.width=img.naturalWidth;view.height=img.naturalHeight;
-  view.axis=[(measured.tip[0]-measured.grip[0])*view.width,(measured.tip[1]-measured.grip[1])*view.height];
-  Object.assign(view,{rig,blade,marker,measured,stageBackground});
+  Object.assign(view,{rig,blade,marker,measured,stageBackground,width:img.naturalWidth,height:img.naturalHeight});
+  aimArt(view);
   host.replaceChildren(app.canvas);
   return view;
  }catch(error){disposeView(view);throw error}
@@ -121,7 +131,12 @@ export function bindWeaponMotionPreview(panel,read){
  const find=key=>panel.querySelector('[data-motion-'+key+']');
  const play=find('play'), stop=find('stop'), host=find('host'), status=find('status'), trial=find('trial');
  const hand=find('hand'), slow=find('slow'), mark=find('mark'), legend=find('legend');
- function clear(){close();host.replaceChildren();host.hidden=true;stop.hidden=true;legend.hidden=true}
+ const orientation=document.createElement('button');
+ orientation.type='button';orientation.className='smallbtn';
+ orientation.textContent='Byt greppände';orientation.hidden=true;
+ stop.insertAdjacentElement('afterend',orientation);
+ let orientationSource=null, swapped=false;
+ function clear(){close();host.replaceChildren();host.hidden=true;stop.hidden=true;legend.hidden=true;orientation.hidden=true;orientation.onclick=null}
  async function start(){
   clear();
   const data=read(),mode=trial.value||motionForWeapon(data),info=data.source(mode),id=generation;
@@ -132,10 +147,26 @@ export function bindWeaponMotionPreview(panel,read){
    if(!view||generation!==id)return;
    active=view;
    const opts={mode,hand:hand.value,mark:mark.checked,length:data.length};
+   const canSwap=mode!=='projectile'&&view.measured.estimated;
+   if(canSwap&&orientationSource!==info.url){orientationSource=info.url;swapped=false}
+   if(canSwap&&swapped)aimArt(view,true);
+   orientation.hidden=!canSwap;
    let previous=0;
    const paint=t=>{previous=t;opts.mark=mark.checked;render(view,opts,t);legend.hidden=!opts.mark};
    const lengthText=String(data.length??'').trim()!==''?' · Vapenlängd '+data.length:' · Standardlängd i provet';
-   status.textContent=MOTIONS[mode]+(mode==='projectile'?'':lengthText)+(view.measured.estimated?' · Grepp och spets uppskattade':' · Grepp och spets utmärkta')+(mode==='sweep'&&view.measured.edge?' · Egg kalibrerad':'')+'. Ingen träff eller parad simuleras.';
+   const describe=()=>{
+    orientation.setAttribute('aria-pressed',String(canSwap&&swapped));
+    const measured=view.measured;
+    status.textContent=MOTIONS[mode]+(mode==='projectile'?'':lengthText)+
+     (measured.head?' · Grepp och hammarhuvud utmärkta':measured.estimated?' · Grepp och träffände uppskattade':' · Grepp och spets utmärkta')+
+     (canSwap&&swapped?' · Greppände bytt':'')+
+     (mode==='sweep'&&measured.edge&&!measured.head?' · Egg kalibrerad':'')+'. Ingen träff eller parad simuleras.';
+   };
+   describe();
+   orientation.onclick=()=>{
+    if(active!==view||!canSwap)return;
+    swapped=!swapped;aimArt(view,swapped);describe();paint(previous);
+   };
    const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
    mark.onchange=()=>{if(active===view)paint(previous)};
    if(reduce){paint(mode==='sweep'?.50:.60);return}
