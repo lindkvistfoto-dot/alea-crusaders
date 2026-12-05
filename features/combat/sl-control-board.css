@@ -37,7 +37,7 @@
 :is(#combatPage,#mapPage) .slcb-visibility-row small{color:#c9b99f;font-size:11px}
 :is(#combatPage,#mapPage) .slcb-visibility-row .btn{flex:0 0 auto;padding:5px 8px;font-size:11px}
 #combatPage .slcb-log-preview{max-height:130px;overflow:auto;margin-top:8px;border-top:1px solid #554530}
-#combatPage .slcb-log-preview .combat-log-row{padding:6px 3px}
+#combatPage .slcb-log-preview .combat-log-row{padding:6px 3px;color:#e4d4b9}
 #combatPage .sl-control-board .combat-effects-admin{margin:8px 0}
 @media(max-width:1023px){
  #combatPage .slcb-panel{max-height:70vh}
