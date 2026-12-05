@@ -1,4 +1,5 @@
 import { stories } from './chronicle-issue.js';
+import { refreshCampaignPoster } from './campaign-poster.js';
 import { newsEdition, stockholmNewsDay, leadBackground, squareKeys } from './chronicle-selection.js';
 import { personArt } from './chronicle-person-art.js';
 import { weaponStories, weaponImageUrl, weaponRuleId, weaponStatColumns, weaponStats } from './chronicle-weapons.js';
@@ -354,6 +355,7 @@ function clearIssue() {
 }
 function refresh() {
   if (!login.classList.contains('hidden')) {
+    refreshCampaignPoster(null);
     resetReader();
     clearIssue();
     return;
@@ -367,6 +369,9 @@ function refresh() {
   // Do not briefly render the hall edition or use a cached sheet while the
   // signed-in account's authorized campaign roster is still being loaded.
   const loadingRoster = typeof centralReady !== 'undefined' && !centralReady;
+  const posterContext = typeof centralCampaignPosterContext === 'undefined' ? null : centralCampaignPosterContext;
+  refreshCampaignPoster(!loadingRoster && campaign && account && posterContext?.id === campaign &&
+    posterContext.account === account ? posterContext : null);
   if (loadingRoster) {
     for (const portrait of portraitCards.values()) {
       if (!portrait.src) continue;
