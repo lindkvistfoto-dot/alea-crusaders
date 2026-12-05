@@ -371,6 +371,7 @@ async function scenario(mobile) {
       },{id:hero.id,source:hero.character_id});
       assert.ok(sameArt,'Samma Hero Class-original, fotpunkt och skala i båda lägena');
     }
+    await inspectSlTools({gm:gm.page,player:player.page,mobile,output});
     await cameraControls(gm.page);
     const playerMask=player.page.frameLocator('.adventure-encounter-frame').locator('#encounter-discovery rect');
     assert.equal(await playerMask.getAttribute('width'),'650');
