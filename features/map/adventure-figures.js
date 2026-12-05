@@ -16,7 +16,12 @@ const modeSwitch=document.getElementById('adventureModeSwitch');
 const status = document.getElementById('adventureFigureStatus');
 const viewport = document.getElementById('mapViewport');
 const page = document.getElementById('mapPage');
-page.querySelector('.adventure-camera-tools').before(modeSwitch);
+// One mode selector and one camera toolbar for desktop, phone and the tactical overlay.
+const cameraDock=document.createElement('div');
+cameraDock.className='adventure-camera-dock';
+cameraDock.append(page.querySelector('.adventure-camera-tools'));
+viewport.after(cameraDock);
+page.querySelector('.mappage').prepend(modeSwitch);
 const art = () => window.aleaCombatPaperDollMap;
 const controls=document.getElementById('adventureControls');
 let boardOpen=false;
