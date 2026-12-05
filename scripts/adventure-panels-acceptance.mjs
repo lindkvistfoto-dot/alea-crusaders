@@ -169,22 +169,39 @@ async function scenario(mobile) {
       await page.evaluate(()=>{Object.assign(mapView,{scale:1.2,x:-75,y:-40,fitted:false});applyMapTransform();});
     }
     await enter();
-    if(!mobile){
-      for(const width of [1440,1920]){
-        await page.setViewportSize({width,height:960});
-        const geometry=await page.evaluate(()=>{
-          const bounds=selector=>document.querySelector(selector).getBoundingClientRect();
-          const header=bounds('.alea-app-header > .bar');
-          const board=bounds('#mapPage .mapworkarea');
-          const tracks=getComputedStyle(document.querySelector('#mapPage .mapworkarea')).gridTemplateColumns.split(' ').map(parseFloat);
-          return {left:board.left-header.left,right:board.right-header.right,tracks};
-        });
-        assert.ok(Math.abs(geometry.left)<=1 && Math.abs(geometry.right)<=1,JSON.stringify(geometry));
+    if(manager)await page.locator('#adventureModeSwitch').waitFor();
+    for(const width of mobile?[390]:[1440,1920]){
+      await page.setViewportSize({width,height:mobile?844:960});
+      const geometry=await page.evaluate(()=>{
+        const bounds=selector=>document.querySelector(selector).getBoundingClientRect();
+        const header=bounds('.alea-app-header > .bar');
+        const page=bounds('#mapPage .mappage');
+        const board=bounds('#mapPage .mapworkarea');
+        const mode=bounds('#adventureModeSwitch');
+        const map=bounds('#mapViewport');
+        const dock=bounds('#mapPage .adventure-camera-dock');
+        const tracks=getComputedStyle(document.querySelector('#mapPage .mapworkarea')).gridTemplateColumns.split(' ').map(parseFloat);
+        return {left:board.left-header.left,right:board.right-header.right,outer:page.right-header.right,
+          modeLeft:mode.left,modeRight:mode.right,modeBottom:mode.bottom,boardRight:board.right,
+          mapTop:map.top,mapBottom:map.bottom,dockTop:dock.top,tracks};
+      });
+      const evidence=JSON.stringify(geometry);
+      assert.ok(geometry.dockTop>=geometry.mapBottom-1,evidence);
+      if(mobile){
+        if(manager)assert.ok(geometry.modeBottom<=geometry.mapTop+1,evidence);
+        assert.equal(geometry.tracks.length,1,evidence);
+      }else{
+        assert.ok(Math.abs(geometry.left)<=1 && Math.abs(geometry.outer)<=1,evidence);
+        if(!manager||width>=1920)assert.ok(Math.abs(geometry.right)<=1,evidence);
+        if(manager){
+          assert.ok(geometry.modeLeft>=geometry.boardRight+8 && geometry.modeRight<=width,evidence);
+          if(width<1920)assert.ok(geometry.right<-80,evidence);
+        }
         const [left,center,right]=geometry.tracks;
-        assert.ok(Math.abs(left-right)<=1 && Math.abs(center-left*2)<=1,JSON.stringify(geometry));
+        assert.ok(Math.abs(left-right)<=1 && Math.abs(center-left*2)<=1,evidence);
       }
-      await page.setViewportSize({width:1440,height:960});
     }
+    if(!mobile)await page.setViewportSize({width:1440,height:960});
     const c={page,role,enter};clients.push(c);return c;
   }
   async function snapshot(page){

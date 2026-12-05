@@ -10,6 +10,7 @@ const television='<svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="5" 
 const fullscreen='<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/></svg>';
 root.innerHTML='<div class="eg-heading"><span class="eg-eyebrow">ALEA CRUSADERS</span><h3></h3></div>'+
  '<section class="eg-location"><label class="eg-room-picker"><span>Bilder per rum</span><select aria-label="Välj rum för bilder"></select></label>'+
+ btn('add-image','Lägg till bild i rummet','+ Lägg till bild')+
  '<figure class="eg-stage" aria-label="Delningsram" hidden>'+btn('full','Öppna bilden i helskärm','<img alt="" hidden><span class="eg-empty"></span>')+'</figure>'+
  '<div class="eg-room-thumbs eg-thumbs"></div><p class="eg-no-room"></p>'+
  '<p class="eg-presented" hidden>Visas av SL</p>'+
@@ -136,6 +137,8 @@ function paintSelected(){
  });
 }
 function paintPhotos(){
+ const add=control('add-image');
+ add.hidden=!(manage()&&area()?.location_id&&typeof window.openPlaceImageAuthoring==='function');
  const all=rows(),valid=new Map(all.map(r=>[r.id,r.version]));
  for(const [id,e] of media)if(!valid.has(id)||valid.get(id)!==e.version)forget(id,e);
  // An open room never preselects a picture. Only a click or an explicit presentation fills the frame.
@@ -291,6 +294,13 @@ root.onclick=e=>{
  const button=e.target.closest('button');if(!button||button.disabled)return;
  const action=button.dataset.do;
  if(button.dataset.id){previewRequest++;requestedWindow='';selected=button.dataset.id;$('.eg-result').textContent='';paintSelected();return;}
+ if(action==='add-image'){
+  const target=area(),campaign=centralCampaignId;
+  if(manage()&&target?.location_id)window.openPlaceImageAuthoring?.(target.location_id,target.name,()=>{
+   if(centralCampaignId===campaign&&manage()&&area()?.id===target.id)return refreshRoom(target.id);
+  });
+  return;
+ }
  if(action==='cast'||action==='thumb-full'){
   const row=roomRows.find(r=>r.id===button.closest('.eg-photo')?.dataset.photo);
   if(!row||!manage())return;

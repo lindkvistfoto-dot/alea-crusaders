@@ -4,6 +4,7 @@ export function connectEncounterCamera(context) {
   const root=document.documentElement;
   root.classList.add('adventure-tactical-overlay');
   const viewport=context.viewport;
+  const cameraDock=viewport.parentElement?.querySelector('.adventure-camera-dock');
   const shell=document.getElementById('combatBody');
   const geometry=combatRuntimeGeometry;
   window.combatRuntimeGeometry=()=>{
@@ -74,6 +75,7 @@ export function connectEncounterCamera(context) {
     root.style.setProperty('--encounter-tracks',style.gridTemplateColumns);
     root.style.setProperty('--encounter-gap',style.columnGap);
     root.style.setProperty('--encounter-map-height',viewport.offsetHeight+'px');
+    root.style.setProperty('--encounter-camera-space',(cameraDock?.offsetHeight||0)+'px');
     window.combatMapApplyView();
     context.height(Math.ceil(shell.getBoundingClientRect().height));
   }
@@ -107,6 +109,7 @@ export function connectEncounterCamera(context) {
   }
   const resize=new ResizeObserver(layout);
   resize.observe(viewport);resize.observe(shell);
+  if(cameraDock)resize.observe(cameraDock);
   window.addEventListener('pagehide',()=>resize.disconnect(),{once:true});
   return layout;
 }

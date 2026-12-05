@@ -8,6 +8,14 @@ describe('landing page', () => {
     expect(html).toContain('id="landingCharactersNavBtn"');
     expect(html).toContain('onclick="openCharacters()"');
   });
+  test('news has no duplicate quick links and keeps the image gallery collapsed', () => {
+    const html = read('index.html');
+    const landing = html.slice(html.indexOf('id="landing"'), html.indexOf('<section id="home"'));
+    expect(landing).not.toMatch(/Utforska rollfigurer|Öppna kartan|chronicle-links/);
+    expect(landing).toContain('<details class="chronicle-gallery"><summary>Bildgalleri</summary>');
+    expect(html).toContain('id="mapNavBtn"');
+    expect(html).toContain('id="landingCharactersNavBtn"');
+  });
   test('home gallery code parses', () => {
     const code = read('features/home/home.js');
     expect(() => new Function(code)).not.toThrow();

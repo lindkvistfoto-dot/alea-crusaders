@@ -1,0 +1,50 @@
+.cb-entry,.campaign-book-preview button{font:inherit;cursor:pointer}
+.cb-entry{background:#251a10;color:#f5e1b4;border:1px solid #977144;border-radius:.3rem;margin:.5rem;padding:.65rem 1rem}
+.campaign-book-preview{box-sizing:border-box;width:min(1700px,100%);height:100%;max-width:none;max-height:none;inset:0;margin:auto;padding:0 0 1.25rem;background:#150f0b;color:#f3e5c4;border:0;font:clamp(15px,1.15vw,19px)/1.46 Georgia,serif;overflow:auto;overscroll-behavior:contain}
+.campaign-book-preview *{box-sizing:border-box}
+.campaign-book-preview::backdrop{background:#0b0806}
+.campaign-book-preview h1,.campaign-book-preview h2,.campaign-book-preview h3{line-height:1.13;color:inherit;margin:0;text-transform:none;text-shadow:none}
+.campaign-book-preview :focus-visible,.cb-entry:focus-visible{outline:2px solid #be7114;outline-offset:3px}
+.cb-bar{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:.55rem 1.1rem;min-height:3.7rem;padding:.6rem 1.1rem;border-bottom:1px solid #96703e;background:linear-gradient(115deg,#100d0b,#291b10,#100d0b);letter-spacing:.13em}
+.cb-dev{font:600 .68rem system-ui;letter-spacing:.08em;text-transform:uppercase;color:#e3ba82}
+.cb-close{margin-left:auto;background:#292016;border:1px solid #9a7649;color:#f5e2bb;border-radius:.25rem;padding:.36rem .7rem}
+.cb-hero{position:relative;display:grid;align-content:center;justify-items:center;gap:.75rem;min-height:clamp(8.7rem,15vw,14rem);padding:1rem;text-align:center;background:radial-gradient(ellipse at 50% 20%,#445063,#201a18 65%,#140d08);background-size:cover;background-position:center 55%;border-bottom:1px solid #845a31}
+.cb-hero.cb-skelettbyn{background-image:linear-gradient(0deg,#15100be6,transparent 58%,#150f0b20),url('./art/skelettbyn-banner.webp')}
+.cb-hero h1{font-size:clamp(2rem,4.35vw,4.45rem);text-shadow:0 .06em .23em #000;overflow-wrap:anywhere}
+.cb-plaque{background:url('./art/arcane-plakett.webp') center/100% 100% no-repeat;padding:.35rem 1.3rem;font-size:.77em;letter-spacing:.14em;text-transform:uppercase}
+.cb-hero::after{content:'';width:min(270px,52%);height:1rem;background:url('./art/arcane-avdelare.webp') center/contain no-repeat;opacity:.8}
+.cb-tabs{display:flex;align-items:stretch;justify-content:center;flex-wrap:wrap;gap:.25rem .4rem;position:relative;z-index:1;margin-top:-.6rem;padding:0 .55rem}
+.campaign-book-preview .cb-tab{min-width:9ch;min-height:2.6rem;border:none;background:transparent url('./art/arcane-flik-inaktiv.webp') center/100% 100% no-repeat;color:#f5e4bd;padding:.55rem clamp(.8rem,2vw,2.4rem)}
+.campaign-book-preview .cb-tab[aria-pressed=true]{background-image:url('./art/arcane-flik-aktiv.webp');color:#211509;font-weight:bold}
+.cb-spread{width:min(99%,1590px);margin:-.2rem auto 0;min-height:min(37vw,35rem);display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-content:start;gap:7%;padding:clamp(1.7rem,2.8vw,3rem) 6.2% clamp(2.2rem,4vw,4.3rem);background:#d9bd90 url('./art/arcane-bokuppslag.webp') center/100% 100% no-repeat;border-radius:.8rem;color:#2e1d10;overflow-wrap:anywhere}
+.cb-page{text-align:center;min-width:0}
+.cb-spread>:only-child{grid-column:1/-1;width:min(100%,55rem);justify-self:center}
+.cb-page h2{font-size:clamp(1.65rem,2.65vw,2.8rem);margin-bottom:1rem}
+.cb-page h2::after{content:'';display:block;margin:.33em auto 0;width:min(82%,28rem);height:.5em;background:url('./art/arcane-avdelare.webp') center/100% 100% no-repeat;filter:brightness(.52)}
+.cb-page h3{font-size:clamp(1.12rem,1.7vw,1.6rem);margin:.9rem 0 .45rem}
+.cb-caption,.cb-status{color:#51361e;margin:.5em 0}
+.cb-caption{font-size:.92em}
+.cb-roster,.cb-sessions{margin:.75rem 0;padding:0;list-style:none}
+.cb-roster{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.9rem .52rem}
+.cb-roster span{display:block;color:#62452b;font-size:.82em}
+.cb-portrait{position:relative;display:grid;place-items:center;aspect-ratio:1/1;max-width:10rem;margin:0 auto .42rem;border-radius:50%;background:#35271b;color:#f1d8a4;font-size:2rem;width:100%}
+.cb-portrait::after{content:'';position:absolute;inset:-1%;background:url('./art/arcane-portrattkrans.webp') center/100% 100% no-repeat;pointer-events:none}
+.cb-portrait img{width:96%;height:96%;border-radius:50%;object-fit:cover;position:absolute;inset:2%}
+.cb-numbers{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:.5rem 0;padding:.85rem .55rem;background:url('./art/arcane-statistikram.webp') center/100% 100% no-repeat}
+.cb-numbers div{display:flex;flex-direction:column-reverse;padding:0 .25rem;line-height:1.2}
+.cb-numbers div+div{border-left:1px solid #9d7c52}
+.cb-numbers dd{font-size:clamp(1.65rem,3.35vw,3.1rem);font-weight:bold;margin:0}
+.cb-numbers dt{font-size:.83em}
+.cb-chapter-card{padding:clamp(1.15rem,2vw,2rem) .85rem;background:linear-gradient(145deg,#efd8a7a5,#c4a67444);position:relative;margin:0 0 .85rem}
+.cb-chapter-card::after{content:'';position:absolute;inset:0;background:url('./art/arcane-kapitelram.webp') center/100% 100% no-repeat;pointer-events:none}
+.campaign-book-preview .cb-button{box-sizing:border-box;min-height:2.6rem;background:transparent url('./art/arcane-knapp.webp') center/100% 100% no-repeat;color:#f4dfb6;border:0;margin:.35rem .25rem;padding:.55rem 1.25rem}
+.campaign-book-preview .cb-textbutton{background:none;color:#542b11;border:0;text-decoration:underline;text-underline-offset:.2em;font-weight:bold;padding:.3rem}
+.cb-sessions li{padding:.35rem;border-bottom:1px solid #7f5a4440}
+.cb-sessions p{margin:0}
+.cb-recap{white-space:pre-wrap;text-align:left;max-width:64ch;margin:1.1rem auto}
+@media(max-width:780px){
+  .cb-spread{grid-template-columns:minmax(0,1fr);gap:1.15rem;padding:1.6rem 5%;width:96%;background:#d8b989 url('./art/arcane-pergament.webp') center/cover no-repeat;border:1px solid #ac824b;margin:.35rem auto;min-height:0}
+  .cb-tabs{gap:.15rem}.campaign-book-preview .cb-tab{padding:.5rem .55rem;min-width:7ch}
+  .cb-page+.cb-page{border-top:1px solid #95734977;padding-top:1.2rem}
+  .cb-bar{justify-content:flex-start}.cb-roster{font-size:.9em}
+}

@@ -16,6 +16,8 @@ const cloudflareBranch = process.env.CF_PAGES === "1" ? process.env.CF_PAGES_BRA
 const isDevelopmentBuild = process.env.CF_PAGES === "1"
   ? process.env.CF_PAGES_BRANCH === "development"
   : process.env.ALEA_BUILD_ENV === "development";
+const campaignBookPreview = isDevelopmentBuild || cloudflareBranch === "preview/campaign-book" ||
+  (!cloudflareBranch && process.env.ALEA_CAMPAIGN_BOOK_PREVIEW === "1");
 const olympiaReviewBuild = /^(?:repair|fix)\/olympia-/.test(cloudflareBranch || "");
 const developmentOnlyBuildPlugins = (isDevelopmentBuild || olympiaReviewBuild)
   ? [
@@ -78,6 +80,18 @@ export default defineConfig({
       ? [copyStaticTree("alea-copy-party-panel-preview", "dev-tests/party-panel", "preview/party-panel"),
          copyStaticTree("alea-copy-honours-preview", "dev-tests/honours", "preview/honours")]
       : []),
+    ...(campaignBookPreview ? [
+      copyStaticTree("alea-copy-campaign-book-isolated-preview", "dev-tests/campaign-book", "dev-tests/campaign-book"),
+      {
+        name: "alea-inject-campaign-book-isolated-preview",
+        transformIndexHtml(html) {
+          return { html, tags: [
+            { tag: "link", attrs: { rel: "stylesheet", href: "./dev-tests/campaign-book/book.css" }, injectTo: "head" },
+            { tag: "script", attrs: { type: "module", src: "./dev-tests/campaign-book/app.js" }, injectTo: "body" },
+          ] };
+        },
+      },
+    ] : []),
     ...developmentOnlyBuildPlugins,
     ...cloudflareDeploymentManifestPlugins,
     ...liveBuildIsolationPlugins,
