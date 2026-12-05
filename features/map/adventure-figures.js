@@ -51,7 +51,7 @@ function tokenArt(row, width, prefix) { return art()?.renderAdventureToken(actor
 function updateOverviewMarker(v, scale=v.cameraScale) {
   v.cameraScale=scale;
   const previous=v.overview;
-  v.overview=adventureOverviewMarker(v.grid?.width,scale,previous,Boolean(v.encounter||v.hex.round));
+  v.overview=adventureOverviewMarker(v.grid?.width,scale,previous,Boolean(v.encounter||v.hex.round),v.grid?v.map.width/v.grid.size:0);
   if(v.overview && scale!==v.overviewScale){
     v.overviewScale=scale;
     v.layer.style.setProperty('--overview-marker-scale',String(1/scale));
