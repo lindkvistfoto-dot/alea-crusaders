@@ -86,8 +86,45 @@ body:has(#mapPage:not(.hidden)) main:has(#mapPage) {
 #adventureSlBoard .hex-settings label:has([type=checkbox]) {display:flex;align-items:center}
 .adventure-initials {fill:#f7eaca;stroke:#31251b;stroke-width:.06em;paint-order:stroke;font-family:Georgia,serif}
 
-.adventure-mode-switch:not([hidden]) {display:flex;justify-content:center;gap:.35rem;margin:.4rem 0}
-.adventure-mode-switch button[aria-pressed="true"] {opacity:1;border-color:var(--gold,#aa8956);font-weight:bold;text-decoration:underline;text-underline-offset:.22em}
+#mapPage .adventure-mode-switch:not([hidden]) {display:flex;justify-content:center;gap:.35rem;margin:.4rem 0}
+#mapPage .adventure-mode-switch button {min-height:44px}
+#mapPage .adventure-mode-switch button[aria-pressed="true"] {opacity:1;border-color:var(--gold,#aa8956);font-weight:bold;text-decoration:underline;text-underline-offset:.22em}
+#mapPage .adventure-mode-switch button:focus-visible {outline:2px solid #ffdc96;outline-offset:3px}
+@media(min-width:1024px) {
+  #mapPage .mappage:has(.adventure-mode-switch:not([hidden])) {
+    display:grid;grid-template-columns:minmax(0,1fr) clamp(86px,7vw,112px);
+    grid-template-areas:"work modes";align-items:start;gap:12px;
+    /* Leave room for the separate, fixed character portrait rail on narrower desktops. */
+    padding-inline-end:clamp(0px,calc((1678px - 100vw) / 2),46px);
+  }
+  #mapPage .mappage > .mapworkarea {grid-area:work;min-width:0}
+  #mapPage .adventure-mode-switch:not([hidden]) {
+    grid-area:modes;flex-direction:column;justify-content:flex-start;align-items:stretch;gap:.65rem;margin:0;
+  }
+  #mapPage .adventure-mode-switch button {
+    display:grid;justify-items:center;gap:.35rem;width:100%;padding:.4rem .24rem .55rem;
+    color:#f6e5c7;line-height:1.15;font-size:clamp(.72rem,.89vw,.9rem);
+    text-align:center;white-space:normal;overflow-wrap:normal;
+  }
+  #mapPage .adventure-mode-switch button::before {
+    content:"";width:min(100%,4rem);aspect-ratio:1;
+    background:var(--adventure-mode-art) center / contain no-repeat;
+  }
+  #mapPage [data-mode="exploration"] {--adventure-mode-art:url("../../assets/navigation/map-normal.avif")}
+  #mapPage [data-mode="battle"] {--adventure-mode-art:url("../../assets/navigation/combat-normal.avif")}
+  #mapPage [data-mode="exploration"][aria-pressed="true"] {--adventure-mode-art:url("../../assets/navigation/map-active.avif")}
+  #mapPage [data-mode="battle"][aria-pressed="true"] {--adventure-mode-art:url("../../assets/navigation/combat-active.avif")}
+}
+
+/* Wide monitors already have a black gutter: use it without shrinking the map. */
+@media(min-width:1920px) {
+  #mapPage .mappage:has(.adventure-mode-switch:not([hidden])) {
+    position:relative;display:block;padding-inline-end:0;
+  }
+  #mapPage .adventure-mode-switch:not([hidden]) {
+    position:absolute;inset-block-start:0;inset-inline-start:calc(100% + 12px);width:112px;
+  }
+}
 
 #mapPage aside:not(.in-battle) > .battle-content,
 #mapPage aside.in-battle > .exploration-content {display:none}
@@ -126,12 +163,14 @@ body:has(#mapPage:not(.hidden)) main:has(#mapPage) {
 [data-encounter-choice] h2 {margin:0 0 1rem;font-size:1.2rem}
 [data-encounter-choice] button {margin-block:.2rem}
 
-#mapPage .adventure-camera-tools {justify-content:center;align-items:center;margin:.35rem 0 .55rem}
+#mapPage .adventure-camera-dock {box-sizing:border-box;padding:.35rem 0 .45rem}
+#mapPage .adventure-camera-tools {justify-content:center;align-items:center;margin:0}
+#mapPage .encounter-active .adventure-camera-dock {position:relative;z-index:5}
 #mapPage .adventure-camera-tools select {min-width:7rem}
 #mapPage .mapworkarea, #mapPage .mapmain {position:relative}
 #mapPage .mapworkarea.encounter-active {min-height:var(--encounter-height,0)}
 #mapPage .encounter-active > aside,
-#mapPage .encounter-active .mapmain > :not(#mapViewport,.adventure-transition),
+#mapPage .encounter-active .mapmain > :not(#mapViewport,.adventure-camera-dock,.adventure-transition),
 #mapPage .encounter-active .adventure-figure-layer [data-figure-id],
 #mapPage .encounter-active .adventure-figure-layer [data-actor-hex] {visibility:hidden;pointer-events:none}
 #mapPage .encounter-active > aside {display:none}
@@ -155,7 +194,7 @@ html.adventure-tactical-overlay {overflow:hidden;color-scheme:normal}
 .adventure-tactical-overlay #combatPage .combat-shell-live {
   display:grid;grid-template-columns:var(--encounter-tracks);gap:var(--encounter-gap);align-items:start;
 }
-.adventure-tactical-overlay #combatPage .combat-board-wrap {border:0;order:0;position:relative;border-radius:16px}
+.adventure-tactical-overlay #combatPage .combat-board-wrap {border:0;order:0;position:relative;border-radius:16px;margin-block-end:var(--encounter-camera-space,0px)}
 .adventure-tactical-overlay #combatPage .combat-board {
   height:var(--encounter-map-height);aspect-ratio:auto!important;border:1px solid transparent;
   box-sizing:border-box;touch-action:none;
