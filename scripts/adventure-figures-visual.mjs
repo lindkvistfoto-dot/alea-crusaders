@@ -221,6 +221,7 @@ for(const mobile of [false,true]){
  await page.waitForFunction(()=>document.querySelectorAll('[data-figure-id]').length===4&&!document.querySelector('#adventureSlBoard .slcb-toggle'));
  await page.locator('#mapViewport').screenshot({path:path.join(output,mobile?'mobile-player.png':'player.png')});
  assert.equal(await page.locator('[data-concealed]').count(),0);assert.deepEqual(errors,[]);
+ await verifyOverviewMarkers(page, mobile);
  await verifyZoomDetail(page, mobile);
  console.log(mobile?'Touch PASS':'Desktop PASS');
  await page.close();
@@ -233,6 +234,40 @@ for(const mobile of [false,true]){
   }
   throw error;
 } finally { await browser.close(); }
+
+async function verifyOverviewMarkers(page, mobile) {
+ const surface=page.locator('#mapViewport');
+ await surface.scrollIntoViewIfNeeded();
+ await page.evaluate(()=>{
+  // Skelettbyn-style scale: 800 source pixels span 180 metres.
+  fixture.config.pixelsPerMeter=800/180;
+  window.aleaAdventureFigures.setGeometry(fixture.map,{...fixture.config});
+  const focus=fixture.rows.find(row=>row.character_id&&row.player_visible);
+  window.fixtureOverview=focus.id;
+  const x=Math.sqrt(3)*fixture.config.pixelsPerMeter*(focus.q+focus.r/2);
+  const y=1.5*fixture.config.pixelsPerMeter*focus.r;
+  window.fixtureOverviewFocus=scale=>{
+   Object.assign(mapView,{scale,x:-x*scale,y:-y*scale,fitted:false});
+   applyMapTransform();
+  };
+  window.fixtureOverviewFocus(.49);
+ });
+ const id=await page.evaluate(()=>window.fixtureOverview);
+ const hero=surface.locator('[data-figure-id="'+id+'"]');
+ const hit=hero.locator('.adventure-overview-hit');
+ await hit.waitFor({state:'attached'});
+ const box=await hit.boundingBox();
+ assert.ok(Math.abs(box.width-44)<1 && Math.abs(box.height-44)<1,'overview hit area should stay 44 CSS px');
+ assert.equal(await surface.locator('[data-concealed]').count(),0);
+ if(mobile)await page.touchscreen.tap(box.x+box.width/2,box.y+box.height/2);
+ else await page.mouse.click(box.x+box.width/2,box.y+box.height/2);
+ await hero.locator('xpath=self::*[@data-selected]').waitFor({state:'attached'});
+ const anchor=await hero.getAttribute('transform');
+ await page.evaluate(()=>window.fixtureOverviewFocus(6));
+ await hero.locator('[data-face]').waitFor({state:'attached'});
+ assert.equal(await hero.getAttribute('transform'),anchor);
+ console.log(mobile?'Touch overview markers PASS':'Desktop overview markers PASS');
+}
 
 // A one-pixel stripe disappears if the painting is first reduced to a 2048px light texture.
 async function verifyZoomDetail(page, mobile) {
@@ -259,6 +294,7 @@ async function verifyZoomDetail(page, mobile) {
    {...room, id:crypto.randomUUID(), status:'unknown', shape_data:{x:3000,y:0,width:1096,height}}]);
  });
  await surface.locator('.kartakademin-canvas').waitFor();
+ await page.evaluate(()=>{Object.assign(mapView,{scale:6,fitted:false});applyMapTransform();});
  const hero = page.locator('[data-hero-class="astrid"] > image');
  await hero.waitFor({state:'attached'});
  await surface.scrollIntoViewIfNeeded();
