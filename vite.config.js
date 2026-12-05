@@ -80,12 +80,18 @@ export default defineConfig({
       ? [copyStaticTree("alea-copy-party-panel-preview", "dev-tests/party-panel", "preview/party-panel"),
          copyStaticTree("alea-copy-honours-preview", "dev-tests/honours", "preview/honours")]
       : []),
-    ...(campaignBookPreview ? [{
-      name: "alea-campaign-book-isolated-preview",
-      transformIndexHtml: { order: "pre", handler(html) {
-        return { html, tags: [{ tag: "script", attrs: { type: "module", src: "/dev-tests/campaign-book/app.js" }, injectTo: "body" }] };
-      } },
-    }] : []),
+    ...(campaignBookPreview ? [
+      copyStaticTree("alea-copy-campaign-book-isolated-preview", "dev-tests/campaign-book", "dev-tests/campaign-book"),
+      {
+        name: "alea-inject-campaign-book-isolated-preview",
+        transformIndexHtml(html) {
+          return { html, tags: [
+            { tag: "link", attrs: { rel: "stylesheet", href: "./dev-tests/campaign-book/book.css" }, injectTo: "head" },
+            { tag: "script", attrs: { type: "module", src: "./dev-tests/campaign-book/app.js" }, injectTo: "body" },
+          ] };
+        },
+      },
+    ] : []),
     ...developmentOnlyBuildPlugins,
     ...cloudflareDeploymentManifestPlugins,
     ...liveBuildIsolationPlugins,

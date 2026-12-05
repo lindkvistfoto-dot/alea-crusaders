@@ -1,4 +1,3 @@
-import './book.css';
 import { readBook, readChapter, roster, exactCount, PILOT_CAMPAIGN, PAGE_SIZE } from './data.js';
 
 const params = new URLSearchParams(location.search);
