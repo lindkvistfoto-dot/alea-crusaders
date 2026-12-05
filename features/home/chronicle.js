@@ -1,12 +1,14 @@
 import { stories } from './chronicle-issue.js';
-import { newsEdition, weaponSeed, leadBackground, squareKeys } from './chronicle-selection.js';
+import { newsEdition, stockholmNewsDay, leadBackground, squareKeys } from './chronicle-selection.js';
+import { personArt } from './chronicle-person-art.js';
 import { weaponStories, weaponImageUrl, weaponRuleId, weaponStatColumns, weaponStats } from './chronicle-weapons.js';
 import { verifiedHonorImageUrl } from '../honors/honors-image-resolver.js';
 
 const grid = document.getElementById('chronicleGrid');
 const dialog = document.getElementById('arcaneChronicleDialog');
 const login = document.getElementById('loginScreen');
-let issueKey, request = 0;
+let issueDay, issueCampaign;
+const portraitCards = new Map();
 const newsKeys = {
   'Personer':'personer', 'Rollpersoner':'personer', 'Ereb Altor':'spelvarlden', 'Platser':'spelvarlden',
   'Besvärjelser':'besvarjelser', 'Färdigheter':'fardigheter',
@@ -228,6 +230,7 @@ function weaponFacts(story) {
 function read(story, src) {
   const isWeapon = Boolean(story.weapon_image_path);
   const serial = ++openedArticle;
+  dialog.classList.toggle('chronicle-person-reader', story.category === 'Personer');
   dialog.classList.toggle('chronicle-spell-reader', Boolean(story.spellNews));
   dialog.classList.toggle('chronicle-skill-reader', Boolean(story.skillNews));
   dialog.classList?.toggle('chronicle-weapon-reader', isWeapon);
@@ -269,11 +272,11 @@ function read(story, src) {
   } else text.replaceChildren(node('strong', story.deck), ...story.body.map(p => node('p', p)));
   dialog.showModal();
 }
-function render(session, campaign) {
-  const seed = weaponSeed(campaign, session);
-  if (seed === issueKey) return;
-  issueKey = seed;
-  const edition = newsEdition(stories, weaponStories, session, seed);
+function render(campaign, day) {
+  issueDay = day;
+  issueCampaign = campaign;
+  portraitCards.clear();
+  const edition = newsEdition(stories, weaponStories, campaign, day);
   const cards = edition.map(presentStory).map((story, index) => {
     const button = document.createElement('button');
     button.type = 'button';
@@ -284,9 +287,11 @@ function render(session, campaign) {
       button.dataset.spellNews = story.id;
     }
     if (story.skillNews) button.classList.add('chronicle-skill-card');
+    const isPerson = story.category === 'Personer';
+    if (isPerson) button.classList.add('chronicle-person-card');
     if (['arcane-banner-skymning', 'arcane-trophy-room-v2.2'].includes(story.id)) button.dataset.landscape = '';
     button.setAttribute('aria-haspopup', 'dialog');
-    const src = isWeapon ? weaponImageUrl(story) : verifiedHonorImageUrl(story);
+    const src = isWeapon ? weaponImageUrl(story) : isPerson ? null : verifiedHonorImageUrl(story);
     const image = document.createElement('img');
     setArticleImage(image, story, src);
     image.alt = '';
@@ -307,13 +312,20 @@ function render(session, campaign) {
       detail.setAttribute('aria-hidden', 'true');
       detail.append(image);
       button.append(detail, copy);
+    } else if (isPerson) {
+      const portrait = node('span', '');
+      portrait.className = 'chronicle-shoulder-art';
+      portrait.setAttribute('aria-hidden', 'true');
+      portrait.append(image);
+      portraitCards.set(story.id, { image, story, src: null });
+      button.append(portrait, copy);
     } else button.append(image, copy);
     if (index > 0) applyNewsBackground(button, newsKeys[story.category]);
     else {
       button.dataset.newsLead = story.id;
       if (desktop?.matches) applyNewsBackground(button, leadBackground(story.id), true);
     }
-    button.addEventListener('click', () => read(story, src));
+    button.addEventListener('click', () => read(story, isPerson ? portraitCards.get(story.id)?.src : src));
     return button;
   });
   grid.replaceChildren(...cards);
@@ -326,30 +338,53 @@ desktop?.addEventListener('change', event => {
 });
 dialog.addEventListener('click', e => { if (e.target === dialog) dialog.close(); });
 
-async function refresh() {
-  const token = ++request;
+function resetReader() {
+  if (dialog.open) dialog.close();
+  if (dialog.classList?.contains?.('chronicle-person-reader')) {
+    dialog.querySelector('img').removeAttribute('src');
+  }
+}
+function refresh() {
   if (!login.classList.contains('hidden')) {
-    if (dialog.open) dialog.close();
-    issueKey = undefined;
+    resetReader();
+    issueDay = issueCampaign = undefined;
+    portraitCards.clear();
     grid.replaceChildren();
     return;
   }
   const campaign = typeof centralCampaignId === 'undefined' ? null : centralCampaignId;
-  if (issueKey === undefined || !campaign) render(null, campaign);
-  if (!campaign) return;
-  try {
-    const rows = await window.dbJson('game_sessions?campaign_id=eq.' + encodeURIComponent(campaign) +
-      '&status=in.(active,paused)&select=id&order=started_at.desc,id.asc&limit=1');
-    if (token === request && campaign === centralCampaignId) render(rows[0]?.id || null, campaign);
-  } catch (error) {
-    if (token === request && campaign === centralCampaignId && issueKey?.split('/')[0] !== campaign) render(null, campaign);
-    console.warn('Spelmötet för Arcane Chronicle kunde inte läsas.', error);
+  // Do not briefly render the hall edition or use a cached sheet while the
+  // signed-in account's authorized campaign roster is still being loaded.
+  const loadingRoster = typeof centralReady !== 'undefined' && !centralReady;
+  if (loadingRoster) {
+    if (issueCampaign !== undefined && issueCampaign !== campaign) {
+      resetReader();
+      issueDay = issueCampaign = undefined;
+      portraitCards.clear();
+      grid.replaceChildren();
+    }
+    return;
+  }
+  const day = stockholmNewsDay();
+  if (issueDay !== day || issueCampaign !== campaign) {
+    if (issueCampaign !== undefined && issueCampaign !== campaign) resetReader();
+    render(campaign, day);
+  }
+  const roster = campaign && typeof centralReady !== 'undefined' && centralReady &&
+    typeof chars !== 'undefined' ? chars : [];
+  for (const [id, portrait] of portraitCards) {
+    const src = personArt(id, roster);
+    if (src === portrait.src) continue;
+    portrait.src = src;
+    setArticleImage(portrait.image, portrait.story, src);
   }
 }
 window.aleaRefreshChronicleEdition = refresh;
 new MutationObserver(refresh).observe(login, { attributes: true, attributeFilter: ['class'] });
 new MutationObserver(() => {
-  if (!document.getElementById('landing').classList.contains('hidden')) void refresh();
+  if (!document.getElementById('landing').classList.contains('hidden')) refresh();
 }).observe(document.getElementById('landing'), { attributes: true, attributeFilter: ['class'] });
-document.addEventListener('visibilitychange', () => { if (!document.hidden) void refresh(); });
-void refresh();
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+// Follow midnight also for players who stay on the page, without adding a network poll.
+window.setInterval?.(() => { if (!document.hidden) refresh(); }, 30_000);
+refresh();

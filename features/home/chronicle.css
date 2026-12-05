@@ -10,6 +10,7 @@
   min-width:0; position:relative; isolation:isolate; overflow:hidden;
   text-align:left; padding:0; border-radius:5px; cursor:pointer;
 }
+#chronicleGrid:empty {display:none}
 .chronicle-card:first-child {grid-row:span 2}
 .chronicle-card img {
   position:absolute; inset:0; width:100%; height:70%;
@@ -96,8 +97,14 @@
 /* ARCANE NEWS desktop: a square lead and four full 3:1 banners.
    Solve lead width = 4 × (banner width / 3) + 3 gaps. */
 @media (min-width:901px) {
-  .chronicle-grid {
-    --chronicle-gap:clamp(10px,1.1vw,18px);
+  #chronicleGrid {
+    --chronicle-gap:clamp(8px,1.25dvh,14px);
+    /* Invert the 1+4 sizing formula to keep the cards within the remaining
+       height. Leave room for main padding plus illustrated overhangs.
+       Scroll stays available for the gallery and very short viewports. */
+    --chronicle-fit:calc(100dvh - var(--alea-header-bottom,175px) - clamp(10px,1.8vw,28px) - 42px);
+    width:min(100%, max(700px, calc((7 * var(--chronicle-fit) - 5 * var(--chronicle-gap)) / 4)));
+    margin:10px auto 14px;
     grid-template-columns:minmax(0,calc((400% + 5 * var(--chronicle-gap)) / 7)) minmax(0,1fr);
     grid-auto-rows:auto;
     gap:var(--chronicle-gap);
@@ -123,7 +130,7 @@
     object-fit:contain;
   }
   .chronicle-card:not(:first-child):not(.chronicle-news-themed) .chronicle-copy {
-    inset:8% 6% 8% 31%;
+    inset:8% 6% 8% 38.5%;
     padding:0;
     background:none;
     align-content:center;
@@ -180,7 +187,7 @@
 }
 .chronicle-card.chronicle-weapon-card > .chronicle-weapon-detail {
   position:absolute;z-index:2;pointer-events:none;overflow:hidden;
-  inset:-10% auto 10% 6.5%;width:34%;
+  inset:-10% auto 0 0;width:34%;
   mask-image:linear-gradient(to bottom,#000 95%,transparent);
 }
 .chronicle-grid .chronicle-card.chronicle-weapon-card > .chronicle-weapon-detail > img {
@@ -346,7 +353,7 @@
   display:block; min-height:0; width:100%; aspect-ratio:3/1; overflow:visible; z-index:1;
 }
 .chronicle-grid .chronicle-card.chronicle-skill-card:not(:first-child) > img {
-  position:absolute; inset:11% auto 11% clamp(-15px,-3.6%,-7px); width:26%; height:78%;
+  position:absolute; inset:6% auto 6% -1%; width:29%; height:88%;
   object-fit:contain; object-position:center; border:0; border-radius:0;
   filter:drop-shadow(0 3px 4px #150f07c7);
 }
@@ -383,7 +390,7 @@
 
 /* Start each small card's copy just after its subject instead of centering it in empty space. */
 .chronicle-grid .chronicle-card.chronicle-news-themed:not(:first-child) > .chronicle-copy {
-  inset:30% 25% 12% var(--news-copy-start,31%);
+  inset:30% 25% 12% 38.5%;
   grid-template-columns:minmax(0,1fr);
 }
 .chronicle-card.chronicle-weapon-card {--news-copy-start:38.5%}
@@ -467,5 +474,58 @@
   }
   .chronicle-grid .chronicle-card:not(:first-child):is([data-news-desk="personer"],[data-news-desk="utmarkelser"]):hover {
     box-shadow:0 0 8px #f4a54b37;
+  }
+}
+
+/* Crop the actual base figure from Aktuell utrustning at shoulder height.
+   Published desk background remains the fallback if the figure is unavailable. */
+.chronicle-card .chronicle-shoulder-art {
+  position:absolute; inset:13% auto 9% 3%; width:31%; overflow:hidden;
+  pointer-events:none; mask-image:linear-gradient(to bottom,#000 83%,transparent);
+}
+.chronicle-grid .chronicle-card .chronicle-shoulder-art > img {
+  display:block; position:absolute; inset:0; width:100%; height:100%;
+  object-fit:cover; object-position:50% 0%;
+}
+.chronicle-grid .chronicle-card .chronicle-shoulder-art > img[hidden] {display:none}
+.chronicle-card.chronicle-person-card:first-child .chronicle-shoulder-art {
+  inset:6% 8% auto; width:84%; height:64%;
+}
+@media(min-width:901px){
+  .chronicle-card.chronicle-person-card:first-child .chronicle-shoulder-art {
+    inset:auto 12% 8% auto; width:50%; height:55%;
+  }
+  .chronicle-grid .chronicle-card.chronicle-person-card:first-child .chronicle-copy {
+    inset:12% 15% auto 10%;
+  }
+}
+@media(min-width:561px) and (max-width:900px){
+  .chronicle-card.chronicle-person-card:first-child .chronicle-shoulder-art {
+    inset:5% auto 5% 5%; width:40%; height:90%;
+  }
+}
+.chronicle-person-reader .chronicle-plate {
+  width:min(100%,320px); height:auto; aspect-ratio:1.13;
+  object-fit:cover; object-position:50% 0%; margin-inline:auto;
+}
+
+@media (prefers-reduced-motion:no-preference) {
+  #chronicleGrid .chronicle-card:not(:first-child) > .chronicle-weapon-detail > img,
+  #chronicleGrid .chronicle-card.chronicle-skill-card:not(:first-child) > img,
+  #chronicleGrid .chronicle-card > .chronicle-shoulder-art > img {
+    transform-origin:50% 70%;
+    transition:scale 320ms cubic-bezier(.2,.65,.25,1), translate 320ms cubic-bezier(.2,.65,.25,1);
+  }
+  #chronicleGrid .chronicle-card:not(:first-child):focus-visible > .chronicle-weapon-detail > img,
+  #chronicleGrid .chronicle-card.chronicle-skill-card:not(:first-child):focus-visible > img,
+  #chronicleGrid .chronicle-card:focus-visible > .chronicle-shoulder-art > img {
+    scale:1.05; translate:0 -3%;
+  }
+}
+@media (hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference) {
+  #chronicleGrid .chronicle-card:not(:first-child):hover > .chronicle-weapon-detail > img,
+  #chronicleGrid .chronicle-card.chronicle-skill-card:not(:first-child):hover > img,
+  #chronicleGrid .chronicle-card:hover > .chronicle-shoulder-art > img {
+    scale:1.05; translate:0 -3%;
   }
 }
