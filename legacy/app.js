@@ -4121,8 +4121,34 @@ async function editLocationContent(id){
   ]);
   let pt=rows[0]||[],gn=rows[1]||[];currentLocationAssets=Array.isArray(rows[2])?rows[2]:[],placeEventLinks=Array.isArray(rows[3])?rows[3]:[],placeEventIds=new Set(placeEventLinks.map(x=>x.event_id));
   $('adminEditorTitle').textContent='Platsinnehåll · '+(l.location_key?l.location_key+'. ':'')+(l.name||'Plats');
-  $('adminEditorBody').innerHTML='<div class="location-content-grid"><label class="wide">Beskrivning för spelare<textarea id="lcPlayerText">'+escAttr(pt[0]&&pt[0].player_description||'')+'</textarea></label><label class="wide admincheck"><input id="lcPlayerVisible" type="checkbox" '+((pt[0]&&pt[0].player_visible)!==false?'checked':'')+'> Beskrivningen är synlig för spelare när platsen är upplåst</label><label class="wide">SL-noteringar<textarea id="lcGmNotes">'+escAttr(gn[0]&&gn[0].gm_description||'')+'</textarea></label><label class="wide">Finna dolda ting<textarea id="lcHiddenDiscoveries">'+escAttr(gn[0]&&gn[0].hidden_discoveries||'')+'</textarea></label><div class="wide"><div class="admin-subsection-head"><h3>Bilder</h3><button class="smallbtn" type="button" onclick="$(\'locationAssetFile\').click()">+ Lägg till bild</button></div><div id="locationAssetList" class="location-assets"></div></div><div class="wide"><div class="admin-subsection-head"><div><h3>Händelser på platsen</h3><p class="muted" style="margin:3px 0 0">Koppla händelser som hör till eller kan startas från denna plats.</p></div></div><div class="location-link-group">'+(campaignEvents.length?campaignEvents.map(function(e){let link=placeEventLinks.find(x=>x.event_id===e.id);return '<label><input type="checkbox" data-location-event="'+e.id+'" '+(placeEventIds.has(e.id)?'checked':'')+'> <span><b>'+escAttr(e.name||'Händelse')+'</b>'+(link&&link.relation_kind==='primary'?'<small> · huvudplats</small>':'')+'</span></label>'}).join(''):'<div class="content-empty">Inga händelser skapade ännu.</div>')+'</div></div></div><div class="adminformactions"><button class="btn" onclick="closeAdminEditor()">Avbryt</button><button class="btn primary" onclick="saveLocationContent(\''+id+'\')">Spara platsinnehåll</button></div>';
-  $('adminEditor').classList.remove('hidden');await renderLocationAssetList();
+  $('adminEditorBody').innerHTML='<div class="location-content-grid"><label class="wide">Beskrivning för spelare<textarea id="lcPlayerText">'+escAttr(pt[0]&&pt[0].player_description||'')+'</textarea></label><label class="wide admincheck"><input id="lcPlayerVisible" type="checkbox" '+((pt[0]&&pt[0].player_visible)!==false?'checked':'')+'> Beskrivningen är synlig för spelare när platsen är upplåst</label><label class="wide">SL-noteringar<textarea id="lcGmNotes">'+escAttr(gn[0]&&gn[0].gm_description||'')+'</textarea></label><label class="wide">Finna dolda ting<textarea id="lcHiddenDiscoveries">'+escAttr(gn[0]&&gn[0].hidden_discoveries||'')+'</textarea></label><div class="wide"><div class="admin-subsection-head"><h3>Bilder</h3><button class="smallbtn" type="button" id="locationImageAuthorButton">+ Lägg till bild</button></div><div id="locationLibraryImages" class="location-assets"></div><div id="locationAssetList" class="location-assets"></div></div><div class="wide"><div class="admin-subsection-head"><div><h3>Händelser på platsen</h3><p class="muted" style="margin:3px 0 0">Koppla händelser som hör till eller kan startas från denna plats.</p></div></div><div class="location-link-group">'+(campaignEvents.length?campaignEvents.map(function(e){let link=placeEventLinks.find(x=>x.event_id===e.id);return '<label><input type="checkbox" data-location-event="'+e.id+'" '+(placeEventIds.has(e.id)?'checked':'')+'> <span><b>'+escAttr(e.name||'Händelse')+'</b>'+(link&&link.relation_kind==='primary'?'<small> · huvudplats</small>':'')+'</span></label>'}).join(''):'<div class="content-empty">Inga händelser skapade ännu.</div>')+'</div></div></div><div class="adminformactions"><button class="btn" onclick="closeAdminEditor()">Avbryt</button><button class="btn primary" onclick="saveLocationContent(\''+id+'\')">Spara platsinnehåll</button></div>';
+  const currentCampaign=centralCampaignId,library=$('locationLibraryImages');
+  const label=(l.location_key?l.location_key+'. ':'')+(l.name||'Plats');
+  const active=()=>currentCampaign===centralCampaignId&&currentLocationContentId===id&&library.isConnected&&!$('adminEditor').classList.contains('hidden');
+  const refresh=async()=>{
+   if(!active()||!canManageCampaignMaps()||adventurePlayerPreview)return;
+   try{
+    const pictures=await window.readExplorerRoomPhotos?.({location_id:id});
+    if(!active())return;
+    library.replaceChildren(...(pictures||[]).filter(image=>image.source==='library').map(image=>{
+     const row=document.createElement('div');
+     row.className='location-asset-row';
+     const title=document.createElement('strong');
+     title.textContent=image.title;
+     const info=document.createElement('small');
+     info.textContent=(image.primary?'Huvudbild · ':'')+(image.player_visible?'Delad med spelarna':'Endast SL');
+     row.append(title,info);
+     return row;
+    }));
+    const legacy=$('locationAssetList');
+    if(legacy&&!currentLocationAssets.length&&library.childElementCount)legacy.replaceChildren();
+   }catch(error){if(active())library.textContent='Kunde inte läsa kampanjens platsbilder.';}
+  };
+  $('locationImageAuthorButton').onclick=()=>window.openPlaceImageAuthoring?.(id,label,async()=>{
+   await refresh();
+   if(active())await window.aleaExplorerGallery?.refreshRoom();
+  });
+  $('adminEditor').classList.remove('hidden');await Promise.all([renderLocationAssetList(),refresh()]);
  }catch(e){alert('Kunde inte öppna platsinnehållet: '+e.message)}
 }
 
@@ -4168,19 +4194,6 @@ async function renderLocationAssetList(){
  for(let a of currentLocationAssets){try{let url=await getLocationAssetUrl(a),box=document.querySelector('[data-asset-thumb="'+a.id+'"]');if(box)box.innerHTML='<img class="location-asset-thumb" src="'+url+'" alt="">'}catch(e){console.warn(e)}}
 }
 
-async function handleLocationAssetFile(file){
- if(!file||!currentLocationContentId)return;
- let title=prompt('Bildtitel',file.name.replace(/\.[^.]+$/,''));if(title===null)return;
- let ext=(file.name.split('.').pop()||'webp').toLowerCase();if(!['png','jpg','jpeg','webp'].includes(ext))ext='webp';
- let assetId=crypto.randomUUID(),path=centralCampaignId+'/'+currentLocationContentId+'/'+assetId+'.'+ext,rowCreated=false;
- try{
-  await dbJson('campaign_location_assets',{method:'POST',body:JSON.stringify({id:assetId,campaign_id:centralCampaignId,location_id:currentLocationContentId,asset_type:'image',title:title.trim(),description:'',storage_path:path,player_visible:true,sort_order:currentLocationAssets.length})});rowCreated=true;
-  let r=await locationAssetStorageFetch('object/campaign-location-assets/'+encodeStoragePath(path),{method:'POST',headers:{'Content-Type':file.type||'application/octet-stream','x-upsert':'false'},body:file});
-  if(!r.ok){let d=await r.json().catch(function(){return {}});throw new Error(d&&d.message||d&&d.error||'Bilduppladdningen misslyckades.')}
-  currentLocationAssets=await dbJson('campaign_location_assets?location_id=eq.'+encodeURIComponent(currentLocationContentId)+'&select=id,asset_type,title,description,storage_path,player_visible,sort_order&order=sort_order.asc');
-  await renderLocationAssetList();showBackupToast('✓ Bild tillagd');
- }catch(e){if(rowCreated)dbJson('campaign_location_assets?id=eq.'+encodeURIComponent(assetId),{method:'DELETE',headers:{'Prefer':'return=minimal'}}).catch(function(){});alert('Kunde inte lägga till bilden: '+e.message)}
-}
 async function toggleLocationAssetVisibility(id){
  let a=currentLocationAssets.find(function(x){return x.id===id});if(!a)return;
  try{
