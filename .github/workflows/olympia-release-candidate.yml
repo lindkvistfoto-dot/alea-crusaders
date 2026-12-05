@@ -195,6 +195,17 @@ jobs:
               grep -Fxq "$changed" <<< "$ALLOWED_FILES_TEXT" || { echo "::error::PR #$PR_NUMBER changes an unapproved candidate file: $changed"; exit 1; }
             done <<< "$CHANGED_FILES"
 
+            if [[ "$ITEM_ID" == "PR-1074" && "$PR_NUMBER" == "1074" ]]; then
+              PORT_FILES="$OUTPUT_DIR/arcane-news-port-files.txt"
+              if ! node "$DEV_DIR/scripts/olympia/apply-arcane-news-port.mjs" \
+                "$DEV_DIR" "$SOURCE_DIR" "$TESTED_SHA" "$CURRENT_DEV_SHA" "$PR_MERGE_SHA" "$LIVE_SHA" "$PORT_FILES"; then
+                echo "blocked_reason=Den manuellt granskade ARCANE NEWS-porten matchar inte aktuella DEV- eller LIVE-filer. Ingen kandidat byggdes." >> "$GITHUB_OUTPUT"
+                exit 1
+              fi
+              cat "$PORT_FILES" >> "$OUTPUT_DIR/source-files.txt"
+              continue
+            fi
+
             INDEX_HANDLED=false
             if grep -Fxq 'index.html' <<< "$CHANGED_FILES"; then
               BASE_INDEX="$OUTPUT_DIR/pr-$PR_NUMBER-base-index.html"

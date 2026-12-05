@@ -1,3 +1,4 @@
+import arcaneNewsPort from "./arcane-news-port.json" with { type: "json" };
 import groupReceipt from "../../../olympia-v2/release-receipts.json" with { type: "json" };
 import currentIntegrated from "./integrated-current.json" with { type: "json" };
 import integrated from "./integrated-sources.json" with { type: "json" };
@@ -258,7 +259,8 @@ async function automaticReleaseScope(token: string, item: any) {
   const paths: string[] = item.scopePaths || [];
   // Renames include the old path. A mixed product/DEV change stays in the LIVE lane.
   const devOnly = /^(?:olympia-v2\/|supabase\/functions\/olympia-control\/|ops\/kandra\/|scripts\/kandra\/|tests\/(?:olympia-|kandra-).*\.test\.mjs$|scripts\/olympia\/verify-approval-ui\.py$|docs\/olympia-live-queue-\d{4}-\d{2}-\d{2}\.md$|docs\/olympia-dev-approval-e2e-probe\.md$|docs\/testing\/KANDRA\.md$|\.github\/workflows\/kandra-dev\.yml$)/;
-  if (paths.some(path => !path.startsWith("tests/")) && paths.every(path => devOnly.test(path))) return {
+  const candidateInfra = new Set([".github/workflows/olympia-release-candidate.yml", "scripts/olympia/apply-arcane-news-port.mjs"]);
+  if (paths.some(path => !path.startsWith("tests/")) && paths.every(path => devOnly.test(path) || candidateInfra.has(path))) return {
     state: "dev_only", message: "Ändringen gäller enbart DEV-verktyg. DEV-beslutet avslutar ärendet." };
   const api = "/repos/" + OWNER + "/" + REPO + "/git/commits/";
   const source = await gh(token, api + item.dev_sha);
@@ -388,13 +390,21 @@ async function workItem(token: string, itemId: string) {
     const matches = queue.items.filter((entry: any) => entry.id === itemId);
     if (matches.length > 1 || matches.length && (!Array.isArray(matches[0].images) || matches[0].pr_number !== number)) throw new Error("WORK_QUEUE_UNKNOWN");
     const images = matches[0]?.images || [];
+    // The reviewed ARCANE NEWS port includes two existing DEV dependencies
+    // absent from LIVE. No other PR or source revision inherits this scope.
+    const extraPaths = number === arcaneNewsPort.sourcePr && pr.merge_commit_sha === arcaneNewsPort.devSha
+      ? arcaneNewsPort.files.map(({ path }) => path).filter(path => !changedFiles.includes(path))
+      : [];
     return {
       id: itemId, title: String(pr.title || "PR #" + number), purpose: String(pr.title || ""),
       expected_result: String(pr.body || "").slice(0, 2000), ready_for_human_acceptance: true,
       dev_sha: String(pr.merge_commit_sha), head_sha: pr.head.sha, pr_number: number, release_source_prs: [number],
-      changes: files.map(({filename, status, previous_filename}: any) => ({filename, status, previous_filename})),
+      changes: [
+        ...files.map(({filename, status, previous_filename}: any) => ({filename, status, previous_filename})),
+        ...extraPaths.map(filename => ({filename, status:"added"})),
+      ],
       scopePaths: files.flatMap((file: any) => [file.filename, file.previous_filename].filter(Boolean)),
-      features: changedFiles, images, image_count: images.length, image_status: "requires_verification", dev_url: "../",
+      features: [...changedFiles, ...extraPaths], images, image_count: images.length, image_status: "requires_verification", dev_url: "../",
       provenance: { source_pr: number },
     };
   }

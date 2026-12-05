@@ -1,0 +1,86 @@
+{
+  "sourcePr": 1074,
+  "devSha": "98e705845fb79b0d32a502b2c80f72238bbd723a",
+  "portHead": "2b060dc6c28a29ffa54102823ac0aab94c4f4bcb",
+  "portParent": "3be567b5a71656686f9aee149eb07dc226999158",
+  "files": [
+    {
+      "path": "features/home/chronicle-issue.js",
+      "base": "c1647072b6f8b032dc38d9c9bc98fefadb6fa994",
+      "dev": "0276938b3f5fa6daef89d1cc89798158516f0863",
+      "result": "0276938b3f5fa6daef89d1cc89798158516f0863"
+    },
+    {
+      "path": "features/home/chronicle-person-art.js",
+      "base": null,
+      "dev": "e697386634639a79f73cd8ef86c19d6041cdc9d9",
+      "result": "e697386634639a79f73cd8ef86c19d6041cdc9d9"
+    },
+    {
+      "path": "features/home/chronicle-selection.js",
+      "base": "a7afb2566585747262491ec4c456a19d8614a314",
+      "dev": "c83d2ac486c9f3e7066b84194130e7063e333870",
+      "result": "c83d2ac486c9f3e7066b84194130e7063e333870"
+    },
+    {
+      "path": "features/home/chronicle-weapon-master.webp",
+      "base": null,
+      "dev": "f5f3850e298fd71ba05a7a6b3d2fb7b4f2ccdf1e",
+      "result": "f5f3850e298fd71ba05a7a6b3d2fb7b4f2ccdf1e"
+    },
+    {
+      "path": "features/home/chronicle-weapons.js",
+      "base": null,
+      "dev": "929ef1dc51503f541ee7095a32fe0b811d8144f3",
+      "result": "929ef1dc51503f541ee7095a32fe0b811d8144f3"
+    },
+    {
+      "path": "features/home/chronicle.css",
+      "base": "e2b912545a0f7d828ade7d138e486c5630f6d846",
+      "dev": "8917f3627671c6a9236fb7cf19b98ae5095bfa81",
+      "result": "8917f3627671c6a9236fb7cf19b98ae5095bfa81"
+    },
+    {
+      "path": "features/home/chronicle.js",
+      "base": "b972e52919a43870e8d6b9fcbdb56009e0ee45e4",
+      "dev": "fd3ea14ac200909f8e3faedc421ea09d03697b45",
+      "result": "fd3ea14ac200909f8e3faedc421ea09d03697b45"
+    },
+    {
+      "path": "tests/chronicle-desks.test.js",
+      "base": null,
+      "dev": "8a5dd5014ab18651d4278260a712d69438ab1cfd",
+      "result": "8a5dd5014ab18651d4278260a712d69438ab1cfd"
+    },
+    {
+      "path": "tests/chronicle-desktop-layout.test.js",
+      "base": null,
+      "dev": "1514d151ed2ae67df811b550deb0aad0934e29ed",
+      "result": "1514d151ed2ae67df811b550deb0aad0934e29ed"
+    },
+    {
+      "path": "tests/chronicle-edition.test.js",
+      "base": "9e44980e9eec3221ca42406eb2fada9a941987fd",
+      "dev": "ce6016a5115145573d96d3605547828fa225c39b",
+      "result": "20eb4a72d19fc3260406f397141e10bd95e91622"
+    },
+    {
+      "path": "tests/chronicle-person-art.test.js",
+      "base": null,
+      "dev": "71b44e709043931e9fc3b0a383ff3a61c7d6fff1",
+      "result": "71b44e709043931e9fc3b0a383ff3a61c7d6fff1"
+    },
+    {
+      "path": "tests/chronicle-reader-session.test.js",
+      "base": "f44402e30416e8532a2524deed6fc3e7bad5a00f",
+      "dev": "831dda841cd364d505c65ca8489035c146dd6ef3",
+      "result": "831dda841cd364d505c65ca8489035c146dd6ef3"
+    },
+    {
+      "path": "tests/chronicle-weapons.test.js",
+      "base": null,
+      "dev": "1862c3973a83edb6327cbe11b0a75bcc33a9ed66",
+      "result": "1862c3973a83edb6327cbe11b0a75bcc33a9ed66"
+    }
+  ]
+}
