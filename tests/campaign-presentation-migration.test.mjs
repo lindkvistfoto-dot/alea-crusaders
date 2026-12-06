@@ -34,7 +34,9 @@ beforeEach(async()=>{
     );
     alter table public.campaign_images enable row level security;
     grant select on public.campaign_images to authenticated;
-    create table public.honor_definitions(id uuid primary key,campaign_id uuid,category text,status text,visibility text);
+    create table public.honor_definitions(id uuid primary key,campaign_id uuid,category text,status text,visibility text,
+      name text,description text,image_asset_id text,published_variant_id uuid);
+    create table public.honor_relief_variants(id uuid primary key,honor_id uuid,status text,image_asset_id text);
     create table storage.objects(id uuid primary key,bucket_id text,name text);
     alter table storage.objects enable row level security;
     grant select on storage.objects to authenticated;
@@ -48,11 +50,13 @@ beforeEach(async()=>{
       ('${poster}','campaign-location-assets','${path(1)}'),
       ('${banner}','campaign-location-assets','${path(2)}'),
       ('${privateImage}','campaign-location-assets','${path(3)}');
-    insert into public.honor_definitions values
+    insert into public.honor_definitions(id,campaign_id,category,status,visibility) values
       ('${medal}','${c}','medal','active','public'),
       ('${badge}','${c}','badge','active','public'),
       ('${crossMedal}','${other}','medal','active','public'),
       ('${hiddenMedal}','${c}','medal','active','private');
+    update public.honor_definitions set name='Testmedalj',image_asset_id='arcane-medal-base',published_variant_id='${uuid(11)}' where id='${medal}';
+    insert into public.honor_relief_variants values ('${uuid(11)}','${medal}','published','arcane-medal-variant');
   `);
   await db.exec(sql);
 },25000);
@@ -78,10 +82,12 @@ describe('campaign presentation migration',()=>{
     await role('player');
     expect(await rows('select id from public.campaign_images order by id')).toEqual([{id:poster},{id:banner}]);
     expect(await rows('select id from storage.objects order by id')).toEqual([{id:poster},{id:banner}]);
+    expect(await rows('select id,image_asset_id from public.campaign_linked_medal($1)',[c])).toEqual([{id:medal,image_asset_id:'arcane-medal-variant'}]);
     await expect(save(c,'forbidden',poster,banner,medal)).rejects.toThrow(/SL-behörighet/);
     await role('player',other);
     expect(await rows('select * from public.campaign_presentation')).toEqual([]);
     expect(await rows('select id from storage.objects')).toEqual([]);
+    expect(await rows('select id from public.campaign_linked_medal($1)',[c])).toEqual([]);
   });
   it('clears only a deleted asset link, while keeping the other image and original medal',async()=>{
     await role('gm');await save(c,'new',poster,banner,medal);
