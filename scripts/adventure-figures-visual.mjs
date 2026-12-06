@@ -266,6 +266,19 @@ async function verifyOverviewMarkers(page, mobile) {
  await page.evaluate(()=>window.fixtureOverviewFocus(6));
  await hero.locator('[data-face]').waitFor({state:'attached'});
  assert.equal(await hero.getAttribute('transform'),anchor);
+ await page.evaluate(async()=>{
+  const read=window.dbJson;
+  window.dbJson=async function(path,options){
+   const value=await read(path,options);
+   return path==='rpc/read_adventure_hex' ? {...value,gridPixelsPerMeter:fixture.config.pixelsPerMeter} : value;
+  };
+  await window.aleaAdventureFigures.refresh();
+  window.aleaAdventureFigures.geometryError(fixture.map);
+  window.fixtureOverviewFocus(.49);
+ });
+ await hit.waitFor({state:'attached'});
+ assert.equal(await hero.getAttribute('transform'),anchor,'A lighting failure must not move or remove the authorized portrait');
+ assert.equal(await surface.locator('[data-concealed]').count(),0);
  console.log(mobile?'Touch overview markers PASS':'Desktop overview markers PASS');
 }
 
