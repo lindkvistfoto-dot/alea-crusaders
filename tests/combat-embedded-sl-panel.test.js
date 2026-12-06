@@ -17,6 +17,8 @@ it('includes opened SL controls in the embedded combat shell without changing or
   expect(rules.get(embedded)).not.toMatch(/height|overflow/);
 });
 
-it('loads the fixed stylesheet with a fresh URL', () => {
-  expect(read('index.html')).toContain('features/combat/sl-control-board.css?v=20261206-embedded-panel');
+it('uses the shell resize observation to report the new iframe height', () => {
+  const camera = read('features/map/adventure-encounter-camera.js');
+  expect(camera).toContain('context.height(Math.ceil(shell.getBoundingClientRect().height))');
+  expect(camera).toMatch(/new ResizeObserver\(layout\)[\s\S]*resize\.observe\(shell\)/);
 });
