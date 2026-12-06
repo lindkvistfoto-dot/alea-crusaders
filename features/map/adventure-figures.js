@@ -169,7 +169,7 @@ function renderBoard(v) {
   const selectScene=scenes.length?'<label>Startpositioner<select data-field="seedScene"><option value="">Välj stridsscen</option>'+
     scenes.map(scene=>'<option value="'+escAttr(scene.id)+'" '+(v.seedScene===scene.id?'selected':'')+'>'+escAttr(scene.name)+'</option>').join('')+'</select></label>':'';
   const fightButton=v?.gm && v.ready && v.session && !v.encounter && !v.pausedEncounter && v.grid ?
-    selectScene+'<button class="btn" data-action="start-encounter" '+(v.busy?'disabled':'')+'>'+(v.seedScene&&!v.rows.length?'Flytta scenens figurer hit och starta strid':'Starta strid på kartan')+'</button>':'';
+    selectScene+(v.rows.length&&!v.rows.some(row=>row.character_id)?'<p>Inga rollpersoner på kartan. Flytta gruppen via Översikt och detaljkartor, eller placera dem under Figurer.</p>':'')+'<button class="btn" data-action="start-encounter" '+(v.busy?'disabled':'')+'>'+(v.seedScene&&!v.rows.length?'Flytta scenens figurer hit och starta strid':'Starta strid på kartan')+'</button>':'';
   const finishButton=v?.gm&&v.pausedEncounter?'<button class="btn" type="button" data-action="finish-paused-encounter" '+(v.busy?'disabled':'')+'>Avsluta pausad strid</button>':'';
   const content='<div data-map-controls></div>'+fightButton+finishButton+(v?.gm?'<section class="slcb-module"><button class="btn" type="button" data-objects-toggle aria-expanded="'+Boolean(v.objects?.active)+'">'+(v.objects?.active?'Avsluta objektredigering':'Objekt')+'</button><div data-object-panel></div></section><section class="slcb-module"><h3>Figurer</h3>'+toolPanel(v)+'</section>'+(v.session&&v.hexLoaded?hexPanel(v.hex):''):'');
   const html=owner?slControlBoardHtml({open:boardOpen,panelId:'adventureFigurePanel',toggle:'aleaAdventureFigures.toggle()',context,panel:boardOpen?content:''}):'<div data-map-controls></div>';
@@ -530,7 +530,9 @@ async function switchEncounter(v,label,write,retry){
 }
 function startMapEncounter(v){
   if(!v.ready||v.encounter||v.pausedEncounter)return;
-  return switchEncounter(v,'Startar striden …',()=>startEncounter(v),()=>startMapEncounter(v));
+  const session=v.session;
+  return switchEncounter(v,'Startar striden …',()=>startEncounter(v,
+    ()=>view===v && v.session===session && v.gm && adventureCanManage()),()=>startMapEncounter(v));
 }
 function changeEncounterPause(v,id,paused){
   if(!v.gm||(paused?v.encounter:v.pausedEncounter)!==id)return;
