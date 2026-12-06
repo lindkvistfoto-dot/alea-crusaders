@@ -1,4 +1,7 @@
 import { isId, query } from './data.js';
+import { verifiedHonorImageUrl } from '../../features/honors/honors-image-resolver.js';
+
+const posterFrameKey='arcane-campaign-poster-frame';
 
 const bucket='campaign-location-assets';
 const imageFields='id,campaign_id,title,storage_bucket,storage_path,mime_type';
@@ -85,28 +88,57 @@ export async function bookPresentation(scope,get){
 
 let entry,poster,posterUrl='',scopeKey='',admin,adminLink,adminTimer,generation=0,onOpen;
 function resetPoster(){
+  const slot=document.getElementById('currentCampaignPoster');
+  if(slot)slot.hidden=true;
   poster?.remove();poster=null;
   if(posterUrl)URL.revokeObjectURL(posterUrl);posterUrl='';
   if(entry)entry.hidden=false;
 }
+export async function readPosterFrame(get){
+  const rows=await get(query('arcane_system_assets',{
+    select:'asset_key,asset_path',asset_key:'eq.'+posterFrameKey,limit:1
+  }));
+  return verifiedHonorImageUrl(rows?.find(row=>row.asset_key===posterFrameKey))||'';
+}
+async function loadPosterFrame(get,card,isCurrent){
+  const url=await readPosterFrame(get);
+  if(!url || !isCurrent())return;
+  const frame=node('img',null,'cb-poster-frame');frame.alt='';frame.decoding='async';
+  frame.src=url;
+  await frame.decode();
+  if(!isCurrent())return;
+  card.append(frame);
+  card.classList.add('cb-poster-with-frame');
+}
 async function updatePoster(scope,seq){
+  const slot=document.getElementById('currentCampaignPoster');
+  if(!slot)return;
   const get=path=>rest(scope,path);
   try{
-    const slots=await readSlots(get,scope.id);
-    if(seq!==generation || !matchScope(scope) || !slots?.poster_image_id)return;
-    const [image,campaign]=await Promise.all([
-      imageAt(get,scope.id,slots.poster_image_id),
+    const [slots,campaign]=await Promise.all([
+      readSlots(get,scope.id).catch(()=>null),
       get(query('campaigns',{id:'eq.'+scope.id,select:'id,name',limit:1})).then(rows=>rows.find(row=>row.id===scope.id))
     ]);
-    if(!image || !campaign || seq!==generation || !matchScope(scope))return;
+    if(!campaign?.name || seq!==generation || !matchScope(scope))return;
+    poster=button('',()=>{
+      if(seq===generation && matchScope(scope))onOpen?.();
+    },'cb-campaign-poster');
+    const copy=node('span',null,'cb-poster-copy');
+    const divider=node('span',null,'cb-poster-divider');divider.setAttribute('aria-hidden','true');
+    copy.append(node('strong',campaign.name),divider,node('span','Öppna kampanjboken →','cb-poster-cta'));
+    poster.append(node('span','Aktuell kampanj','cb-poster-label'),copy);
+    slot.replaceChildren(poster);slot.hidden=false;if(entry)entry.hidden=true;
+    const card=poster;
+    void loadPosterFrame(get,card,()=>poster===card && seq===generation && matchScope(scope)).catch(()=>{});
+    const image=await imageAt(get,scope.id,slots?.poster_image_id);
+    if(!image || seq!==generation || !matchScope(scope))return;
     const url=await imageUrl(scope,image);if(!url)return;
     if(seq!==generation || !matchScope(scope)){URL.revokeObjectURL(url);return;}
     posterUrl=url;
-    poster=button('',onOpen,'cb-campaign-poster');
-    const art=node('img');art.src=url;art.alt='';
-    poster.append(art,node('span','Aktuell kampanj','cb-poster-label'),node('strong',campaign.name),node('span','Öppna kampanjboken','cb-poster-cta'));
-    entry?.after(poster);if(entry)entry.hidden=true;
-  }catch{ /* Preview remains usable when the migration or media is absent. */ }
+    const art=node('img',null,'cb-poster-art');art.alt='';art.decoding='async';
+    art.addEventListener('error',()=>{art.remove();URL.revokeObjectURL(url);if(posterUrl===url)posterUrl='';},{once:true});
+    art.src=url;poster.prepend(art);
+  }catch{ /* Missing metadata or media must not prevent use of the book. */ }
 }
 function select(label,rows,selected,empty){
   const wrap=node('label',label),el=node('select');
