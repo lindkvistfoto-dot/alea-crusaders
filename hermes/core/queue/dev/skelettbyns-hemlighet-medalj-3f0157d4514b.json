@@ -1,0 +1,11 @@
+{
+  "schema": 2,
+  "label": "Skelettbyns hemlighet",
+  "target": {
+    "kind": "honor-definition",
+    "id": "005504da-b269-4c08-9b2d-c21c7eed0ec1"
+  },
+  "drive_file_id": "1FR1dFdZ2rgM4KVmx-uidCXrJm7qsz1_E",
+  "archive_file_id": "1AvsIJI4GupYQWz7Lpf7Zk1zMNb1m2DkW",
+  "source_sha256": "3f0157d4514bad47256df7edf0a405cb0c2090bcaa355363a553af6897b09da9"
+}
