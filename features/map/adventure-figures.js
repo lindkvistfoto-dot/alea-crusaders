@@ -1,6 +1,7 @@
 import {createAdventureBattleSetup} from './adventure-battle-setup.js';
 import {currentEncounter,startEncounter,startPreparedEncounter,separateEncounterBoard,displayEncounter,finishPausedEncounter,syncEncounterCamera,transitionMessage} from './adventure-encounter.js';
 import {readPanelTurn,renderAdventurePanels} from './adventure-panels.js';
+import {campaignEncounterQuery,desktopMapModes} from './adventure-mode-status.js';
 import {createObjectEditor} from './object-library.js';
 import './adventure-figures.css';
 import {adventureOverviewMarker} from './adventure-overview-marker.js';
@@ -23,6 +24,18 @@ cameraDock.className='adventure-camera-dock';
 cameraDock.append(page.querySelector('.adventure-camera-tools'));
 viewport.after(cameraDock);
 page.querySelector('.mappage').prepend(modeSwitch);
+const desktopModes=matchMedia('(min-width:1024px)');
+for(const button of modeSwitch.querySelectorAll('button')){
+  const label=document.createElement('span'), info=document.createElement('span'), state=document.createElement('span');
+  label.dataset.modeLabel='';label.textContent=button.textContent;
+  info.dataset.modeMap='';info.id='adventure-map-name-'+button.dataset.mode;info.hidden=true;
+  state.dataset.modeStatus='';state.id='adventure-map-status-'+button.dataset.mode;state.hidden=true;
+  button.replaceChildren(label,info,state);
+}
+new ResizeObserver(()=>{
+  if(!modeSwitch.hidden&&desktopModes.matches)
+    document.documentElement.style.setProperty('--adventure-mode-stack-height',modeSwitch.offsetHeight+'px');
+}).observe(modeSwitch);
 const art = () => window.aleaCombatPaperDollMap;
 const controls=document.getElementById('adventureControls');
 let boardOpen=false;
@@ -91,10 +104,14 @@ function tokenArt(row, width, prefix) {
   try {return art()?.renderAdventureToken?.(actor(row,prefix),width) || '';}
   catch {return '';}
 }
+// Player rows already passed the server's discovery check. A read-only
+// scale may draw them when lighting fails; it cannot authorize movement.
+const figureGrid=v=>v.grid || (!v.gm ? v.projectedFigureGrid : null);
 function updateOverviewMarker(v, scale=v.cameraScale) {
   v.cameraScale=scale;
   const previous=v.overview;
-  v.overview=adventureOverviewMarker(v.grid?.width,scale,previous,Boolean(v.encounter||v.hex.round),v.grid?v.map.width/v.grid.size:0);
+  const grid=figureGrid(v);
+  v.overview=adventureOverviewMarker(grid?.width,scale,previous,Boolean(v.encounter||v.hex.round),grid?v.map.width/grid.size:0);
   if(v.overview && scale!==v.overviewScale){
     v.overviewScale=scale;
     v.layer.style.setProperty('--overview-marker-scale',String(1/scale));
@@ -127,13 +144,14 @@ function renderPieces(v, landingId) {
   updateOverviewMarker(v);
   const rows = v.pending ? [...v.rows.filter(r=>r.id!==v.pending.id), v.pending] : v.rows;
   v.hexLayer.actors(rows,v.selected,v.hex.dispositions);
-  if (!v.grid) { v.pieces.replaceChildren();return; }
+  const grid=figureGrid(v);
+  if (!grid) { v.pieces.replaceChildren();return; }
   const remaining=new Map([...v.pieces.children].map(el=>[el.dataset.pieceKey,el]));
   let previous=null;
   // Depth order and stable DOM identity survive the server acknowledgement,
   // including the first hero upsert where the server allocates its row ID.
   for (const row of rows.slice().sort((a,b)=>a.r-b.r || a.q-b.q)) {
-    const [x,y] = hexCenter(v.grid,row.q,row.r), w = v.grid.width;
+    const [x,y] = hexCenter(grid,row.q,row.r), w = grid.width;
     const key=row.character_id||row.id;
     const overview=Boolean(row.character_id && v.overview);
     const drawing=overview?'':tokenArt(row,w,row.character_id?'hero':'map');
@@ -191,16 +209,49 @@ function toolPanel(v) {
     '<button type="button" class="btn" data-action="place"'+(!choices.length||!v.ready||!v.grid?' disabled':'')+'>Placera på kartan</button></div>'+
     (list?'<h4>På kartan</h4><div class="slcb-visibility-list">'+list+'</div>':'');
 }
+function renderModes(v) {
+  const desktop=desktopModes.matches;
+  const mobileControls=Boolean(v?.gm && v.session && ((v.hexLoaded && v.grid) || v.encounter));
+  modeSwitch.hidden=desktop ? page.classList.contains('hidden') || !centralCampaignId : !mobileControls;
+  const local=v?.encounter || v?.pausedEncounter || v?.hex.round
+    ? {map_id:v.map.id,status:v.pausedEncounter?'paused':'active'} : null;
+  const modes=desktop ? desktopMapModes({maps:campaignMaps.filter(m=>v?.gm || m.player_visible),campaign:centralCampaignId,
+    explorationId:campaignActiveMapId,session:v?.session,rows:v?.modeEncounters,local}) : null;
+  const battleHere=Boolean(v?.encounter || v?.hex.round);
+  for(const button of modeSwitch.querySelectorAll('button')){
+    const battle=button.dataset.mode==='battle',selected=battle===battleHere;
+    const target=battle ? modes?.battleMap : campaignActiveMapId;
+    const other=desktop && target && target!==v?.map.id && campaignMaps.some(m=>m.id===target && (m.player_visible || v?.gm));
+    button.querySelector('[data-mode-label]').textContent=battle ? (!desktop&&v?.pausedEncounter?'Återuppta strid':'Strid') : 'Utforskning';
+    const map=button.querySelector('[data-mode-map]'), badge=button.querySelector('[data-mode-status]');
+    button.setAttribute('aria-label',battle ? (v?.pausedEncounter&&!other&&v.gm?'Återuppta strid':'Strid') : 'Utforskning');
+    if(desktop)button.setAttribute('aria-describedby',map.id+' '+badge.id);
+    else button.removeAttribute('aria-describedby');
+    map.hidden=!desktop;map.textContent=desktop?(battle?modes.battle:modes.explore):'';
+    const state=battle ? modes?.battleState : '';
+    badge.hidden=!state;badge.textContent=state==='active'?'Pågår':state==='paused'?'Pausad':'';
+    button.dataset.battleState=state||'';
+    button.dataset.targetMap=other?target:'';
+    button.setAttribute('aria-pressed',String(selected&&!other));
+    button.disabled=Boolean(v?.busy || (!other && (!mobileControls || selected || !v?.ready)));
+  }
+}
+function refreshModeEncounters(v) {
+  if(!desktopModes.matches||!v?.session||v.modeReading)return;
+  const session=v.session,campaign=v.campaign;
+  const job=dbJson(campaignEncounterQuery(campaign,session),{headers:{'x-client-info':'alea-adventure-combat'}});
+  v.modeReading=job;
+  void job.then(rows=>{
+    if(view===v && v.session===session && v.modeReading===job){v.modeEncounters=rows;renderModes(v);}
+  }).catch(()=>{
+    if(view===v && v.session===session && v.modeReading===job){v.modeEncounters=null;renderModes(v);}
+  }).finally(()=>{if(v.modeReading===job)v.modeReading=null;});
+}
+desktopModes.addEventListener('change',()=>{renderModes(view);refreshModeEncounters(view);});
 function renderBoard(v) {
   displayEncounter(v);
   renderAdventurePanels(v);
-  modeSwitch.hidden=!(v?.gm && v.session && ((v.hexLoaded && v.grid) || v.encounter));
-  for(const button of modeSwitch.querySelectorAll('button')){
-    const selected=(button.dataset.mode==='battle')===Boolean(v?.encounter || v?.hex.round);
-    if(button.dataset.mode==='battle')button.textContent=v?.pausedEncounter?'Återuppta strid':'Strid';
-    button.setAttribute('aria-pressed',String(selected));
-    button.disabled=selected || !v?.ready || v.busy;
-  }
+  renderModes(v);
   const owner=canManageCampaignMaps();
   const context=adventurePlayerPreview?'Spelarvy':v?.map.name||'Karta';
   const scenes=v?.gm&&!v.rows.length?(v.scenes||[]):[];
@@ -241,7 +292,7 @@ function selectPiece(v,id){v.selected=id;renderPieces(v);renderBoard(v);}
 function zoomTo(mode){
  const v=view;if(!v||!mode)return;
  if(mode==='all'){resetMapView();return;}
- const grid=v.grid||adventureGrid(v.map,null);
+ const grid=figureGrid(v)||adventureGrid(v.map,null);
  const selected=v.rows.find(r=>r.id===v.selected),room=campaignMapAreas.find(a=>a.id===mapSelectedAreaId);
  const d=room?.shape_data;
  const roomPoints=room?.shape_type==='rect'?[[d.x,d.y],[d.x+d.width,d.y+d.height]]:d?.points||[];
@@ -351,6 +402,7 @@ async function followPlayerEncounter(v){
   const session=v.session,version=v.version;
   v.checkingEncounter=true;
   try{
+    refreshModeEncounters(v);
     const row=await currentEncounter(v);
     if(view!==v || v.session!==session || v.version!==version)return;
     await observePlayerEncounter(v,row);
@@ -364,6 +416,7 @@ function releaseSeparateBoard(v){
 async function readRows(v,knownEncounter) {
   const version=++v.version;
   if(!v.session)return;
+  refreshModeEncounters(v);
   try {
     const [hex,encounter,rows]=await Promise.all([hexRead(v),knownEncounter===undefined?currentEncounter(v):knownEncounter,v.gm?dbJson(table+'?'+scope(v)+'&select='+columns+'&order=r,q'):dbJson('rpc/read_adventure_player_figures',{method:'POST',body:JSON.stringify({p_map_id:v.map.id,p_session_id:v.session})})]);
     if(view!==v||v.version!==version)return;
@@ -407,7 +460,7 @@ function sessionChanged(campaign,id) {
   battleSetup.syncSession(campaign,id);
   const v=view;
   if (!v||v.campaign!==campaign||v.session===id)return;
-  cancel();notice();releaseSeparateBoard(v);v.hexLoaded=false;v.session=id;setHex(v,null);v.pending=null;v.busy=false;v.ready=false;v.rows=[];v.layer.removeAttribute('data-gm');
+  cancel();notice();releaseSeparateBoard(v);v.hexLoaded=false;v.session=id;v.modeReading=null;v.modeEncounters=null;v.encounter=null;v.pausedEncounter=null;setHex(v,null);v.pending=null;v.busy=false;v.ready=false;v.rows=[];v.layer.removeAttribute('data-gm');
   renderPieces(v);renderBoard(v);v.reading=readRows(v);
 }
 async function refresh() {
@@ -437,6 +490,9 @@ function hexRead(v){
 }
 function setHex(v,state){
   v.hexLoaded=Boolean(state&&Number.isInteger(state.epoch));
+  const size=state?.gridPixelsPerMeter;
+  v.projectedFigureGrid=!v.gm && Number.isFinite(size) && size>0
+    ? adventureGrid(v.map,{pixelsPerMeter:size}) : null;
   v.hex={round:0,epoch:0,budgets:{},...state,prefs:{...defaults,...state?.prefs}};
   v.hexLayer.update(v);
 }
@@ -459,6 +515,7 @@ async function command(v,action,values){
   finally{if(view===v&&v.session===session){v.busy=false;await readRows(v);}}
 }
 function animateMove(v,row,path){
+  if(!v.grid)return; // The movement animation needs the real geometry.
   v.hexLayer.travel(row,path,v.pieces.querySelector('[data-figure-id="'+CSS.escape(row.id)+'"]'));
 }
 function ready(v) {return v && v.gm && v.ready && v.grid && v.session && !v.busy && !page.classList.contains('hidden');}
@@ -626,8 +683,15 @@ function chooseExploration(v){
   dialog.showModal();
 }
 modeSwitch.addEventListener('click',event=>{
-  const mode=event.target.closest('button')?.dataset.mode;
-  if(!mode || !ready(view))return;
+  const button=event.target.closest('button');
+  const mode=button?.dataset.mode;
+  if(!mode || button.disabled)return;
+  if(desktopModes.matches && button.dataset.targetMap){
+    const map=campaignMaps.find(m=>m.id===button.dataset.targetMap);
+    if(map && (adventureCanManage()||map.player_visible))void selectAdventureMap(map.id,{free:mode==='battle'});
+    return;
+  }
+  if(!ready(view))return;
   if(view.encounter){
     if(mode==='exploration')chooseExploration(view);
     return;

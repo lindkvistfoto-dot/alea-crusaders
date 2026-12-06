@@ -14,6 +14,16 @@ export async function currentEncounter(v){
     '&status=in.(active,paused)&select=id,status,map_id,position_scope:settings->>position_scope&order=updated_at.desc&limit=1',{headers});
   return rows[0]||null;
 }
+async function preparedBattleRaster(map,encounter){
+  const response=await fetchMapArtwork(()=>fetch(ALEA_SUPABASE_CONFIG.endpoint('/functions/v1/adventure-player-map'),{
+    method:'POST',headers:{apikey:SUPABASE_KEY,Authorization:'Bearer '+supabaseSession.access_token,'Content-Type':'application/json'},
+    body:JSON.stringify({map_id:map.id,encounter_id:encounter}),cache:'no-store'
+  }));
+  // A stale Edge release would ignore encounter_id and return ordinary fog.
+  if(!response.ok||response.headers.get('X-Alea-Projection-Scope')!=='prepared-battle')
+    throw Error('Den skyddade stridskartan kunde inte läsas ('+response.status+').');
+  return URL.createObjectURL(await response.blob());
+}
 export async function separateEncounterBoard(v,encounter){
   if(!separateFight(encounter))return null;
   const old=v.separateBoard;
@@ -26,7 +36,7 @@ export async function separateEncounterBoard(v,encounter){
   ]);
   const map=maps.find(m=>m.id===encounter.map_id);
   if(!map||(!v.gm&&(!map.player_visible||!map.fully_revealed)))throw Error('Stridskartan är inte tillgänglig.');
-  const url=(old?.id===encounter.id&&old.map.image_url)||map.image_url||(v.gm?await getMapImageUrl(map):await adventureRaster(map));
+  const url=(old?.id===encounter.id&&old.map.image_url)||(v.gm?await getMapImageUrl(map):await preparedBattleRaster(map,encounter.id));
   if(!url)throw Error('Bild för stridskartan saknas.');
   return {id:encounter.id,map:{...map,image_url:url},rows:rows.map(row=>({id:row.source_instance_key,side:row.side,
     character_id:row.source_type==='character'&&row.side==='heroes'?row.source_id:null,

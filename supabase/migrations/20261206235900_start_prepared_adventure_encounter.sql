@@ -36,6 +36,14 @@ begin
   if not exists(select from jsonb_array_elements(d.figures) v where v->>'kind'='character' and v->'player_visible'='true') then
     raise exception 'Placera minst en synlig rollperson före start.';
   end if;
+  if exists(
+    select from public.combatants c
+    join public.combat_instances i on i.id=c.combat_id and i.campaign_id=p_campaign
+    where c.campaign_id=p_campaign and c.source_type='character' and c.side='heroes'
+      and i.status in ('setup','active','paused')
+      and exists(select from jsonb_array_elements(d.figures) staged(value)
+                 where staged.value->>'kind'='character' and staged.value->>'source_id'=c.source_id::text)
+  ) then raise exception 'En rollperson deltar redan i en öppen strid i kampanjen.'; end if;
   if p_scene is not null and not exists(select from public.campaign_combat_scenes where id=p_scene and map_id=p_map and campaign_id=p_campaign) then
     raise exception 'Stridsscenen hör inte till den här kartan.';
   end if;

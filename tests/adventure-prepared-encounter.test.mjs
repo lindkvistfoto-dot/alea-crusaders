@@ -19,14 +19,14 @@ it('starts, moves, pauses, resumes and ends a prepared battle without changing e
     [campaign,session,detail,revision,scene,JSON.stringify(list),JSON.stringify(order)]).then(rows=>rows[0].id);
   try{
     await db.exec(`
-      create role authenticated; create role anon; create schema private; create schema auth;
+      create role authenticated; create role anon; create role service_role; create schema private; create schema auth;
       create function auth.uid() returns uuid language sql as 'select nullif(current_setting(''fixture.actor'',true),'''')::uuid';
       create function private.is_admin() returns bool language sql as 'select false';
       create function private.is_campaign_gm(uuid) returns bool language sql as 'select $1::text=current_setting(''fixture.gm'',true)';
       create function private.lock_adventure_encounter_slot(uuid) returns void language sql as 'select pg_advisory_xact_lock(hashtextextended($1::text,0))';
       create table game_sessions(id uuid primary key,campaign_id uuid,status text,unique(id,campaign_id));
       create table campaign_maps(id uuid primary key,campaign_id uuid,name text,player_visible boolean,fully_revealed boolean,
-        width integer default 320,height integer default 320,pixels_per_meter double precision default 10,objects_initialized_at timestamptz,unique(id,campaign_id));
+        width integer default 320,height integer default 320,pixels_per_meter double precision default 10,objects_initialized_at timestamptz,image_path text default 'battle.webp',unique(id,campaign_id));
       create table campaign_map_settings(campaign_id uuid,active_map_id uuid);
       create table characters(id uuid,campaign_id uuid,is_npc bool,name text,owner_id uuid);
       create table campaign_npcs(id uuid,campaign_id uuid,name text,active bool);
@@ -57,12 +57,14 @@ it('starts, moves, pauses, resumes and ends a prepared battle without changing e
       insert into campaign_monsters values ('${monster}','${campaign}','Skelett',true);
       insert into adventure_map_figures values ('${marker}','${overview}','${session}','${hero}',8,6);
       grant select,update on combat_instances to authenticated;
+      grant select on campaign_maps,combat_instances,game_sessions to service_role;
     `);
     const path=migration('20261124220311_adventure_living_hex.sql');
     await db.exec(path.slice(path.indexOf('create function private.adventure_check_path('),path.indexOf('-- V1 clients may still place figures.')));
     await db.exec(migration('20261206194000_adventure_battle_preparation.sql'));
     await db.exec(migration('20261206210500_adventure_battle_preparation_per_map.sql'));
-    await db.exec(migration('20261206231500_start_prepared_adventure_encounter.sql'));
+    await db.exec(migration('20261206235700_prepared_adventure_raster_plan.sql'));
+    await db.exec(migration('20261206235900_start_prepared_adventure_encounter.sql'));
     await db.exec(`
       create trigger adventure_encounter_session_slot before insert or update of status,session_id,map_id,settings on combat_instances
         for each row execute function private.guard_adventure_encounter_slot();
@@ -81,12 +83,37 @@ it('starts, moves, pauses, resumes and ends a prepared battle without changing e
     await db.exec("set fixture.gm='player'");
     await expect(start()).rejects.toThrow(/Endast SL/);
     await db.exec(`set fixture.gm='${campaign}'`);
+    const legacy=id();
+    await db.exec(`reset role;
+      insert into combat_instances(id,campaign_id,status,settings) values ('${legacy}','${campaign}','active','{}');
+      insert into combatants (id,combat_id,campaign_id,source_type,source_id,side)
+        values ('${id()}','${legacy}','${campaign}','character','${hero}','heroes');
+      set role authenticated;`);
+    await expect(start()).rejects.toThrow(/En rollperson deltar redan/);
+    await db.exec(`reset role;
+      delete from combatants where combat_id='${legacy}';
+      update combat_instances set status='completed' where id='${legacy}';
+      set role authenticated;`);
     const combat=await start();
+    const raster=(map=detail,fight=combat)=>query('select prepared_adventure_raster_plan($1,$2) as plan',[map,fight]).then(r=>r[0].plan);
+    await expect(raster()).rejects.toThrow(/permission denied/);
+    await db.exec('reset role; set role service_role');
+    const art=await raster();
+    expect(art).toEqual({width:320,height:320,path:'battle.webp',encounter:combat,areas:[{
+      status:'explored',explored:true,shape_type:'rect',shape_data:{x:0,y:0,width:320,height:320}
+    }]});
+    expect(await raster(overview)).toBeNull();
+    expect(await raster(detail,legacy)).toBeNull();
+    await db.exec(`reset role; update campaign_maps set player_visible=false where id='${detail}'; set role service_role;`);
+    expect(await raster()).toBeNull();
+    await db.exec(`reset role; update campaign_maps set player_visible=true where id='${detail}'; set role authenticated;`);
     await expect(start()).rejects.toThrow(/öppen strid/);
     await query('select move_adventure_combatant($1,3,4,8,$2)',[actors[0].id,JSON.stringify([{q:3,r:5}])]);
     await query('select set_adventure_encounter_paused($1,true)',[combat]);
     await query('select set_adventure_encounter_paused($1,false)',[combat]);
     await query("update combat_instances set status='completed' where id=$1",[combat]);
+    await db.exec('reset role; set role service_role');
+    expect(await raster()).toBeNull();
     await db.exec('reset role');
     expect(await query('select active_map_id from campaign_map_settings')).toEqual([{active_map_id:overview}]);
     expect(await query('select map_id,q,r from adventure_map_figures')).toEqual([{map_id:overview,q:8,r:6}]);
