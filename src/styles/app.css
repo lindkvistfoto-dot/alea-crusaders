@@ -7764,3 +7764,9 @@ body:has(#home:not(.hidden)) #aleaSoundboard{display:none!important}
  main:has(> #admin:not(.hidden) #adminPaperDollWorkshop:not(.hidden)){max-width:1600px}
  #admin .adminpage:has(#adminPaperDollWorkshop:not(.hidden)){max-width:1550px;width:100%;padding:12px 8px;margin-inline:auto;box-sizing:border-box}
 }
+
+/* The central account directory intentionally contains no local edit actions. */
+.admin-accounts-table{width:100%;margin-top:12px;border-collapse:collapse;table-layout:fixed}
+.admin-accounts-table th,.admin-accounts-table td{padding:.68rem .75rem;text-align:left;overflow-wrap:anywhere;border-bottom:1px solid rgba(176,135,73,.3)}
+.admin-accounts-table th{color:#ffe5cb;background:#682920}
+.admin-accounts-table th:last-child{width:42%}
