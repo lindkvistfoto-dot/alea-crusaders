@@ -5093,7 +5093,7 @@ function renderCombatMap(){
  }
  combatMapEnsureView(g);
  const mapView=combatMapViewBox(g);
- const readability=window.aleaAdventureTacticalReadability;
+ const readability=typeof window==='undefined'?null:window.aleaAdventureTacticalReadability;
  const cells=combatRuntimeHexCells(),byCoord=new Map(cells.map(cell=>[cell.key,cell]));
  const actor=combatActiveActor(),planningActor=combatMovementPlanningActor();
  const reachable=planningActor?combatReachableHexes(planningActor):new Map();
