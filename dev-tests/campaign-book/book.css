@@ -157,3 +157,8 @@
 .cb-campaign-people h3,.cb-campaign-people dl{margin:.25rem 0}
 .cb-campaign-people dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:.35rem .8rem}
 .cb-campaign-people dd{margin:0;overflow-wrap:anywhere}
+.cb-content-admin{border:1px solid #815d3b;border-radius:.45rem;padding:.65rem .8rem;margin:.75rem 0}
+.cb-content-admin summary{cursor:pointer;color:#e3c18d}
+.cb-content-admin label{display:block;margin:.5rem 0}
+.cb-content-admin li{padding:.15rem 0}
+.cb-content-admin textarea{width:100%}

@@ -1,5 +1,6 @@
 import { isId, query } from './data.js';
 import { adminScope, syncAdminPicker } from './admin-scope.js';
+import { renderCampaignContent } from './campaign-content.js';
 import { verifiedHonorImageUrl } from '../../features/honors/honors-image-resolver.js';
 
 const posterFrameKey='arcane-campaign-poster-frame';
@@ -207,7 +208,8 @@ async function openAdmin(scope){
       heading.textContent=campaign.name;
       const people=renderCampaignPeople(null);
       people.lastChild.textContent='Hämtar kampanjens deltagare…';
-      settings.append(people,node('h3','Kampanjpresentation'));
+      settings.append(people,renderCampaignContent({scope,rest:(path,options)=>rest(scope,path,options),
+        verify:()=>adminScope.verify(scope),valid:()=>settings.open&&canEdit(scope)}),node('h3','Kampanjpresentation'));
       void campaignPeople(get,scope.id).then(result=>{
         if(canEdit(scope)&&settings.open)people.replaceWith(renderCampaignPeople(result));
       },()=>{if(canEdit(scope)&&settings.open)people.replaceWith(renderCampaignPeople(null));});
