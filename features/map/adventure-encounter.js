@@ -1,5 +1,6 @@
 import {connectEncounterCamera} from './adventure-encounter-camera.js';
 import {figureTravel,landFigure} from './living-hex.js';
+import {encounterPartyPreflight} from './adventure-encounter-party.js';
 // Each embedded fight has its own document. Legacy event handlers, selected
 // targets and pending dice animations belong to that document for its lifetime.
 const clientInfo='alea-adventure-combat';
@@ -10,7 +11,7 @@ export async function currentEncounter(v){
   return rows[0]||null;
 }
 
-export async function startEncounter(v){
+export async function startEncounter(v, available=()=>true){
   if(!v.gm)throw Error('Endast SL kan starta striden.');
   let sceneId=v.rows.length?null:v.seedScene;
   let previousId;
@@ -20,12 +21,14 @@ export async function startEncounter(v){
     previousId=previous[0]?.id;
   }
   if(!v.rows.length&&!sceneId)throw Error('Välj en stridsscen eller placera figurer på kartan.');
-  const [runtime,priorActors,pool,characters]=await Promise.all([
+  const [runtime,priorActors,pool,characters,scenePeople]=await Promise.all([
     sceneId?combatLoadSceneRuntimeData({id:sceneId}):null,
     sceneId&&previousId?dbJson('combatants?combat_id=eq.'+previousId+'&select=source_instance_key,state->scene_actor_id',{headers}):[],
     window.aleaRoundGallery?.getActivePool?.()||[],
-    sceneId?[]:dbJson('characters?campaign_id=eq.'+v.campaign+'&select=id,name,owner_id,combat_icon_path,round_background_path,data')
+    sceneId?[]:dbJson('characters?campaign_id=eq.'+v.campaign+'&select=id,name,owner_id,combat_icon_path,round_background_path,data'),
+    !v.rows.length&&sceneId?dbJson('characters?campaign_id=eq.'+v.campaign+'&select=id,is_npc'):[]
   ]);
+  if(!available())return;
   const sourceMap=rows=>new Map(rows.map(row=>[row.id,row]));
   const sources=runtime?.sources||{
     characters:sourceMap(characters),
@@ -33,11 +36,35 @@ export async function startEncounter(v){
   };
   const figures=!v.rows.length?runtime.sceneCombatants.filter(row=>row.start_q!=null&&row.start_r!=null).map(row=>({
     id:crypto.randomUUID(),scene_actor:row,name:row.name,q:row.start_q,r:row.start_r,
-    [row.source_type+'_id']:row.source_id,player_visible:row.visible_to_players!==false
+    [row.source_type==='character' && scenePeople.find(person=>person.id===row.source_id)?.is_npc
+      ?'npc_character_id':row.source_type+'_id']:row.source_id,player_visible:row.visible_to_players!==false
   })):v.rows.map(figure=>{
     const old=priorActors.find(actor=>actor.source_instance_key===figure.id);
     return {...figure,scene_actor:old&&runtime?.sceneCombatants.find(row=>row.id===old.scene_actor_id)};
   });
+  if(!figures.length)throw Error('Placera stridens figurer på kartan före start.');
+  // Seeding moves existing hero figures via a session/character upsert; that
+  // deliberately preserves an existing hidden flag. Validate the same visibility
+  // here before the seed can relocate anything.
+  if(!v.rows.length&&figures.some(figure=>figure.character_id)){
+    const people=figures.filter(figure=>figure.character_id).map(figure=>figure.character_id);
+    const existing=await dbJson('adventure_map_figures?campaign_id=eq.'+v.campaign+'&session_id=eq.'+v.session+
+      '&character_id=in.('+people.join(',')+')&select=character_id,player_visible',{headers});
+    if(!available())return;
+    const visibility=new Map(existing.map(row=>[row.character_id,row.player_visible]));
+    for(const figure of figures)if(visibility.has(figure.character_id))figure.player_visible=visibility.get(figure.character_id);
+  }
+  const otherMapParty=figures.some(figure=>figure.character_id)?[]:await dbJson(
+    'adventure_map_figures?campaign_id=eq.'+v.campaign+'&session_id=eq.'+v.session+
+    '&map_id=neq.'+v.map.id+'&character_id=not.is.null&select=id&limit=1',{headers});
+  if(!available())return;
+  const check=encounterPartyPreflight(figures,{grid:v.grid,areas:campaignMapAreas,otherMapParty});
+  if(check==='confirm-no-party'){
+    const confirmed=await askConfirm('Starta utan rollpersoner?',
+      'Ingen rollperson är utplacerad för den här striden. Spelarna får inga rollpersonsfigurer i striden.',
+      'Starta utan rollpersoner');
+    if(!confirmed||!available())return;
+  }
   const actors=figures.map((figure,index)=>{
     const type=figure.monster_id?'monster':figure.npc_id?'npc':'character';
     const source=figure.monster_id||figure.npc_id||figure.character_id||figure.npc_character_id;
@@ -58,7 +85,6 @@ export async function startEncounter(v){
         round_background_path:stats.round_background_path||art?.image_path||'assets/combat/round-hero-battle-pilot.avif',
         round_background_id:art?.id||null,footprint:{shape:combatFootprintShape({name:figure.name,state:sourceState}),facing:combatFootprintFacing({state:sourceState})}}};
   });
-  if(!actors.length)throw Error('Placera stridens figurer på kartan före start.');
   const initiative=combatBuildInitiative(actors);
   if(!initiative.order.length)throw Error('Minst en synlig kombattant behövs för initiativ.');
   return dbJson('rpc/start_adventure_encounter',{method:'POST',headers,body:JSON.stringify({
@@ -239,7 +265,10 @@ export async function enterEmbeddedEncounter(){
   window.aleaCombatPaperDollMap={...art,render(classic,actor,cell,grid){
     if(actor.status==='dead')return classic;
     const w=grid.xPitch;
-    const figure=context.drawFigure?context.drawFigure(actor,w):art.renderAdventureToken(actor,w);
+    let figure;
+    try {figure=context.drawFigure?context.drawFigure(actor,w):art?.renderAdventureToken?.(actor,w);}
+    catch {return classic;}
+    if(!figure)return classic;
     return '<g transform="translate('+cell.x+' '+cell.y+')"><rect x="'+(-.47*w)+'" y="'+(-.85*w)+'" width="'+(.94*w)+'" height="'+w+'" fill="transparent"/><g data-face="">'+figure+'</g></g>';
   }};
   window.combatAnimateCommittedMovement=()=>{
