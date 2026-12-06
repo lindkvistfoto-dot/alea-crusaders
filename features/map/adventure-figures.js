@@ -28,8 +28,8 @@ const desktopModes=matchMedia('(min-width:1024px)');
 for(const button of modeSwitch.querySelectorAll('button')){
   const label=document.createElement('span'), info=document.createElement('span'), state=document.createElement('span');
   label.dataset.modeLabel='';label.textContent=button.textContent;
-  info.dataset.modeMap='';info.hidden=true;
-  state.dataset.modeStatus='';state.hidden=true;
+  info.dataset.modeMap='';info.id='adventure-map-name-'+button.dataset.mode;info.hidden=true;
+  state.dataset.modeStatus='';state.id='adventure-map-status-'+button.dataset.mode;state.hidden=true;
   button.replaceChildren(label,info,state);
 }
 new ResizeObserver(()=>{
@@ -210,6 +210,9 @@ function renderModes(v) {
     const other=desktop && target && target!==v?.map.id && campaignMaps.some(m=>m.id===target && (m.player_visible || v?.gm));
     button.querySelector('[data-mode-label]').textContent=battle ? (!desktop&&v?.pausedEncounter?'Återuppta strid':'Strid') : 'Utforskning';
     const map=button.querySelector('[data-mode-map]'), badge=button.querySelector('[data-mode-status]');
+    button.setAttribute('aria-label',battle ? (v?.pausedEncounter&&!other&&v.gm?'Återuppta strid':'Strid') : 'Utforskning');
+    if(desktop)button.setAttribute('aria-describedby',map.id+' '+badge.id);
+    else button.removeAttribute('aria-describedby');
     map.hidden=!desktop;map.textContent=desktop?(battle?modes.battle:modes.explore):'';
     const state=battle ? modes?.battleState : '';
     badge.hidden=!state;badge.textContent=state==='active'?'Pågår':state==='paused'?'Pausad':'';
