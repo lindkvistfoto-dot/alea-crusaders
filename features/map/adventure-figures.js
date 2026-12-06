@@ -1,6 +1,7 @@
 import {createAdventureBattleSetup} from './adventure-battle-setup.js';
 import {currentEncounter,startEncounter,displayEncounter,finishPausedEncounter,syncEncounterCamera,transitionMessage} from './adventure-encounter.js';
 import {readPanelTurn,renderAdventurePanels} from './adventure-panels.js';
+import {campaignEncounterQuery,desktopMapModes} from './adventure-mode-status.js';
 import {createObjectEditor} from './object-library.js';
 import './adventure-figures.css';
 import {adventureOverviewMarker} from './adventure-overview-marker.js';
@@ -23,6 +24,18 @@ cameraDock.className='adventure-camera-dock';
 cameraDock.append(page.querySelector('.adventure-camera-tools'));
 viewport.after(cameraDock);
 page.querySelector('.mappage').prepend(modeSwitch);
+const desktopModes=matchMedia('(min-width:1024px)');
+for(const button of modeSwitch.querySelectorAll('button')){
+  const label=document.createElement('span'), info=document.createElement('span'), state=document.createElement('span');
+  label.dataset.modeLabel='';label.textContent=button.textContent;
+  info.dataset.modeMap='';info.hidden=true;
+  state.dataset.modeStatus='';state.hidden=true;
+  button.replaceChildren(label,info,state);
+}
+new ResizeObserver(()=>{
+  if(!modeSwitch.hidden&&desktopModes.matches)
+    document.documentElement.style.setProperty('--adventure-mode-stack-height',modeSwitch.offsetHeight+'px');
+}).observe(modeSwitch);
 const art = () => window.aleaCombatPaperDollMap;
 const controls=document.getElementById('adventureControls');
 let boardOpen=false;
@@ -182,16 +195,46 @@ function toolPanel(v) {
     '<button type="button" class="btn" data-action="place"'+(!choices.length||!v.ready||!v.grid?' disabled':'')+'>Placera på kartan</button></div>'+
     (list?'<h4>På kartan</h4><div class="slcb-visibility-list">'+list+'</div>':'');
 }
+function renderModes(v) {
+  const desktop=desktopModes.matches;
+  const mobileControls=Boolean(v?.gm && v.session && ((v.hexLoaded && v.grid) || v.encounter));
+  modeSwitch.hidden=desktop ? page.classList.contains('hidden') || !centralCampaignId : !mobileControls;
+  const local=v?.encounter || v?.pausedEncounter || v?.hex.round
+    ? {map_id:v.map.id,status:v.pausedEncounter?'paused':'active'} : null;
+  const modes=desktop ? desktopMapModes({maps:campaignMaps.filter(m=>v?.gm || m.player_visible),campaign:centralCampaignId,
+    explorationId:campaignActiveMapId,session:v?.session,rows:v?.modeEncounters,local}) : null;
+  const battleHere=Boolean(v?.encounter || v?.hex.round);
+  for(const button of modeSwitch.querySelectorAll('button')){
+    const battle=button.dataset.mode==='battle',selected=battle===battleHere;
+    const target=battle ? modes?.battleMap : campaignActiveMapId;
+    const other=desktop && target && target!==v?.map.id && campaignMaps.some(m=>m.id===target && (m.player_visible || v?.gm));
+    button.querySelector('[data-mode-label]').textContent=battle ? (!desktop&&v?.pausedEncounter?'Återuppta strid':'Strid') : 'Utforskning';
+    const map=button.querySelector('[data-mode-map]'), badge=button.querySelector('[data-mode-status]');
+    map.hidden=!desktop;map.textContent=desktop?(battle?modes.battle:modes.explore):'';
+    const state=battle ? modes?.battleState : '';
+    badge.hidden=!state;badge.textContent=state==='active'?'Pågår':state==='paused'?'Pausad':'';
+    button.dataset.battleState=state||'';
+    button.dataset.targetMap=other?target:'';
+    button.setAttribute('aria-pressed',String(selected&&!other));
+    button.disabled=Boolean(v?.busy || (!other && (!mobileControls || selected || !v?.ready)));
+  }
+}
+function refreshModeEncounters(v) {
+  if(!desktopModes.matches||!v?.session||v.modeReading)return;
+  const session=v.session,campaign=v.campaign;
+  const job=dbJson(campaignEncounterQuery(campaign,session),{headers:{'x-client-info':'alea-adventure-combat'}});
+  v.modeReading=job;
+  void job.then(rows=>{
+    if(view===v && v.session===session && v.modeReading===job){v.modeEncounters=rows;renderModes(v);}
+  }).catch(()=>{
+    if(view===v && v.session===session && v.modeReading===job){v.modeEncounters=null;renderModes(v);}
+  }).finally(()=>{if(v.modeReading===job)v.modeReading=null;});
+}
+desktopModes.addEventListener('change',()=>{renderModes(view);refreshModeEncounters(view);});
 function renderBoard(v) {
   displayEncounter(v);
   renderAdventurePanels(v);
-  modeSwitch.hidden=!(v?.gm && v.session && ((v.hexLoaded && v.grid) || v.encounter));
-  for(const button of modeSwitch.querySelectorAll('button')){
-    const selected=(button.dataset.mode==='battle')===Boolean(v?.encounter || v?.hex.round);
-    if(button.dataset.mode==='battle')button.textContent=v?.pausedEncounter?'Återuppta strid':'Strid';
-    button.setAttribute('aria-pressed',String(selected));
-    button.disabled=selected || !v?.ready || v.busy;
-  }
+  renderModes(v);
   const owner=canManageCampaignMaps();
   const context=adventurePlayerPreview?'Spelarvy':v?.map.name||'Karta';
   const scenes=v?.gm&&!v.rows.length?(v.scenes||[]):[];
@@ -341,6 +384,7 @@ async function followPlayerEncounter(v){
   const session=v.session,version=v.version;
   v.checkingEncounter=true;
   try{
+    refreshModeEncounters(v);
     const row=await currentEncounter(v);
     if(view!==v || v.session!==session || v.version!==version)return;
     await observePlayerEncounter(v,row);
@@ -350,6 +394,7 @@ async function followPlayerEncounter(v){
 async function readRows(v,knownEncounter) {
   const version=++v.version;
   if(!v.session)return;
+  refreshModeEncounters(v);
   try {
     const [hex,encounter,rows]=await Promise.all([hexRead(v),knownEncounter===undefined?currentEncounter(v):knownEncounter,v.gm?dbJson(table+'?'+scope(v)+'&select='+columns+'&order=r,q'):dbJson('rpc/read_adventure_player_figures',{method:'POST',body:JSON.stringify({p_map_id:v.map.id,p_session_id:v.session})})]);
     if(view!==v||v.version!==version)return;
@@ -386,7 +431,7 @@ function sessionChanged(campaign,id) {
   battleSetup.syncSession(campaign,id);
   const v=view;
   if (!v||v.campaign!==campaign||v.session===id)return;
-  cancel();notice();v.hexLoaded=false;v.session=id;setHex(v,null);v.pending=null;v.busy=false;v.ready=false;v.rows=[];v.layer.removeAttribute('data-gm');
+  cancel();notice();v.hexLoaded=false;v.session=id;v.modeReading=null;v.modeEncounters=null;v.encounter=null;v.pausedEncounter=null;setHex(v,null);v.pending=null;v.busy=false;v.ready=false;v.rows=[];v.layer.removeAttribute('data-gm');
   renderPieces(v);renderBoard(v);v.reading=readRows(v);
 }
 async function refresh() {
@@ -605,8 +650,15 @@ function chooseExploration(v){
   dialog.showModal();
 }
 modeSwitch.addEventListener('click',event=>{
-  const mode=event.target.closest('button')?.dataset.mode;
-  if(!mode || !ready(view))return;
+  const button=event.target.closest('button');
+  const mode=button?.dataset.mode;
+  if(!mode || button.disabled)return;
+  if(desktopModes.matches && button.dataset.targetMap){
+    const map=campaignMaps.find(m=>m.id===button.dataset.targetMap);
+    if(map && (adventureCanManage()||map.player_visible))void selectAdventureMap(map.id,{free:mode==='battle'});
+    return;
+  }
+  if(!ready(view))return;
   if(view.encounter){
     if(mode==='exploration')chooseExploration(view);
     return;
