@@ -70,17 +70,17 @@ async function medalUrl(medal){
   const images=await window.ArcaneAwardRenderer?.trophyImageUrls?.([key]);
   return images?.get(key)||'';
 }
-export async function bookPresentation(scope,campaignTitle,get){
+export async function bookPresentation(scope,get){
   const slots=await readSlots(get,scope.id);
   if(!slots)return null;
   const [banner,medals]=await Promise.all([
     imageAt(get,scope.id,slots.banner_image_id),
-    slots.medal_id ? medalsFor(get,scope.id,slots.medal_id):[]
+    slots.medal_id ? get(query('rpc/campaign_linked_medal',{p_campaign_id:scope.id})).catch(()=>[]):[]
   ]);
-  const medal=medals[0]??null;
-  const [bannerUrl,art]=await Promise.all([imageUrl(scope,banner),medalUrl(medal)]);
+  const medal=medals.find(row=>row.id===slots.medal_id)??null;
+  const [bannerUrl,art]=await Promise.all([imageUrl(scope,banner).catch(()=>''),medalUrl(medal).catch(()=>'')]);
   if(!matchScope(scope)){if(bannerUrl)URL.revokeObjectURL(bannerUrl);return null;}
-  return {bannerUrl,medal:medal&&{...medal,art},campaignTitle};
+  return {bannerUrl,medal:medal&&{...medal,art}};
 }
 
 let entry,poster,posterUrl='',scopeKey='',admin,adminLink,adminTimer,generation=0,onOpen;
