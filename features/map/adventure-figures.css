@@ -90,40 +90,47 @@ body:has(#mapPage:not(.hidden)) main:has(#mapPage) {
 #mapPage .adventure-mode-switch button {min-height:44px}
 #mapPage .adventure-mode-switch button[aria-pressed="true"] {opacity:1;border-color:var(--gold,#aa8956);font-weight:bold;text-decoration:underline;text-underline-offset:.22em}
 #mapPage .adventure-mode-switch button:focus-visible {outline:2px solid #ffdc96;outline-offset:3px}
+#mapPage .adventure-mode-switch [hidden] {display:none}
 @media(min-width:1024px) {
   #mapPage .mappage:has(.adventure-mode-switch:not([hidden])) {
-    display:grid;grid-template-columns:minmax(0,1fr) clamp(86px,7vw,112px);
-    grid-template-areas:"work modes";align-items:start;gap:12px;
-    /* Leave room for the separate, fixed character portrait rail on narrower desktops. */
-    padding-inline-end:clamp(0px,calc((1678px - 100vw) / 2),46px);
+    --mode-space:136px;
+    padding-inline-end:max(0px,calc(var(--mode-space) - (100vw - min(var(--alea-desktop-grid-width),calc(100vw - var(--alea-desktop-grid-gutters)))) / 2));
   }
-  #mapPage .mappage > .mapworkarea {grid-area:work;min-width:0}
   #mapPage .adventure-mode-switch:not([hidden]) {
-    grid-area:modes;flex-direction:column;justify-content:flex-start;align-items:stretch;gap:.65rem;margin:0;
+    position:fixed;z-index:121;top:calc(var(--alea-header-bottom,72px) + 4px);right:8px;
+    width:120px;flex-direction:column;justify-content:flex-start;align-items:stretch;gap:4px;margin:0;
+  }
+  body:has(#mapPage:not(.hidden) .adventure-mode-switch:not([hidden])) > #partyRail.party-adventure,
+  body:has(#mapPage:not(.hidden) .adventure-mode-switch:not([hidden])) .arcane-character-rail {
+    top:calc(var(--alea-header-bottom,72px) + var(--adventure-mode-stack-height,180px) + 10px);
+  }
+  body:has(#mapPage:not(.hidden) .adventure-mode-switch:not([hidden])) .arcane-character-rail {
+    transform:none;max-height:calc(100dvh - var(--alea-header-bottom,72px) - var(--adventure-mode-stack-height,180px) - 65px);
   }
   #mapPage .adventure-mode-switch button {
-    display:grid;justify-items:center;gap:.35rem;width:100%;padding:.4rem .24rem .55rem;
-    color:#f6e5c7;line-height:1.15;font-size:clamp(.72rem,.89vw,.9rem);
-    text-align:center;white-space:normal;overflow-wrap:normal;
+    display:grid;justify-items:center;gap:3px;width:100%;padding:5px 4px;
+    color:#f6e5c7;line-height:1.15;font-size:13px;
+    text-align:center;white-space:normal;overflow-wrap:anywhere;
   }
   #mapPage .adventure-mode-switch button::before {
-    content:"";width:min(100%,4rem);aspect-ratio:1;
+    content:"";width:30px;aspect-ratio:1;
     background:var(--adventure-mode-art) center / contain no-repeat;
   }
+  #mapPage .adventure-mode-switch [data-mode-map] {
+    color:#e4cda6;font-size:11px;max-width:100%;
+  }
+  #mapPage .adventure-mode-switch [data-mode-status] {
+    font-size:10px;font-weight:700;padding:2px 6px;border:1px solid #806145;border-radius:4px;
+    background:#322414;color:#eed1a3;
+  }
+  #mapPage .adventure-mode-switch button[data-battle-state="active"] {border-color:#cf7c58}
+  #mapPage .adventure-mode-switch button[data-battle-state="active"] [data-mode-status] {background:#702e22;color:#ffe1bc}
+  #mapPage .adventure-mode-switch button:disabled {opacity:1}
   #mapPage [data-mode="exploration"] {--adventure-mode-art:url("../../assets/navigation/map-normal.avif")}
   #mapPage [data-mode="battle"] {--adventure-mode-art:url("../../assets/navigation/combat-normal.avif")}
   #mapPage [data-mode="exploration"][aria-pressed="true"] {--adventure-mode-art:url("../../assets/navigation/map-active.avif")}
-  #mapPage [data-mode="battle"][aria-pressed="true"] {--adventure-mode-art:url("../../assets/navigation/combat-active.avif")}
-}
-
-/* Wide monitors already have a black gutter: use it without shrinking the map. */
-@media(min-width:1920px) {
-  #mapPage .mappage:has(.adventure-mode-switch:not([hidden])) {
-    position:relative;display:block;padding-inline-end:0;
-  }
-  #mapPage .adventure-mode-switch:not([hidden]) {
-    position:absolute;inset-block-start:0;inset-inline-start:calc(100% + 12px);width:112px;
-  }
+  #mapPage [data-mode="battle"][aria-pressed="true"],
+  #mapPage [data-mode="battle"][data-battle-state="active"] {--adventure-mode-art:url("../../assets/navigation/combat-active.avif")}
 }
 
 #mapPage aside:not(.in-battle) > .battle-content,
