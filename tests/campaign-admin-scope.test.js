@@ -28,6 +28,17 @@ describe('separate admin campaign selection',()=>{
     expect(read.mock.calls.every(([path])=>path.startsWith('campaigns?'))).toBe(true);
   });
 
+  it('allows authorized campaign selection without an active play campaign',async()=>{
+    const read=vi.fn(async()=>campaigns);
+    const ctrl=createAdminScope({read,getIdentity:()=>({user:U,admin:true})});
+    expect(ctrl.sync(null)).toBe(true);
+    await ctrl.refresh();
+    expect(ctrl.state.scope).toBeNull();
+    expect(ctrl.select(B).id).toBe(B);
+    expect(await ctrl.verify(ctrl.state.scope)).toBe(true);
+    expect(ctrl.state.playId).toBe('');
+  });
+
   it('rejects a stale A form while its access refresh is running and B is selected',async()=>{
     let delayed;
     const ctrl=createAdminScope({read:()=>delayed?.value??Promise.resolve(campaigns),getIdentity:()=>({user:U,admin:true})});

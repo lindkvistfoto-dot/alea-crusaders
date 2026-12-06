@@ -1,3 +1,4 @@
+import {createAdventureBattleSetup} from './adventure-battle-setup.js';
 import {currentEncounter,startEncounter,displayEncounter,finishPausedEncounter,syncEncounterCamera,transitionMessage} from './adventure-encounter.js';
 import {readPanelTurn,renderAdventurePanels} from './adventure-panels.js';
 import {createObjectEditor} from './object-library.js';
@@ -52,6 +53,29 @@ function sources(category) {
   if (category === 'npc') people.push(...campaignNpcs.filter(n=>n.active!==false).map(n=>({npc_id:n.id,name:n.name,race:n.race,gender:n.gender})));
   return people;
 }
+const draftRpc=(name,body)=>dbJson('rpc/'+name,{method:'POST',body:JSON.stringify(body)});
+const scopeEq=(key,value)=>key+'=eq.'+encodeURIComponent(value);
+const battleSetup=createAdventureBattleSetup({
+  current:()=>!page.classList.contains('hidden')&&adventureCanManage()?centralCampaignId:null,
+  readSession:()=>window.aleaReadAdventureSession(),
+  loadMaps:campaign=>dbJson('campaign_maps?'+scopeEq('campaign_id',campaign)+
+    '&select=id,name,width,height,pixels_per_meter,image_path&order=sort_order.asc,name.asc'),
+  loadBoard:async map=>{
+    const [url,academy]=await Promise.all([getMapImageUrl(map),
+      dbJson('campaign_map_academy?'+scopeEq('map_id',map.id)+'&select=configuration&limit=1')]);
+    return {url,config:academy[0]?.configuration};
+  },
+  loadScenes:(campaign,map)=>dbJson('campaign_combat_scenes?'+scopeEq('campaign_id',campaign)+'&'+scopeEq('map_id',map)+'&select=id,name&order=name.asc'),
+  loadScene:(campaign,scene)=>dbJson('campaign_combat_scene_combatants?'+scopeEq('campaign_id',campaign)+'&'+scopeEq('scene_id',scene)+
+    '&select=source_type,source_id,start_q,start_r,visible_to_players&order=sort_order.asc'),
+  sources:()=>['character','npc','monster'].flatMap(category=>sources(category).map(row=>{
+    const source=sourceField(row);
+    return {kind:source.slice(0,-3),source_id:row[source],name:row.name};
+  })),
+  readDraft:(campaign,session)=>draftRpc('read_adventure_battle_preparation',{p_campaign:campaign,p_session:session}),
+  saveDraft:(campaign,session,map,revision,figures)=>draftRpc('save_adventure_battle_preparation',
+    {p_campaign:campaign,p_session:session,p_map:map,p_expected_revision:revision,p_figures:figures}),
+});
 function tokenArt(row, width, prefix) {
   try {return art()?.renderAdventureToken?.(actor(row,prefix),width) || '';}
   catch {return '';}
@@ -174,7 +198,8 @@ function renderBoard(v) {
   const fightButton=v?.gm && v.ready && v.session && !v.encounter && !v.pausedEncounter && v.grid ?
     selectScene+(v.rows.length&&!v.rows.some(row=>row.character_id)?'<p>Inga rollpersoner på kartan. Flytta gruppen via Översikt och detaljkartor, eller placera dem under Figurer.</p>':'')+'<button class="btn" data-action="start-encounter" '+(v.busy?'disabled':'')+'>'+(v.seedScene&&!v.rows.length?'Flytta scenens figurer hit och starta strid':'Starta strid på kartan')+'</button>':'';
   const finishButton=v?.gm&&v.pausedEncounter?'<button class="btn" type="button" data-action="finish-paused-encounter" '+(v.busy?'disabled':'')+'>Avsluta pausad strid</button>':'';
-  const content='<div data-map-controls></div>'+fightButton+finishButton+(v?.gm?'<section class="slcb-module"><button class="btn" type="button" data-objects-toggle aria-expanded="'+Boolean(v.objects?.active)+'">'+(v.objects?.active?'Avsluta objektredigering':'Objekt')+'</button><div data-object-panel></div></section><section class="slcb-module"><h3>Figurer</h3>'+toolPanel(v)+'</section>'+(v.session&&v.hexLoaded?hexPanel(v.hex):''):'');
+  const setupButton=adventureCanManage()?'<button class="btn" type="button" data-action="prepare-battle-map">Öppna stridskarta</button>':'';
+  const content='<div data-map-controls></div>'+fightButton+finishButton+setupButton+(v?.gm?'<section class="slcb-module"><button class="btn" type="button" data-objects-toggle aria-expanded="'+Boolean(v.objects?.active)+'">'+(v.objects?.active?'Avsluta objektredigering':'Objekt')+'</button><div data-object-panel></div></section><section class="slcb-module"><h3>Figurer</h3>'+toolPanel(v)+'</section>'+(v.session&&v.hexLoaded?hexPanel(v.hex):''):'');
   const html=owner?slControlBoardHtml({open:boardOpen,panelId:'adventureFigurePanel',toggle:'aleaAdventureFigures.toggle()',context,panel:boardOpen?content:''}):'<div data-map-controls></div>';
   if(board.htmlSignature!==html){
     const hexExpanded=board.querySelector('.hex-settings details')?.open;
@@ -223,7 +248,8 @@ function zoomTo(mode){
  mapView.fitted=false;mapView.scale=scale;mapView.x=-(x0+x1)*scale/2;mapView.y=-(y0+y1)*scale/2;applyMapTransform();
 }
 document.getElementById('adventureZoomPreset').addEventListener('change',e=>{zoomTo(e.target.value);e.target.value='';});
-function close() {
+function close(resetSetup=true) {
+  if(resetSetup)battleSetup.close();
   cancel();
   clearInterval(view?.encounterTimer);
   view?.hexLayer.destroy();view?.objects?.destroy();
@@ -231,10 +257,11 @@ function close() {
   transitionMessage();renderBoard(null); notice();
 }
 function sync(map) {
-  if (!map?.image_url || !centralCampaignId || page.classList.contains('hidden')) { if(view)close();else renderBoard(null); return; }
+  battleSetup.closeIfOutOfScope();
+  if (!map?.image_url || !centralCampaignId || page.classList.contains('hidden')) { if(view)close(false);else renderBoard(null); return; }
   const gm=adventureCanManage(), campaign=centralCampaignId;
   if (view?.map.id===map.id && view.gm===gm && view.campaign===campaign) { view.map=map;renderBoard(view);return; }
-  close();
+  close(false);
   const layer=svg('svg',{class:'adventure-figure-layer',width:'100%',height:'100%'});
   const bounds=svg('svg',{width:map.width,height:map.height,overflow:'hidden'});
   const lights=svg('g'),pieces=svg('g');
@@ -354,6 +381,7 @@ async function readRows(v,knownEncounter) {
   }
 }
 function sessionChanged(campaign,id) {
+  battleSetup.syncSession(campaign,id);
   const v=view;
   if (!v||v.campaign!==campaign||v.session===id)return;
   cancel();notice();v.hexLoaded=false;v.session=id;setHex(v,null);v.pending=null;v.busy=false;v.ready=false;v.rows=[];v.layer.removeAttribute('data-gm');
@@ -611,6 +639,7 @@ board.addEventListener('click',async e=>{
   const action=e.target.closest('[data-action]')?.dataset.action,v=view;
   const mode=e.target.closest('[data-hex-command]')?.dataset.hexCommand;
   if(mode&&v?.gm){void command(v,mode,{});return;}
+  if(action==='prepare-battle-map'){void battleSetup.open();return;}
   if(!action||!v?.gm)return;
   if(action==='session'){window.openGameSessionPanel();return;}
   if(!ready(v))return;

@@ -16,7 +16,7 @@ const cloudflareBranch = process.env.CF_PAGES === "1" ? process.env.CF_PAGES_BRA
 const isDevelopmentBuild = process.env.CF_PAGES === "1"
   ? process.env.CF_PAGES_BRANCH === "development"
   : process.env.ALEA_BUILD_ENV === "development";
-const campaignBookPreview = isDevelopmentBuild || ["preview/campaign-book", "preview/campaign-presentation-admin","preview/campaign-admin-scope-v1"].includes(cloudflareBranch) ||
+const campaignBookPreview = isDevelopmentBuild || ["preview/campaign-book", "preview/campaign-presentation-admin", "preview/campaign-home-poster", "preview/campaign-admin-scope-v1"].includes(cloudflareBranch) ||
   (!cloudflareBranch && process.env.ALEA_CAMPAIGN_BOOK_PREVIEW === "1");
 const olympiaReviewBuild = /^(?:repair|fix)\/olympia-/.test(cloudflareBranch || "");
 const developmentOnlyBuildPlugins = (isDevelopmentBuild || olympiaReviewBuild)
@@ -84,7 +84,8 @@ export default defineConfig({
       copyStaticTree("alea-copy-campaign-book-isolated-preview", "dev-tests/campaign-book", "dev-tests/campaign-book"),
       {
         name: "alea-inject-campaign-book-isolated-preview",
-        transformIndexHtml(html) {
+        transformIndexHtml(html, context) {
+          if (context.path !== "/index.html" && context.path !== "/") return html;
           return { html, tags: [
             { tag: "link", attrs: { rel: "stylesheet", href: "./dev-tests/campaign-book/book.css" }, injectTo: "head" },
             { tag: "script", attrs: { type: "module", src: "./dev-tests/campaign-book/app.js" }, injectTo: "body" },
@@ -133,7 +134,8 @@ export default defineConfig({
     target: "es2022",
     ...((isDevelopmentBuild || (cloudflareBranch && cloudflareBranch !== "main"))
       ? { rollupOptions: { input: { index: resolve("index.html"),
-          trophyAtmosphere: resolve("dev-tests/trophy-atmosphere/index.html") } } }
+          trophyAtmosphere: resolve("dev-tests/trophy-atmosphere/index.html"),
+          adventureBattleSetup: resolve("dev-tests/adventure-battle-setup/index.html") } } }
       : {}),
   },
 });

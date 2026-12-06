@@ -47,6 +47,7 @@ export function createAdminScope({read,getIdentity,now=()=>Date.now(),ttl=20000}
         rows=fresh;loaded=true;expires=now()+ttl;
         if(!selection && rows.some(row=>row.id===playId))select(playId);
         else if(selection && !rows.some(row=>row.id===selection)){selection='';scope=null;}
+        else if(selection && !scope)select(selection);
         return true;
       }catch{
         if(seq===ticket){rows=[];loaded=false;scope=null;expires=now()+ttl;}
@@ -57,9 +58,10 @@ export function createAdminScope({read,getIdentity,now=()=>Date.now(),ttl=20000}
   }
   function sync(activePlayId){
     playId=activePlayId||'';
-    const k=playId ? key(identity()):'';
+    const k=key(identity());
     if(k!==identityKey)reset(k);
     if(k)void refresh();
+    return !!k;
   }
   async function verify(value) {
     if(!valid(value))return false;
@@ -92,7 +94,8 @@ function portal(host,id,open){
   const edit=element('button','Kampanjpresentation');edit.type='button';
   const play=element('p',null,'cb-play-campaign');
   const notice=element('p');notice.setAttribute('role','status');
-  root.append(label,edit,play,notice);host.append(root);
+  root.append(label,edit,play,notice);
+  if(id==='cb-admin-campaign-picker')host.prepend(root);else host.append(root);
   menu.addEventListener('change',()=>{adminScope.select(menu.value);paint(root);});
   edit.addEventListener('click',()=>{const {scope}=adminScope.state;if(scope)open(scope);});
   paint(root);
@@ -131,17 +134,30 @@ function arrangeOverview(overview){
   overview.dataset.cbAdminSplit='1';
   return title;
 }
+function labelLocalCampaignRegister(section){
+  if(!section||section.querySelector('.cb-local-campaigns'))return;
+  const table=section.querySelector('#campaignTable'),current=section.querySelector('.currentcampaign');
+  const header=section.querySelector('.adminsectionhead');
+  if(!header||!table||!current)return;
+  const legacy=element('details',null,'cb-local-campaigns');
+  const summary=element('summary','Äldre lokalt kampanjregister');
+  const hint=element('p','Den här listan finns bara i webbläsaren. Den ändrar inte kampanjer, presentationer eller spelkampanj i DEV.','cb-caption');
+  legacy.append(summary,hint);
+  const oldAdd=header.querySelector('button');
+  if(oldAdd)legacy.append(oldAdd);
+  section.append(legacy);legacy.append(table,current);
+}
 export function syncAdminPicker(play,open){
-  if(!play){adminScope.sync(null);
+  if(!adminScope.sync(play?.id)){
     for(const id of ['cb-admin-overview-picker','cb-admin-campaign-picker','cb-admin-gm-picker']){
       const root=document.getElementById(id);if(root)root.hidden=true;
     }
     return;
   }
-  adminScope.sync(play.id);
   const overview=document.getElementById('adminOverview');
   const campaigns=document.querySelector('[data-admin-section="campaigns"]');
   const systemAdmin=!!activeUser()?.admin;
+  if(systemAdmin)labelLocalCampaignRegister(campaigns);
   const hosts=[
     ['cb-admin-overview-picker',overview&&arrangeOverview(overview),systemAdmin],
     ['cb-admin-campaign-picker',campaigns,systemAdmin],
@@ -150,5 +166,8 @@ export function syncAdminPicker(play,open){
   for(const [id,host,visible] of hosts){
     const root=visible&&host?portal(host,id,open):document.getElementById(id);
     if(root){root.hidden=!visible;if(visible)paint(root);}
+    if(id==='cb-admin-campaign-picker'&&systemAdmin&&campaigns&&campaigns.querySelector('.adminsectionhead')?.nextElementSibling!==root){
+      campaigns.querySelector('.adminsectionhead')?.after(root);
+    }
   }
 }
