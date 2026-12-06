@@ -156,6 +156,64 @@ function select(label,rows,selected,empty){
   if(unknown){const option=new Option('Tidigare koppling är inte längre valbar',selected);option.disabled=true;el.add(option);}
   el.value=selected||'';wrap.append(el);return {wrap,el,unknown};
 }
+export async function addCampaignParticipant({scope,verify,write,userId,role}){
+  if(scope?.mode!=='admin'||!isId(scope.id)||!isId(userId)||!['player','gm'].includes(role))
+    throw Error('Välj en befintlig användare och en roll.');
+  if(!await verify())throw Error('Kampanjen eller behörigheten har ändrats.');
+  const rows=await write('campaign_members',{
+    method:'POST',headers:{Prefer:'resolution=ignore-duplicates,return=representation'},
+    body:JSON.stringify({campaign_id:scope.id,user_id:userId,role})
+  });
+  if(!rows?.some(row=>row.campaign_id===scope.id&&row.user_id===userId&&row.role===role))
+    throw Error('Deltagaren kan redan vara med. Ingen befintlig roll ändrades.');
+}
+
+function participantEditor(scope,settings,refreshPeople){
+  const block=node('details',null,'cb-campaign-people');
+  const summary=node('summary','Lägg till deltagare');
+  const notice=node('p','');notice.setAttribute('role','status');
+  block.append(summary,notice);
+  block.addEventListener('toggle',async()=>{
+    if(!block.open||block.querySelector('form')||notice.textContent)return;
+    notice.textContent='Hämtar användare…';
+    try{
+      const get=path=>rest(scope,path);
+      const [profiles,members]=await Promise.all([
+        get(query('profiles',{select:'id,display_name',order:'display_name.asc,id.asc'})),
+        get(query('campaign_members',filter(scope.id,{select:'campaign_id,user_id'})))
+      ]);
+      if(!settings.open||!canEdit(scope))return;
+      const included=new Set(members.filter(m=>m.campaign_id===scope.id).map(m=>m.user_id));
+      const available=profiles.filter(x=>isId(x.id)&&typeof x.display_name==='string'&&x.display_name.trim()&&!included.has(x.id));
+      const user=select('Befintlig användare',available.map(x=>({
+        id:x.id,name:available.some(other=>other.id!==x.id&&other.display_name===x.display_name)
+          ? x.display_name+' ('+x.id.slice(0,8)+')':x.display_name
+      })),'','Välj användare…');
+      const role=select('Roll',[{id:'player',name:'Spelare'},{id:'gm',name:'SL'}],'player','Välj roll…');
+      const form=node('form',null,'cb-settings-form'),save=node('button','Lägg till i kampanjen','cb-button');save.type='submit';
+      user.el.required=true;role.el.required=true;save.disabled=!available.length;
+      form.append(user.wrap,role.wrap,save);block.append(form);
+      notice.textContent=available.length?'Deltagaren får tillgång till den här kampanjen. Ingen rollperson flyttas.':'Inga fler namngivna användare att välja.';
+      form.onsubmit=async ev=>{
+        ev.preventDefault();if(save.disabled||!settings.open||!activeUser()?.admin)return;
+        save.disabled=true;
+        const chosen=user.el.value;
+        try{
+          await addCampaignParticipant({scope,userId:chosen,role:role.el.value,
+            verify:async()=>await adminScope.verify(scope)&&settings.open&&!!activeUser()?.admin,
+            write:(path,opts)=>rest(scope,path,opts)});
+          if(!settings.open||!canEdit(scope))return;
+          [...user.el.options].find(x=>x.value===chosen)?.remove();
+          user.el.value='';notice.textContent='Deltagaren lades till i den valda kampanjen.';
+          void refreshPeople();
+        }catch(error){if(settings.open&&canEdit(scope))notice.textContent=error.message;}
+        finally{save.disabled=user.el.options.length<=1;}
+      };
+    }catch{if(settings.open&&canEdit(scope))notice.textContent='Användarlistan kunde inte hämtas.';}
+  });
+  return block;
+}
+
 async function campaignPeople(get,id){
   const [members,characters]=await Promise.all([
     get(query('campaign_members',filter(id,{select:'campaign_id,user_id,role',order:'role.asc,user_id.asc'}))),
@@ -206,13 +264,19 @@ async function openAdmin(scope){
       const campaign=campaigns.find(row=>row.id===scope.id);
       if(!campaign)throw Error('Kampanjen kan inte läsas.');
       heading.textContent=campaign.name;
-      const people=renderCampaignPeople(null);
+      let people=renderCampaignPeople(null);
       people.lastChild.textContent='Hämtar kampanjens deltagare…';
-      settings.append(people,renderCampaignContent({scope,rest:(path,options)=>rest(scope,path,options),
+      async function refreshPeople(){
+        const result=await campaignPeople(get,scope.id).catch(()=>null);
+        if(canEdit(scope)&&settings.open){
+          const updated=renderCampaignPeople(result);people.replaceWith(updated);people=updated;
+        }
+      }
+      settings.append(people);
+      if(activeUser()?.admin)settings.append(participantEditor(scope,settings,refreshPeople));
+      settings.append(renderCampaignContent({scope,rest:(path,options)=>rest(scope,path,options),
         verify:()=>adminScope.verify(scope),valid:()=>settings.open&&canEdit(scope)}),node('h3','Kampanjpresentation'));
-      void campaignPeople(get,scope.id).then(result=>{
-        if(canEdit(scope)&&settings.open)people.replaceWith(renderCampaignPeople(result));
-      },()=>{if(canEdit(scope)&&settings.open)people.replaceWith(renderCampaignPeople(null));});
+      void refreshPeople();
       const form=node('form',null,'cb-settings-form');
       const description=node('textarea');description.value=campaign.description||'';description.rows=4;
       const descriptionLabel=node('label','Kampanjbeskrivning');descriptionLabel.append(description);

@@ -136,9 +136,6 @@
 .cb-campaign-settings :focus-visible{outline:2px solid #daa150;outline-offset:3px}
 .cb-campaign-poster[hidden],[id^=cb-settings-entry-][hidden]{display:none}
 
-.cb-admin-scope-host{display:grid;grid-template-columns:1fr minmax(15rem,26rem);gap:0 1.15rem;align-items:start}
-.cb-admin-scope-host>p{grid-column:1;align-self:start;margin-top:0}
-.cb-admin-scope-host>.cb-admin-scope{grid-column:2;grid-row:1/span 2}
 .cb-admin-scope{display:grid;grid-template-columns:minmax(0,1fr) max-content;gap:.45rem .7rem;align-items:end;padding:.65rem .8rem;border:1px solid #815d3b;border-radius:.45rem;background:#23180f;color:#f2dec0}
 .cb-admin-scope[hidden]{display:none}
 .cb-admin-scope label{display:grid;gap:.2rem;font-size:.86em}
@@ -147,7 +144,7 @@
 .cb-admin-scope p{grid-column:1/-1;margin:0;color:#e3c18d;font-size:.85em}
 .cb-admin-scope p:empty{display:none}
 .cb-legacy-play-note{margin:.5rem 0;color:#e3c18d}
-@media(max-width:720px){.cb-admin-scope-host{display:block}.cb-admin-scope{margin:.45rem 0}.cb-admin-scope select{width:100%}}
+@media(max-width:720px){.cb-admin-scope{margin:.45rem 0}.cb-admin-scope select{width:100%}}
 @media(max-width:380px){.cb-admin-scope{grid-template-columns:1fr}}
 .cb-local-campaigns{margin-top:1rem;padding:.65rem .8rem;border:1px solid #815d3b;border-radius:.45rem}
 .cb-local-campaigns summary{cursor:pointer;color:#e3c18d}
@@ -162,3 +159,10 @@
 .cb-content-admin label{display:block;margin:.5rem 0}
 .cb-content-admin li{padding:.15rem 0}
 .cb-content-admin textarea{width:100%}
+
+.cb-legacy-editors{margin:.8rem 0;padding:.65rem .8rem;border:1px solid #815d3b;border-radius:.45rem}
+.cb-legacy-editors summary{cursor:pointer;color:#ecd1a3}
+#adminOverview .cb-campaign-entry{display:grid;grid-template-columns:1fr;margin-bottom:.75rem}
+#adminOverview .cb-campaign-entry .admin-nav-card{width:100%;border:1px solid #d5ab64;background:#25403a;color:#fff4d9}
+#adminOverview .cb-campaign-entry .admin-nav-copy :is(b,small){color:inherit}
+#adminOverview .cb-campaign-entry .admin-nav-card:hover{background:#315247}

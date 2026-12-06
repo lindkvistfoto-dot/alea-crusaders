@@ -71,7 +71,6 @@ export function createAdminScope({read,getIdentity,now=()=>Date.now(),ttl=20000}
   return {sync,select,refresh,verify,valid,get state(){return {rows,scope,loaded,playId}}};
 }
 
-const legacyKeys=['events','people','places','enemies','scenes'];
 const globalKeys=['animations','sounds','paperDollWorkshop','battlefieldWorkshop','arcaneSystem','specialImages'];
 function element(tag,text,cls){
   const n=document.createElement(tag);if(text)n.textContent=text;if(cls)n.className=cls;return n;
@@ -130,7 +129,7 @@ function portal(host,id,open){
   const label=element('label','Administrera kampanj');
   const menu=element('select');menu.setAttribute('aria-label','Administrera kampanj');
   label.append(menu);
-  const edit=element('button','Redigera kampanj');edit.type='button';
+  const edit=element('button','Redigera');edit.type='button';
   const play=element('p',null,'cb-play-campaign');
   const notice=element('p');notice.setAttribute('role','status');
   root.append(label,edit,play,notice);
@@ -138,7 +137,8 @@ function portal(host,id,open){
     const create=element('button','+ Lägg till kampanj','cb-add-campaign');create.type='button';
     create.onclick=()=>openCreateCampaign(open,root);root.append(create);
   }
-  if(id==='cb-admin-campaign-picker')host.prepend(root);else host.append(root);
+  const header=id==='cb-admin-campaign-picker'&&host.querySelector('.adminsectionhead');
+  if(header)header.after(root);else host.append(root);
   menu.addEventListener('change',()=>{adminScope.select(menu.value);paint(root);});
   edit.addEventListener('click',()=>{const {scope}=adminScope.state;if(scope)open(scope);});
   paint(root);
@@ -159,23 +159,29 @@ function paint(root){
   notice.textContent=rows.length?'':loaded?'Du har ingen kampanj att administrera.':'Kampanjer att administrera kunde inte bekräftas ännu.';
 }
 function arrangeOverview(overview){
-  if(overview.dataset.cbAdminSplit)return overview.querySelector('.admin-overview-intro');
-  const title=overview.querySelector('.admin-overview-intro'),systemTitle=[...overview.querySelectorAll('h3')].find(el=>el.textContent.trim()==='System');
+  if(overview.dataset.cbAdminSplit)return;
+  const intro=overview.querySelector('.admin-overview-intro');
+  const systemTitle=[...overview.querySelectorAll('h3')].find(el=>el.textContent.trim()==='System');
   const systemGrid=systemTitle?.parentElement?.nextElementSibling;
-  if(!title) return null;
-  if(systemGrid?.classList.contains('admin-card-grid')){
-    for(const card of overview.querySelectorAll('.admin-nav-card')){
-      const action=card.getAttribute('onclick')||'';
-      if(globalKeys.some(k=>action.includes("'"+k+"'"))||action.includes('openArcaneHonorsAdmin'))systemGrid.append(card);
-    }
-  }
   const legacyGrid=overview.querySelector('.admin-card-grid-primary');
-  if(legacyGrid && [...legacyGrid.children].some(el=>legacyKeys.some(k=>(el.getAttribute('onclick')||'').includes("'"+k+"'")))){
-    legacyGrid.before(element('p','Verktygen nedan använder fortfarande spelkampanjen, inte kampanjvalet för Kampanjpresentation.','cb-legacy-play-note'));
+  const campaignsCard=systemGrid?.querySelector('[onclick="openAdminSection(\'campaigns\')"]');
+  if(!intro||!legacyGrid||!campaignsCard)return;
+  for(const card of overview.querySelectorAll('.admin-nav-card')){
+    const action=card.getAttribute('onclick')||'';
+    if(globalKeys.some(k=>action.includes("'"+k+"'"))||action.includes('openArcaneHonorsAdmin'))systemGrid.append(card);
   }
-  title.classList.add('cb-admin-scope-host');
+  intro.querySelector('p').textContent='Hantera det som hör till respektive kampanj.';
+  const primary=element('div',null,'admin-card-grid cb-campaign-entry');
+  campaignsCard.querySelector('b').textContent='Kampanjadministration';
+  campaignsCard.querySelector('small').textContent='Lägg till eller redigera kampanjer, deltagare och presentation';
+  campaignsCard.querySelector('.admin-nav-count')?.remove();
+  primary.append(campaignsCard);
+  intro.after(primary);
+  const old=element('details',null,'cb-legacy-editors');
+  old.append(element('summary','Äldre verktyg för spelkampanjen'),element('p',null,'cb-legacy-play-note'));
+  legacyGrid.before(old);
+  old.append(legacyGrid);
   overview.dataset.cbAdminSplit='1';
-  return title;
 }
 function labelLocalCampaignRegister(section){
   if(!section||section.querySelector('.cb-local-campaigns'))return;
@@ -193,25 +199,30 @@ function labelLocalCampaignRegister(section){
 export function syncAdminPicker(play,open){
   if(!adminScope.sync(play?.id)){
     if(createPanel?.open)createPanel.close();
-    for(const id of ['cb-admin-overview-picker','cb-admin-campaign-picker','cb-admin-gm-picker']){
-      const root=document.getElementById(id);if(root)root.hidden=true;
+    for(const id of ['cb-admin-campaign-picker','cb-admin-gm-picker']){
+      const root=document.getElementById(id);if(root){root.hidden=true;paint(root);}
     }
     return;
   }
   const overview=document.getElementById('adminOverview');
   const campaigns=document.querySelector('[data-admin-section="campaigns"]');
   const systemAdmin=!!activeUser()?.admin;
-  if(systemAdmin)labelLocalCampaignRegister(campaigns);
+  if(systemAdmin){
+    labelLocalCampaignRegister(campaigns);
+    if(overview){
+      arrangeOverview(overview);
+      const note=overview.querySelector('.cb-legacy-play-note');
+      const {rows,playId}=adminScope.state;
+      const name=rows.find(row=>row.id===playId)?.name;
+      if(note)note.textContent=name?'Verktygen nedan följer spelkampanjen: '+name+'.':'Verktygen nedan följer alltid den kampanj ni spelar.';
+    }
+  }
   const hosts=[
-    ['cb-admin-overview-picker',overview&&arrangeOverview(overview),systemAdmin],
     ['cb-admin-campaign-picker',campaigns,systemAdmin],
     ['cb-admin-gm-picker',document.getElementById('landing'),!systemAdmin&&adminScope.state.rows.length>0],
   ];
   for(const [id,host,visible] of hosts){
     const root=visible&&host?portal(host,id,open):document.getElementById(id);
-    if(root){root.hidden=!visible;if(visible)paint(root);}
-    if(id==='cb-admin-campaign-picker'&&systemAdmin&&campaigns&&campaigns.querySelector('.adminsectionhead')?.nextElementSibling!==root){
-      campaigns.querySelector('.adminsectionhead')?.after(root);
-    }
+    if(root){root.hidden=!visible;paint(root);}
   }
 }
