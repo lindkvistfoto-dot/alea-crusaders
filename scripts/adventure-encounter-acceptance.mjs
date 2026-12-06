@@ -94,6 +94,9 @@ export async function compareCombatPanels(browser,origin,output){
         await page.waitForFunction(()=>document.querySelector('#nativeEncounterFixture')?.contentWindow?.aleaEnterEmbeddedEncounter);
       }
       const frame=embedded?page.frames().find(f=>f.url().endsWith('?view=adventure-encounter')):page.mainFrame();
+      // Wait until unauthenticated startup finishes in this document. Otherwise
+      // its late showLogin() can hide the fixture's already-mounted controls.
+      await frame.locator('#loginScreen').waitFor({state:'visible'});
       await frame.evaluate(async({fight,map,embedded,gm})=>{
         centralCampaignId=fight.campaign_id;centralCampaignRole=gm?'gm':'player';
         document.querySelector('#loginScreen').classList.add('hidden');
