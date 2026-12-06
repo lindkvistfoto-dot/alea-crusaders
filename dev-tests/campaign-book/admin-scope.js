@@ -254,7 +254,7 @@ function paint(root){
   notice.textContent=rows.length?'':loaded?'Du har ingen kampanj att administrera.':'Kampanjer att administrera kunde inte bekräftas ännu.';
 }
 const campaignCards=Object.freeze({
-  events:'events',people:'npcs',places:'locations',enemies:'enemies',scenes:'scenes'
+  events:'events',people:'npcs',places:'locations',enemies:'enemies',scenes:'scenes',materials:'materials'
 });
 function arrangeOverview(overview,openContent){
   let context=overview.querySelector('.cb-overview-campaign');
@@ -302,6 +302,7 @@ function arrangeOverview(overview,openContent){
       attach(card,'images',()=>openCampaignImageLibrary());
   }
   for(const [type,title,subtitle,symbol] of [
+    ['characters','Rollpersoner','Kampanjens rollpersoner','♙'],
     ['sites','Platsstruktur','Kampanjens större områden','◇'],
     ['maps','Kartor','Kampanjens kartor','⬡']
   ]){
@@ -309,7 +310,7 @@ function arrangeOverview(overview,openContent){
     const copy=element('span',null,'admin-nav-copy');
     copy.append(element('b',title),element('small',subtitle));
     card.append(element('span',symbol,'admin-nav-icon'),copy);
-    attach(card,type,()=>openAdminSection('places'));legacyGrid.append(card);
+    attach(card,type,type==='characters'?null:()=>openAdminSection('places'));legacyGrid.append(card);
   }
   const stateText=value=>{if(notice.textContent!==value)notice.textContent=value;};
   controls.onsubmit=async ev=>{

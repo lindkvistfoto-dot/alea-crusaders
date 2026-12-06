@@ -62,3 +62,38 @@ it('rejects links from a fight scene to an event in the other campaign and prese
       .toEqual([{campaign_id:B,source_event_id:e2}]);
   }finally{await db.close();}
 },15000);
+
+it('renames only allowlisted objects in the selected campaign through a compare-and-set',async()=>{
+  const existing={id:E,campaign_id:B,name:'Föregående namn'};
+  const rest=vi.fn(async()=>[{...existing,name:'Nytt namn'}]);
+  const verify=vi.fn(async()=>true);
+  const api=createCampaignContentClient({scope:{id:B,user:U,mode:'admin'},rest,verify});
+  for(const type of ['npcs','enemies','locations','sites','maps']){
+    await expect(api.rename(type,{original:existing,name:' Nytt namn '})).resolves.toMatchObject({name:'Nytt namn'});
+    const [url,opts]=rest.mock.calls.at(-1),q=wire(url).searchParams;
+    expect(q.get('campaign_id')).toBe('eq.'+B);
+    expect(q.get('id')).toBe('eq.'+E);
+    expect(q.get('name')).toBe('eq.'+existing.name);
+    expect(JSON.parse(opts.body)).toEqual({name:'Nytt namn'});
+  }
+  await expect(api.rename('images',{original:existing,name:'Rejected'})).rejects.toThrow();
+  await expect(api.rename('npcs',{original:{...existing,campaign_id:A},name:'Rejected'})).rejects.toThrow();
+  expect(rest).toHaveBeenCalledTimes(5);
+  verify.mockResolvedValueOnce(false);
+  await expect(api.rename('npcs',{original:existing,name:'Rejected'})).rejects.toThrow(/behörigheten/);
+  expect(rest).toHaveBeenCalledTimes(5);
+  rest.mockResolvedValueOnce([{...existing,campaign_id:A,name:'Unconfirmed'}]);
+  await expect(api.rename('npcs',{original:existing,name:'Unconfirmed'})).rejects.toThrow(/Läs om/);
+});
+
+it('lists non-archived material and non-NPC characters only with an exact-campaign query',async()=>{
+  const rest=vi.fn(async()=>[]);
+  const api=createCampaignContentClient({scope:{id:B,user:U,mode:'admin'},rest});
+  await api.list('materials');await api.list('characters');
+  const [materials,actors]=rest.mock.calls.map(([url])=>wire(url));
+  expect(materials.pathname).toBe('/campaign_materials');
+  expect(materials.searchParams.get('archived_at')).toBe('is.null');
+  expect(actors.pathname).toBe('/characters');
+  expect(actors.searchParams.get('is_npc')).toBe('eq.false');
+  for(const url of [materials,actors])expect(url.searchParams.get('campaign_id')).toBe('eq.'+B);
+});
