@@ -2,13 +2,15 @@ import {isId,query} from './data.js';
 
 export const contentTypes=Object.freeze({
   events:{table:'campaign_events',label:'Händelser',fields:'id,campaign_id,name,summary,status,player_visible,updated_at'},
-  npcs:{table:'campaign_npcs',label:'SLP'},
-  sites:{table:'campaign_sites',label:'Platsstruktur'},
-  locations:{table:'campaign_locations',label:'Platser'},
-  maps:{table:'campaign_maps',label:'Kartor'},
-  enemies:{table:'campaign_monsters',label:'Fiender'},
+  npcs:{table:'campaign_npcs',label:'SLP',rename:true},
+  sites:{table:'campaign_sites',label:'Platsstruktur',rename:true},
+  locations:{table:'campaign_locations',label:'Platser',rename:true},
+  maps:{table:'campaign_maps',label:'Kartor',rename:true},
+  enemies:{table:'campaign_monsters',label:'Fiender',rename:true},
   scenes:{table:'campaign_combat_scenes',label:'Stridsscener'},
-  images:{table:'campaign_images',label:'Bildbibliotek',name:'title'}
+  images:{table:'campaign_images',label:'Bildbibliotek',name:'title'},
+  materials:{table:'campaign_materials',label:'Materiallagring',name:'title',visibility:{archived_at:'is.null'}},
+  characters:{table:'characters',label:'Rollpersoner',visibility:{is_npc:'eq.false'}}
 });
 const privateEvent=row=>row?.status==='planned'&&row.player_visible===false;
 const displaySize=25;
@@ -21,7 +23,7 @@ export function createCampaignContentClient({scope,rest,verify}){
     const definition=Object.hasOwn(contentTypes,type)?contentTypes[type]:null;
     if(!definition||!Number.isSafeInteger(page)||page<0||page>10000)throw Error('Ogiltigt val av kampanjinnehåll.');
     const name=definition.name||'name';
-    const rows=await rest(query(definition.table,{...filter,select:definition.fields||'id,campaign_id,'+name,
+    const rows=await rest(query(definition.table,{...filter,...definition.visibility,select:definition.fields||'id,campaign_id,'+name,
       order:name+'.asc,id.asc',limit:displaySize+1,offset:page*displaySize}));
     const scoped=rows.filter(row=>row.campaign_id===campaign&&isId(row.id));
     return {rows:scoped.slice(0,displaySize),hasMore:scoped.length>displaySize};
@@ -41,7 +43,20 @@ export function createCampaignContentClient({scope,rest,verify}){
     if(!row||!privateEvent(row))throw Error('Kunde inte bekräfta sparningen. Läs om kampanjens händelser.');
     return row;
   }
-  return {list,saveEvent};
+  async function rename(type,{original,name}){
+    const definition=Object.hasOwn(contentTypes,type)?contentTypes[type]:null;
+    const value=String(name??'').trim();
+    if(!definition?.rename||!isId(original?.id)||original.campaign_id!==campaign||typeof original.name!=='string')
+      throw Error('Bara poster i den valda kampanjen kan byta namn här.');
+    if(!value||value.length>160)throw Error('Ange ett namn på högst 160 tecken.');
+    if(!await verify())throw Error('Kampanjen eller behörigheten har ändrats.');
+    const path=query(definition.table,{...filter,id:'eq.'+original.id,name:'eq.'+original.name,select:'id,campaign_id,name'});
+    const rows=await rest(path,{method:'PATCH',headers:{Prefer:'return=representation'},body:JSON.stringify({name:value})});
+    const row=rows?.find(item=>item.id===original.id&&item.campaign_id===campaign&&item.name===value);
+    if(!row)throw Error('Kunde inte bekräfta namnbytet. Läs om kampanjens innehåll.');
+    return row;
+  }
+  return {list,saveEvent,rename};
 }
 
 const node=(tag,text)=>Object.assign(document.createElement(tag),text!==undefined?{textContent:text}:{});
@@ -71,7 +86,7 @@ export function renderCampaignContent({scope,rest,verify,valid,onlyType}){
       const create=button('+ Lägg till privat händelse',()=>edit());
       if(key==='events'){
         body.append(create,node('p','Bara privata planerade händelser kan redigeras här. Inget publiceras vid sparning.'));
-      }else body.append(node('p','Översikt över den valda kampanjens innehåll. Redigeringen är ännu inte ansluten här.'));
+      }else body.append(node('p',contentTypes[key].rename?'Du kan byta namn här utan att byta spelkampanj.':'Översikt över den valda kampanjens innehåll. Redigeringen är ännu inte ansluten här.'));
       if(data.rows.length){
         const list=node('ul');
         for(const row of data.rows){
@@ -81,6 +96,9 @@ export function renderCampaignContent({scope,rest,verify,valid,onlyType}){
           if(key==='events'&&privateEvent(row)){
             const editButton=button('Redigera',()=>edit(row));editButton.setAttribute('aria-label','Redigera '+name);li.append(editButton);
           }
+          if(contentTypes[key].rename&&typeof row.name==='string'){
+            const renameButton=button('Byt namn',()=>rename(key,row));renameButton.setAttribute('aria-label','Byt namn på '+name);li.append(renameButton);
+          }
           list.append(li);
         }
         body.append(list);
@@ -88,6 +106,25 @@ export function renderCampaignContent({scope,rest,verify,valid,onlyType}){
       if(page>0)body.append(button('Föregående',()=>{page--;void load();}));
       if(data.hasMore)body.append(button('Nästa',()=>{page++;void load();}));
     }catch(error){if(active()&&token===generation)notice.textContent=error.message||'Kunde inte läsa kampanjens innehåll.';}
+  }
+  function rename(key,original){
+    if(!active())return;
+    ++generation;draft=original.id;type.disabled=true;
+    const card=node('div'),label=node('label','Nytt namn');
+    const name=node('input');name.required=true;name.maxLength=160;name.value=original.name;label.append(name);
+    const cancel=button('Avbryt',()=>{draft=null;type.disabled=false;void load();});
+    const save=button('Spara namn',async()=>{
+      if(save.disabled||!name.reportValidity())return;
+      save.disabled=true;cancel.disabled=true;notice.textContent='Sparar…';
+      try{
+        await api.rename(key,{original,name:name.value});
+        if(!active())return;
+        draft=null;type.disabled=false;await load();
+        if(active())notice.textContent='Namnet sparades i den valda kampanjen.';
+      }catch(error){if(active())notice.textContent=error.message;}
+      finally{save.disabled=false;cancel.disabled=false;}
+    });
+    card.append(label,save,cancel);body.replaceChildren(card);notice.textContent='Bara namnet ändras.';name.focus();
   }
   function edit(original){
     if(!active())return;
