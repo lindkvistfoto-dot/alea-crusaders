@@ -43,6 +43,17 @@ export async function startEncounter(v, available=()=>true){
     return {...figure,scene_actor:old&&runtime?.sceneCombatants.find(row=>row.id===old.scene_actor_id)};
   });
   if(!figures.length)throw Error('Placera stridens figurer på kartan före start.');
+  // Seeding moves existing hero figures via a session/character upsert; that
+  // deliberately preserves an existing hidden flag. Validate the same visibility
+  // here before the seed can relocate anything.
+  if(!v.rows.length&&figures.some(figure=>figure.character_id)){
+    const people=figures.filter(figure=>figure.character_id).map(figure=>figure.character_id);
+    const existing=await dbJson('adventure_map_figures?campaign_id=eq.'+v.campaign+'&session_id=eq.'+v.session+
+      '&character_id=in.('+people.join(',')+')&select=character_id,player_visible',{headers});
+    if(!available())return;
+    const visibility=new Map(existing.map(row=>[row.character_id,row.player_visible]));
+    for(const figure of figures)if(visibility.has(figure.character_id))figure.player_visible=visibility.get(figure.character_id);
+  }
   const otherMapParty=figures.some(figure=>figure.character_id)?[]:await dbJson(
     'adventure_map_figures?campaign_id=eq.'+v.campaign+'&session_id=eq.'+v.session+
     '&map_id=neq.'+v.map.id+'&character_id=not.is.null&select=id&limit=1',{headers});
