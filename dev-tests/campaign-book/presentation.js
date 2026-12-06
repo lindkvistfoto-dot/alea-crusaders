@@ -208,8 +208,10 @@ async function openAdmin(scope){
       heading.textContent=campaign.name;
       const people=renderCampaignPeople(null);
       people.lastChild.textContent='Hämtar kampanjens deltagare…';
-      settings.append(people,renderCampaignContent({scope,rest:(path,options)=>rest(scope,path,options),
-        verify:()=>adminScope.verify(scope),valid:()=>settings.open&&canEdit(scope)}),node('h3','Kampanjpresentation'));
+      settings.append(people,node('h3','Kampanjpresentation'));
+      if(!activeUser()?.admin){
+        settings.insertBefore(scopedContent(scope,()=>settings.open),people.nextSibling);
+      }
       void campaignPeople(get,scope.id).then(result=>{
         if(canEdit(scope)&&settings.open)people.replaceWith(renderCampaignPeople(result));
       },()=>{if(canEdit(scope)&&settings.open)people.replaceWith(renderCampaignPeople(null));});
@@ -263,6 +265,10 @@ async function openAdmin(scope){
     }catch{if(settings.open)notice.textContent='Kampanjinställningarna gick inte att läsa. DEV behöver stöd för kampanjpresentation.';}
   }
 }
+function scopedContent(scope,visible){
+  return renderCampaignContent({scope,rest:(path,options)=>rest(scope,path,options),
+    verify:()=>adminScope.verify(scope),valid:()=>visible()&&canEdit(scope)});
+}
 export function syncPresentation(scope,bookEntry,openBook){
   entry=bookEntry;onOpen=openBook;playScope=scope;
   const key=scope ? scope.user+'/'+scope.id : '';
@@ -273,5 +279,9 @@ export function syncPresentation(scope,bookEntry,openBook){
     else ++generation;
   }
   if(entry)entry.hidden=!scope||!!poster;
-  syncAdminPicker(scope,openAdmin);
+  syncAdminPicker(scope,openAdmin,(selection,visible)=>{
+    const content=scopedContent(selection,visible);
+    content.open=true;
+    return content;
+  });
 }
