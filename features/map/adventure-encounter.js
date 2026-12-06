@@ -265,7 +265,9 @@ export async function enterEmbeddedEncounter(){
   window.aleaCombatPaperDollMap={...art,render(classic,actor,cell,grid){
     if(actor.status==='dead')return classic;
     const w=grid.xPitch;
-    const figure=context.drawFigure?context.drawFigure(actor,w):art?.renderAdventureToken?.(actor,w);
+    let figure;
+    try {figure=context.drawFigure?context.drawFigure(actor,w):art?.renderAdventureToken?.(actor,w);}
+    catch {return classic;}
     if(!figure)return classic;
     return '<g transform="translate('+cell.x+' '+cell.y+')"><rect x="'+(-.47*w)+'" y="'+(-.85*w)+'" width="'+(.94*w)+'" height="'+w+'" fill="transparent"/><g data-face="">'+figure+'</g></g>';
   }};
