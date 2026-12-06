@@ -7,7 +7,7 @@ import { projectBands } from './bands.js';
 const base=Deno.env.get('SUPABASE_URL')!;
 const service=Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 const anon=Deno.env.get('SUPABASE_ANON_KEY')!;
-const cors={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'authorization, apikey, content-type','Access-Control-Allow-Methods':'POST, OPTIONS','Access-Control-Expose-Headers':'ETag, X-Alea-Unexplored','Cache-Control':'private, no-store'};
+const cors={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'authorization, apikey, content-type','Access-Control-Allow-Methods':'POST, OPTIONS','Access-Control-Expose-Headers':'ETag, X-Alea-Unexplored, X-Alea-Projection-Scope','Cache-Control':'private, no-store'};
 const empty=(status:number)=>new Response(null,{status,headers:cors});
 
 // A conditional response still checks current access, source bytes and discovery.
@@ -24,20 +24,31 @@ Deno.serve(async req=>{
   const jwt=req.headers.get('Authorization');
   if(!jwt)return empty(401);
   try{
-    const {map_id:id,previous}=await req.json();
-    if(typeof id!=='string'||!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id))return empty(400);
+    const {map_id:id,previous,encounter_id:encounter}=await req.json();
+    const isUuid=(id:unknown):id is string=>typeof id==='string' && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id);
+    if(!isUuid(id)||(encounter!==undefined&&!isUuid(encounter)))return empty(400);
     // Resolve access with the caller's JWT before reading any private geometry or pixels.
     const access=await fetch(base+'/rest/v1/campaign_maps?id=eq.'+id+'&player_visible=eq.true&select=id',{
       headers:{apikey:anon,Authorization:jwt}});
     if(!access.ok)return empty(access.status>=500||access.status===429?503:403);
     if(!(await access.json()).length)return empty(403);
+    if(encounter){
+      const fight=await fetch(base+'/rest/v1/combat_instances?id=eq.'+encounter+'&map_id=eq.'+id+
+        '&settings->>origin=eq.adventure&settings->>position_scope=eq.battle&status=in.(active,paused)&select=id',{
+        headers:{apikey:anon,Authorization:jwt,'x-client-info':'alea-adventure-combat'}});
+      if(!fight.ok)return empty(fight.status>=500||fight.status===429?503:403);
+      if(!(await fight.json()).length)return empty(403);
+    }
     const headers={apikey:service,Authorization:'Bearer '+service,'Content-Type':'application/json'};
-    const result=await fetch(base+'/rest/v1/rpc/adventure_raster_plan',{method:'POST',headers,body:JSON.stringify({p_map_id:id})});
+    const planRpc=encounter?'prepared_adventure_raster_plan':'adventure_raster_plan';
+    const result=await fetch(base+'/rest/v1/rpc/'+planRpc,{method:'POST',headers,
+      body:JSON.stringify(encounter?{p_map_id:id,p_encounter_id:encounter}:{p_map_id:id})});
     if(!result.ok)return empty(503);
     const plan=await result.json();
     if(!plan)return empty(403);
     let pixels,tag='';
-    const markerHeader=()=>({'X-Alea-Unexplored':JSON.stringify(knownMarkers(plan.areas,plan.width,plan.height))});
+    const markerHeader=()=>({'X-Alea-Unexplored':JSON.stringify(knownMarkers(plan.areas,plan.width,plan.height)),
+      ...(encounter?{'X-Alea-Projection-Scope':'prepared-battle'}:{})});
     if(hasMapArt(plan.areas)){
       const detail=/\/detail-[a-f0-9-]{36}\.webp$/.test(plan.path);
       const sourcePath=detail?plan.path+'.bands.zip':plan.path;

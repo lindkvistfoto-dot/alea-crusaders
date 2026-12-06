@@ -228,3 +228,10 @@ html.adventure-tactical-overlay {overflow:hidden;color-scheme:normal}
 .adventure-overview-initials {fill:#fff0cb;font:bold 12px Georgia,serif;pointer-events:none}
 .adventure-overview-ring {fill:none;stroke:#c6a567;stroke-width:2;pointer-events:none}
 [data-selected] .adventure-overview-ring {stroke:#e6fff6;stroke-width:2.5}
+
+#mapPage .encounter-on-separate-map #mapViewport,
+#mapPage .encounter-on-separate-map .adventure-camera-dock{visibility:hidden;pointer-events:none}
+#mapPage .mapworkarea.encounter-on-separate-map>.adventure-encounter-frame{
+  position:relative;grid-column:1/-1;min-height:var(--encounter-height,100dvh)
+}
+#mapPage .mapworkarea.encounter-on-separate-map>.mapmain{display:none}

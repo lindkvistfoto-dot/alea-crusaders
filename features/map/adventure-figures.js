@@ -1,5 +1,5 @@
 import {createAdventureBattleSetup} from './adventure-battle-setup.js';
-import {currentEncounter,startEncounter,displayEncounter,finishPausedEncounter,syncEncounterCamera,transitionMessage} from './adventure-encounter.js';
+import {currentEncounter,startEncounter,startPreparedEncounter,separateEncounterBoard,displayEncounter,finishPausedEncounter,syncEncounterCamera,transitionMessage} from './adventure-encounter.js';
 import {readPanelTurn,renderAdventurePanels} from './adventure-panels.js';
 import {campaignEncounterQuery,desktopMapModes} from './adventure-mode-status.js';
 import {createObjectEditor} from './object-library.js';
@@ -72,7 +72,7 @@ const battleSetup=createAdventureBattleSetup({
   current:()=>!page.classList.contains('hidden')&&adventureCanManage()?centralCampaignId:null,
   readSession:()=>window.aleaReadAdventureSession(),
   loadMaps:campaign=>dbJson('campaign_maps?'+scopeEq('campaign_id',campaign)+
-    '&select=id,name,width,height,pixels_per_meter,image_path&order=sort_order.asc,name.asc'),
+    '&select=id,name,width,height,pixels_per_meter,image_path,player_visible,fully_revealed&order=sort_order.asc,name.asc'),
   loadBoard:async map=>{
     const [url,academy]=await Promise.all([getMapImageUrl(map),
       dbJson('campaign_map_academy?'+scopeEq('map_id',map.id)+'&select=configuration&limit=1')]);
@@ -90,6 +90,15 @@ const battleSetup=createAdventureBattleSetup({
     :draftRpc('read_adventure_battle_preparation',{p_campaign:campaign,p_session:session}),
   saveDraft:(campaign,session,map,revision,figures)=>draftRpc('save_adventure_battle_preparation_for_map',
     {p_campaign:campaign,p_session:session,p_map:map,p_expected_revision:revision,p_figures:figures}),
+  canStart:()=>Boolean(view?.gm&&view?.ready&&view.session&&!view.encounter&&!view.pausedEncounter),
+  startBattle:async(draft,available)=>{
+    const v=view;
+    if(!v?.gm||!v.ready||v.session!==draft.session||v.campaign!==draft.campaign||v.encounter||v.pausedEncounter)
+      throw Error('Öppna en utforskarkarta i spelmötet innan du startar.');
+    const saved=await startPreparedEncounter(draft,()=>available()&&view===v&&v.session===draft.session);
+    if(saved&&view===v&&v.session===draft.session)void readRows(v);
+    return saved;
+  }
 });
 function tokenArt(row, width, prefix) {
   try {return art()?.renderAdventureToken?.(actor(row,prefix),width) || '';}
@@ -305,6 +314,7 @@ function close(resetSetup=true) {
   if(resetSetup)battleSetup.close();
   cancel();
   clearInterval(view?.encounterTimer);
+  releaseSeparateBoard(view);
   view?.hexLayer.destroy();view?.objects?.destroy();
   view?.layer.remove(); view=null;
   transitionMessage();renderBoard(null); notice();
@@ -384,7 +394,7 @@ function observePlayerEncounter(v,row){
   if(view!==v || !v.ready || !v.session)return;
   v.lastEncounterRead=performance.now();
   if((row?.id??null)!==(v.encounter||v.pausedEncounter||null) ||
-    (row?.status==='paused')!==Boolean(v.pausedEncounter))return readRows(v,row);
+    (row?.status==='paused')!==Boolean(v.pausedEncounter))return readRows(v,row?.id&&!row.map_id?undefined:row);
 }
 async function followPlayerEncounter(v){
   if(view!==v || !v.ready || !v.session || v.checkingEncounter || document.hidden ||
@@ -399,6 +409,10 @@ async function followPlayerEncounter(v){
   }catch{/* Normal map reconciliation and the next status read can recover. */}
   finally{v.checkingEncounter=false;}
 }
+function releaseSeparateBoard(v){
+  if(v?.separateBoard&&!v.gm)URL.revokeObjectURL(v.separateBoard.map.image_url);
+  if(v)v.separateBoard=null;
+}
 async function readRows(v,knownEncounter) {
   const version=++v.version;
   if(!v.session)return;
@@ -409,6 +423,13 @@ async function readRows(v,knownEncounter) {
     if(v.gm && !rows.length && !v.scenes){
       v.scenes=await dbJson('campaign_combat_scenes?campaign_id=eq.'+v.campaign+'&select=id,name&order=name');
     }
+    const separate=await separateEncounterBoard(v,encounter);
+    if(view!==v||v.version!==version){
+      if(separate&&!v.gm&&separate.map.image_url!==v.separateBoard?.map.image_url)URL.revokeObjectURL(separate.map.image_url);
+      return;
+    }
+    if(v.separateBoard?.id!==separate?.id)releaseSeparateBoard(v);
+    v.separateBoard=separate;
     // Older map visits may already have a scoped encounter and saved tactical
     // round. Keep their pause/resume path. New map fights enter via the Board.
     const turn=!encounter && rows.length ? await readPanelTurn(v,rows).catch(()=>({unavailable:true})) : null;
@@ -431,7 +452,7 @@ async function readRows(v,knownEncounter) {
     await prepare(v,v.gm?[...rows,...sources('character')]:rows);
   } catch(error) {
     if(view!==v||v.version!==version)return;
-    cancel();v.ready=false;v.rows=[];v.layer.removeAttribute('data-gm');renderPieces(v);renderBoard(v);
+    cancel();releaseSeparateBoard(v);v.ready=false;v.rows=[];v.layer.removeAttribute('data-gm');renderPieces(v);renderBoard(v);
     notice('Figurerna kunde inte läsas. '+error.message);
   }
 }
@@ -439,7 +460,7 @@ function sessionChanged(campaign,id) {
   battleSetup.syncSession(campaign,id);
   const v=view;
   if (!v||v.campaign!==campaign||v.session===id)return;
-  cancel();notice();v.hexLoaded=false;v.session=id;v.modeReading=null;v.modeEncounters=null;v.encounter=null;v.pausedEncounter=null;setHex(v,null);v.pending=null;v.busy=false;v.ready=false;v.rows=[];v.layer.removeAttribute('data-gm');
+  cancel();notice();releaseSeparateBoard(v);v.hexLoaded=false;v.session=id;v.modeReading=null;v.modeEncounters=null;v.encounter=null;v.pausedEncounter=null;setHex(v,null);v.pending=null;v.busy=false;v.ready=false;v.rows=[];v.layer.removeAttribute('data-gm');
   renderPieces(v);renderBoard(v);v.reading=readRows(v);
 }
 async function refresh() {
