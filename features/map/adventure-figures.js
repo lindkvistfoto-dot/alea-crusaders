@@ -52,7 +52,10 @@ function sources(category) {
   if (category === 'npc') people.push(...campaignNpcs.filter(n=>n.active!==false).map(n=>({npc_id:n.id,name:n.name,race:n.race,gender:n.gender})));
   return people;
 }
-function tokenArt(row, width, prefix) { return art()?.renderAdventureToken(actor(row,prefix),width) || ''; }
+function tokenArt(row, width, prefix) {
+  try {return art()?.renderAdventureToken?.(actor(row,prefix),width) || '';}
+  catch {return '';}
+}
 function updateOverviewMarker(v, scale=v.cameraScale) {
   v.cameraScale=scale;
   const previous=v.overview;
@@ -272,7 +275,11 @@ function geometryError(map) {
 }
 async function prepare(v,rows) {
   if (!rows.length)return;
-  await (v.artReady ??= art().loadMapTokens());
+  // Figure art is optional; a failed fetch is not a map/roster failure.
+  const renderer=art();
+  if(!renderer?.loadMapTokens)return;
+  try {await (v.artReady ??= renderer.loadMapTokens());}
+  catch {v.artReady=null;return;}
   if(view!==v)return;
   const fresh=rows.filter(row=>{
     const key=sourceField(row)+':'+row[sourceField(row)];
@@ -282,9 +289,12 @@ async function prepare(v,rows) {
   if(fresh.length){
     const activeSources=fresh.map(row=>row.npc_id?campaignNpcs.find(n=>n.id===row.npc_id):
       row.monster_id?campaignMonsters.find(m=>m.id===row.monster_id):null).filter(Boolean);
-    if(activeSources.length)await preloadNpcPortraits(activeSources);
+    if(activeSources.length){try {await preloadNpcPortraits(activeSources);}catch{/* Draw the basic marker. */}}
     if(view!==v)return;
-    await Promise.all(fresh.map(row=>art().prepareAdventureToken(actor(row))));
+    await Promise.all(fresh.map(async row=>{
+      try {await renderer.prepareAdventureToken(actor(row));}
+      catch {const field=sourceField(row);v.prepared.delete(field+':'+row[field]);}
+    }));
   }
   if(view===v && fresh.length)renderPieces(v);
 }
@@ -408,10 +418,15 @@ function begin(v,row,mode,point,pointerId) {
   cancel();
   const placed=existing(v,row);
   const drawing=tokenArt(placed||row,100,'lift');
-  if(!drawing){notice('Figurbilden är inte tillgänglig ännu.');return false;}
   drag={v,row:placed||row,mode,point,pointerId,cell:null};
   ghost=svg('svg',{class:'adventure-figure-ghost',viewBox:'-100 -145 200 200','aria-hidden':'true'});
-  ghost.innerHTML=drawing;ghost.style.display='none';document.body.append(ghost);
+  if(drawing)ghost.innerHTML=drawing;
+  else {
+    const label=svg('text',{'text-anchor':'middle',y:-42,fill:'ivory','font-size':16});
+    label.textContent=row.name;
+    ghost.append(svg('circle',{cy:-49,r:29,fill:'#16120e',stroke:'#c7a466','stroke-width':3}),label);
+  }
+  ghost.style.display='none';document.body.append(ghost);
   if(mode==='armed') {
     notice(row.name+' · Tryck på en ledig hex.');
     const button=document.createElement('button');button.type='button';button.className='smallbtn';button.dataset.cancel='';button.textContent='Avbryt';button.onclick=cancel;status.append(button);
