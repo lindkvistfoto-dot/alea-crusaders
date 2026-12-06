@@ -57,7 +57,7 @@ export function createAdminScope({read,getIdentity,now=()=>Date.now(),ttl=20000}
   }
   function sync(activePlayId){
     playId=activePlayId||'';
-    const k=key(identity());
+    const k=playId ? key(identity()):'';
     if(k!==identityKey)reset(k);
     if(k)void refresh();
   }
@@ -77,7 +77,8 @@ function element(tag,text,cls){
 export const adminScope=createAdminScope({
   read:path=>dbJson(path),
   getIdentity:()=>{
-    if(typeof centralReady==='undefined'||!centralReady||!supabaseSession?.user?.id)return null;
+    if(typeof ALEA_SUPABASE_CONFIG==='undefined'||ALEA_SUPABASE_CONFIG.url!=='https://wkiuyklzzroavclnsxna.supabase.co'||
+      typeof centralReady==='undefined'||!centralReady||!supabaseSession?.user?.id)return null;
     return {user:supabaseSession.user.id,admin:!!activeUser()?.admin};
   }
 });
