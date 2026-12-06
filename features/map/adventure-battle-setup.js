@@ -3,7 +3,7 @@ import {mapPointer} from './polygon-edit-geometry.js';
 import './adventure-battle-setup.css';
 
 const ns='http://www.w3.org/2000/svg';
-const kinds={character:'Rollpersoner',npc_character:'SLP',npc:'SLP',monster:'Fiender'};
+const kinds={character:'Rollpersoner',npc_character:'SLP',npc:'SLP',monster:'Fiender i kampanjen'};
 const key=row=>row.kind+':'+row.source_id;
 const elem=(tag,text)=>Object.assign(document.createElement(tag),text===undefined?{}:{textContent:text});
 function svg(tag,attrs){
@@ -230,9 +230,10 @@ export function createAdventureBattleSetup({current,readSession,loadMaps,loadBoa
       if(!alive(s))return;
       if(session?.status!=='active')throw Error('Starta ett spelmöte för att spara en stridsuppställning.');
       s.session=session.id;
-      s.maps=(await loadMaps(campaign)).filter(map=>map.image_path&&map.width>0&&map.height>0);
+      const [maps,people]=await Promise.all([loadMaps(campaign),sources(campaign)]);
       if(!alive(s))return;
-      s.people=sources();
+      s.maps=maps.filter(map=>map.image_path&&map.width>0&&map.height>0);
+      s.people=people;
       replaceOptions(mapPicker,'Välj stridskarta',s.maps.map(map=>[map.id,map.name]));
       replaceOptions(sourcePicker,'Välj figur',s.people.map(row=>[key(row),kinds[row.kind]+' · '+row.name]));
       await reload(s);

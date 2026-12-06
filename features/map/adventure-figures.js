@@ -1,4 +1,5 @@
 import {createAdventureBattleSetup} from './adventure-battle-setup.js';
+import {createCampaignFigureSources} from './campaign-figure-sources.js';
 import {currentEncounter,startEncounter,startPreparedEncounter,separateEncounterBoard,displayEncounter,finishPausedEncounter,syncEncounterCamera,transitionMessage} from './adventure-encounter.js';
 import {readPanelTurn,renderAdventurePanels} from './adventure-panels.js';
 import {campaignEncounterQuery,desktopMapModes} from './adventure-mode-status.js';
@@ -58,13 +59,12 @@ function actor(row, prefix = 'map') {
     side:field === 'monster_id' ? 'enemies' : field === 'character_id' ? 'heroes' : 'neutral',
     race:row.race, gender:row.gender };
 }
-function sources(category) {
-  if (category === 'monster') return campaignMonsters.filter(m=>m.active!==false).map(m=>({monster_id:m.id,name:m.name,race:m.race,gender:m.gender}));
-  const people = chars.filter(c=>c._dbId && !!c.isNpc === (category === 'npc')).map(c=>({
-    [category === 'npc' ? 'npc_character_id' : 'character_id']:c._dbId, name:c.identity?.namn || c.name || 'Namnlös',
-    race:c.identity?.ras, gender:c.identity?.kon }));
-  if (category === 'npc') people.push(...campaignNpcs.filter(n=>n.active!==false).map(n=>({npc_id:n.id,name:n.name,race:n.race,gender:n.gender})));
-  return people;
+function sources(category,campaign=view?.campaign) {
+  return view?.campaign===campaign && view.sourceRoster ? view.sourceRoster[category]||[] : [];
+}
+const readFigureSources=createCampaignFigureSources({rest:(path)=>dbJson(path)});
+function canReadSources(campaign){
+  return Boolean(campaign&&centralCampaignId===campaign&&adventureCanManage()&&!page.classList.contains('hidden'));
 }
 const draftRpc=(name,body)=>dbJson('rpc/'+name,{method:'POST',body:JSON.stringify(body)});
 const scopeEq=(key,value)=>key+'=eq.'+encodeURIComponent(value);
@@ -81,10 +81,15 @@ const battleSetup=createAdventureBattleSetup({
   loadScenes:(campaign,map)=>dbJson('campaign_combat_scenes?'+scopeEq('campaign_id',campaign)+'&'+scopeEq('map_id',map)+'&select=id,name&order=name.asc'),
   loadScene:(campaign,scene)=>dbJson('campaign_combat_scene_combatants?'+scopeEq('campaign_id',campaign)+'&'+scopeEq('scene_id',scene)+
     '&select=source_type,source_id,start_q,start_r,visible_to_players&order=sort_order.asc'),
-  sources:()=>['character','npc','monster'].flatMap(category=>sources(category).map(row=>{
-    const source=sourceField(row);
-    return {kind:source.slice(0,-3),source_id:row[source],name:row.name};
-  })),
+  sources:async campaign=>{
+    if(!canReadSources(campaign))return [];
+    const roster=await readFigureSources(campaign);
+    if(!canReadSources(campaign))return [];
+    return Object.values(roster).flatMap(rows=>rows.map(row=>{
+      const source=sourceField(row);
+      return {kind:source.slice(0,-3),source_id:row[source],name:row.name};
+    }));
+  },
   readDraft:(campaign,session,map)=>map
     ?draftRpc('read_adventure_battle_preparation_for_map',{p_campaign:campaign,p_session:session,p_map:map})
     :draftRpc('read_adventure_battle_preparation',{p_campaign:campaign,p_session:session}),
@@ -185,7 +190,7 @@ function renderPieces(v, landingId) {
 function toolPanel(v) {
   if (v.session===undefined) return '<p>Läser spelmötet…</p>';
   if (!v.session) return '<p>Starta eller återuppta ett spelmöte för att placera figurer.</p><button class="btn" type="button" data-action="session">Öppna Spelmöte</button>';
-  const choices=sources(v.category);
+  const choices=sources(v.category,v.campaign);
   if (!choices.some(r=>r[sourceField(r)]===v.choice)) v.choice=choices[0]?.[sourceField(choices[0])];
   const select=(value,label,selected)=>'<option value="'+escAttr(value)+'"'+(selected?' selected':'')+'>'+escAttr(label)+'</option>';
   const allowance=row=>{
@@ -203,7 +208,8 @@ function toolPanel(v) {
   };
   const list=v.rows.map(r=>'<div class="slcb-visibility-row" data-instance="'+escAttr(r.id)+'"><span><b>'+escAttr(r.name)+'</b><small>Hex '+r.q+', '+r.r+allowance(r)+' · '+(r.player_visible?'Synlig':'Dold')+'</small></span>'+disposition(r)+'<div>'+
     '<button type="button" class="btn" data-action="move">Flytta</button> <button type="button" class="btn" data-action="visibility">'+(r.player_visible?'Dölj':'Visa')+'</button> <button type="button" class="btn" data-action="remove">Ta bort från kartan</button></div></div>').join('');
-  return '<div class="figure-picker"><label>Typ<select data-field="category">'+[['character','Rollpersoner'],['npc','SLP'],['monster','Fiender']].map(([key,label])=>select(key,label,v.category===key)).join('')+'</select></label>'+
+  const catalog=v.sourceRoster?'':v.sourceError?'Figurregistret kunde inte läsas. Öppna kartan på nytt.':'Läser den här kampanjens figurer…';
+  return (catalog?'<p role="status">'+catalog+'</p>':'')+'<div class="figure-picker"><label>Typ<select data-field="category">'+[['character','Rollpersoner'],['npc','SLP'],['monster','Fiender i kampanjen']].map(([key,label])=>select(key,label,v.category===key)).join('')+'</select></label>'+
     '<label>Figur<select data-field="choice">'+choices.map(r=>select(r[sourceField(r)],r.name,r[sourceField(r)]===v.choice)).join('')+'</select></label>'+
     (v.category==='character'?'':'<label><input type="checkbox" data-field="hidden"'+(v.hidden?' checked':'')+'> Dold för spelarna</label>')+
     '<button type="button" class="btn" data-action="place"'+(!choices.length||!v.ready||!v.grid?' disabled':'')+'>Placera på kartan</button></div>'+
@@ -341,6 +347,14 @@ function sync(map) {
     getScale:()=>Number(v.config?.pixelsPerMeter)||Number(v.map.pixels_per_meter)||0,onEnter:cancel,
     onPick:()=>viewport.scrollIntoView({block:'nearest'})});
   syncCamera();renderBoard(view);
+  if(gm)void readFigureSources(campaign).then(roster=>{
+    if(view!==v||!canReadSources(campaign))return;
+    v.sourceRoster=roster;renderBoard(v);
+    return prepare(v,roster.character);
+  }).catch(()=>{
+    if(view!==v||!canReadSources(campaign))return;
+    v.sourceError=true;renderBoard(v);
+  });
   void refresh();
 }
 function syncCamera() {
@@ -518,7 +532,7 @@ function animateMove(v,row,path){
   if(!v.grid)return; // The movement animation needs the real geometry.
   v.hexLayer.travel(row,path,v.pieces.querySelector('[data-figure-id="'+CSS.escape(row.id)+'"]'));
 }
-function ready(v) {return v && v.gm && v.ready && v.grid && v.session && !v.busy && !page.classList.contains('hidden');}
+function ready(v) {return v && v.gm && v.ready && v.grid && v.session && !v.busy && canReadSources(v.campaign);}
 function existing(v,row) {return row.id ? row : row.character_id ? v.rows.find(r=>r.character_id===row.character_id) : null;}
 function begin(v,row,mode,point,pointerId) {
   if(v.objects?.active){v.objects.editing(false);renderBoard(v);}

@@ -126,6 +126,8 @@ async function scenario(mobile) {
           id:f.id,source_id:f.character_id||f.monster_id,source_type:f.character_id?'character':'monster'
         }));
       }
+      if(key.startsWith('characters?')&&key.includes('data->identity'))return [{id:hero.character_id,name:hero.name,is_npc:false,campaign_id:session.campaign_id}];
+      if(key.startsWith('campaign_monsters?')&&key.includes('active=eq.true'))return [{id:guard.monster_id,name:guard.name,active:true,campaign_id:session.campaign_id}];
       if(key.startsWith('game_sessions?')) return [session];
       if(key.startsWith('campaign_map_academy?')) return [{configuration:config,revision:1}];
       if(key.includes('read_campaign_map_academy_player')) return config;

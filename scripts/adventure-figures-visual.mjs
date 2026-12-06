@@ -96,7 +96,9 @@ for(const mobile of [false,true]){
    if(path.includes('read_adventure_player_figures'))return structuredClone(rows.filter(r=>r.player_visible));
    if(path.startsWith('arcane_system_assets?'))return assets;
    if(path.startsWith('combatant_battle_poses?'))return poses;
-   if(path.startsWith('characters?'))return heroes.map(h=>({id:h.id,is_npc:false}));
+   if(path.startsWith('characters?'))return heroes.map(h=>({id:h.id,name:h.name,is_npc:false,campaign_id:map.campaign_id}));
+   if(path.startsWith('campaign_npcs?'))return [{...npc,campaign_id:map.campaign_id}];
+   if(path.startsWith('campaign_monsters?'))return [{...enemy,campaign_id:map.campaign_id}];
    if(path.startsWith('game_sessions?'))return [session];
    if(path.startsWith('campaign_map_academy?'))return [{configuration:config,revision:1}];
    if(path.includes('read_campaign_map_academy_player'))return config;
