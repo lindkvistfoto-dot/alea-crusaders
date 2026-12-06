@@ -14,7 +14,6 @@ const newsKeys = {
   'Besvärjelser':'besvarjelser', 'Färdigheter':'fardigheter',
   'Utmärkelser':'utmarkelser', 'Vapen':'vapen'
 };
-const desktop = window.matchMedia?.('(min-width: 901px)');
 const newsAssets = new Map();
 // Editorial details for the stories in the current spell catalogue.
 const spellArticles = {
@@ -327,19 +326,13 @@ function render(campaign, day) {
     if (index > 0) applyNewsBackground(button, newsKeys[story.category]);
     else {
       button.dataset.newsLead = story.id;
-      if (desktop?.matches) applyNewsBackground(button, leadBackground(story.id), true);
+      applyNewsBackground(button, leadBackground(story.id), true);
     }
     button.addEventListener('click', () => read(story, isPerson ? portraitCards.get(story.id)?.src : src));
     return button;
   });
   grid.replaceChildren(...cards);
 }
-desktop?.addEventListener('change', event => {
-  const button = grid.firstElementChild;
-  if (event.matches && button?.dataset.newsLead && !button.dataset.newsSquare) {
-    applyNewsBackground(button, leadBackground(button.dataset.newsLead), true);
-  }
-});
 dialog.addEventListener('click', e => { if (e.target === dialog) dialog.close(); });
 
 function resetReader() {
