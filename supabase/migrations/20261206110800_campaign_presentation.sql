@@ -57,7 +57,7 @@ create function public.save_campaign_presentation(
 )
 returns uuid language plpgsql security invoker set search_path = '' as $$
 begin
-  if not (private.is_admin() or private.is_campaign_gm(p_campaign_id)) then
+  if not coalesce(private.is_admin() or private.is_campaign_gm(p_campaign_id), false) then
     raise exception 'SL-behörighet krävs.' using errcode='42501';
   end if;
   update public.campaigns set description = nullif(btrim(p_description), '') where id = p_campaign_id;
@@ -71,3 +71,20 @@ end;
 $$;
 revoke all on function public.save_campaign_presentation(uuid,text,uuid,uuid,uuid) from public, anon;
 grant execute on function public.save_campaign_presentation(uuid,text,uuid,uuid,uuid) to authenticated;
+
+-- Only the linked public medal can be fetched through this display projection.
+-- A published variant must belong to the same definition; draft art is not used.
+create function public.campaign_linked_medal(p_campaign_id uuid)
+returns table (id uuid, name text, description text, image_asset_id text)
+language sql stable security definer set search_path = '' as $$
+  select d.id,d.name,d.description,coalesce(v.image_asset_id,d.image_asset_id)
+  from public.campaign_presentation p
+  join public.honor_definitions d on d.id=p.medal_id
+  left join public.honor_relief_variants v on v.id=d.published_variant_id and v.honor_id=d.id and v.status='published'
+  where p.campaign_id=p_campaign_id
+    and d.category='medal' and d.status='active' and d.visibility='public'
+    and (d.campaign_id is null or d.campaign_id=p_campaign_id)
+    and (private.is_admin() or private.is_campaign_gm(p_campaign_id) or private.is_campaign_member(p_campaign_id));
+$$;
+revoke all on function public.campaign_linked_medal(uuid) from public, anon;
+grant execute on function public.campaign_linked_medal(uuid) to authenticated;
