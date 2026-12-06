@@ -1,0 +1,14 @@
+# Kampanjinnehåll: avgränsning och placering
+
+## Åtskilda sammanhang
+
+- **Adminkampanj:** valt kampanj-ID och konto från kampanjväljaren. Ska aldrig kopplas till SL:s pågående spel eller till en global variabel för den aktuella spelkampanjen.
+- **Spelkampanj:** regelrätt kampanj, spelmöte och karta för den SL-vy där placeringen görs. Utplacerade figurer och förberedda strider sparas i det befintliga kampanj-, mötes- och kartkontraktet. Valmenyn hämtar typade rollpersoner, SLP och fiender direkt från samma kampanj. Inaktiva eller främmande poster avvisas.
+- **Systembibliotek:** regelsystem (exempelvis Vapen och Raser), fristående HERMES-systemgrafik, objektmallar och det uttryckliga biblioteket för fristående SLP. De är inte en genväg till en annan kampanjs privata register.
+
+## Kartverkstad och bibliotek i nästa etapp
+
+1. **Kartverkstad → Varelser** ska redigera en återanvändbar uppställning för exakt kampanj och karta, inte en aktiv spelsessions positioner. Återanvänd samma figurkatalog och kompositnycklar som SL-flödet. Läs befintliga startpositioner från Stridsscener, med verifierad konvertering per scen/karta innan den gamla adminingången pensioneras.
+2. **Allmänt bibliotek för fiender** byggs från uttryckligt delade original, inte från oskattade globala sökningar i kampanjtabellerna. Börja utan innehåll. Systemadministratör förvaltar och godkänner ett fristående malloriginal; kampanj-SL får välja **Importera som kampanjkopia**. Servern verifierar mottagande, icke-arkiverad kampanj och att mallen faktiskt är publicerad. Bara namngivna statistik- och utrustningsfält kopieras; kampanj-ID, plats, historik, anteckningar, delningsflaggor och andra privata bilder kopieras inte. Om bilder ska återanvändas behöver de finnas som uttryckligen delade systemtillgångar i HERMES. Den nya kampanjkopian är privat som standard. Först då kan den placeras med den befintliga FK-kedjan. Markera gärna proveniens, men håll redigering och ursprung oberoende.
+3. **Alla Kampanjinnehåll-kort** får var sin begränsad adminadapter. Idag kan namnen läsas i vald kampanj, men full redigering av flera äldre register är bunden till spelkampanjen. Lyft en posttyp åt gången: platser och kartor, SLP/fiender, bild- och materiallänkar, sedan scen-/händelserelationer. Varje adaptern använder explicit kampanj i REST/RPC och samma kampanj-ID för alla underordnade länkar och asset-ägare. Kopiera inga namnmatchade eller föräldralösa poster automatiskt.
+4. **Serverkontroll:** verifiera återstående enkolumns-FK som kan peka från ett kampanjobjekt in i en annan kampanj (exempel: nuvarande plats för SLP/fiende). Rapportera befintliga avvikelser som beslutspunkter före validering. Använd korsvisa fixtures med samma namn, exakt UUID, flera samtidiga kampanjval, obehörig spelare, förlorad adminbehörighet, gammal respons och arkiverad kampanj. Att en post går att läsa med systemadmin är inte bevis för att den tillhör vald kampanj.
