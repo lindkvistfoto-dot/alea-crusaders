@@ -17,11 +17,11 @@ export async function listManagedCampaigns(read,{user,admin}) {
     .map(({id,name})=>({id,name}));
 }
 
-export function createAdminScope({read,getIdentity,now=()=>Date.now(),ttl=20000}){
-  let identityKey='',playId='',selection='',rows=[],ticket=0,loaded=false,inFlight=null,expires=0,scope=null;
+export function createAdminScope({read,readArchive,getIdentity,now=()=>Date.now(),ttl=20000}){
+  let identityKey='',playId='',selection='',rows=[],archived=[],archiveReady=false,ticket=0,loaded=false,inFlight=null,expires=0,scope=null;
   const identity=()=>getIdentity()??{};
   const key=({user,admin})=>isId(user)?user+'/'+Number(!!admin):'';
-  const reset=(k)=>{++ticket;identityKey=k;selection='';rows=[];loaded=false;scope=null;inFlight=null;expires=0;};
+  const reset=(k)=>{++ticket;identityKey=k;selection='';rows=[];archived=[];archiveReady=false;loaded=false;scope=null;inFlight=null;expires=0;};
   function valid(value){
     return !!value && scope===value && identityKey===key(identity()) && rows.some(row=>row.id===value.id);
   }
@@ -42,15 +42,26 @@ export function createAdminScope({read,getIdentity,now=()=>Date.now(),ttl=20000}
     const seq=++ticket;
     inFlight=(async()=>{
       try{
-        const fresh=await listManagedCampaigns(read,current);
+        const [fresh,markers]=await Promise.all([
+          listManagedCampaigns(read,current),
+          readArchive ? Promise.resolve().then(readArchive).catch(error=>{
+            // The standalone PR preview can be served before the DEV migration.
+            if(/could not find the table.*campaign_admin_archive|relation.*campaign_admin_archive.*does not exist/i.test(error?.message||''))return null;
+            throw error;
+          }) : null
+        ]);
         if(seq!==ticket || k!==key(identity()))return false;
-        rows=fresh;loaded=true;expires=now()+ttl;
+        archiveReady=Array.isArray(markers);
+        const ids=new Set((markers??[]).map(row=>row.campaign_id).filter(isId));
+        archived=fresh.filter(row=>ids.has(row.id));
+        rows=fresh.filter(row=>!ids.has(row.id));
+        loaded=true;expires=now()+ttl;
         if(!selection && rows.some(row=>row.id===playId))select(playId);
         else if(selection && !rows.some(row=>row.id===selection)){selection='';scope=null;}
         else if(selection && !scope)select(selection);
         return true;
       }catch{
-        if(seq===ticket){rows=[];loaded=false;scope=null;expires=now()+ttl;}
+        if(seq===ticket){rows=[];archived=[];archiveReady=false;loaded=false;scope=null;expires=now()+ttl;}
         return false;
       }finally{if(seq===ticket)inFlight=null;}
     })();
@@ -68,7 +79,7 @@ export function createAdminScope({read,getIdentity,now=()=>Date.now(),ttl=20000}
     const ok=await refresh(true);
     return ok&&valid(value);
   }
-  return {sync,select,refresh,verify,valid,get state(){return {rows,scope,loaded,playId}}};
+  return {sync,select,refresh,verify,valid,get state(){return {rows,archived,archiveReady,scope,loaded,playId}}};
 }
 
 const globalKeys=['animations','sounds','paperDollWorkshop','battlefieldWorkshop','arcaneSystem','specialImages'];
@@ -77,6 +88,7 @@ function element(tag,text,cls){
 }
 export const adminScope=createAdminScope({
   read:path=>dbJson(path),
+  readArchive:()=>dbJson(query('campaign_admin_archive',{select:'campaign_id'})),
   getIdentity:()=>{
     if(typeof ALEA_SUPABASE_CONFIG==='undefined'||ALEA_SUPABASE_CONFIG.url!=='https://wkiuyklzzroavclnsxna.supabase.co'||
       typeof centralReady==='undefined'||!centralReady||!supabaseSession?.user?.id)return null;
@@ -122,9 +134,96 @@ function openCreateCampaign(open,root){
   dialog.addEventListener('close',()=>{dialog.remove();if(createPanel===dialog)createPanel=null;},{once:true});
   dialog.showModal();
 }
+function campaignRows(host,id,open){
+  const root=element('section',null,'cb-campaign-rows');root.id=id;
+  root.setAttribute('aria-label','Kampanjlista');
+  const help=element('p',null,'cb-caption');
+  const play=element('p',null,'cb-play-campaign');
+  const rows=element('ul',null,'cb-campaign-row-list');rows.setAttribute('aria-label','Kampanjer');
+  const actions=element('div',null,'cb-campaign-row-actions');
+  const status=element('p',null,'cb-status');status.setAttribute('role','status');
+  const old=element('details',null,'cb-campaign-archive');
+  const archivedRows=element('ul',null,'cb-campaign-row-list');
+  const archivedTitle=element('summary','Arkiverade kampanjer');
+  old.append(archivedTitle,archivedRows);
+  root.append(play,help,rows,actions,status,old);
+  host.querySelector('.adminsectionhead')?.after(root);
+  let mode=false,target='',pending=false,snapshot='',account=null;
+  const makeButton=(label,action)=>{
+    const button=element('button',label);button.type='button';button.onclick=action;return button;
+  };
+  const setMode=(on)=>{mode=on;target='';status.textContent='';draw(true);};
+  async function changeArchive(id,toArchive){
+    const user=supabaseSession?.user?.id;
+    const state=adminScope.state;
+    const row=(toArchive?state.rows:state.archived).find(item=>item.id===id);
+    if(pending||root.hidden||!state.archiveReady||!activeUser()?.admin||!user||!row||
+      (toArchive&&(!mode||target!==id||id===state.playId)))return;
+    pending=true;status.textContent=toArchive?'Arkiverar…':'Återställer…';draw(true);
+    try{
+      const changed=await dbJson('rpc/set_campaign_admin_archived',{method:'POST',
+        body:JSON.stringify({p_campaign_id:id,p_archived:toArchive})});
+      if(changed!==id)throw Error('Kunde inte bekräfta kampanjens arkivering.');
+      if(supabaseSession?.user?.id!==user||!activeUser()?.admin)return;
+      mode=false;target='';
+      const refreshed=await adminScope.refresh(true);
+      if(supabaseSession?.user?.id===user&&activeUser()?.admin)
+        status.textContent=refreshed
+          ? row.name+(toArchive?' har arkiverats.':' har återställts.')
+          : 'Ändringen är sparad, men listan kunde inte laddas om.';
+    }catch(error){
+      if(supabaseSession?.user?.id===user&&activeUser()?.admin)status.textContent=error.message||'Kunde inte ändra arkivet.';
+    }finally{pending=false;draw(true);}
+  }
+  function draw(force=false){
+    const {rows:active,archived,archiveReady,loaded,playId}=adminScope.state;
+    const nextAccount=supabaseSession?.user?.id;
+    if(account!==nextAccount||root.hidden){mode=false;target='';status.textContent='';account=nextAccount;}
+    if(target===playId||!active.some(row=>row.id===target))target='';
+    const sig=JSON.stringify([active,archived,archiveReady,loaded,playId,mode,pending]);
+    if(!force&&sig===snapshot)return;
+    snapshot=sig;
+    const current=[...active,...archived].find(row=>row.id===playId);
+    play.textContent=current?'Spelkampanj: '+current.name:'Spelkampanjen ändras inte här.';
+    help.textContent=mode?'Välj en kampanj och klicka på Arkivera. Spelkampanjen kan inte väljas.':
+      !loaded?'Hämtar kampanjer att administrera…':!archiveReady?'Arkivering är inte tillgänglig i den här versionen.':active.length?'':'Inga kampanjer i listan.';
+    const confirmArchive=makeButton('Arkivera',()=>void changeArchive(target,true));
+    confirmArchive.disabled=pending||!target||!archiveReady;
+    rows.replaceChildren(...active.map(row=>{
+      const li=element('li',null,'cb-campaign-row');
+      if(mode){
+        const label=element('label',row.name),radio=element('input');radio.type='radio';radio.name='cb-archive-campaign';
+        radio.value=row.id;radio.checked=target===row.id;radio.disabled=pending||row.id===playId;
+        radio.onchange=()=>{target=row.id;confirmArchive.disabled=false;};
+        label.prepend(radio);li.append(label);
+      }else li.append(element('strong',row.name));
+      const edit=makeButton('Redigera',()=>{const scope=adminScope.select(row.id);if(scope)void open(scope);});
+      edit.setAttribute('aria-label','Redigera '+row.name);edit.disabled=mode||pending;
+      li.append(edit);return li;
+    }));
+    const create=makeButton('+ Lägg till kampanj',()=>openCreateCampaign(open,root));create.disabled=pending||mode;
+    const archive=makeButton('Arkivera kampanj',()=>{
+      setMode(true);rows.querySelector('input:not(:disabled)')?.focus();
+    });
+    archive.disabled=pending||!archiveReady||!active.some(row=>row.id!==playId);
+    const cancel=makeButton('Avbryt',()=>{setMode(false);actions.lastElementChild?.focus();});cancel.disabled=pending;
+    actions.replaceChildren(...(mode?[confirmArchive,cancel]:[create,archive]));
+    old.hidden=!archived.length;
+    archivedTitle.textContent='Arkiverade kampanjer ('+archived.length+')';
+    archivedRows.replaceChildren(...archived.map(row=>{
+      const li=element('li',null,'cb-campaign-row'),restore=makeButton('Återställ',()=>void changeArchive(row.id,false));
+      restore.setAttribute('aria-label','Återställ '+row.name);restore.disabled=pending||mode||!archiveReady;
+      li.append(element('strong',row.name),restore);return li;
+    }));
+  }
+  root.paintRows=draw;
+  draw();
+  return root;
+}
 function portal(host,id,open){
   let root=document.getElementById(id);
   if(root)return root;
+  if(id==='cb-admin-campaign-picker')return campaignRows(host,id,open);
   root=element('div',null,'cb-admin-scope');root.id=id;
   const label=element('label','Administrera kampanj');
   const menu=element('select');menu.setAttribute('aria-label','Administrera kampanj');
@@ -133,12 +232,7 @@ function portal(host,id,open){
   const play=element('p',null,'cb-play-campaign');
   const notice=element('p');notice.setAttribute('role','status');
   root.append(label,edit,play,notice);
-  if(id==='cb-admin-campaign-picker'&&activeUser()?.admin){
-    const create=element('button','+ Lägg till kampanj','cb-add-campaign');create.type='button';
-    create.onclick=()=>openCreateCampaign(open,root);root.append(create);
-  }
-  const header=id==='cb-admin-campaign-picker'&&host.querySelector('.adminsectionhead');
-  if(header)header.after(root);else host.append(root);
+  host.append(root);
   menu.addEventListener('change',()=>{adminScope.select(menu.value);paint(root);});
   edit.addEventListener('click',()=>{const {scope}=adminScope.state;if(scope)open(scope);});
   paint(root);
@@ -146,6 +240,7 @@ function portal(host,id,open){
 }
 function paint(root){
   if(!root)return;
+  if(root.paintRows){root.paintRows();return;}
   const {rows,scope,loaded,playId}=adminScope.state;
   const select=root.querySelector('select'),edit=root.querySelector('button'),play=root.querySelector('.cb-play-campaign'),notice=root.querySelector('[role=status]');
   const options=JSON.stringify(rows);
@@ -177,10 +272,7 @@ function arrangeOverview(overview){
   campaignsCard.querySelector('.admin-nav-count')?.remove();
   primary.append(campaignsCard);
   intro.after(primary);
-  const old=element('details',null,'cb-legacy-editors');
-  old.append(element('summary','Äldre verktyg för spelkampanjen'),element('p',null,'cb-legacy-play-note'));
-  legacyGrid.before(old);
-  old.append(legacyGrid);
+  legacyGrid.before(element('p',null,'cb-legacy-play-note'));
   overview.dataset.cbAdminSplit='1';
 }
 function labelLocalCampaignRegister(section){
@@ -214,7 +306,7 @@ export function syncAdminPicker(play,open){
       const note=overview.querySelector('.cb-legacy-play-note');
       const {rows,playId}=adminScope.state;
       const name=rows.find(row=>row.id===playId)?.name;
-      if(note)note.textContent=name?'Verktygen nedan följer spelkampanjen: '+name+'.':'Verktygen nedan följer alltid den kampanj ni spelar.';
+      if(note)note.textContent=name?'Genvägar för spelkampanjen: '+name+'.':'Genvägarna nedan gäller spelkampanjen.';
     }
   }
   const hosts=[
