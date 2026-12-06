@@ -5093,6 +5093,7 @@ function renderCombatMap(){
  }
  combatMapEnsureView(g);
  const mapView=combatMapViewBox(g);
+ const readability=window.aleaAdventureTacticalReadability;
  const cells=combatRuntimeHexCells(),byCoord=new Map(cells.map(cell=>[cell.key,cell]));
  const actor=combatActiveActor(),planningActor=combatMovementPlanningActor();
  const reachable=planningActor?combatReachableHexes(planningActor):new Map();
@@ -5113,12 +5114,18 @@ function renderCombatMap(){
    {center_q:currentMagic.source_data.area_center.q,center_r:currentMagic.source_data.area_center.r,
     effect_id:combatEffectRegistry.find(d=>d.code==='area_beskyddare'&&d.active)?.id,
     parameters:combatBeskyddareAreaParameters(currentMagic.source_data,currentMagic.id)}:null;
+ const terrainPatterns=[];
  const terrain=cells.map(cell=>{
   const cls=['combat-hex'];
   const moveCost=reachable.get(cell.key);
   if(cell.movement_mode==='difficult')cls.push('difficult');
   if(cell.movement_mode==='blocked')cls.push('move-blocked');
-  if(combatTerrainIsWall(cell))cls.push('wall');
+  const wall=combatTerrainIsWall(cell);
+  if(wall)cls.push('wall');
+  if(readability){
+   const pattern=readability.terrain(cell,wall,combatHexPoints(cell.x,cell.y,g.size*.97));
+   if(pattern)terrainPatterns.push(pattern);
+  }
   if(cell.sight_mode==='obscuring')cls.push('sight-obscuring');
   if(cell.sight_mode==='blocked')cls.push('sight-blocked');
   if(moveCost!=null&&cell.key!==originKey){
@@ -5201,7 +5208,7 @@ function renderCombatMap(){
    visual=window.aleaCombatPaperDollMap.render(visual,c,cell,g,selected+turn+targetClass+planningClass);
   else if(typeof window!=='undefined'&&window.aleaAstridPaperDoll)
    visual=window.aleaAstridPaperDoll.render(visual,c,cell,g,selected+turn+targetClass+planningClass);
-  const footprintVisual=footprint.length>1?points.map(p=>'<polygon class="combat-footprint-hex" points="'+combatHexPoints(p.x,p.y,g.size*.94)+'" fill="'+(side==='hero'?'#4fa86d':side==='enemy'?'#cb5e52':'#739ec0')+'" fill-opacity="'+(isPlanning?'.4':'.24')+'" stroke="'+(attack?'#f5cb69':side==='hero'?'#79d9a0':side==='enemy'?'#ff9a86':'#9bc9e3')+'" stroke-width="'+(selected||turn?'3':'1.8')+'"/>').join(''):'';
+  const footprintVisual=readability?readability.outline(c,points.map(p=>combatHexPoints(p.x,p.y,g.size*.97)),Boolean(turn)):footprint.length>1?points.map(p=>'<polygon class="combat-footprint-hex" points="'+combatHexPoints(p.x,p.y,g.size*.94)+'" fill="'+(side==='hero'?'#4fa86d':side==='enemy'?'#cb5e52':'#739ec0')+'" fill-opacity="'+(isPlanning?'.4':'.24')+'" stroke="'+(attack?'#f5cb69':side==='hero'?'#79d9a0':side==='enemy'?'#ff9a86':'#9bc9e3')+'" stroke-width="'+(selected||turn?'3':'1.8')+'"/>').join(''):'';
   // Turmarkeringen ligger UTANFÖR lagfärgad porträttram och fungerar även
   // för generiska cirkeltokens. Alltid förankrad i karthexens centrum.
   const turnHalo=turn&&!defeated
@@ -5212,13 +5219,14 @@ function renderCombatMap(){
    ?'<g class="combat-active-turn-badge" transform="translate('+(cell.x)+' '+(cell.y+g.size*.70)+') scale('+(g.size/42).toFixed(3)+')">'+
     '<rect x="-18" y="-10" width="36" height="18" rx="6"/><text x="0" y="0" text-anchor="middle">TUR</text></g>'
    :'';
+  const health=readability?.health(c,cell,g.size)||'';
   // ICARUS V1: presentation-only placeholder for existing flight capability.
   // Uses the same effect/innate-flight resolver as movement rules.
   const flightBadge=!defeated&&combatIsFlying(c)
    ?'<g class="combat-flight-status" transform="translate('+(cell.x+g.size*.57)+' '+(cell.y-g.size*.35)+') scale('+(g.size/42).toFixed(3)+')" pointer-events="none" aria-label="Flygande">'+
     '<circle r="12"/><path d="M -8 5 Q -2 -11 9 -7 Q 6 2 -5 7 M -5 7 L 5 -4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>'+ 
     '<title>Flygande</title></g>':'';
-  return '<g class="combat-token-group'+(turn?' active-turn':'')+planningClass+(defeated?' defeated':'')+'" data-token-id="'+escAttr(c.id)+'" onclick="combatTokenClick(event,\''+c.id+'\')" '+(isPlanning&&!defeated?'onpointerdown="combatMovementDragStart(event,\''+c.id+'\')"':'')+'>'+footprintVisual+turnHalo+visual+turnBadge+flightBadge+'<title>'+escAttr(c.name_snapshot)+(turn?' · på tur':'')+' · '+footprint.length+' hex'+targetTitle+(defeated?' · nedkämpad':'')+(isPlanning?' · dra för att planera förflyttning':'')+'</title></g>'
+  return '<g class="combat-token-group'+(turn?' active-turn':'')+planningClass+(defeated?' defeated':'')+'" data-token-id="'+escAttr(c.id)+'" onclick="combatTokenClick(event,\''+c.id+'\')" '+(isPlanning&&!defeated?'onpointerdown="combatMovementDragStart(event,\''+c.id+'\')"':'')+'>'+footprintVisual+turnHalo+visual+health+turnBadge+flightBadge+'<title>'+escAttr(c.name_snapshot)+(turn?' · på tur':'')+' · '+footprint.length+' hex'+targetTitle+(defeated?' · nedkämpad':'')+(isPlanning?' · dra för att planera förflyttning':'')+'</title></g>'
  }).join('');
  // Invisible click layer ABOVE miniatures; ensures the preview cannot swallow
  // the second click while planning a desktop double-click movement.
@@ -5227,7 +5235,7 @@ function renderCombatMap(){
  const image=combatRuntimeMapUrl
   ?'<image class="combat-map-background" href="'+escAttr(combatRuntimeMapUrl)+'" x="0" y="0" width="'+g.width+'" height="'+g.height+'" preserveAspectRatio="none"/>'
   :'';
- return '<svg class="combat-map-svg'+(combatMapView.zoom>1.001?' zoomed':'')+'" viewBox="'+mapView.x+' '+mapView.y+' '+mapView.width+' '+mapView.height+'" preserveAspectRatio="xMidYMid meet" aria-label="Hexkarta med bakgrund" onwheel="combatMapWheel(event)" ontouchstart="combatMapTouchGate(event)" ontouchmove="combatMapTouchGate(event)" onpointerdown="combatMapPointerDown(event)" onpointermove="combatMapPointerMove(event)" onpointerup="combatMapPointerEnd(event)" onpointercancel="combatMapPointerEnd(event)" ondblclick="combatMapDoubleClick(event)">'+combatMiniatureDefs()+image+terrain+roadLine+areasOverlay+battlefieldObjectsOverlay+tokens+movementHitTargets+'</svg>'
+ return '<svg class="combat-map-svg'+(combatMapView.zoom>1.001?' zoomed':'')+'" viewBox="'+mapView.x+' '+mapView.y+' '+mapView.width+' '+mapView.height+'" preserveAspectRatio="xMidYMid meet" aria-label="Hexkarta med bakgrund" onwheel="combatMapWheel(event)" ontouchstart="combatMapTouchGate(event)" ontouchmove="combatMapTouchGate(event)" onpointerdown="combatMapPointerDown(event)" onpointermove="combatMapPointerMove(event)" onpointerup="combatMapPointerEnd(event)" onpointercancel="combatMapPointerEnd(event)" ondblclick="combatMapDoubleClick(event)">'+combatMiniatureDefs()+(readability?.definitions(g.size)||'')+image+terrainPatterns.join('')+terrain+roadLine+areasOverlay+battlefieldObjectsOverlay+tokens+movementHitTargets+'</svg>'
 }
 
 // Stridsdeltagare bär sitt porträtts lagringssökväg i state. Den är

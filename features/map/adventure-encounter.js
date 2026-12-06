@@ -243,6 +243,9 @@ window.aleaAdventureEncounterContext=child=>{
     center:()=>resetMapView(),pan(dx,dy){mapView.fitted=false;mapView.x+=dx;mapView.y+=dy;applyMapTransform();},
     zoom(factor,x,y){const rect=frame.getBoundingClientRect();mapZoomAt(factor,x+rect.left,y+rect.top);},
     select(id){if(view.rows.some(row=>row.id===id))view.selectFigure(id);},
+    isPlayerFigure(instanceId,characterId){
+      return Boolean(characterId && view.rows.some(row=>row.id===instanceId&&row.character_id===characterId));
+    },
     height(height){if(mounted===entry && !frame.hidden)work.style.setProperty('--encounter-height',height+'px');},
     attach(api){Object.assign(entry,api);},ready:entry.ready,fail:entry.fail,
     get motion(){return view.hex?.prefs?.motion;},drawFigure(combatant,width){
