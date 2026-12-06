@@ -62,6 +62,18 @@ describe('actual adventure-start entry point, synthetic state',()=>{
       {source_id:'foe',figure_id:'foe-instance',visible_to_players:false,q:2,r:1}
     ]});
   });
+  it('uses the existing hidden flag before explicit scene placement can transfer the hero',async()=>{
+    vi.stubGlobal('combatLoadSceneRuntimeData',async()=>({sources:{},
+      sceneCombatants:[{id:'scene-hero',source_type:'character',source_id:'hero',start_q:1,start_r:1,
+        visible_to_players:true,state:{}}]}));
+    partyElsewhere=[{character_id:'hero',player_visible:false}];
+    const seeded={...state([]),seedScene:'saved-scene'};
+    await expect(start(seeded)).rejects.toThrow(/dolda/);
+    expect(writes()).toHaveLength(0);
+    partyElsewhere=[{character_id:'hero',player_visible:true}];
+    expect(await start(seeded)).toBe('fight');
+    expect(JSON.parse(writes()[0][1].body).p_scene).toBe('saved-scene');
+  });
   it('stops if scope changes during reads rather than writing to the previous map',async()=>{
     expect(await start(state([hero]),()=>false)).toBeUndefined();expect(writes()).toHaveLength(0);
   });
