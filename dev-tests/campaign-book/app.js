@@ -77,7 +77,7 @@ async function load() {
   try {
     const data = await readBook({...access(),page});
     if(!valid(ticket)) return;
-    const presentation=await bookPresentation(bookScope,data.campaign.name,access().get).catch(()=>null);
+    const presentation=await bookPresentation(bookScope,access().get).catch(()=>null);
     if(!valid(ticket)){if(presentation?.bannerUrl)URL.revokeObjectURL(presentation.bannerUrl);return;}
     clearPresentation();
     model={...data,presentation, roster:roster(chars,data.members,data.profiles,c=>getPortraitSrc(c) || c?.figureImages?.base || c?._combatIconUrl)};
