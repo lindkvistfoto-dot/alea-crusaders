@@ -48,13 +48,14 @@ const node=(tag,text)=>Object.assign(document.createElement(tag),text!==undefine
 const button=(text,action)=>{
   const el=node('button',text);el.type='button';el.addEventListener('click',action);return el;
 };
-export function renderCampaignContent({scope,rest,verify,valid}){
+export function renderCampaignContent({scope,rest,verify,valid,onlyType}){
   const api=createCampaignContentClient({scope,rest,verify});
   const section=node('details');section.className='cb-content-admin';
   const heading=node('summary','Kampanjinnehåll');
   const label=node('label','Innehållstyp '),type=node('select');
   for(const [key,def] of Object.entries(contentTypes))type.append(new Option(def.label,key));
   label.append(type);
+  if(onlyType&&Object.hasOwn(contentTypes,onlyType)){type.value=onlyType;label.hidden=true;heading.hidden=true;}
   const notice=node('p','');notice.setAttribute('role','status');
   const body=node('div');
   section.append(heading,label,notice,body);

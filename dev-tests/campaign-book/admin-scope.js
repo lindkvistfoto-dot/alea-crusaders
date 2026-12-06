@@ -253,8 +253,12 @@ function paint(root){
   play.textContent=name?'Spelkampanj: '+name:'Spelkampanjen ändras inte här.';
   notice.textContent=rows.length?'':loaded?'Du har ingen kampanj att administrera.':'Kampanjer att administrera kunde inte bekräftas ännu.';
 }
-function arrangeOverview(overview){
-  if(overview.dataset.cbAdminSplit)return;
+const campaignCards=Object.freeze({
+  events:'events',people:'npcs',places:'locations',enemies:'enemies',scenes:'scenes'
+});
+function arrangeOverview(overview,openContent){
+  let context=overview.querySelector('.cb-overview-campaign');
+  if(context)return context;
   const intro=overview.querySelector('.admin-overview-intro');
   const systemTitle=[...overview.querySelectorAll('h3')].find(el=>el.textContent.trim()==='System');
   const systemGrid=systemTitle?.parentElement?.nextElementSibling;
@@ -266,14 +270,84 @@ function arrangeOverview(overview){
     if(globalKeys.some(k=>action.includes("'"+k+"'"))||action.includes('openArcaneHonorsAdmin'))systemGrid.append(card);
   }
   intro.querySelector('p')?.remove();
-  const primary=element('div',null,'admin-card-grid cb-campaign-entry');
+  context=element('div',null,'cb-overview-campaign');
   campaignsCard.querySelector('b').textContent='Kampanjadministration';
   campaignsCard.querySelector('small').textContent='Lägg till eller redigera kampanjer';
   campaignsCard.querySelector('.admin-nav-count')?.remove();
-  primary.append(campaignsCard);
-  intro.after(primary);
-  legacyGrid.before(element('p',null,'cb-legacy-play-note'));
-  overview.dataset.cbAdminSplit='1';
+  const controls=element('form',null,'cb-overview-campaign-controls');
+  const label=element('label','Kampanj'),menu=element('select');
+  menu.setAttribute('aria-label','Kampanj att administrera');label.append(menu);
+  const apply=element('button','Administrera');apply.type='submit';controls.append(label,apply);
+  const notice=element('p',null,'cb-overview-campaign-note');notice.setAttribute('role','status');
+  context.append(campaignsCard,controls);intro.after(context,notice);
+
+  let user='',campaignId='',options='',initialized=false;
+  const entries=[];
+  const attach=(card,type,legacy)=> {
+    card.removeAttribute('onclick');card.querySelector('.admin-nav-count')?.remove();
+    card.onclick=()=>{
+      if(!activeUser()?.admin||!campaignId)return;
+      const scope=adminScope.select(campaignId);
+      const campaign=adminScope.state.rows.find(row=>row.id===campaignId);
+      if(scope&&campaign)void openContent(scope,campaign.name,type,legacy);
+    };
+    entries.push(card);
+  };
+  for(const card of legacyGrid.querySelectorAll('.admin-nav-card')){
+    const action=card.getAttribute('onclick')||'';
+    const section=action.match(/^openAdminSection\('([^']+)'\)$/)?.[1];
+    if(section&&Object.hasOwn(campaignCards,section))
+      attach(card,campaignCards[section],()=>openAdminSection(section));
+    else if(action==='openCampaignImageLibrary()')
+      attach(card,'images',()=>openCampaignImageLibrary());
+  }
+  for(const [type,title,subtitle,symbol] of [
+    ['sites','Platsstruktur','Kampanjens större områden','◇'],
+    ['maps','Kartor','Kampanjens kartor','⬡']
+  ]){
+    const card=element('button',null,'admin-nav-card');card.type='button';
+    const copy=element('span',null,'admin-nav-copy');
+    copy.append(element('b',title),element('small',subtitle));
+    card.append(element('span',symbol,'admin-nav-icon'),copy);
+    attach(card,type,()=>openAdminSection('places'));legacyGrid.append(card);
+  }
+  const stateText=value=>{if(notice.textContent!==value)notice.textContent=value;};
+  controls.onsubmit=async ev=>{
+    ev.preventDefault();
+    const id=menu.value,account=supabaseSession?.user?.id;
+    if(apply.disabled||!activeUser()?.admin||!adminScope.state.rows.some(row=>row.id===id))return;
+    apply.dataset.pending='1';menu.disabled=true;apply.disabled=true;
+    try{
+      const accessible=await adminScope.refresh(true);
+      if(!accessible||account!==supabaseSession?.user?.id||!activeUser()?.admin||
+        !adminScope.state.rows.some(row=>row.id===id))return;
+      campaignId=id;initialized=true;
+    }finally{delete apply.dataset.pending;context.paintContext();}
+  };
+  menu.onchange=()=>context.paintContext();
+  context.paintContext=()=>{
+    const now=supabaseSession?.user?.id||'';
+    if(now!==user){user=now;campaignId='';initialized=false;options='';menu.value='';}
+    const {rows,playId,loaded}=adminScope.state;
+    const authorized=!!user&&!!activeUser()?.admin;
+    if(authorized&&!initialized&&loaded&&rows.some(row=>row.id===playId)){
+      campaignId=playId;initialized=true;
+    }
+    if(authorized&&loaded&&campaignId&&!rows.some(row=>row.id===campaignId))campaignId='';
+    const selected=authorized&&rows.find(row=>row.id===campaignId);
+    const newOptions=JSON.stringify(authorized?rows:[]);
+    if(options!==newOptions){
+      const staged=menu.value;options=newOptions;
+      menu.replaceChildren(new Option('Välj kampanj…',''),...(authorized?rows:[]).map(row=>new Option(row.name,row.id)));
+      menu.value=rows.some(row=>row.id===staged)?staged:selected?.id||'';
+    }
+    if(!menu.value&&selected)menu.value=selected.id;
+    menu.disabled=!!apply.dataset.pending||!authorized||!rows.length;
+    apply.disabled=menu.disabled||!rows.some(row=>row.id===menu.value);
+    for(const card of entries)card.disabled=!selected;
+    stateText(selected?'Administrerar: '+selected.name+' · Spelkampanjen ändras inte.':'Välj vilken kampanj innehållskorten ska visa.');
+  };
+  return context;
 }
 function labelLocalCampaignRegister(section){
   if(!section||section.querySelector('.cb-local-campaigns'))return;
@@ -289,8 +363,9 @@ function labelLocalCampaignRegister(section){
   header.hidden=true;
   section.append(legacy);legacy.append(table,current);
 }
-export function syncAdminPicker(play,open){
+export function syncAdminPicker(play,open,openContent){
   if(!adminScope.sync(play?.id)){
+    document.querySelector('.cb-overview-campaign')?.paintContext?.();
     if(createPanel?.open)createPanel.close();
     for(const id of ['cb-admin-campaign-picker','cb-admin-gm-picker']){
       const root=document.getElementById(id);if(root){root.hidden=true;paint(root);}
@@ -307,14 +382,8 @@ export function syncAdminPicker(play,open){
       if(title&&title.textContent!=='Kampanjadministration')title.textContent='Kampanjadministration';
       if(subtitle?.textContent)subtitle.textContent='';
     }else if(overview&&!overview.classList.contains('hidden')&&subtitle?.textContent)subtitle.textContent='';
-    if(overview){
-      arrangeOverview(overview);
-      const note=overview.querySelector('.cb-legacy-play-note');
-      const {rows,playId}=adminScope.state;
-      const name=rows.find(row=>row.id===playId)?.name;
-      if(note)note.textContent=name?'Genvägar för spelkampanjen: '+name+'.':'Genvägarna nedan gäller spelkampanjen.';
-    }
-  }
+    if(overview)arrangeOverview(overview,openContent)?.paintContext();
+  }else overview?.querySelector('.cb-overview-campaign')?.paintContext?.();
   const hosts=[
     ['cb-admin-campaign-picker',campaigns,systemAdmin],
     ['cb-admin-gm-picker',document.getElementById('landing'),!systemAdmin&&adminScope.state.rows.length>0],
