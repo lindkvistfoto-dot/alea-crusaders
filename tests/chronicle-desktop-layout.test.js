@@ -9,7 +9,7 @@ test('square art is stable, generic, and all three masters are used', () => {
   expect(new Set(keys)).toEqual(new Set(squareKeys));
 });
 
-test('desktop lead reuses the article and only requests square art at desktop widths', async () => {
+test('mobile and desktop reuse the lead article and its square master', async () => {
   vi.resetModules();
   vi.useFakeTimers({ toFake: ['Date'] });
   const makeNode = tag => {
@@ -30,7 +30,6 @@ test('desktop lead reuses the article and only requests square art at desktop wi
   const dialogNodes = { img: {}, small: {}, h2: {}, '.chronicle-text': { replaceChildren() {} } };
   const dialog = { classList: { toggle: vi.fn() }, querySelector: key => dialogNodes[key], addEventListener() {}, showModal: vi.fn() };
   const nodes = { chronicleGrid: grid, arcaneChronicleDialog: dialog, loginScreen: { classList: { contains: () => true } } };
-  const viewport = { matches: false, addEventListener(_, listener) { this.change = listener; } };
   const dates = Array.from({length:5}, (_, i) => new Date(Date.UTC(2026, 11, 3 + i, 12)));
   const date = dates.find(d => newsEdition(stories, weaponStories, null, stockholmNewsDay(d))[0].category === 'Utmärkelser');
   vi.setSystemTime(date);
@@ -39,20 +38,20 @@ test('desktop lead reuses the article and only requests square art at desktop wi
   const dbJson = vi.fn(async query => query.includes('arcane-news-square-') ?
     [{ asset_key: key, asset_path: 'hermes/system-asset/' + key + '/' + 'a'.repeat(64) + '.webp' }] : []);
   vi.stubGlobal('ALEA_SUPABASE_CONFIG', { url: 'https://dev.example' });
-  vi.stubGlobal('window', { dbJson, matchMedia: () => viewport });
+  const matchMedia = vi.fn(() => ({ matches: false }));
+  vi.stubGlobal('window', { dbJson, matchMedia });
   vi.stubGlobal('document', { getElementById: id => nodes[id], createElement: makeNode, addEventListener() {} });
   vi.stubGlobal('MutationObserver', class { observe() {} });
   vi.stubGlobal('Image', class { set src(_) { this.onload?.(); } });
   try {
     await import('../features/home/chronicle.js');
     expect(grid.cards).toHaveLength(5);
-    expect(dbJson.mock.calls.flat().join(' ')).not.toContain('arcane-news-square-');
+    expect(dbJson.mock.calls.filter(([query]) => query.includes('arcane-news-square-'))).toHaveLength(1);
     const lead = grid.firstElementChild;
-    expect(lead.classList.contains('chronicle-news-square')).toBe(false);
-    viewport.matches = true;
-    viewport.change({ matches: true });
     await vi.waitFor(() => expect(lead.classList.contains('chronicle-news-square')).toBe(true));
     expect(grid.firstElementChild).toBe(lead);
+    expect(matchMedia).not.toHaveBeenCalled();
+    expect(grid.cards.slice(1).every(card => !card.classList.contains('chronicle-news-square'))).toBe(true);
     expect(lead.style.setProperty.mock.calls[0][1]).toContain(key);
     lead.click();
     expect(dialog.showModal).toHaveBeenCalledOnce();
