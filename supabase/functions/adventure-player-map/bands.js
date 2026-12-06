@@ -19,11 +19,11 @@ export async function projectBands(bytes, plan) {
       const mask = discoveryMask(width,rows,plan.areas,width/plan.width,top);
       const stride = 1+width*4;
       const output = Buffer.alloc(rows*stride); // filter byte 0 precedes each RGBA row
-      if (mask.includes(1)) {
+      if (mask.includes(1) || mask.includes(2)) {
         const band = bands[top+'.image'];
         const image = decode(band);
         if (image.width!==width || image.height!==rows) throw Error('Invalid map strip');
-        applyDiscoveryMask(image.data,mask);
+        applyDiscoveryMask(image.data,mask,width);
         for (let y=0; y<rows; y++) {
           output.set(image.data.subarray(y*width*4,(y+1)*width*4),y*stride+1);
         }

@@ -3552,7 +3552,7 @@ async function advanceCampaignDay(withRest){
   showBackupToast('✓ Dag '+campaignDayState.day_number+' startad · '+restHours+' h vila')
  }catch(e){alert('Kunde inte starta ny dag: '+e.message)}
 }
-let adventureRequestedMap=null, adventurePlayerPreview=false, adventurePreviousMap=null, adventurePreviousCamera=null, adventureReadVersion=0, adventureLoading=false, adventureFailedMapId=null, adventureProjectionUrl='', adventureProjectionTag='';
+let adventureRequestedMap=null, adventurePlayerPreview=false, adventurePreviousMap=null, adventurePreviousCamera=null, adventureReadVersion=0, adventureLoading=false, adventureFailedMapId=null, adventureProjectionUrl='', adventureProjectionTag='', adventureKnownMarkers=[];
 function adventureCanManage(){return canManageCampaignMaps()&&!adventurePlayerPreview}
 async function toggleAdventurePreview(){
  if(!canManageCampaignMaps())return;
@@ -3578,7 +3578,7 @@ function clearAdventureMap(failedMapId=null){
  $('mapImage').removeAttribute('src');$('mapOverlay').replaceChildren();
  setCampaignMapData(null,[]);
  if(adventureProjectionUrl)URL.revokeObjectURL(adventureProjectionUrl);
- adventureProjectionUrl='';adventureProjectionTag='';
+ adventureProjectionUrl='';adventureProjectionTag='';adventureKnownMarkers=[];
 }
 async function fetchMapArtwork(read){
  // Storage can return 544 while DEV's connection pool is occupied.
@@ -3596,7 +3596,14 @@ async function readAdventureRaster(map,previous){
  }));
  if(previous&&response.status===304)return null;
  if(!response.ok)throw Error('Spelarkartan kunde inte läsas ('+response.status+').');
- return {url:URL.createObjectURL(await response.blob()),tag:response.headers.get('ETag')||''};
+ let markers=[];
+ try{
+  const header=response.headers.get('X-Alea-Unexplored');
+  const raw=header&&header.length<=4096?JSON.parse(header):[];
+  if(Array.isArray(raw))markers=raw.slice(0,64).filter(pair=>Array.isArray(pair)&&pair.length===2&&
+    pair.every((n,i)=>Number.isFinite(n)&&n>=0&&n<=(i?map.height:map.width)));
+ }catch{/* Old projection, unchanged image or malformed metadata: no badges. */}
+ return {url:URL.createObjectURL(await response.blob()),tag:response.headers.get('ETag')||'',markers};
 }
 async function adventureRaster(map){return (await readAdventureRaster(map)).url}
 async function loadCampaignMaps(loadViewed=true){
@@ -3908,6 +3915,7 @@ async function viewCampaignMap(id,reset=true){
   if(adventureProjectionUrl&&url!==adventureProjectionUrl)URL.revokeObjectURL(adventureProjectionUrl);
   adventureProjectionUrl=manager?'':url;
   adventureProjectionTag=manager?'':projection?.tag??adventureProjectionTag;
+  adventureKnownMarkers=manager?[]:projection?.markers??adventureKnownMarkers;
   setCampaignMapData({...map,image_url:url},areas,reset||switched);
   if(mapSelectedAreaId&&!areas.some(a=>a.id===mapSelectedAreaId))closeMapLocationInfo();
   else if(!manager&&mapSelectedAreaId)void openMapLocationInfoByArea(mapSelectedAreaId,true);
@@ -4471,10 +4479,13 @@ function renderMapPanel(){
  img.width=w;img.height=h;overlay.setAttribute('viewBox',`0 0 ${w} ${h}`);overlay.setAttribute('width',w);overlay.setAttribute('height',h);
  status.textContent=(activeCampaignMap.name||'Karta')+' · '+campaignMapAreas.length+' områden';
  let maskId='fogMask_'+String(activeCampaignMap.id||'map').replace(/[^a-zA-Z0-9_-]/g,'');
- const fog=campaignMapAreas.length || !adventureCanManage();
+ // The server raster already hides unknown pixels and softens known regions.
+ // Keep the conservative overlay for anything other than that exact raster.
+ const manager=adventureCanManage(),protectedRaster=!manager&&imageUrl&&imageUrl===adventureProjectionUrl;
+ const fog=manager?campaignMapAreas.length:!protectedRaster;
  let maskShapes=campaignMapAreas.map(a=>mapFogMaskShape(a)).join('');
  let hitShapes=campaignMapAreas.map(a=>mapAreaHitSvg(a)).join('');
- overlay.innerHTML=`<defs><mask id="${maskId}" maskUnits="userSpaceOnUse"><rect x="0" y="0" width="${w}" height="${h}" fill="white"/>${maskShapes}</mask></defs><rect class="map-fog" visibility="${fog?'visible':'hidden'}" x="0" y="0" width="${w}" height="${h}" mask="url(#${maskId})"/>${hitShapes}`;
+ overlay.innerHTML=`<defs><mask id="${maskId}" maskUnits="userSpaceOnUse"><rect x="0" y="0" width="${w}" height="${h}" fill="white"/>${maskShapes}</mask></defs><rect class="map-fog" visibility="${fog?'visible':'hidden'}" x="0" y="0" width="${w}" height="${h}" mask="url(#${maskId})"/>${hitShapes}${protectedRaster?'<g id="adventureKnownBadges" aria-hidden="true" pointer-events="none"></g>':''}`;
  window.renderArcaneMapObjects?.();
  void window.syncArcaneMapObjects?.(activeCampaignMap.id);
  renderMapLibraryControls();applyMapTransform();
@@ -4501,11 +4512,32 @@ function adventureCameraFrame(){
  const viewport=$('mapViewport'),width=viewport.clientWidth,height=viewport.clientHeight;
  return {width,height,x:width/2+mapView.x,y:height/2+mapView.y,scale:mapView.scale};
 }
+function renderAdventureKnownBadges(){
+ const group=$('adventureKnownBadges');
+ if(!group)return;
+ const scale=Math.max(.08,mapView.scale);
+ const positions=[];
+ for(const point of adventureKnownMarkers){
+  if(positions.some(([x,y])=>Math.abs(x-point[0])*scale<92&&Math.abs(y-point[1])*scale<43))continue;
+  positions.push(point);
+ }
+ const signature=JSON.stringify([scale,positions]);
+ if(group.dataset.signature===signature)return;
+ group.dataset.signature=signature;
+ group.innerHTML=positions.map(([x,y])=>
+  '<g transform="translate('+x+' '+y+') scale('+(1/scale)+')">'+
+  '<circle cy="-4" r="11.5" fill="#362516" fill-opacity=".92" stroke="#e6c691" stroke-width="1"/>'+
+  '<text y="1" text-anchor="middle" fill="#ffe5b1" font-family="Georgia,serif" font-size="16" font-weight="700">?</text>'+
+  '<rect x="-40" y="13" width="80" height="16" rx="4" fill="#362516" fill-opacity=".91"/>'+
+  '<text x="0" y="24.8" text-anchor="middle" fill="#ffe5b1" font-family="system-ui,sans-serif" font-size="9" font-weight="750" letter-spacing=".55">OUTFORSKAD</text></g>'
+ ).join('');
+}
 function applyMapTransform(){
  let canvas=$('mapCanvas');if(!canvas)return;
  canvas.style.transform=`translate(${mapView.x}px,${mapView.y}px) scale(${mapView.scale})`;
  window.aleaAdventureFigures?.syncCamera?.();
  window.aleaKartakademin?.syncCamera?.();
+ renderAdventureKnownBadges();
  if($('mapZoomLabel'))$('mapZoomLabel').textContent=Math.round(mapView.scale*100)+'%';
 }
 function resetMapView(){
