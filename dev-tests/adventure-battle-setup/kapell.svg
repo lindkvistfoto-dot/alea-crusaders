@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="700" viewBox="0 0 960 700">
+  <defs>
+    <pattern id="flagstones" width="82" height="46" patternUnits="userSpaceOnUse"><rect width="82" height="46" fill="#74675b"/><path d="M0 0h82v46H0zM41 0v46" fill="none" stroke="#413a34" stroke-width="3"/></pattern>
+    <radialGradient id="light"><stop stop-color="#f8b864" stop-opacity=".45"/><stop offset="1" stop-color="#211712" stop-opacity=".05"/></radialGradient>
+  </defs>
+  <rect width="960" height="700" fill="#252522"/>
+  <path d="M162 602V218L318 95h324l156 123v384z" fill="url(#flagstones)" stroke="#403933" stroke-width="20"/>
+  <path d="M390 295h180v274H390z" fill="#663d35" opacity=".72"/>
+  <g fill="#4a4741" stroke="#b09a80" stroke-width="4">
+    <rect x="408" y="188" width="144" height="52"/><path d="M259 340h102v21H259zm0 54h102v21H259zm0 54h102v21H259zm0 54h102v21H259zm340-162h102v21H599zm0 54h102v21H599zm0 54h102v21H599zm0 54h102v21H599z"/>
+  </g>
+  <circle cx="480" cy="228" r="205" fill="url(#light)"/><path d="M415 602h130" stroke="#88735e" stroke-width="13"/>
+</svg>

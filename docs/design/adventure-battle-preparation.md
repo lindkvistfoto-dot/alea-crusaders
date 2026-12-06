@@ -1,6 +1,6 @@
 # Äventyrsvyn: stridsförberedelse utan kartbyte
 
-Det här är första delen. Migrationen tillför ett privat utkast per aktivt
+Det här är första delen. Migrationen tillför ett privat utkast per karta i ett aktivt
 spelmöte; den ändrar inte befintlig strid, utforskningsvy eller spelardata.
 SL Control Board har ingången **Öppna stridskarta**. Den anropar
 utkastfunktionerna och visar en separat kartvy för figurplacering, med
@@ -11,8 +11,11 @@ Den anropar inte DEV-databasen eller den riktiga kampanjen.
 
 - `read_adventure_battle_preparation(campaign, session)` läser SL:s utkast.
 - `save_adventure_battle_preparation(campaign, session, map, revision, figures)`
-  sparar hela uppställningen. Revision 0 öppnar första kartan. Positiv revision
-  krävs för senare ändringar. En äldre flik måste läsa om innan den sparar.
+  ersätts av `save_adventure_battle_preparation_for_map` i klienten. En äldre flik måste ladda om.
+- `read_adventure_battle_preparation_for_map(campaign, session, map)` läser
+  kartans eget utkast vid kartbyte. Revision 0 skapar kartans första
+  uppställning. Positiv revision gäller endast senare ändringar på samma karta.
+  När SL öppnar dialogen från början väljs senast sparade karta.
 - Utkastet är inte en strid eller en ny uppsättning utforskningsfigurer. Det
   innehåller endast en kartreferens och separata startpositioner med synlighet.
   Endast behörig SL/admin får läsa eller ändra det. Spelare får inte veta att
