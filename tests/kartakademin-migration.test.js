@@ -41,6 +41,7 @@ it('keeps map settings and party position changes atomic and protects access by 
     `);
     await db.exec(migration);
     await db.exec(readFileSync(new URL('../supabase/migrations/20261121143000_kartakademin_light_surfaces.sql', import.meta.url), 'utf8'));
+    await db.exec(readFileSync(new URL('../supabase/migrations/20261206233000_kartakademin_outdoor_ambient.sql', import.meta.url), 'utf8'));
     const config = {
       version: 1, darkness: .7, pixelsPerMeter: 40, north: 115,
       secretObjects: ['hidden'],
@@ -92,6 +93,20 @@ it('keeps map settings and party position changes atomic and protects access by 
     expect(display.lightingModel).toBe('painted');
     expect(display.visibleFaces).toEqual([{points:visible.points,face:visible.face}]);
     expect(display.geometry).toEqual([]);
+    expect(display.darkness).toBe(.7); // Existing maps without an environment retain their setting.
+    await db.exec("set test.role = 'gm'");
+    await save(2, [], {...config, environment:'outdoor'});
+    const savedOutdoor = (await db.query('select configuration from campaign_map_academy')).rows[0].configuration;
+    expect(savedOutdoor.darkness).toBe(.7); // Ignored at render time, not overwritten.
+    await db.exec("set test.role = 'member'");
+    const outdoors = (await render()).rows[0].data;
+    expect(outdoors.darkness).toBe(0);
+    expect(outdoors.freeSight).toEqual(data.freeSight);
+    expect(outdoors.geometry).toEqual([]);
+    await db.exec("set test.role = 'gm'");
+    await save(3, [], {...config, environment:'underground'});
+    await db.exec("set test.role = 'member'");
+    expect((await render()).rows[0].data.darkness).toBe(.7);
     await expect(save(1, [])).rejects.toThrow(/ändrats/);
     await db.exec("set test.role = 'outsider'");
     expect((await render()).rows).toEqual([{ data: null }]);
