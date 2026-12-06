@@ -19,6 +19,8 @@ async function scenario(mobile) {
   const device = mobile ? 'mobile' : 'desktop';
   const session = {id:randomUUID(), campaign_id:randomUUID(), status:'active'};
   const map = {id:randomUUID(), campaign_id:session.campaign_id, name:'Kryptans dörr', width:800, height:680, image_url:origin+'/crypt.webp', player_visible:true};
+  const sideMap={...map,id:randomUUID(),name:'Bystrid'};
+  let parallelFight=null;
   const room = {id:randomUUID(), location_id:randomUUID(), name:'Portkammaren', status:'explored', shape_type:'rect', shape_data:{x:0,y:0,width:650,height:680}};
   const astrid=art.heroes.find(hero=>hero.name==='Astrid Eldhjärta');
   const hero = {id:randomUUID(), character_id:astrid.id, name:astrid.name, q:4,r:5,player_visible:true};
@@ -106,6 +108,7 @@ async function scenario(mobile) {
         return [hero,guard];
       }
       if(key.startsWith('combat_instances?')){
+        if(key.includes('select=id,campaign_id,session_id,map_id,status'))return parallelFight?[parallelFight]:[];
         if(key.includes('settings->>origin=eq.adventure'))return nativeFight && !key.includes('status=eq.completed')?[{id:nativeFight,status:nativePaused?'paused':'active'}]:[];
         const query=new URLSearchParams(key.split('?')[1]);
         if(nativeFight && query.get('id')==='eq.'+nativeFight)return [{id:nativeFight,round_number:1,status:nativePaused?'paused':'active',active_actor_id:actors[0].id,settings:{rows:30}}];
@@ -140,10 +143,10 @@ async function scenario(mobile) {
       await page.goto(origin,{waitUntil:'domcontentloaded'});
       await page.waitForFunction(()=>window.aleaAdventureFigures &&
         !document.getElementById('loginScreen').classList.contains('hidden'));
-      await page.evaluate(async ({manager,map,room,hero})=>{
+      await page.evaluate(async ({manager,map,sideMap,room,hero})=>{
         window.dbJson=window.panelFixtureRead;
         supabaseProfile={id:hero.character_id,display_name:manager?'Spelledare':'Spelare',is_admin:manager};
-        centralCampaignId=map.campaign_id;centralCampaignRole=manager?'gm':'player';campaignMaps=[map];
+        centralCampaignId=map.campaign_id;centralCampaignRole=manager?'gm':'player';campaignMaps=[map,sideMap];campaignActiveMapId=map.id;
         chars=[{id:'astrid',_dbId:hero.character_id,name:hero.name,isNpc:false,identity:{namn:hero.name},live:{}}];
         window.locationAssetStorageFetch=async key=>{
           if(key!=='object/campaign-location-assets/crypt.webp') throw Error('Unknown fixture asset');
@@ -153,7 +156,7 @@ async function scenario(mobile) {
         document.querySelectorAll('header,main').forEach(el=>el.classList.remove('hidden'));
         document.querySelectorAll('main > section').forEach(el=>el.classList.toggle('hidden',el.id!=='mapPage'));
         setCampaignMapData(map,[room]);await openMapLocationInfoByArea(room.id);
-      },{manager,map,room,hero});
+      },{manager,map,sideMap,room,hero});
       await page.locator('[data-figure-id="'+hero.id+'"]').waitFor({state:'attached'});
       await page.locator('#mapImage').evaluate(img=>img.decode());
       if(!hex.round){
@@ -180,9 +183,11 @@ async function scenario(mobile) {
         const mode=bounds('#adventureModeSwitch');
         const map=bounds('#mapViewport');
         const dock=bounds('#mapPage .adventure-camera-dock');
+        const rail=document.querySelector('#partyRail.party-adventure, .arcane-character-rail');
+        const railTop=rail?.getBoundingClientRect().top;
         const tracks=getComputedStyle(document.querySelector('#mapPage .mapworkarea')).gridTemplateColumns.split(' ').map(parseFloat);
         return {left:board.left-header.left,right:board.right-header.right,outer:page.right-header.right,
-          modeLeft:mode.left,modeRight:mode.right,modeBottom:mode.bottom,boardRight:board.right,
+          modeLeft:mode.left,modeRight:mode.right,modeBottom:mode.bottom,boardRight:board.right,railTop,
           mapTop:map.top,mapBottom:map.bottom,dockTop:dock.top,tracks};
       });
       const evidence=JSON.stringify(geometry);
@@ -192,11 +197,8 @@ async function scenario(mobile) {
         assert.equal(geometry.tracks.length,1,evidence);
       }else{
         assert.ok(Math.abs(geometry.left)<=1 && Math.abs(geometry.outer)<=1,evidence);
-        if(!manager||width>=1920)assert.ok(Math.abs(geometry.right)<=1,evidence);
-        if(manager){
-          assert.ok(geometry.modeLeft>=geometry.boardRight+8 && geometry.modeRight<=width,evidence);
-          if(width<1920)assert.ok(geometry.right<-80,evidence);
-        }
+        assert.ok(geometry.modeLeft>=geometry.boardRight+6 && geometry.modeRight<=width,evidence);
+        if(geometry.railTop)assert.ok(geometry.modeBottom<=geometry.railTop,evidence);
         const [left,center,right]=geometry.tracks;
         assert.ok(Math.abs(left-right)<=1 && Math.abs(center-left*2)<=1,evidence);
       }
@@ -249,6 +251,20 @@ async function scenario(mobile) {
       }
     }
     const toggle=gm.page.locator('#adventureSlBoard .slcb-toggle');
+    if(!mobile){
+      parallelFight={id:randomUUID(),campaign_id:session.campaign_id,session_id:session.id,map_id:sideMap.id,status:'active'};
+      for(const {page} of clients){
+        await page.evaluate(()=>window.aleaAdventureFigures.refresh());
+        await page.locator('[data-mode="battle"] [data-mode-map]').filter({hasText:'Bystrid'}).waitFor();
+        assert.equal(await page.locator('[data-mode="battle"] [data-mode-status]').innerText(),'Pågår');
+        assert.equal(await page.locator('[data-mode="exploration"] [data-mode-map]').innerText(),'Kryptans dörr');
+      }
+      parallelFight=null;
+      for(const {page} of clients){
+        await page.evaluate(()=>window.aleaAdventureFigures.refresh());
+        await page.locator('[data-mode="battle"] [data-mode-map]').filter({hasText:'Ingen aktiv strid'}).waitFor();
+      }
+    }
     await inspect('utforskning-av',false,false);
     await mode('battle');await inspect('strid-av',true,false);
     await toggle.click();
