@@ -1,0 +1,211 @@
+import { isId, query } from './data.js';
+
+const bucket='campaign-location-assets';
+const imageFields='id,campaign_id,title,storage_bucket,storage_path,mime_type';
+const medalFields='id,campaign_id,name,description,image_asset_id';
+const typeOk=/^image\/(?:png|jpeg|webp)$/;
+const node=(tag,text,cls)=>Object.assign(document.createElement(tag),{
+  ...(text!=null ? {textContent:text}:{}),...(cls ? {className:cls}:{})
+});
+const button=(text,action,cls='cb-button')=>{
+  const el=node('button',text,cls);el.type='button';el.addEventListener('click',action);return el;
+};
+const filter=(campaign,rest={})=>({campaign_id:'eq.'+campaign,...rest});
+const matchScope=(scope)=>typeof centralReady!=='undefined' && centralReady &&
+  scope.id===centralCampaignId && scope.user===supabaseSession?.user?.id;
+const canEdit=(scope)=>matchScope(scope) && typeof canManageCampaignMaps==='function' && canManageCampaignMaps();
+const assertScope=(scope,write=false)=>{
+  if(!(write ? canEdit(scope):matchScope(scope))) throw Error('Kampanjen eller behörigheten har ändrats.');
+};
+const rest=(scope,path,options)=>{
+  assertScope(scope,!!options?.method);
+  return dbJson(path,options);
+};
+const pathSafe=(path,id)=>typeof path==='string' && !/[\\\u0000-\u001f]/.test(path) && path.startsWith(id+'/') &&
+  path.split('/').every(part=>part && part!=='.' && part!=='..');
+export const imageInCampaign=(image,id)=>image?.campaign_id===id && isId(image.id) &&
+  image.storage_bucket===bucket && pathSafe(image.storage_path,id) && (!image.mime_type || typeOk.test(image.mime_type));
+export const medalInCampaign=(medal,id)=>isId(medal?.id) && (medal.campaign_id==null || medal.campaign_id===id);
+export const readSlots=(get,id)=>get(query('campaign_presentation',filter(id,{select:'poster_image_id,banner_image_id,medal_id',limit:1}))).then(rows=>rows?.[0]??null);
+export const imageAt=(get,id,selected)=>isId(selected) ? get(query('campaign_images',filter(id,{id:'eq.'+selected,select:imageFields,limit:1})))
+  .then(rows=>rows.find(image=>image.id===selected && imageInCampaign(image,id))??null):Promise.resolve(null);
+export const medalsFor=async(get,id,selected)=>{
+  if(selected && !isId(selected))return [];
+  const rows=await get(query('arcane_trophy_public_definitions',{select:medalFields,category:'eq.medal',status:'eq.active',
+    visibility:'eq.public',or:'(campaign_id.is.null,campaign_id.eq.'+id+')',order:'name.asc',...(selected ? {id:'eq.'+selected,limit:1}:{})}));
+  return rows.filter(m=>medalInCampaign(m,id) && (!selected || m.id===selected));
+};
+export const presentationPayload=(id,description,poster,banner,medal)=>{
+  if(!isId(id) || [poster,banner,medal].some(value=>value && !isId(value))) throw Error('Ogiltig kampanjkoppling.');
+  return {p_campaign_id:id,p_description:description,p_poster_image_id:poster||null,p_banner_image_id:banner||null,p_medal_id:medal||null};
+};
+export async function uploadImage(scope,file){
+  assertScope(scope,true);
+  if(!file || !typeOk.test(file.type) || !file.size || file.size>20*1024*1024)
+    throw Error('Välj PNG, JPEG eller WebP, högst 20 MB.');
+  const path=scope.id+'/library/'+crypto.randomUUID()+'-'+file.name.replace(/[^a-zA-Z0-9._-]/g,'_').slice(-140);
+  const object='object/'+bucket+'/'+encodeStoragePath(path);
+  const uploaded=await locationAssetStorageFetch(object,{method:'POST',headers:{'Content-Type':file.type,'x-upsert':'false'},body:file});
+  if(!uploaded.ok)throw Error('Uppladdningen misslyckades ('+uploaded.status+').');
+  assertScope(scope,true);
+  const rows=await rest(scope,'campaign_images',{method:'POST',body:JSON.stringify({
+    campaign_id:scope.id,title:file.name.replace(/\.[^.]+$/,'')||'Kampanjbild',storage_bucket:bucket,storage_path:path,mime_type:file.type,source:'upload'
+  })});
+  const image=rows?.[0];
+  if(!imageInCampaign(image,scope.id)) throw Error('Bilden kunde inte registreras.');
+  return image;
+}
+async function imageUrl(scope,image){
+  if(!imageInCampaign(image,scope.id))return '';
+  assertScope(scope);
+  const response=await locationAssetStorageFetch('object/'+bucket+'/'+encodeStoragePath(image.storage_path),{method:'GET',signal:AbortSignal.timeout(10000)});
+  if(!response.ok)return '';
+  const blob=await response.blob();
+  assertScope(scope);
+  return typeOk.test(blob.type) ? URL.createObjectURL(blob):'';
+}
+async function medalUrl(medal){
+  const key=medal?.image_asset_id;
+  if(!key)return '';
+  const images=await window.ArcaneAwardRenderer?.trophyImageUrls?.([key]);
+  return images?.get(key)||'';
+}
+export async function bookPresentation(scope,campaignTitle,get){
+  const slots=await readSlots(get,scope.id);
+  if(!slots)return null;
+  const [banner,medals]=await Promise.all([
+    imageAt(get,scope.id,slots.banner_image_id),
+    slots.medal_id ? medalsFor(get,scope.id,slots.medal_id):[]
+  ]);
+  const medal=medals[0]??null;
+  const [bannerUrl,art]=await Promise.all([imageUrl(scope,banner),medalUrl(medal)]);
+  if(!matchScope(scope)){if(bannerUrl)URL.revokeObjectURL(bannerUrl);return null;}
+  return {bannerUrl,medal:medal&&{...medal,art},campaignTitle};
+}
+
+let entry,poster,posterUrl='',scopeKey='',admin,adminLink,adminTimer,generation=0,onOpen;
+function resetPoster(){
+  poster?.remove();poster=null;
+  if(posterUrl)URL.revokeObjectURL(posterUrl);posterUrl='';
+  if(entry)entry.hidden=false;
+}
+async function updatePoster(scope,seq){
+  const get=path=>rest(scope,path);
+  try{
+    const slots=await readSlots(get,scope.id);
+    if(seq!==generation || !matchScope(scope) || !slots?.poster_image_id)return;
+    const [image,campaign]=await Promise.all([
+      imageAt(get,scope.id,slots.poster_image_id),
+      get(query('campaigns',{id:'eq.'+scope.id,select:'id,name',limit:1})).then(rows=>rows.find(row=>row.id===scope.id))
+    ]);
+    if(!image || !campaign || seq!==generation || !matchScope(scope))return;
+    const url=await imageUrl(scope,image);if(!url)return;
+    if(seq!==generation || !matchScope(scope)){URL.revokeObjectURL(url);return;}
+    posterUrl=url;
+    poster=button('',onOpen,'cb-campaign-poster');
+    const art=node('img');art.src=url;art.alt='';
+    poster.append(art,node('span','Aktuell kampanj','cb-poster-label'),node('strong',campaign.name),node('span','Öppna kampanjboken','cb-poster-cta'));
+    entry?.after(poster);if(entry)entry.hidden=true;
+  }catch{ /* Preview remains usable when the migration or media is absent. */ }
+}
+function select(label,rows,selected,empty){
+  const wrap=node('label',label),el=node('select');
+  el.add(new Option(empty,''));
+  for(const item of rows)el.add(new Option(item.title||item.name||'Namnlös',item.id));
+  const unknown=selected && !rows.some(item=>item.id===selected);
+  if(unknown){const option=new Option('Tidigare koppling är inte längre valbar',selected);option.disabled=true;el.add(option);}
+  el.value=selected||'';wrap.append(el);return {wrap,el,unknown};
+}
+function openAdmin(scope){
+  if(!canEdit(scope))return;
+  if(admin?.open)return;
+  admin=node('dialog',null,'cb-campaign-settings');
+  admin.setAttribute('aria-label','Kampanjpresentation');
+  document.body.append(admin);
+  admin.addEventListener('close',()=>{admin.remove();clearInterval(adminTimer);admin=null;},{once:true});
+  adminTimer=setInterval(()=>{if(!canEdit(scope))admin?.close();},250);
+  const heading=node('h2','Kampanjpresentation');
+  const close=button('Stäng',()=>admin?.close());
+  const notice=node('p','Hämtar kampanjens inställningar…','cb-status');notice.setAttribute('role','status');
+  admin.append(heading,notice,close);admin.showModal();
+  void loadSettings();
+  async function loadSettings(){
+    const get=path=>rest(scope,path);
+    try{
+      const [campaigns,slots,images,medals]=await Promise.all([
+        get(query('campaigns',{id:'eq.'+scope.id,select:'id,name,description',limit:1})),
+        readSlots(get,scope.id),get(query('campaign_images',filter(scope.id,{select:imageFields,order:'title.asc'}))),
+        medalsFor(get,scope.id)
+      ]);
+      if(!canEdit(scope)||!admin?.open)return;
+      const campaign=campaigns.find(row=>row.id===scope.id);
+      if(!campaign)throw Error('Kampanjen kan inte läsas.');
+      heading.textContent='Kampanjpresentation: '+campaign.name;
+      const form=node('form',null,'cb-settings-form');
+      const description=node('textarea');description.value=campaign.description||'';description.rows=4;
+      const descriptionLabel=node('label','Kampanjbeskrivning');descriptionLabel.append(description);
+      const safeImages=images.filter(i=>imageInCampaign(i,scope.id));
+      const poster=select('Affischbild på förstasidan',safeImages,slots?.poster_image_id,'Ingen affischbild');
+      const banner=select('Banner i Kampanjboken',safeImages,slots?.banner_image_id,'Ingen bokbanner');
+      const medal=select('Befintlig medalj från Troférummet',medals,slots?.medal_id,'Ingen kampanjmedalj');
+      const save=node('button','Spara kampanjpresentation','cb-button');save.type='submit';
+      const upload=(target,caption)=>{
+        const wrap=node('label',caption);const file=node('input');file.type='file';file.accept='image/png,image/jpeg,image/webp';wrap.append(file);
+        file.onchange=async()=>{
+          if(!file.files[0] || save.disabled)return;
+          save.disabled=true;notice.textContent='Laddar upp bilden…';
+          try{
+            const row=await uploadImage(scope,file.files[0]);
+            if(!canEdit(scope)||!form.isConnected)return;
+            for(const field of [poster,banner])field.el.add(new Option(row.title,row.id));
+            target.el.value=row.id;notice.textContent='Bilden finns i biblioteket. Spara för att visa den för kampanjens spelare.';
+          }catch(error){if(form.isConnected)notice.textContent=error.message;}
+          finally{file.value='';save.disabled=false;}
+        };
+        return wrap;
+      };
+      form.append(descriptionLabel,poster.wrap,upload(poster,'Ladda upp affischbild'),banner.wrap,upload(banner,'Ladda upp bokbanner'),medal.wrap,
+        node('p',medals.length?'Kopplingen visar medaljen i boken men delar inte ut den.':'Ingen befintlig medalj är tillgänglig för den här kampanjen.','cb-caption'),save);
+      form.onsubmit=async ev=>{
+        ev.preventDefault();if(save.disabled)return;save.disabled=true;notice.textContent='Sparar…';
+        try{
+          const payload=presentationPayload(scope.id,description.value,poster.el.value,banner.el.value,medal.el.value);
+          for(const [field,item] of [[poster,payload.p_poster_image_id],[banner,payload.p_banner_image_id],[medal,payload.p_medal_id]]){
+            if(item && [...field.el.options].find(o=>o.value===item)?.disabled)throw Error('Välj bort den tidigare otillgängliga kopplingen före sparning.');
+          }
+          const result=await rest(scope,'rpc/save_campaign_presentation',{method:'POST',body:JSON.stringify(payload)});
+          if(result!==scope.id)throw Error('Kunde inte verifiera att kampanjen sparades.');
+          if(!canEdit(scope)||!form.isConnected)return;
+          notice.textContent='Kampanjpresentationen sparades.';
+          resetPoster();void updatePoster(scope,++generation);
+        }catch(error){if(form.isConnected)notice.textContent=error.message;}
+        finally{save.disabled=false;}
+      };
+      notice.textContent='Valda bilder blir synliga för kampanjens spelare när du sparar.';
+      admin.append(form);
+    }catch{if(admin?.open)notice.textContent='Kampanjinställningarna gick inte att läsa. DEV behöver stöd för kampanjpresentation.';}
+  }
+}
+export function syncPresentation(scope,bookEntry,openBook){
+  entry=bookEntry;onOpen=openBook;
+  const key=scope ? scope.user+'/'+scope.id : '';
+  if(key!==scopeKey){
+    scopeKey=key;resetPoster();
+    if(!scope){if(admin?.open)admin.close();if(entry)entry.hidden=true;}
+    if(scope)void updatePoster(scope,++generation);
+    else ++generation;
+  }
+  if(entry)entry.hidden=!scope||!!poster;
+  const management=document.querySelector('[data-admin-section="campaigns"]');
+  const allowed=scope&&canEdit(scope);
+  for(const [index,host] of [management,document.getElementById('landing')].entries()){
+    const id='cb-settings-entry-'+index;
+    let el=document.getElementById(id);
+    if(allowed&&host&&!el){
+      el=button('Kampanjpresentation',()=>{if(currentSettingsScope)openAdmin(currentSettingsScope);});el.id=id;host.append(el);
+    }
+    if(el)el.hidden=!allowed || (index===1 && !!window.activeUser?.()?.admin);
+  }
+  currentSettingsScope=allowed ? scope:null;
+}
+let currentSettingsScope=null;
