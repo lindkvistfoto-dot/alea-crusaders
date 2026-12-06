@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Alea Crusaders · Förhandsvisning av kartdimma</title>
+<style>
+:root{color-scheme:dark;font:16px system-ui,sans-serif;background:#14120f;color:#f8eaca}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse at top,#352929,#15120f 65%)}
+main{width:min(980px,100%);margin:auto;padding:clamp(14px,4vw,36px)}
+header{display:flex;justify-content:space-between;align-items:end;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+h1{font:700 clamp(1.7rem,4vw,2.7rem) Georgia,serif;margin:.3rem 0 0}
+.eyebrow{margin:0;color:#d4a961;text-transform:uppercase;letter-spacing:.15em;font-size:.75rem}
+small{color:#c8b487}
+.board{overflow:auto;max-height:68vh;border:2px solid #a87c44;border-radius:13px;background:#000;box-shadow:0 12px 26px #0009,inset 0 0 0 3px #20150e}
+.track{position:relative;min-width:100%;aspect-ratio:960/700}
+.track canvas,.track svg{display:block;width:100%;height:100%;position:absolute;inset:0}
+.track svg{pointer-events:none}
+.controls,.legend{display:flex;align-items:center;gap:10px 15px;flex-wrap:wrap;margin-top:12px}
+button{font:inherit;background:#30251a;color:#ffe8bc;border:1px solid #a87c44;border-radius:8px;min-height:44px;padding:.4rem .8rem;cursor:pointer}
+button[aria-pressed=true]{background:#4b3521}
+.legend{color:#ebdab6;font-size:.9rem}
+.legend span{display:inline-flex;align-items:center;gap:.4rem}
+i{border:1px solid #be9b64;display:inline-block;width:15px;height:15px;border-radius:4px}
+p{line-height:1.55;color:#d9c7a6}
+</style>
+</head>
+<body>
+<main>
+<header><div><p class="eyebrow">Alea Crusaders · isolerad preview</p><h1>Outforskad karta</h1></div><small>Testkarta · ingen ändring i Skelettbyn</small></header>
+<div class="board"><div class="track"><canvas width="960" height="700" aria-label="Provkarta: en färgad väg, sepiafärgade kvarter och ett svart okänt område."></canvas><svg viewBox="0 0 960 700" aria-hidden="true"></svg></div></div>
+<div class="controls" aria-label="Förhandsvisningens kontroller">
+<button id="reset">Hela kartan</button><button id="zoom">Zooma in</button><button id="labels" aria-pressed="true">Markörer: på</button>
+</div>
+<div class="legend"><span><i style="background:#000"></i>Okänd</span><span><i style="background:#ad8558"></i>Outforskad</span><span><i style="background:linear-gradient(120deg,#5f7850,#d69054)"></i>Utforskad</span></div>
+<p>Outforskat är synligt i sepia. Frågetecken och text visar status, men öppnar ingen platsinformation.</p>
+<noscript><p>Aktivera JavaScript för att se kartprovet.</p></noscript>
+</main>
+<script type="module" src="./demo.js"></script>
+</body></html>

@@ -135,7 +135,8 @@ export default defineConfig({
     ...((isDevelopmentBuild || (cloudflareBranch && cloudflareBranch !== "main"))
       ? { rollupOptions: { input: { index: resolve("index.html"),
           trophyAtmosphere: resolve("dev-tests/trophy-atmosphere/index.html"),
-          adventureBattleSetup: resolve("dev-tests/adventure-battle-setup/index.html") } } }
+          adventureBattleSetup: resolve("dev-tests/adventure-battle-setup/index.html"),
+          adventureSepiaDemo: resolve("dev-tests/adventure-sepia-demo/index.html") } } }
       : {}),
   },
 });
