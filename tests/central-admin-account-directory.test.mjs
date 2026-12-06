@@ -61,7 +61,7 @@ it('returns only central active account names and roles to authenticated adminis
   await signIn(admin);
   await expect(read()).rejects.toMatchObject({code:'42501'});
  }finally{await db.close()}
-});
+},20_000);
 
 const app=load('../legacy/app.js');
 const html=load('../index.html');

@@ -1,7 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="800">
-<defs><pattern id="planks" width="160" height="36" patternUnits="userSpaceOnUse"><rect width="160" height="36" fill="#a4774e"/><path d="M0 0h160M0 18h160M40 0v18m80 0v18" stroke="#66482f" stroke-width="2"/><path d="M15 7q35 5 71 0m-14 20q23-5 67-1" fill="none" stroke="#b88a5b" stroke-width="2"/></pattern><pattern id="stone" width="32" height="32" patternUnits="userSpaceOnUse"><rect width="32" height="32" fill="#72695c"/><path d="M0 0h32M0 16h32M16 0v16M1 16v16" stroke="#433f39" stroke-width="3"/></pattern></defs>
-<rect width="1100" height="800" fill="#282723"/><rect x="35" y="50" width="1030" height="700" fill="url(#planks)" stroke="url(#stone)" stroke-width="28"/>
-<path d="M550 65V351m0 91v294" stroke="#453a2e" stroke-width="24"/><path d="M550 65V351m0 91v294" stroke="url(#stone)" stroke-width="16"/>
-<rect x="100" y="98" width="250" height="35" fill="#5d432e" stroke="#b38e63" stroke-width="5"/><rect x="660" y="560" width="230" height="120" fill="#65413b" stroke="#bd9565" stroke-width="8"/>
-<g fill="none" stroke="#c5a477" stroke-width="4"><path d="M670 570h210v100H670Z"/><path d="m775 580 48 40-48 40-48-40Z"/></g>
-</svg>
