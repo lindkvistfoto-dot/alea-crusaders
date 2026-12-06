@@ -54,6 +54,19 @@ describe('distant overview visibility',()=>{
   expect(read(20)).not.toEqual([140,70,50,255]);
   expect(read(20)).not.toEqual([0,0,0,255]);
  });
+ it('keeps recognizable details in lightly softened known areas at overview resolution',()=>{
+  const width=1535,height=8;
+  const image={width,height,data:new Uint8Array(width*height*4)};
+  for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+   const level=x>=4&&x<8?230:30;
+   image.data.set([level,level,level,255],(y*width+x)*4);
+  }
+  redactRaster(image,[area('unexplored',0,width)]);
+  const read=x=>[...image.data.slice(x*4,x*4+4)];
+  expect(read(5)[0]).toBeGreaterThan(180);
+  expect(read(1)[0]).toBeLessThan(80);
+  expect(read(5)[0]).toBeGreaterThan(read(5)[2]); // keep sepia
+ });
  it('treats a new unrecognized status as hidden even if the legacy flag says explored',()=>{
   expect(raster([{...room,status:'future'}])(2,2)).toEqual([0,0,0,255]);
  });
