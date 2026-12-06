@@ -47,17 +47,45 @@ function renderAdminCombatSceneList(){
  el.innerHTML=campaignCombatScenes.length?campaignCombatScenes.map(scene=>'<div class="admin-event-row"><div class="event-scene-copy"><b>'+escAttr(scene.name||'Stridsscen')+'</b><small>'+escAttr(combatSceneMeta(scene))+'</small></div><div class="admin-event-actions"><button class="smallbtn" type="button" onclick="openCampaignCombatSceneEditor(\''+scene.id+'\')" title="Redigera stridsscen">✎</button><button class="deletebtn" type="button" onclick="deleteCampaignCombatScene(\''+scene.id+'\')" title="Ta bort stridsscen">×</button></div></div>').join(''):'<div class="content-empty">Inga stridsscener ännu.</div>'
 }
 async function refreshAdminCombatScenes(){await loadCampaignCombatScenes();renderAdminCombatSceneList();renderAdminOverviewCounts()}
-async function deleteCampaignCombatScene(sceneId){
- let scene=campaignCombatScenes.find(x=>x.id===sceneId);
- if(!await askConfirm('Ta bort stridsscen','Vill du ta bort '+(scene?.name||'stridsscenen')+'? Hexterräng, kombatanter och eventuell direktuppladdad stridsbild tas också bort.','Ta bort',true))return;
- try{
-  let backgroundPath=scene?.background_image_path||'';
-  await dbJson('campaign_combat_scenes?id=eq.'+encodeURIComponent(sceneId),{method:'DELETE',headers:{'Prefer':'return=minimal'}});
-  if(backgroundPath)await deleteCombatSceneStoredImage(backgroundPath).catch(e=>console.warn('Kunde inte rensa stridsbild efter scenborttagning',e));
-  campaignCombatScenes=campaignCombatScenes.filter(x=>x.id!==sceneId);renderAdminCombatSceneList();renderAdminOverviewCounts();await refreshAdminCombatScenes()
- }catch(e){alert('Kunde inte ta bort stridsscenen: '+e.message)}
+function captureCampaignSceneScope(){
+ const campaign=centralCampaignId,account=activeUser()?.id;
+ return campaign&&account&&account===supabaseSession?.user?.id&&canManageCampaignMaps()?Object.freeze({campaign,account}):null;
 }
+function campaignSceneScopeCurrent(scope){
+ return Boolean(scope&&scope.campaign===centralCampaignId&&scope.account===activeUser()?.id&&
+  scope.account===supabaseSession?.user?.id&&canManageCampaignMaps());
+}
+function campaignSceneDraftCurrent(st){
+ return Boolean(st&&eventCombatEditorState===st&&campaignSceneScopeCurrent(st.scope));
+}
+function campaignSceneQuery(scope,sceneId){
+ return 'campaign_combat_scenes?campaign_id=eq.'+encodeURIComponent(scope.campaign)+'&id=eq.'+encodeURIComponent(sceneId);
+}
+async function deleteCampaignCombatScene(sceneId){
+ const scope=captureCampaignSceneScope();
+ if(!scope)return;
+ const scene=campaignCombatScenes.find(row=>row.id===sceneId&&row.campaign_id===scope.campaign);
+ if(!scene)return;
+ if(!await askConfirm('Ta bort stridsscen','Vill du ta bort '+scene.name+'? Hexterräng, kombatanter och eventuell direktuppladdad stridsbild tas också bort.','Ta bort',true)||!campaignSceneScopeCurrent(scope))return;
+ try{
+  const rows=await dbJson(campaignSceneQuery(scope,sceneId)+'&select=id,campaign_id,background_image_path',
+   {method:'DELETE',headers:{Prefer:'return=representation'}});
+  if(!campaignSceneScopeCurrent(scope))return;
+  const removed=(rows||[]).find(row=>row.id===sceneId&&row.campaign_id===scope.campaign);
+  if(!removed)throw Error('Stridsscenen är inte längre tillgänglig i vald kampanj.');
+  const path=removed.background_image_path;
+  if(path?.startsWith(scope.campaign+'/'+sceneId+'/'))await deleteCombatSceneStoredImage(path)
+   .catch(e=>console.warn('Kunde inte rensa stridsbild efter scenborttagning',e));
+  if(!campaignSceneScopeCurrent(scope))return;
+  campaignCombatScenes=campaignCombatScenes.filter(x=>x.id!==sceneId);renderAdminCombatSceneList();renderAdminOverviewCounts();await refreshAdminCombatScenes();
+ }catch(e){if(campaignSceneScopeCurrent(scope))alert('Kunde inte ta bort stridsscenen: '+e.message)}
+}
+let campaignSceneOpenVersion=0;
 async function openCampaignCombatSceneEditor(sceneId,presetEventId){
+ const scope=captureCampaignSceneScope();
+ if(!scope)return;
+ const version=++campaignSceneOpenVersion;
+ const current=()=>version===campaignSceneOpenVersion&&campaignSceneScopeCurrent(scope)&&!$('adminEditor').classList.contains('hidden');
  let existingSceneId=sceneId||'',isNew=!existingSceneId,draftSceneId=existingSceneId||crypto.randomUUID();
  $('adminEditorTitle').textContent=(isNew?'Lägg till':'Redigera')+' stridsscen';
  $('adminEditorBody').innerHTML='<div class="content-empty">Laddar stridsscen…</div>';
@@ -65,21 +93,26 @@ async function openCampaignCombatSceneEditor(sceneId,presetEventId){
  $('adminEditor').classList.remove('hidden');
  try{
   let cfg=null,hexRows=[],combatantRows=[];
-  let characterRows=await dbJson('characters?campaign_id=eq.'+encodeURIComponent(centralCampaignId)+'&select=id,name,is_npc,combat_icon_path&order=name.asc');
   if(existingSceneId){
-   let rows=await Promise.all([
-    dbJson('campaign_combat_scenes?id=eq.'+encodeURIComponent(existingSceneId)+'&campaign_id=eq.'+encodeURIComponent(centralCampaignId)+'&select=*&limit=1'),
-    dbJson('campaign_combat_scene_hexes?scene_id=eq.'+encodeURIComponent(existingSceneId)+'&select=id,q,r,movement_mode,sight_mode,movement_cost,notes'),
-    dbJson('campaign_combat_scene_combatants?scene_id=eq.'+encodeURIComponent(existingSceneId)+'&select=*&order=sort_order.asc,name.asc')
-   ]);
-   cfg=rows[0]?.[0]||null;if(!cfg)throw new Error('Stridsscenen finns inte längre.');
-   hexRows=rows[1]||[];combatantRows=rows[2]||[]
+   const scenes=await dbJson(campaignSceneQuery(scope,existingSceneId)+'&select=*&limit=1');
+   if(!current())return;
+   cfg=scenes?.find(row=>row.id===existingSceneId&&row.campaign_id===scope.campaign)||null;
+   if(!cfg)throw new Error('Stridsscenen finns inte längre i vald kampanj.');
   }
+  const campaign='campaign_id=eq.'+encodeURIComponent(scope.campaign), scene='scene_id=eq.'+encodeURIComponent(existingSceneId);
+  let [characterRows,terrain,actors]=await Promise.all([
+   dbJson('characters?'+campaign+'&select=id,name,is_npc,combat_icon_path&order=name.asc'),
+   existingSceneId?dbJson('campaign_combat_scene_hexes?'+scene+'&select=id,q,r,movement_mode,sight_mode,movement_cost,notes'):[],
+   existingSceneId?dbJson('campaign_combat_scene_combatants?'+campaign+'&'+scene+'&select=*&order=sort_order.asc,name.asc'):[]
+  ]);
+  if(!current())return;
+  hexRows=terrain||[];combatantRows=(actors||[]).filter(row=>row.campaign_id===scope.campaign&&row.scene_id===existingSceneId);
   let locationId=cfg?.location_id||'',backgroundPath=cfg?.background_image_path||'',availableMaps=combatSceneAvailableMaps(locationId);
+  if(backgroundPath&&!backgroundPath.startsWith(scope.campaign+'/'+existingSceneId+'/'))throw Error('Stridsbilden tillhör inte den valda scenen.');
   let mapId=backgroundPath?'':(cfg?.map_id&&availableMaps.some(m=>m.id===cfg.map_id)?cfg.map_id:'');
   let settings=eventCombatSettings(cfg),hexMap=new Map((hexRows||[]).map(h=>[h.q+','+h.r,{...h}]));
   eventCombatEditorState={
-   sceneId:draftSceneId,isNew,cfg,sceneName:cfg?.name||'',sourceEventId:cfg?.source_event_id||presetEventId||'',locationId,mapId,
+   scope,sceneId:draftSceneId,isNew,cfg,sceneName:cfg?.name||'',sourceEventId:cfg?.source_event_id||presetEventId||'',locationId,mapId,
    backgroundPath,backgroundWidth:Number(cfg?.background_width)||0,backgroundHeight:Number(cfg?.background_height)||0,
    originalBackgroundPath:backgroundPath,pendingUploadPath:'',settings,hexes:hexMap,selected:new Set(),imageUrl:'',dirty:false,
    characters:Array.isArray(characterRows)?characterRows:[],combatIconUrls:new Map(),
@@ -89,9 +122,11 @@ async function openCampaignCombatSceneEditor(sceneId,presetEventId){
   };
   renderEventCombatMapEditor();
   await loadEventCombatCombatantIcons();
+  if(!current())return;
   if(backgroundPath)await loadEventCombatEditorBackgroundImage(backgroundPath);
   else if(mapId)await loadEventCombatEditorMapImage(mapId)
  }catch(e){
+  if(!current())return;
   console.error('Kunde inte öppna stridsscenen',e);
   $('adminEditorBody').innerHTML='<div class="content-empty">Kunde inte öppna stridsscenen: '+escAttr(e.message)+'</div>'
  }
@@ -117,16 +152,17 @@ async function getCombatSceneBackgroundUrl(path){
  let url=URL.createObjectURL(blob);mapImageCache.set(cacheKey,{url});return url
 }
 async function handleCombatSceneMapFile(file){
- let st=eventCombatEditorState;if(!file||!st||!centralCampaignId)return;
+ const st=eventCombatEditorState;if(!file||!campaignSceneDraftCurrent(st))return;
  let ext=(String(file.name||'').split('.').pop()||'webp').toLowerCase();
  if(!['png','jpg','jpeg','webp'].includes(ext)){alert('Kartbilden måste vara PNG, JPG eller WEBP.');return}
  if((st.hexes.size||sceneHasCombatantPlacements())&&(st.mapId||st.backgroundPath)){
   let ok=await askConfirm('Byt stridskarta','Terrängmarkeringar och startpositioner är kopplade till hexkoordinater. Vill du byta bakgrundsbild och rensa dem?','Byt karta');
-  if(!ok)return;
+  if(!ok||!campaignSceneDraftCurrent(st))return;
  }
- let path=centralCampaignId+'/'+st.sceneId+'/background-'+crypto.randomUUID()+'.'+ext,previousPending=st.pendingUploadPath;
+ let path=st.scope.campaign+'/'+st.sceneId+'/background-'+crypto.randomUUID()+'.'+ext,previousPending=st.pendingUploadPath;
  try{
   let dim=await readImageDimensions(file);
+  if(!campaignSceneDraftCurrent(st))return;
   let r=await mapStorageFetch('object/combat-scene-maps/'+encodeStoragePath(path),{
    method:'POST',headers:{'Content-Type':file.type||'application/octet-stream','x-upsert':'false'},body:file
   });
@@ -134,24 +170,28 @@ async function handleCombatSceneMapFile(file){
    let data=await r.json().catch(()=>({}));
    throw new Error(data?.message||data?.error||'Uppladdningen av kartbilden misslyckades.')
   }
+  if(!campaignSceneDraftCurrent(st))return;
   if(previousPending&&previousPending!==st.originalBackgroundPath)await deleteCombatSceneStoredImage(previousPending).catch(()=>{});
+  if(!campaignSceneDraftCurrent(st))return;
   st.hexes.clear();st.selected.clear();clearAllSceneCombatantPlacements(false);st.mapId='';
   st.backgroundPath=path;st.backgroundWidth=dim.width;st.backgroundHeight=dim.height;st.pendingUploadPath=path;
   st.imageUrl=URL.createObjectURL(file);st.dirty=true;
   renderEventCombatMapEditor();showBackupToast('✓ Stridsbild uppladdad endast till stridsscenen')
  }catch(e){
   console.error('Kartuppladdning till stridsscen misslyckades',e);
+  if(!campaignSceneDraftCurrent(st))return;
   await deleteCombatSceneStoredImage(path).catch(()=>{});
   alert('Kunde inte ladda upp stridskartan: '+e.message)
  }
 }
 async function removeEventCombatDirectBackground(){
- let st=eventCombatEditorState;if(!st||!st.backgroundPath)return;
+ const st=eventCombatEditorState;if(!campaignSceneDraftCurrent(st)||!st.backgroundPath)return;
  if(st.hexes.size||sceneHasCombatantPlacements()){
   let ok=await askConfirm('Ta bort stridsbild','Vill du ta bort den direktuppladdade bakgrunden? Terrängmarkeringar och startpositioner rensas eftersom de hör till kartans hexnät.','Ta bort',true);
-  if(!ok)return
+  if(!ok||!campaignSceneDraftCurrent(st))return;
  }
  if(st.pendingUploadPath&&st.pendingUploadPath!==st.originalBackgroundPath)await deleteCombatSceneStoredImage(st.pendingUploadPath).catch(()=>{});
+ if(!campaignSceneDraftCurrent(st))return;
  st.backgroundPath='';st.backgroundWidth=0;st.backgroundHeight=0;st.pendingUploadPath='';
  st.hexes.clear();st.selected.clear();clearAllSceneCombatantPlacements(false);st.imageUrl='';st.dirty=true;
  renderEventCombatMapEditor();if(st.mapId)await loadEventCombatEditorMapImage(st.mapId)
@@ -498,14 +538,16 @@ async function changeEventCombatSceneLocation(id){
  st.dirty=true;renderEventCombatMapEditor();if(st.mapId)await loadEventCombatEditorMapImage(st.mapId)
 }
 async function changeEventCombatMap(id){
- let st=eventCombatEditorState;if(!st)return;
+ const st=eventCombatEditorState;if(!campaignSceneDraftCurrent(st))return;
  if(!id){st.mapId='';st.imageUrl='';st.dirty=true;renderEventCombatHexCanvas();return}
  if((st.hexes.size||sceneHasCombatantPlacements())&&(id!==st.mapId||st.backgroundPath)){
   let ok=await askConfirm('Byt stridskarta','Terrängmarkeringar och startpositioner är kopplade till hexkoordinater. Vill du byta karta och rensa dem?','Byt karta');
+  if(!campaignSceneDraftCurrent(st))return;
   if(!ok){renderEventCombatMapEditor();return}
   st.hexes.clear();st.selected.clear();clearAllSceneCombatantPlacements(false)
  }
  if(st.pendingUploadPath&&st.pendingUploadPath!==st.originalBackgroundPath)await deleteCombatSceneStoredImage(st.pendingUploadPath).catch(()=>{});
+ if(!campaignSceneDraftCurrent(st))return;
  st.backgroundPath='';st.backgroundWidth=0;st.backgroundHeight=0;st.pendingUploadPath='';
  st.mapId=id;st.imageUrl='';st.dirty=true;renderEventCombatMapEditor();await loadEventCombatEditorMapImage(id)
 }
@@ -815,34 +857,48 @@ function applyEventCombatTerrain(){
  st.dirty=true;renderEventCombatHexCanvas()
 }
 async function saveEventCombatMapEditor(){
- let st=eventCombatEditorState;if(!st)return;
+ const st=eventCombatEditorState,scope=st?.scope;
+ const current=()=>st===eventCombatEditorState&&campaignSceneScopeCurrent(scope);
+ if(!current())return;
  let name=String($('ecSceneName')?.value||st.sceneName||'').trim();
  if(!name){alert('Namn på stridsscenen måste anges.');return}
  if(!st.mapId&&!st.backgroundPath){alert('Välj en kartbild för stridsscenen.');return}
  try{
   let settings={hex_m:1.5,map_height_m:st.settings.map_height_m,rows:st.settings.rows,hex_scale:st.settings.hex_scale||1,offset_x:st.settings.offset_x,offset_y:st.settings.offset_y,terrain_visibility:'clear'};
   let body={
-   campaign_id:centralCampaignId,source_event_id:st.sourceEventId||null,location_id:st.locationId||null,map_id:st.backgroundPath?null:(st.mapId||null),name:name,hex_orientation:'pointy',settings,
+   source_event_id:st.sourceEventId||null,location_id:st.locationId||null,map_id:st.backgroundPath?null:(st.mapId||null),name:name,hex_orientation:'pointy',settings,
    background_image_path:st.backgroundPath||null,background_width:st.backgroundPath?st.backgroundWidth:null,background_height:st.backgroundPath?st.backgroundHeight:null
   };
   let sceneId=st.sceneId;
-  if(st.isNew)await dbJson('campaign_combat_scenes',{method:'POST',body:JSON.stringify({...body,id:sceneId})});
-  else await dbJson('campaign_combat_scenes?id=eq.'+encodeURIComponent(sceneId),{method:'PATCH',body:JSON.stringify(body)});
+  const saved=st.isNew?await dbJson('campaign_combat_scenes',{method:'POST',headers:{Prefer:'return=representation'},
+   body:JSON.stringify({...body,id:sceneId,campaign_id:scope.campaign})}):
+   await dbJson(campaignSceneQuery(scope,sceneId)+'&select=id,campaign_id',{method:'PATCH',headers:{Prefer:'return=representation'},body:JSON.stringify(body)});
+  if(!current())return;
+  if(!saved?.some(row=>row.id===sceneId&&row.campaign_id===scope.campaign))throw Error('Stridsscenen kunde inte sparas i vald kampanj.');
+  const sceneScope='campaign_id=eq.'+encodeURIComponent(scope.campaign)+'&scene_id=eq.'+encodeURIComponent(sceneId);
   await dbJson('campaign_combat_scene_hexes?scene_id=eq.'+encodeURIComponent(sceneId),{method:'DELETE',headers:{'Prefer':'return=minimal'}});
+  if(!current())return;
   let hexRows=[...st.hexes.values()].filter(h=>h.movement_mode!=='free'||h.sight_mode!=='clear'||h.notes).map(h=>({scene_id:sceneId,q:h.q,r:h.r,movement_mode:h.movement_mode||'free',sight_mode:h.sight_mode||'clear',movement_cost:Number(h.movement_cost)||1,notes:h.notes||''}));
   if(hexRows.length)await dbJson('campaign_combat_scene_hexes',{method:'POST',body:JSON.stringify(hexRows)});
-  let deleteWrites=[...(st.deletedCombatantIds||[])].map(id=>dbJson('campaign_combat_scene_combatants?id=eq.'+encodeURIComponent(id),{method:'DELETE',headers:{'Prefer':'return=minimal'}}));
+  if(!current())return;
+  let deleteWrites=[...(st.deletedCombatantIds||[])].map(id=>dbJson('campaign_combat_scene_combatants?'+sceneScope+'&id=eq.'+encodeURIComponent(id),{method:'DELETE',headers:{'Prefer':'return=minimal'}}));
   if(deleteWrites.length)await Promise.all(deleteWrites);
+  if(!current())return;
   let writes=[];
   (st.combatants||[]).forEach((c,i)=>{
-   let row={scene_id:sceneId,campaign_id:centralCampaignId,source_type:c.source_type||'custom',source_id:c.source_id||null,combatant_type:c.combatant_type||'npc',instance_no:Math.max(1,Number(c.instance_no)||1),name:c.name||'Kombatant',visible_to_players:c.visible_to_players!==false,sort_order:i,start_q:c.start_q==null?null:Number(c.start_q),start_r:c.start_r==null?null:Number(c.start_r),state:c.state&&typeof c.state==='object'?c.state:{}};
+   let row={scene_id:sceneId,campaign_id:scope.campaign,source_type:c.source_type||'custom',source_id:c.source_id||null,combatant_type:c.combatant_type||'npc',instance_no:Math.max(1,Number(c.instance_no)||1),name:c.name||'Kombatant',visible_to_players:c.visible_to_players!==false,sort_order:i,start_q:c.start_q==null?null:Number(c.start_q),start_r:c.start_r==null?null:Number(c.start_r),state:c.state&&typeof c.state==='object'?c.state:{}};
    if(c.isNew)writes.push(dbJson('campaign_combat_scene_combatants',{method:'POST',body:JSON.stringify(row)}));
-   else writes.push(dbJson('campaign_combat_scene_combatants?id=eq.'+encodeURIComponent(c.id),{method:'PATCH',body:JSON.stringify({...row,updated_at:new Date().toISOString()})}))
+   else{
+    const {campaign_id,scene_id,...update}=row;
+    writes.push(dbJson('campaign_combat_scene_combatants?'+sceneScope+'&id=eq.'+encodeURIComponent(c.id),{method:'PATCH',body:JSON.stringify({...update,updated_at:new Date().toISOString()})}));
+   }
   });
   if(writes.length)await Promise.all(writes);
+  if(!current())return;
   let oldBackground=st.originalBackgroundPath,newBackground=st.backgroundPath||'';
   st.pendingUploadPath='';st.originalBackgroundPath=newBackground;
-  if(oldBackground&&oldBackground!==newBackground)await deleteCombatSceneStoredImage(oldBackground).catch(e=>console.warn('Kunde inte rensa ersatt stridsbild',e));
+  if(oldBackground?.startsWith(scope.campaign+'/'+sceneId+'/')&&oldBackground!==newBackground)await deleteCombatSceneStoredImage(oldBackground).catch(e=>console.warn('Kunde inte rensa ersatt stridsbild',e));
+  if(!current())return;
   showBackupToast('✓ Stridsscenen sparad');eventCombatEditorState=null;closeAdminEditor();await refreshAdminCombatScenes()
  }catch(e){console.error('Kunde inte spara stridsscenen',e);alert('Kunde inte spara stridsscenen: '+e.message)}
 }

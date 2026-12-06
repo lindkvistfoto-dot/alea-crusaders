@@ -1417,7 +1417,7 @@ function scheduleCentralSave(){
 }
 function storeSession(x){supabaseSession=x?{...x}:null;if(supabaseSession&&!Number(supabaseSession.expires_at)&&Number(supabaseSession.expires_in)>0)supabaseSession.expires_at=Math.floor(Date.now()/1000)+Number(supabaseSession.expires_in);if(supabaseSession&&sessionBelongsToProject(supabaseSession))localStorage.setItem(SUPABASE_SESSION_KEY,JSON.stringify(supabaseSession));else{localStorage.removeItem(SUPABASE_SESSION_KEY);supabaseSession=null}}
 async function loginUser(){let email=$('loginEmail').value.trim(),password=$('loginPassword').value,b=$('loginScreen').querySelector('.login-submit');$('loginError').textContent='';b.disabled=true;b.textContent='Loggar in…';try{let r=await authFetch('/auth/v1/token?grant_type=password',{method:'POST',body:JSON.stringify({email,password})});let x=await r.json();if(!r.ok)throw new Error(x.error_description||x.msg||'Fel e-postadress eller lösenord.');storeSession(x);await loadProfile();if(!supabaseProfile)throw new Error('Användarprofil saknas.');$('loginPassword').value='';enterApp()}catch(e){supabaseProfile=null;$('loginError').textContent=e.message||'Inloggningen misslyckades.'}finally{b.disabled=false;b.textContent='Logga in'}}
-async function logoutUser(){++centralRosterLoad;++mapRoleRequest;centralReady=false;clearTimeout(centralSaveTimer);clearAdminAccounts();const perspective=document.getElementById('kandraPerspective');if(perspective)perspective.hidden=true;try{if(supabaseSession?.access_token)await authFetch('/auth/v1/logout',{method:'POST',headers:{'Authorization':'Bearer '+supabaseSession.access_token}})}catch(e){}adventureRequestedMap=null;adventurePlayerPreview=false;clearAdventureMap();window.aleaAdventureFigures?.close();window.aleaRefreshLocation?.clear?.();revokeMapImageUrls();revokeCombatIconUrls();revokeNpcPortraitUrls();storeSession(null);supabaseProfile=null;centralReady=false;centralCampaignId=null;centralCampaignRole=null;campaignDayState=null;campaignErfAwards=[];campaignCharacterRestStates=[];campaignLocationEventLinks=[];activeCombat=null;combatants=[];combatHexes=[];combatActions=[];combatLogRows=[];combatSelectedTargetId=null;campaignMaps=[];campaignActiveMapId=null;activeCampaignMap=null;current=null;editing=false;showLogin()}
+async function logoutUser(){clearLocationEditorScope();++centralRosterLoad;++mapRoleRequest;centralReady=false;clearTimeout(centralSaveTimer);clearAdminAccounts();const perspective=document.getElementById('kandraPerspective');if(perspective)perspective.hidden=true;try{if(supabaseSession?.access_token)await authFetch('/auth/v1/logout',{method:'POST',headers:{'Authorization':'Bearer '+supabaseSession.access_token}})}catch(e){}adventureRequestedMap=null;adventurePlayerPreview=false;clearAdventureMap();window.aleaAdventureFigures?.close();window.aleaRefreshLocation?.clear?.();revokeMapImageUrls();revokeCombatIconUrls();revokeNpcPortraitUrls();storeSession(null);supabaseProfile=null;centralReady=false;centralCampaignId=null;centralCampaignRole=null;campaignDayState=null;campaignErfAwards=[];campaignCharacterRestStates=[];campaignLocationEventLinks=[];activeCombat=null;combatants=[];combatHexes=[];combatActions=[];combatLogRows=[];combatSelectedTargetId=null;campaignMaps=[];campaignActiveMapId=null;activeCampaignMap=null;current=null;editing=false;showLogin()}
 async function restoreSession(){
  supabaseSession=projectSession();
  if(!supabaseSession?.refresh_token)return false;
@@ -1819,10 +1819,12 @@ async function closeAdmin(){if(!$('mapAreaEditor').classList.contains('hidden')&
 function renderAdmin(){let ct=$('campaignTable');ct.innerHTML=`<div class="ahead">Namn</div><div class="ahead">Spelare</div><div class="ahead slcol">SL</div><div class="ahead">Åtgärd</div>`+adminData.campaigns.map(c=>`<div>${escAttr(c.name||'—')}</div><div>${(c.players||[]).map(userName).map(escAttr).join(', ')||'—'}</div><div class="slcol">${(c.gms||[]).map(userName).map(escAttr).join(', ')||'—'}</div><div class="adminactions"><button class="smallbtn" onclick="editCampaign('${c.id}')">✎</button><button class="deletebtn" onclick="deleteCampaign('${c.id}')">×</button></div>`).join('');let dd=$('currentCampaign');dd.innerHTML=`<option value="">Ingen vald</option>`+adminData.campaigns.map(c=>`<option value="${escAttr(c.id)}" ${adminData.currentCampaignId===c.id?'selected':''}>${escAttr(c.name||'Namnlös kampanj')}</option>`).join('');renderCurrentCampaignGM();renderAdminMaps();renderAdminCampaignContent();renderAdminCombatSceneList();renderAdminSkills();renderAdminSpells();renderAdminMagicSchools();renderAdminProfessions();renderAdminRaces();renderAdminSocialStands();renderAdminWeapons();renderAdminArmors();renderAdminShields();renderAdminOverviewCounts()}function renderCurrentCampaignGM(){let el=$('currentCampaignGM');if(!el)return;let c=adminData.campaigns.find(x=>x.id===adminData.currentCampaignId);el.innerHTML=c?`SL: <b>${(c.gms||[]).map(userName).map(escAttr).join(', ')||'Ingen angiven'}</b>`:''}
 function setCurrentCampaign(id){adminData.currentCampaignId=id;saveAdmin();renderCurrentCampaignGM()}
 function closeAdminEditor(){
+ clearLocationEditorScope();
  window.aleaWeaponMotionPreview?.close();
  window.aleaSkillArt?.closeEditor();
  let st=eventCombatEditorState;
- if(st?.pendingUploadPath&&st.pendingUploadPath!==st.originalBackgroundPath){
+ if(st?.pendingUploadPath&&st.pendingUploadPath!==st.originalBackgroundPath&&campaignSceneScopeCurrent(st.scope)&&
+     st.pendingUploadPath.startsWith(st.scope.campaign+'/'+st.sceneId+'/')){
   deleteCombatSceneStoredImage(st.pendingUploadPath).catch(e=>console.warn('Kunde inte rensa osparad stridsbild',e))
  }
  eventCombatEditorState=null;resetAdminCombatIconDraft();resetAdminNpcDraft();window.aleaEquipmentArt?.reset();
@@ -4244,26 +4246,50 @@ function locationLinkChecks(items,selected,kind,labelFn){
  if(!items.length)return '<div class="content-empty">Inga objekt skapade ännu.</div>';
  return items.map(function(x){return '<label><input type="checkbox" data-location-link="'+kind+'" value="'+x.id+'" '+(set.has(x.id)?'checked':'')+'> '+escAttr(labelFn(x))+'</label>'}).join('');
 }
+let locationEditorScope=null,locationEditorEventLinks=[];
+function clearLocationEditorScope(){
+ locationEditorScope=null;locationEditorEventLinks=[];currentLocationContentId=null;currentLocationAssets=[];
+}
+function placeEditorCurrent(scope,opened=false){
+ return Boolean(scope&&scope===locationEditorScope&&scope.campaign===centralCampaignId&&scope.account===activeUser()?.id&&
+  scope.account===supabaseSession?.user?.id&&canManageCampaignMaps()&&!adventurePlayerPreview&&
+  (!opened||($('lcPlayerText')&&!$('adminEditor').classList.contains('hidden'))));
+}
+function placeEditorFilter(scope){return 'campaign_id=eq.'+encodeURIComponent(scope.campaign)+'&location_id=eq.'+encodeURIComponent(scope.id)}
+function placeEditorRows(rows,scope){return (Array.isArray(rows)?rows:[]).filter(row=>row.campaign_id===scope.campaign&&row.location_id===scope.id)}
+function placeEditorAsset(scope,id){
+ return placeEditorCurrent(scope,true)&&currentLocationAssets.find(row=>row.id===id&&row.campaign_id===scope.campaign&&
+  row.location_id===scope.id&&String(row.storage_path||'').startsWith(scope.campaign+'/'));
+}
 async function editLocationContent(id){
- let l=campaignLocations.find(function(x){return x.id===id});
- if(!l){
-  try{let rows=await dbJson('campaign_locations?id=eq.'+encodeURIComponent(id)+'&select=id,location_key,name&limit=1');l=rows&&rows[0]}catch(_){}
- }
- if(!l)return;
+ const campaign=centralCampaignId,account=activeUser()?.id;
+ if(!id||!campaign||!account||account!==supabaseSession?.user?.id||!canManageCampaignMaps()||adventurePlayerPreview)return;
+ clearLocationEditorScope();
+ const scope=Object.freeze({campaign,account,id});locationEditorScope=scope;
  try{
-  currentLocationContentId=id;
-  let rows=await Promise.all([
-   dbJson('campaign_location_player_texts?location_id=eq.'+encodeURIComponent(id)+'&select=player_description,player_visible&limit=1'),
-   dbJson('campaign_location_gm_notes?location_id=eq.'+encodeURIComponent(id)+'&select=gm_description,hidden_discoveries&limit=1'),
-   dbJson('campaign_location_assets?location_id=eq.'+encodeURIComponent(id)+'&select=id,asset_type,title,description,storage_path,player_visible,sort_order&order=sort_order.asc'),
-   dbJson('campaign_location_event_links?location_id=eq.'+encodeURIComponent(id)+'&select=event_id,relation_kind')
+  const places=await dbJson('campaign_locations?campaign_id=eq.'+encodeURIComponent(campaign)+'&id=eq.'+encodeURIComponent(id)+'&select=id,campaign_id,location_key,name&limit=1');
+  if(!placeEditorCurrent(scope))return;
+  const l=places.find(row=>row.id===id&&row.campaign_id===campaign);
+  if(!l){clearLocationEditorScope();return;}
+  const filter=placeEditorFilter(scope),fields='campaign_id,location_id,';
+  const rows=await Promise.all([
+   dbJson('campaign_location_player_texts?'+filter+'&select='+fields+'player_description,player_visible&limit=1'),
+   dbJson('campaign_location_gm_notes?'+filter+'&select='+fields+'gm_description,hidden_discoveries&limit=1'),
+   dbJson('campaign_location_assets?'+filter+'&select='+fields+'id,asset_type,title,description,storage_path,player_visible,sort_order&order=sort_order.asc'),
+   dbJson('campaign_location_event_links?'+filter+'&select='+fields+'event_id,relation_kind')
   ]);
-  let pt=rows[0]||[],gn=rows[1]||[];currentLocationAssets=Array.isArray(rows[2])?rows[2]:[],placeEventLinks=Array.isArray(rows[3])?rows[3]:[],placeEventIds=new Set(placeEventLinks.map(x=>x.event_id));
+  if(!placeEditorCurrent(scope))return;
+  currentLocationContentId=id;
+  const [pt,gn,assets,placeEventLinks]=rows.map(list=>placeEditorRows(list,scope));
+  currentLocationAssets=assets.filter(asset=>String(asset.storage_path||'').startsWith(campaign+'/'));
+  locationEditorEventLinks=placeEventLinks;
+  const placeEventIds=new Set(placeEventLinks.map(link=>link.event_id));
+  const eligibleEvents=campaignEvents.filter(event=>event.campaign_id===campaign);
   $('adminEditorTitle').textContent='Platsinnehåll · '+(l.location_key?l.location_key+'. ':'')+(l.name||'Plats');
-  $('adminEditorBody').innerHTML='<div class="location-content-grid"><label class="wide">Beskrivning för spelare<textarea id="lcPlayerText">'+escAttr(pt[0]&&pt[0].player_description||'')+'</textarea></label><label class="wide admincheck"><input id="lcPlayerVisible" type="checkbox" '+((pt[0]&&pt[0].player_visible)!==false?'checked':'')+'> Beskrivningen är synlig för spelare när platsen är upplåst</label><label class="wide">SL-noteringar<textarea id="lcGmNotes">'+escAttr(gn[0]&&gn[0].gm_description||'')+'</textarea></label><label class="wide">Finna dolda ting<textarea id="lcHiddenDiscoveries">'+escAttr(gn[0]&&gn[0].hidden_discoveries||'')+'</textarea></label><div class="wide"><div class="admin-subsection-head"><h3>Bilder</h3><button class="smallbtn" type="button" id="locationImageAuthorButton">+ Lägg till bild</button></div><div id="locationLibraryImages" class="location-assets"></div><div id="locationAssetList" class="location-assets"></div></div><div class="wide"><div class="admin-subsection-head"><div><h3>Händelser på platsen</h3><p class="muted" style="margin:3px 0 0">Koppla händelser som hör till eller kan startas från denna plats.</p></div></div><div class="location-link-group">'+(campaignEvents.length?campaignEvents.map(function(e){let link=placeEventLinks.find(x=>x.event_id===e.id);return '<label><input type="checkbox" data-location-event="'+e.id+'" '+(placeEventIds.has(e.id)?'checked':'')+'> <span><b>'+escAttr(e.name||'Händelse')+'</b>'+(link&&link.relation_kind==='primary'?'<small> · huvudplats</small>':'')+'</span></label>'}).join(''):'<div class="content-empty">Inga händelser skapade ännu.</div>')+'</div></div></div><div class="adminformactions"><button class="btn" onclick="closeAdminEditor()">Avbryt</button><button class="btn primary" onclick="saveLocationContent(\''+id+'\')">Spara platsinnehåll</button></div>';
-  const currentCampaign=centralCampaignId,library=$('locationLibraryImages');
+  $('adminEditorBody').innerHTML='<div class="location-content-grid"><label class="wide">Beskrivning för spelare<textarea id="lcPlayerText">'+escAttr(pt[0]&&pt[0].player_description||'')+'</textarea></label><label class="wide admincheck"><input id="lcPlayerVisible" type="checkbox" '+((pt[0]&&pt[0].player_visible)!==false?'checked':'')+'> Beskrivningen är synlig för spelare när platsen är upplåst</label><label class="wide">SL-noteringar<textarea id="lcGmNotes">'+escAttr(gn[0]&&gn[0].gm_description||'')+'</textarea></label><label class="wide">Finna dolda ting<textarea id="lcHiddenDiscoveries">'+escAttr(gn[0]&&gn[0].hidden_discoveries||'')+'</textarea></label><div class="wide"><div class="admin-subsection-head"><h3>Bilder</h3><button class="smallbtn" type="button" id="locationImageAuthorButton">+ Lägg till bild</button></div><div id="locationLibraryImages" class="location-assets"></div><div id="locationAssetList" class="location-assets"></div></div><div class="wide"><div class="admin-subsection-head"><div><h3>Händelser på platsen</h3><p class="muted" style="margin:3px 0 0">Koppla händelser som hör till eller kan startas från denna plats.</p></div></div><div class="location-link-group">'+(eligibleEvents.length?eligibleEvents.map(function(e){let link=placeEventLinks.find(x=>x.event_id===e.id);return '<label><input type="checkbox" data-location-event="'+e.id+'" '+(placeEventIds.has(e.id)?'checked':'')+'> <span><b>'+escAttr(e.name||'Händelse')+'</b>'+(link&&link.relation_kind==='primary'?'<small> · huvudplats</small>':'')+'</span></label>'}).join(''):'<div class="content-empty">Inga händelser skapade ännu.</div>')+'</div></div></div><div class="adminformactions"><button class="btn" onclick="closeAdminEditor()">Avbryt</button><button class="btn primary" onclick="saveLocationContent(\''+id+'\')">Spara platsinnehåll</button></div>';
+  const library=$('locationLibraryImages');
   const label=(l.location_key?l.location_key+'. ':'')+(l.name||'Plats');
-  const active=()=>currentCampaign===centralCampaignId&&currentLocationContentId===id&&library.isConnected&&!$('adminEditor').classList.contains('hidden');
+  const active=()=>placeEditorCurrent(scope,true)&&library.isConnected;
   const refresh=async()=>{
    if(!active()||!canManageCampaignMaps()||adventurePlayerPreview)return;
    try{
@@ -4288,32 +4314,40 @@ async function editLocationContent(id){
    if(active())await window.aleaExplorerGallery?.refreshRoom();
   });
   $('adminEditor').classList.remove('hidden');await Promise.all([renderLocationAssetList(),refresh()]);
- }catch(e){alert('Kunde inte öppna platsinnehållet: '+e.message)}
+ }catch(e){if(placeEditorCurrent(scope)){clearLocationEditorScope();alert('Kunde inte öppna platsinnehållet: '+e.message)}}
 }
 
-function selectedLocationLinks(kind){return Array.from(document.querySelectorAll('[data-location-link="'+kind+'"]:checked')).map(function(x){return x.value})}
-async function replaceLocationLinks(table,idColumn,locationId,ids){
- await dbJson(table+'?location_id=eq.'+encodeURIComponent(locationId),{method:'DELETE',headers:{'Prefer':'return=minimal'}});
- if(ids.length){let payload=ids.map(function(v){let row={campaign_id:centralCampaignId,location_id:locationId,relation_kind:'related'};row[idColumn]=v;return row});await dbJson(table,{method:'POST',body:JSON.stringify(payload)})}
-}
-async function syncLocationEventLinksFromPlace(locationId){
- let selected=new Set(Array.from(document.querySelectorAll('[data-location-event]:checked')).map(x=>x.dataset.locationEvent));
- let existing=campaignLocationEventLinks.filter(x=>x.location_id===locationId);
- for(let link of existing){
-  if(!selected.has(link.event_id))await dbJson('campaign_location_event_links?location_id=eq.'+encodeURIComponent(locationId)+'&event_id=eq.'+encodeURIComponent(link.event_id),{method:'DELETE',headers:{'Prefer':'return=minimal'}});
-  else selected.delete(link.event_id)
+async function syncLocationEventLinksFromPlace(scope,selected,existing){
+ const filter=placeEditorFilter(scope);
+ for(const link of existing){
+  if(!placeEditorCurrent(scope,true))return;
+  if(!selected.has(link.event_id))await dbJson('campaign_location_event_links?'+filter+'&event_id=eq.'+encodeURIComponent(link.event_id),{method:'DELETE',headers:{'Prefer':'return=minimal'}});
+  else selected.delete(link.event_id);
  }
- if(selected.size)await dbJson('campaign_location_event_links',{method:'POST',body:JSON.stringify([...selected].map(eventId=>({campaign_id:centralCampaignId,location_id:locationId,event_id,relation_kind:'related'})))})
+ if(selected.size&&placeEditorCurrent(scope,true))await dbJson('campaign_location_event_links',{method:'POST',
+  body:JSON.stringify([...selected].map(eventId=>({campaign_id:scope.campaign,location_id:scope.id,event_id:eventId,relation_kind:'related'})))});
 }
 async function saveLocationContent(id){
- let player=$('lcPlayerText')?$('lcPlayerText').value:'',gm=$('lcGmNotes')?$('lcGmNotes').value:'',hiddenDiscoveries=$('lcHiddenDiscoveries')?$('lcHiddenDiscoveries').value:'',visible=$('lcPlayerVisible')?$('lcPlayerVisible').checked:true,now=new Date().toISOString();
+ const scope=locationEditorScope;
+ if(scope?.id!==id||!placeEditorCurrent(scope,true))return;
+ const selected=new Set(Array.from(document.querySelectorAll('[data-location-event]:checked')).map(x=>x.dataset.locationEvent));
+ const known=new Set(campaignEvents.filter(event=>event.campaign_id===scope.campaign).map(event=>event.id));
+ if([...selected].some(id=>!known.has(id)))return;
+ const existing=locationEditorEventLinks.slice();
+ const player=$('lcPlayerText').value,gm=$('lcGmNotes')?.value||'',hiddenDiscoveries=$('lcHiddenDiscoveries')?.value||'',
+  visible=$('lcPlayerVisible')?.checked??true,now=new Date().toISOString();
  try{
-  await dbJson('campaign_location_player_texts?on_conflict=location_id',{method:'POST',headers:{'Prefer':'resolution=merge-duplicates,return=representation'},body:JSON.stringify({location_id:id,campaign_id:centralCampaignId,player_description:player,player_visible:visible,updated_at:now})});
-  await dbJson('campaign_location_gm_notes?on_conflict=location_id',{method:'POST',headers:{'Prefer':'resolution=merge-duplicates,return=representation'},body:JSON.stringify({location_id:id,campaign_id:centralCampaignId,gm_description:gm,hidden_discoveries:hiddenDiscoveries,updated_at:now})});
-  await syncLocationEventLinksFromPlace(id);await loadCampaignPlaceData();
+  await dbJson('campaign_location_player_texts?on_conflict=location_id',{method:'POST',headers:{'Prefer':'resolution=merge-duplicates,return=representation'},body:JSON.stringify({location_id:id,campaign_id:scope.campaign,player_description:player,player_visible:visible,updated_at:now})});
+  if(!placeEditorCurrent(scope,true))return;
+  await dbJson('campaign_location_gm_notes?on_conflict=location_id',{method:'POST',headers:{'Prefer':'resolution=merge-duplicates,return=representation'},body:JSON.stringify({location_id:id,campaign_id:scope.campaign,gm_description:gm,hidden_discoveries:hiddenDiscoveries,updated_at:now})});
+  if(!placeEditorCurrent(scope,true))return;
+  await syncLocationEventLinksFromPlace(scope,selected,existing);
+  if(!placeEditorCurrent(scope,true))return;
+  await loadCampaignPlaceData();
+  if(!placeEditorCurrent(scope,true))return;
   closeAdminEditor();renderAdminMaps();renderAdminCampaignContent();showBackupToast('✓ Platsinnehåll sparat');
   if(mapSelectedAreaId)openMapLocationInfoByArea(mapSelectedAreaId);
- }catch(e){alert('Kunde inte spara platsinnehållet: '+e.message)}
+ }catch(e){if(placeEditorCurrent(scope,true))alert('Kunde inte spara platsinnehållet: '+e.message)}
 }
 
 async function locationAssetStorageFetch(path,options){
@@ -4327,27 +4361,30 @@ async function getLocationAssetUrl(asset){
  let blob=await r.blob(),url=URL.createObjectURL(blob);locationAssetUrlCache.set(asset.storage_path,url);return url;
 }
 async function renderLocationAssetList(){
- let el=$('locationAssetList');if(!el)return;
+ const scope=locationEditorScope,el=$('locationAssetList');if(!el||!placeEditorCurrent(scope,true))return;
  if(!currentLocationAssets.length){el.innerHTML='<div class="content-empty">Inga bilder kopplade till platsen ännu.</div>';return}
  el.innerHTML=currentLocationAssets.map(function(a){return '<div class="location-asset-row"><div class="location-asset-thumb" data-asset-thumb="'+a.id+'"></div><div><b>'+escAttr(a.title||'Bild')+'</b><div class="muted">'+(a.player_visible?'Synlig för spelare':'Endast SL')+'</div></div><div class="location-asset-row-actions"><button class="smallbtn" type="button" onclick="toggleLocationAssetVisibility(\''+a.id+'\')" title="'+(a.player_visible?'Gör endast synlig för SL':'Visa för spelare')+'">'+(a.player_visible?'👁':'🔒')+'</button><button class="deletebtn" onclick="deleteLocationAsset(\''+a.id+'\')">×</button></div></div>'}).join('');
- for(let a of currentLocationAssets){try{let url=await getLocationAssetUrl(a),box=document.querySelector('[data-asset-thumb="'+a.id+'"]');if(box)box.innerHTML='<img class="location-asset-thumb" src="'+url+'" alt="">'}catch(e){console.warn(e)}}
+ for(let a of currentLocationAssets){if(!placeEditorCurrent(scope,true))return;try{let url=await getLocationAssetUrl(a);if(!placeEditorCurrent(scope,true))return;let box=document.querySelector('[data-asset-thumb="'+a.id+'"]');if(box)box.innerHTML='<img class="location-asset-thumb" src="'+url+'" alt="">'}catch(e){console.warn(e)}}
 }
 
 async function toggleLocationAssetVisibility(id){
- let a=currentLocationAssets.find(function(x){return x.id===id});if(!a)return;
+ const scope=locationEditorScope,a=placeEditorAsset(scope,id);if(!a)return;
  try{
-  await dbJson('campaign_location_assets?id=eq.'+encodeURIComponent(id),{method:'PATCH',body:JSON.stringify({player_visible:!a.player_visible,updated_at:new Date().toISOString()})});
+  await dbJson('campaign_location_assets?'+placeEditorFilter(scope)+'&id=eq.'+encodeURIComponent(id),{method:'PATCH',body:JSON.stringify({player_visible:!a.player_visible,updated_at:new Date().toISOString()})});
+  if(!placeEditorCurrent(scope,true))return;
   a.player_visible=!a.player_visible;await renderLocationAssetList();
   if(mapSelectedAreaId)openMapLocationInfoByArea(mapSelectedAreaId);
  }catch(e){alert('Kunde inte ändra bildens synlighet: '+e.message)}
 }
 
 async function deleteLocationAsset(id){
- let a=currentLocationAssets.find(function(x){return x.id===id});if(!a)return;
- if(!await askConfirm('Ta bort bild','Vill du ta bort bilden från platsen?','Ta bort',true))return;
+ const scope=locationEditorScope,a=placeEditorAsset(scope,id);if(!a)return;
+ if(!await askConfirm('Ta bort bild','Vill du ta bort bilden från platsen?','Ta bort',true)||!placeEditorAsset(scope,id))return;
  try{
   let r=await locationAssetStorageFetch('object/campaign-location-assets',{method:'DELETE',headers:{'Content-Type':'application/json'},body:JSON.stringify({prefixes:[a.storage_path]})});if(!r.ok){let d=await r.json().catch(function(){return {}});throw new Error(d&&d.message||'Bildfilen kunde inte tas bort från storage.')}
-  await dbJson('campaign_location_assets?id=eq.'+encodeURIComponent(id),{method:'DELETE',headers:{'Prefer':'return=minimal'}});
+  if(!placeEditorCurrent(scope,true))return;
+  await dbJson('campaign_location_assets?'+placeEditorFilter(scope)+'&id=eq.'+encodeURIComponent(id),{method:'DELETE',headers:{'Prefer':'return=minimal'}});
+  if(!placeEditorCurrent(scope,true))return;
   let old=locationAssetUrlCache.get(a.storage_path);if(old){URL.revokeObjectURL(old);locationAssetUrlCache.delete(a.storage_path)}
   currentLocationAssets=currentLocationAssets.filter(function(x){return x.id!==id});await renderLocationAssetList();
   if(mapSelectedAreaId)openMapLocationInfoByArea(mapSelectedAreaId);
