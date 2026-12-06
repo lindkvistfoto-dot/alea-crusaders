@@ -2,7 +2,12 @@
 
 Det här är första delen. Migrationen tillför ett privat utkast per aktivt
 spelmöte; den ändrar inte befintlig strid, utforskningsvy eller spelardata.
-Funktionerna anropas ännu inte från klienten.
+SL Control Board har ingången **Öppna stridskarta**. Den anropar
+utkastfunktionerna och visar en separat kartvy för figurplacering, med
+möjlighet att läsa in en scen som redan är länkad till kartan. Den startar
+inte striden. Förhandsvisningen på `/dev-tests/adventure-battle-setup/` använder
+samma komponent men en isolerad testkarta och webbläsarens lokala lagring.
+Den anropar inte DEV-databasen eller den riktiga kampanjen.
 
 - `read_adventure_battle_preparation(campaign, session)` läser SL:s utkast.
 - `save_adventure_battle_preparation(campaign, session, map, revision, figures)`

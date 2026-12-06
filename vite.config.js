@@ -84,7 +84,8 @@ export default defineConfig({
       copyStaticTree("alea-copy-campaign-book-isolated-preview", "dev-tests/campaign-book", "dev-tests/campaign-book"),
       {
         name: "alea-inject-campaign-book-isolated-preview",
-        transformIndexHtml(html) {
+        transformIndexHtml(html, context) {
+          if (context.path !== "/index.html" && context.path !== "/") return html;
           return { html, tags: [
             { tag: "link", attrs: { rel: "stylesheet", href: "./dev-tests/campaign-book/book.css" }, injectTo: "head" },
             { tag: "script", attrs: { type: "module", src: "./dev-tests/campaign-book/app.js" }, injectTo: "body" },
@@ -133,7 +134,8 @@ export default defineConfig({
     target: "es2022",
     ...((isDevelopmentBuild || (cloudflareBranch && cloudflareBranch !== "main"))
       ? { rollupOptions: { input: { index: resolve("index.html"),
-          trophyAtmosphere: resolve("dev-tests/trophy-atmosphere/index.html") } } }
+          trophyAtmosphere: resolve("dev-tests/trophy-atmosphere/index.html"),
+          adventureBattleSetup: resolve("dev-tests/adventure-battle-setup/index.html") } } }
       : {}),
   },
 });
