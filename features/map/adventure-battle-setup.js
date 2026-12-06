@@ -28,7 +28,7 @@ export function prepareBattlePlacement(rows,source,map,grid,point,movingId,makeI
   return old?rows.map(row=>row.id===old.id?placement:row):[...rows,placement];
 }
 
-export function createAdventureBattleSetup({current,readSession,loadMaps,loadBoard,loadScenes,loadScene,readDraft,saveDraft,sources}){
+export function createAdventureBattleSetup({current,readSession,loadMaps,loadBoard,loadScenes,loadScene,readDraft,saveDraft,sources,startBattle,canStart=()=>true}){
   const dialog=elem('dialog');
   dialog.className='adventure-battle-setup';
   dialog.innerHTML='<header><div><h2 id="battleSetupHeading">Förbered stridskarta</h2><p>Endast SL. Ändrar inte utforskarkartan.</p></div><button type="button" class="btn" data-close>Stäng</button></header>'+
@@ -39,6 +39,11 @@ export function createAdventureBattleSetup({current,readSession,loadMaps,loadBoa
     '<div data-canvas></div><ul data-roster aria-label="Utplacerade figurer"></ul>'+
     '<footer><p data-message role="status" aria-live="polite"></p><button class="btn" type="button" data-reload>Läs om sparat</button> <button class="btn" type="button" data-save>Spara uppställningen</button></footer>';
   dialog.setAttribute('aria-labelledby','battleSetupHeading');
+  if(startBattle){
+    const start=elem('button','Starta strid här');start.type='button';start.className='btn primary';
+    start.setAttribute('data-start','');
+    dialog.querySelector('footer').append(start);
+  }
   document.body.append(dialog);
   const find=name=>dialog.querySelector('[data-'+name+']');
   const mapPicker=find('map'),scenePicker=find('scene'),sourcePicker=find('source'),canvas=find('canvas'),list=find('roster');
@@ -85,6 +90,13 @@ export function createAdventureBattleSetup({current,readSession,loadMaps,loadBoa
     find('arm').disabled=s.busy||!s.grid||!sourcePicker.value;
     find('save').disabled=s.busy||!s.grid||!s.dirty;
     find('reload').disabled=s.busy||!s.session;
+    if(startBattle){
+      const start=find('start');
+      const usable=s.map?.player_visible&&s.map?.fully_revealed;
+      start.disabled=s.busy||s.dirty||!s.revision||!s.grid||!s.figures.some(row=>row.kind==='character'&&row.player_visible)||!usable||!canStart();
+      start.title=!usable?'En separat stridskarta måste vara delad och helt synlig för spelarna.':
+        'Spara uppställningen med minst en synlig rollperson först.';
+    }
   }
   function edit(s){s.dirty=true;message('Ändringar inte sparade.');render(s);}
   function arm(s,selection){s.armed=selection;message('Tryck på en ledig hexagon på stridskartan.');render(s);}
@@ -193,6 +205,16 @@ export function createAdventureBattleSetup({current,readSession,loadMaps,loadBoa
       if(!alive(s))return;
       s.revision=draft.revision;s.figures=draft.figures;s.dirty=false;
       message('Uppställningen är sparad. Ingen strid har startat.');
+    });
+  };
+  if(startBattle)find('start').onclick=()=>{
+    const s=run;
+    if(!alive(s)||find('start').disabled)return;
+    void perform(s,async()=>{
+      message('Startar striden utan att flytta utforskningsgruppen …');
+      const encounter=await startBattle({campaign:s.campaign,session:s.session,map:s.map,revision:s.revision,
+        figures:s.figures,scene:scenePicker.value},()=>alive(s));
+      if(encounter&&alive(s))close();
     });
   };
   function open(){
