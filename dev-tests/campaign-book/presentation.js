@@ -1,4 +1,7 @@
 import { isId, query } from './data.js';
+import { verifiedHonorImageUrl } from '../../features/honors/honors-image-resolver.js';
+
+const posterFrameKey='arcane-campaign-poster-frame';
 
 const bucket='campaign-location-assets';
 const imageFields='id,campaign_id,title,storage_bucket,storage_path,mime_type';
@@ -91,6 +94,22 @@ function resetPoster(){
   if(posterUrl)URL.revokeObjectURL(posterUrl);posterUrl='';
   if(entry)entry.hidden=false;
 }
+export async function readPosterFrame(get){
+  const rows=await get(query('arcane_system_assets',{
+    select:'asset_key,asset_path',asset_key:'eq.'+posterFrameKey,limit:1
+  }));
+  return verifiedHonorImageUrl(rows?.find(row=>row.asset_key===posterFrameKey))||'';
+}
+async function loadPosterFrame(get,card,isCurrent){
+  const url=await readPosterFrame(get);
+  if(!url || !isCurrent())return;
+  const frame=node('img',null,'cb-poster-frame');frame.alt='';frame.decoding='async';
+  frame.src=url;
+  await frame.decode();
+  if(!isCurrent())return;
+  card.append(frame);
+  card.classList.add('cb-poster-with-frame');
+}
 async function updatePoster(scope,seq){
   const slot=document.getElementById('currentCampaignPoster');
   if(!slot)return;
@@ -109,6 +128,8 @@ async function updatePoster(scope,seq){
     copy.append(node('strong',campaign.name),divider,node('span','Öppna kampanjboken →','cb-poster-cta'));
     poster.append(node('span','Aktuell kampanj','cb-poster-label'),copy);
     slot.replaceChildren(poster);slot.hidden=false;if(entry)entry.hidden=true;
+    const card=poster;
+    void loadPosterFrame(get,card,()=>poster===card && seq===generation && matchScope(scope)).catch(()=>{});
     const image=await imageAt(get,scope.id,slots?.poster_image_id);
     if(!image || seq!==generation || !matchScope(scope))return;
     const url=await imageUrl(scope,image);if(!url)return;

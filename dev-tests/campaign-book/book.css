@@ -89,6 +89,29 @@
 .cb-poster-divider{width:min(72%,8rem);height:1px;background:linear-gradient(90deg,transparent,#dbad62,transparent);position:relative}
 .cb-poster-divider::after{content:'';position:absolute;left:50%;top:50%;width:5px;height:5px;background:#dbad62;transform:translate(-50%,-50%) rotate(45deg)}
 .cb-poster-cta{font:600 clamp(.9rem,1.15vw,1.06rem)/1.2 Georgia,serif;color:#ffdd9e}
+/* The CORE artwork includes the bevel, empty label plaque and divider.
+   Keep the existing card dimensions; the backdrop and copy are separate layers. */
+.cb-poster-frame{
+  position:absolute;z-index:2;inset:0;width:100%;height:100%;
+  object-fit:fill;pointer-events:none;
+}
+.cb-campaign-poster.cb-poster-with-frame{
+  clip-path:none;background:none;
+  --poster-window:polygon(7% 1.7%,93% 1.7%,98% 5%,98% 95%,93% 98.4%,7% 98.4%,2% 95%,2% 5%);
+}
+.cb-poster-with-frame::before,.cb-poster-with-frame::after,.cb-poster-with-frame .cb-poster-art{
+  inset:0;clip-path:var(--poster-window);box-shadow:none;
+}
+.cb-poster-with-frame .cb-poster-art{width:100%;height:100%}
+.cb-poster-with-frame .cb-poster-label{
+  z-index:3;top:11.05%;transform:translate(-50%,-50%);padding:0;
+  background:none;clip-path:none;letter-spacing:.11em;
+  font-size:clamp(.65rem,1.08vw,.9rem);
+}
+.cb-poster-with-frame .cb-poster-label::before,.cb-poster-with-frame .cb-poster-divider{display:none}
+.cb-poster-with-frame .cb-poster-copy{position:absolute;inset:0;display:block;z-index:3}
+.cb-poster-with-frame .cb-poster-copy strong{position:absolute;inset:auto 10% 14.5%}
+.cb-poster-with-frame .cb-poster-cta{position:absolute;top:92%;left:0;right:0;transform:translateY(-50%)}
 .cb-campaign-poster:is(:hover,:focus-visible) .cb-poster-cta{text-decoration:underline;text-underline-offset:.2em}
 @media(min-width:1050px){
   .chronicle-frontpage:has(> .cb-poster-slot:not([hidden])):has(> #chronicleGrid:not(:empty)){

@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { readPosterFrame } from '../dev-tests/campaign-book/presentation.js';
 
 const source = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 const markup = source('index.html');
@@ -22,6 +23,20 @@ describe('kampanjens affisch på förstasidan', () => {
     expect(render).toContain('if(seq===generation && matchScope(scope))onOpen?.()');
     expect(render).toContain("node('span','Aktuell kampanj'");
     expect(render.indexOf('slot.hidden=false')).toBeLessThan(render.indexOf('await imageAt'));
+  });
+
+  it('uses only the system registry frame and never uses an unverified URL', async () => {
+    const key='arcane-campaign-poster-frame';
+    const asset_path='hermes/system-asset/'+key+'/image.webp';
+    const get=vi.fn().mockResolvedValue([{asset_key:key,asset_path}]);
+    expect(await readPosterFrame(get)).toMatch(/\/storage\/v1\/object\/public\/alea-hermes-public\/hermes\/system-asset\/arcane-campaign-poster-frame\/image.webp$/);
+    expect(get).toHaveBeenCalledWith(expect.stringContaining('asset_key=eq.'+key));
+    get.mockResolvedValue([{asset_key:'other',asset_path}]);
+    expect(await readPosterFrame(get)).toBe('');
+    get.mockResolvedValue([{asset_key:key,asset_path:'https://example.com/image.webp'}]);
+    expect(await readPosterFrame(get)).toBe('');
+    get.mockResolvedValue([]);
+    expect(await readPosterFrame(get)).toBe('');
   });
 
   it('keeps the normal news layout without a poster and applies the side layout only on wide screens', () => {
