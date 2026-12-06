@@ -72,8 +72,10 @@ const battleSetup=createAdventureBattleSetup({
     const source=sourceField(row);
     return {kind:source.slice(0,-3),source_id:row[source],name:row.name};
   })),
-  readDraft:(campaign,session)=>draftRpc('read_adventure_battle_preparation',{p_campaign:campaign,p_session:session}),
-  saveDraft:(campaign,session,map,revision,figures)=>draftRpc('save_adventure_battle_preparation',
+  readDraft:(campaign,session,map)=>map
+    ?draftRpc('read_adventure_battle_preparation_for_map',{p_campaign:campaign,p_session:session,p_map:map})
+    :draftRpc('read_adventure_battle_preparation',{p_campaign:campaign,p_session:session}),
+  saveDraft:(campaign,session,map,revision,figures)=>draftRpc('save_adventure_battle_preparation_for_map',
     {p_campaign:campaign,p_session:session,p_map:map,p_expected_revision:revision,p_figures:figures}),
 });
 function tokenArt(row, width, prefix) {

@@ -155,10 +155,36 @@ function select(label,rows,selected,empty){
   if(unknown){const option=new Option('Tidigare koppling är inte längre valbar',selected);option.disabled=true;el.add(option);}
   el.value=selected||'';wrap.append(el);return {wrap,el,unknown};
 }
+async function campaignPeople(get,id){
+  const [members,characters]=await Promise.all([
+    get(query('campaign_members',filter(id,{select:'campaign_id,user_id,role',order:'role.asc,user_id.asc'}))),
+    get(query('characters',filter(id,{select:'id,campaign_id,owner_id,name',is_npc:'eq.false',order:'name.asc'}))),
+  ]);
+  const scoped=members.filter(row=>row.campaign_id===id&&isId(row.user_id));
+  const ids=[...new Set(scoped.map(row=>row.user_id))];
+  const profiles=(await Promise.all(Array.from({length:Math.ceil(ids.length/40)},(_,i)=>
+    get(query('profiles',{select:'id,display_name',id:'in.('+ids.slice(i*40,i*40+40).join(',')+')'})).catch(()=>[])
+  ))).flat();
+  const names=new Map(profiles.filter(row=>ids.includes(row.id)).map(row=>[row.id,row.display_name]));
+  const label=(members,empty)=>members.map(row=>names.get(row.user_id)||'Kampanjdeltagare').join(', ')||empty;
+  return {gm:label(scoped.filter(row=>row.role==='gm'),'Ingen SL vald'),
+    players:label(scoped.filter(row=>row.role==='player'),'Inga spelare tillagda'),
+    characters:characters.filter(row=>row.campaign_id===id).map(row=>row.name||'Namnlös')};
+}
+function renderCampaignPeople(people){
+  const section=node('section',null,'cb-campaign-people');
+  section.append(node('h3','Deltagare och rollpersoner'));
+  if(!people){section.append(node('p','Kampanjens deltagare kunde inte hämtas.'));return section;}
+  const rows=node('dl');
+  for(const [key,value] of [['SL',people.gm],['Spelare',people.players],['Rollpersoner',people.characters.join(', ')||'Inga rollpersoner kopplade']]){
+    rows.append(node('dt',key),node('dd',value));
+  }
+  section.append(rows);return section;
+}
 async function openAdmin(scope){
   if(admin?.open || !await adminScope.verify(scope) || admin?.open)return;
   const settings=node('dialog',null,'cb-campaign-settings');admin=settings;
-  settings.setAttribute('aria-label','Kampanjpresentation');
+  settings.setAttribute('aria-label','Redigera kampanj');
   document.body.append(settings);
   const adminTimer=setInterval(()=>{if(!canEdit(scope))settings.close();},250);
   settings.addEventListener('close',()=>{settings.remove();clearInterval(adminTimer);if(admin===settings)admin=null;},{once:true});
@@ -178,7 +204,13 @@ async function openAdmin(scope){
       if(!canEdit(scope)||!settings.open)return;
       const campaign=campaigns.find(row=>row.id===scope.id);
       if(!campaign)throw Error('Kampanjen kan inte läsas.');
-      heading.textContent='Kampanjpresentation: '+campaign.name;
+      heading.textContent=campaign.name;
+      const people=renderCampaignPeople(null);
+      people.lastChild.textContent='Hämtar kampanjens deltagare…';
+      settings.append(people,node('h3','Kampanjpresentation'));
+      void campaignPeople(get,scope.id).then(result=>{
+        if(canEdit(scope)&&settings.open)people.replaceWith(renderCampaignPeople(result));
+      },()=>{if(canEdit(scope)&&settings.open)people.replaceWith(renderCampaignPeople(null));});
       const form=node('form',null,'cb-settings-form');
       const description=node('textarea');description.value=campaign.description||'';description.rows=4;
       const descriptionLabel=node('label','Kampanjbeskrivning');descriptionLabel.append(description);

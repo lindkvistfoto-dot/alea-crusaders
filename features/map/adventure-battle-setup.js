@@ -128,14 +128,16 @@ export function createAdventureBattleSetup({current,readSession,loadMaps,loadBoa
     catch(error){if(alive(s))message(error.message||'Förberedelsen kunde inte laddas.');}
     finally{if(alive(s)){s.busy=false;render(s);}}
   }
-  async function reload(s){
-    const draft=await readDraft(s.campaign,s.session);
+  async function reload(s,mapId){
+    const draft=await readDraft(s.campaign,s.session,mapId||null);
     if(!alive(s))return;
+    if(draft&&mapId&&draft.map_id!==mapId)throw Error('Fel kartuppställning mottogs. Inget har sparats.');
+    const target=mapId||draft?.map_id||'';
     s.revision=draft?.revision||0;
     s.dirty=false;
-    mapPicker.value=draft?.map_id||'';
-    await pickMap(s,draft?.map_id,draft?.figures||[]);
-    if(alive(s))message(draft?'Sparad uppställning inläst.':'Välj en stridskarta.');
+    mapPicker.value=target;
+    await pickMap(s,target,draft?.figures||[]);
+    if(alive(s))message(draft?'Sparad uppställning inläst.':target?'Ingen sparad uppställning på den här kartan.':'Välj en stridskarta.');
   }
   function discard(s){return !s?.dirty||window.confirm('Släng de osparade ändringarna i stridsuppställningen?');}
   function close(){run=null;canvas.replaceChildren();list.replaceChildren();if(dialog.open)dialog.close();}
@@ -149,10 +151,11 @@ export function createAdventureBattleSetup({current,readSession,loadMaps,loadBoa
     const s=run,id=mapPicker.value;
     if(!alive(s))return;
     if(!discard(s)){mapPicker.value=s.map?.id||'';return;}
+    if(!id){mapPicker.value=s.map?.id||'';return;}
+    const previous=s.map?.id||'';
     void perform(s,async()=>{
-      await pickMap(s,id);if(!alive(s))return;
-      s.dirty=Boolean(id);
-      message(id?'Placera figurer eller läs in en fördefinierad scen.':'Välj en stridskarta.');
+      try{await reload(s,id);}
+      catch(error){if(alive(s))mapPicker.value=s.map?.id||previous;throw error;}
     });
   };
   scenePicker.onchange=()=>{if(run)render(run);};
@@ -181,7 +184,7 @@ export function createAdventureBattleSetup({current,readSession,loadMaps,loadBoa
       message(prepared.length+' figurer inlästa'+(skipped?' · '+skipped+' kunde inte placeras':'')+'. Spara när du är klar.');
     });
   };
-  find('reload').onclick=()=>{const s=run;if(alive(s)&&discard(s))void perform(s,()=>reload(s));};
+  find('reload').onclick=()=>{const s=run;if(alive(s)&&discard(s))void perform(s,()=>reload(s,s.map?.id));};
   find('save').onclick=()=>{
     const s=run;
     if(!alive(s)||!s.map||!s.dirty)return;

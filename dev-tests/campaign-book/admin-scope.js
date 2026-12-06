@@ -84,6 +84,45 @@ export const adminScope=createAdminScope({
     return {user:supabaseSession.user.id,admin:!!activeUser()?.admin};
   }
 });
+let createPanel;
+function openCreateCampaign(open,root){
+  if(createPanel?.open||!activeUser()?.admin)return;
+  const dialog=element('dialog',null,'cb-campaign-settings');createPanel=dialog;
+  dialog.setAttribute('aria-label','Lägg till kampanj');
+  const title=element('h2','Lägg till kampanj');
+  const note=element('p','Den nya kampanjen öppnas för redigering utan att byta spelkampanj. Du blir dess första SL.','cb-caption');
+  const form=element('form',null,'cb-settings-form'), label=element('label','Kampanjnamn');
+  const input=element('input');input.required=true;input.maxLength=120;label.append(input);
+  const submit=element('button','Skapa kampanj','cb-button');submit.type='submit';
+  const cancel=element('button','Avbryt','cb-button');cancel.type='button';cancel.onclick=()=>dialog.close();
+  const status=element('p',null,'cb-status');status.setAttribute('role','status');
+  form.append(label,submit,cancel,status);dialog.append(title,note,form);document.body.append(dialog);
+  const account=supabaseSession?.user?.id;
+  let attempt;
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    const name=input.value.trim();
+    if(!name||submit.disabled||!activeUser()?.admin||supabaseSession?.user?.id!==account)return;
+    if(attempt?.name!==name)attempt={name,id:crypto.randomUUID()};
+    submit.disabled=true;input.readOnly=true;
+    try{
+      const id=await dbJson('rpc/create_campaign_from_admin',{method:'POST',
+        body:JSON.stringify({p_name:name,p_request_id:attempt.id})});
+      if(!dialog.open||supabaseSession?.user?.id!==account)return;
+      if(id!==attempt.id)throw Error('Kunde inte verifiera att kampanjen skapades.');
+      if(!await adminScope.refresh(true)||!dialog.open||supabaseSession?.user?.id!==account){
+        status.textContent='Kampanjen är skapad, men listan kunde inte laddas. Ladda om sidan för att redigera den.';
+        return;
+      }
+      const selected=adminScope.select(id);
+      if(!selected){status.textContent='Kampanjen är skapad men kunde inte öppnas. Ladda om listan.';return;}
+      paint(root);dialog.close();void open(selected);
+    }catch(error){if(dialog.open)status.textContent=error.message||'Kampanjen kunde inte skapas.';}
+    finally{submit.disabled=false;input.readOnly=false;}
+  };
+  dialog.addEventListener('close',()=>{dialog.remove();if(createPanel===dialog)createPanel=null;},{once:true});
+  dialog.showModal();
+}
 function portal(host,id,open){
   let root=document.getElementById(id);
   if(root)return root;
@@ -91,10 +130,14 @@ function portal(host,id,open){
   const label=element('label','Administrera kampanj');
   const menu=element('select');menu.setAttribute('aria-label','Administrera kampanj');
   label.append(menu);
-  const edit=element('button','Kampanjpresentation');edit.type='button';
+  const edit=element('button','Redigera kampanj');edit.type='button';
   const play=element('p',null,'cb-play-campaign');
   const notice=element('p');notice.setAttribute('role','status');
   root.append(label,edit,play,notice);
+  if(id==='cb-admin-campaign-picker'&&activeUser()?.admin){
+    const create=element('button','+ Lägg till kampanj','cb-add-campaign');create.type='button';
+    create.onclick=()=>openCreateCampaign(open,root);root.append(create);
+  }
   if(id==='cb-admin-campaign-picker')host.prepend(root);else host.append(root);
   menu.addEventListener('change',()=>{adminScope.select(menu.value);paint(root);});
   edit.addEventListener('click',()=>{const {scope}=adminScope.state;if(scope)open(scope);});
@@ -149,6 +192,7 @@ function labelLocalCampaignRegister(section){
 }
 export function syncAdminPicker(play,open){
   if(!adminScope.sync(play?.id)){
+    if(createPanel?.open)createPanel.close();
     for(const id of ['cb-admin-overview-picker','cb-admin-campaign-picker','cb-admin-gm-picker']){
       const root=document.getElementById(id);if(root)root.hidden=true;
     }
