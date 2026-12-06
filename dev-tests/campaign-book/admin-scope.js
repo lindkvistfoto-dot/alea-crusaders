@@ -265,10 +265,10 @@ function arrangeOverview(overview){
     const action=card.getAttribute('onclick')||'';
     if(globalKeys.some(k=>action.includes("'"+k+"'"))||action.includes('openArcaneHonorsAdmin'))systemGrid.append(card);
   }
-  intro.querySelector('p').textContent='Hantera det som hör till respektive kampanj.';
+  intro.querySelector('p')?.remove();
   const primary=element('div',null,'admin-card-grid cb-campaign-entry');
   campaignsCard.querySelector('b').textContent='Kampanjadministration';
-  campaignsCard.querySelector('small').textContent='Lägg till eller redigera kampanjer, deltagare och presentation';
+  campaignsCard.querySelector('small').textContent='Lägg till eller redigera kampanjer';
   campaignsCard.querySelector('.admin-nav-count')?.remove();
   primary.append(campaignsCard);
   intro.after(primary);
@@ -286,6 +286,7 @@ function labelLocalCampaignRegister(section){
   legacy.append(summary,hint);
   const oldAdd=header.querySelector('button');
   if(oldAdd)legacy.append(oldAdd);
+  header.hidden=true;
   section.append(legacy);legacy.append(table,current);
 }
 export function syncAdminPicker(play,open){
@@ -301,6 +302,11 @@ export function syncAdminPicker(play,open){
   const systemAdmin=!!activeUser()?.admin;
   if(systemAdmin){
     labelLocalCampaignRegister(campaigns);
+    const title=document.getElementById('adminPageTitle'),subtitle=document.getElementById('adminPageSubtitle');
+    if(campaigns&&!campaigns.classList.contains('hidden')){
+      if(title&&title.textContent!=='Kampanjadministration')title.textContent='Kampanjadministration';
+      if(subtitle?.textContent)subtitle.textContent='';
+    }else if(overview&&!overview.classList.contains('hidden')&&subtitle?.textContent)subtitle.textContent='';
     if(overview){
       arrangeOverview(overview);
       const note=overview.querySelector('.cb-legacy-play-note');

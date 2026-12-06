@@ -177,3 +177,5 @@
 .cb-campaign-archive{margin-top:.65rem}
 .cb-campaign-archive summary{cursor:pointer}
 .cb-campaign-rows p:empty{display:none}
+
+#adminPageSubtitle:empty,#admin [data-admin-section="campaigns"]>.adminsectionhead[hidden]{display:none}
