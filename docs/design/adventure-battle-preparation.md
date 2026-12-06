@@ -1,0 +1,43 @@
+# Äventyrsvyn: stridsförberedelse utan kartbyte
+
+Det här är första delen. Migrationen tillför ett privat utkast per aktivt
+spelmöte; den ändrar inte befintlig strid, utforskningsvy eller spelardata.
+Funktionerna anropas ännu inte från klienten.
+
+- `read_adventure_battle_preparation(campaign, session)` läser SL:s utkast.
+- `save_adventure_battle_preparation(campaign, session, map, revision, figures)`
+  sparar hela uppställningen. Revision 0 öppnar första kartan. Positiv revision
+  krävs för senare ändringar. En äldre flik måste läsa om innan den sparar.
+- Utkastet är inte en strid eller en ny uppsättning utforskningsfigurer. Det
+  innehåller endast en kartreferens och separata startpositioner med synlighet.
+  Endast behörig SL/admin får läsa eller ändra det. Spelare får inte veta att
+  detaljkartan valts genom ändrade kart- eller realtidsmarkeringar.
+- Kartan kan vara dold. Ett sparat utkast synliggör den inte. Figurkällor
+  valideras i samma kampanj, liksom hexar, blockerande geometri och objekt
+  som kartan redan har. Validera scenens egna blockerade rutor och hela
+  figurens fotavtryck vid start också. Inga kartobjekt eller fällor läggs till
+  av detta utkast-API.
+
+## Nästa steg och grind inför provspel
+
+1. SL Control Board: **Strid här** på utforskarkartan, **Öppna stridskarta**
+   för befintligt detaljutsnitt och **Slumpa stridskarta** bland godkända mallar.
+   När ingen karta är vald, erbjud även **Öppna utforskarkarta**. Fördefinierade
+   startpositioner ska kunna laddas till utkastet och justeras. Slumpen väljer
+   en mall, inte en pågående strid.
+2. Placera rollpersoner från porträttlisten (dra eller tryck och placera på
+   mobil), SLP, fiender och objekt i förberedelsen. Förberedda fällor ska
+   inte exponeras för spelare. Att ångra/avbryta förberedelsen får inte
+   ändra utforskningen.
+3. **Starta strid** är ett separat kommando. Validera den version av
+   utkastet som startas, deltagare, terräng och hela uppställningen i
+   samma transaktion. Spara stridspositioner i stridens kombattanter.
+   Lägg en atomär kampanjspärr per rollperson, även mot gamla Strid.
+   Paus behåller spärren; avslut släpper den. Befintliga dubbletter
+   inventeras, men avslutas inte automatiskt.
+4. Spela samma scenario i två klienter (SL och spelare), från val av
+   Bystrid via första förflyttning, paus/återupptagning och avslut.
+   Kontrollera att den sparade översiktspositionen inte flyttas, att en
+   dold fälla inte syns, samt att dubbletter blockeras även vid samtidiga
+   starter. Kontrollera samma-karta-strid separat. Ingen automatisk
+   aktivering i LIVE.
