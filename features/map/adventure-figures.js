@@ -95,10 +95,14 @@ function tokenArt(row, width, prefix) {
   try {return art()?.renderAdventureToken?.(actor(row,prefix),width) || '';}
   catch {return '';}
 }
+// Player rows already passed the server's discovery check. A read-only
+// scale may draw them when lighting fails; it cannot authorize movement.
+const figureGrid=v=>v.grid || (!v.gm ? v.projectedFigureGrid : null);
 function updateOverviewMarker(v, scale=v.cameraScale) {
   v.cameraScale=scale;
   const previous=v.overview;
-  v.overview=adventureOverviewMarker(v.grid?.width,scale,previous,Boolean(v.encounter||v.hex.round),v.grid?v.map.width/v.grid.size:0);
+  const grid=figureGrid(v);
+  v.overview=adventureOverviewMarker(grid?.width,scale,previous,Boolean(v.encounter||v.hex.round),grid?v.map.width/grid.size:0);
   if(v.overview && scale!==v.overviewScale){
     v.overviewScale=scale;
     v.layer.style.setProperty('--overview-marker-scale',String(1/scale));
@@ -131,13 +135,14 @@ function renderPieces(v, landingId) {
   updateOverviewMarker(v);
   const rows = v.pending ? [...v.rows.filter(r=>r.id!==v.pending.id), v.pending] : v.rows;
   v.hexLayer.actors(rows,v.selected,v.hex.dispositions);
-  if (!v.grid) { v.pieces.replaceChildren();return; }
+  const grid=figureGrid(v);
+  if (!grid) { v.pieces.replaceChildren();return; }
   const remaining=new Map([...v.pieces.children].map(el=>[el.dataset.pieceKey,el]));
   let previous=null;
   // Depth order and stable DOM identity survive the server acknowledgement,
   // including the first hero upsert where the server allocates its row ID.
   for (const row of rows.slice().sort((a,b)=>a.r-b.r || a.q-b.q)) {
-    const [x,y] = hexCenter(v.grid,row.q,row.r), w = v.grid.width;
+    const [x,y] = hexCenter(grid,row.q,row.r), w = grid.width;
     const key=row.character_id||row.id;
     const overview=Boolean(row.character_id && v.overview);
     const drawing=overview?'':tokenArt(row,w,row.character_id?'hero':'map');
@@ -278,7 +283,7 @@ function selectPiece(v,id){v.selected=id;renderPieces(v);renderBoard(v);}
 function zoomTo(mode){
  const v=view;if(!v||!mode)return;
  if(mode==='all'){resetMapView();return;}
- const grid=v.grid||adventureGrid(v.map,null);
+ const grid=figureGrid(v)||adventureGrid(v.map,null);
  const selected=v.rows.find(r=>r.id===v.selected),room=campaignMapAreas.find(a=>a.id===mapSelectedAreaId);
  const d=room?.shape_data;
  const roomPoints=room?.shape_type==='rect'?[[d.x,d.y],[d.x+d.width,d.y+d.height]]:d?.points||[];
@@ -464,6 +469,9 @@ function hexRead(v){
 }
 function setHex(v,state){
   v.hexLoaded=Boolean(state&&Number.isInteger(state.epoch));
+  const size=state?.gridPixelsPerMeter;
+  v.projectedFigureGrid=!v.gm && Number.isFinite(size) && size>0
+    ? adventureGrid(v.map,{pixelsPerMeter:size}) : null;
   v.hex={round:0,epoch:0,budgets:{},...state,prefs:{...defaults,...state?.prefs}};
   v.hexLayer.update(v);
 }
@@ -486,6 +494,7 @@ async function command(v,action,values){
   finally{if(view===v&&v.session===session){v.busy=false;await readRows(v);}}
 }
 function animateMove(v,row,path){
+  if(!v.grid)return; // The movement animation needs the real geometry.
   v.hexLayer.travel(row,path,v.pieces.querySelector('[data-figure-id="'+CSS.escape(row.id)+'"]'));
 }
 function ready(v) {return v && v.gm && v.ready && v.grid && v.session && !v.busy && !page.classList.contains('hidden');}
