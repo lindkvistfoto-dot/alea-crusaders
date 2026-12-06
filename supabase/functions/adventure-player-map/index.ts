@@ -1,7 +1,7 @@
 import { Buffer } from 'node:buffer';
 import { PNG } from 'npm:pngjs@7.0.0';
 import jpeg from 'npm:jpeg-js@0.4.4';
-import { redactRaster } from './mask.js';
+import { hasMapArt, redactRaster } from './mask.js';
 import { projectBands } from './bands.js';
 
 const base=Deno.env.get('SUPABASE_URL')!;
@@ -14,7 +14,7 @@ const empty=(status:number)=>new Response(null,{status,headers:cors});
 const encoder=new TextEncoder();
 const signingKey=crypto.subtle.importKey('raw',encoder.encode(service),{name:'HMAC',hash:'SHA-256'},false,['sign']);
 async function projectionTag(plan,sourceTag:string){
-  const signature=await crypto.subtle.sign('HMAC',await signingKey,encoder.encode(JSON.stringify([plan,sourceTag])));
+  const signature=await crypto.subtle.sign('HMAC',await signingKey,encoder.encode(JSON.stringify(['discovery-v2',plan,sourceTag])));
   return '"'+Array.from(new Uint8Array(signature),n=>n.toString(16).padStart(2,'0')).join('')+'"';
 }
 
@@ -37,7 +37,7 @@ Deno.serve(async req=>{
     const plan=await result.json();
     if(!plan)return empty(403);
     let pixels,tag='';
-    if(plan.areas.some(a=>a.explored)){
+    if(hasMapArt(plan.areas)){
       const detail=/\/detail-[a-f0-9-]{36}\.webp$/.test(plan.path);
       const sourcePath=detail?plan.path+'.bands.zip':plan.path;
       const url=base+'/storage/v1/object/authenticated/campaign-maps/'+sourcePath.split('/').map(encodeURIComponent).join('/');

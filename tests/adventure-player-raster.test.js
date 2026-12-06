@@ -25,3 +25,36 @@ describe('protected adventure raster',()=>{
   expect(()=>raster([room,{...closed,shape_data:{points:[]}}])).toThrow();
  });
 });
+
+describe('distant overview visibility',()=>{
+ const area=(status,x,width)=>({status,shape_type:'rect',shape_data:{x,y:0,width,height:8}});
+ it('renders known, unexplored art without unlocking any area details',()=>{
+  const known={...room,status:'unexplored',explored:false};
+  const read=raster([known]);
+  expect(read(0,0)).toEqual([0,0,0,255]);
+  expect(read(2,2)).toEqual([92,92,92,255]);
+ });
+ it('hides unknown polygons and never samples their colors into known areas',()=>{
+  const shapes=[area('explored',0,8),area('unexplored',6,18),area('unknown',14,4)];
+  function produce(secret){
+   const image={width:24,height:8,data:new Uint8Array(24*8*4)};
+   for(let y=0;y<8;y++)for(let x=0;x<24;x++){
+    const offset=(y*24+x)*4;
+    image.data.set(x>=14&&x<18?[secret,255-secret,180,255]:[x%2?40:140,70,50,255],offset);
+   }
+   redactRaster(image,shapes);
+   return image.data;
+  }
+  const pixels=produce(10);
+  expect(pixels).toEqual(produce(230));
+  const read=x=>[...pixels.slice(x*4,x*4+4)];
+  expect(read(0)).toEqual([140,70,50,255]);
+  expect(read(7)).not.toEqual([40,70,50,255]);
+  expect(read(14)).toEqual([0,0,0,255]);
+  expect(read(20)).not.toEqual([140,70,50,255]);
+  expect(read(20)).not.toEqual([0,0,0,255]);
+ });
+ it('treats a new unrecognized status as hidden even if the legacy flag says explored',()=>{
+  expect(raster([{...room,status:'future'}])(2,2)).toEqual([0,0,0,255]);
+ });
+});

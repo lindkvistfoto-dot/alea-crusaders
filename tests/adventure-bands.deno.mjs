@@ -30,3 +30,16 @@ Deno.test('returns a decodable player PNG with concealed pixels black across str
 Deno.test('propagates a corrupt visible strip without publishing a partial PNG',async()=>{
   await assert.rejects(projectBands(zipSync({...strips,'128.image':new Uint8Array(4)}),plan));
 });
+
+Deno.test('renders a known-only map in soft color across both strips, with unknown black',async()=>{
+  const levels={...plan,areas:[
+    {status:'unexplored',explored:false,shape_type:'rect',shape_data:{x:0,y:126,width:3,height:3}},
+    {status:'unknown',explored:false,shape_type:'rect',shape_data:{x:1,y:127,width:1,height:2}}
+  ]};
+  const result=PNG.sync.read(await projectBands(zipSync(strips),levels));
+  for(let y=0;y<result.height;y++)for(let x=0;x<result.width;x++){
+    const expected=y>=126 && x<3 && !(x===1 && y>=127)?[70,26,15,255]:[0,0,0,255];
+    const offset=4*(y*result.width+x);
+    assert.deepEqual([...result.data.subarray(offset,offset+4)],expected);
+  }
+});

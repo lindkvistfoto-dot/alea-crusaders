@@ -4471,7 +4471,10 @@ function renderMapPanel(){
  img.width=w;img.height=h;overlay.setAttribute('viewBox',`0 0 ${w} ${h}`);overlay.setAttribute('width',w);overlay.setAttribute('height',h);
  status.textContent=(activeCampaignMap.name||'Karta')+' · '+campaignMapAreas.length+' områden';
  let maskId='fogMask_'+String(activeCampaignMap.id||'map').replace(/[^a-zA-Z0-9_-]/g,'');
- const fog=campaignMapAreas.length || !adventureCanManage();
+ // The server raster already hides unknown pixels and softens known regions.
+ // Keep the conservative overlay for anything other than that exact raster.
+ const manager=adventureCanManage(),protectedRaster=!manager&&imageUrl&&imageUrl===adventureProjectionUrl;
+ const fog=manager?campaignMapAreas.length:!protectedRaster;
  let maskShapes=campaignMapAreas.map(a=>mapFogMaskShape(a)).join('');
  let hitShapes=campaignMapAreas.map(a=>mapAreaHitSvg(a)).join('');
  overlay.innerHTML=`<defs><mask id="${maskId}" maskUnits="userSpaceOnUse"><rect x="0" y="0" width="${w}" height="${h}" fill="white"/>${maskShapes}</mask></defs><rect class="map-fog" visibility="${fog?'visible':'hidden'}" x="0" y="0" width="${w}" height="${h}" mask="url(#${maskId})"/>${hitShapes}`;
