@@ -238,6 +238,9 @@ try {
     console.log(width,height,metrics);
     assert.ok(metrics.pageWidth <= width);
     if(width>900) {
+      const settings = page.locator('[data-settings-panel]');
+      const wasOpen = await settings.evaluate(el => el.open);
+      if (!wasOpen) await settings.locator('summary').click();
       const darkness = page.locator('[data-config=darkness]');
       const environment = value => page.locator(`[data-config=environment][value=${value}]`);
       await environment('outdoor').check();
@@ -246,6 +249,7 @@ try {
       await environment('underground').check();
       assert.equal(await darkness.inputValue(), '60');
       assert.ok(await darkness.isEnabled());
+      if (!wasOpen) await settings.locator('summary').click();
       assert.ok(Math.abs(metrics.banner.x-metrics.workspace.x)<=1 && Math.abs(metrics.banner.width-metrics.workspace.width)<=1,'banner edges');
       assert.ok(Math.abs(metrics.widths[0]*2-metrics.widths[1])<=1 && Math.abs(metrics.widths[0]-metrics.widths[2])<=1,'panel proportions');
       assert.ok(metrics.workspace.bottom<=height+1,'toolbar within viewport');
