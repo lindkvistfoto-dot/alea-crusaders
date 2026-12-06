@@ -1,6 +1,6 @@
 import { isId, query } from './data.js';
 import { adminScope, syncAdminPicker } from './admin-scope.js';
-import { renderCampaignContent } from './campaign-content.js';
+import { contentTypes, renderCampaignContent } from './campaign-content.js';
 import { verifiedHonorImageUrl } from '../../features/honors/honors-image-resolver.js';
 
 const posterFrameKey='arcane-campaign-poster-frame';
@@ -327,6 +327,32 @@ async function openAdmin(scope){
     }catch{if(settings.open)notice.textContent='Kampanjinställningarna gick inte att läsa. DEV behöver stöd för kampanjpresentation.';}
   }
 }
+let categoryDialog;
+function openCampaignCategory(scope,campaignName,type,legacy){
+  if(categoryDialog?.open||!canEdit(scope)||!Object.hasOwn(contentTypes,type))return;
+  const dialog=node('dialog',null,'cb-campaign-settings');categoryDialog=dialog;
+  const title=contentTypes[type].label;
+  dialog.setAttribute('aria-label',title);
+  const content=renderCampaignContent({scope,onlyType:type,rest:(path,opts)=>rest(scope,path,opts),
+    verify:()=>adminScope.verify(scope),valid:()=>dialog.open&&canEdit(scope)});
+  content.open=true;
+  const close=button('Stäng',()=>dialog.close());
+  dialog.append(node('h2',title),node('p',campaignName,'cb-caption'),close,content);
+  if(matchScope(scope)&&legacy){
+    const full=button('Öppna full redigering för '+campaignName,async()=>{
+      full.disabled=true;
+      try{
+        if(!await adminScope.verify(scope)||!dialog.open||!matchScope(scope))return;
+        dialog.close();void legacy();
+      }finally{full.disabled=false;}
+    });
+    dialog.append(full);
+  }
+  document.body.append(dialog);
+  const guard=setInterval(()=>{if(!canEdit(scope))dialog.close();},250);
+  dialog.addEventListener('close',()=>{clearInterval(guard);dialog.remove();if(categoryDialog===dialog)categoryDialog=null;},{once:true});
+  dialog.showModal();
+}
 export function syncPresentation(scope,bookEntry,openBook){
   entry=bookEntry;onOpen=openBook;playScope=scope;
   const key=scope ? scope.user+'/'+scope.id : '';
@@ -337,5 +363,5 @@ export function syncPresentation(scope,bookEntry,openBook){
     else ++generation;
   }
   if(entry)entry.hidden=!scope||!!poster;
-  syncAdminPicker(scope,openAdmin);
+  syncAdminPicker(scope,openAdmin,openCampaignCategory);
 }
