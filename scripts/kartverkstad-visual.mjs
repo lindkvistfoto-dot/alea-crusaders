@@ -151,7 +151,7 @@ async function checkMobileScroll(width, height, resizedHeight) {
     await page.locator('[data-layer=rooms]').tap();
     assert.equal(await page.locator('[data-layer=rooms]').isChecked(), false);
     await page.locator('[data-layer=rooms]').tap();
-    await page.locator('[data-save]').tap();
+    await page.locator('[data-save-row] [data-save]').tap();
     await page.locator('[data-save-status][data-status=saved]').waitFor();
     await settings.locator('summary').tap();
     await settings.locator('summary').tap();
@@ -238,6 +238,14 @@ try {
     console.log(width,height,metrics);
     assert.ok(metrics.pageWidth <= width);
     if(width>900) {
+      const darkness = page.locator('[data-config=darkness]');
+      const environment = value => page.locator(`[data-config=environment][value=${value}]`);
+      await environment('outdoor').check();
+      assert.equal(await darkness.inputValue(), '0');
+      assert.ok(await darkness.isDisabled());
+      await environment('underground').check();
+      assert.equal(await darkness.inputValue(), '60');
+      assert.ok(await darkness.isEnabled());
       assert.ok(Math.abs(metrics.banner.x-metrics.workspace.x)<=1 && Math.abs(metrics.banner.width-metrics.workspace.width)<=1,'banner edges');
       assert.ok(Math.abs(metrics.widths[0]*2-metrics.widths[1])<=1 && Math.abs(metrics.widths[0]-metrics.widths[2])<=1,'panel proportions');
       assert.ok(metrics.workspace.bottom<=height+1,'toolbar within viewport');
@@ -246,7 +254,7 @@ try {
     }
     assert.ok(metrics.board.x>=metrics.stage.x-1 && metrics.board.right<=metrics.stage.right+1 &&
       metrics.board.y>=metrics.stage.y-1 && metrics.board.bottom<=metrics.stage.bottom+1,'map inside frame');
-    const save = page.locator('[data-save]');
+    const save = page.locator('[data-save-row] [data-save]');
     await save.focus();
     await page.keyboard.press('Shift+Tab');
     await page.keyboard.press('Tab');
@@ -273,7 +281,7 @@ try {
     assert.ok(await page.locator('[name=intensity]').isEnabled());
     await page.evaluate(async () => {
       const samples = [
-        ['[data-mode-button=lights]',null], ['[data-save]',null],
+        ['[data-mode-button=lights]',null], ['[data-save-row] [data-save]',null],
         ['.kartakademin-navigation',null], ['.kartakademin-frame span',null],
         ['[data-tool-choice=light]','::before'],
       ];
