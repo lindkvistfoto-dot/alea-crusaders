@@ -122,7 +122,7 @@ function knownColors(data,mask,width,height,block) {
 }
 export function applyDiscoveryMask(data,mask,width=0) {
   // Power-of-two tiles line up with the 128-row high-resolution source bands.
-  const block=Math.max(8,Math.min(32,2**Math.round(Math.log2(width/145||8))));
+  const block=Math.max(4,Math.min(8,2**Math.round(Math.log2(width/550||4))));
   const soften=width>0&&mask.length%width===0&&mask.includes(UNEXPLORED)
     ? knownColors(data,mask,width,mask.length/width,block):null;
   for(let i=0;i<mask.length;i++){

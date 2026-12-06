@@ -14,7 +14,7 @@ const empty=(status:number)=>new Response(null,{status,headers:cors});
 const encoder=new TextEncoder();
 const signingKey=crypto.subtle.importKey('raw',encoder.encode(service),{name:'HMAC',hash:'SHA-256'},false,['sign']);
 async function projectionTag(plan,sourceTag:string){
-  const signature=await crypto.subtle.sign('HMAC',await signingKey,encoder.encode(JSON.stringify(['discovery-v3-sepia',plan,sourceTag])));
+  const signature=await crypto.subtle.sign('HMAC',await signingKey,encoder.encode(JSON.stringify(['discovery-v4-light-softening',plan,sourceTag])));
   return '"'+Array.from(new Uint8Array(signature),n=>n.toString(16).padStart(2,'0')).join('')+'"';
 }
 
