@@ -31,3 +31,31 @@ describe('Cloudflare Pages Supabase environment selection',()=>{
     expect(configFor('localhost').name).toBe('development');
   });
 });
+
+describe('DEV header indicators',()=>{
+  const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
+  const css=readFileSync(new URL('../features/home/topbar.css',import.meta.url),'utf8');
+  const marker=html.match(/<script data-alea-environment-marker>([^<]+)<\/script>/)?.[1];
+  function markerIsVisible(hostname,loadConfig=true){
+    const window={location:{hostname}};
+    const classList=new Set();
+    classList.toggle=(name,state)=>state?classList.add(name):classList.delete(name);
+    const context={window,document:{documentElement:{classList}}};
+    if(loadConfig)runInNewContext(source,context);
+    runInNewContext(marker,context);
+    return classList.has('alea-dev-environment');
+  }
+  it.each(['alea-crusaders.pages.dev','lindkvistfoto-dot.github.io'])('does not mark %s as DEV',hostname=>{
+    expect(markerIsVisible(hostname)).toBe(false);
+  });
+  it.each(['development.alea-crusaders.pages.dev','abc123.alea-crusaders.pages.dev'])('marks %s as DEV',hostname=>{
+    expect(markerIsVisible(hostname)).toBe(true);
+  });
+  it('starts hidden without the environment config, including if loading the script fails',()=>{
+    expect(markerIsVisible('alea-crusaders.pages.dev',false)).toBe(false);
+    expect(css).toContain('html:not(.alea-dev-environment) .dev-environment-badge');
+    expect(css).toContain('html.alea-dev-environment body::before');
+    expect(css).not.toMatch(/^[ \t]*body::before\s*\{/m);
+    expect(html.indexOf('legacy/supabase-environment.js')).toBeLessThan(html.indexOf('data-alea-environment-marker'));
+  });
+});

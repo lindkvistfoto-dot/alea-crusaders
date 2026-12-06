@@ -531,8 +531,8 @@ body:has(#legolasViewer:not(.hidden)) .alea-app-header {
   color:#ffe7b6;
 }
 
-/* Development-only environment marker */
-body::before{
+/* Show only when the environment selector has confirmed the DEV backend. */
+html.alea-dev-environment body::before{
   content:"";
   position:fixed;
   inset:0 0 auto;
@@ -540,6 +540,9 @@ body::before{
   background:#d0342c;
   z-index:10000;
   pointer-events:none;
+}
+html:not(.alea-dev-environment) .dev-environment-badge{
+  display:none !important;
 }
 .dev-environment-badge{
   background:#6e1b1b !important;
