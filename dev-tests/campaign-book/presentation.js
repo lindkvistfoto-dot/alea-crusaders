@@ -1,4 +1,5 @@
 import { isId, query } from './data.js';
+import { adminScope, syncAdminPicker } from './admin-scope.js';
 
 const bucket='campaign-location-assets';
 const imageFields='id,campaign_id,title,storage_bucket,storage_path,mime_type';
@@ -13,9 +14,13 @@ const button=(text,action,cls='cb-button')=>{
 const filter=(campaign,rest={})=>({campaign_id:'eq.'+campaign,...rest});
 const matchScope=(scope)=>typeof centralReady!=='undefined' && centralReady &&
   scope.id===centralCampaignId && scope.user===supabaseSession?.user?.id;
-const canEdit=(scope)=>matchScope(scope) && typeof canManageCampaignMaps==='function' && canManageCampaignMaps();
+const canEdit=(scope)=>scope?.mode==='admin'&&adminScope.valid(scope);
 const assertScope=(scope,write=false)=>{
-  if(!(write ? canEdit(scope):matchScope(scope))) throw Error('Kampanjen eller behörigheten har ändrats.');
+  if(!(scope?.mode==='admin' ? canEdit(scope) : !write&&matchScope(scope)))
+    throw Error('Kampanjen eller behörigheten har ändrats.');
+};
+const verifyAdmin=async scope=>{
+  if(!await adminScope.verify(scope))throw Error('Kampanjen eller behörigheten har ändrats.');
 };
 const rest=(scope,path,options)=>{
   assertScope(scope,!!options?.method);
@@ -40,7 +45,7 @@ export const presentationPayload=(id,description,poster,banner,medal)=>{
   return {p_campaign_id:id,p_description:description,p_poster_image_id:poster||null,p_banner_image_id:banner||null,p_medal_id:medal||null};
 };
 export async function uploadImage(scope,file){
-  assertScope(scope,true);
+  await verifyAdmin(scope);
   if(!file || !typeOk.test(file.type) || !file.size || file.size>20*1024*1024)
     throw Error('Välj PNG, JPEG eller WebP, högst 20 MB.');
   const path=scope.id+'/library/'+crypto.randomUUID()+'-'+file.name.replace(/[^a-zA-Z0-9._-]/g,'_').slice(-140);
@@ -83,7 +88,7 @@ export async function bookPresentation(scope,get){
   return {bannerUrl,medal:medal&&{...medal,art}};
 }
 
-let entry,poster,posterUrl='',scopeKey='',admin,adminLink,adminTimer,generation=0,onOpen;
+let entry,poster,posterUrl='',scopeKey='',admin,generation=0,onOpen,playScope;
 function resetPoster(){
   poster?.remove();poster=null;
   if(posterUrl)URL.revokeObjectURL(posterUrl);posterUrl='';
@@ -116,18 +121,17 @@ function select(label,rows,selected,empty){
   if(unknown){const option=new Option('Tidigare koppling är inte längre valbar',selected);option.disabled=true;el.add(option);}
   el.value=selected||'';wrap.append(el);return {wrap,el,unknown};
 }
-function openAdmin(scope){
-  if(!canEdit(scope))return;
-  if(admin?.open)return;
-  admin=node('dialog',null,'cb-campaign-settings');
-  admin.setAttribute('aria-label','Kampanjpresentation');
-  document.body.append(admin);
-  admin.addEventListener('close',()=>{admin.remove();clearInterval(adminTimer);admin=null;},{once:true});
-  adminTimer=setInterval(()=>{if(!canEdit(scope))admin?.close();},250);
+async function openAdmin(scope){
+  if(admin?.open || !await adminScope.verify(scope) || admin?.open)return;
+  const settings=node('dialog',null,'cb-campaign-settings');admin=settings;
+  settings.setAttribute('aria-label','Kampanjpresentation');
+  document.body.append(settings);
+  const adminTimer=setInterval(()=>{if(!canEdit(scope))settings.close();},250);
+  settings.addEventListener('close',()=>{settings.remove();clearInterval(adminTimer);if(admin===settings)admin=null;},{once:true});
   const heading=node('h2','Kampanjpresentation');
-  const close=button('Stäng',()=>admin?.close());
+  const close=button('Stäng',()=>settings.close());
   const notice=node('p','Hämtar kampanjens inställningar…','cb-status');notice.setAttribute('role','status');
-  admin.append(heading,notice,close);admin.showModal();
+  settings.append(heading,notice,close);settings.showModal();
   void loadSettings();
   async function loadSettings(){
     const get=path=>rest(scope,path);
@@ -137,7 +141,7 @@ function openAdmin(scope){
         readSlots(get,scope.id),get(query('campaign_images',filter(scope.id,{select:imageFields,order:'title.asc'}))),
         medalsFor(get,scope.id)
       ]);
-      if(!canEdit(scope)||!admin?.open)return;
+      if(!canEdit(scope)||!settings.open)return;
       const campaign=campaigns.find(row=>row.id===scope.id);
       if(!campaign)throw Error('Kampanjen kan inte läsas.');
       heading.textContent='Kampanjpresentation: '+campaign.name;
@@ -169,6 +173,8 @@ function openAdmin(scope){
       form.onsubmit=async ev=>{
         ev.preventDefault();if(save.disabled)return;save.disabled=true;notice.textContent='Sparar…';
         try{
+          await verifyAdmin(scope);
+          if(!settings.open)return;
           const payload=presentationPayload(scope.id,description.value,poster.el.value,banner.el.value,medal.el.value);
           for(const [field,item] of [[poster,payload.p_poster_image_id],[banner,payload.p_banner_image_id],[medal,payload.p_medal_id]]){
             if(item && [...field.el.options].find(o=>o.value===item)?.disabled)throw Error('Välj bort den tidigare otillgängliga kopplingen före sparning.');
@@ -177,17 +183,17 @@ function openAdmin(scope){
           if(result!==scope.id)throw Error('Kunde inte verifiera att kampanjen sparades.');
           if(!canEdit(scope)||!form.isConnected)return;
           notice.textContent='Kampanjpresentationen sparades.';
-          resetPoster();void updatePoster(scope,++generation);
+          if(playScope?.id===scope.id && matchScope(playScope)){resetPoster();void updatePoster(playScope,++generation);}
         }catch(error){if(form.isConnected)notice.textContent=error.message;}
         finally{save.disabled=false;}
       };
       notice.textContent='Valda bilder blir synliga för kampanjens spelare när du sparar.';
-      admin.append(form);
-    }catch{if(admin?.open)notice.textContent='Kampanjinställningarna gick inte att läsa. DEV behöver stöd för kampanjpresentation.';}
+      settings.append(form);
+    }catch{if(settings.open)notice.textContent='Kampanjinställningarna gick inte att läsa. DEV behöver stöd för kampanjpresentation.';}
   }
 }
 export function syncPresentation(scope,bookEntry,openBook){
-  entry=bookEntry;onOpen=openBook;
+  entry=bookEntry;onOpen=openBook;playScope=scope;
   const key=scope ? scope.user+'/'+scope.id : '';
   if(key!==scopeKey){
     scopeKey=key;resetPoster();
@@ -196,16 +202,5 @@ export function syncPresentation(scope,bookEntry,openBook){
     else ++generation;
   }
   if(entry)entry.hidden=!scope||!!poster;
-  const management=document.querySelector('[data-admin-section="campaigns"]');
-  const allowed=scope&&canEdit(scope);
-  for(const [index,host] of [management,document.getElementById('landing')].entries()){
-    const id='cb-settings-entry-'+index;
-    let el=document.getElementById(id);
-    if(allowed&&host&&!el){
-      el=button('Kampanjpresentation',()=>{if(currentSettingsScope)openAdmin(currentSettingsScope);});el.id=id;host.append(el);
-    }
-    if(el)el.hidden=!allowed || (index===1 && !!window.activeUser?.()?.admin);
-  }
-  currentSettingsScope=allowed ? scope:null;
+  syncAdminPicker(scope,openAdmin);
 }
-let currentSettingsScope=null;
