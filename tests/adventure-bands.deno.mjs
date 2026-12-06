@@ -38,7 +38,7 @@ Deno.test('renders a known-only map in soft color across both strips, with unkno
   ]};
   const result=PNG.sync.read(await projectBands(zipSync(strips),levels));
   for(let y=0;y<result.height;y++)for(let x=0;x<result.width;x++){
-    const expected=y>=126 && x<3 && !(x===1 && y>=127)?[70,26,15,255]:[0,0,0,255];
+    const expected=y>=126 && x<3 && !(x===1 && y>=127)?[46,39,27,255]:[0,0,0,255];
     const offset=4*(y*result.width+x);
     assert.deepEqual([...result.data.subarray(offset,offset+4)],expected);
   }

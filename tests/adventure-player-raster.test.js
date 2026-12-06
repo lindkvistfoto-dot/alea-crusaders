@@ -1,5 +1,5 @@
 import { describe,it,expect } from 'vitest';
-import { discoveryMask, redactRaster } from '../supabase/functions/adventure-player-map/mask.js';
+import { discoveryMask, knownMarkers, redactRaster } from '../supabase/functions/adventure-player-map/mask.js';
 function raster(areas){
  const pixels={width:8,height:6,data:new Uint8Array(8*6*4).fill(171)};
  redactRaster(pixels,areas);
@@ -32,7 +32,7 @@ describe('distant overview visibility',()=>{
   const known={...room,status:'unexplored',explored:false};
   const read=raster([known]);
   expect(read(0,0)).toEqual([0,0,0,255]);
-  expect(read(2,2)).toEqual([92,92,92,255]);
+  expect(read(2,2)).toEqual([124,104,72,255]);
  });
  it('hides unknown polygons and never samples their colors into known areas',()=>{
   const shapes=[area('explored',0,8),area('unexplored',6,18),area('unknown',14,4)];
@@ -57,4 +57,18 @@ describe('distant overview visibility',()=>{
  it('treats a new unrecognized status as hidden even if the legacy flag says explored',()=>{
   expect(raster([{...room,status:'future'}])(2,2)).toEqual([0,0,0,255]);
  });
+});
+
+it('places anonymous markers only in visible interiors, excluding unknown overlaps',()=>{
+ const zones=[
+  {status:'unexplored',shape_type:'rect',shape_data:{x:1,y:1,width:17,height:8}},
+  {status:'unknown',shape_type:'rect',shape_data:{x:7,y:0,width:5,height:10}},
+  {status:'explored',shape_type:'rect',shape_data:{x:18,y:1,width:6,height:8}}
+ ];
+ const points=knownMarkers(zones,24,10);
+ expect(points).toHaveLength(1);
+ const [x,y]=points[0];
+ expect(x>=1&&x<18&&y>=1&&y<9).toBe(true);
+ expect(x<7||x>=12).toBe(true);
+ expect(knownMarkers(zones.map(z=>({...z,status:'unknown'})),24,10)).toEqual([]);
 });

@@ -42,6 +42,46 @@ export function discoveryMask(width,height,areas,scale=1,top=0) {
   }
   return mask;
 }
+function pointInPolygon(x,y,points) {
+  let inside=false;
+  for(let i=0,j=points.length-1;i<points.length;j=i++){
+    const [a,b]=points[i],[c,d]=points[j];
+    if((b>y)!==(d>y)&&x<(c-a)*(y-b)/(d-b)+a)inside=!inside;
+  }
+  return inside;
+}
+// Return only anonymous points already inside rendered sepia pixels. Never
+// send zone ids, names or shapes to the browser. The client can suppress
+// overcrowded badges at the current zoom without revealing more metadata.
+export function knownMarkers(areas,width,height) {
+  const scale=Math.min(1,256/Math.max(width,height));
+  const w=Math.ceil(width*scale),h=Math.ceil(height*scale);
+  if(!w||!h||!areas.some(a=>discoveryLevel(a)===UNEXPLORED))return [];
+  const mask=discoveryMask(w,h,areas,scale);
+  const candidates=[];
+  for(const a of areas){
+    if(discoveryLevel(a)!==UNEXPLORED)continue;
+    const points=vertices(a).map(([x,y])=>[x*scale,y*scale]);
+    const xs=points.map(p=>p[0]),ys=points.map(p=>p[1]);
+    const x0=Math.max(0,Math.floor(Math.min(...xs))),y0=Math.max(0,Math.floor(Math.min(...ys)));
+    const x1=Math.min(w,Math.ceil(Math.max(...xs))),y1=Math.min(h,Math.ceil(Math.max(...ys)));
+    const centerX=(x0+x1)/2,centerY=(y0+y1)/2;
+    let best=null,score=Infinity,area=0;
+    for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){
+      if(mask[y*w+x]!==UNEXPLORED||!pointInPolygon(x+.5,y+.5,points))continue;
+      area++;
+      if(x<1||x>=w-1||y<1||y>=h-1||
+         mask[y*w+x-1]!==UNEXPLORED||mask[y*w+x+1]!==UNEXPLORED||
+         mask[(y-1)*w+x]!==UNEXPLORED||mask[(y+1)*w+x]!==UNEXPLORED)continue;
+      const distance=(x+.5-centerX)**2+(y+.5-centerY)**2;
+      if(distance<score){score=distance;best=[(x+.5)/scale,(y+.5)/scale];}
+    }
+    if(best)candidates.push({best,area});
+  }
+  return candidates.sort((a,b)=>b.area-a.area).slice(0,64)
+    .map(({best})=>best.map(v=>Math.round(v*10)/10));
+}
+
 // Downsample only known-but-unexplored pixels. Do not mix in colors from
 // undisclosed areas (even across boundaries), or retain fine detail in known
 // areas. Interpolate the coarse cells so the map reads as a distant view.
@@ -72,16 +112,17 @@ function knownColors(data,mask,width,height,block) {
     if(!weight&&samples[local+3]){
       weight=1;r=samples[local]/samples[local+3];g=samples[local+1]/samples[local+3];b=samples[local+2]/samples[local+3];
     }
-    // A restrained dimming separates the overview visually from sharp rooms.
-    data[o]=weight?Math.round(.8*r/weight):0;
-    data[o+1]=weight?Math.round(.8*g/weight):0;
-    data[o+2]=weight?Math.round(.8*b/weight):0;
+    const luminance=weight?(r*.2126+g*.7152+b*.0722)/weight:0;
+    // Strong warm sepia, with the original light-dark structure intact.
+    data[o]=Math.min(255,Math.round(luminance*1.08));
+    data[o+1]=Math.min(255,Math.round(luminance*.91));
+    data[o+2]=Math.min(255,Math.round(luminance*.63));
     data[o+3]=255;
   };
 }
 export function applyDiscoveryMask(data,mask,width=0) {
   // Power-of-two tiles line up with the 128-row high-resolution source bands.
-  const block=Math.max(8,Math.min(64,2**Math.round(Math.log2(width/48||8))));
+  const block=Math.max(8,Math.min(32,2**Math.round(Math.log2(width/145||8))));
   const soften=width>0&&mask.length%width===0&&mask.includes(UNEXPLORED)
     ? knownColors(data,mask,width,mask.length/width,block):null;
   for(let i=0;i<mask.length;i++){
