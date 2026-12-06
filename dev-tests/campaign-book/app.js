@@ -1,3 +1,4 @@
+import { bookPresentation, syncPresentation } from './presentation.js';
 import { readBook, readChapter, roster, exactCount, PILOT_CAMPAIGN, PAGE_SIZE } from './data.js';
 
 const params = new URLSearchParams(location.search);
@@ -41,6 +42,10 @@ function access() {
   const signal = AbortSignal.timeout(12000);
   return { campaignId:bookScope.id, get:path=>api(path,'GET',signal), count:path=>api(path,'HEAD',signal) };
 }
+function clearPresentation() {
+  element('cb-hero')?.querySelector('.cb-custom-banner')?.remove();
+  if(model?.presentation?.bannerUrl)URL.revokeObjectURL(model.presentation.bannerUrl);
+}
 function create() {
   dialog=node('dialog',null,'campaign-book-preview');
   dialog.setAttribute('aria-labelledby','cb-title');
@@ -53,7 +58,7 @@ function create() {
   const spread=node('div',null,'cb-spread');spread.id='cb-spread';
   spread.setAttribute('aria-live','polite');
   dialog.append(bar,hero,menu,spread);
-  dialog.addEventListener('close',()=>{++version; model=null; bookScope=null; spread.replaceChildren(); openedFrom?.focus({preventScroll:true});});
+  dialog.addEventListener('close',()=>{++version; clearPresentation(); model=null; bookScope=null; spread.replaceChildren(); openedFrom?.focus({preventScroll:true});});
   document.body.append(dialog);
 }
 function open() {
@@ -72,7 +77,10 @@ async function load() {
   try {
     const data = await readBook({...access(),page});
     if(!valid(ticket)) return;
-    model={...data, roster:roster(chars,data.members,data.profiles,c=>getPortraitSrc(c) || c?.figureImages?.base || c?._combatIconUrl)};
+    const presentation=await bookPresentation(bookScope,access().get).catch(()=>null);
+    if(!valid(ticket)){if(presentation?.bannerUrl)URL.revokeObjectURL(presentation.bannerUrl);return;}
+    clearPresentation();
+    model={...data,presentation, roster:roster(chars,data.members,data.profiles,c=>getPortraitSrc(c) || c?.figureImages?.base || c?._combatIconUrl)};
     render();
   } catch {
     if(valid(ticket)) element('cb-spread').replaceChildren(waitMessage('Kampanjen gick inte att läsa.'),button('Försök igen',load));
@@ -134,7 +142,11 @@ async function chapter(session) {
 }
 function render() {
   element('cb-title').textContent=model.campaign.name || 'Kampanjboken';
-  element('cb-hero').classList.toggle('cb-skelettbyn',model.campaign.id===PILOT_CAMPAIGN);
+  const hero=element('cb-hero'), banner=model.presentation?.bannerUrl;
+  hero.classList.toggle('cb-skelettbyn',!banner&&model.campaign.id===PILOT_CAMPAIGN);
+  if(banner && !hero.querySelector('.cb-custom-banner')){
+    const image=node('img',null,'cb-custom-banner');image.src=banner;image.alt='';hero.prepend(image);
+  }
   for(const tab of element('cb-nav').children) tab.setAttribute('aria-pressed',String(tab.dataset.cbTab===active));
   let left,right;
   if(active==='overview') {
@@ -162,19 +174,25 @@ function render() {
   } else {
     left=column('Utmärkelser');
     left.append(caption('Alea sparar utmärkelser på rollpersonen men saknar en säker koppling till den här kampanjen. Därför visas inga utmärkelser här ännu.'));
-    right=column('Kampanjmedalj');right.append(caption('En eventuell kampanjmedalj behöver först knytas till kampanjen i admin.'));
+    right=column('Kampanjmedalj');
+    const medal=model.presentation?.medal;
+    if(medal){
+      if(medal.art){const art=node('img',null,'cb-campaign-medal');art.src=medal.art;art.alt='';right.append(art);}
+      right.append(node('h3',medal.name));
+      if(medal.description)right.append(caption(medal.description));
+    }else right.append(caption('Ingen kampanjmedalj är kopplad.'));
   }
   element('cb-spread').replaceChildren(left,right);
 }
 function sync() {
   const context=currentScope();
   if(dialog?.open && !sameScope(bookScope,context)) dialog.close();
-  if(!context){if(entry) entry.hidden=true;return;}
+  if(!context){syncPresentation(null,entry,open);return;}
   if(!entry) {
     entry=button('Öppna Kampanjboken · preview',open,'cb-entry');
     (element('landing') || document.body).prepend(entry);
   }
-  entry.hidden=false;
+  syncPresentation(context,entry,open);
   if(autoPending){autoPending=false;open();}
 }
 sync();
