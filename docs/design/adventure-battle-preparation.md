@@ -18,6 +18,15 @@ Funktionerna anropas ännu inte från klienten.
   figurens fotavtryck vid start också. Inga kartobjekt eller fällor läggs till
   av detta utkast-API.
 
+## Rollpersonens stridsplats
+
+En andra migration reserverar en unik stridsplats per kampanj och rollperson.
+Den ser både gamla Strid och Äventyrsvyn. Paus behåller platsen; avslut eller
+borttagen deltagare släpper den. Inga befintliga strider ändras vid migreringen.
+Historiska krockar blockerar en ny tilldelning eller återupptagning men hindrar
+inte att en redan öppen strid pausas eller avslutas. Kontroll mot historiska
+rader kompletteras med en unik databaskolumn för samtidiga nytilldelningar.
+
 ## Nästa steg och grind inför provspel
 
 1. SL Control Board: **Strid här** på utforskarkartan, **Öppna stridskarta**
@@ -32,9 +41,8 @@ Funktionerna anropas ännu inte från klienten.
 3. **Starta strid** är ett separat kommando. Validera den version av
    utkastet som startas, deltagare, terräng och hela uppställningen i
    samma transaktion. Spara stridspositioner i stridens kombattanter.
-   Lägg en atomär kampanjspärr per rollperson, även mot gamla Strid.
-   Paus behåller spärren; avslut släpper den. Befintliga dubbletter
-   inventeras, men avslutas inte automatiskt.
+   Använd den atomära kampanjspärren och verifiera den över två
+   samtidiga transaktioner. Befintliga dubbletter avslutas inte automatiskt.
 4. Spela samma scenario i två klienter (SL och spelare), från val av
    Bystrid via första förflyttning, paus/återupptagning och avslut.
    Kontrollera att den sparade översiktspositionen inte flyttas, att en
