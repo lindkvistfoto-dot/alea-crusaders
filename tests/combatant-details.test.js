@@ -2,7 +2,7 @@ import {describe,expect,test} from 'vitest';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 const code=readFileSync(new URL('../features/combat/runtime.js',import.meta.url),'utf8');
-const start=code.indexOf('function combatantCard('),end=code.indexOf('function combatAttackTargetSummaryHtml(',start);
+const start=code.indexOf('function combatPublicVitals('),end=code.indexOf('function combatAttackTargetSummaryHtml(',start);
 if(start<0||end<start)throw Error('Combatant details not found');
 const isolated=code.slice(start,end);
 function create({action=null,gm=true,effects=[],override={}}={}){

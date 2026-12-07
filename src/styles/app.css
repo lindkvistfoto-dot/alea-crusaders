@@ -7793,3 +7793,28 @@ body:has(#home:not(.hidden)) #aleaSoundboard{display:none!important}
 }
 .combat-dice-tag.hero{border-color:#a8b68c}
 .combat-dice-tag.enemy{border-color:#c48f80}
+
+/* Saved KP/readiness indicators on the battle map. */
+.combat-map-svg .combat-indicator-status{cursor:help;outline:none}
+.combat-map-svg .combat-indicator-bar-track{fill:#15120d;stroke:#ead3a2;stroke-width:.7;vector-effect:non-scaling-stroke}
+.combat-map-svg .combat-indicator-status:focus-visible .combat-indicator-bar-track{stroke:#fff4ce;stroke-width:1.75}
+.combat-map-svg .combat-indicator-bar-fill.high{fill:#97d584}
+.combat-map-svg .combat-indicator-bar-fill.middle{fill:#f1ce6b}
+.combat-map-svg .combat-indicator-bar-fill.low,.combat-map-svg .combat-indicator-bar-fill.enemy{fill:#e96e60}
+.combat-map-svg .combat-indicator-turn>path:first-child{fill:#1d170f;stroke:#d9a96f;stroke-width:1.15;stroke-linejoin:round}
+.combat-map-svg .combat-indicator-turn.complete>path:first-child{fill:#db9e56;stroke:#ffe0a2}
+.combat-map-svg .combat-indicator-turn .combat-indicator-check{fill:none;stroke:#27190b;stroke-width:1.1;stroke-linecap:round;stroke-linejoin:round}
+.combat-map-svg .combat-indicator-hidden-eye{fill:none;stroke:#f0d7a1;stroke-width:1.25;stroke-linecap:round;paint-order:stroke}
+.combat-map-svg .combat-indicator-help{display:none;pointer-events:none}
+.combat-map-svg .combat-indicator-status:is(:hover,:focus-visible,[aria-expanded=true]) .combat-indicator-help{display:inline}
+.combat-map-svg .combat-indicator-help rect{fill:#16120f;fill-opacity:.97;stroke:#d2a563;stroke-width:.6}
+.combat-map-svg .combat-indicator-help text{fill:#fff0d0;font:650 8px system-ui;text-anchor:middle}
+.combat-map-svg .combat-indicator-loss{fill:#ff8279;stroke:#281411;stroke-width:2.1;paint-order:stroke;font:750 15px system-ui;animation:combat-kp-loss 1150ms ease-out both}
+@keyframes combat-kp-loss{0%{opacity:0;transform:translateY(3px)} 18%{opacity:1} 55%{opacity:1} 100%{opacity:0;transform:translateY(-21px)}}
+.combat-map-svg .combat-defeated-sword{fill:none;stroke:#ddd0ad;stroke-width:2.4;stroke-linejoin:round;stroke-linecap:round}
+.combat-map-svg .combat-defeated-shield{fill:#624831;stroke:#e2b275;stroke-width:1.65;stroke-linejoin:round}
+.combat-map-svg .combat-defeated-crack{fill:none;stroke:#241810;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+@media (prefers-reduced-motion:reduce){
+ .combat-map-svg .combat-indicator-loss{animation-name:combat-kp-loss-still}
+ @keyframes combat-kp-loss-still{0%,55%{opacity:1}100%{opacity:0}}
+}
