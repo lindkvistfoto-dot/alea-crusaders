@@ -228,6 +228,17 @@ async function scenario(mobile) {
       const left=page.locator('#mapPage .mapworkarea > aside').first();
       const right=page.locator('#mapPage .mapworkarea > aside').last();
       assert.equal(await page.locator('#mapPage .mapworkarea > aside').count(),2);
+      // The selected mode toggles before realtime-backed side panels finish
+      // repainting. Wait for the user-visible contract rather than a fixed delay.
+      await page.waitForFunction(({battle,heroName})=>{
+        const panels=document.querySelectorAll('#mapPage .mapworkarea > aside');
+        if(panels.length!==2)return false;
+        const [left,right]=panels;
+        return /runda\s*3\b/i.test(left.innerText)===battle &&
+          /turordning/i.test(right.innerText)===battle &&
+          right.innerText.includes(heroName)===battle &&
+          right.innerText.includes('Porten står på glänt.')!==battle;
+      },{battle,heroName:hero.name},{timeout:5000});
       const [l,r]=await Promise.all([left.innerText(),right.innerText()]);
       const check=(ok,msg)=>{if(!ok) failures.push(device+' / '+role+' / '+stage+' — '+msg);};
       check(await left.isVisible()&&await right.isVisible(),'båda panelytorna ska vara åtkomliga');

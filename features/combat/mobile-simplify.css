@@ -290,7 +290,6 @@
 
 /* ARCANE mounted switch: parked outside the equipment frame on its left.
    Availability rules remain unchanged until mount inventory is integrated. */
-#combatPage .combat-turn-panel .combat-turn-stats{position:relative;overflow:visible}
 #combatPage .combat-turn-panel .combat-equipment-mount{
  position:absolute;left:0;top:50%;transform:translate(-68%,-50%);
  z-index:7;overflow:visible;pointer-events:none;

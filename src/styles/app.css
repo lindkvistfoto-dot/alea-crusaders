@@ -5762,7 +5762,7 @@ body:not(.editing) #skilltable .skill-roll-btn{
 .combat-turn-equip small{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .combat-turn-equip.projectile b{font-size:18px}
 @media(max-width:700px){
- .combat-turn-stats{grid-template-columns:repeat(7,minmax(78px,1fr));overflow-x:auto}
+ .combat-turn-stats{grid-template-columns:repeat(7,minmax(78px,1fr))}
  .combat-turn-stats>div{min-width:78px}
 }
 
@@ -5871,7 +5871,6 @@ body:not(.editing) #skilltable .skill-roll-btn{
 .combat-turn-actions{grid-area:actions}
 .combat-turn-stats{
   grid-template-columns:repeat(4,minmax(0,1fr)) !important;
-  overflow-x:hidden !important;
   width:100%;
 }
 .combat-turn-stats>div{min-width:0 !important}
@@ -7258,7 +7257,6 @@ body:has(#home:not(.hidden)) #aleaSoundboard{display:none!important}
 /* v0.35.75 — Combat "Runda" uses the same Narsil master artwork as equipment. */
 .combat-turn-stats{
  grid-template-columns:repeat(4,minmax(0,1fr)) !important;
- overflow-x:hidden !important;
 }
 .combat-turn-stats>.combat-turn-equip-art{
  display:grid;
