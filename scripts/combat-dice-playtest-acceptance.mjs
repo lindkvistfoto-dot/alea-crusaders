@@ -57,15 +57,27 @@ try{
    }
    const colored=await gm.frame.evaluate(async()=>{
     const [hero,foe]=combatants;
-    window.alea3dCombatRoll=async specs=>{window.__last3d=specs;return [{sides:20,value:12}]};
+    window.alea3dCombatRoll=async specs=>{
+     window.__last3d=specs;
+     window.__whileRolling=document.getElementById('combatDiceTag')?.textContent;
+     return [{sides:20,value:12}]
+    };
     const labels=[];
-    for(const [kind,roller,target] of [['attack',hero,foe],['shield',foe,hero]]){
+    let prior=null;
+    for(const [kind,roller,target] of [['attack',hero,foe],['body',hero,foe],['damage',hero,foe],['shield',foe,hero]]){
      const result=await combatRollDice([{qty:1,sides:20}],'Prov',{kind,roller,target});
-     labels.push([document.getElementById('combatDiceTag').textContent,window.__last3d[0].themeColor,result.total]);
+     const now=performance.now();
+     labels.push([document.getElementById('combatDiceTag').textContent,window.__whileRolling,window.__last3d[0].themeColor,result.total,prior==null||now-prior>=700]);
+     prior=now;
     }
     return labels;
    });
-   assert.deepEqual(colored,[['Färdighetsslag · Astrid','#a8b68c',12],['Sköldparering · Skelettvakt','#c48f80',12]]);
+   assert.deepEqual(colored,[
+    ['Färdighetsslag · Astrid','Färdighetsslag · Astrid','#24543d',12,true],
+    ['Kroppsdel · Astrid','Kroppsdel · Astrid','#24543d',12,true],
+    ['Skada · Astrid','Skada · Astrid','#24543d',12,true],
+    ['Sköldparering · Skelettvakt','Sköldparering · Skelettvakt','#6d2723',12,true]
+   ]);
    await gm.frame.locator('#combatDiceTag').waitFor({state:'detached'});
    await gm.frame.evaluate(()=>{
     const diceHost=document.getElementById('combatDiceHost');
