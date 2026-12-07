@@ -81,8 +81,10 @@ def archive(info, catalog, dump, toc, refs):
     files.update(deployed)
     files["management/coverage.json"] = encode({"missing_or_partial":missing})
     if missing:
-        report("Varning: Den kompletterande molnkonfigurationen är ofullständig. Kontrollera management/coverage.json.")
-    else:
+        report("Ofullständig kompletterande export av " + ", ".join(missing) + ". Se management/coverage.json.")
+    if token:
+        report("Antal hämtade funktionspaket " + str(sum(k.endswith(".bundle") for k in deployed)))
+    if not missing:
         report("Driftsatta funktionspaket och tillgängliga projektinställningar hämtades. Externa hemligheter behöver egen förvaring.")
     for p in [ROOT/"supabase/config.toml", *(ROOT/"supabase/functions").rglob("*")]:
         if p.is_file() and not p.is_symlink() and not p.name.startswith("."):

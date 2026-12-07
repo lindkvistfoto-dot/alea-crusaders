@@ -68,7 +68,7 @@ jobs:
       - name: Test encryption, retention and offline recovery with synthetic data
         if: steps.plan.outputs.mode != 'off'
         run: |
-          env -u GITHUB_STEP_SUMMARY python3 scripts/alea_backup/test_backup.py
+          env -u GITHUB_STEP_SUMMARY python3 scripts/alea_backup/test_backup.py > /dev/null
           echo 'Syntetiska tester godkända. Testerna skapar ingen säkerhetskopia.' >> "$GITHUB_STEP_SUMMARY"
       - name: Verify access or save encrypted recovery point
         if: steps.plan.outputs.mode != 'off'
