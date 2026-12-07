@@ -14,6 +14,7 @@ export function sessionTimeRange(session) {
 // Confirmed rehearsal records, excluded only from the LIVE campaign book.
 // The encounters and their logs remain available for operational use.
 const skelettbyn = '846e8089-24da-4825-af34-32903117152a';
+const skelettbynMap = 'dca58a7b-217d-46bc-8526-1468fad1dd69';
 const rehearsals = [
   'f7354ea8-a593-418a-9e93-433fcdcfcf2b',
   'fc787c58-2a07-45a0-acd7-622f93e3f02c',
@@ -34,6 +35,28 @@ function value(result, fallback = null) {
 }
 const text = val => typeof val === 'string' ? val.trim() : '';
 
+async function countExploredMapLocations(get, count, campaignId, mapId) {
+  const ids = new Set();
+  for (let offset=0;;offset+=100) {
+    const rows = await get(select('campaign_map_areas', campaignId, {
+      select:'location_id', map_id:'eq.'+mapId, location_id:'not.is.null', order:'id.asc', limit:100, offset,
+    }));
+    if (!Array.isArray(rows)) return null;
+    for (const row of rows) if (isId(row.location_id)) ids.add(row.location_id);
+    if (rows.length<100) break;
+  }
+  const locations = [...ids];
+  let total=0;
+  for (let i=0;i<locations.length;i+=40) {
+    const n=await count(select('campaign_location_state', campaignId, {
+      select:'location_id', status:'eq.explored', location_id:'in.('+locations.slice(i,i+40).join(',')+')',
+    }));
+    if (n===null) return null;
+    total+=n;
+  }
+  return total;
+}
+
 export async function readBook({ get, count, campaignId, environment, page = 0 }) {
   if (!isId(campaignId) || !Number.isSafeInteger(page) || page < 0) throw Error('Ogiltigt kampanjval.');
   const [campaign] = await get(query('campaigns', { select: 'id,name,description', id: 'eq.'+campaignId, limit: 1 }));
@@ -45,7 +68,8 @@ export async function readBook({ get, count, campaignId, environment, page = 0 }
     get(sessions),
     count(select('game_sessions', campaignId, { select: 'id' })),
     count(select('combat_instances', campaignId, { select: 'id', status: 'in.(active,paused,completed)', ...(liveSkelettbyn ? { id: 'not.in.('+rehearsals.join(',')+')' } : {}) })),
-    count(select('campaign_location_state', campaignId, { select: 'location_id', status: 'eq.explored' })),
+    liveSkelettbyn ? countExploredMapLocations(get, count, campaignId, skelettbynMap) :
+      count(select('campaign_location_state', campaignId, { select: 'location_id', status: 'eq.explored' })),
   ]);
   const members = value(result[0], []);
   const ids = [...new Set(members.map(m => m.user_id).filter(isId))];
