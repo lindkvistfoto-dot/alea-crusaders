@@ -340,12 +340,12 @@ function sync(map) {
   view={map,campaign,gm,layer,pieces,lights,hexLayer,hex:{prefs:{...defaults},round:0,epoch:0,budgets:{}},session:undefined,rows:[],open:false,ready:false,version:0,category:'character',hidden:true,prepared:new Set()};
   const v=view;
   v.selectFigure=id=>selectPiece(v,id);
+  v.reportOpening=(id,gathered)=>{
+    if(view!==v||v.encounter!==id||v.gathered===gathered)return;
+    v.gathered=gathered;renderModes(v);
+  };
   if(!gm){
     v.observeEncounter=row=>observePlayerEncounter(v,row);
-    v.reportOpening=(id,gathered)=>{
-      if(view!==v||v.encounter!==id||v.gathered===gathered)return;
-      v.gathered=gathered;renderModes(v);
-    };
     v.encounterTimer=setInterval(()=>void followPlayerEncounter(v),5000);
   }
   v.objects=createObjectEditor({map,parent:bounds,before:lights,live:true,manager:gm,areas:()=>campaignMapAreas,
