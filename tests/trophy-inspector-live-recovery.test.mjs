@@ -45,7 +45,9 @@ describe('LIVE Trophy Inspector recovery',()=>{
     expect(admin).toContain('<option value="3">3 stjärnor</option>');
     expect(entry).toContain('earned_gold_stars:stars');
     expect(room).toContain("kind==='award'?'green':'blue'");
-    expect(css).toContain('translateY(8%)');
+    expect(css).toMatch(/\.arcane-medal-display-cushion > :is\(\.arcane-medal-display-image,\.arcane-honor-inspector-art\)\{[^}]*left:50%;top:51\.5%;transform:translate\(-50%,-50%\)/);
+    expect(css).toMatch(/\.arcane-medal-display-cushion\{[^}]*aspect-ratio:var\(--medal-frame-ratio,1143 \/ 1376\)/);
+    expect(css).not.toContain('translateY(8%)');
     expect(css).toContain('arcane-honor-inspector-stars');
   });
 });
