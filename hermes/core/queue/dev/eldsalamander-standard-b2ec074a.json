@@ -1,0 +1,12 @@
+{
+  "schema": 3,
+  "label": "Eldsalamander · HERO CLASS · Standard",
+  "target": {
+    "kind": "profile",
+    "profile_id": "combatant-pose-draft",
+    "id": "a732d9a3-e9a2-48b0-ac0a-e254c8fbb296"
+  },
+  "drive_file_id": "15abVW98bFdhNhJchVfIoYe9BfjV7kSWL",
+  "archive_file_id": "1V_5QHSiFGkADeZjjyeWSawQUWiuKCnQl",
+  "source_sha256": "b2ec074a49bf80025b00f56eb492e23768ca7826c7a3ba822c002c1813d15414"
+}
