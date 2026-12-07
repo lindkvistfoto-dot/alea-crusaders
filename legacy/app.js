@@ -1802,10 +1802,14 @@ function confirmCharacterSpellPick(){
  }else return;
  characterSpellPickerIndex=null;closeAdminEditor();save();renderMagic()
 }
+let spellInfoRequest=0;
 async function showSpellInfo(i){
- const spell=current?.spells?.[i];if(!spell)return;
+ const actor=current,spell=actor?.spells?.[i];if(!spell)return;
+ const request=++spellInfoRequest;
  if(!ruleSpellsLoaded)await loadRuleMagicRegistry();
+ if(request!==spellInfoRequest||actor!==current||actor.spells?.[i]!==spell)return;
  const rule=findRuleSpell(spell);
+ if(window.aleaSpellCodex?.renderForCharacter?.(rule,spell))return;
  $('skillModalTitle').textContent=rule?.name||spell.name||'Besvärjelse';
  const meta=(label,value)=>'<span>'+label+': '+escAttr(value===null||value===undefined||value===''?'—':value)+'</span>';
  if(!rule){
