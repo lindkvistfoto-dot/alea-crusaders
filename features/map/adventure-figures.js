@@ -2,7 +2,7 @@ import {createAdventureBattleSetup} from './adventure-battle-setup.js';
 import {createCampaignFigureSources} from './campaign-figure-sources.js';
 import {currentEncounter,startEncounter,startPreparedEncounter,separateEncounterBoard,displayEncounter,finishPausedEncounter,syncEncounterCamera,transitionMessage} from './adventure-encounter.js';
 import {readPanelTurn,renderAdventurePanels} from './adventure-panels.js';
-import {campaignEncounterQuery,desktopMapModes} from './adventure-mode-status.js';
+import {campaignEncounterQuery,desktopMapModes,isGatheredBattle} from './adventure-mode-status.js';
 import {createObjectEditor} from './object-library.js';
 import './adventure-figures.css';
 import {adventureOverviewMarker} from './adventure-overview-marker.js';
@@ -220,7 +220,8 @@ function renderModes(v) {
   const mobileControls=Boolean(v?.gm && v.session && ((v.hexLoaded && v.grid) || v.encounter));
   modeSwitch.hidden=desktop ? page.classList.contains('hidden') || !centralCampaignId : !mobileControls;
   const local=v?.encounter || v?.pausedEncounter || v?.hex.round
-    ? {map_id:v.map.id,status:v.pausedEncounter?'paused':'active'} : null;
+    ? {map_id:v.separateBoard?.map.id||v.map.id,status:v.pausedEncounter?'paused':'active',
+      ...(v.gathered?{phase:'initiative',round_number:1,opening:true}:{})} : null;
   const modes=desktop ? desktopMapModes({maps:campaignMaps.filter(m=>v?.gm || m.player_visible),campaign:centralCampaignId,
     explorationId:campaignActiveMapId,session:v?.session,rows:v?.modeEncounters,local}) : null;
   const battleHere=Boolean(v?.encounter || v?.hex.round);
@@ -234,8 +235,8 @@ function renderModes(v) {
     if(desktop)button.setAttribute('aria-describedby',map.id+' '+badge.id);
     else button.removeAttribute('aria-describedby');
     map.hidden=!desktop;map.textContent=desktop?(battle?modes.battle:modes.explore):'';
-    const state=battle ? modes?.battleState : '';
-    badge.hidden=!state;badge.textContent=state==='active'?'Pågår':state==='paused'?'Pausad':'';
+    const state=battle ? (desktop?modes?.battleState:v?.gathered?'gathered':'') : '';
+    badge.hidden=!state;badge.textContent=state==='active'?'Pågår':state==='paused'?'Pausad':state==='gathered'?'Inväntar Play':'';
     button.dataset.battleState=state||'';
     button.dataset.targetMap=other?target:'';
     button.setAttribute('aria-pressed',String(selected&&!other));
@@ -341,6 +342,10 @@ function sync(map) {
   v.selectFigure=id=>selectPiece(v,id);
   if(!gm){
     v.observeEncounter=row=>observePlayerEncounter(v,row);
+    v.reportOpening=(id,gathered)=>{
+      if(view!==v||v.encounter!==id||v.gathered===gathered)return;
+      v.gathered=gathered;renderModes(v);
+    };
     v.encounterTimer=setInterval(()=>void followPlayerEncounter(v),5000);
   }
   v.objects=createObjectEditor({map,parent:bounds,before:lights,live:true,manager:gm,areas:()=>campaignMapAreas,
@@ -454,6 +459,7 @@ async function readRows(v,knownEncounter) {
     v.panelTurn=turn;
     v.pausedEncounter=encounter?.status==='paused'?encounter.id:null;
     v.encounter=v.pausedEncounter?null:encounter?.id;
+    v.gathered=isGatheredBattle(encounter);
     const previous=v.rows;
     v.rows=rows;setHex(v,hex);v.ready=true;
     v.layer.toggleAttribute('data-gm',v.gm);
@@ -474,7 +480,7 @@ function sessionChanged(campaign,id) {
   battleSetup.syncSession(campaign,id);
   const v=view;
   if (!v||v.campaign!==campaign||v.session===id)return;
-  cancel();notice();releaseSeparateBoard(v);v.hexLoaded=false;v.session=id;v.modeReading=null;v.modeEncounters=null;v.encounter=null;v.pausedEncounter=null;setHex(v,null);v.pending=null;v.busy=false;v.ready=false;v.rows=[];v.layer.removeAttribute('data-gm');
+  cancel();notice();releaseSeparateBoard(v);v.hexLoaded=false;v.session=id;v.modeReading=null;v.modeEncounters=null;v.encounter=null;v.pausedEncounter=null;v.gathered=false;setHex(v,null);v.pending=null;v.busy=false;v.ready=false;v.rows=[];v.layer.removeAttribute('data-gm');
   renderPieces(v);renderBoard(v);v.reading=readRows(v);
 }
 async function refresh() {

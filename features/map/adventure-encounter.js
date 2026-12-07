@@ -2,6 +2,7 @@ import {connectEncounterCamera} from './adventure-encounter-camera.js';
 import {adventureTacticalReadability} from './adventure-tactical-readability.js';
 import {figureTravel,landFigure} from './living-hex.js';
 import {encounterPartyPreflight} from './adventure-encounter-party.js';
+import {isGatheredBattle} from './adventure-mode-status.js';
 // Each embedded fight has its own document. Legacy event handlers, selected
 // targets and pending dice animations belong to that document for its lifetime.
 const clientInfo='alea-adventure-combat';
@@ -11,7 +12,7 @@ const separateFight=row=>row?.position_scope==='battle';
 export async function currentEncounter(v){
   const rows=await dbJson('combat_instances?campaign_id=eq.'+v.campaign+'&session_id=eq.'+v.session+
     '&or=(map_id.eq.'+v.map.id+',settings->>position_scope.eq.battle)&settings->>origin=eq.adventure'+
-    '&status=in.(active,paused)&select=id,status,map_id,position_scope:settings->>position_scope&order=updated_at.desc&limit=1',{headers});
+    '&status=in.(active,paused)&select=id,status,map_id,phase,round_number,opening:settings->opening_initiative,position_scope:settings->>position_scope&order=updated_at.desc&limit=1',{headers});
   return rows[0]||null;
 }
 async function preparedBattleRaster(map,encounter){
@@ -281,7 +282,7 @@ window.aleaAdventureEncounterContext=child=>{
   const entry=mounted,{view,id,frame}=entry;
   const battleRows=()=>view.separateBoard?.rows||view.rows;
   const battleMap=()=>view.separateBoard?.map||view.map;
-  return {id,viewport,observeEncounter:view.observeEncounter,
+  return {id,viewport,observeEncounter:view.observeEncounter,reportOpening:view.reportOpening,
     get separateBattle(){return Boolean(view.separateBoard);},
     async confirm(...args){
       const available=()=>mounted===entry &&
@@ -387,9 +388,9 @@ export async function enterEmbeddedEncounter(){
         return rows;
       }
       if(path.startsWith('combat_instances?') && path.includes('select=*')){
-        const safeColumns='id,name,map_id,campaign_id,session_id,status,round_number,phase,active_actor_id,active_responder_id,updated_at,rows:settings->rows,hex_scale:settings->hex_scale';
+        const safeColumns='id,name,map_id,campaign_id,session_id,status,round_number,phase,active_actor_id,active_responder_id,updated_at,rows:settings->rows,hex_scale:settings->hex_scale,opening:settings->opening_initiative';
         const rows=await original(path.replace('select=*','select='+safeColumns),{...options,headers:{...options.headers,...headers}});
-        return rows.map(row=>({...row,settings:{rows:row.rows,hex_scale:row.hex_scale}}));
+        return rows.map(row=>({...row,settings:{rows:row.rows,hex_scale:row.hex_scale,opening_initiative:row.opening}}));
       }
       if(path.includes('event_type=eq.gm_hex_trigger'))return [];
       if(path.startsWith('combat_log?') || path.startsWith('combat_actions?')){
@@ -409,8 +410,7 @@ export async function enterEmbeddedEncounter(){
   // Board controls this encounter only, including its normal finish dialog.
   let rollingOpening=false, openingError='';
   const pendingOpening=()=>context.separateBattle&&activeCombat?.id===context.id&&
-    activeCombat.status==='active'&&activeCombat.round_number===1&&activeCombat.phase==='initiative'&&
-    (context.gm?activeCombat.settings?.opening_initiative===true:!activeCombat.active_actor_id);
+    !activeCombat.active_actor_id&&isGatheredBattle({...activeCombat,opening:activeCombat.settings?.opening_initiative});
   async function rollOpening(){
     if(!context.gm||!context.active||!pendingOpening()||rollingOpening)return;
     const actors=combatants.filter(combatInitiativeEligible);
@@ -434,19 +434,21 @@ export async function enterEmbeddedEncounter(){
     }finally{rollingOpening=false;window.renderCombatGmControls();}
   }
   window.renderCombatGmControls=()=>{
+    if(activeCombat?.id===context.id)context.reportOpening?.(context.id,Boolean(pendingOpening()));
     document.getElementById('preparedBattleOpening')?.remove();
     const board=document.querySelector('#combatBody .combat-board-wrap');
     if(board&&pendingOpening()){
       const panel=document.createElement('section');
       panel.id='preparedBattleOpening';panel.className='combat-gm-controls';
-      panel.setAttribute('aria-label','Före initiativ');
+      panel.setAttribute('aria-label','Aktuell stridskarta');
       const status=document.createElement('p');status.setAttribute('role','status');
-      status.textContent=openingError||'Gruppen är på stridskartan. Gör klart Taktik eller andra förberedelser före initiativ.';
+      status.textContent=openingError||'Kartan är aktuell och spelarna är samlade. Striden har inte börjat. Gör klart Taktik före Play.';
       panel.append(status);
       if(context.gm){
         const roll=document.createElement('button');
         roll.type='button';roll.className='btn primary';roll.disabled=rollingOpening;
-        roll.textContent=rollingOpening?'Slår initiativ …':'Slå initiativ';
+        roll.textContent=rollingOpening?'Slår initiativ …':'▶ Play';
+        roll.title='Starta striden och slå initiativ';
         roll.onclick=()=>void rollOpening();
         panel.append(roll);
       }

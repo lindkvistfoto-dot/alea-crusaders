@@ -40,7 +40,7 @@ export function createAdventureBattleSetup({current,readSession,loadMaps,loadBoa
     '<footer><p data-message role="status" aria-live="polite"></p><button class="btn" type="button" data-reload>Läs om sparat</button> <button class="btn" type="button" data-save>Spara uppställningen</button></footer>';
   dialog.setAttribute('aria-labelledby','battleSetupHeading');
   if(startBattle){
-    const start=elem('button','▶ Play · Starta strid');start.type='button';start.className='btn primary';
+    const start=elem('button','Gör aktuell');start.type='button';start.className='btn primary';
     start.setAttribute('data-start','');
     dialog.querySelector('footer').append(start);
   }
@@ -101,11 +101,11 @@ export function createAdventureBattleSetup({current,readSession,loadMaps,loadBoa
         start.setAttribute('aria-describedby',hint.id='preparedBattleStartHint');
       }
       hint.textContent=!s.map?'Välj en stridskarta.':
-        !usable?'Gör stridskartan synlig för spelarna och visa hela kartan före start.':
-        s.dirty||!s.revision?'Spara uppställningen före start.':
-        !s.figures.some(row=>row.kind==='character'&&row.player_visible)?'Placera minst en synlig rollperson före start.':
-        !canStart()?'Striden kan inte startas i det aktuella kartläget.':
-        'Play samlar gruppen. Initiativ slås först när SL är redo.';
+        !usable?'Gör stridskartan synlig för spelarna och visa hela kartan innan du samlar gruppen.':
+        s.dirty||!s.revision?'Spara uppställningen innan du gör kartan aktuell.':
+        !s.figures.some(row=>row.kind==='character'&&row.player_visible)?'Placera minst en synlig rollperson innan du gör kartan aktuell.':
+        !canStart()?'Kartan kan inte göras aktuell i det här läget.':
+        'Gör aktuell samlar spelarna på kartan. Striden börjar först när SL trycker på Play.';
       start.title=!usable?'En separat stridskarta måste vara delad och helt synlig för spelarna.':
         'Spara uppställningen med minst en synlig rollperson först.';
     }
@@ -223,7 +223,7 @@ export function createAdventureBattleSetup({current,readSession,loadMaps,loadBoa
     const s=run;
     if(!alive(s)||find('start').disabled)return;
     void perform(s,async()=>{
-      message('Samlar gruppen på stridskartan. Initiativ slås separat …');
+      message('Gör stridskartan aktuell och samlar spelarna …');
       const encounter=await startBattle({campaign:s.campaign,session:s.session,map:s.map,revision:s.revision,
         figures:s.figures,scene:scenePicker.value},()=>alive(s));
       if(encounter&&alive(s))close();

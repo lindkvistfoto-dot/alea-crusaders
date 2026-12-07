@@ -3,7 +3,10 @@
 export function campaignEncounterQuery(campaign, session) {
   return 'combat_instances?campaign_id=eq.'+encodeURIComponent(campaign)+
     '&session_id=eq.'+encodeURIComponent(session)+
-    '&settings->>origin=eq.adventure&status=in.(active,paused)&select=id,campaign_id,session_id,map_id,status&order=updated_at.desc&limit=12';
+    '&settings->>origin=eq.adventure&status=in.(active,paused)&select=id,campaign_id,session_id,map_id,status,phase,round_number,opening:settings->opening_initiative&order=updated_at.desc&limit=12';
+}
+export function isGatheredBattle(row) {
+  return row?.status==='active' && row.phase==='initiative' && row.round_number===1 && row.opening===true;
 }
 export function desktopMapModes({maps, campaign, explorationId, session, rows, local}) {
   const name = id => maps.find(m=>m.id===id && m.campaign_id===campaign)?.name || '';
@@ -14,7 +17,7 @@ export function desktopMapModes({maps, campaign, explorationId, session, rows, l
   return {
     explore: name(explorationId) || 'Ingen aktuell karta',
     battle: battle ? name(battle.map_id) || 'Stridskarta' : !session || Array.isArray(rows) ? 'Ingen aktiv strid' : 'Stridsstatus saknas',
-    battleState: battle?.status ?? '',
+    battleState: isGatheredBattle(battle) ? 'gathered' : battle?.status ?? '',
     battleMap: battle && name(battle.map_id) ? battle.map_id : null
   };
 }

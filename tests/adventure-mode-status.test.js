@@ -19,3 +19,12 @@ it('never resolves a title or navigation target outside the viewer map list',()=
  expect(desktopMapModes({...base,rows:[encounter('foreign')]})).toMatchObject({battle:'Stridskarta',battleMap:null});
  expect(campaignEncounterQuery('c','s')).toContain('campaign_id=eq.c&session_id=eq.s&settings->>origin=eq.adventure');
 });
+
+it('labels a gathered stridskarta without claiming combat is underway',()=>{
+ const waiting={...encounter('fight'),phase:'initiative',round_number:1,opening:true};
+ expect(desktopMapModes({...base,rows:[waiting]})).toMatchObject({battle:'Bystrid',battleMap:'fight',battleState:'gathered'});
+ expect(desktopMapModes({...base,rows:[waiting],local:{...waiting,phase:'movement'}}).battleState).toBe('active');
+ expect(desktopMapModes({...base,rows:[{...waiting,round_number:2}]}).battleState).toBe('active');
+ expect(desktopMapModes({...base,rows:[{...waiting,status:'paused'}]}).battleState).toBe('paused');
+ expect(campaignEncounterQuery('c','s')).toContain('opening:settings->opening_initiative');
+});
