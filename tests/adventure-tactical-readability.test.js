@@ -10,10 +10,10 @@ const player=adventureTacticalReadability({isPlayerFigure:(figure,character)=>fi
 describe('embedded tactical map presentation',()=>{
  it('distinguishes blocked/difficult even without color and ignores ordinary terrain',()=>{
   const svg=player.definitions(size);
-  expect(svg).toContain('patternTransform="rotate(42)"');
+  expect(svg).not.toContain('adventure-combat-terrain-blocked');
   expect(svg).toContain('<circle');
-  expect(player.terrain({movement_mode:'blocked'},false,vertices)).toContain('url(#adventure-combat-terrain-blocked)');
-  expect(player.terrain({movement_mode:'difficult'},true,vertices)).toContain('url(#adventure-combat-terrain-blocked)');
+  expect(player.terrain({movement_mode:'blocked'},false,vertices)).toBe('');
+  expect(player.terrain({movement_mode:'difficult'},true,vertices)).toBe('');
   expect(player.terrain({movement_mode:'difficult'},false,vertices)).toContain('url(#adventure-combat-terrain-difficult)');
   expect(player.terrain({movement_mode:'free'},false,vertices)).toBe('');
  });
@@ -59,7 +59,11 @@ describe('embedded tactical map presentation',()=>{
   expect(camera).toContain("group.setAttribute('clip-path','url(#encounter-discovery)')");
   expect(context).toContain("row.id===instanceId&&row.character_id===characterId");
   expect(render).toContain('terrainPatterns.join(\'\')+terrain+roadLine');
-  expect(render).toContain('footprintVisual+turnHalo+visual+health+turnBadge+flightBadge');
+  expect(render).toContain('footprintVisual+turnHalo+visual+turnBadge+flightBadge+status');
   expect(render).toContain('movementHitTargets');
+  expect(render).toContain("if(planningActor)cls.push('adventure-show-blocked')");
+  const css=read('src/styles/app.css');
+  expect(css).toContain('.combat-hex.adventure-blocked-terrain{fill:transparent}');
+  expect(css).toMatch(/\.combat-hex\.adventure-show-blocked\{[^}]*stroke-dasharray/);
  });
 });

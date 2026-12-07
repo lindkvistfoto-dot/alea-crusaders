@@ -84,3 +84,20 @@ Varje katalog `cycle-1` till `cycle-3` får `database.json`, `api.json`, `result
 | Release | OLYMPIA och Zeus behåller godkännandet. Kandra-data, konton och Vault-hemligheter följer aldrig Pages-bygget. |
 
 När ett nytt subsystem tillkommer, lägg till fixturedata i en ny versionsmärkt installation, utöka allowlisten explicit, granska återställningsordning och lägg till ett förväntat utfall. Dokumentera fristående framtidsområden som enhetsspecifikt tangentbord, eventuell framtida dörranimation och beständig galleri-presentationshistorik när produkten har stöd för dem.
+
+### Kör om en enskild strid
+
+Starta en **ny** kartstrid i Revolutionen i Kandra efter att funktionen publicerats.
+I stridsvyn väljer SL **Starta om teststrid** vid **Avsluta strid**. Efter
+bekräftelse får du samma startuppställning, rörelsevärden, KP, PSY, hjältepoäng,
+projektiler och föremålsladdningar för matchande föremål. Välj **Play** för att
+slå nytt initiativ. Det går att upprepa från samma startläge. En strid som är
+pausad måste först återupptas; redan avslutade strider och strider från före
+publiceringen har inget tillgängligt startläge.
+
+Omstarten ersätter bara stridsförsöket. Den gamla stridsloggen bevaras men de
+ersatta stridshändelserna räknas inte i Chronicle-statistiken. Den återställer
+inte hela spelmötet, kartobjekten, utmärkelser eller karaktärsredigeringar.
+Redigera inte samma rollperson i andra flikar under ett återställningsprov.
+På en separat stridskarta ändras inte rollpersonernas utforskningspositioner.
+Funktionen är spärrad utanför den installerade Kandra-kampanjen i DEV.

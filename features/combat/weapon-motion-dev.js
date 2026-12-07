@@ -1,4 +1,4 @@
-import {motionPose,weaponMotionArtHint,placeMotionArt,spriteReflection} from '../equipment/weapon-motion-preview.js';
+import {motionForWeapon,motionPose,weaponMotionArtHint,placeMotionArt,spriteReflection} from '../equipment/weapon-motion-preview.js';
 
 const NS='http://www.w3.org/2000/svg';
 const FPS=24;
@@ -8,13 +8,29 @@ export function attackVector(a,b){
  return Number.isFinite(distance)&&distance>.01?{angle:Math.atan2(dy,dx),distance}:null;
 }
 
-export function previewEnabled(config,location,parentLocation){
- if(config?.name!=='development'||!location)return false;
- return [location,parentLocation].some(url=>url&&new URLSearchParams(url.search).get('vapenprov')==='1');
+export function developmentEnabled(config){
+ return config?.name==='development';
+}
+
+// Resolve the actual item first; never substitute different art for an uncalibrated override.
+export function weaponMotionModel(weapon,rule,profile,resolveReference,artUrl){
+ if(!weapon||weapon._unarmed)return null;
+ const reference=weapon.imageOverridePath||resolveReference?.(rule)||rule?.image_path||weapon.image_path;
+ if(!weaponMotionArtHint(reference))return null;
+ const mode=motionForWeapon({
+  category:rule?.category||weapon.weaponCategory||weapon.category,
+  weaponClass:rule?.weapon_class||weapon.weaponType, name:rule?.name||weapon.name,
+  motion:rule?.animation_motion
+ });
+ if(!['sweep','thrust'].includes(mode))return null;
+ const url=artUrl?.(reference);
+ if(!url)return null;
+ return {reference,mode,url,hand:visualHand(profile,String(weapon.equipId||weapon.id||''))};
 }
 
 export function visualHand(profile={},id){
  const eq=profile.currentEquipment||{};
+ if(!id)return 'right';
  const left=eq.leftHand?.kind==='weapon'&&String(eq.leftHand.itemId)===id;
  const right=eq.rightHand?.kind==='weapon'&&String(eq.rightHand.itemId)===id;
  if(left!==right)return left?'left':'right';
@@ -29,10 +45,10 @@ function play({svg,a,b,mode,hand,url,reference,onFailure}){
  const direction=attackVector(a,b);
  if(!direction||direction.distance>600)return null;
  const {angle,distance}=direction,radius=Math.ceil(distance*1.35);
- let app,texture,host,animation=0,cancelled=false;
+ let app,texture,host,animation=0,cancelled=false,deadline=0;
  const release=()=>{
   if( cancelled)return;
-  cancelled=true;cancelAnimationFrame(animation);
+  cancelled=true;clearTimeout(deadline);cancelAnimationFrame(animation);
   host?.remove();
   if(app?.renderer)app.destroy({removeView:true},{children:true,texture:false,textureSource:false});
   texture?.destroy(true);
@@ -68,7 +84,7 @@ function play({svg,a,b,mode,hand,url,reference,onFailure}){
   fo.setAttribute('class','combat-weapon-motion-dev');
   const div=document.createElement('div');div.style.cssText='width:100%;height:100%;pointer-events:none';
   app.canvas.style.cssText='display:block;width:100%;height:100%';div.appendChild(app.canvas);fo.appendChild(div);
-  host=fo;svg.appendChild(fo);
+  host=fo;svg.appendChild(fo);clearTimeout(deadline);
   const duration=mode==='sweep'?910:610,mult=distance/145,squash=mode==='sweep'?.67:1;
   let previous=-1,zero=null;
   function paint(frame){
@@ -98,8 +114,13 @@ function play({svg,a,b,mode,hand,url,reference,onFailure}){
   paint(0);animation=requestAnimationFrame(tick);
  }
  // Visual failures cannot reject or delay combat. Existing cues remain available.
- start().catch(error=>{if(!cancelled&&svg.isConnected)onFailure?.(error);release();});
+ const failed=error=>{
+  if(cancelled)return;
+  try{if(svg.isConnected)onFailure?.(error);}finally{release();}
+ };
+ deadline=setTimeout(()=>failed(Error('Vapenrörelsen tog för lång tid att ladda.')),900);
+ start().catch(failed);
  return {stop:release,finish(){}};
 }
 
-if(typeof window!=='undefined')window.aleaBattleWeaponMotion={play,previewEnabled,visualHand,canPlay:reference=>Boolean(weaponMotionArtHint(reference))};
+if(typeof window!=='undefined')window.aleaBattleWeaponMotion={play,developmentEnabled,weaponMotionModel};

@@ -3738,7 +3738,7 @@ async function loadCampaignMaps(loadViewed=true){
  if(!centralCampaignId){campaignMaps=[];campaignActiveMapId=null;setCampaignMapData(null,[]);return}
  await loadCampaignMapRole();
  const playerRead=!adventureCanManage();
- const mapsQuery='campaign_maps?campaign_id=eq.'+encodeURIComponent(centralCampaignId)+(playerRead?'&player_visible=eq.true':'')+'&select=id,campaign_id,site_id,name,'+(playerRead?'':'image_path,')+'width,height,player_visible,first_activated_at,last_activated_at,sort_order';
+ const mapsQuery='campaign_maps?campaign_id=eq.'+encodeURIComponent(centralCampaignId)+(playerRead?'&player_visible=eq.true':'')+'&select=id,campaign_id,site_id,name,'+(playerRead?'':'image_path,')+'width,height,player_visible,fully_revealed,first_activated_at,last_activated_at,sort_order';
  const order='&order=sort_order.asc,name.asc';
  let maps;
  try{maps=await dbJson(mapsQuery+',pixels_per_meter'+order)}

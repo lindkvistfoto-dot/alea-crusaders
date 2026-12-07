@@ -1,4 +1,4 @@
-import {createAdventureBattleSetup} from '../../features/map/adventure-battle-setup.js';
+import {createAdventureBattleSetup} from './historical-battle-dialog.js';
 import demoImage from './bygata.svg?url';
 import chapelImage from './kapell.svg?url';
 

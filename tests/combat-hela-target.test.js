@@ -42,7 +42,7 @@ describe('HELA får måltavla i striden',()=>{
  });
  it('visar kombatanternas namn och KP som målalternativ',()=>{
   const view=script('function combatMagicTargetChooserHtml(actor,action){','async function combatSetMagicResistance',{
-   combatSpellEffectTargets:targets(),combatSelectedTargetId:null,escAttr:String,
+   combatSpellEffectTargets:targets(),combatSelectedTargetId:null,escAttr:String,combatCanManage:()=>true,
   },{chooser:'combatMagicTargetChooserHtml'}).chooser(caster,action);
   expect(view).toContain('HELA · välj mål');
   expect(view).toContain('Nox · KP 10/10');

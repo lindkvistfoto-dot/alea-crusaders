@@ -6,7 +6,8 @@ const runtime=readFileSync(new URL('../features/combat/runtime.js',import.meta.u
 const begin=runtime.indexOf('function combatLatestResolvedSpellAction(){');
 const finish=runtime.indexOf('function combatAttackPanelHtml(){',begin);
 if(begin<0||finish<begin)throw Error('Besvärjelsens resultatpanel saknas');
-const panelCode=runtime.slice(begin,finish);
+const panelCode=runtime.slice(runtime.indexOf('function combatPublicVitals('),runtime.indexOf('function combatantCard('))+runtime.slice(begin,finish);
+const attempts=runtime.slice(runtime.indexOf('function combatSpellAttemptThisRound('),runtime.indexOf('function combatActionDefinition('));
 const participants=runtime.slice(runtime.indexOf('function combatMiniParticipantHtml('),runtime.indexOf('// Spell feedback is presentation-only'));
 const artHelpers=runtime.slice(runtime.indexOf('function combatSpellArtPath('),runtime.indexOf('function combatSpellChooserHtml('));
 
@@ -39,7 +40,7 @@ function fixture(overrides={}){
   escAttr:s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
  };
  Object.assign(context,overrides);
- runInNewContext(artHelpers+participants+panelCode+
+ runInNewContext(attempts+artHelpers+participants+panelCode+
   'this.spellResult=combatSpellResultHtml;this.spellPanel=combatSpellCastPanelHtml;',context);
  return {context,mage,newActor,action};
 }
@@ -355,4 +356,21 @@ describe('Besvärjelsens resultat i stridsrutan',()=>{
   expect(html).toContain('&lt;img src=x&gt;');
   expect(html).toContain('&lt;svg onload=attack()&gt;');
  });
+});
+
+test('a spell cast later shows the real roll only in the actual castround and only for its caster',()=>{
+ const {context,mage,newActor,action}=fixture();
+ Object.assign(action,{round_number:3,action_type:'spell',slot_key:'primary'});
+ Object.assign(action.source_data,{spell_name:'Eld',spell_fv:10,ready_round:4});
+ action.result={success:false,outcome:'fail',cast_round:5,roll:10,fv:8,effect_grade:2,psy_cost:1};
+ context.combatChosenAction=()=>null;
+ context.activeCombat.round_number=4;
+ expect(context.spellPanel()).toBe('');
+ context.activeCombat.round_number=5;
+ expect(context.spellPanel()).toContain('T20 10 mot 8 · FV 10 − 2 (EG 2) · 1 PSY');
+ context.combatActiveActor=()=>newActor;
+ expect(context.spellPanel()).toBe('');
+ context.combatActiveActor=()=>mage;
+ context.activeCombat.round_number=6;
+ expect(context.spellPanel()).toBe('');
 });

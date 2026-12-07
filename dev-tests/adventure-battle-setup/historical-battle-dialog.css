@@ -1,0 +1,31 @@
+.adventure-battle-setup {
+  width:min(940px,calc(100vw - 24px)); max-width:100%;
+  max-height:calc(100dvh - 24px); overflow:auto;
+  padding:clamp(12px,2vw,24px); color:#f3e7d0; background:#211a12;
+  border:1px solid #977042; border-radius:12px;
+}
+.adventure-battle-setup::backdrop {background:#0b0806cc;}
+.adventure-battle-setup header,.battle-setup-controls,.adventure-battle-setup footer {
+  display:flex; flex-wrap:wrap; align-items:end; gap:.6rem; margin-bottom:.75rem;
+}
+.adventure-battle-setup header {justify-content:space-between;align-items:start;}
+.adventure-battle-setup h2,.adventure-battle-setup p {margin:0;}
+.battle-setup-controls label {display:grid; flex:1 1 11rem; min-width:0; gap:.25rem;}
+.adventure-battle-setup select {min-width:0; min-height:44px; font-size:1rem;}
+.adventure-battle-setup button {min-height:44px;}
+.adventure-battle-setup [data-canvas] svg {
+  display:block; width:100%; max-height:52dvh; background:#0f0d09; border-radius:.4rem;
+}
+.adventure-battle-setup [data-canvas] svg.is-armed {cursor:crosshair;}
+.adventure-battle-setup [data-roster] {padding-left:0; margin:.6rem 0;}
+.adventure-battle-setup li {
+  list-style:none; display:flex; flex-wrap:wrap; gap:.4rem; align-items:center;
+  padding:.4rem 0; border-top:1px solid #80613d77;
+}
+.adventure-battle-setup li span {flex:1 1 11rem;}
+.adventure-battle-setup footer [data-message] {flex:1 1 100%;min-height:1.5em;}
+.setup-token circle {fill:#274f39;stroke:#e9dfc5;stroke-width:1.2px;vector-effect:non-scaling-stroke;}
+.setup-token.monster circle {fill:#702d2d;}
+.setup-token.npc circle,.setup-token.npc_character circle {fill:#244765;}
+.setup-token.concealed circle {stroke-dasharray:3 2;}
+.setup-token text {fill:#fff6e2;font-weight:700;}

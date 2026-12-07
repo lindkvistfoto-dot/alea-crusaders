@@ -112,6 +112,8 @@ export default defineConfig({
     },
     copyStaticTree("alea-copy-dice-assets", "alea-dicebox-assets-v1.1.4", "alea-dicebox-assets-v1.1.4"),
     copyStaticTree("alea-copy-committed-round-art", "assets/combat/round", "assets/combat/round"),
+    // The legacy spell panel constructs this URL at runtime; Vite cannot discover it.
+    copyStaticTree("alea-copy-preparation-hourglass", "assets/combat/frames/preparation-hourglass-1sr.webp", "assets/combat/frames/preparation-hourglass-1sr.webp"),
     copyStaticTree("alea-copy-arcane-system-art", "assets/arcane/system", "assets/arcane/system"),
     {
       name: "alea-copy-arcane-ivory-webp",

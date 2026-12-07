@@ -1,28 +1,36 @@
 import {expect,it} from 'vitest';
-import {prepareBattlePlacement} from '../features/map/adventure-battle-setup.js';
-import {adventureGrid,hexCenter} from '../features/map/adventure-hex.js';
+import {battleDraftRows,toBattleDraft,battleStartBlock} from '../features/map/adventure-battle-setup.js';
 
-const map={width:960,height:700,pixels_per_meter:39};
-const grid=adventureGrid(map,null);
-const astrid={kind:'character',source_id:'astrid'};
-const skeleton={kind:'monster',source_id:'skeleton'};
-const on=(rows,subject,q,r,id)=>prepareBattlePlacement(rows,subject,map,grid,hexCenter(grid,q,r),id,()=>subject.source_id+'-slot');
+const figures=[
+  {id:'hero-slot',kind:'character',source_id:'astrid',q:3,r:4,player_visible:true},
+  {id:'foe-slot',kind:'monster',source_id:'skeleton',q:4,r:4,player_visible:false},
+  {id:'other-foe-slot',kind:'monster',source_id:'skeleton',q:5,r:4,player_visible:true},
+];
+const roster={character:[{character_id:'astrid',name:'Astrid'}],monster:[{monster_id:'skeleton',name:'Skelettvakt'}]};
 
-it('places different figures privately and never moves or mutates an exploration object',()=>{
-  const exploration=Object.freeze({id:'overworld',q:8,r:6,...astrid});
-  const first=on([],exploration,3,4);
-  expect(first).toEqual([{id:'astrid-slot',...astrid,q:3,r:4,player_visible:true}]);
-  expect(on(first,skeleton,3,4)).toBeNull();
-  const second=on(first,skeleton,4,5);
-  expect(second[1]).toMatchObject({kind:'monster',player_visible:false});
-  expect(exploration).toMatchObject({q:8,r:6});
-  expect(first).toHaveLength(1);
+it('brings saved combatants into the board without losing identities, positions or hidden state',()=>{
+  const rows=battleDraftRows({figures},roster);
+  expect(rows).toHaveLength(3);
+  expect(rows[1]).toMatchObject({name:'Skelettvakt',unavailable:false,player_visible:false});
+  expect(toBattleDraft(rows)).toEqual(figures);
+  expect(toBattleDraft(rows.map(row=>row.character_id?{...row,q:8}:row))[0].q).toBe(8);
+  expect(figures[0].q).toBe(3);
 });
 
-it('moves one existing rollperson without duplicating them and preserves hidden state',()=>{
-  const placed=[{...astrid,id:'same',q:3,r:4,player_visible:false}];
-  const moved=on(placed,astrid,4,4);
-  expect(moved).toEqual([{...astrid,id:'same',q:4,r:4,player_visible:false}]);
-  expect(on(moved,{},6,5,'same')[0]).toMatchObject({q:6,r:5,player_visible:false});
-  expect(on(moved,{},500,99,'same')).toBeNull();
+it('does not silently remove missing figures or flag them missing while the roster loads',()=>{
+  expect(battleDraftRows({figures},null).every(row=>!row.unavailable)).toBe(true);
+  const rows=battleDraftRows({figures},{character:roster.character});
+  expect(rows[1]).toMatchObject({name:'Figur 2',unavailable:true,monster_id:'skeleton'});
+  expect(toBattleDraft(rows)).toEqual(figures);
+  expect(battleStartBlock({current:true,separate:true,rows,rosterLoaded:true})).toContain('markerade figurerna');
+});
+
+it('puts current-map before Play on both kinds without disclosing a private lineup',()=>{
+  const rows=battleDraftRows({figures},roster);
+  for(const separate of [false,true]){
+    expect(battleStartBlock({current:false,separate,rows,rosterLoaded:true})).toContain('Gör kartan aktuell');
+    expect(battleStartBlock({current:true,separate,rows,rosterLoaded:true})).toBe('');
+  }
+  expect(battleStartBlock({current:true,separate:true,rows:[],rosterLoaded:true})).toContain('synlig rollperson');
+  expect(battleStartBlock({current:true,separate:true,rows,rosterLoaded:true,draftError:true})).toContain('Läs om kartan');
 });

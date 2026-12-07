@@ -29,3 +29,11 @@ it('adds a desktop mode rail without changing the iframe’s three map tracks or
  expect(camera).toContain('style.gridTemplateColumns');
  expect(camera).toContain("root.style.setProperty('--encounter-camera-space',(cameraDock?.offsetHeight||0)+'px')");
 });
+it('makes the parent the sole page scroll owner without collapsing combat content',()=>{
+ const css=read('features/map/adventure-figures.css');
+ const encounter=read('features/map/adventure-encounter.js');
+ expect(css).toMatch(/html\.adventure-encounter-document,\s*html\.adventure-encounter-document body\s*\{overflow:clip;min-height:0\}/);
+ expect(css).toContain('height:var(--encounter-height,100%)');
+ expect(encounter).toContain("document.documentElement.classList.add('adventure-encounter-document')");
+ expect(encounter).toContain('new ResizeObserver(layout)');
+});

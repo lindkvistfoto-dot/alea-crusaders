@@ -8,7 +8,7 @@ const combatant=(id,options={})=>({id,name_snapshot:id,q:0,r:0,sort_order:0,stat
  source_instance_key:'character:'+id+':1',state:{smi:12},...options});
 function setup(rows){
  const env={combatants:rows,activeCombat:{initiative:{status:'resolved',order:[]}},
-  COMBAT_INITIATIVE_COLORS:['red','blue','gold'],combatRollD10:()=>5,
+  COMBAT_INITIATIVE_COLORS:['red','blue','gold'],COMBAT_INITIATIVE_DICE_COLOR:'#ded1a6',combatRollD10:()=>5,
   combatNumber:(value,fallback=null)=>value==null?fallback:Number(value),
   combatEffectiveAttribute:(row,key)=>row.state?.smi,
   Map,Date,Number,Math,String};
@@ -52,10 +52,11 @@ describe('Reserves do not participate in combat rounds v0.35.32',()=>{
  it('setup Play, reset, new-round movement and active actor exclude reserves',()=>{
   expect(source).toContain('combatants.some(combatInitiativeEligible)');
   expect(source).toContain('filter(combatInitiativeEligible).map(row=>dbJson(');
-  expect(source).toContain('const entries=(combatants||[]).filter(combatInitiativeEligible).map');
+  expect(source).toContain('const eligible=(rows||[]).filter(combatInitiativeEligible)');
   expect(source).toContain('if(!combatInitiativeEligible(row))return;');
   expect(source).toContain('combatIsOnBattlefield(row)&&String(row.id)');
   expect(source).toContain("delete state.initiative_rank");
-  expect(source).toContain("let displayedCombatants=combatants.filter(c=>c.state?.in_reserve!==true&&c.status!=='removed')");
+  expect(source).toContain("let displayedCombatants=combatants.filter(c=>combatIndicatorActorVisible(c,gm))");
+  expect(source).toContain("actor.status!=='removed'&&actor.state?.in_reserve!==true");
  });
 });

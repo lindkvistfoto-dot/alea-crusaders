@@ -17,9 +17,12 @@ function harness(definitions=[],effects=[],round=3){
   combatEffectDefinition:row=>byId.get(row.effect_id),
   combatEffectIsActive:(row,r=round)=>row.status==='active'&&row.applied_round<=r&&(row.expires_round==null||r<=row.expires_round),
   combatHasUnusedAction:()=>true,
-  combatParryOptions:()=>[{key:'shield'}],
+  combatActions:[],combatChosenAction:()=>null,combatMovementHasUsedMoreThanHalf:()=>false,
+  combatAvailableWeapons:()=>[],combatSpellAttemptThisRound:()=>null,
+  combatParryOptions:()=>[{key:'shield',kind:'shield'}],
  };
  runInNewContext(extract('function combatRestrictionFlags(','function combatEffectAttributeDelta(')+
+  extract('function combatShieldReactionUsed(','function combatSuccessfulMeleeAttack(')+
   extract('function combatCanParryAttack(','async function combatExpertRoll(')+
   'this.api={combatRestrictionFlags,combatIncapacitation,combatCannotAct,combatCannotMove,combatCannotReact,combatMustSkipTurn,combatCanParryAttack};',context);
  return context.api;

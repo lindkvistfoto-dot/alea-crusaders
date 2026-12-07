@@ -41,7 +41,8 @@ function twoHandMarkup(x){
  return render(x);
 }
 function combatMarkup(x,twoHands=false,second=null){
- const source=piece(combat,'function combatTurnEquipmentHtml(', 'function combatTurnPanelHtml(');
+ const source=piece(combat,'function combatShieldKey(', 'function combatParryOptions(')+
+  piece(combat,'function combatTurnEquipmentHtml(', 'function combatTurnPanelHtml(');
  const factory=new Function('combatAttackProfile','window','escAttr','ruleWeaponForItem','characterShieldRule','ruleArmorTypes',
   source+'return combatTurnEquipmentHtml;');
  const hands=twoHands
