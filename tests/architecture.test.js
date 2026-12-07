@@ -1259,13 +1259,13 @@ describe("application architecture smoke checks", () => {
     expect(css).toContain(".combat-hex.move-origin{");
   });
 
-  test("map glowup uses a bronze frame and warm brown map treatment", () => {
+  test("map glowup keeps the bronze frame without globally filtering the map image", () => {
     const html = read("index.html");
     const css = read("features/map/glowup.css");
     expect(html).not.toContain('class="maphead"');
     expect(html).toContain("./features/map/glowup.css?v="+JSON.parse(read("package.json")).version);
     expect(css).toContain("#mapPage .mapviewport");
-    expect(css).toContain("filter:sepia(.68)");
+    expect(css).not.toMatch(/#mapPage\s+\.mapimage\s*\{[^}]*\bfilter\s*:/);
     expect(css).toContain("color:#d0a052");
   });
 
