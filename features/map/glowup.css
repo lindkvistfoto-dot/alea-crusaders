@@ -150,10 +150,7 @@
     inset 0 0 110px rgba(0,0,0,.18);
 }
 
-/* Kartbilden hålls varm och brun. Overlay/fog påverkas inte. */
-#mapPage .mapimage{
-  filter:sepia(.68) saturate(.90) hue-rotate(349deg) brightness(.92) contrast(1.06);
-}
+/* Keep the map image in its original colors. Discovery masking is unchanged. */
 
 #mapPage .map-zone.sl-outline{
   stroke:#d3a45b;

@@ -60,6 +60,14 @@ it('returns only central active account names and roles to authenticated adminis
   await db.exec("reset role; update public.profiles set is_admin=false where id='"+admin+"'");
   await signIn(admin);
   await expect(read()).rejects.toMatchObject({code:'42501'});
+  // Emergency reversal closes the directory only; it never broadens profile grants.
+  await db.exec("reset role; update public.profiles set is_admin=true where id='"+admin+"'; revoke execute on function public.read_admin_account_directory() from authenticated;");
+  await signIn(admin);
+  await expect(read()).rejects.toMatchObject({code:'42501'});
+  await signIn(player);
+  const postRollback=await db.query("select has_column_privilege('public.profiles','display_name','update') as own_name, has_column_privilege('public.profiles','is_admin','update') as role_change");
+  expect(postRollback.rows).toEqual([{own_name:true,role_change:false}]);
+
  }finally{await db.close()}
 },20_000);
 

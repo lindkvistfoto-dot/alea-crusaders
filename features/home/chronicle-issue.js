@@ -6,10 +6,9 @@ export const stories = [
     "title": "Evalin Hugger från Caddo",
     "deck": "En anka från Caddo tar plats bland hjältarna.",
     "body": [
-      "Börja med silhuetten. Näbben gör Evalin lätt att känna igen också när figurerna står tätt på kartan. Här kan man studera samma gestalt i större format, med dräktens färger och utrustningens små detaljer synliga.",
+      "Evalins näbb gör henne lätt att känna igen. I porträttet syns några av de små detaljerna som ger hennes gestalt personlighet.",
       "Evalins namn bär med sig en plats. Vid spelbordet kan en fråga om Caddo räcka för att öppna ett samtal: Vad skulle hon känna igen i en främmande hamn, och vad skulle få henne att längta hem?"
-    ],
-    "asset_path": "hermes/system-asset/arcane-hero-class-evalin/fa8bb32263fddc582e0eb9ba52ccd807aa9543f255bb4aee6050f38fa1b33e59.webp"
+    ]
   },
   {
     "id": "arcane-banner-skymning",
@@ -25,11 +24,10 @@ export const stories = [
   {
     "id": "antimagi",
     "category": "Besvärjelser",
-    "title": "När magin vänder åter",
-    "deck": "Antimagi kan skicka en besvärjelse tillbaka till kastaren.",
+    "title": "När magin slocknar",
+    "deck": "Antimagi upphäver annan magi.",
     "body": [
-      "En magiker kan lägga Antimagi på en varelse eller ett föremål. När en besvärjelse möter skölden avgör effektgraden om den tränger igenom. En besvärjelse som skölden står emot studsar tillbaka mot sin kastare.",
-      "Det gör tidpunkten intressant. Den som förbereder skyddet behöver välja både vad som ska skyddas och när skölden gör störst nytta."
+      "När Antimagi upphäver en besvärjelse upphör dess verkan. Magin skickas inte tillbaka till den som kastade den."
     ],
     "asset_path": "hermes/spell/antimagi/4f106315f37cd7f96d7e2c327f8a983a8c598b9c1feffe2aec6d0fe7b3ca9e74.webp"
   },
@@ -48,6 +46,8 @@ export const stories = [
     "id": "arcane-adventure-medal-svavelvinter-v1",
     "category": "Utmärkelser",
     "title": "Svavelvinter i medaljform",
+    "bannerTitle": "Svavelvinter",
+    "bannerDeck": "Ett äventyr i medaljform.",
     "deck": "Ett äventyr får plats i handflatan.",
     "body": [
       "I troférummet har äventyrsmedaljerna sin plats på mittväggen. Svavelvinter har ett eget motiv i samlingen. Öppna bilden och följ konturen runt medaljen innan du ser närmare på mitten.",
@@ -59,12 +59,11 @@ export const stories = [
     "id": "arcane-hero-class-lyra",
     "category": "Rollpersoner",
     "title": "Lyra Gråväv",
-    "deck": "Magikern sedd ur kartans perspektiv.",
+    "deck": "Möt magikern bakom besvärjelserna.",
     "body": [
       "När en magiker beskrivs vid bordet hamnar besvärjelserna lätt i förgrunden. Här får Lyra Gråvävs gestalt stå för berättelsen. Betrakta figuren på nära håll och välj den detalj som först skulle fånga en medresenärs blick.",
       "Prova att presentera Lyra för någon som ännu inte sett henne kasta en besvärjelse. Vilket intryck ger hållningen? Vad avslöjar utrustningen? Det är en annan ingång till samma rollperson."
-    ],
-    "asset_path": "hermes/system-asset/arcane-hero-class-lyra/2406037f517ab9e6090e74483540aaa11ca11efcdee6bf4220b33a4e63dea307.webp"
+    ]
   },
   {
     "id": "Grottorientering",
@@ -81,23 +80,14 @@ export const stories = [
     "id": "morkervag",
     "category": "Besvärjelser",
     "title": "I utkanten av ljuskäglan",
+    "bannerTitle": "Mörkerväg",
+    "bannerDeck": "Skuggan dolde dem.",
     "deck": "Mörkerväg låter den berörda smälta samman med mörkret.",
     "body": [
       "En magiker behöver röra vid den som ska döljas. I mörkret blir gestalten sedan svår att upptäcka. Nära en ljuskälla bryts effekten, vilket gör även en välkommen lykta till en komplikation.",
       "Föreställ dig en patrull på väg genom en mörk passage. För den som förlitar sig på Mörkerväg blir den vandrande ljuskäglan minst lika viktig att hålla uppsikt över som den som bär lyktan."
     ],
     "asset_path": "hermes/spell/morkervag/f321efcd2028d1f4862a4e336f065f2b493f99ffe68ad1c917fc8dfc467e18f0.webp"
-  },
-  {
-    "id": "Enhandssvärd",
-    "category": "Vapen",
-    "title": "En hand om hjaltet",
-    "deck": "Svärdshanden berättar bara halva historien.",
-    "body": [
-      "Ett enhandssvärd lämnar den andra handen fri. I en korridor kan den hålla en lykta. När striden väntar kan samma hand i stället bära en sköld. Klingan är densamma, men valet förändrar vad äventyraren kan göra.",
-      "Titta på svärdsmotivet och föreställ dig hur rollpersonen bär vapnet före mötet. Är det redan draget, eller måste handen först lämna något annat? Det är en liten detalj som gör förberedelserna synliga vid spelbordet."
-    ],
-    "asset_path": "hermes/skill/enhandssvard/b764854dc2d6eb50eed06aeca65abbe4c5778e312745c9f673c81daa722907e5.webp"
   },
   {
     "id": "arcane-trophy-room-v2.2",

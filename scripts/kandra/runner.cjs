@@ -124,7 +124,7 @@ async function main() {
         await page.waitForFunction(()=>!document.querySelector('.adventure-encounter-frame')&&!adventureLoading);
         await page.setViewportSize({width:390,height:844});
         const rail=page.locator('#partyRail');
-        await rail.locator('#grip').click();
+        if(await rail.locator('.drawer').getAttribute('data-state')==='0')await rail.locator('#grip').click();
         await rail.locator('.member .face').first().waitFor();
         await capture(page,role+'-party',run);
         await rail.locator('.member .face').last().click();
