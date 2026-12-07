@@ -1184,6 +1184,7 @@ function combatRuntimeHexCells(){
  const g=combatRuntimeGeometry();if(!g)return[];
  const terrainByKey=new Map((combatHexes||[]).map(row=>[Number(row.q)+','+Number(row.r),row]));
  const objectsByKey=new Map();
+ const adventureTerrain=typeof window==='undefined'?null:window.aleaAdventureCombatTerrain;
  (combatBattlefieldObjects||[]).filter(row=>row.visible_to_players!==false||combatCanManage()).forEach(row=>{
   const turns=((Number(row.rotation)||0)%6+6)%6,footprint=Array.isArray(row.footprint)&&row.footprint.length?row.footprint:[{q:0,r:0}];
   footprint.forEach(offset=>{let oq=Number(offset.q)||0,or=Number(offset.r)||0;for(let i=0;i<turns;i++)[oq,or]=[-or,oq+or];objectsByKey.set((Number(row.q)+oq)+','+(Number(row.r)+or),row)})
@@ -1198,11 +1199,12 @@ function combatRuntimeHexCells(){
    const key=q+','+r,terrain=terrainByKey.get(key)||null,placedObject=objectsByKey.get(key)||null;
    const areaTerrain=combatAreaTerrainForHex(q,r);
    const baseMovement=placedObject?(placedObject.properties?.movement_mode||'blocked'):terrain?.movement_mode||'free',baseSight=placedObject?(placedObject.properties?.sight_mode||'blocked'):terrain?.sight_mode||'clear';
-   const movement_mode=baseMovement==='blocked'||areaTerrain.movement==='blocked'?'blocked':
+   const adventure_movement_blocked=adventureTerrain?.stand(q,r)===false;
+   const movement_mode=adventure_movement_blocked||baseMovement==='blocked'||areaTerrain.movement==='blocked'?'blocked':
     baseMovement==='difficult'||areaTerrain.movement==='difficult'?'difficult':'free';
    const sight_mode=baseSight==='blocked'||areaTerrain.sight==='blocked'?'blocked':
     baseSight==='obscuring'||areaTerrain.sight==='obscuring'?'obscuring':'clear';
-   cells.push({q,r,x,y,key,movement_mode,sight_mode,
+   cells.push({q,r,x,y,key,movement_mode,sight_mode,adventure_movement_blocked,
     movement_cost:movement_mode==='difficult'?2:Number(terrain?.movement_cost)||1,notes:terrain?.notes||'',object:placedObject})
   }
  }
@@ -3438,14 +3440,14 @@ function combatMovementOccupied(combatant,q,r,facing=combatFootprintFacing(comba
  const proposal={...combatant,q,r,state:{...(combatant?.state||{}),footprint:{shape:combatFootprintShape(combatant),facing}}};
  return combatants.some(row=>row.status!=='removed'&&String(row.id)!==String(combatant?.id||'')&&combatFootprintOverlaps(proposal,row))
 }
-function combatFootprintCanStand(actor,q,r,facing=combatFootprintFacing(actor)){
+function combatFootprintCanStand(actor,q,r,facing=combatFootprintFacing(actor),terrain=null){
  if(!actor)return false;
- const terrain=new Map(combatRuntimeHexCells().map(cell=>[cell.key,cell]));
+ terrain=terrain||new Map(combatRuntimeHexCells().map(cell=>[cell.key,cell]));
  const flight=combatFlightCapabilities(actor);
  const footprint=combatFootprintCells(actor,q,r,facing);
  return footprint.length>0&&footprint.every(cell=>{
   const found=terrain.get(combatFootprintKey(cell));
-  return found&&!combatTerrainIsWall(found)&&(found.movement_mode!=='blocked'||flight.ignore_terrain)
+  return found&&!found.adventure_movement_blocked&&!combatTerrainIsWall(found)&&(found.movement_mode!=='blocked'||flight.ignore_terrain)
  })&&!combatMovementOccupied(actor,q,r,facing)
 }
 function combatSetMovementPreview(q,r,{render=true}={}){
@@ -4910,6 +4912,7 @@ function combatDestinationKeepsAction(combatant,pathCost){
 function combatReachableHexes(combatant){
  const cells=combatRuntimeHexCells();
  const cellByKey=new Map(cells.map(cell=>[cell.key,cell]));
+ const adventureTerrain=typeof window==='undefined'?null:window.aleaAdventureCombatTerrain;
  const out=new Map(),predecessors=new Map();
  out.predecessors=predecessors;
  if(!combatant||combatCannotMove(combatant)||activeCombat?.phase!=='movement')return out;
@@ -4926,7 +4929,8 @@ function combatReachableHexes(combatant){
   const [q,r]=current.key.split(',').map(Number);
   for(const [nq,nr] of combatHexNeighbors(q,r)){
    const key=nq+','+nr,cell=cellByKey.get(key);
-   if(!cell||!combatFootprintCanStand(combatant,nq,nr))continue;
+   if(!cell||!combatFootprintCanStand(combatant,nq,nr,undefined,cellByKey))continue;
+   if(adventureTerrain?.step(q,r,nq,nr)===false)continue;
    if(!combatMentalMovementAllowed(combatant,{q,r},{q:nq,r:nr}))continue;
    const footprint=combatFootprintCells(combatant,nq,nr);
    const stepCost=flight.ignore_terrain?1:footprint.some(c=>cellByKey.get(combatFootprintKey(c))?.movement_mode==='difficult')?2:1;
@@ -5407,6 +5411,7 @@ function renderCombatMap(){
   const moveCost=reachable.get(cell.key);
   if(cell.movement_mode==='difficult')cls.push('difficult');
   if(cell.movement_mode==='blocked')cls.push('move-blocked');
+  if(planningActor&&cell.adventure_movement_blocked)cls.push('adventure-floor-blocked');
   const wall=combatTerrainIsWall(cell);
   if(wall)cls.push('wall');
   if(readability){
@@ -5424,7 +5429,7 @@ function renderCombatMap(){
   const triggerSelected=combatHexTriggerSelected.includes(cell.key);
   if(combatHexTriggerPlacement)cls.push('hex-trigger-selectable');
   if(triggerSelected)cls.push('hex-trigger-selected');
-  const reachText=moveCost!=null
+  const reachText=cell.adventure_movement_blocked?' · Blockerad':moveCost!=null
    ?' · kostnad '+moveCost+(combatDestinationKeepsAction(actor,moveCost)?' · handling kvar':' · full rörelse')
    :'';
   const occupied=mapActors.some(row=>String(row.id)!==String(planningActor?.id||'')&&combatFootprintCells(row).some(pos=>pos.q===cell.q&&pos.r===cell.r));
@@ -5634,7 +5639,50 @@ function combatToggleIndicatorHelp(event){
  node.ownerSVGElement?.querySelectorAll('.combat-indicator-status[aria-expanded=true]').forEach(other=>other.setAttribute('aria-expanded','false'));
  node.setAttribute('aria-expanded',String(!open&&event.key!=='Escape'))
 }
+const COMBAT_DEFEATED_ART_KEY='arcane-combat-defeated-bronze-shield-v1';
+let combatDefeatedArtUrl='',combatDefeatedArtPending=false,combatDefeatedArtRetryAt=0;
+function combatDefeatedArtStorageUrl(base,row){
+ if(!base||row?.asset_key!==COMBAT_DEFEATED_ART_KEY)return '';
+ const prefix='hermes/system-asset/'+COMBAT_DEFEATED_ART_KEY+'/';
+ const path=typeof row.asset_path==='string'?row.asset_path:'';
+ return path.startsWith(prefix)&&/^[a-f0-9]{64}\.webp$/.test(path.slice(prefix.length))
+  ?base+'/storage/v1/object/public/alea-hermes-public/'+path:''
+}
+function combatLoadDefeatedArt(){
+ if(combatDefeatedArtUrl||combatDefeatedArtPending||Date.now()<combatDefeatedArtRetryAt||
+    typeof SUPABASE_URL!=='string'||typeof dbJson!=='function'||typeof Image!=='function')return;
+ combatDefeatedArtPending=true;
+ Promise.resolve().then(()=>dbJson('arcane_system_assets?select=asset_key,asset_path&asset_key=eq.'+encodeURIComponent(COMBAT_DEFEATED_ART_KEY))).then(rows=>{
+  const url=combatDefeatedArtStorageUrl(SUPABASE_URL,Array.isArray(rows)?rows[0]:null);
+  if(!url)return;
+  return new Promise((resolve,reject)=>{
+   const icon=new Image();
+   const timeout=setTimeout(()=>reject(Error('Tidsgräns för stridsikonen')),5000);
+   icon.onload=()=>{clearTimeout(timeout);resolve(icon.naturalWidth>0?url:'')};
+   icon.onerror=()=>{clearTimeout(timeout);reject(Error('Stridsikonen kunde inte läsas'))};
+   icon.src=url;
+  });
+ }).then(url=>{
+  if(!url)return;
+  combatDefeatedArtUrl=url;
+  if(activeCombat&&combatants.some(c=>c.status==='dead'&&combatIndicatorActorVisible(c,combatCanManage())))renderCombat();
+ }).catch(()=>{}).finally(()=>{
+  combatDefeatedArtPending=false;
+  combatDefeatedArtRetryAt=Date.now()+30000;
+ });
+}
+function combatDefeatedInitiativeHtml(){
+ const image=combatDefeatedArtUrl?'<img class="combat-row-defeated-icon" src="'+escAttr(combatDefeatedArtUrl)+'" alt="">':
+  '<span class="combat-row-defeated-fallback" aria-hidden="true">☠</span>';
+ return '<div class="combat-row-init combat-row-init-defeated" role="img" aria-label="Nedkämpad" title="Nedkämpad">'+image+'</div>'
+}
+
 function combatDefeatedMarker(cell,size,selected){
+ if(combatDefeatedArtUrl){
+  const half=size*.52;
+  const ring='<circle class="combat-token defeated combat-defeated-hit'+selected+'" cx="'+cell.x+'" cy="'+cell.y+'" r="'+(size*.52)+'"></circle>';
+  return ring+'<image class="combat-defeated-art" href="'+escAttr(combatDefeatedArtUrl)+'" x="'+(cell.x-half)+'" y="'+(cell.y-half)+'" width="'+(half*2)+'" height="'+(half*2)+'" preserveAspectRatio="xMidYMid meet"><title>Nedkämpad</title></image>'
+ }
  return '<circle class="combat-token defeated'+selected+'" cx="'+cell.x+'" cy="'+cell.y+'" r="'+(size*.48)+'"></circle>'+
   '<g class="combat-defeated-marker" transform="translate('+cell.x+' '+cell.y+') scale('+(size/42)+')" pointer-events="none">'+
   '<path class="combat-defeated-sword" d="M-11 9 L-6 4 M-9 1 L-3 7 M-6 4 L9 -11 L12 -12 11 -9 -4 6"/>'+
@@ -5787,14 +5835,14 @@ function combatantCard(c,index=0){
  const planning=combatIsMovementPlanning(c);
  const effectCount=combatActiveEffects.filter(e=>String(e.combatant_id)===String(c.id)&&combatEffectIsActive(e)).length;
  return'<div role="button" tabindex="0" title="Visa detaljer (eller välj mål vid attack/magi)" data-combatant-id="'+escAttr(c.id)+'" class="combatant-card '+roleClass+selected+turn+attack+(planning?' movement-planning':'')+(defeated?' defeated':'')+'" onclick="combatantRowClick(event,\''+escAttr(c.id)+'\')" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();combatantRowClick(event,\''+escAttr(c.id)+'\')}">'+
-  '<span class="combat-order-number"><b>'+order+'</b></span>'+
+  (defeated?'<span class="combat-order-number combat-order-defeated" aria-hidden="true"></span>':'<span class="combat-order-number"><b>'+order+'</b></span>')+
   combatRowPortraitHtml(c,roleClass)+
   '<div class="combatant-card-copy">'+
-   '<div class="name"><span class="combatant-name-text">'+(defeated?'💀 ':'')+escAttr(c.name_snapshot)+'</span>'+(turn?'<span class="combat-turn-now-label">PÅ TUR</span>':'')+'</div>'+
+   '<div class="name"><span class="combatant-name-text">'+escAttr(c.name_snapshot)+'</span>'+(turn?'<span class="combat-turn-now-label">PÅ TUR</span>':'')+'</div>'+
    '<div class="meta">'+roleLabel+(spellNote?' · '+escAttr(spellNote):'')+(c.state?.summoner_id?' · Styrs av '+escAttr(combatSummonerName(c)):'')+' · Förfl. '+remaining+'/'+maximum+(combatIsFlying(c)?' · Flyger':'')+(mental?' · '+escAttr(mental):'')+(effectCount?' · '+effectCount+' effekter':'')+(defeated?' · Nedkämpad':'')+'</div>'+
    ((combatPublicVitals(c)||(typeof combatCanManage==='function'&&combatCanManage()))?'<div class="combat-row-inline-vitals"><span>KP <b>'+kp+'</b></span><i></i><span>PSY <b>'+psy+'</b></span></div>':'')+
   '</div>'+
-  '<div class="combat-row-init"><b>'+(total!=null?total:'—')+'</b>'+(smi!=null&&die!=null?'<small>SMI '+smi+' + '+die+'</small>':'<small>'+initiativeLabel+'</small>')+'</div>'+
+  (defeated?combatDefeatedInitiativeHtml():'<div class="combat-row-init"><b>'+(total!=null?total:'—')+'</b>'+(smi!=null&&die!=null?'<small>SMI '+smi+' + '+die+'</small>':'<small>'+initiativeLabel+'</small>')+'</div>')+
  '</div>'
 }
 
@@ -7918,6 +7966,7 @@ function renderCombat(){
  let displayedCombatants=combatants.filter(c=>combatIndicatorActorVisible(c,gm))
   .sort((a,b)=>(a.visible_to_players===false?Infinity:(a.state?.initiative_rank??Infinity))-
     (b.visible_to_players===false?Infinity:(b.state?.initiative_rank??Infinity)));
+ if(displayedCombatants.some(c=>c.status==='dead'))combatLoadDefeatedArt();
   let participantHtml=displayedCombatants.length?displayedCombatants.map((c,index)=>combatantCard(c,index)).join(''):'<div class="combat-target-body"><div class="combat-target-note">Inga synliga deltagare ännu.</div></div>';
  let logHtml=combatLogRows.map(x=>{
   const message=combatVisibleLogText(x,combatants,gm);
