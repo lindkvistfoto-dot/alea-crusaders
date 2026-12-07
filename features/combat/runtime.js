@@ -3,7 +3,7 @@ function combatPhaseLabel(p){return COMBAT_PHASE_LABELS[p]||String(p||'—')}
 function combatSideLabel(s){return s==='heroes'?'Hjältar':s==='enemies'?'Fiender':'Neutral'}
 function combatStatusLabel(s){return s==='setup'?'Förberedelse':s==='active'?'Pågår':s==='paused'?'Pausad':s==='completed'?'Avslutad':String(s||'—')}
 function combatCanManage(){return !!activeUser()?.admin||centralCampaignRole==='gm'}
-let combatDiceBusy=false,combatDiceLastRoll=null,combatDiceFadeTimer=null,combatDiceTagTimer=null;
+let combatDiceBusy=false,combatDiceLastRoll=null,combatDiceFadeTimer=null,combatDiceTagTimer=null,combatDiceLabelShownAt=null;
 let combatMobileTargetPickerOpen=false,combatMobileMagicTargetPickerOpen=false;
 // The mobile DiceBox render surface must be square, even when the panel/map isn't.
 function combatDiceStageSide(rect){
@@ -38,6 +38,8 @@ function combatPositionDiceLayer(){
  if(rect.width<80||rect.height<80)return false;
  layer.style.left=rect.left+'px';layer.style.top=rect.top+'px';
  layer.style.width=rect.width+'px';layer.style.height=rect.height+'px';
+ // Keep the label on the visible part of a board that extends beyond the viewport.
+ layer.style.setProperty('--combat-dice-tag-top',Math.max(10,Math.min(rect.height-28,72-rect.top))+'px');
  // Prevent distorted 3D projection on a tall mobile combat panel.
  if(mobile)layer.style.setProperty('--combat-dice-side',combatDiceStageSide(rect)+'px');
  else layer.style.removeProperty('--combat-dice-side');
@@ -47,7 +49,7 @@ function combatPositionDiceLayer(){
  return true
 }
 const COMBAT_ROLL_LABELS={
- attack:'Färdighetsslag',parry:'Parering',shield:'Sköldparering',damage:'Skadeslag',body:'Kroppsdel',durability:'Sköldens tålighet'
+ attack:'Färdighetsslag',parry:'Parering',shield:'Sköldparering',damage:'Skada',body:'Kroppsdel',durability:'Sköldens tålighet'
 };
 function combatDicePresentation({kind,roller,target,confirmation=false}={},manage=false){
  const label=COMBAT_ROLL_LABELS[kind];
@@ -60,15 +62,22 @@ function combatDicePresentation({kind,roller,target,confirmation=false}={},manag
 }
 function combatClearDiceTag(){
  if(combatDiceTagTimer){clearTimeout(combatDiceTagTimer);combatDiceTagTimer=null}
+ combatDiceLabelShownAt=null;
  $('combatDiceTag')?.remove()
 }
-function combatShowDiceTag(presentation,readout){
+function combatShowDiceTag(presentation,readout,{settled=true}={}){
  const layer=$('combatDiceLayer');
  if(!layer||!presentation?.label)return;
- const node=document.createElement('div');
- node.id='combatDiceTag';node.className='combat-dice-tag '+presentation.tone;
+ let node=$('combatDiceTag');
+ if(!node){
+  node=document.createElement('div');
+  node.id='combatDiceTag';
+  layer.append(node);
+ }
+ node.className='combat-dice-tag '+presentation.tone;
  node.textContent=presentation.label+' · '+presentation.name;
- layer.append(node);
+ if(!settled)return;
+ combatDiceLabelShownAt=performance.now();
  combatDiceTagTimer=setTimeout(()=>{
   combatClearDiceTag();
   readout?.classList.remove('show');
@@ -79,6 +88,9 @@ function combatShowDiceTag(presentation,readout){
    try{await window.alea3dCombatClear?.()}catch(_){}
   },900);
  },2300)
+}
+function combatReadableDiceDelay(last,now,reduced=false){
+ return last==null?0:Math.max(0,(reduced?420:800)-(now-last))
 }
 function combatShowDiceHost(){
  combatClearDiceTag();
@@ -167,12 +179,18 @@ async function combatRollDice(specs,label='Slag',description=null){
  combatDiceBusy=true;combatDiceLastRoll=null;
  const presentation=description?combatDicePresentation(description,combatCanManage()):null;
  const showDice=!presentation?.hidden;
- if(showDice){combatShowDiceHost();combatPositionDiceLayer()}
+ if(showDice){
+  const reduced=window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+  const wait=combatReadableDiceDelay(combatDiceLabelShownAt,performance.now(),reduced);
+  if(wait>0)await new Promise(resolve=>setTimeout(resolve,wait));
+  combatShowDiceHost();combatPositionDiceLayer()
+ }
  const outcomeHost=$('combatDiceReadout');
  outcomeHost?.classList.remove('success','fail','special','perfect','fumble','outcome-show');
  const layer=$('combatDiceLayer'),readout=$('combatDiceReadout');
  if(showDice){
   layer?.classList.add('rolling');
+  combatShowDiceTag(presentation,readout,{settled:false});
   if(readout){readout.innerHTML='<b>'+escAttr(label)+'</b><span>Tärningarna rullar…</span>';readout.classList.add('show')}
   window.aleaAudio?.play('dice.roll');
   if(presentation?.publicRoll!==false)window.aleaSoundboard?.broadcastCue?.('dice.roll')
@@ -4046,7 +4064,7 @@ async function combatRollGrossDamage(actor,target,weapon,fullDamage=false){
   if(weaponSpec.qty>0&&weaponSpec.sides>0)specs.push({kind:'weapon',qty:weaponSpec.qty,sides:weaponSpec.sides});
   if(bonusSpec.qty>0&&bonusSpec.sides>0)specs.push({kind:'bonus',qty:bonusSpec.qty,sides:bonusSpec.sides});
   if(specs.length){
-   const rolled=await combatRollDice(specs.map(({qty,sides})=>({qty,sides})),'Skada · '+actor.name_snapshot+' → '+target.name_snapshot,weapon?._spell_damage?null:{kind:'damage',roller:actor,target});
+   const rolled=await combatRollDice(specs.map(({qty,sides})=>({qty,sides})),'Skada · '+actor.name_snapshot+' → '+target.name_snapshot,{kind:'damage',roller:actor,target});
    let rollIndex=0;
    for(const spec of specs){
     let subtotal=0;const faces=[];
