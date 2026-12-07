@@ -6,7 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
-import secrets
+import subprocess as sp
 import sys
 import tarfile
 from zoneinfo import ZoneInfo
@@ -48,8 +48,14 @@ def cipher(recipient, password):
     import pyrage
     require(bool(recipient) != bool(password), "CHOOSE_ONE_KEY")
     if recipient:
-        key = pyrage.x25519.Recipient.from_str(recipient)
-        return sha(recipient.encode()), lambda data: pyrage.encrypt(data, [key])
+        recipient = "".join(recipient.split())
+        require(re.fullmatch(r"age1[a-z0-9]{50,2200}", recipient), "PUBLIC_AGE_KEY_ONLY")
+        # The official binary supports both classic X25519 and age 1.4 hybrid recipients.
+        def seal(data):
+            return sp.run(["age", "-r", recipient], input=data, capture_output=True,
+                          check=True, timeout=180, env={"PATH": os.environ["PATH"]}).stdout
+        seal(b"recipient validation")
+        return sha(recipient.encode()), seal
     require(32 <= len(password) <= 128 and password.isascii() and password.isprintable()
             and password == password.strip() and len(set(password)) >= 12, "USE_RANDOM_32_PLUS")
     # Separate generations on password changes without exposing a fast password verifier.

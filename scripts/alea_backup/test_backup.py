@@ -3,7 +3,6 @@ import datetime as dt
 import json
 import os
 from pathlib import Path
-import shutil
 import subprocess as sp
 import tempfile
 import unittest
@@ -14,7 +13,7 @@ import pyrage
 import backup as b
 import source
 import restore
-from drive import sha,require
+from drive import sha
 
 class FakeDrive:
     def __init__(self):
@@ -89,6 +88,21 @@ class Tests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 restore.unpack(root,done,root/"bad",self.dec)
             self.assertTrue((root/"bad/INCOMPLETE").exists())
+
+    def test_age_14_default_hybrid_key(self):
+        key=sp.check_output(["age-keygen"],stderr=sp.DEVNULL)
+        recipient=sp.check_output(["age-keygen","-y"],input=key).decode()
+        self.assertTrue(recipient.startswith("age1pq1"))
+        _,seal=b.cipher(recipient,"")
+        fd=os.memfd_create("disposable-test-identity")
+        try:
+            os.write(fd,key)
+            os.lseek(fd,0,0)
+            plain=sp.check_output(["age","-d","-i",f"/proc/self/fd/{fd}"],
+                                  input=seal(b"roundtrip"),pass_fds=[fd])
+            self.assertEqual(plain,b"roundtrip")
+        finally:
+            os.close(fd)
 
     def test_password_and_wrong_key(self):
         password=uuid.uuid4().hex+uuid.uuid4().hex
