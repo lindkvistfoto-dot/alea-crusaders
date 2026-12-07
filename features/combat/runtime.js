@@ -2085,10 +2085,32 @@ function combatSlashSpriteOnMap(group,target,size,style,variant,rotation=0){
  return{stop}
 }
 
+// DEV fallback is a short, neutral direction cue, never a hit or token motion.
+function combatNeutralMeleeCue(svg,a,b,size){
+ if(!svg.isConnected)return null;
+ const cue=document.createElementNS('http://www.w3.org/2000/svg','path');
+ const dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy),ux=dx/d,uy=dy/d;
+ const x=a.x+ux*Math.min(size*.92,d*.42),y=a.y+uy*Math.min(size*.92,d*.42);
+ const tail=Math.min(size*.35,d*.22),wing=Math.min(size*.19,d*.12);
+ cue.setAttribute('d','M '+(x-ux*tail-uy*wing)+' '+(y-uy*tail+ux*wing)+' L '+x+' '+y+' L '+(x-ux*tail+uy*wing)+' '+(y-uy*tail-ux*wing));
+ cue.setAttribute('class','combat-melee-direction-cue');
+ cue.setAttribute('fill','none');cue.setAttribute('stroke','#e7c99a');
+ cue.setAttribute('stroke-width',String(Math.max(1,size*.08)));cue.setAttribute('stroke-linecap','round');
+ cue.setAttribute('stroke-linejoin','round');cue.setAttribute('opacity','.78');
+ cue.setAttribute('pointer-events','none');cue.setAttribute('aria-hidden','true');
+ svg.appendChild(cue);
+ const stop=()=>cue.remove(),timer=setTimeout(stop,420);
+ return{finish(){},stop(){clearTimeout(timer);stop();}}
+}
+
+function combatDevelopmentWeaponSwing(){return window.ALEA_SUPABASE_CONFIG?.name==='development';}
+
 function combatStartMeleeFx(actor,target,weapon=null){
  const svg=document.querySelector('#combatPage .combat-board .combat-map-svg');
  const g=combatRuntimeGeometry();
- if(!svg||!g||window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches)return null;
+ const dev=combatDevelopmentWeaponSwing(),reduce=window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+ if(!svg||!g||(!dev&&reduce))return null;
+ if(dev&&!combatCanManage()&&(actor?.visible_to_players===false||target?.visible_to_players===false))return null;
  const center=combatant=>{
   if(!combatant||combatant.q==null||combatant.r==null||combatant.state?.in_reserve)return null;
   const cells=combatFootprintCells(combatant);
@@ -2106,27 +2128,21 @@ function combatStartMeleeFx(actor,target,weapon=null){
  if(!a||!b)return null;
  const dx=b.x-a.x,dy=b.y-a.y,distance=Math.hypot(dx,dy);
  if(!Number.isFinite(distance)||distance<.01)return null;
- // Explicit, local DEV opt-in. The regular attack and result pipeline is unchanged.
- const trial=window.aleaBattleWeaponMotion;
- let parentLocation=null;
- try{parentLocation=window.parent===window?null:window.parent.location;}catch{}
- if(weapon&&!weapon._unarmed&&trial?.previewEnabled(window.ALEA_SUPABASE_CONFIG,window.location,parentLocation)&&combatCanManage()){
-  const rule=ruleWeaponForItem(weapon),mode=rule?.animation_motion;
-  const reference=rule?.image_path||null;
-  const resolved=(rule&&window.aleaHermesAssetResolver?.reference(rule))||reference;
-  const url=trial.canPlay(reference)&&window.aleaEquipmentArt?.src(resolved);
-  if(url&&(mode==='sweep'||mode==='thrust')){
-   let fallback=null,outcome=null,stopped=false;
-   const played=trial.play({svg,a,b,mode,url,reference,
-    hand:trial.visualHand(combatAttackProfile(actor),String(weapon.equipId||weapon.id||'')),
-    onFailure:()=>{if(!stopped){fallback=combatStartMeleeFx(actor,target);if(outcome)fallback?.finish(outcome);}}
-   });
-   if(played)return {
-    finish(value){outcome=value;played.finish(value);fallback?.finish(value);},
-    stop(){stopped=true;played.stop();fallback?.stop();}
-   };
-  }
+ if(dev){
+  const cue=()=>combatNeutralMeleeCue(svg,a,b,Math.max(9,Number(g.size)||15));
+  const engine=window.aleaBattleWeaponMotion;
+  if(reduce||!engine||!weapon||weapon._unarmed)return cue();
+  let played=null,fallback=null;
+  try{
+   const rule=ruleWeaponForItem(weapon);
+   const model=engine.weaponMotionModel(weapon,rule,combatAttackProfile(actor),
+    row=>window.aleaHermesAssetResolver?.reference(row),ref=>window.aleaEquipmentArt?.src(ref));
+   if(model)played=engine.play({svg,a,b,...model,onFailure:()=>{fallback=cue();}});
+  }catch{ /* Graphic errors must never affect attack resolution. */ }
+  if(!played)return cue();
+  return {finish(value){played.finish(value);},stop(){played.stop();fallback?.stop();}};
  }
+ // LIVE keeps the existing animation until separate release approval.
  const ux=dx/distance,uy=dy/distance,px=-uy,py=ux,size=Math.max(9,Number(g.size)||15);
  const slashVariant=1+Math.floor(Math.random()*5);
  // Cache likely result colors while the 3D dice are rolling.
@@ -2213,7 +2229,7 @@ async function combatResolveAttackAction(actor,target,action,weapon,attackMode='
  const label=(weapon?.name||'Vapen')+' · '+actor.name_snapshot+' → '+target.name_snapshot;
  const meleeFx=attackMode==='melee'?combatStartMeleeFx(actor,target,weapon):null;
  // Visual-only HERMES cue: never await it and never alter dice or damage.
- if(attackMode==='melee')window.aleaAnimations?.play('melee.attack',{target});
+ if(attackMode==='melee'&&!combatDevelopmentWeaponSwing())window.aleaAnimations?.play('melee.attack',{target});
  else if(attackMode==='ranged')window.aleaAnimations?.play('ranged.attack',{target});
  if(attackMode==='melee')(typeof window!=='undefined'?window.aleaAudio:null)?.play('melee.swing');
  (typeof window!=='undefined'?window.aleaSoundboard:null)?.broadcastCue?.('melee.swing');
@@ -2226,7 +2242,7 @@ async function combatResolveAttackAction(actor,target,action,weapon,attackMode='
   (typeof window!=='undefined'?window.aleaAudio:null)?.play(rolled.outcome==='fumble'?'melee.fumble':'melee.miss');
   (typeof window!=='undefined'?window.aleaSoundboard:null)?.broadcastCue?.(rolled.outcome==='fumble'?'melee.fumble':'melee.miss');
  }
- if(attackMode==='melee'&&rolled.outcome==='perfect')window.aleaAnimations?.play('melee.perfect',{target});
+ if(attackMode==='melee'&&!combatDevelopmentWeaponSwing()&&rolled.outcome==='perfect')window.aleaAnimations?.play('melee.perfect',{target});
  const outcome=rolled.outcome,success=rolled.success,fullDamage=outcome==='special'||outcome==='perfect';
  const result={
   resolution_id:crypto.randomUUID(),

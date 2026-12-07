@@ -3,6 +3,9 @@ import '../../src/styles/weapon-motion-preview.css';
 const WIDTH=480, HEIGHT=230, ORIGIN=[135,135], TAU=Math.PI*2;
 const MOTIONS={sweep:'Svep',thrust:'Stöt',projectile:'Projektil'};
 const hints=Object.freeze({
+ // Verified 900 px DEV catalogue art: grip mid-point to blade tip.
+ 'c000389b-68f2-4148-b1c5-577571941666.webp':{grip:[.853,.144],tip:[.042,.988]},
+ 'c227ddb4-478f-401e-84eb-fe00ec8ff5cb.webp':{grip:[.837,.170],tip:[.070,.985]},
  '80ae140a-fcd4-439c-8ac0-01d94f955971.webp':{grip:[.904,.121],tip:[.067,.974]},
  'eca455e5-3685-4f0b-b7a9-e2c0c0e6c315.webp':{grip:[.848,.167],tip:[.022,.968],edge:-1},
  'cc441df1-4137-4351-b477-69f0df42f303.webp':{grip:[.913,.093],tip:[.012,.981],edge:-1},
