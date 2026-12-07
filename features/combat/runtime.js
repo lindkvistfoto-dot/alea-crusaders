@@ -3,7 +3,7 @@ function combatPhaseLabel(p){return COMBAT_PHASE_LABELS[p]||String(p||'—')}
 function combatSideLabel(s){return s==='heroes'?'Hjältar':s==='enemies'?'Fiender':'Neutral'}
 function combatStatusLabel(s){return s==='setup'?'Förberedelse':s==='active'?'Pågår':s==='paused'?'Pausad':s==='completed'?'Avslutad':String(s||'—')}
 function combatCanManage(){return !!activeUser()?.admin||centralCampaignRole==='gm'}
-let combatDiceBusy=false,combatDiceLastRoll=null,combatDiceFadeTimer=null;
+let combatDiceBusy=false,combatDiceLastRoll=null,combatDiceFadeTimer=null,combatDiceTagTimer=null;
 let combatMobileTargetPickerOpen=false,combatMobileMagicTargetPickerOpen=false;
 // The mobile DiceBox render surface must be square, even when the panel/map isn't.
 function combatDiceStageSide(rect){
@@ -46,12 +46,53 @@ function combatPositionDiceLayer(){
  if(!recordedOpening)window.alea3dCombatPrepare?.();
  return true
 }
+const COMBAT_ROLL_LABELS={
+ attack:'Färdighetsslag',parry:'Parering',shield:'Sköldparering',damage:'Skadeslag',body:'Kroppsdel',durability:'Sköldens tålighet'
+};
+function combatDicePresentation({kind,roller,target,confirmation=false}={},manage=false){
+ const label=COMBAT_ROLL_LABELS[kind];
+ if(!label||!roller)return null;
+ const publicRoll=roller.visible_to_players!==false&&target?.visible_to_players!==false;
+ if(!publicRoll&&!manage)return {hidden:true};
+ const tone=roller.side==='enemies'?'enemy':roller.side==='heroes'&&roller.source_type==='character'?'hero':'neutral';
+ const themeColor={hero:'#a8b68c',enemy:'#c48f80',neutral:'#d8bd82'}[tone];
+ return {label:label+(confirmation?' · kontroll':''),name:roller.name_snapshot||'Kombatant',tone,themeColor,publicRoll}
+}
+function combatClearDiceTag(){
+ if(combatDiceTagTimer){clearTimeout(combatDiceTagTimer);combatDiceTagTimer=null}
+ $('combatDiceTag')?.remove()
+}
+function combatShowDiceTag(presentation,readout){
+ const layer=$('combatDiceLayer');
+ if(!layer||!presentation?.label)return;
+ const node=document.createElement('div');
+ node.id='combatDiceTag';node.className='combat-dice-tag '+presentation.tone;
+ node.textContent=presentation.label+' · '+presentation.name;
+ layer.append(node);
+ combatDiceTagTimer=setTimeout(()=>{
+  combatClearDiceTag();
+  readout?.classList.remove('show');
+  const host=$('combatDiceHost');
+  host?.classList.add('initiative-fading');
+  combatDiceFadeTimer=setTimeout(async()=>{
+   combatDiceFadeTimer=null;
+   try{await window.alea3dCombatClear?.()}catch(_){}
+  },900);
+ },2300)
+}
 function combatShowDiceHost(){
+ combatClearDiceTag();
  const host=$('combatDiceHost');
  if(combatDiceFadeTimer){clearTimeout(combatDiceFadeTimer);combatDiceFadeTimer=null}
  host?.classList.remove('initiative-fading')
 }
+function combatClearRecordedInitiative(){
+ const stage=$('combatRecordedInitiativeDice');if(!stage)return;
+ window.aleaCancelRecordedInitiative?.(stage);
+ stage.remove()
+}
 function combatFadeInitiativeDice(){
+ combatClearRecordedInitiative();
  const host=$('combatDiceHost');if(!host)return;
  if(combatDiceFadeTimer){clearTimeout(combatDiceFadeTimer);combatDiceFadeTimer=null}
  host.classList.add('initiative-fading');
@@ -115,7 +156,7 @@ function combatRenderDiceReadout(label,rolls){
  host.innerHTML='<b>'+escAttr(label||'Slag')+'</b><span>'+escAttr(combatDiceExpression(rolls))+' · '+escAttr(detail)+'</span><strong>'+total+'</strong>';
  host.classList.add('show')
 }
-async function combatRollDice(specs,label='Slag'){
+async function combatRollDice(specs,label='Slag',description=null){
  if(combatDiceBusy)return null;
  combatHideInitiativeLegend();
  const clean=(Array.isArray(specs)?specs:[]).map(spec=>({
@@ -124,20 +165,24 @@ async function combatRollDice(specs,label='Slag'){
  }));
  if(!clean.length)return null;
  combatDiceBusy=true;combatDiceLastRoll=null;
- combatShowDiceHost();
- combatPositionDiceLayer();
+ const presentation=description?combatDicePresentation(description,combatCanManage()):null;
+ const showDice=!presentation?.hidden;
+ if(showDice){combatShowDiceHost();combatPositionDiceLayer()}
  const outcomeHost=$('combatDiceReadout');
  outcomeHost?.classList.remove('success','fail','special','perfect','fumble','outcome-show');
  const layer=$('combatDiceLayer'),readout=$('combatDiceReadout');
- layer?.classList.add('rolling');
- if(readout){readout.innerHTML='<b>'+escAttr(label)+'</b><span>Tärningarna rullar…</span>';readout.classList.add('show')}
- (typeof window!=='undefined'?window.aleaAudio:null)?.play('dice.roll');
- (typeof window!=='undefined'?window.aleaSoundboard:null)?.broadcastCue?.('dice.roll');
+ if(showDice){
+  layer?.classList.add('rolling');
+  if(readout){readout.innerHTML='<b>'+escAttr(label)+'</b><span>Tärningarna rullar…</span>';readout.classList.add('show')}
+  window.aleaAudio?.play('dice.roll');
+  if(presentation?.publicRoll!==false)window.aleaSoundboard?.broadcastCue?.('dice.roll')
+ }
  try{
   let rolls=null;
-  if(typeof window.alea3dCombatRoll==='function'){
+  if(showDice&&typeof window.alea3dCombatRoll==='function'){
    try{
-    const physical=clean.map(spec=>({qty:spec.qty,sides:spec.sides===3?6:spec.sides}));
+    const physical=clean.map(spec=>({qty:spec.qty,sides:spec.sides===3?6:spec.sides,
+     ...(presentation?.themeColor?{theme:'default',themeColor:presentation.themeColor}:{})}));
     const result=await window.alea3dCombatRoll(physical);
     rolls=combatResolveDiceRows(combatDiceResultRows(result),clean);
     if(!rolls)throw new Error('DiceBox returnerade inte rätt antal giltiga tärningsresultat.')
@@ -157,9 +202,12 @@ async function combatRollDice(specs,label='Slag'){
   }
   const total=rolls.reduce((sum,row)=>sum+row.value,0);
   combatDiceLastRoll={label,rolls,total,expression:combatDiceExpression(rolls)};
-  combatRenderDiceReadout(label,rolls);
-  (typeof window!=='undefined'?window.aleaAudio:null)?.play('dice.land');
- (typeof window!=='undefined'?window.aleaSoundboard:null)?.broadcastCue?.('dice.land');
+  if(showDice){
+   combatRenderDiceReadout(label,rolls);
+   combatShowDiceTag(presentation,readout);
+   window.aleaAudio?.play('dice.land');
+   if(presentation?.publicRoll!==false)window.aleaSoundboard?.broadcastCue?.('dice.land')
+  }
   return combatDiceLastRoll
  }finally{
   combatDiceBusy=false;
@@ -523,6 +571,7 @@ function combatRollD10(){
  }catch(_error){}
  return Math.floor(Math.random()*10)+1
 }
+const COMBAT_INITIATIVE_DICE_COLOR='#ded1a6';
 const COMBAT_INITIATIVE_COLORS=['#d7544d','#4f86c6','#d4a72c','#68a05d','#9a69b4','#d87b39','#49a5a0','#cc6f92','#7e6ac8','#8a7a55'];
 let combatInitiativeVisuals=new Map();
 // Reserve combatants have placeholder coordinates. The flag is authoritative.
@@ -537,7 +586,7 @@ function combatBuildInitiative(rows,dieByCombatant=new Map(),colorByCombatant=ne
  const visible=(rows||[]).filter(combatInitiativeEligible);
  const results=visible.map((row,index)=>{
   const smi=Math.max(0,combatNumber(combatEffectiveAttribute(row,'SMI'),combatNumber(row.state?.smi,10)));
-  const die=combatNumber(dieByCombatant.get(String(row.id)),combatRollD10());
+  const die=combatNumber(dieByCombatant.get(String(row.id)),null)??combatRollD10();
   return{
    combatant_id:row.id,
    name:row.name_snapshot,
@@ -575,7 +624,7 @@ function combatInitiativeEntries(rows){
   combatant_id:String(row.id),
   name:row.name_snapshot||'Kombatant',
   smi:Math.max(0,combatNumber(row.state?.smi,10)),
-  color:COMBAT_INITIATIVE_COLORS[index%COMBAT_INITIATIVE_COLORS.length],
+  color:COMBAT_INITIATIVE_DICE_COLOR,
   groupId:index
  }))
 }
@@ -610,7 +659,7 @@ function combatCancelInitiativeTransfer(){
  if(combatInitiativeTransferTimer){clearTimeout(combatInitiativeTransferTimer);combatInitiativeTransferTimer=null}
  document.querySelectorAll('.combat-initiative-flyer').forEach(node=>node.remove())
 }
-function combatInitiativeTransferToOrder(initiative,{recorded=false}={}){
+function combatInitiativeTransferToOrder(initiative){
  const host=$('combatInitiativeLegend');if(!host||!initiative?.results?.length)return;
  combatCancelInitiativeTransfer();
  const token=combatInitiativeTransferToken;
@@ -618,7 +667,7 @@ function combatInitiativeTransferToOrder(initiative,{recorded=false}={}){
  const reduced=window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
  const transferOne=index=>{
   if(token!==combatInitiativeTransferToken)return;
-  if(index===0&&!recorded)combatFadeInitiativeDice();
+  if(index===0)combatFadeInitiativeDice();
   if(index>=results.length){
    combatInitiativeTransferTimer=setTimeout(()=>{
     if(token!==combatInitiativeTransferToken)return;
@@ -688,10 +737,10 @@ function combatShowInitiativeLegend(entries,initiative=null,options){
  host.classList.toggle('resolved',!!initiative);
  if(initiative?.results?.length)combatInitiativeTransferToOrder(initiative,options)
 }
-// The map already committed this roll. Play the existing polyhedral dice
-// animation against the recorded faces; never invoke the random DiceBox roll.
+// The map already committed these faces. Never call the random roller for
+// this replay. A lightweight fallback preserves the same values.
 function combatPresentRecordedInitiative(entries,results){
- if(combatDiceBusy||!entries.length)return false;
+ if(combatDiceBusy||!entries.length||entries.length!==results.length)return false;
  const layer=$('combatDiceLayer');
  if(!layer||$('combatRecordedInitiativeDice'))return false;
  const stage=document.createElement('div');
@@ -700,34 +749,42 @@ function combatPresentRecordedInitiative(entries,results){
  stage.setAttribute('aria-hidden','true');
  layer.append(stage);
  if(!combatPositionDiceLayer()){stage.remove();return false}
- const dice=entries.map((entry,index)=>{
-  const die=document.createElement('span');
-  die.className='svg-die d10 rolling';
-  die.dataset.face=String(results[index].die);
-  die.style.setProperty('--initiative-die-color',entry.color);
-  die.style.setProperty('--sx',(index%2?-94:94)+'px');
-  die.style.setProperty('--sy','-92px');
-  die.style.setProperty('--r0',index%2?'290deg':'-290deg');
-  die.style.setProperty('--r1',index%2?'165deg':'-165deg');
-  die.style.setProperty('--r2',index%2?'-25deg':'25deg');
-  die.style.setProperty('--r3','12deg');
-  die.style.setProperty('--r4','-5deg');
-  die.style.setProperty('--rf','0deg');
-  die.innerHTML=dieSvg(10,results[index].die);
-  return die
- });
- stage.append(...dice);
  const reduced=window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
  if(!reduced){window.aleaAudio?.play('dice.roll');combatShowInitiativeLegend(entries)}
- setTimeout(()=>{
+ const showResults=()=>{
   if(!stage.isConnected)return;
-  combatShowInitiativeLegend(entries,{results},{recorded:true});
+  combatShowInitiativeLegend(entries,{results});
   if(!reduced)window.aleaAudio?.play('dice.land');
- },reduced?0:1280);
- setTimeout(()=>stage.remove(),reduced?1600:4300);
+ };
+ function fallback(){
+  if(!stage.isConnected)return;
+  stage.dataset.renderer='fallback';
+  const dice=results.map((result,index)=>{
+   const die=document.createElement('span');
+   die.className='svg-die d10'+(reduced?'':' rolling');
+   die.dataset.face=String(result.die);
+   die.style.setProperty('--initiative-die-color',COMBAT_INITIATIVE_DICE_COLOR);
+   die.style.setProperty('--sx',(index%2?-94:94)+'px');
+   die.style.setProperty('--sy','-92px');
+   die.style.setProperty('--r0',index%2?'290deg':'-290deg');
+   die.style.setProperty('--r1',index%2?'165deg':'-165deg');
+   die.style.setProperty('--r2',index%2?'-25deg':'25deg');
+   die.style.setProperty('--r3','12deg');
+   die.style.setProperty('--r4','-5deg');
+   die.style.setProperty('--rf','0deg');
+   die.innerHTML=dieSvg(10,result.die);
+   return die
+  });
+  stage.replaceChildren(...dice);
+  setTimeout(showResults,reduced?0:1280);
+ }
+ const play=window.aleaPlayRecordedInitiative;
+ if(reduced||typeof play!=='function')fallback();
+ else Promise.resolve().then(()=>play(stage,results.map(result=>result.die))).then(showResults).catch(fallback);
  return true
 }
 function combatHideInitiativeLegend(){
+ combatClearRecordedInitiative();
  combatCancelInitiativeTransfer();
  const host=$('combatInitiativeLegend');if(host){host.classList.remove('show','resolved','transferring');host.querySelectorAll('.combat-initiative-chip').forEach(chip=>chip.style.visibility='')}
 }
@@ -751,7 +808,7 @@ async function combatRollAndApplyInitiative(instanceId,{roundNumber=null}={}){
  const initiativeRollStartedAt=performance.now();
  if(typeof window.alea3dCombatRoll==='function'){
   try{
-   const notation=entries.map(entry=>({qty:1,sides:10,theme:'default',themeColor:entry.color}));
+   const notation=entries.map(()=>({qty:1,sides:10,theme:'default',themeColor:COMBAT_INITIATIVE_DICE_COLOR}));
    const raw=await window.alea3dCombatRoll(notation);
    dieMap=combatInitiativeDiceMap(raw,entries);
    if(dieMap.size!==entries.length)throw new Error('Kunde inte koppla samtliga initiativtärningar till rätt kombatant.');
@@ -1508,7 +1565,8 @@ async function chooseCombatParry(defenderId,attackActionId,parryKey=''){
     round_number:Number(activeCombat.round_number)||1,...payload,created_by:activeUser()?.id||null
    })})
   }
-  const rolled=await combatExpertRoll('Parering · '+defender.name_snapshot+' med '+option.name,option.fv);
+  const rolled=await combatExpertRoll('Parering · '+defender.name_snapshot+' med '+option.name,option.fv,
+   {kind:option.kind==='shield'?'shield':'parry',roller:defender,target:attacker});
   const parryResult={
    success:rolled.success,outcome:rolled.outcome,roll:rolled.roll,confirmation_roll:rolled.confirmation_roll,
    fv:option.fv,item_key:option.key,item_name:option.name,item_kind:option.kind
@@ -1828,7 +1886,7 @@ async function combatResolveHitLocation(actor,target,attackMode='melee',defenseM
  const profile=combatHitLocationProfile(target),tableKey=combatHitLocationTableKey(attackMode,defenseMode);
  const table=COMBAT_HIT_LOCATION_TABLES[profile]?.[tableKey];
  if(!table)return null;
- const rolled=await combatRollDice([{qty:1,sides:table.die}],'Träffområde · '+actor.name_snapshot+' → '+target.name_snapshot);
+ const rolled=await combatRollDice([{qty:1,sides:table.die}],'Träffområde · '+actor.name_snapshot+' → '+target.name_snapshot,{kind:'body',roller:actor,target});
  const roll=Number(rolled?.rolls?.[0]?.value);
  if(!Number.isInteger(roll))throw new Error('Träffområdesslaget gav inget giltigt resultat.');
  const resolved=combatHitLocationRule(profile,tableKey,roll);
@@ -2159,7 +2217,7 @@ async function combatResolveAttackAction(actor,target,action,weapon,attackMode='
  if(attackMode==='melee')(typeof window!=='undefined'?window.aleaAudio:null)?.play('melee.swing');
  (typeof window!=='undefined'?window.aleaSoundboard:null)?.broadcastCue?.('melee.swing');
  let rolled;
- try{rolled=await combatExpertRoll(label,fv)}
+ try{rolled=await combatExpertRoll(label,fv,{kind:'attack',roller:actor,target})}
  catch(error){meleeFx?.stop();throw error}
  meleeFx?.finish(rolled.outcome);
  if(attackMode==='melee'&&!rolled.success){
@@ -3157,6 +3215,9 @@ async function openCombat(){
 }
 function closeCombat(){
  combatStopPlayerSync();
+ combatHideInitiativeLegend();
+ combatClearDiceTag();
+ combatFadeInitiativeDice();
  combatantDetailCombatantId=null;
  $('combatPage').classList.add('hidden');
  if(combatReturn==='map'){$('mapPage').classList.remove('hidden')}
@@ -3811,8 +3872,8 @@ function combatParryOption(combatant,key){
 function combatCanParryAttack(defender){
  return combatParryChoices(defender).length>0
 }
-async function combatExpertRoll(label,fv){
- const first=await combatRollDice([{qty:1,sides:20}],label);
+async function combatExpertRoll(label,fv,description=null){
+ const first=await combatRollDice([{qty:1,sides:20}],label,description);
  const roll=Number(first?.rolls?.[0]?.value);
  if(!Number.isInteger(roll))throw new Error('Slaget gav inget giltigt T20-resultat.');
  const ctx={target:fv,baseTarget:fv,skillConfirmKind:null};
@@ -3823,7 +3884,7 @@ async function combatExpertRoll(label,fv){
  if(!outcome&&resolution.confirm){
   ctx.skillConfirmKind=resolution.confirm;
   await new Promise(resolve=>setTimeout(resolve,520));
-  const confirm=await combatRollDice([{qty:1,sides:20}],label+' · kontrollslag');
+  const confirm=await combatRollDice([{qty:1,sides:20}],label+' · kontrollslag',description?{...description,confirmation:true}:null);
   confirmationRoll=Number(confirm?.rolls?.[0]?.value);
   if(!Number.isInteger(confirmationRoll))throw new Error('Kontrollslaget gav inget giltigt T20-resultat.');
   outcome=typeof expertSkillConfirmationResolution==='function'
@@ -3951,7 +4012,7 @@ async function combatRollGrossDamage(actor,target,weapon,fullDamage=false){
   if(weaponSpec.qty>0&&weaponSpec.sides>0)specs.push({kind:'weapon',qty:weaponSpec.qty,sides:weaponSpec.sides});
   if(bonusSpec.qty>0&&bonusSpec.sides>0)specs.push({kind:'bonus',qty:bonusSpec.qty,sides:bonusSpec.sides});
   if(specs.length){
-   const rolled=await combatRollDice(specs.map(({qty,sides})=>({qty,sides})),'Skada · '+actor.name_snapshot+' → '+target.name_snapshot);
+   const rolled=await combatRollDice(specs.map(({qty,sides})=>({qty,sides})),'Skada · '+actor.name_snapshot+' → '+target.name_snapshot,weapon?._spell_damage?null:{kind:'damage',roller:actor,target});
    let rollIndex=0;
    for(const spec of specs){
     let subtotal=0;const faces=[];
@@ -3978,7 +4039,7 @@ async function combatCheckShieldDurability(attacker,defender,attack,option){
  const {gross,damageRolls}=await combatRollGrossDamage(attacker,defender,weapon,attack.result?.full_damage===true);
  const excess=Math.max(0,gross-option.abs),threshold=Math.min(20,excess);
  if(!threshold)return {gross,abs:option.abs,excess,threshold,roll:null,destroyed:false,damage_rolls:damageRolls};
- const dice=await combatRollDice([{qty:1,sides:20}],'Sköldens tålighet · '+option.name);
+ const dice=await combatRollDice([{qty:1,sides:20}],'Sköldens tålighet · '+option.name,{kind:'durability',roller:defender,target:attacker});
  const roll=Number(dice?.rolls?.[0]?.value);
  if(!Number.isInteger(roll)||roll<1||roll>20)throw new Error('Sköldens tålighet gav inget giltigt T20-resultat.');
  return {gross,abs:option.abs,excess,threshold,roll,destroyed:roll<=threshold,damage_rolls:damageRolls}
