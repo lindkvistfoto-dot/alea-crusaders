@@ -365,12 +365,18 @@ export async function enterEmbeddedEncounter(){
   if(!context||attachedEncounter===context.id)return;
   attachedEncounter=context.id;
   const art=window.aleaCombatPaperDollMap;
-  let committedRoute;
+  let committedRoute,summonPoses=new Map(),summonPoseRequest;
   window.aleaCombatPaperDollMap={...art,render(classic,actor,cell,grid){
     if(actor.status==='dead')return classic;
     const w=grid.xPitch;
     let figure;
-    try {figure=context.drawFigure?context.drawFigure(actor,w):art?.renderAdventureToken?.(actor,w);}
+    try {
+      const pose=summonPoses.get(String(actor.id));
+      figure=(pose && art?.renderEncounterSummon?.(pose,w)) ||
+        (context.drawFigure?context.drawFigure(actor,w):art?.renderAdventureToken?.(actor,w));
+      if(!pose&&actor.source_type==='npc'&&String(actor.source_instance_key||'').startsWith('summon:')&&
+        (!figure||figure.includes('adventure-initials')))return classic;
+    }
     catch {return classic;}
     if(!figure)return classic;
     return '<g transform="translate('+cell.x+' '+cell.y+')"><rect x="'+(-.47*w)+'" y="'+(-.85*w)+'" width="'+(.94*w)+'" height="'+w+'" fill="transparent"/><g data-face="">'+figure+'</g></g>';
@@ -411,13 +417,36 @@ export async function enterEmbeddedEncounter(){
     }
   }
 
+  // Identifiers in this projection are authorised server-side for this
+  // encounter. Keep the existing map visibility gate for every other actor.
+  function readSummonPoses(){
+    if(!summonPoseRequest)summonPoseRequest=Promise.resolve().then(()=>original('rpc/read_adventure_eldsalamander_poses',{
+      method:'POST',headers,body:JSON.stringify({p_encounter:context.id})
+    })).then(rows=>new Map((Array.isArray(rows)?rows:[]).filter(row=>
+      /^[a-f0-9-]{36}$/.test(row.combatant_id||'') &&
+      /^hermes\/battle-pose-cutout\/[a-f0-9-]{36}\/[a-f0-9]{64}\.webp$/.test(row.image_path||'')
+    ).map(row=>[row.combatant_id,row.image_path]))).catch(()=>new Map()).finally(()=>{summonPoseRequest=null;});
+    return summonPoseRequest;
+  }
+  window.aleaEmbeddedSummonArtChanged=async()=>{
+    const next=await readSummonPoses();
+    return next.size!==summonPoses.size||[...next].some(([id,path])=>summonPoses.get(id)!==path);
+  };
+  function visibleActorFilter(visible,summons){
+    const mapIds=visible.length?'source_instance_key.in.('+visible.join(',')+')':'';
+    const summonIds=summons.size?'id.in.('+[...summons.keys()].join(',')+')':'';
+    if(!summonIds)return mapIds?'&visible_to_players=eq.true&source_instance_key=in.('+visible.join(',')+')':'';
+    if(!mapIds)return '&visible_to_players=eq.true&'+summonIds.replace('id.in.','id=in.');
+    return '&visible_to_players=eq.true&or=('+mapIds+','+summonIds+')';
+  }
+
   // Every reload, including implicit reloads after movement, stays pinned.
   let allowedKey,allowedIds;
-  function visibleActorIds(){
-    const key=context.visibleFigures().join(',');
-    if(key!==allowedKey){
-      allowedKey=key;
-      allowedIds=key?original('combatants?combat_id=eq.'+context.id+'&visible_to_players=eq.true&source_instance_key=in.('+key+')&select=id',{headers})
+  async function visibleActorIds(){
+    const filter=visibleActorFilter(context.visibleFigures(),await readSummonPoses());
+    if(filter!==allowedKey){
+      allowedKey=filter;
+      allowedIds=filter?original('combatants?combat_id=eq.'+context.id+filter+'&select=id',{headers})
         .then(rows=>rows.map(row=>row.id).join(',')).catch(error=>{allowedKey=null;throw error;}):Promise.resolve('');
     }
     return allowedIds;
@@ -442,12 +471,20 @@ export async function enterEmbeddedEncounter(){
       if(!path.includes('?'))throw Error('En ny scen kan inte skapas inuti striden.');
       path+='&id=eq.'+context.id+'&'+context.scope;
     }
-    if(!context.gm && (!options.method||options.method==='GET')){
-      if(path.startsWith('combatants?')){
-        const visible=context.visibleFigures();
-        if(!visible.length)return Promise.resolve([]);
-        path+='&visible_to_players=eq.true&source_instance_key=in.('+visible.join(',')+')';
+    const read=!options.method||options.method==='GET';
+    if(read&&path.startsWith('combatants?combat_id=eq.'+context.id+'&')&&path.includes('&select=*')){
+      summonPoses=await readSummonPoses();
+      if(!context.gm){
+        const filter=visibleActorFilter(context.visibleFigures(),summonPoses);
+        if(!filter)return [];
+        path+=filter;
       }
+    }else if(!context.gm&&read&&path.startsWith('combatants?')){
+      const filter=visibleActorFilter(context.visibleFigures(),new Map());
+      if(!filter)return [];
+      path+=filter;
+    }
+    if(!context.gm&&read){
       if(path.startsWith('combat_instances?') && path.includes('select=id,updated_at,status')){
         const rows=await original(path,{...options,headers:{...options.headers,...headers}});
         void context.observeEncounter?.(rows[0]||null);

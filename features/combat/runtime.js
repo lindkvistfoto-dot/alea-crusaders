@@ -57,7 +57,7 @@ function combatDicePresentation({kind,roller,target,confirmation=false}={},manag
  const publicRoll=roller.visible_to_players!==false&&target?.visible_to_players!==false;
  if(!publicRoll&&!manage)return {hidden:true};
  const tone=roller.side==='enemies'?'enemy':roller.side==='heroes'&&roller.source_type==='character'?'hero':'neutral';
- const themeColor={hero:'#a8b68c',enemy:'#c48f80',neutral:'#d8bd82'}[tone];
+ const themeColor={hero:'#24543d',enemy:'#6d2723',neutral:'#d8bd82'}[tone];
  return {label:label+(confirmation?' · kontroll':''),name:roller.name_snapshot||'Kombatant',tone,themeColor,publicRoll}
 }
 function combatClearDiceTag(){
@@ -3232,6 +3232,9 @@ async function combatPollPlayerView(){
      String(newest?.updated_at||'')!==String(activeCombat?.updated_at||'')||
      String(newest?.status||'')!==String(activeCombat?.status||'')){
    await loadActiveCombat(newest?.id||null,{preserveSelectedTarget:true})
+  }else if(newest?.status==='active'&&await window.aleaEmbeddedSummonArtChanged?.()){
+   // Placement and pose publication can change without rewriting the encounter.
+   await loadActiveCombat(newest.id,{preserveSelectedTarget:true})
   }else if(newest?.status==='active'&&combatIndicatorSnapshot?.id===String(newest.id)){
    // Damage can commit without touching combat_instances.updated_at.
    const query=combatIndicatorLogQuery(encodeURIComponent(newest.id),0);
@@ -5414,6 +5417,10 @@ function renderCombatMap(){
   if(planningActor&&cell.adventure_movement_blocked)cls.push('adventure-floor-blocked');
   const wall=combatTerrainIsWall(cell);
   if(wall)cls.push('wall');
+  if(readability&&(wall||cell.movement_mode==='blocked')){
+   cls.push('adventure-blocked-terrain');
+   if(planningActor)cls.push('adventure-show-blocked');
+  }
   if(readability){
    const pattern=readability.terrain(cell,wall,combatHexPoints(cell.x,cell.y,g.size*.97));
    if(pattern)terrainPatterns.push(pattern);
@@ -5615,8 +5622,9 @@ function combatIndicatorStatusMarkup(actor,cell,size,{gm=false,turn=false,defeat
  // Position below miniature art. The existing active TUR badge is lower still.
  const bar=fraction!==null?'<rect class="combat-indicator-bar-track" x="-17" y="0" width="'+width+'" height="'+height+'" rx="2.5"/>'+
   (fraction>0?'<rect class="combat-indicator-bar-fill '+fill+'" x="-16" y="1" width="'+(32*fraction)+'" height="3" rx="1.5"/>':''):'';
- const diamond=status?'<g class="combat-indicator-turn'+(complete?' complete':'')+'" transform="translate(0 11)">'+
-  '<path d="M0 -4 L4 0 0 4 -4 0 Z"/>'+(complete?'<path class="combat-indicator-check" d="M-1.8 0 L-.5 1.4 2 -1.6"/>':'')+'</g>':'';
+ const diamond=status?'<g class="combat-indicator-turn'+(complete?' complete':'')+'" transform="translate(0 13)">'+
+  (complete?'<path class="combat-indicator-turn-halo" d="M0 -6 L6 0 0 6 -6 0 Z"/><path class="combat-indicator-turn-rhombus" d="M0 -6 L6 0 0 6 -6 0 Z"/><path class="combat-indicator-check" d="M-2.7 0 L-.75 2.1 3 -2.4"/>':
+   '<path class="combat-indicator-turn-rhombus" d="M0 -5 L5 0 0 5 -5 0 Z"/>')+'</g>':'';
  const eye=hidden?'<g class="combat-indicator-hidden-eye" transform="translate(24 2)"><path d="M-7 0 Q0 -8 7 0 Q0 8 -7 0Z M-6 -6 L6 6"/><circle r="2"/><title>Dold för spelarna</title></g>':'';
  const tooltipWidth=Math.max(86,...labels.map(text=>text.length*4.3+14));
  const tip=labels.length?'<g class="combat-indicator-help" aria-hidden="true" transform="translate(0 -10)">'+
@@ -5624,7 +5632,7 @@ function combatIndicatorStatusMarkup(actor,cell,size,{gm=false,turn=false,defeat
   labels.map((text,i)=>'<text y="'+(-12*(labels.length-i)+10)+'">'+escAttr(text)+'</text>').join('')+'</g>':'';
  const accessibility=labels.length?' tabindex="0" role="button" aria-label="'+escAttr(labels.join(' · '))+'" aria-expanded="false" onclick="combatToggleIndicatorHelp(event)" onpointerdown="event.stopPropagation()" onkeydown="if(event.key===\'Enter\'||event.key===\' \'||event.key===\'Escape\')combatToggleIndicatorHelp(event)"':'';
  const controls=labels.length&&(bar||diamond||eye)?'<g class="combat-indicator-status" transform="translate('+cell.x+' '+(cell.y+size*.30)+') scale('+(size/42)+')"'+accessibility+'>'+
-  '<rect x="-20" y="-3" width="'+(hidden?53:40)+'" height="21" fill="transparent"/>'+bar+diamond+eye+tip+'</g>':'';
+  '<rect x="-20" y="-3" width="'+(hidden?53:40)+'" height="25" fill="transparent"/>'+bar+diamond+eye+tip+'</g>':'';
  const losses=snapshot?.floats.get(id)||[];
  // Avoid a wall of simultaneous text; all overflow contributes to the last cue.
  const cues=losses.length>3?[...losses.slice(0,2),losses.slice(2).reduce((sum,n)=>sum+n,0)]:losses;

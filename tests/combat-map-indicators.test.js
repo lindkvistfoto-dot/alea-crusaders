@@ -46,7 +46,10 @@ describe('Saved status on the combat map',()=>{
   const {combatIndicatorStatusMarkup:draw,combatObserveIndicatorRows:observe}=api();
   const entries=[end(1,'f',2),end(2,'a',3)];
   const snapshot=observe(battle,actors,entries,false);
-  expect(draw(hero,cell,42,{snapshot})).toContain('combat-indicator-turn complete');
+  const done=draw(hero,cell,42,{snapshot});
+  expect(done).toContain('combat-indicator-turn complete');
+  expect(done).toContain('combat-indicator-turn-halo');
+  expect(done).toContain('M0 -6 L6 0 0 6 -6 0 Z');
   expect(draw(foe,cell,42,{snapshot})).toContain('Har sin tur kvar');
   expect(draw(hero,cell,42,{snapshot,turn:true})).not.toContain('combat-indicator-turn');
   const noTurn=observe({...battle,initiative:{status:'resolved',order:['a']}},actors,entries,false,snapshot);
