@@ -66,7 +66,7 @@ export function livingHexLayer(parent,map,manager){
     surface.style.setProperty('--hex-glow',prefs.glow/100);
     gridLayer.style.setProperty('--grid-opacity',prefs.opacity/100);
     gridLayer.style.setProperty('--fade-time',reduced()?'0ms':Math.round(1000*prefs.motion/100)+'ms');
-    const visible=prefs.grid==='always'||(prefs.grid==='auto'&&v.hex.round>0);
+    const visible=prefs.grid==='always'||(prefs.grid==='auto'&&(v.hex.round>0||v.draftMode));
     gridLayer.classList.toggle('awakened',visible);
     const entering=!activeRound&&v.hex.round>0;
     if(entering&&visible&&!reduced()){

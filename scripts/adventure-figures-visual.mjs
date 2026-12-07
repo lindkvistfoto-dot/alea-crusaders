@@ -52,7 +52,7 @@ for(const mobile of [false,true]){
   const rows=[], requests=[], state={round:0,epoch:0,prefs:{},budgets:{}};
   const enemy={id:crypto.randomUUID(),name:'Kryptväktare',active:true},npc={id:crypto.randomUUID(),name:'Vägvisaren',active:true};
   chars=heroes.map(x=>({id:x.name.split(' ')[0].toLowerCase(),_dbId:x.id,name:x.name,isNpc:false,live:{KP:12,KPmax:12,PSY:10,PSYmax:10},identity:{namn:x.name},ownerId:'fixture'}));
-  campaignNpcs=[npc];campaignMonsters=[enemy];campaignMaps=[map];centralCampaignId=map.campaign_id;centralCampaignRole='gm';
+  campaignNpcs=[npc];campaignMonsters=[enemy];campaignMaps=[map];campaignActiveMapId=map.id;centralCampaignId=map.campaign_id;centralCampaignRole='gm';
   const config={version:1,darkness:0,pixelsPerMeter:25,lights:[],geometry:[],freeSight:null};
   const room={id:crypto.randomUUID(),location_id:crypto.randomUUID(),name:'Kryptan',status:'explored',shape_type:'rect',shape_data:{x:0,y:0,width:800,height:680}};
   window.dbJson=async(path,opts={})=>{
