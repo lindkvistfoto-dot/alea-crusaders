@@ -4,6 +4,7 @@ import {figureTravel,landFigure} from './living-hex.js';
 import {encounterPartyPreflight} from './adventure-encounter-party.js';
 import {isGatheredBattle} from './adventure-mode-status.js';
 import {recordedOpening} from './adventure-opening-replay.js';
+import {adventureCombatTerrain} from './adventure-combat-terrain.js';
 // Each embedded fight has its own document. Legacy event handlers, selected
 // targets and pending dice animations belong to that document for its lifetime.
 const clientInfo='alea-adventure-combat';
@@ -391,6 +392,25 @@ export async function enterEmbeddedEncounter(){
     token.animate(keyframes,{duration,easing:'linear'}).finished.then(()=>landFigure(token.querySelector('[data-face]')),()=>{});
   };
   const original=dbJson;
+  // Only SL can commit tactical movement. Do not fetch or expose unfiltered
+  // floor layouts or solid objects to players sitting in the encounter.
+  async function loadMovementTerrain(){
+    if(!context.gm)return;
+    const mapId=encodeURIComponent(context.map.id);
+    try{
+      const [maps,academy,objects]=await Promise.all([
+        original('campaign_maps?id=eq.'+mapId+'&select=id,width,height,pixels_per_meter,objects_initialized_at',{headers}),
+        original('campaign_map_academy?map_id=eq.'+mapId+'&select=configuration',{headers}),
+        original('campaign_map_objects?map_id=eq.'+mapId+'&movement_blocking=eq.true&select=x,y,rotation,scale_factor,live,movement_blocking,object_definition:arcane_object_definitions(width_m,depth_m)',{headers})
+      ]);
+      if(![maps,academy,objects].every(Array.isArray))throw Error('Kartans terräng kunde inte bekräftas.');
+      window.aleaAdventureCombatTerrain=adventureCombatTerrain(maps[0]||context.map,academy[0]?.configuration,objects);
+    }catch(error){
+      window.aleaAdventureCombatTerrain={unavailable:true,stand:()=>true,step:()=>false};
+      console.warn('Kunde inte läsa stridskartans rörelseytor.',error);
+    }
+  }
+
   // Every reload, including implicit reloads after movement, stays pinned.
   let allowedKey,allowedIds;
   function visibleActorIds(){
@@ -404,7 +424,15 @@ export async function enterEmbeddedEncounter(){
   }
   window.dbJson=async(path,options={})=>{
     if(path==='rpc/alea_move_multhex'){
-      const moved=await original('rpc/move_adventure_combatant',{...options,headers:{...options.headers,...headers}});
+      let moved;
+      try{moved=await original('rpc/move_adventure_combatant',{...options,headers:{...options.headers,...headers}});}
+      catch(error){
+        if(/Färdvägen (är blockerad|lämnar fri golvyta)/.test(error?.message||'')){
+          await loadMovementTerrain();
+          renderCombat();
+        }
+        throw error;
+      }
       const args=JSON.parse(options.body);
       committedRoute={id:args.p_combatant_id,path:args.p_path};
       void context.refresh();
@@ -525,6 +553,13 @@ export async function enterEmbeddedEncounter(){
     if(activeCombat?.id===context.id)context.reportOpening?.(context.id,Boolean(pendingOpening()));
     document.getElementById('preparedBattleOpening')?.remove();
     const board=document.querySelector('#combatBody .combat-board-wrap');
+    document.getElementById('adventureMovementTerrainWarning')?.remove();
+    if(board&&context.gm&&window.aleaAdventureCombatTerrain?.unavailable){
+      const warning=document.createElement('p');
+      warning.id='adventureMovementTerrainWarning';warning.setAttribute('role','status');
+      warning.textContent='Kunde inte läsa blockerad terräng. Ladda om stridsvyn för att planera förflyttning.';
+      board.before(warning);
+    }
     if(board&&pendingOpening()){
       const panel=document.createElement('section');
       panel.id='preparedBattleOpening';panel.className='combat-gm-controls';
@@ -628,6 +663,7 @@ export async function enterEmbeddedEncounter(){
   }
   const resume=async()=>{
     document.getElementById('combatPage').classList.remove('hidden');
+    await loadMovementTerrain();
     const fight=await loadActiveCombat(context.id,{preserveSelectedTarget:true});
     if(!fight || (context.finishingPaused ? fight.status!=='paused' :
       fight.status!=='active' || !document.querySelector('.combat-board .combat-map-svg')))throw Error('Stridsdata saknas.');

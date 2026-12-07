@@ -2009,6 +2009,9 @@ body:not(.editing) #skilltable .skill-roll-btn{
 .combat-hex.move-blocked{
  cursor:not-allowed;
 }
+.combat-hex.adventure-floor-blocked{
+ fill:rgba(78,39,35,.29);stroke:#b06b5b;stroke-dasharray:3 3;
+}
 
 
 /* v0.33.3 — halv förflyttning behåller handling */
@@ -4292,6 +4295,24 @@ body:not(.editing) #skilltable .skill-roll-btn{
  dominant-baseline:middle;
 }
 .combat-token-group.defeated{cursor:default}
+.combat-defeated-art{pointer-events:none}
+.combat-token.combat-defeated-hit:not(.selected){fill:transparent;stroke:none;pointer-events:all}
+.combat-participants .combat-order-defeated{visibility:hidden}
+.combat-participants .combat-row-init-defeated{
+ display:grid;
+ align-self:center;
+ justify-self:end;
+ place-items:center;
+ min-width:28px;
+}
+.combat-row-init-defeated .combat-row-defeated-icon{
+ display:block;
+ width:clamp(28px,3vw,36px);
+ height:auto;
+ aspect-ratio:1;
+ object-fit:contain;
+}
+.combat-row-init-defeated .combat-row-defeated-fallback{font-size:23px;color:#edc792}
 .combatant-card.defeated{
  opacity:.7;
  background:#eee6da;
