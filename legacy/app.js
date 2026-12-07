@@ -1208,9 +1208,10 @@ async function deleteRuleShield(id){
  }catch(e){alert('Kunde inte ta bort skölden: '+e.message)}
 }
 
-async function ensureCentralCampaign(){let rows=await dbJson('campaigns?select=id,name,created_by&order=created_at.asc');let c=rows.find(x=>x.name==='Skelettbyns Hemlighet')||rows[0];if(!c&&activeUser()?.admin){let created=await dbJson('campaigns',{method:'POST',body:JSON.stringify({name:'Skelettbyns Hemlighet',description:'Alea Crusaders-kampanj',created_by:supabaseSession.user.id})});c=created&&created[0];if(c)await dbJson('campaign_members',{method:'POST',headers:{'Prefer':'return=minimal'},body:JSON.stringify({campaign_id:c.id,user_id:supabaseSession.user.id,role:'gm'})})}centralCampaignId=c?.id||null;return c}
-async function loadCampaignPlayerProfiles(){try{campaignPlayerProfiles=await dbJson('profiles?select=id,display_name&order=display_name.asc')}catch(e){campaignPlayerProfiles=[];console.warn('Kunde inte läsa kampanjspelare',e)}}
-async function importLocalCharactersToCentral(){if(!centralCampaignId||!activeUser()?.admin||!chars.length)return;let payload=chars.map(c=>({campaign_id:centralCampaignId,owner_id:null,name:c.identity?.namn||'Namnlös',is_npc:c.isNpc===true,schema_version:ALEA_SCHEMA_VERSION,combat_icon_path:c.combatIconPath||null,data:cleanCharacterForDb(c),created_by:supabaseSession.user.id}));let rows=await dbJson('characters',{method:'POST',body:JSON.stringify(payload)});if(rows?.length){chars=rows.map(r=>({...r.data,_dbId:r.id,ownerId:r.owner_id||'SLP',isNpc:r.is_npc===true,_persistedOwnerId:r.owner_id||'SLP'}));localStorage.setItem('dod_chars_v03a',JSON.stringify(chars));}}
+async function readCentralCampaign(){
+ const rows=await dbJson('campaigns?select=id,name,created_by&order=created_at.asc');
+ return rows.find(x=>x.name==='Skelettbyns Hemlighet')||rows[0]||null;
+}
 // News only receives image fields from a successful central roster SELECT for
 // the current authenticated scope. Do not reuse the writable legacy roster:
 // an empty admin response can repopulate it from the browser's local backup.
@@ -1222,37 +1223,67 @@ window.aleaGetAuthorizedChronicleRoster=()=>{
     chronicleRosterScope?.campaign!==campaign)return [];
  return chronicleRosterScope.characters;
 };
-async function loadCentralData(){centralReady=false;const rosterRead=++chronicleRosterRead,rosterAccount=activeUser()?.id;chronicleRosterScope=null;window.aleaRefreshChronicleEdition?.();let campaign=await ensureCentralCampaign();if(!campaign){chars=[];centralReady=true;window.aleaCharacterDrawerRefresh?.();return}await Promise.all([loadCampaignMapRole(),loadCampaignPlayerProfiles()]);const requestedRosterCampaign=centralCampaignId;let rows=await dbJson('characters?campaign_id=eq.'+encodeURIComponent(requestedRosterCampaign)+'&select=id,campaign_id,owner_id,name,is_npc,schema_version,combat_icon_path,round_background_path,data&order=created_at.asc');
- if(rosterRead===chronicleRosterRead&&rosterAccount&&activeUser()?.id===rosterAccount&&
-    supabaseSession?.user?.id===rosterAccount&&requestedRosterCampaign===campaign.id&&centralCampaignId===campaign.id){
-  chronicleRosterScope={account:rosterAccount,campaign:campaign.id,characters:rows
-    .filter(r=>r.id&&r.campaign_id===campaign.id)
-    .map(r=>({_dbId:r.id,identity:{namn:r.name},figureImages:{base:r.data?.figureImages?.base}}))};
- }
- if(rows.length){chars=rows.map(r=>({...r.data,_dbId:r.id,ownerId:r.owner_id||'SLP',isNpc:r.is_npc===true,_persistedOwnerId:r.owner_id||'SLP',combatIconPath:r.combat_icon_path||r.data?.combatIconPath||'',roundBackgroundPath:r.round_background_path||''}));localStorage.setItem('dod_chars_v03a',JSON.stringify(chars))}else if(activeUser()?.admin){await importLocalCharactersToCentral()}else chars=[];const repairedGripIds=new Set();chars.forEach(c=>{ensureEquipmentState(c);if(refreshEquippedWeaponGrip(c)&&c._dbId)repairedGripIds.add(c._dbId);c.projectiles=c.projectiles||[];c.spells=(Array.isArray(c.spells)?c.spells:[]).filter(sp=>!isRetiredSpellName(sp?.name));c.magicSchools=c.magicSchools||[];c.artifacts=c.artifacts||[];c.live=c.live||{};syncCalculated(c)});await preloadCharacterCombatIcons(chars);centralCharacterSnapshots=new Map(chars.filter(c=>c._dbId).map(c=>[c._dbId,characterSyncFingerprint(c)]));centralReady=true;window.aleaCharacterDrawerRefresh?.();if(repairedGripIds.size){repairedGripIds.forEach(id=>centralCharacterSnapshots.delete(id));scheduleCentralSave()}}
+async function readCampaignPlayerProfiles(){
+ try{return await dbJson('profiles?select=id,display_name&order=display_name.asc')}
+ catch(e){console.warn('Kunde inte läsa kampanjspelare',e);return []}
+}
+let centralRosterLoad=0;
+async function loadCentralData(){
+ const generation=++centralRosterLoad,account=activeUser()?.id;
+ const current=()=>Boolean(account&&account===activeUser()?.id&&generation===centralRosterLoad);
+ centralReady=false;chronicleRosterScope=null;window.aleaRefreshChronicleEdition?.();clearTimeout(centralSaveTimer);
+ centralCampaignId=null;centralCampaignRole=null;campaignPlayerProfiles=[];chars=[];
+ const campaign=await readCentralCampaign();
+ if(!current())return;
+ if(!campaign){centralReady=true;window.aleaCharacterDrawerRefresh?.();return;}
+ centralCampaignId=campaign.id;
+ const [,profiles]=await Promise.all([loadCampaignMapRole(current),readCampaignPlayerProfiles()]);
+ if(!current())return;
+ campaignPlayerProfiles=profiles;
+ // An empty roster is authoritative. Never import an unscoped browser cache,
+ // example character or previous campaign's in-memory roster during a read.
+ const campaignId=campaign.id;
+ let rows=await dbJson('characters?campaign_id=eq.'+encodeURIComponent(campaignId)+'&select=id,campaign_id,owner_id,name,is_npc,schema_version,combat_icon_path,round_background_path,data&order=created_at.asc');
+ if(!current()||campaignId!==centralCampaignId)return;
+ chronicleRosterScope={account,campaign:campaignId,characters:rows.filter(r=>r.id&&r.campaign_id===campaignId)
+  .map(r=>({_dbId:r.id,identity:{namn:r.name},figureImages:{base:r.data?.figureImages?.base}}))};
+
+ chars=rows.filter(r=>r.campaign_id===campaignId).map(r=>({...r.data,_dbId:r.id,ownerId:r.owner_id||'SLP',isNpc:r.is_npc===true,_persistedOwnerId:r.owner_id||'SLP',combatIconPath:r.combat_icon_path||r.data?.combatIconPath||'',roundBackgroundPath:r.round_background_path||''}));
+ // Keep the older local backup untouched when a newly selected campaign is empty.
+ const repairedGripIds=new Set();chars.forEach(c=>{ensureEquipmentState(c);if(refreshEquippedWeaponGrip(c)&&c._dbId)repairedGripIds.add(c._dbId);c.projectiles=c.projectiles||[];c.spells=(Array.isArray(c.spells)?c.spells:[]).filter(sp=>!isRetiredSpellName(sp?.name));c.magicSchools=c.magicSchools||[];c.artifacts=c.artifacts||[];c.live=c.live||{};syncCalculated(c)});await preloadCharacterCombatIcons(chars);if(!current()||campaignId!==centralCampaignId)return;centralCharacterSnapshots=new Map(chars.filter(c=>c._dbId).map(c=>[c._dbId,characterSyncFingerprint(c)]));centralReady=true;window.aleaCharacterDrawerRefresh?.();if(repairedGripIds.size){repairedGripIds.forEach(id=>centralCharacterSnapshots.delete(id));scheduleCentralSave()}}
 function characterSyncPayload(c){return {name:c.identity?.namn||'Namnlös',is_npc:c.isNpc===true,schema_version:ALEA_SCHEMA_VERSION,combat_icon_path:c.combatIconPath||null,data:cleanCharacterForDb(c)}}
 function characterSyncFingerprint(c){return JSON.stringify(characterSyncPayload(c))}
 async function syncCharacterToCentral(c){
  if(!centralReady||!centralCampaignId||!supabaseSession||!c||!canEditCharacter(c))return;
- const body={campaign_id:centralCampaignId,...characterSyncPayload(c)};
+ const campaignId=centralCampaignId,body=characterSyncPayload(c);
  const fingerprint=characterSyncFingerprint(c);
  if(c._dbId){
   if(centralCharacterSnapshots.get(c._dbId)===fingerprint)return;
   if(canManageCharacters()&&c.ownerId!==c._persistedOwnerId)body.owner_id=(typeof c.ownerId==='string'&&/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(c.ownerId))?c.ownerId:null;
-  await dbJson('characters?id=eq.'+encodeURIComponent(c._dbId),{method:'PATCH',body:JSON.stringify(body)});
+  await dbJson('characters?campaign_id=eq.'+encodeURIComponent(campaignId)+'&id=eq.'+encodeURIComponent(c._dbId),{method:'PATCH',body:JSON.stringify(body)});
   if(Object.prototype.hasOwnProperty.call(body,'owner_id'))c._persistedOwnerId=c.ownerId;
  }else{
   body.owner_id=(typeof c.ownerId==='string'&&/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(c.ownerId))?c.ownerId:null;
   body.created_by=supabaseSession.user.id;
+  body.campaign_id=campaignId;
   let rows=await dbJson('characters',{method:'POST',body:JSON.stringify(body)});
   if(rows?.[0]){c._dbId=rows[0].id;c._persistedOwnerId=c.ownerId}
  }
  if(c._dbId)centralCharacterSnapshots.set(c._dbId,fingerprint)
 }
-function scheduleCentralSave(){if(!centralReady)return;clearTimeout(centralSaveTimer);centralSaveTimer=setTimeout(async()=>{try{for(let c of chars)await syncCharacterToCentral(c);localStorage.setItem('dod_chars_v03a',JSON.stringify(chars))}catch(e){console.error('Sparning till Supabase misslyckades',e)}},350)}
+function scheduleCentralSave(){
+ if(!centralReady)return;
+ clearTimeout(centralSaveTimer);
+ const campaign=centralCampaignId,account=activeUser()?.id,roster=chars,generation=centralRosterLoad;
+ const current=()=>centralReady&&centralCampaignId===campaign&&activeUser()?.id===account&&centralRosterLoad===generation&&chars===roster;
+ centralSaveTimer=setTimeout(async()=>{try{
+  for(const character of roster){if(!current())return;await syncCharacterToCentral(character);}
+  if(current())localStorage.setItem(globalThis.aleaCharacterCacheKey?.()||'dod_chars_v03a',JSON.stringify(chars));
+ }catch(e){console.error('Sparning till Supabase misslyckades',e)}},350);
+}
 function storeSession(x){supabaseSession=x?{...x}:null;if(supabaseSession&&!Number(supabaseSession.expires_at)&&Number(supabaseSession.expires_in)>0)supabaseSession.expires_at=Math.floor(Date.now()/1000)+Number(supabaseSession.expires_in);if(supabaseSession&&sessionBelongsToProject(supabaseSession))localStorage.setItem(SUPABASE_SESSION_KEY,JSON.stringify(supabaseSession));else{localStorage.removeItem(SUPABASE_SESSION_KEY);supabaseSession=null}}
 async function loginUser(){let email=$('loginEmail').value.trim(),password=$('loginPassword').value,b=$('loginScreen').querySelector('.login-submit');$('loginError').textContent='';b.disabled=true;b.textContent='Loggar in…';try{let r=await authFetch('/auth/v1/token?grant_type=password',{method:'POST',body:JSON.stringify({email,password})});let x=await r.json();if(!r.ok)throw new Error(x.error_description||x.msg||'Fel e-postadress eller lösenord.');storeSession(x);await loadProfile();if(!supabaseProfile)throw new Error('Användarprofil saknas.');$('loginPassword').value='';enterApp()}catch(e){storeSession(null);supabaseProfile=null;$('loginError').textContent=e.message||'Inloggningen misslyckades.'}finally{b.disabled=false;b.textContent='Logga in'}}
-async function logoutUser(){try{if(supabaseSession?.access_token)await authFetch('/auth/v1/logout',{method:'POST',headers:{'Authorization':'Bearer '+supabaseSession.access_token}})}catch(e){}adventureRequestedMap=null;adventurePlayerPreview=false;clearAdventureMap();window.aleaAdventureFigures?.close();window.aleaRefreshLocation?.clear?.();revokeMapImageUrls();revokeCombatIconUrls();revokeNpcPortraitUrls();storeSession(null);supabaseProfile=null;centralReady=false;centralCampaignId=null;centralCampaignRole=null;campaignDayState=null;campaignErfAwards=[];campaignCharacterRestStates=[];campaignLocationEventLinks=[];activeCombat=null;combatants=[];combatHexes=[];combatActions=[];combatLogRows=[];combatSelectedTargetId=null;campaignMaps=[];campaignActiveMapId=null;activeCampaignMap=null;current=null;editing=false;showLogin()}
+async function logoutUser(){++centralRosterLoad;++mapRoleRequest;++chronicleRosterRead;chronicleRosterScope=null;centralReady=false;clearTimeout(centralSaveTimer);try{if(supabaseSession?.access_token)await authFetch('/auth/v1/logout',{method:'POST',headers:{'Authorization':'Bearer '+supabaseSession.access_token}})}catch(e){}adventureRequestedMap=null;adventurePlayerPreview=false;clearAdventureMap();window.aleaAdventureFigures?.close();window.aleaRefreshLocation?.clear?.();revokeMapImageUrls();revokeCombatIconUrls();revokeNpcPortraitUrls();storeSession(null);supabaseProfile=null;centralReady=false;centralCampaignId=null;centralCampaignRole=null;campaignDayState=null;campaignErfAwards=[];campaignCharacterRestStates=[];campaignLocationEventLinks=[];activeCombat=null;combatants=[];combatHexes=[];combatActions=[];combatLogRows=[];combatSelectedTargetId=null;campaignMaps=[];campaignActiveMapId=null;activeCampaignMap=null;current=null;editing=false;showLogin()}
 async function restoreSession(){supabaseSession=projectSession();if(!supabaseSession?.refresh_token)return false;try{let r=await authFetch('/auth/v1/token?grant_type=refresh_token',{method:'POST',body:JSON.stringify({refresh_token:supabaseSession.refresh_token})});let x=await r.json();if(!r.ok)throw 0;storeSession(x);await loadProfile();return !!supabaseProfile}catch(e){storeSession(null);supabaseProfile=null;return false}}
 async function initLogin(){if(await restoreSession())enterApp();else showLogin()}
 function saveAdmin(){localStorage.setItem('dod_admin_v014',JSON.stringify(adminData))}
@@ -3069,20 +3100,22 @@ async function deleteCampaignMonster(id){
 
 let activatingCampaignMap=false,changingMapVisibilityId=null,mapReturn='home',activeCampaignMap=null,campaignMapAreas=[],campaignMaps=[],campaignActiveMapId=null,mapView={scale:1,x:0,y:0},mapPointers=new Map(),mapDragStart=null,mapPinchStart=null,mapDidDrag=false,mapPointerAreaId=null,mapSelectedAreaId=null,mapLocationInfoToken=0,mapImageCache=new Map();
 function canManageCampaignMaps(){return !!activeUser()?.admin||centralCampaignRole==='gm'}
-let mapRoleScope='';
-async function loadCampaignMapRole(){
- const roleScope=centralCampaignId+'/'+supabaseSession?.user?.id;
+let mapRoleScope='',mapRoleRequest=0;
+async function loadCampaignMapRole(callerCurrent=()=>true){
+ const campaign=centralCampaignId,account=supabaseSession?.user?.id,request=++mapRoleRequest;
+ const roleScope=campaign+'/'+account;
+ const current=()=>callerCurrent()&&request===mapRoleRequest&&campaign===centralCampaignId&&account===supabaseSession?.user?.id;
  if(roleScope!==mapRoleScope){mapRoleScope=roleScope;centralCampaignRole=null;}
- if(!centralCampaignId||!supabaseSession?.user?.id)return null;
+ if(!campaign||!account)return null;
  try{
-  let rows=await dbJson('campaign_members?campaign_id=eq.'+encodeURIComponent(centralCampaignId)+'&user_id=eq.'+encodeURIComponent(supabaseSession.user.id)+'&select=role&limit=1');
-  if(roleScope===mapRoleScope){
+  const rows=await dbJson('campaign_members?campaign_id=eq.'+encodeURIComponent(campaign)+'&user_id=eq.'+encodeURIComponent(account)+'&select=role&limit=1');
+  if(current()){
    const role=rows?.[0]?.role||null,changed=role!==centralCampaignRole;
    centralCampaignRole=role;
    if(changed)void window.aleaGather?.refresh();
   }
- }catch(e){if(roleScope===mapRoleScope)centralCampaignRole=null;console.warn('Kunde inte läsa kampanjroll',e)}
- return centralCampaignRole;
+ }catch(e){if(current())centralCampaignRole=null;console.warn('Kunde inte läsa kampanjroll',e)}
+ return current()?centralCampaignRole:null;
 }
 async function loadCampaignDayState(){
  campaignDayState=null;campaignErfAwards=[];campaignCharacterRestStates=[];
