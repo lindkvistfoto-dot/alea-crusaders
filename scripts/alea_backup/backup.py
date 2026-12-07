@@ -75,6 +75,12 @@ def archive(info, catalog, dump, toc, refs):
              "restore.py":(HERE/"restore.py").read_bytes(),
              "README.md":(ROOT/"docs/backup/README.md").read_bytes(),
              "revision.txt":os.environ.get("GITHUB_SHA","test").encode()}
+    token = os.getenv("MANAGEMENT_TOKEN")
+    deployed, missing = source.deployed_files(token) if token else ({}, ["management API"])
+    files.update(deployed)
+    files["management/coverage.json"] = encode({"missing_or_partial":missing})
+    if missing:
+        print("::warning::Additional cloud configuration incomplete. Review encrypted management/coverage.json.")
     for p in [ROOT/"supabase/config.toml", *(ROOT/"supabase/functions").rglob("*")]:
         if p.is_file() and not p.is_symlink() and not p.name.startswith("."):
             files[str(p.relative_to(ROOT))] = p.read_bytes()
@@ -204,6 +210,10 @@ def main():
         STAGE = "private Storage sample"
         private = {b["id"] for b in cat["buckets"] if not b["public"]}
         source.download(min((r for r in cat["objects"] if r["bucket_id"] in private),key=lambda r:int(r["metadata"]["size"])))
+        if os.getenv("MANAGEMENT_TOKEN"):
+            print("Management credential configured. Coverage is checked during encrypted export.")
+        else:
+            print("::warning::No optional management export credential available.")
         report("Databasexport i minne och privat läsprov godkända. Ingen backup sparad.")
         return
     STAGE = "key"

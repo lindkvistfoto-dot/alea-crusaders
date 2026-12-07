@@ -56,7 +56,9 @@ def snapshot(env):
         def ask(statement):
             p.stdin.write((statement + ";\n").encode())
             p.stdin.flush()
-            return json.loads(p.stdout.readline())
+            line = p.stdout.readline()
+            require(line, "PG_CONNECT_OR_CATALOG_QUERY")
+            return json.loads(line)
         try:
             sid = ask("begin isolation level repeatable read read only; select to_json(pg_export_snapshot())")
             info = ask(INFO + "::jsonb")
@@ -68,7 +70,16 @@ def snapshot(env):
             for name in info["schemas"]:
                 require(re.fullmatch("[a-z_][a-z0-9_]*", name), "REVIEW_SCHEMA")
                 args.append("--schema=" + name)
-            dump = sp.run(args, env=env, capture_output=True, check=True, timeout=600).stdout
+            result = sp.run(args, env=env, capture_output=True, timeout=600)
+            if result.returncode:
+                for marker, code in ((b"permission denied","PG_DUMP_PERMISSION"),
+                                     (b"snapshot","PG_DUMP_SNAPSHOT"),
+                                     (b"row-level security","PG_DUMP_RLS"),
+                                     (b"timeout","PG_DUMP_TIMEOUT")):
+                    if marker in result.stderr:
+                        raise RuntimeError(code)
+                raise RuntimeError("PG_DUMP_FAILED")
+            dump = result.stdout
             toc = sp.run(["pg_restore","--list"], input=dump, env=env,
                          capture_output=True, check=True, timeout=60).stdout
             for table in (b"auth users", b"auth identities", b"storage objects", b"supabase_migrations schema_migrations"):
@@ -93,3 +104,39 @@ def download(row):
     if expected and h.get("ETag"):
         require(expected.strip('"') == h["ETag"].strip('"'), "OBJECT_CHANGED")
     return data
+
+
+def deployed_files(token):
+    """Optional management-plane export. Only GET the fixed LIVE project."""
+    base = "https://api.supabase.com/v1/projects/" + SOURCE_REF
+    headers = {"Authorization": "Bearer " + token}
+
+    def get(path):
+        return request(base + path, headers=headers)
+
+    files = {}
+    missing = []
+    try:
+        raw, _ = get("/functions")
+        functions = json.loads(raw)
+        files["management/functions.json"] = raw
+        for function in functions:
+            slug = function["slug"]
+            require(re.fullmatch("[A-Za-z0-9_-]+", slug), "FUNCTION_NAME")
+            data, h = get("/functions/" + slug + "/body")
+            require(data and not h.get("Content-Type","").startswith("text/html"), "FUNCTION_BODY")
+            files["management/functions/" + slug + ".bundle"] = data
+        after = json.loads(get("/functions")[0])
+        versions = lambda items: sorted((f["slug"],f["version"]) for f in items)
+        require(versions(functions)==versions(after), "FUNCTION_CHANGED")
+    except Exception:
+        missing.append("functions")
+    for path in ("config/auth","config/storage","config/realtime","secrets"):
+        try:
+            data = json.loads(get("/"+path)[0])
+            if path=="secrets":
+                data = [s["name"] for s in data]
+            files["management/"+path+".json"] = json.dumps(data).encode()
+        except Exception:
+            missing.append(path)
+    return files, missing
