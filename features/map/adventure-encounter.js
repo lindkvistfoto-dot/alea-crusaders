@@ -412,15 +412,25 @@ export async function enterEmbeddedEncounter(){
   }
 
   // Every reload, including implicit reloads after movement, stays pinned.
-  let allowedKey,allowedIds;
-  function visibleActorIds(){
+  let allowedKey,allowedIds,ownedElementalRequest;
+  // Summons are combat actors rather than persisted map figures. Include only
+  // the current player's server-verified summons in the mounted encounter.
+  function ownedElementals(){
+    if(!ownedElementalRequest){
+      ownedElementalRequest=original('rpc/read_owned_elemental_actors',{method:'POST',headers,
+        body:JSON.stringify({p_combat:context.id})}).catch(()=>[]).finally(()=>{ownedElementalRequest=null});
+    }
+    return ownedElementalRequest;
+  }
+  async function visibleActorIds(){
     const key=context.visibleFigures().join(',');
     if(key!==allowedKey){
       allowedKey=key;
       allowedIds=key?original('combatants?combat_id=eq.'+context.id+'&visible_to_players=eq.true&source_instance_key=in.('+key+')&select=id',{headers})
-        .then(rows=>rows.map(row=>row.id).join(',')).catch(error=>{allowedKey=null;throw error;}):Promise.resolve('');
+        .catch(error=>{allowedKey=null;throw error;}):Promise.resolve([]);
     }
-    return allowedIds;
+    const [regular,summons]=await Promise.all([allowedIds,ownedElementals()]);
+    return [...new Set([...(regular||[]),...(summons||[])].map(row=>row.id))].join(',');
   }
   window.dbJson=async(path,options={})=>{
     if(path==='rpc/alea_move_multhex'){
@@ -445,8 +455,12 @@ export async function enterEmbeddedEncounter(){
     if(!context.gm && (!options.method||options.method==='GET')){
       if(path.startsWith('combatants?')){
         const visible=context.visibleFigures();
-        if(!visible.length)return Promise.resolve([]);
-        path+='&visible_to_players=eq.true&source_instance_key=in.('+visible.join(',')+')';
+        const [regular,summons]=await Promise.all([
+          visible.length?original(path+'&visible_to_players=eq.true&source_instance_key=in.('+visible.join(',')+')',
+            {...options,headers:{...options.headers,...headers}}):Promise.resolve([]),
+          ownedElementals()
+        ]);
+        return [...new Map([...(regular||[]),...(summons||[])].map(row=>[row.id,row])).values()];
       }
       if(path.startsWith('combat_instances?') && path.includes('select=id,updated_at,status')){
         const rows=await original(path,{...options,headers:{...options.headers,...headers}});
