@@ -398,9 +398,9 @@ export async function enterEmbeddedEncounter(){
         return rows;
       }
       if(path.startsWith('combat_instances?') && path.includes('select=*')){
-        const safeColumns='id,name,map_id,campaign_id,session_id,status,round_number,phase,active_actor_id,active_responder_id,updated_at,rows:settings->rows,hex_scale:settings->hex_scale';
+        const safeColumns='id,name,map_id,campaign_id,session_id,status,round_number,phase,active_actor_id,active_responder_id,updated_at,rows:settings->rows,hex_scale:settings->hex_scale,opening_initiative:settings->opening_initiative,kandra_retry:settings->kandra_retry';
         const rows=await original(path.replace('select=*','select='+safeColumns),{...options,headers:{...options.headers,...headers}});
-        return rows.map(row=>({...row,settings:{rows:row.rows,hex_scale:row.hex_scale}}));
+        return rows.map(row=>({...row,settings:{rows:row.rows,hex_scale:row.hex_scale,opening_initiative:row.opening_initiative,kandra_retry:row.kandra_retry}}));
       }
       if(path.includes('event_type=eq.gm_hex_trigger'))return [];
       if(path.startsWith('combat_log?') || path.startsWith('combat_actions?')){
@@ -418,9 +418,38 @@ export async function enterEmbeddedEncounter(){
   window.combatCanManage=()=>context.gm;
   // Scene replacement belongs to the standalone view. The embedded Control
   // Board controls this encounter only, including its normal finish dialog.
-  let rollingOpening=false, openingError='';
-  const pendingOpening=()=>context.separateBattle&&activeCombat?.id===context.id&&
-    !activeCombat.active_actor_id&&isGatheredBattle({...activeCombat,opening:context.gm?activeCombat.settings?.opening_initiative:true});
+  let rollingOpening=false, openingError='', restartReady=false, restarting=false, restartError='';
+  const restartScope=context.gm && typeof KANDRA_CAMPAIGN!=='undefined' &&
+    centralCampaignId===KANDRA_CAMPAIGN &&
+    ALEA_SUPABASE_CONFIG.url==='https://wkiuyklzzroavclnsxna.supabase.co';
+  async function restartTestFight(){
+    if(!restartScope||!restartReady||restarting||!context.active||combatStopBusy)return;
+    restarting=true;restartError='';window.renderCombatGmControls();
+    try{
+      const confirmed=await context.confirm('Starta om teststriden?',
+        'Startpositioner, KP, PSY, hjältepoäng, ammunition och sparade föremålsladdningar återställs. Den gamla loggen sparas. Tryck på Play när du vill slå nytt initiativ.',
+        'Starta om teststrid',true);
+      if(!confirmed||!context.active)return;
+      // Finish the local debounced item-use saves before restoring the
+      // database checkpoint; otherwise they can replay old consumption.
+      if(typeof centralSaveTimer!=='undefined'&&centralSaveTimer){
+        clearTimeout(centralSaveTimer);
+        centralSaveTimer=null;
+        if(typeof syncCharacterToCentral==='function')for(const c of chars)await syncCharacterToCentral(c);
+      }
+      if(!context.active)return;
+      const replacement=await dbJson('rpc/restart_kandra_encounter',{method:'POST',headers,
+        body:JSON.stringify({p_encounter:context.id})});
+      if(typeof replacement!=='string'||replacement===context.id)throw Error('Omstarten kunde inte bekräftas.');
+      await context.refresh();
+    }catch(error){
+      // A retry is tied to the old attempt and returns its existing successor.
+      restartError=error?.message||'Omstarten kunde inte bekräftas. Försök igen.';
+      await context.refresh();
+    }finally{restarting=false;window.renderCombatGmControls();}
+  }
+  const pendingOpening=()=>activeCombat?.id===context.id&&
+    !activeCombat.active_actor_id&&isGatheredBattle({...activeCombat,opening:activeCombat.settings?.opening_initiative});
   async function rollOpening(){
     if(!context.gm||!context.active||!pendingOpening()||rollingOpening)return;
     const actors=combatants.filter(combatInitiativeEligible);
@@ -470,9 +499,19 @@ export async function enterEmbeddedEncounter(){
     host.replaceChildren();
     const finish=document.createElement('button');
     finish.type='button';finish.className='btn combat-stop-btn';finish.textContent='Avsluta strid';
-    finish.disabled=combatStopBusy;
+    finish.disabled=combatStopBusy||restarting;
     finish.onclick=()=>window.combatFinishAndRecover();
     host.append(finish);
+    if(restartReady && !pendingOpening()){
+      const restart=document.createElement('button');
+      restart.type='button';restart.className='btn';restart.textContent=restarting?'Återställer …':'Starta om teststrid';
+      restart.disabled=restarting||combatStopBusy;
+      restart.onclick=()=>void restartTestFight();
+      host.append(restart);
+      if(restartError){
+        const error=document.createElement('p');error.setAttribute('role','alert');error.textContent=restartError;host.append(error);
+      }
+    }
   };
   combatSelectedSceneId=null;
   window.loadCombatRuntimeBackground=async()=>{
@@ -499,17 +538,40 @@ export async function enterEmbeddedEncounter(){
     window.addEventListener('pagehide',()=>resize.disconnect(),{once:true});
   }
   const suspend=()=>{combatStopPlayerSync();document.getElementById('combatPage').classList.add('hidden');};
+  async function readRestartedResources(fight){
+    if(fight.settings?.kandra_retry!==true || typeof chars==='undefined')return;
+    const ids=new Set(combatants.filter(a=>a.source_type==='character').map(a=>a.source_id));
+    const local=chars.filter(c=>ids.has(c._dbId));
+    if(!local.length)return;
+    const fields=['live','projectiles','equipment','weapons','armor','shields','artifacts'];
+    const rows=await dbJson('characters?campaign_id=eq.'+encodeURIComponent(fight.campaign_id)+
+      '&id=in.('+local.map(c=>encodeURIComponent(c._dbId)).join(',')+')&select=id,'+
+      fields.map(f=>f+':data->'+f).join(','),{headers});
+    // Restrict refresh to records already in this viewer's authorised roster.
+    for(const c of local){
+      const row=rows.find(item=>item.id===c._dbId);
+      if(!row)continue;
+      c.live=row.live||{};
+      for(const field of fields.slice(1))c[field]=Array.isArray(row[field])?row[field]:[];
+      centralCharacterSnapshots.set(c._dbId,characterSyncFingerprint(c));
+    }
+  }
   const resume=async()=>{
     document.getElementById('combatPage').classList.remove('hidden');
     const fight=await loadActiveCombat(context.id,{preserveSelectedTarget:true});
     if(!fight || (context.finishingPaused ? fight.status!=='paused' :
       fight.status!=='active' || !document.querySelector('.combat-board .combat-map-svg')))throw Error('Stridsdata saknas.');
+    await readRestartedResources(fight);
     if(context.active===false)suspend();else combatStartPlayerSync();
   };
   context.attach?.({layout,applyCamera:window.combatMapApplyView,mask:window.aleaUpdateTacticalDiscovery,resume,suspend});
   try {
     await resume();
     if(context.gm)window.aleaReturnToExploration=()=>window.combatFinishAndRecover();
+    if(restartScope)void dbJson('rpc/can_restart_kandra_encounter',{method:'POST',headers,
+      body:JSON.stringify({p_encounter:context.id})}).then(allowed=>{
+        restartReady=allowed===true;window.renderCombatGmControls();
+      }).catch(()=>{});
     context.ready?.();
   }catch(error){context.fail?.(error);}
 }
