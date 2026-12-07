@@ -44,24 +44,38 @@ export async function separateEncounterBoard(v,encounter){
     npc_character_id:row.source_type==='character'&&row.side!=='heroes'?row.source_id:null}))};
 }
 
+async function readEncounterSources(campaign,figures){
+  const read=(table,ids,fields,extra='')=>ids.length?
+    dbJson(table+'?campaign_id=eq.'+encodeURIComponent(campaign)+'&id=in.('+ids.map(encodeURIComponent).join(',')+
+      ')&select=id,campaign_id,name,'+fields+extra,{headers}).then(rows=>new Map(rows.filter(r=>r.campaign_id===campaign).map(row=>[row.id,row]))):
+    Promise.resolve(new Map());
+  const ids=(...fields)=>[...new Set(figures.flatMap(row=>fields.map(field=>row[field])).filter(Boolean))];
+  const attrs='image_path,combat_icon_path,attributes,weapons,shield,armor,race,gender';
+  const [characters,npcs,monsters]=await Promise.all([
+    read('characters',ids('character_id','npc_character_id'),'is_npc,owner_id,combat_icon_path,round_background_path,data'),
+    read('campaign_npcs',ids('npc_id'),attrs+',spells','&active=eq.true'),
+    read('campaign_monsters',ids('monster_id'),attrs,'&active=eq.true'),
+  ]);
+  return {characters,npcs,monsters};
+}
 export async function startPreparedEncounter(draft,available=()=>true){
   if(!adventureCanManage())throw Error('Endast SL kan starta striden.');
-  const [characters,pool]=await Promise.all([
-    dbJson('characters?campaign_id=eq.'+draft.campaign+'&select=id,name,owner_id,combat_icon_path,round_background_path,data'),
-    window.aleaRoundGallery?.getActivePool?.()||[]
-  ]);
+  const known={character:'characters',npc_character:'characters',npc:'npcs',monster:'monsters'};
+  const figures=draft.figures.map(row=>({id:row.id,q:row.q,r:row.r,player_visible:row.player_visible,[row.kind+'_id']:row.source_id}));
+  const [sources,pool]=await Promise.all([readEncounterSources(draft.campaign,figures),window.aleaRoundGallery?.getActivePool?.()||[]]);
   if(!available())return;
-  const sourceMap=rows=>new Map(rows.map(row=>[row.id,row]));
-  const sources={characters:sourceMap(characters),npcs:sourceMap(campaignNpcs),monsters:sourceMap(campaignMonsters)};
-  const figures=draft.figures.map(row=>{
-    const source=(row.kind==='npc'?sources.npcs:row.kind==='monster'?sources.monsters:sources.characters).get(row.source_id);
-    if(!source)throw Error('En figur finns inte längre i kampanjens register.');
-    return {id:row.id,q:row.q,r:row.r,name:source.name,player_visible:row.player_visible,[row.kind+'_id']:row.source_id};
-  });
+  for(const [index,row] of draft.figures.entries()){
+    const source=sources[known[row.kind]]?.get(row.source_id);
+    if(!source||(known[row.kind]==='characters'&&source.is_npc!==(row.kind==='npc_character')))
+      throw Error('Figur '+(index+1)+' (hex '+row.q+', '+row.r+') saknas i kampanjens register. Kontrollera Figurer i SL Control Board.');
+    figures[index].name=source.name;
+  }
   const actors=encounterActors(figures,sources,pool);
-  return dbJson('rpc/open_prepared_adventure_encounter',{method:'POST',headers,body:JSON.stringify({
+  const smi=Object.fromEntries(actors.filter(combatInitiativeEligible).map(actor=>[actor.id,
+    Math.max(0,combatNumber(combatEffectiveAttribute(actor,'SMI'),combatNumber(actor.state?.smi,10)))]));
+  return dbJson('rpc/play_prepared_adventure_encounter',{method:'POST',headers,body:JSON.stringify({
     p_campaign:draft.campaign,p_map:draft.map.id,p_session:draft.session,p_revision:draft.revision,p_scene:draft.scene||null,
-    p_actors:actors
+    p_actors:actors,p_smi:smi
   })});
 }
 
@@ -75,19 +89,15 @@ export async function startEncounter(v, available=()=>true){
     previousId=previous[0]?.id;
   }
   if(!v.rows.length&&!sceneId)throw Error('Välj en stridsscen eller placera figurer på kartan.');
-  const [runtime,priorActors,pool,characters,scenePeople]=await Promise.all([
+  const [runtime,priorActors,pool,liveSources,scenePeople]=await Promise.all([
     sceneId?combatLoadSceneRuntimeData({id:sceneId}):null,
     sceneId&&previousId?dbJson('combatants?combat_id=eq.'+previousId+'&select=source_instance_key,state->scene_actor_id',{headers}):[],
     window.aleaRoundGallery?.getActivePool?.()||[],
-    sceneId?[]:dbJson('characters?campaign_id=eq.'+v.campaign+'&select=id,name,owner_id,combat_icon_path,round_background_path,data'),
+    sceneId?null:readEncounterSources(v.campaign,v.rows),
     !v.rows.length&&sceneId?dbJson('characters?campaign_id=eq.'+v.campaign+'&select=id,is_npc'):[]
   ]);
   if(!available())return;
-  const sourceMap=rows=>new Map(rows.map(row=>[row.id,row]));
-  const sources=runtime?.sources||{
-    characters:sourceMap(characters),
-    npcs:sourceMap(campaignNpcs),monsters:sourceMap(campaignMonsters)
-  };
+  const sources=runtime?.sources||liveSources;
   const figures=!v.rows.length?runtime.sceneCombatants.filter(row=>row.start_q!=null&&row.start_r!=null).map(row=>({
     id:crypto.randomUUID(),scene_actor:row,name:row.name,q:row.start_q,r:row.start_r,
     [row.source_type==='character' && scenePeople.find(person=>person.id===row.source_id)?.is_npc

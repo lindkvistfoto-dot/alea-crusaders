@@ -68,6 +68,7 @@ it('starts, moves, pauses, resumes and ends a prepared battle without changing e
     await db.exec(migration('20261206235700_prepared_adventure_raster_plan.sql'));
     await db.exec(migration('20261206235900_start_prepared_adventure_encounter.sql'));
     await db.exec(migration('20261207063000_stage_prepared_adventure_initiative.sql'));
+    await db.exec(migration('20261207074000_play_current_adventure_battle_map.sql'));
     await db.exec(`
       create trigger adventure_encounter_session_slot before insert or update of status,session_id,map_id,settings on combat_instances
         for each row execute function private.guard_adventure_encounter_slot();
@@ -146,5 +147,23 @@ it('starts, moves, pauses, resumes and ends a prepared battle without changing e
     expect(await query("select q,r,controller_user_id,visible_to_players from combatants where source_id=$1",[hero]))
       .toEqual([{q:3,r:5,controller_user_id:gm,visible_to_players:true}]);
     expect(await query("select visible_to_players from combatants where source_id=$1",[monster])).toEqual([{visible_to_players:false}]);
+    const playActors=actors.map(row=>({...row,id:id()}));
+    const play=(smi={[playActors[0].id]:12})=>query('select play_prepared_adventure_encounter($1,$2,$3,1,null,$4,$5) as id',
+      [campaign,session,detail,JSON.stringify(playActors),JSON.stringify(smi)]).then(rows=>rows[0].id);
+    await db.exec('set role authenticated');
+    await expect(play()).rejects.toThrow(/Gör kartan aktuell/);
+    await db.exec(`reset role; update campaign_map_settings set active_map_id='${detail}'; set role authenticated;`);
+    await db.exec("set fixture.gm='player'");
+    await expect(play()).rejects.toThrow(/Endast SL/);
+    await db.exec(`set fixture.gm='${campaign}'`);
+    await expect(play({[playActors[1].id]:12})).rejects.toThrow(/Deltagarna/);
+    expect(await query("select id from combat_instances where status='active'")).toEqual([]);
+    const played=await play();
+    expect(await query('select phase,active_actor_id from combat_instances where id=$1',[played]))
+      .toEqual([{phase:'movement',active_actor_id:playActors[0].id}]);
+    await expect(play()).rejects.toThrow(/öppen strid/);
+    await db.exec('reset role');
+    expect(await query('select actor_id from combat_log where combat_id=$1',[played])).toEqual([{actor_id:playActors[0].id}]);
+    expect(await query('select map_id,q,r from adventure_map_figures')).toEqual([{map_id:overview,q:8,r:6}]);
   }finally{await db.close();}
 },15000);
