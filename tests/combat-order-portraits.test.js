@@ -27,7 +27,7 @@ function mount({cacheEntries=[],getNpcPortraitUrl}={}){
   getNpcPortraitUrl:loadImage,
   combatPlayerPortraitSource:()=>({url:'blob:hero-portrait'}),
   combatTokenInitials:name=>String(name).slice(0,2).toUpperCase(),
-  combatIconCachedUrl:()=>'',escAttr:value=>String(value),
+  combatIconCachedUrl:path=>path==='combat/token.webp'?'blob:hex-token':'',escAttr:value=>String(value),
   renderCombat:()=>{renders++},
   console
  };
@@ -73,8 +73,14 @@ describe('Porträtt i turordning – SLP och fiender',()=>{
   expect(runtime).toContain("&select=id,name,image_path,combat_icon_path,attributes,weapons,shield,armor,spells,race,gender'");
   expect(runtime).toContain("&select=id,name,image_path,combat_icon_path,attributes,weapons,shield,armor,race,gender'");
  });
+ test('aktiv turpanel faller aldrig tillbaka till en inbakad hexikon',()=>{
+  const t=mount();
+  const row={...enemy,source_id:'icon-only',state:{combat_icon_path:'combat/token.webp'}};
+  expect(t.api.combatRowPortraitUrl(row,{allowCombatIcon:false})).toBe('');
+  expect(t.api.combatRowPortraitUrl(row)).toBe('blob:hex-token');
+ });
  test('aktiv turpanel använder samma bildkälla som turordningen',()=>{
-  expect(runtime).toContain('const url=combatRowPortraitUrl(combatant),initials=combatTokenInitials(combatant.name_snapshot');
+  expect(runtime).toContain('const url=combatRowPortraitUrl(combatant,{allowCombatIcon:false}),initials=combatTokenInitials(combatant.name_snapshot');
   expect(runtime).toContain('combatRowPortraitHtml(c,roleClass)');
  });
 });
