@@ -80,7 +80,6 @@ def archive(info, catalog, dump, toc, refs):
     files.update(deployed)
     files["management/coverage.json"] = encode({"missing_or_partial":missing})
     if missing:
-        print("::warning::Additional cloud configuration incomplete. Review encrypted management/coverage.json.")
         report("Varning: Den kompletterande molnkonfigurationen är ofullständig. Kontrollera management/coverage.json.")
     else:
         report("Driftsatta funktionspaket och tillgängliga projektinställningar hämtades. Externa hemligheter behöver egen förvaring.")
