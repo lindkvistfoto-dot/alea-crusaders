@@ -292,7 +292,7 @@ describe('Responsive parry reaction outside the attack panel',()=>{
  });
  it('offers no drawer if no legal reaction is pending and preserves Expert rules',()=>{
   expect(harness(null).panel()).toBe('');
-  expect(runtime).toContain('if(!combatCanParryAttack(defender))return null;');
+  expect(runtime).toContain('const options=combatParryChoices(defender)');
   expect(runtime).toContain('combatHasUnusedAction(defender)');
   expect(runtime).toContain('async function chooseCombatParry(');
   expect(runtime).toContain('async function declineCombatParry(');

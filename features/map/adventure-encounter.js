@@ -187,7 +187,7 @@ export function transitionMessage(message,retry){
 }
 function conceal(entry){
   entry.frame.hidden=true;entry.frame.inert=true;
-  work.classList.remove('encounter-active','encounter-on-separate-map');
+  work.classList.remove('encounter-active','encounter-on-separate-map','encounter-report');
   work.style.removeProperty('--encounter-height');
 }
 function dispose(){
@@ -225,7 +225,8 @@ function loadPanels(entry,operation){
   }).catch(failed);
 }
 export function displayEncounter(view){
-  if(mounted?.finishing && mounted.view===view && view.ready)return;
+  if(mounted?.view===view && view?.gm && mounted.session===view.session &&
+    (mounted.report || (view.ready && mounted.finishing)))return;
   const id=view?.encounter||view?.pausedEncounter;
   if(mounted && (mounted.view!==view || mounted.id!==id || !view?.ready))dispose();
   if(!view?.ready || !id)return;
@@ -254,7 +255,7 @@ function mountEncounter(view,id,paused=false){
   const frame=document.createElement('iframe');
   frame.className='adventure-encounter-frame';frame.hidden=true;frame.inert=true;
   frame.title='Strid på '+(view.separateBoard?.map.name||view.map.name);
-  const entry=mounted={view,id,frame,revision:0,paused,finishingPaused:paused};
+  const entry=mounted={view,id,frame,session:view.session,revision:0,paused,finishingPaused:paused};
   let ready,fail;
   entry.started=new Promise((resolve,reject)=>{ready=resolve;fail=reject;});
   entry.ready=ready;entry.fail=fail;
@@ -284,7 +285,7 @@ export async function finishPausedEncounter(view){
   }finally{
     clearTimeout(timeout);
     entry.finishingPaused=false;entry.finishPending=false;
-    if(mounted===entry&&entry.paused)dispose();
+    if(mounted===entry&&entry.paused&&!entry.report)dispose();
   }
 }
 export function syncEncounterCamera(){mounted?.applyCamera?.();}
@@ -304,6 +305,12 @@ window.aleaAdventureEncounterContext=child=>{
       entry.confirming=true;
       try{return await askConfirm(...args) && available();}
       finally{entry.confirming=false;}
+    },
+    finishReason(body,suggested){
+      return combatAskFinishReason(body,suggested,(...args)=>this.confirm(...args));
+    },
+    enemyOutcome(){
+      return combatAskEnemyOutcome((...args)=>this.confirm(...args));
     },
     get active(){return mounted===entry && view.encounter===id;},
     get finishingPaused(){return entry.finishingPaused&&view.gm&&view.pausedEncounter===id;},
@@ -329,7 +336,25 @@ window.aleaAdventureEncounterContext=child=>{
     return window.aleaCombatPaperDollMap.renderAdventureToken({...combatant,
       side:row.side||(row.character_id?'heroes':row.monster_id?'enemies':'neutral'),
       race:row.race||combatant.state?.race_name,gender:row.gender||combatant.state?.gender},width);
-  },get map(){return battleMap();},gm:view.gm,scope:scope({...view,map:battleMap()}),visibleFigures:()=>battleRows().map(f=>f.id),finishing:value=>{if(mounted?.id===id)mounted.finishing=value;},refresh:()=>window.aleaAdventureFigures.refresh()};
+  },get map(){return battleMap();},gm:view.gm,scope:scope({...view,map:battleMap()}),visibleFigures:()=>battleRows().map(f=>f.id),
+    finishing(value){if(mounted===entry)entry.finishing=value;},
+    holdReport(){
+      if(mounted!==entry || !view.ready || !view.gm)return false;
+      entry.report=true;
+      entry.frame.hidden=false;entry.frame.inert=false;
+      entry.frame.title='Sammanfattning av avslutad strid';
+      work.classList.add('encounter-active','encounter-on-separate-map','encounter-report');
+      transitionMessage();
+      entry.layout?.();
+      work.scrollIntoView({block:'start'});
+      return true;
+    },
+    closeReport(){
+      if(mounted!==entry || !entry.report)return;
+      dispose();
+      void window.aleaAdventureFigures.refresh();
+    },
+    refresh:()=>window.aleaAdventureFigures.refresh()};
 };
 
 let attachedEncounter;
@@ -418,6 +443,8 @@ export async function enterEmbeddedEncounter(){
     return original(path,{...options,headers:{...options.headers,...headers}});
   };
   if(context.confirm)window.askConfirm=context.confirm;
+  if(context.enemyOutcome)window.aleaAskEncounterEnemyOutcome=()=>context.enemyOutcome();
+  if(context.finishReason)window.aleaAskEncounterFinishReason=(...args)=>context.finishReason(...args);
   window.combatCanManage=()=>context.gm;
   // Scene replacement belongs to the standalone view. The embedded Control
   // Board controls this encounter only, including its normal finish dialog.
@@ -535,13 +562,34 @@ export async function enterEmbeddedEncounter(){
     combatRuntimeMapMeta={width:context.map.width,height:context.map.height,name:context.map.name};
     combatRuntimeMapError='';
   };
-  document.body.classList.add('adventure-encounter-document');
+  document.documentElement.classList.add('adventure-encounter-document');
   document.querySelectorAll('main > section').forEach(el=>el.classList.toggle('hidden',el.id!=='combatPage'));
   const finish=combatFinishAndRecover;
+  let finishing=false;
   window.combatFinishAndRecover=async()=>{
+    if(finishing || !context.gm)return;
+    finishing=true;
     context.finishing(true);
-    try {await finish();}
-    finally {context.finishing(false);await context.refresh();}
+    try {
+      await finish();
+      if(activeCombat?.status==='completed' && String(activeCombat.id)===String(context.id)){
+        document.getElementById('combatPage').classList.remove('hidden');
+        const back=document.querySelector('[data-combat-close-report]');
+        if(back){
+          back.textContent='← Tillbaka till utforskning';
+          back.onclick=context.closeReport;
+          back.setAttribute('aria-label','Tillbaka till utforskning');
+          document.documentElement.classList.add('adventure-encounter-report');
+          window.aleaCloseEncounterReport=context.closeReport;
+          context.holdReport();
+          back.focus({preventScroll:true});
+        }
+      }
+    } finally {
+      finishing=false;
+      context.finishing(false);
+      await context.refresh();
+    }
   };
   const layout=context.camera?connectEncounterCamera(context):()=>{
     const page=document.getElementById('combatPage');
@@ -550,7 +598,7 @@ export async function enterEmbeddedEncounter(){
   if(!context.camera){
     window.aleaAdventureTacticalReadability=adventureTacticalReadability(context);
     const resize=new ResizeObserver(layout);
-    resize.observe(document.getElementById('combatPage'));
+    resize.observe(document.getElementById('combatBody'));
     window.addEventListener('pagehide',()=>resize.disconnect(),{once:true});
   }
   const suspend=()=>{combatStopPlayerSync();document.getElementById('combatRecordedInitiativeDice')?.remove();combatHideInitiativeLegend();document.getElementById('combatPage').classList.add('hidden');};

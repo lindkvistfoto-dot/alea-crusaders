@@ -48,7 +48,7 @@ describe("application architecture smoke checks", () => {
     expect(combat).toContain("function combatIncapacitation(combatant");
     expect(combat).toContain("function combatCannotReact(combatant)");
     expect(combat).toContain("function combatRestrictionFlags(combatant");
-    expect(combat).toContain("!combatCannotReact(defender)");
+    expect(combat).toContain("if(!defender||combatCannotReact(defender)");
     expect(combat).toContain("woken:'Väck'");
   });
 
@@ -87,7 +87,8 @@ describe("application architecture smoke checks", () => {
 
   test("prepared spells persist to next SR and status casts apply effects", () => {
     const combat = read("features/combat/runtime.js");
-    expect(combat).toContain("'&round_number=gte.'+Math.max(1,round-1)");
+    expect(combat).toContain("'&and=(or(round_number.gte.'+Math.max(1,round-1)");
+    expect(combat).toContain("source_data->>casting_spell.eq.true");
     expect(combat).toContain('(Number(activeCombat?.round_number)||1)<(Number(action.source_data?.ready_round)||1)');
     expect(combat).toContain("async function combatCastStatusSpell(actor,target,action)");
     expect(combat).toContain("event_type:'spell_effect'");

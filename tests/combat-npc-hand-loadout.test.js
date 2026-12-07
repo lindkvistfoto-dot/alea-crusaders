@@ -89,7 +89,7 @@ describe('Handutrustning and ambidexterity on SLP, enemies and monsters',()=>{
    combatNumber:(value,fallback)=>value==null?fallback:Number(value),
    combatAttackFv:w=>w.fv,combatWeaponKey:w=>w.equipId
   };
-  runInNewContext(slice('function combatParryOptions(','async function combatExpertRoll(')+
+  runInNewContext(slice('function combatShieldKey(','async function combatExpertRoll(')+
    '\nthis.parry=combatParryOptions;',env);
   const options=env.parry({source_type:'monster'});
   expect(options.map(o=>o.key)).toEqual(['weapon:right','weapon:left']);

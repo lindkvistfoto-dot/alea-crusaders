@@ -7,7 +7,7 @@ const runtime=read('features/combat/runtime.js');
 const css=read('src/styles/app.css');
 const start=runtime.indexOf('function combatTurnEquipmentHtml(combatant){');
 const end=runtime.indexOf('function combatTurnPanelHtml(){',start);
-const source=runtime.slice(start,end);
+const source=runtime.slice(runtime.indexOf('function combatShieldKey('),runtime.indexOf('function combatParryOptions('))+runtime.slice(start,end);
 
 const ruleWeapons=[
  {id:'bow',category:'projectile',name:'Långbåge',projectile_key:'arrow',image_path:'weapon/bow.webp'},
@@ -25,15 +25,15 @@ const ammo=[
 ];
 const weapons=ruleWeapons.map(w=>({equipId:w.id,weaponTypeId:w.id,name:w.name}));
 const ref=(kind,id,hands=1)=>({kind,itemId:id,hands});
-function setup(){
- const combatant={source_type:'character',profile:{
+function setup(combatActions=[]){
+ const combatant={id:'defender',source_type:'character',profile:{
   weapons,shields:[{equipId:'shield',shieldTypeId:'shield',name:'Rundsköld'}],
   armor:[{equipId:'leather',armorTypeId:'leather',name:'Nitläder',slot:'torso'}],
   projectiles:[{projectileKey:'arrow',count:9},{projectileKey:'bolt',count:4},{projectileKey:'throwing_axe',count:2}],
   currentEquipment:{leftHand:null,rightHand:null,torso:ref('armor','leather')}
  }};
  const ctx={
-  combatAttackProfile:actor=>actor.profile,
+  combatActions,combatAttackProfile:actor=>actor.profile,
   combatAmmoStock:(actor,key)=>actor.profile.projectiles.filter(p=>p.projectileKey===key).reduce((n,p)=>n+p.count,0),
   window:{aleaEquipmentArt:{src:path=>path?'https://equipment.test/'+path:''}},
   ruleWeaponForItem:item=>ruleWeapons.find(w=>w.id===item.weaponTypeId),
@@ -48,6 +48,16 @@ function setup(){
  return {combatant,render:()=>ctx.makeCombatEquipment(combatant)};
 }
 describe('Rundans utrustning använder riktiga masterbilder',()=>{
+ it('labels the destroyed shield but restores its art if the action is undone',()=>{
+  const action={action_type:'parry',combatant_id:'defender',status:'resolved',
+   result:{item_key:'shield:shield',shield_durability:{destroyed:true}}};
+  const {combatant,render}=setup([action]);
+  combatant.profile.currentEquipment.rightHand=ref('shield','shield');
+  expect(render()).toContain('Rundsköld · totalförstörd');
+  expect(render()).not.toContain('shield/round.webp');
+  action.status='cancelled';
+  expect(render()).toContain('shield/round.webp');
+ });
  it('shows equipped sword, shield and the chest/torso illustration instead of generic SVG icons',()=>{
   const {combatant,render}=setup();
   combatant.profile.currentEquipment.leftHand=ref('weapon','dagger');

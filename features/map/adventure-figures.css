@@ -140,6 +140,10 @@ body:has(#mapPage:not(.hidden)) main:has(#mapPage) {
 
 #mapPage .mapworkarea[hidden] {display:none}
 .adventure-encounter-frame {display:block;width:100%;height:calc(100dvh - var(--adventure-header,130px));border:0}
+/* The frame follows the combat content height. The outer adventure page
+   owns scrolling; intermediate resize frames must not gain a second track. */
+html.adventure-encounter-document,
+html.adventure-encounter-document body {overflow:clip;min-height:0}
 .adventure-encounter-document .alea-app-header,
 .adventure-encounter-document #aleaAudioDock,
 .adventure-encounter-document #aleaSoundboard,
@@ -235,3 +239,8 @@ html.adventure-tactical-overlay {overflow:hidden;color-scheme:normal}
   position:relative;grid-column:1/-1;min-height:var(--encounter-height,100dvh)
 }
 #mapPage .mapworkarea.encounter-on-separate-map>.mapmain{display:none}
+
+
+#mapPage .mapworkarea.encounter-report,
+#mapPage .mapworkarea.encounter-report > .adventure-encounter-frame {min-height:0}
+.adventure-encounter-report #combatPage .combat-finished-shell {padding:.5rem}

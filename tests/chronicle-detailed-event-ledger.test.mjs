@@ -53,7 +53,7 @@ beforeAll(async () => {
     create table public.campaigns (id uuid primary key);
     create table public.game_sessions (id uuid primary key,campaign_id uuid not null,status text,session_date date);
     grant select on public.game_sessions, public.game_session_participants to authenticated;
-    create table public.combat_instances (id uuid primary key,campaign_id uuid,session_id uuid,map_id uuid);
+    create table public.combat_instances (id uuid primary key,campaign_id uuid,session_id uuid,map_id uuid,round_number integer);
     create table public.combatants (
       id uuid primary key, combat_id uuid, campaign_id uuid, source_type text, source_id uuid,
       name_snapshot text, state jsonb default '{}', q integer, r integer
@@ -67,7 +67,7 @@ beforeAll(async () => {
       status text, result jsonb, source_data jsonb default '{}', updated_at timestamptz default clock_timestamp()
     );
     insert into public.campaigns values ('${campaign}'),('${otherCampaign}');
-    insert into public.combat_instances values ('${combat}','${campaign}','${session}','${map}');
+    insert into public.combat_instances values ('${combat}','${campaign}','${session}','${map}',5);
     insert into public.campaign_monsters values
       ('${monster1}','${campaign}','skeleton-warrior','undead','Skelett'),
       ('${monster2}','${campaign}','orc','humanoid','Orch');
@@ -78,6 +78,7 @@ beforeAll(async () => {
       ('${foreignCombatant}','${combat}','${otherCampaign}','monster','${monster1}','Dolt mål','{}',2,3);
   `);
   await db.exec(migration);
+  await db.exec(readFileSync(new URL('../supabase/migrations/20261207111000_chronicle_spell_cast_round.sql',import.meta.url),'utf8'));
   await db.exec(statistics);
   await db.exec(playStatistics);
 }, 30_000);
@@ -178,6 +179,18 @@ test('raw and effective history are read-only and restricted to a GM of the camp
     await db.exec('reset role; set role anon');
     await expect(facts('combat.defeat')).rejects.toThrow(/permission denied/);
   } finally { await db.exec('reset role'); }
+});
+
+test('a delayed cast retains its preparation row while Chronicle records the actual cast round once',async()=>{
+ const id=uuid(47),result={outcome:'fail',success:false,cast_round:5,roll:10,fv:8,effect_grade:2,psy_cost:1};
+ await put(id,{action_type:'spell',status:'planned'});
+ await put(id,{action_type:'spell',result});
+ await put(id,{action_type:'spell',result});
+ expect(await rows('select round_number from combat_actions where id=$1',[id])).toEqual([{round_number:2}]);
+ expect((await facts('combat.spell_resolved')).filter(row=>row.source_action_id===id)).toMatchObject([
+  {round_number:5,payload:{result}}
+ ]);
+ await put(id,{action_type:"spell",status:"planned"});
 });
 
 test('removing a combat does not silently erase the durable facts', async () => {

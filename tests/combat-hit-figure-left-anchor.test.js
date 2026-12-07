@@ -63,7 +63,7 @@ describe('Combat hit portrait: keep left body visible and fill right border',()=
   expect(css).toContain('overflow:hidden');
   expect(css).toContain('.combat-hit-image-switch{');
   expect(css).toContain('width:100%');
-  expect(read('src/main.js')).toContain("return '<div class=\"combat-hit-image-switch\"");
+  expect(read('src/main.js')).toContain("return '<div class=\"combat-hit-image-switch combat-hit-art-pending\"");
   expect(js).toContain('hitFigureFrameLoadedImage(img)');
  });
 });

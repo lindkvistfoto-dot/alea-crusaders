@@ -1161,6 +1161,14 @@ function combatChosenAction(combatant){
   action.slot_key==='primary'&&action.status!=='cancelled'
  )||null
 }
+// A cast may execute several rounds after its preparation row was created.
+function combatSpellAttemptThisRound(combatant){
+ if(!combatant||!activeCombat)return null;
+ const round=Number(activeCombat.round_number)||1;
+ return (combatActions||[]).find(action=>action.action_type==='spell'&&action.slot_key==='primary'&&
+  String(action.combatant_id)===String(combatant.id)&&['pending','resolving','resolved'].includes(action.status)&&
+  action.result?.cast_round===round)||null
+}
 function combatActionDefinition(action){
  if(!action)return null;
  const key=action.source_data?.action_key||'';
@@ -1174,7 +1182,8 @@ async function chooseCombatPrimaryAction(combatantId,actionKey){
  const combatant=combatants.find(row=>String(row.id)===String(combatantId));
  const def=COMBAT_PRIMARY_ACTIONS.find(item=>item.key===actionKey);
  if(!combatant||!def||def.automatic||def.reactive||!combatCanChoosePrimaryAction(combatant)||window.combatWeaponSwitchIsOpen?.())return;
- if(combatMovementHasUsedMoreThanHalf(combatant))return;
+ if(combatMovementHasUsedMoreThanHalf(combatant)||combatSpellAttemptThisRound(combatant)||
+   (combatShieldReactionUsed(combatant)&&(def.type!=='attack'||!combatAvailableWeapons(combatant,'melee').length)))return;
  await window.combatUndoBeforeActorAction?.();
  const round=Number(activeCombat.round_number)||1;
  const existing=combatChosenAction(combatant);
@@ -1255,7 +1264,25 @@ function combatPrimaryActionIsSpent(action){
 }
 function combatHasUnusedAction(combatant){
  if(!combatant||combatMovementHasUsedMoreThanHalf(combatant))return false;
- return !combatPrimaryActionIsSpent(combatChosenAction(combatant))
+ return !combatSpellAttemptThisRound(combatant)&&!combatPrimaryActionIsSpent(combatChosenAction(combatant))
+}
+function combatShieldReactionUsed(defender){
+ const round=Number(activeCombat?.round_number)||1;
+ return (combatActions||[]).some(row=>String(row.combatant_id)===String(defender?.id)&&
+  Number(row.round_number)===round&&row.slot_key==='shield_parry'&&row.status!=='cancelled')
+}
+function combatParryChoices(defender){
+ if(!defender||combatCannotReact(defender)||combatMovementHasUsedMoreThanHalf(defender)||combatShieldReactionUsed(defender))return [];
+ const options=combatParryOptions(defender),primary=combatChosenAction(defender);
+ const primaryFree=combatHasUnusedAction(defender);
+ const weaponAttack=primary?.action_type==='attack'&&
+  !['unarmed','natural'].includes(primary.source_data?.weapon_key||primary.result?.weapon_key);
+ // The shield exception only combines with a weapon attack, not spells,
+ // weapon parries, or other actions. The normal parry remains unchanged.
+ const canPair=combatAvailableWeapons(defender,'melee').length>0&&
+  !combatSpellAttemptThisRound(defender)&&(!primary||weaponAttack);
+ return options.flatMap(option=>option.kind==='shield'&&canPair
+  ?[{...option,slot:'shield_parry'}]:primaryFree?[{...option,slot:'primary'}]:[])
 }
 function combatSuccessfulMeleeAttack(action){
  const mode=action?.result?.attack_mode||action?.source_data?.mode;
@@ -1271,8 +1298,9 @@ function combatPendingParryOpportunity(){
   const defender=combatants.find(row=>String(row.id)===String(attack.target_combatant_id));
   const attacker=combatants.find(row=>String(row.id)===String(attack.combatant_id));
   if(!defender||!attacker||['dead','removed'].includes(defender.status))return null;
-  if(!combatCanParryAttack(defender))return null;
-  return{attack,defender,attacker,options:combatParryOptions(defender)}
+  const options=combatParryChoices(defender);
+  if(!options.length)return null;
+  return{attack,defender,attacker,options}
  }
  return null
 }
@@ -1377,7 +1405,7 @@ async function combatFinalizeAntimagicSpell(caster,action){
  result.awaiting_antimagic=false;
  await dbJson('combat_actions?id=eq.'+encodeURIComponent(action.id),{method:'PATCH',headers:{'Prefer':'return=minimal'},body:JSON.stringify({status:'resolved',result,updated_at:new Date().toISOString()})});
  await dbJson('combat_log',{method:'POST',headers:{'Prefer':'return=minimal'},body:JSON.stringify({
-  combat_id:activeCombat.id,campaign_id:centralCampaignId,round_number:round,phase:'magic',actor_id:caster.id,
+  combat_id:activeCombat.id,campaign_id:centralCampaignId,round_number:result.cast_round??round,phase:'magic',actor_id:caster.id,
   target_id:result.antimagic?.target_id||null,event_type:'spell_after_antimagic',
   message:caster.name_snapshot+' · '+data.spell_name+(bounce?' · Antimagi reflekterar besvärjelsen':' · effekten fullföljs')+(result.rebound_requires_gm?' · SL avgör tillbakastudsen':''),
   details:result,player_visible:true
@@ -1434,25 +1462,40 @@ function combatChooseAntimagic(mageId,actionId,targetId){
 }
 function combatDeclineAntimagic(actionId){return combatResolveAntimagic(actionId)}
 
+let combatParryConfirmBusy=false;
 async function chooseCombatParry(defenderId,attackActionId,parryKey=''){
  const opportunity=combatPendingParryOpportunity();
  if(!opportunity||String(opportunity.defender.id)!==String(defenderId)||String(opportunity.attack.id)!==String(attackActionId))return;
  const defender=opportunity.defender,attack=opportunity.attack,attacker=opportunity.attacker;
- if(!combatHasUnusedAction(defender)||!combatCanManage())return;
- const option=combatParryOption(defender,parryKey);
+ if(!combatCanManage()||combatParryConfirmBusy)return;
+ const option=parryKey?opportunity.options.find(row=>row.key===String(parryKey)):
+  opportunity.options.length===1?opportunity.options[0]:null;
  if(!option)return;
- const existing=combatChosenAction(defender),parryId=existing?.id||crypto.randomUUID();
+ const existing=option.slot==='primary'?combatChosenAction(defender):null;
+ if(existing?.status==='planned'&&existing.source_data?.spell_prepared){
+  combatParryConfirmBusy=true;
+  const name=existing.source_data.spell_name||'besvärjelsen';
+  let confirmed;
+  try{confirmed=await askConfirm('Parera och avbryta förberedelsen av '+name+'?',
+   'Om du parerar avbryts den förberedda besvärjelsen.','Parera och avbryt förberedelsen')}
+  finally{combatParryConfirmBusy=false}
+  const current=combatPendingParryOpportunity();
+  if(!confirmed||current?.attack.id!==attack.id||combatChosenAction(defender)?.id!==existing.id||
+    !current.options.some(row=>row.key===option.key&&row.slot===option.slot))return;
+ }
+ const parryId=existing?.id||crypto.randomUUID();
  const sourceData={
   action_key:'parry',label:'Parera',mode:'reaction',
   reaction_to_action_id:attack.id,attacker_id:attack.combatant_id,
   parry_key:option.key,parry_name:option.name,parry_kind:option.kind
  };
  const payload={
-  phase:'reaction',action_type:'parry',slot_key:'primary',source_data:sourceData,
+  phase:'reaction',action_type:'parry',slot_key:option.slot,source_data:sourceData,
   target_combatant_id:attack.combatant_id,status:'resolving',
   sequence:Math.max(0,(combatNumber(defender.state?.initiative_rank,1)||1)-1),
   result:{reaction_to_action_id:attack.id},player_visible:true
  };
+ if(option.kind==='shield')combatParryConfirmBusy=true;
  try{
   if(existing){
    await dbJson('combat_actions?id=eq.'+encodeURIComponent(existing.id),{
@@ -1470,6 +1513,10 @@ async function chooseCombatParry(defenderId,attackActionId,parryKey=''){
    success:rolled.success,outcome:rolled.outcome,roll:rolled.roll,confirmation_roll:rolled.confirmation_roll,
    fv:option.fv,item_key:option.key,item_name:option.name,item_kind:option.kind
   };
+  if(rolled.success&&option.kind==='shield'){
+   parryResult.shield_durability=Number.isFinite(option.abs)
+    ?await combatCheckShieldDurability(attacker,defender,attack,option):{unavailable:true}
+  }
   await dbJson('combat_actions?id=eq.'+encodeURIComponent(parryId),{
    method:'PATCH',headers:{'Prefer':'return=minimal'},
    body:JSON.stringify({status:'resolved',result:{...parryResult,reaction_to_action_id:attack.id},updated_at:new Date().toISOString()})
@@ -1496,7 +1543,9 @@ async function chooseCombatParry(defenderId,attackActionId,parryKey=''){
    combat_id:activeCombat.id,campaign_id:centralCampaignId,round_number:Number(activeCombat.round_number)||1,
    phase:'reaction',actor_id:defender.id,target_id:attacker.id,event_type:'parry',
    message:defender.name_snapshot+' parerar med '+option.name+' · '+combatOutcomeLabel(rolled.outcome)+
-    (rolled.success?' · attacken stoppas':' · pareringen misslyckas'+(attackResult.hit_location?' · träff '+attackResult.hit_location.label:'')),
+    (rolled.success?' · attacken stoppas':' · pareringen misslyckas'+(attackResult.hit_location?' · träff '+attackResult.hit_location.label:'')) +
+    (parryResult.shield_durability?.destroyed?' · skölden totalförstörs':
+     parryResult.shield_durability?.unavailable?' · sköldens tålighet kunde inte avgöras':''),
    details:parryResult,player_visible:true
   })});
   // Parry and resulting damage already appear in the attack panel.
@@ -1508,11 +1557,11 @@ async function chooseCombatParry(defenderId,attackActionId,parryKey=''){
  }catch(error){
   console.error('Kunde inte genomföra parering',error);
   alert('Kunde inte genomföra parering: '+(error?.message||error))
- }
+ }finally{if(option.kind==='shield')combatParryConfirmBusy=false}
 }
 async function declineCombatParry(defenderId,attackActionId){
  const opportunity=combatPendingParryOpportunity();
- if(!opportunity||String(opportunity.defender.id)!==String(defenderId)||String(opportunity.attack.id)!==String(attackActionId)||!combatCanManage())return;
+ if(!opportunity||String(opportunity.defender.id)!==String(defenderId)||String(opportunity.attack.id)!==String(attackActionId)||!combatCanManage()||combatParryConfirmBusy)return;
  try{
   const attackMode=opportunity.attack.result?.attack_mode||opportunity.attack.source_data?.mode||'melee';
   const weapon=combatActionWeapon(opportunity.attacker,opportunity.attack,attackMode);
@@ -2643,7 +2692,7 @@ function combatSpellChooserHtml(combatant,action){
 }
 async function combatMagicButton(event,combatantId){
  event?.stopPropagation?.();
- const combatant=combatants.find(row=>String(row.id)===String(combatantId));if(!combatCanUseActionMenu(combatant))return;
+ const combatant=combatants.find(row=>String(row.id)===String(combatantId));if(!combatCanUseActionMenu(combatant)||combatShieldReactionUsed(combatant))return;
  combatMovementPlan=null;
  const action=combatChosenAction(combatant),data=action?.source_data||{};
  if(combatActionDefinition(action)?.key==='spell_cast'&&action?.status==='planned'&&data.spell_prepared){
@@ -2900,7 +2949,7 @@ async function combatAttackButton(event,combatantId){
 function toggleCombatOtherActionsMenu(event,combatantId){
  event?.stopPropagation?.();
  const combatant=combatants.find(row=>String(row.id)===String(combatantId));
- if(!combatCanUseActionMenu(combatant))return;
+ if(!combatCanUseActionMenu(combatant)||combatShieldReactionUsed(combatant))return;
  combatMovementPlan=null;
  const open=String(combatActionMenuId||'')===String(combatantId)&&combatActionMenuKind==='other';
  combatActionMenuId=open?null:String(combatant.id);
@@ -2954,6 +3003,7 @@ function combatTurnOrderIds(){
 function combatCanEndTurn(combatant){
  return !!combatant&&combatCanManage()&&combatIsActiveTurn(combatant)&&activeCombat?.status==='active'&&(!combatIsMovementPlanning(combatant)||combatCannotMove(combatant))&&!combatPendingParryOpportunity()&&!combatPendingAntimagic()
 }
+let combatRoundClosePrompt=false;
 async function endCombatTurn(event,combatantId){
  event?.stopPropagation?.();
  const actor=combatActiveActor();
@@ -2968,6 +3018,17 @@ async function endCombatTurn(event,combatantId){
  const nextActorId=newRound?null:order[nextIndex];
  const round=currentRound+(newRound?1:0);
  const combatId=activeCombat.id;
+ if(combatRoundClosePrompt)return;
+ if(newRound && typeof window!=='undefined' && window.aleaAskEncounterEnemyOutcome && combatAllEnemiesDefeated(combatants)){
+  combatRoundClosePrompt=true;
+  let choice;
+  try{choice=await window.aleaAskEncounterEnemyOutcome()}
+  finally{combatRoundClosePrompt=false}
+  if(activeCombat?.id!==combatId || Number(activeCombat.round_number)!==currentRound ||
+    !combatCanEndTurn(combatActiveActor()) || combatActiveActor()?.id!==actor.id)return;
+  if(choice==='finish'){await window.combatFinishAndRecover();return}
+  if(choice!=='continue')return;
+ }
  const undoSnapshot=await window.combatUndoBeforeActorAction?.();
  try{
   await combatTickAreaStay(actor,currentRound);
@@ -3029,7 +3090,7 @@ async function loadActiveCombat(combatId=null,{preserveSelectedTarget=false}={})
    let data=await Promise.all([
     dbJson('combatants?combat_id=eq.'+cid+'&select=*&order=sort_order.asc,name_snapshot.asc'),
     dbJson('combat_hexes?combat_id=eq.'+cid+'&select=*&order=r.asc,q.asc'),
-    dbJson('combat_actions?combat_id=eq.'+cid+'&round_number=gte.'+Math.max(1,round-1)+'&select=*&order=round_number.desc,sequence.asc,created_at.asc'),
+    dbJson('combat_actions?combat_id=eq.'+cid+'&and=(or(round_number.gte.'+Math.max(1,round-1)+',result->>cast_round.eq.'+round+',and(action_type.eq.parry,status.eq.resolved,result->shield_durability->>destroyed.eq.true),and(action_type.eq.spell,status.eq.planned,source_data->>casting_spell.eq.true)))&select=*&order=round_number.desc,sequence.asc,created_at.asc'),
     dbJson('combat_log?combat_id=eq.'+cid+'&or=(event_type.neq.gm_event_pending,details->>queue_status.eq.pending)&select=*&order=created_at.desc,id.desc&limit=60'),
     dbJson('combat_battlefield_objects?combat_id=eq.'+cid+'&select=*&order=r.asc,q.asc').catch(error=>{console.warn('Kartobjektstabellen är inte tillgänglig ännu',error);return []}),
     dbJson('combat_log?combat_id=eq.'+cid+'&event_type=eq.gm_hex_trigger&select=*&order=created_at.desc,id.desc').catch(error=>{console.warn('Hexutlösare kunde inte läsas in',error);return []})
@@ -3601,6 +3662,37 @@ function combatAmmoSummaryHtml(){
    '<p>Striden avslutad. Totalt '+spent+' avfyrade, '+recovered+' återvunna, '+(spent-recovered)+' förlorade.</p>')+
  '</details>'
 }
+function combatAllEnemiesDefeated(fighters){
+ const enemies=fighters.filter(row=>row.side==='enemies'&&row.status!=='removed'&&!row.state?.in_reserve);
+ return enemies.length>0&&enemies.every(row=>['dead','defeated','unconscious'].includes(row.status)||
+  (row.current_kp!=null&&Number(row.current_kp)<=0));
+}
+async function combatAskEnemyOutcome(confirm=askConfirm){
+ const finish=document.createElement('button');
+ finish.type='button';finish.className='btn';finish.textContent='Avsluta striden';
+ let selected=false;
+ finish.onclick=()=>{selected=true;closeAppConfirm(false)};
+ $('appConfirmOk').before(finish);
+ try{
+  const next=await confirm('Alla fiender är nedkämpade',
+   'Avsluta striden eller fortsätt med en ny rond.','Fortsätt striden');
+  return next?'continue':selected?'finish':null;
+ }finally{finish.remove()}
+}
+async function combatAskFinishReason(body,suggested,confirm=askConfirm){
+ const label=document.createElement('label');
+ label.textContent='Hur slutade striden? ';
+ const select=document.createElement('select');
+ for(const [key,text] of [['enemies_defeated','Fienderna nedkämpade'],['party_fled','Äventyrarna flyr'],['interrupted','Striden avbruten av annat skäl']]){
+  const option=document.createElement('option');
+  option.value=key;option.textContent=text;select.append(option);
+ }
+ select.value=suggested;
+ label.append(select);
+ $('appConfirmText').after(label);
+ try{return await confirm('Avsluta striden',body,'■ Avsluta strid')?select.value:null}
+ finally{label.remove()}
+}
 async function combatFinishAndRecover(){
  if(!combatCanManage()||!activeCombat||!['active','paused'].includes(activeCombat.status)||combatStopBusy)return;
  const allow=$('combatAmmoRecoverAllowed')?.checked===true;
@@ -3610,17 +3702,21 @@ async function combatFinishAndRecover(){
  const recoveryHint=spent
   ?(allow?'Projektiler kan återvinnas med '+percent+' % chans per skott.':'Ingen uppsamling är vald – '+spent+' avfyrade projektiler förloras. Du kan ändra detta under Projektiler i SL-kontrollen före avslut.')
   :'Inga förbrukade projektiler finns registrerade.';
- const ok=await askConfirm('Avsluta striden',
-  'Striden stoppas och en sparad sammanfattning skapas av samtliga stridsrundor, deltagarnas slutstatus och loggade händelser. '+recoveryHint+
-  ' Striden kan inte återupptas efter avslut.','■ Avsluta strid');
- if(!ok)return;
- // The existing server RPC finishes the fight and settles projectile recovery atomically.
- combatStopBusy=true;renderCombat();
+ const prompt='Striden stoppas och en sparad sammanfattning skapas. '+recoveryHint+
+  ' Striden kan inte återupptas efter avslut.';
+ const suggested=combatAllEnemiesDefeated(combatants)?'enemies_defeated':'interrupted';
  const combatId=activeCombat.id;
+ combatStopBusy=true;
+ let reason;
+ try{
+  reason=await (window.aleaAskEncounterFinishReason||combatAskFinishReason)(prompt,suggested);
+ }finally{combatStopBusy=false}
+ if(!reason||activeCombat?.id!==combatId||!['active','paused'].includes(activeCombat.status))return;
+ combatStopBusy=true;renderCombat();
  let finished=false;
  try{
-  const result=await dbJson('rpc/combat_finish_and_recover',{method:'POST',body:JSON.stringify({
-   p_combat_id:combatId,p_allow_recovery:allow,p_percent:allow?percent:85})});
+  const result=await dbJson('rpc/combat_finish_and_recover_with_reason',{method:'POST',body:JSON.stringify({
+   p_combat_id:combatId,p_allow_recovery:allow,p_percent:allow?percent:85,p_reason:reason})});
   finished=true;
   combatAmmoLastSummary=result;
   for(const actor of combatants.filter(c=>c.source_type==='character')){
@@ -3659,6 +3755,18 @@ function combatShieldSkillFv(combatant,shield){
  const fv=combatNumber(shield?.fv,null);
  return fv!=null&&fv>0?fv:null;
 }
+function combatShieldKey(shield){
+ return 'shield:'+(shield?.equipId||shield?.id||shield?.name||'shield')
+}
+// Read the recorded shield result, including after reload and later rounds.
+// Undo/restart restores the action rows, so no separate inventory write is needed.
+function combatShieldDestroyed(combatant,shield){
+ const key=combatShieldKey(shield);
+ return (typeof combatActions==='undefined'?[]:combatActions||[]).some(row=>
+  row.action_type==='parry'&&row.status==='resolved'&&String(row.combatant_id)===String(combatant?.id)&&
+  row.result?.item_key===key&&row.result?.shield_durability?.destroyed===true
+ )
+}
 function combatParryOptions(combatant){
  const profile=combatAttackProfile(combatant),out=[],seen=new Set();
  const add=(option)=>{
@@ -3673,13 +3781,15 @@ function combatParryOptions(combatant){
    .filter(ref=>ref?.kind==='shield'&&ref.itemId).map(ref=>String(ref.itemId)))
  }
  shields.forEach(shield=>{
-  if(shieldIds&&!shieldIds.has(String(shield.equipId||shield.id)))return;
+  if((shieldIds&&!shieldIds.has(String(shield.equipId||shield.id)))||combatShieldDestroyed(combatant,shield))return;
+  const master=typeof characterShieldRule==='function'&&typeof ruleShields!=='undefined'?characterShieldRule(shield):null;
+  const abs=[shield.abs,shield.absorption,shield.protection,master?.absorption,master?.abs,master?.protection].find(value=>value!=null&&value!==''&&Number.isFinite(Number(value)));
   add({
    kind:'shield',
-   key:'shield:'+(shield.equipId||shield.id||shield.name||'shield'),
+   key:combatShieldKey(shield),
    name:shield.name||'Sköld',
    fv:combatShieldSkillFv(combatant,shield),
-   abs:combatNumber(shield.abs??shield.protection,0),
+   abs:abs==null?null:Math.max(0,Math.floor(Number(abs))),
    item:shield
   })
  });
@@ -3699,7 +3809,7 @@ function combatParryOption(combatant,key){
  return options.find(option=>option.key===String(key))||null
 }
 function combatCanParryAttack(defender){
- return !!defender&&!combatCannotReact(defender)&&combatHasUnusedAction(defender)&&combatParryOptions(defender).length>0
+ return combatParryChoices(defender).length>0
 }
 async function combatExpertRoll(label,fv){
  const first=await combatRollDice([{qty:1,sides:20}],label);
@@ -3777,36 +3887,7 @@ function combatArmorAbsorption(combatant){
  return{absorption,names:[...new Set(names)]}
 }
 async function combatResolveDamage(actor,target,weapon,fullDamage=false,hitLocation=null,ignoreArmor=false){
- const damageRolls=[];
- const weaponSpec=combatParseDamageFormula(weapon?.damage,weapon?._unarmed?'1T3':'');
- if(!weaponSpec)throw new Error((weapon?.name||'Vapnet')+' saknar giltig skadetärning.');
- const bonusSpec=weapon?._spell_damage?{qty:0,sides:0,modifier:0,formula:'Ingen'}:combatDamageBonusSpec(actor);
- let weaponValue=Number(weaponSpec.modifier)||0,bonusValue=Number(bonusSpec.modifier)||0;
- if(fullDamage){
-  weaponValue+=weaponSpec.qty*weaponSpec.sides;
-  bonusValue+=bonusSpec.qty*bonusSpec.sides
- }else{
-  const specs=[];
-  if(weaponSpec.qty>0&&weaponSpec.sides>0)specs.push({kind:'weapon',qty:weaponSpec.qty,sides:weaponSpec.sides});
-  if(bonusSpec.qty>0&&bonusSpec.sides>0)specs.push({kind:'bonus',qty:bonusSpec.qty,sides:bonusSpec.sides});
-  if(specs.length){
-   const rolled=await combatRollDice(specs.map(({qty,sides})=>({qty,sides})),'Skada · '+actor.name_snapshot+' → '+target.name_snapshot);
-   let rollIndex=0;
-   for(const spec of specs){
-    let subtotal=0;const faces=[];
-    for(let i=0;i<spec.qty;i++){
-     const face=Number(rolled?.rolls?.[rollIndex++]?.value)||0;
-     faces.push(face);subtotal+=face
-    }
-    damageRolls.push({kind:spec.kind,qty:spec.qty,sides:spec.sides,faces});
-    if(spec.kind==='weapon')weaponValue+=subtotal;
-    else bonusValue+=subtotal
-   }
-  }
- }
- weaponValue=Math.max(0,Math.floor(weaponValue));
- bonusValue=Math.floor(bonusValue);
- const gross=Math.max(0,weaponValue+bonusValue);
+ const {damageRolls,weaponSpec,bonusSpec,weaponValue,bonusValue,gross}=await combatRollGrossDamage(actor,target,weapon,fullDamage);
  const armor=combatArmorAbsorption(target),ward=combatProtectionValue(target,weapon?.damage_kind||'physical');
  // Perfect attacks inflict full damage without mundane armor absorption.
  // Magical protection wards remain effective and are accounted for separately.
@@ -3856,6 +3937,52 @@ async function combatResolveDamage(actor,target,weapon,fullDamage=false,hitLocat
  combatHideMagicResultPopup();
  return result
 }
+async function combatRollGrossDamage(actor,target,weapon,fullDamage=false){
+ const damageRolls=[];
+ const weaponSpec=combatParseDamageFormula(weapon?.damage,weapon?._unarmed?'1T3':'');
+ if(!weaponSpec)throw new Error((weapon?.name||'Vapnet')+' saknar giltig skadetärning.');
+ const bonusSpec=weapon?._spell_damage?{qty:0,sides:0,modifier:0,formula:'Ingen'}:combatDamageBonusSpec(actor);
+ let weaponValue=Number(weaponSpec.modifier)||0,bonusValue=Number(bonusSpec.modifier)||0;
+ if(fullDamage){
+  weaponValue+=weaponSpec.qty*weaponSpec.sides;
+  bonusValue+=bonusSpec.qty*bonusSpec.sides
+ }else{
+  const specs=[];
+  if(weaponSpec.qty>0&&weaponSpec.sides>0)specs.push({kind:'weapon',qty:weaponSpec.qty,sides:weaponSpec.sides});
+  if(bonusSpec.qty>0&&bonusSpec.sides>0)specs.push({kind:'bonus',qty:bonusSpec.qty,sides:bonusSpec.sides});
+  if(specs.length){
+   const rolled=await combatRollDice(specs.map(({qty,sides})=>({qty,sides})),'Skada · '+actor.name_snapshot+' → '+target.name_snapshot);
+   let rollIndex=0;
+   for(const spec of specs){
+    let subtotal=0;const faces=[];
+    for(let i=0;i<spec.qty;i++){
+     const face=Number(rolled?.rolls?.[rollIndex++]?.value)||0;
+     faces.push(face);subtotal+=face
+    }
+    damageRolls.push({kind:spec.kind,qty:spec.qty,sides:spec.sides,faces});
+    if(spec.kind==='weapon')weaponValue+=subtotal;
+    else bonusValue+=subtotal
+   }
+  }
+ }
+ weaponValue=Math.max(0,Math.floor(weaponValue));
+ bonusValue=Math.floor(bonusValue);
+ const gross=Math.max(0,weaponValue+bonusValue);
+ return {damageRolls,weaponSpec,bonusSpec,weaponValue,bonusValue,gross}
+}
+// The durability roll uses damage before armor. It never writes KP or a hit location.
+async function combatCheckShieldDurability(attacker,defender,attack,option){
+ const mode=attack.result?.attack_mode||attack.source_data?.mode||'melee';
+ const weapon=combatActionWeapon(attacker,attack,mode);
+ if(!weapon||!combatParseDamageFormula(weapon.damage,weapon._unarmed?'1T3':''))return {unavailable:true};
+ const {gross,damageRolls}=await combatRollGrossDamage(attacker,defender,weapon,attack.result?.full_damage===true);
+ const excess=Math.max(0,gross-option.abs),threshold=Math.min(20,excess);
+ if(!threshold)return {gross,abs:option.abs,excess,threshold,roll:null,destroyed:false,damage_rolls:damageRolls};
+ const dice=await combatRollDice([{qty:1,sides:20}],'Sköldens tålighet · '+option.name);
+ const roll=Number(dice?.rolls?.[0]?.value);
+ if(!Number.isInteger(roll)||roll<1||roll>20)throw new Error('Sköldens tålighet gav inget giltigt T20-resultat.');
+ return {gross,abs:option.abs,excess,threshold,roll,destroyed:roll<=threshold,damage_rolls:damageRolls}
+}
 function combatDamageResultHtml(damage,spellDamage=false){
  if(!damage)return '';
  spellDamage=spellDamage||damage.spell_damage===true;
@@ -3891,11 +4018,16 @@ function combatDamageResultHtml(damage,spellDamage=false){
 }
 function combatParryResultHtml(result){
  const parry=result?.parry;if(!parry)return '';
- const meta=combatOutcomeMeta(parry.outcome);
+ const meta=combatOutcomeMeta(parry.outcome),durability=parry.shield_durability;
+ const durabilityText=durability?.unavailable?'Sköldens tålighet kunde inte avgöras':
+  durability?.roll!=null?'Sköldens tålighet: T20 '+durability.roll+' mot '+durability.threshold+
+   ' ('+durability.gross+' − '+durability.abs+' ABS) · '+(durability.destroyed?'Totalförstörd':'Höll'):'';
+
  return '<div class="combat-parry-result '+(parry.success?'success':'fail')+'">'+
   '<span>Parering · '+escAttr(parry.item_name||'Försvar')+'</span>'+
   '<b><i class="combat-result-icon" aria-hidden="true">'+meta.icon+'</i>'+escAttr(meta.label)+'</b>'+
   '<small>T20 '+parry.roll+(parry.confirmation_roll!=null?' / kontroll '+parry.confirmation_roll:'')+' mot FV '+parry.fv+'</small>'+
+  (durabilityText?'<small>'+escAttr(durabilityText)+'</small>':'')+
  '</div>'
 }
 
@@ -4338,7 +4470,7 @@ async function combatCastManualSpell(actor,action,target=null){
  const cost=combatSpellActualPsyCost(action,rolled.outcome,eg);
  await combatPayForSpell(actor,cost,action);
  const erf=await combatAwardSpellErf(actor,action,rolled.outcome);
- const result={success:rolled.success,outcome:rolled.outcome,roll:rolled.roll,
+ const result={cast_round:Number(activeCombat.round_number)||1,success:rolled.success,outcome:rolled.outcome,roll:rolled.roll,
   confirmation_roll:rolled.confirmation_roll,fv,effect_grade:eg,psy_cost:cost,
   spell_name:spellName,manual_effect:true,effect_applied:false,
   target_id:target?.id||null,target_name:target?.name_snapshot||null,
@@ -4448,7 +4580,7 @@ async function combatCastStatusSpell(actor,target,action){
  await combatPayForSpell(actor,cost,action);
  const erf=await combatAwardSpellErf(actor,action,rolled.outcome);
  const resisted=rolled.success&&action.source_data.magic_binding.requires_resistance&&action.source_data.resistance_decision==='resisted';
- const result={success:rolled.success,outcome:rolled.outcome,roll:rolled.roll,confirmation_roll:rolled.confirmation_roll,fv,effect_grade:eg,psy_cost:cost,spell_name:spellName,target_id:target.id,resisted,manual_resistance:action.source_data.magic_binding.requires_resistance};
+ const result={cast_round:Number(activeCombat.round_number)||1,success:rolled.success,outcome:rolled.outcome,roll:rolled.roll,confirmation_roll:rolled.confirmation_roll,fv,effect_grade:eg,psy_cost:cost,spell_name:spellName,target_id:target.id,resisted,manual_resistance:action.source_data.magic_binding.requires_resistance};
  if(erf)result.erf=erf;
  if(rolled.success&&!resisted){
   result.barrier=await combatResolveBeskyddarePassage(actor,target,eg);
@@ -4496,7 +4628,7 @@ async function combatCastAreaSpell(actor,action){
  const rolled=await combatExpertRoll(data.spell_name+' · '+actor.name_snapshot,fv),cost=combatSpellActualPsyCost(action,rolled.outcome,eg);
  await combatPayForSpell(actor,cost,action);
  const erf=await combatAwardSpellErf(actor,action,rolled.outcome);
- const round=Number(activeCombat.round_number)||1,result={success:rolled.success,
+ const round=Number(activeCombat.round_number)||1,result={cast_round:round,success:rolled.success,
   outcome:rolled.outcome,roll:rolled.roll,confirmation_roll:rolled.confirmation_roll,fv,
   effect_grade:eg,psy_cost:cost,spell_name:data.spell_name,area_center:center,area_radius:radius};
  if(erf)result.erf=erf;
@@ -4549,7 +4681,7 @@ async function combatResolveTestFireball(actor,target,action){
  (typeof window!=='undefined'?window.aleaAudio:null)?.play('magic.cast');
  const spellName=action.source_data?.spell_name||'Eld',eg=Math.max(1,Number(action.source_data?.effect_grade)||1),fv=Math.max(1,(Number(action.source_data?.spell_fv)||10)-2*(eg-1)),rolled=await combatExpertRoll(spellName+' · '+actor.name_snapshot+' → '+target.name_snapshot,fv);
  const outcome=rolled.outcome,success=rolled.success,fullDamage=outcome==='special'||outcome==='perfect';
- const result={success,outcome,roll:rolled.roll,confirmation_roll:rolled.confirmation_roll,fv,effect_grade:eg,psy_cost:combatSpellActualPsyCost(action,outcome,eg),spell_name:spellName,attack_mode:'ranged',full_damage:fullDamage,damage_mode:fullDamage?'full':'roll',rule_engine:'expert_skill',hit_resolved:!success};
+ const result={cast_round:Number(activeCombat.round_number)||1,success,outcome,roll:rolled.roll,confirmation_roll:rolled.confirmation_roll,fv,effect_grade:eg,psy_cost:combatSpellActualPsyCost(action,outcome,eg),spell_name:spellName,attack_mode:'ranged',full_damage:fullDamage,damage_mode:fullDamage?'full':'roll',rule_engine:'expert_skill',hit_resolved:!success};
  if(typeof combatHideMagicResultPopup==='function')combatHideMagicResultPopup();
  (typeof window!=='undefined'?window.aleaAudio:null)?.spellResult(spellName,outcome);
  await combatPayForSpell(actor,result.psy_cost,action);
@@ -4751,7 +4883,7 @@ async function combatTriggerHexEvents(actor,path,startQ,startR){
  }
 }
 async function combatRecordFullMoveAction(combatant){
- if(!combatant||!activeCombat)return;
+ if(!combatant||!activeCombat||combatSpellAttemptThisRound(combatant))return;
  const existing=combatChosenAction(combatant),def=COMBAT_PRIMARY_ACTIONS.find(item=>item.key==='move_full');
  if(!def)return;
  const round=Number(activeCombat.round_number)||1;
@@ -5785,6 +5917,7 @@ function combatSpellResultHtml(action){
       ' data-focus-x="'+artX+'" data-focus-y="'+artY+'" data-zoom="'+artZoom+'" aria-hidden="true"><img alt="" hidden></div>':'')+
     '<div class="combat-spell-effect-label"><span aria-hidden="true">✦</span> EFFEKT</div>'+ 
    '<div class="combat-spell-outcome-note">'+escAttr(note)+'</div>'+
+   (Number.isSafeInteger(result.cast_round)?'<div class="combat-spell-rule-note" aria-label="Slag och PSY">'+escAttr(combatSpellRollDetail(action))+'</div>':'')+
    (result.healing_target_id?'<div class="combat-spell-heal-result"><b>HELA · '+escAttr(result.target_name||combatants.find(c=>String(c.id)===String(result.healing_target_id))?.name_snapshot||'—')+'</b>'+
     (result.healing_applied?'<div class="combat-heal-total">+'+escAttr(result.healing_restored??0)+' KP återställda</div>'+
       '<span>Läkningsvärde '+escAttr(result.healing_amount??'—')+' KP · '+escAttr(result.kp_before??'—')+' → '+escAttr(result.kp_after??'—')+' / '+escAttr(result.kp_max??'—')+' KP</span>':
@@ -5969,13 +6102,22 @@ function combatMagicConfirmHtml(actor,action,casting,readyRound,currentRound){
   (casting?'<button type="button" class="btn combat-action-cancel combat-cancel-spell" onclick="combatCancelPreparedSpell(\''+escAttr(actor.id)+'\')">Avbryt besvärjelse</button>':'')+
   '</div>';
 }
+function combatSpellRollDetail(action){
+ const result=action.result||{},fv=Number(action.source_data?.spell_fv)||10,eg=Number(result.effect_grade);
+ if(!Number.isFinite(result.roll)||!Number.isFinite(result.fv)||!Number.isFinite(eg))return 'Färdighetsslag genomfört';
+ const modifier=Math.max(0,2*(eg-1));
+ return 'T20 '+result.roll+' mot '+result.fv+' · FV '+fv+(modifier?' − '+modifier:'')+' (EG '+eg+')'+
+  (Number.isFinite(result.psy_cost)?' · '+result.psy_cost+' PSY':'')+
+  (result.resisted?' · Målet motstod':result.antimagic?.reflected?' · Reflekterad av Antimagi':
+    result.blocked_by_beskyddare?' · Stoppad av Beskyddare':'');
+}
 function combatSpellCastPanelHtml(){
  const actor=combatActiveActor();
  if(!actor)return '';
  // A spell panel belongs only to the active combatant's own selected action.
  // Never reuse another caster's last result when a new turn has no action.
  // combatChosenAction already retains this actor's unfinished spell across SR.
- const action=combatChosenAction(actor);
+ const action=combatSpellAttemptThisRound(actor)||combatChosenAction(actor);
  if(!action||String(action.combatant_id)!==String(actor.id)||
     combatActionDefinition(action)?.key!=='spell_cast'||
     !action.source_data?.spell_prepared)return '';
@@ -6394,6 +6536,9 @@ function combatTurnEquipmentHtml(combatant){
    if(!seenKeys.has(key)){shownWeapons.push({item,rule});seenKeys.add(key)}
    return imageTile('weapon',label,item,item.imageOverridePath||rule?.image_path||item.image_path,false,null,cropValue(rule,item));
   }
+  if(kind==='shield'&&item&&combatShieldDestroyed(combatant,item)){
+   return imageTile('empty',label,{name:(item.name||'Sköld')+' · totalförstörd'},null)
+  }
   if(kind==='shield'&&item){const rule=shieldRule(item);return imageTile('shield',label,item,item.imageOverridePath||rule?.image_path||item.image_path,false,null,cropValue(rule,item));}
   if(kind==='equipment'&&item){
    const catalog=window.aleaEquipmentCatalog;
@@ -6572,6 +6717,7 @@ function combatTurnPanelHtml(){
  const actionOpen=String(combatActionMenuId||'')===String(actor.id);
  const otherOpen=actionOpen&&combatActionMenuKind==='other',magicOpen=actionOpen&&combatActionMenuKind==='magic';
  const canMove=!defeated&&!combatCannotMove(actor)&&combatCanPlanMovement(actor),canAction=!defeated&&!combatCannotAct(actor)&&combatCanUseActionMenu(actor),canEnd=!defeated&&combatCanEndTurn(actor);
+ const canOtherAction=canAction&&!combatShieldReactionUsed(actor);
  const moveTitle=planning?((Number(combatMovementPlan?.cost)||0)>0?'Lås förflyttning':'Avbryt förflyttning'):'Planera förflyttning';
  const maximum=combatMovementMaximum(actor),remaining=combatMovementBudget(actor),spent=Math.max(0,maximum-remaining);
  const kpCurrent=actor.current_kp==null?'—':actor.current_kp,kpMax=actor.max_kp==null?'—':actor.max_kp;
@@ -6588,12 +6734,12 @@ function combatTurnPanelHtml(){
    '<div class="combat-turn-actions">'+
     '<div class="combat-row-tool combat-turn-action-tool move-tool"><button type="button" class="combat-row-tool-btn combat-row-move'+(state.key==='move'?' active':'')+'" title="'+moveTitle+'" aria-label="'+moveTitle+'" onclick="combatMovementButton(event,\''+actor.id+'\')" '+(!canMove?'disabled':'')+'><img class="combat-row-tool-icon" src="./assets/combat-actions/movement.svg?v=0.33.79" alt="" aria-hidden="true"></button></div>'+
     '<div class="combat-row-tool combat-turn-action-tool attack-tool"><button type="button" class="combat-row-tool-btn combat-row-attack'+(state.key==='attack'?' active':'')+(attackChosen?' chosen':'')+'" title="Attack" aria-label="Attack" onclick="combatAttackButton(event,\''+actor.id+'\')" '+(!canAction?'disabled':'')+'><img class="combat-row-tool-icon" src="./assets/combat-actions/attack.svg?v=0.33.79" alt="" aria-hidden="true"></button>'+combatRowAttackMenuHtml(actor)+'</div>'+
-    '<div class="combat-row-tool combat-turn-action-tool magic-tool"><button type="button" class="combat-row-tool-btn combat-row-magic'+(state.key==='spell'?' active':'')+(magicChosen?' chosen':'')+'" title="'+(combatChosenAction(actor)?.source_data?.spell_prepared?'Slunga besvärjelse':'Förbered besvärjelse')+'" aria-label="Magi" aria-controls="combatActionPanel" aria-expanded="'+(magicChosen?'true':'false')+'" onclick="combatMagicButton(event,\''+actor.id+'\')" '+(!canAction?'disabled':'')+'><span class="combat-magic-glyph" aria-hidden="true">✦</span></button></div>'+
-    '<div class="combat-row-tool combat-turn-action-tool action-tool"><button type="button" class="combat-row-tool-btn combat-row-action'+(state.key==='other'||otherOpen?' active':'')+(otherChosen?' chosen':'')+'" title="Andra handlingar" aria-label="Andra handlingar" aria-controls="combatActionPanel" aria-expanded="'+(otherOpen||otherChosen?'true':'false')+'" onclick="toggleCombatOtherActionsMenu(event,\''+actor.id+'\')" '+(!canAction?'disabled':'')+'><img class="combat-row-tool-icon" src="./assets/combat-actions/other-actions.svg?v=0.33.79" alt="" aria-hidden="true"></button></div>'+
+    '<div class="combat-row-tool combat-turn-action-tool magic-tool"><button type="button" class="combat-row-tool-btn combat-row-magic'+(state.key==='spell'?' active':'')+(magicChosen?' chosen':'')+'" title="'+(combatChosenAction(actor)?.source_data?.spell_prepared?'Slunga besvärjelse':'Förbered besvärjelse')+'" aria-label="Magi" aria-controls="combatActionPanel" aria-expanded="'+(magicChosen?'true':'false')+'" onclick="combatMagicButton(event,\''+actor.id+'\')" '+(!canOtherAction?'disabled':'')+'><span class="combat-magic-glyph" aria-hidden="true">✦</span></button></div>'+
+    '<div class="combat-row-tool combat-turn-action-tool action-tool"><button type="button" class="combat-row-tool-btn combat-row-action'+(state.key==='other'||otherOpen?' active':'')+(otherChosen?' chosen':'')+'" title="Andra handlingar" aria-label="Andra handlingar" aria-controls="combatActionPanel" aria-expanded="'+(otherOpen||otherChosen?'true':'false')+'" onclick="toggleCombatOtherActionsMenu(event,\''+actor.id+'\')" '+(!canOtherAction?'disabled':'')+'><img class="combat-row-tool-icon" src="./assets/combat-actions/other-actions.svg?v=0.33.79" alt="" aria-hidden="true"></button></div>'+
     '<div class="combat-row-tool combat-turn-action-tool end-tool"><button type="button" class="combat-row-tool-btn combat-row-end" title="Avsluta drag" aria-label="Avsluta drag" onclick="endCombatTurn(event,\''+actor.id+'\')" '+(!canEnd?'disabled':'')+'><img class="combat-row-tool-icon" src="./assets/combat-actions/end-round.svg?v=0.33.79" alt="" aria-hidden="true"></button></div>'+
    '</div>'+
   '</div>'+
-  '<div class="combat-turn-stats"><div class="combat-equipment-mount">'+combatMountToggleHtml(actor)+'</div>'+combatTurnEquipmentHtml(actor)+'</div>'+
+  '<div class="combat-turn-stats">'+combatTurnEquipmentHtml(actor)+'</div>'+
  '</div>'
 }
 // KROKODIL: strongest matching ward protects from matching damage kind.
@@ -7509,7 +7655,10 @@ function renderCombat(){
  }
  if(sub)sub.textContent=activeCombat.name||'Aktiv strid';
  if(activeCombat.status==='completed'){
-  body.innerHTML='<div class="combat-finished-shell"><div class="combat-finished-actions"><button class="btn" type="button" onclick="closeCombat()" aria-label="Stäng avslutad strid och återgå till föregående vy">← Stäng stridsvyn</button></div><div id="combatGmControls" class="combat-gm-controls hidden"></div>'+
+  const returnToAdventure=typeof window.aleaCloseEncounterReport==='function';
+  const closeLabel=returnToAdventure?'Tillbaka till utforskning':'Stäng stridsvyn';
+  const closeAction=returnToAdventure?'aleaCloseEncounterReport()':'closeCombat()';
+  body.innerHTML='<div class="combat-finished-shell"><div class="combat-finished-actions"><button class="btn" type="button" data-combat-close-report onclick="'+closeAction+'">'+closeLabel+'</button></div><div id="combatGmControls" class="combat-gm-controls hidden"></div>'+
    (window.combatCompletedSummaryHtml?.(activeCombat)||'<p>Striden är avslutad.</p>')+'</div>';
   renderCombatGmControls();return;
  }

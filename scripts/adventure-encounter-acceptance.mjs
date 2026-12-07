@@ -40,9 +40,11 @@ export async function compareCombatPanels(browser,origin,output){
           if(opts.method==='PATCH')Object.assign(fight,payload);
           return [fight];
         }
-        if(table==='rpc/combat_finish_and_recover'){
+        if(table==='rpc/combat_finish_and_recover_with_reason'){
           assert.equal(payload.p_combat_id,fight.id);
+          assert.equal(payload.p_reason,'interrupted');
           fight.status='completed';
+          fight.settings={...fight.settings,finish_reason:payload.p_reason};
           return {spent:0,recovered:0};
         }
         if(table==='combatants'){
@@ -87,7 +89,7 @@ export async function compareCombatPanels(browser,origin,output){
           iframe.id='nativeEncounterFixture';iframe.style='position:fixed;inset:0;width:100vw;height:100vh;background:#15110c;z-index:9999';
           window.aleaAdventureEncounterContext=child=>child===iframe.contentWindow?{
             id:fight.id,gm,map,scope:'campaign_id=eq.'+fight.campaign_id+'&session_id=eq.'+fight.session_id+'&map_id=eq.'+map.id,
-            visibleFigures:()=>actors.filter(a=>a.visible_to_players).map(a=>a.source_instance_key),finishing:()=>{},refresh:()=>{}
+            visibleFigures:()=>actors.filter(a=>a.visible_to_players).map(a=>a.source_instance_key),finishing:()=>{},refresh:()=>{},holdReport:()=>true,closeReport:()=>iframe.remove()
           }:null;
           document.body.append(iframe);iframe.src='?view=adventure-encounter';
         },{map,fight,actors,gm});
@@ -160,7 +162,7 @@ export async function compareCombatPanels(browser,origin,output){
       hero.state.attack_profile={weapons:[{id:'sword',name:'Svärd',category:'melee',fv:15,damage:'1T6'}]};
       defender.state.attack_profile={shields:[{id:'shield',name:'Sköld',fv:15,abs:5}]};
       await frame.evaluate(async({id,roll})=>{
-        window.combatRollDice=async()=>({rolls:[{value:roll}]});
+        window.combatRollDice=async(_specs,label)=>({rolls:[{value:label?.startsWith('Skada ·')?4:roll}]});
         await loadActiveCombat(id);
       },{id:fight.id,roll:embedded?9:8});
       await frame.locator('.combat-row-attack').click();
@@ -176,8 +178,40 @@ export async function compareCombatPanels(browser,origin,output){
         await chooseCombatParry(pending.defender.id,pending.attack.id,pending.options[0].key);
       });
       assert.equal(attack.result.parry_decision,'parried');
+      assert.equal(attack.result.parry.shield_durability.roll,null,'damage below shield ABS does not roll durability');
       assert.equal(log.filter(r=>r.event_type==='attack').length,1);
       assert.equal(log.filter(r=>r.event_type==='parry').length,1);
+      const heroAttackId=attack.id;
+      const heroAttackResult=structuredClone(attack.result);
+      const striker=actors[4];
+      [striker.q,defender.q]=[defender.q,striker.q];
+      [striker.r,defender.r]=[defender.r,striker.r];
+      fight.active_actor_id=striker.id;
+      hero.state.attack_profile.shields=[{id:'shield',name:'Medelstor sköld',fv:13,abs:5}];
+      striker.state.attack_profile={weapons:[{id:'npc-blade',name:'Kortsvärd',category:'melee',fv:15,damage:'7'}]};
+      await frame.evaluate(async id=>{
+        window.combatRollDice=async(_specs,label)=>({rolls:[{value:label?.startsWith('Sköldens tålighet')?2:8}]});
+        await loadActiveCombat(id);
+      },fight.id);
+      await frame.locator('.combat-row-attack').click();
+      await frame.waitForFunction(()=>combatChosenAction(combatActiveActor())?.status==='planned');
+      await frame.locator('.combatant-card[data-combatant-id="'+hero.id+'"]').click();
+      await frame.evaluate(()=>combatAttackButton(null,combatActiveActor().id));
+      const shield=frame.locator('.combat-defense-choice.shield');
+      const weapon=frame.locator('.combat-defense-choice.weapon');
+      assert.ok(await weapon.isDisabled(),'weapon cannot also parry after an attack');
+      await shield.click();
+      await frame.waitForFunction(()=>combatActions.some(row=>row.slot_key==='shield_parry'&&row.status==='resolved'));
+      assert.deepEqual(actions.find(row=>row.id===heroAttackId).result,heroAttackResult);
+      assert.equal(actions.filter(row=>row.slot_key==='shield_parry').length,1);
+      const reaction=actions.find(row=>row.slot_key==='shield_parry');
+      assert.deepEqual(reaction.result.shield_durability,{gross:7,abs:5,excess:2,threshold:2,roll:2,destroyed:true,damage_rolls:[]});
+      assert.equal(hero.current_kp,18,'shield durability alone must not change KP');
+      assert.equal(log.filter(row=>row.event_type==='parry'&&row.message.includes('totalförstörs')).length,1);
+      const shieldAvailable=await frame.evaluate(id=>combatParryOptions(combatants.find(row=>row.id===id))
+        .some(option=>option.kind==='shield'),hero.id);
+      assert.equal(shieldAvailable,false,'a broken shield is not offered again after reload');
+
       await frame.locator('#combatBody .slcb-toggle').click();
       await frame.locator('#combatBody .combat-stop-btn').click();
       await frame.locator('#appConfirmOk').click();

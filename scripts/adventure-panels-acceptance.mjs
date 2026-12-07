@@ -28,7 +28,7 @@ async function scenario(mobile) {
   // Resume a saved, partly spent round. Resetting to the defaults must be detectable.
   const hex = {round:0,paused:3,epoch:0,prefs:{grid:'hidden'},budgets:{[hero.id]:{max:18,spent:8}}};
   const clients = [];
-  let nativeFight=null,nativePaused=false,starts=0,actors=[];
+  let nativeFight=null,nativePaused=false,starts=0,actors=[],finishCount=0,finishedSettings=null;
   let failNextResume=true,pauseCommits=0;
   const config = {version:1,darkness:0,pixelsPerMeter:25,lights:[],geometry:[],freeSight:null};
   async function client(manager) {
@@ -68,6 +68,11 @@ async function scenario(mobile) {
         actors=values.p_actors.map(a=>({...a,source_instance_key:a.figure_id}));
         starts++;nativeFight=randomUUID();hex.round=0;hex.paused=0;
         await notifyOthers();return nativeFight;
+      }
+      if(key==='rpc/combat_finish_and_recover_with_reason'){
+        assert.ok(manager);assert.equal(values.p_combat_id,nativeFight);assert.equal(values.p_reason,'party_fled');
+        finishCount++;finishedSettings={rows:30,finish_reason:values.p_reason};
+        await notifyOthers();return {allowed:false};
       }
       if(key==='rpc/set_adventure_encounter_paused'){
         assert.ok(manager);assert.equal(values.p_encounter,nativeFight);
@@ -109,9 +114,12 @@ async function scenario(mobile) {
       }
       if(key.startsWith('combat_instances?')){
         if(key.includes('select=id,campaign_id,session_id,map_id,status'))return parallelFight?[parallelFight]:[];
-        if(key.includes('settings->>origin=eq.adventure'))return nativeFight && !key.includes('status=eq.completed')?[{id:nativeFight,status:nativePaused?'paused':'active'}]:[];
+        if(key.includes('settings->>origin=eq.adventure'))return nativeFight && !finishedSettings && !key.includes('status=eq.completed')?[{id:nativeFight,status:nativePaused?'paused':'active'}]:[];
         const query=new URLSearchParams(key.split('?')[1]);
-        if(nativeFight && query.get('id')==='eq.'+nativeFight)return [{id:nativeFight,round_number:1,status:nativePaused?'paused':'active',active_actor_id:actors[0].id,settings:{rows:30}}];
+        if(nativeFight && query.get('id')==='eq.'+nativeFight){
+          if(opts.method==='PATCH'){assert.ok(manager);if(finishedSettings && values.settings?.end_summary)finishedSettings=values.settings;return [];}
+          return [{id:nativeFight,name:'Kryptstrid',round_number:1,status:finishedSettings?'completed':nativePaused?'paused':'active',active_actor_id:actors[0].id,settings:finishedSettings||{rows:30}}];
+        }
         assert.equal(query.get('map_id'),'eq.'+map.id);
         assert.equal(query.get('session_id'),'eq.'+session.id);
         assert.equal(query.get('campaign_id'),'eq.'+session.campaign_id);
@@ -360,7 +368,7 @@ async function scenario(mobile) {
     for(const {page} of clients){
       await page.locator('.adventure-encounter-frame').waitFor();
       await page.evaluate(()=>window.aleaAdventureFigures.refresh());
-      assert.equal(await page.locator('.adventure-encounter-frame').count(),1);
+      assert.equal(await page.locator('.adventure-encounter-frame').count(),1,await page.locator('#adventureFigureStatus').innerText());
       assert.ok(await page.locator('#mapViewport').isVisible());
       assert.ok(await page.locator('.adventure-camera-tools').isVisible());
       const overlay=page.frameLocator('.adventure-encounter-frame').locator('.combat-map-svg');
@@ -405,6 +413,30 @@ async function scenario(mobile) {
     await confirmation.getByRole('button',{name:'Avbryt'}).click();
     assert.ok(await gm.page.locator('.adventure-encounter-frame').isVisible());
     assert.equal(pauseCommits,2);
+    assert.equal(finishCount,0);
+    if(mobile){
+      await button('exploration').click();
+      await gm.page.getByRole('button',{name:'Pausa och utforska'}).click();
+      await gm.page.locator('.adventure-encounter-frame').waitFor({state:'hidden'});
+    }
+    const finishPanel=gm.page.frameLocator('.adventure-encounter-frame');
+    if(mobile){
+      if(!await gm.page.getByRole('button',{name:'Avsluta pausad strid',exact:true}).isVisible())await toggle.click();
+      await gm.page.getByRole('button',{name:'Avsluta pausad strid',exact:true}).click();
+    }else{
+      await button('exploration').click();
+      await gm.page.getByRole('button',{name:'Avsluta strid',exact:true}).click();
+    }
+    await confirmation.getByRole('combobox',{name:'Hur slutade striden?'}).selectOption('party_fled');
+    await confirmation.locator('#appConfirmOk').click();
+    const end=finishPanel.getByRole('button',{name:'Tillbaka till utforskning'});
+    await end.waitFor();
+    await gm.page.evaluate(()=>window.aleaAdventureFigures.refresh());
+    assert.equal(await end.isVisible(),true);
+    assert.ok((await finishPanel.locator('.combat-finish-report').innerText()).includes('Äventyrarna flyr'));
+    assert.equal(await player.page.locator('.adventure-encounter-frame').count(),0);
+    assert.equal(finishCount,1);
+    await end.click();
     nativeFight=null;
     for(const {page} of clients){
       await page.evaluate(()=>window.aleaAdventureFigures.refresh());

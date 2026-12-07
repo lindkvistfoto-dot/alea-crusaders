@@ -7723,6 +7723,7 @@ body:has(#home:not(.hidden)) #aleaSoundboard{display:none!important}
  opacity:1;
  animation:combatHitCameraReveal 1.28s cubic-bezier(.22,.78,.22,1) both;
 }
+.combat-hit-art-pending > .combat-hit-model-stage,
 .combat-hit-art-loaded > .combat-hit-model-stage{
  visibility:hidden;
 }

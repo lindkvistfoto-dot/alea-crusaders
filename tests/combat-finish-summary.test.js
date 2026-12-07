@@ -5,7 +5,7 @@ import { runInNewContext } from 'node:vm';
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 const src = read('features/combat/summary.js');
 const window = {};
-runInNewContext(src, { window, console, Date });
+runInNewContext(src, { window, console, Date, combatCanManage:()=>true });
 const summarize = window.combatCreateSummarySnapshot;
 const render = window.combatCompletedSummaryHtml;
 
@@ -33,7 +33,7 @@ describe('Stop combat and after-action report', () => {
     expect(runtime).toContain('id="combatStopBtn"');
     expect(runtime).toContain('onclick="combatFinishAndRecover()"');
     expect(runtime).toContain('id="combatStopBtn"');
-    expect(runtime).toContain("await dbJson('rpc/combat_finish_and_recover'");
+    expect(runtime).toContain("await dbJson('rpc/combat_finish_and_recover_with_reason'");
     expect(runtime).toContain("await window.combatPersistFinishedSummary(combatId,result)");
     expect(runtime).toContain("if(activeCombat.status==='completed')");
   });
@@ -72,4 +72,12 @@ describe('Stop combat and after-action report', () => {
     expect(runtime).toContain("status=eq.completed&select=*&order=updated_at.desc&limit=1");
     expect(read('index.html')).toContain('features/combat/summary.js');
   });
+});
+
+test('shows the durable finish reason before generating a report and independently of winner', () => {
+  const instance={...combat,settings:{finish_reason:'party_fled',finish_recovery_allowed:false}};
+  expect(render(instance)).toContain('Äventyrarna flyr');
+  const end_summary=summarize(instance,fighters,[],[],[]);
+  expect(end_summary).toMatchObject({finishReason:'party_fled',winner:'heroes',recoveryAllowed:false});
+  expect(render({...instance,settings:{...instance.settings,end_summary}})).toContain('Äventyrarna flyr');
 });

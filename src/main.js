@@ -69,7 +69,7 @@ window.combatHitLocationFigureHtml=function(hitLocation){
  const cameraStyle='--hit-scale:'+camera.scale+';--hit-tx:'+camera.tx+'%;--hit-ty:'+camera.ty+'%';
  const race=String(hitLocation?.race||'Människa');
  const gender=String(hitLocation?.gender||'Man');
- return '<div class="combat-hit-image-switch" style="'+cameraStyle+'">'+legacy+
+ return '<div class="combat-hit-image-switch combat-hit-art-pending" style="'+cameraStyle+'">'+legacy+
   '<img class="combat-hit-art-image" data-hit-part="'+transparentHitEscAttr(part)+
   '" data-hit-race="'+transparentHitEscAttr(race)+
   '" data-hit-gender="'+transparentHitEscAttr(gender)+
