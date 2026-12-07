@@ -535,7 +535,7 @@ export async function enterEmbeddedEncounter(){
     combatRuntimeMapMeta={width:context.map.width,height:context.map.height,name:context.map.name};
     combatRuntimeMapError='';
   };
-  document.body.classList.add('adventure-encounter-document');
+  document.documentElement.classList.add('adventure-encounter-document');
   document.querySelectorAll('main > section').forEach(el=>el.classList.toggle('hidden',el.id!=='combatPage'));
   const finish=combatFinishAndRecover;
   window.combatFinishAndRecover=async()=>{

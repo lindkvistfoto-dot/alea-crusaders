@@ -6593,7 +6593,7 @@ function combatTurnPanelHtml(){
     '<div class="combat-row-tool combat-turn-action-tool end-tool"><button type="button" class="combat-row-tool-btn combat-row-end" title="Avsluta drag" aria-label="Avsluta drag" onclick="endCombatTurn(event,\''+actor.id+'\')" '+(!canEnd?'disabled':'')+'><img class="combat-row-tool-icon" src="./assets/combat-actions/end-round.svg?v=0.33.79" alt="" aria-hidden="true"></button></div>'+
    '</div>'+
   '</div>'+
-  '<div class="combat-turn-stats"><div class="combat-equipment-mount">'+combatMountToggleHtml(actor)+'</div>'+combatTurnEquipmentHtml(actor)+'</div>'+
+  '<div class="combat-turn-stats">'+combatTurnEquipmentHtml(actor)+'</div>'+
  '</div>'
 }
 // KROKODIL: strongest matching ward protects from matching damage kind.
