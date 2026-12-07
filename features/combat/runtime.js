@@ -2345,7 +2345,8 @@ async function rollCombatAttack(actorId,targetId){
    await combatReloadAmmoCharacter(actor);
   }
   await combatResolveAttackAction(actor,target,action,weapon,info.mode);
-  await loadActiveCombat(null,{preserveSelectedTarget:true})
+  await loadActiveCombat(null,{preserveSelectedTarget:true});
+  return true
  }catch(error){
   if(consumed){
    try{
@@ -3102,7 +3103,11 @@ let combatRoundClosePrompt=false;
 async function endCombatTurn(event,combatantId){
  event?.stopPropagation?.();
  const actor=combatActiveActor();
- if(!actor||String(actor.id)!==String(combatantId)||!combatCanEndTurn(actor))return;
+ if(!actor||String(actor.id)!==String(combatantId))return;
+ if(!combatCanEndTurn(actor)){
+  if(combatOwnsElementalTurn(actor)&&!combatIsMovementPlanning(actor))return elementalSend({kind:'end'});
+  return;
+ }
  combatCloseRowActionMenu();combatMovementPlan=null;
  const order=combatTurnOrderIds();
  if(!order.length)return;
@@ -3121,7 +3126,7 @@ async function endCombatTurn(event,combatantId){
   finally{combatRoundClosePrompt=false}
   if(activeCombat?.id!==combatId || Number(activeCombat.round_number)!==currentRound ||
     !combatCanEndTurn(combatActiveActor()) || combatActiveActor()?.id!==actor.id)return;
-  if(choice==='finish'){await window.combatFinishAndRecover();return}
+  if(choice==='finish'){await window.combatFinishAndRecover();return activeCombat?.status==='completed'}
   if(choice!=='continue')return;
  }
  const undoSnapshot=await window.combatUndoBeforeActorAction?.();
@@ -3151,7 +3156,7 @@ async function endCombatTurn(event,combatantId){
    await combatRollAndApplyInitiative(combatId,{roundNumber:round});
    await loadActiveCombat(combatId);
    try{await window.combatUndoAfterTurnAdvanced?.(undoSnapshot)}catch(undoError){console.warn('Kunde inte uppdatera ångra-checkpoint efter turbyte',undoError)}
-   return
+   return true
   }
   await dbJson('combat_instances?id=eq.'+encodeURIComponent(combatId),{
    method:'PATCH',headers:{'Prefer':'return=minimal'},
@@ -3159,6 +3164,7 @@ async function endCombatTurn(event,combatantId){
   });
   await loadActiveCombat(combatId);
   try{await window.combatUndoAfterTurnAdvanced?.(undoSnapshot)}catch(undoError){console.warn('Kunde inte uppdatera ångra-checkpoint efter turbyte',undoError)}
+  return true
  }catch(error){
   console.error('Kunde inte avsluta draget',error);
   alert('Kunde inte avsluta draget: '+(error?.message||error))
@@ -3434,7 +3440,7 @@ function combatIsMovementPlanning(combatant){
  return !!combatant&&String(combatMovementPlan?.combatantId||'')===String(combatant.id)
 }
 function combatCanPlanMovement(combatant){
- return !!combatant&&combatCanManage()&&combatIsActiveTurn(combatant)&&activeCombat?.status==='active'&&activeCombat?.phase==='movement'&&!combatCannotMove(combatant)&&combatMovementBudget(combatant)>0
+ return !!combatant&&(combatCanManage()||(combatOwnsElementalTurn(combatant)&&!elementalRequest&&!combatPendingParryOpportunity()&&!combatPendingAntimagic()))&&combatIsActiveTurn(combatant)&&activeCombat?.status==='active'&&activeCombat?.phase==='movement'&&!combatCannotMove(combatant)&&combatMovementBudget(combatant)>0
 }
 function combatMovementOccupied(combatant,q,r,facing=combatFootprintFacing(combatant)){
  const proposal={...combatant,q,r,state:{...(combatant?.state||{}),footprint:{shape:combatFootprintShape(combatant),facing}}};
@@ -5028,6 +5034,7 @@ async function commitCombatMovementPlan(){
  if(combatMovementCommitting||!actor||!plan||!combatCanPlanMovement(actor))return;
  const q=Number(plan.q),r=Number(plan.r),cost=Number(plan.cost)||0;
  if(cost<=0||!combatFootprintCanStand(actor,q,r))return;
+ if(combatOwnsElementalTurn(actor)){combatMovementPlan=null;return elementalSend({kind:'move',q,r})}
  const route=combatMovementHexPath(actor,q,r);
  if(!route||route.cost!==cost)throw new Error('Förflyttningens väg stämmer inte längre. Försök igen.');
  const fromQ=Number(actor.q)||0,fromR=Number(actor.r)||0;
@@ -5048,7 +5055,8 @@ async function commitCombatMovementPlan(){
   combatMovementPlan=null;
   await combatTriggerHexEvents(actor,route.path,fromQ,fromR);
   await loadActiveCombat();
-  if(moved.interrupted)alert('Förflyttningen avbröts eftersom kombatanten nedkämpades i ett effektområde.')
+  if(moved.interrupted)alert('Förflyttningen avbröts eftersom kombatanten nedkämpades i ett effektområde.');
+  return true
  }catch(error){
   console.error('Kunde inte låsa förflyttning',error);
   alert('Kunde inte låsa förflyttningen: '+(error?.message||error))
@@ -7015,7 +7023,7 @@ function combatTurnPanelHtml(){
  const attackChosen=chosenDef?.key==='attack',magicChosen=chosenDef?.key==='spell_cast',otherChosen=!!chosenDef&&!attackChosen&&!magicChosen;
  const actionOpen=String(combatActionMenuId||'')===String(actor.id);
  const otherOpen=actionOpen&&combatActionMenuKind==='other',magicOpen=actionOpen&&combatActionMenuKind==='magic';
- const canMove=!defeated&&!combatCannotMove(actor)&&combatCanPlanMovement(actor),canAction=!defeated&&!combatCannotAct(actor)&&combatCanUseActionMenu(actor),canEnd=!defeated&&combatCanEndTurn(actor);
+ const canMove=!defeated&&!combatCannotMove(actor)&&combatCanPlanMovement(actor),canAction=!defeated&&!combatCannotAct(actor)&&combatCanUseActionMenu(actor),canEnd=!defeated&&(combatCanEndTurn(actor)||(combatOwnsElementalTurn(actor)&&!elementalRequest&&!planning&&!combatPendingParryOpportunity()&&!combatPendingAntimagic()));
  const canOtherAction=canAction&&!combatShieldReactionUsed(actor);
  const moveTitle=planning?((Number(combatMovementPlan?.cost)||0)>0?'Lås förflyttning':'Avbryt förflyttning'):'Planera förflyttning';
  const maximum=combatMovementMaximum(actor),remaining=combatMovementBudget(actor),spent=Math.max(0,maximum-remaining);
@@ -7031,7 +7039,7 @@ function combatTurnPanelHtml(){
     (showVitals?'<div><span>KP</span><b>'+kpCurrent+'/'+kpMax+'</b><div class="combat-vital-meter"><i class="combat-vital-fill kp" style="width:'+combatTurnVitalPercent(kpCurrent,kpMax)+'%"></i></div></div>'+
     '<div><span>PSY</span><b>'+psyCurrent+'/'+psyMax+'</b><div class="combat-vital-meter"><i class="combat-vital-fill psy" style="width:'+combatTurnVitalPercent(psyCurrent,psyMax)+'%"></i></div></div>':'')+
    '</div>'+
-   '<div class="combat-turn-actions">'+
+   '<div class="combat-turn-actions"'+(canManage&&elementalExecutionFight===activeCombat.id?' inert':'')+'>'+
     '<div class="combat-row-tool combat-turn-action-tool move-tool"><button type="button" class="combat-row-tool-btn combat-row-move'+(state.key==='move'?' active':'')+'" title="'+moveTitle+'" aria-label="'+moveTitle+'" onclick="combatMovementButton(event,\''+actor.id+'\')" '+(!canMove?'disabled':'')+'><img class="combat-row-tool-icon" src="./assets/combat-actions/movement.svg?v=0.33.79" alt="" aria-hidden="true"></button></div>'+
     '<div class="combat-row-tool combat-turn-action-tool attack-tool"><button type="button" class="combat-row-tool-btn combat-row-attack'+(state.key==='attack'?' active':'')+(attackChosen?' chosen':'')+'" title="Attack" aria-label="Attack" onclick="combatAttackButton(event,\''+actor.id+'\')" '+(!canAction?'disabled':'')+'><img class="combat-row-tool-icon" src="./assets/combat-actions/attack.svg?v=0.33.79" alt="" aria-hidden="true"></button>'+combatRowAttackMenuHtml(actor)+'</div>'+
     '<div class="combat-row-tool combat-turn-action-tool magic-tool"><button type="button" class="combat-row-tool-btn combat-row-magic'+(state.key==='spell'?' active':'')+(magicChosen?' chosen':'')+'" title="'+(combatChosenAction(actor)?.source_data?.spell_prepared?'Slunga besvärjelse':'Förbered besvärjelse')+'" aria-label="Magi" aria-controls="combatActionPanel" aria-expanded="'+(magicChosen?'true':'false')+'" onclick="combatMagicButton(event,\''+actor.id+'\')" '+(!canOtherAction?'disabled':'')+'><span class="combat-magic-glyph" aria-hidden="true">✦</span></button></div>'+
@@ -7039,6 +7047,7 @@ function combatTurnPanelHtml(){
     '<div class="combat-row-tool combat-turn-action-tool end-tool"><button type="button" class="combat-row-tool-btn combat-row-end" title="Avsluta drag" aria-label="Avsluta drag" onclick="endCombatTurn(event,\''+actor.id+'\')" '+(!canEnd?'disabled':'')+'><img class="combat-row-tool-icon" src="./assets/combat-actions/end-round.svg?v=0.33.79" alt="" aria-hidden="true"></button></div>'+
    '</div>'+
   '</div>'+
+  elementalTurnPanelHtml(actor)+
   '<div class="combat-turn-stats">'+combatTurnEquipmentHtml(actor)+'</div>'+
  '</div>'
 }
@@ -7816,6 +7825,150 @@ function combatElementalSummonDefinition(name){
 function combatIsFireElementalSummonName(name){
  return combatElementalSummonDefinition(name)?.element==='eld'
 }
+// Players send intent only. An explicitly armed SL view runs the ordinary
+// engine; it never replays a claim after a lost response or tab closure.
+let elementalRelayCombat=null,elementalExecutionFight=null,elementalRelayBusy=false,elementalRequest=null,elementalRequestText='';
+const elementalTurnLabels={move:'Förflyttning',attack:'Attack',end:'Avsluta drag'};
+function combatTurnIsSummon(actor){
+ return !!actor&&actor.source_type==='npc'&&actor.visible_to_players===true&&
+  String(actor.source_instance_key||'').startsWith('summon:')&&actor.state?.summon_controller==='summoner'&&
+  Boolean(actor.state?.summoner_id)&&Object.values(ELEMENTAL_SUMMON_TEMPLATES).some(t=>t.key===actor.state?.summon_template_key)
+}
+function combatOwnsElementalTurn(actor){
+ const uid=activeUser()?.id;
+ return !combatCanManage()&&Boolean(uid)&&combatTurnIsSummon(actor)&&String(actor.controller_user_id)===String(uid)&&
+  combatIsActiveTurn(actor)&&activeCombat?.status==='active'&&activeCombat?.phase==='movement'
+}
+function elementalTurnPanelHtml(actor){
+ if(!combatTurnIsSummon(actor)||activeCombat?.status!=='active')return '';
+ if(combatCanManage()){
+  const armed=elementalRelayCombat===activeCombat.id;
+  return '<p class="combat-action-note"><button type="button" class="btn" aria-pressed="'+armed+
+   '" onclick="elementalToggleRelay()">'+(armed?'Pausa spelarstyrning':'Tillåt spelarstyrning')+
+   '</button> '+(elementalExecutionFight===activeCombat.id?'Spelarens drag behandlas…':armed?'Spelarens drag körs i den här SL-vyn.':'SL kan styra som vanligt.')+'</p>';
+ }
+ if(!combatOwnsElementalTurn(actor))return '';
+ const locked=Boolean(elementalRequest&&elementalRequest.combat===activeCombat.id);
+ const pendingDefense=!!combatPendingParryOpportunity()||!!combatPendingAntimagic();
+ const weapons=!locked&&!pendingDefense&&!combatCannotAct(actor)&&!combatMovementHasUsedMoreThanHalf(actor)&&combatHasUnusedAction(actor)
+  ?elementalAttackWeapons(actor):[];
+ const options=[];
+ for(const weapon of weapons)for(const [target] of combatPossibleAttackTargets(actor,'auto',weapon)){
+  const name=combatants.find(row=>String(row.id)===target)?.name_snapshot;
+  if(name)options.push('<option value="'+escAttr(JSON.stringify([target,combatWeaponKey(weapon)]))+'">'+escAttr(name+' · '+(weapon.name||'Obeväpnad'))+'</option>');
+ }
+ return '<div class="combat-action-note" data-elemental-player><p>Du styr '+escAttr(actor.name_snapshot)+
+  '. SL-vyn måste ha spelarstyrning på.'+(pendingDefense?' Inväntar försvar.':'')+'</p>'+
+  (options.length?'<label>Vapen och mål <select id="elementalAttackChoice">'+options.join('')+
+   '</select></label> <button class="btn" type="button" onclick="elementalSendAttack()">Slå attack</button>':'')+
+  '<p role="status">'+escAttr(elementalRequestText)+'</p></div>'
+}
+function elementalToggleRelay(){
+ if(!combatCanManage()||!combatTurnIsSummon(combatActiveActor())||!activeCombat?.id||elementalRelayBusy)return;
+ elementalRelayCombat=elementalRelayCombat===activeCombat.id?null:activeCombat.id;
+ renderCombat();
+ if(elementalRelayCombat)void elementalRelayTick();
+}
+function elementalAttackWeapons(actor){
+ const weapons=combatAttackWeaponOptions(actor,'auto');
+ return weapons.length?weapons:[{name:'Obeväpnad',id:'unarmed',_unarmed:true}];
+}
+function elementalSendAttack(){
+ const value=document.getElementById('elementalAttackChoice')?.value;
+ if(!value)return;
+ const [target,weapon]=JSON.parse(value);
+ return elementalSend({kind:'attack',target,weapon});
+}
+async function elementalSend(command){
+ const actor=combatActiveActor();
+ if(!combatOwnsElementalTurn(actor)||elementalRequest||combatPendingParryOpportunity()||combatPendingAntimagic())return false;
+ const snapshot={id:crypto.randomUUID(),combat:activeCombat.id,round:activeCombat.round_number,actor:actor.id,kind:command.kind};
+ elementalRequest=snapshot;elementalRequestText=elementalTurnLabels[command.kind]+' skickas till stridsmotorn…';
+ renderCombat();
+ try{
+  const result=await dbJson('rpc/request_elemental_turn',{method:'POST',body:JSON.stringify({p_id:snapshot.id,p_actor:actor.id,
+   p_round:snapshot.round,p_q:actor.q,p_r:actor.r,p_remaining:actor.movement_remaining,p_command:command})});
+  if(result?.id!==snapshot.id)throw Error('Missing receipt');
+ }catch(error){
+  // A transport failure can mean that the insert committed anyway. Do not send a new actor command.
+  console.warn('Elementardraget saknar kvittens',error);
+ }
+ snapshot.readAfter=Date.now();snapshot.expireAt=Date.now()+46000;
+ void elementalRelayTick();
+ return true;
+}
+async function elementalRelayTick(){
+ if(elementalRelayBusy||typeof document==='undefined'||$('combatPage')?.classList.contains('hidden'))return;
+ const fight=activeCombat?.id,actor=combatActiveActor();
+ const reads=Boolean(elementalRequest?.readAfter&&elementalRequest.combat===fight);
+ const claims=Boolean(combatCanManage()&&fight&&elementalRelayCombat===fight&&combatTurnIsSummon(actor)&&
+  activeCombat?.status==='active'&&activeCombat?.phase==='movement'&&!combatDiceBusy&&!combatRoundClosePrompt&&!combatStopBusy&&
+  !combatMovementCommitting&&!combatMovementPlan&&!combatPendingParryOpportunity()&&!combatPendingAntimagic());
+ if(!reads&&!claims){if(elementalRequest&&fight&&elementalRequest.combat!==fight){elementalRequest=null;elementalRequestText=''}return}
+ elementalRelayBusy=true;
+ try{
+  if(reads){
+   const req=elementalRequest;
+   const reply=await dbJson('rpc/read_elemental_turn',{method:'POST',body:JSON.stringify({p_id:req.id})}).catch(()=>null);
+   if(elementalRequest!==req||activeCombat?.id!==req.combat)return;
+   if(['done','rejected','review'].includes(reply)||Date.now()>req.expireAt){
+    elementalRequest=null;
+    elementalRequestText=reply==='done'?'Draget sparat.':reply==='rejected'?'Draget gick inte att genomföra.':'Oklart om draget sparades. Be SL kontrollera innan du försöker igen.';
+    await loadActiveCombat(req.combat);
+   }
+  }
+  if(claims){
+   const claim=await dbJson('rpc/claim_elemental_turn',{method:'POST',body:JSON.stringify({p_combat:fight})});
+   if(!claim)return;
+   elementalExecutionFight=fight;
+   renderCombat();
+   let status='review';
+   try{
+    await loadActiveCombat(fight,{preserveSelectedTarget:true});
+    const result=await elementalExecuteClaim(fight,claim);
+    status=result===true?'done':result===false?'rejected':'review';
+   }catch(error){console.warn('Elementardraget måste kontrolleras av SL',error)}
+   await dbJson('rpc/finish_elemental_turn',{method:'POST',body:JSON.stringify({p_id:claim.id,p_status:status})});
+   if(status==='review'){elementalRelayCombat=null;renderCombat();alert('Kontrollera elementarens drag i stridsloggen innan du försöker igen.');}
+  }
+ }catch(error){
+  if(claims){elementalRelayCombat=null;renderCombat();console.warn('Spelarstyrning pausad',error)}
+ }finally{
+  elementalRelayBusy=false;
+  if(elementalExecutionFight===fight){elementalExecutionFight=null;if(activeCombat?.id===fight)renderCombat()}
+ }
+}
+async function elementalExecuteClaim(fight,claim){
+ const actor=combatActiveActor(),cmd=claim.command;
+ if(!combatCanManage()||activeCombat?.id!==fight||activeCombat?.status!=='active'||activeCombat?.phase!=='movement'||
+  !combatTurnIsSummon(actor)||actor.id!==claim.actor_id||Number(activeCombat.round_number)!==Number(claim.round_number)||
+  Number(actor.q)!==Number(claim.q)||Number(actor.r)!==Number(claim.r)||Number(actor.movement_remaining)!==Number(claim.remaining)||
+  combatPendingAntimagic()||combatPendingParryOpportunity()||combatMovementPlan||combatDiceBusy)return false;
+ if(cmd?.kind==='move'){
+  if(!combatCanPlanMovement(actor)||!Number.isInteger(cmd.q)||!Number.isInteger(cmd.r))return false;
+  combatMovementPlan={combatantId:String(actor.id),startQ:Number(actor.q),startR:Number(actor.r),q:Number(actor.q),r:Number(actor.r),cost:0};
+  if(!combatSetMovementPreview(cmd.q,cmd.r,{render:false})||!combatMovementPlan?.cost){combatMovementPlan=null;return false}
+  try{return (await commitCombatMovementPlan())===true?true:null}
+  finally{combatMovementPlan=null}
+ }
+ if(cmd?.kind==='end'){
+  if(!combatCanEndTurn(actor))return false;
+  return (await endCombatTurn(null,actor.id))===true?true:null;
+ }
+ if(cmd?.kind!=='attack'||!combatCanUseActionMenu(actor))return false;
+ const target=combatants.find(row=>String(row.id)===cmd.target&&row.visible_to_players===true);
+ const weapon=elementalAttackWeapons(actor).find(row=>String(combatWeaponKey(row))===cmd.weapon);
+ if(!target||!weapon||!combatPossibleAttackTargets(actor,'auto',weapon).has(cmd.target))return false;
+ await chooseCombatPrimaryAction(actor.id,'attack');
+ const selectedActor=combatActiveActor(),planned=combatChosenAction(selectedActor);
+ if(activeCombat?.id!==fight||selectedActor?.id!==actor.id||planned?.status!=='planned'||planned?.source_data?.action_key!=='attack')return null;
+ if(String(planned.source_data?.weapon_key)!==cmd.weapon)await chooseCombatAttackWeapon(actor.id,cmd.weapon);
+ const refreshed=combatChosenAction(combatActiveActor());
+ if(activeCombat?.id!==fight||combatActiveActor()?.id!==actor.id||refreshed?.id!==planned.id||
+  String(refreshed?.source_data?.weapon_key)!==cmd.weapon)return null;
+ return (await rollCombatAttack(actor.id,target.id))===true?true:null;
+}
+
 function combatSummonerName(c){
  return (combatants||[]).find(mage=>String(mage.id)===String(c?.state?.summoner_id))?.name_snapshot||
   c?.state?.summoner_name||'Magikern'
@@ -8003,6 +8156,8 @@ function renderCombat(){
 /* Update the artwork while a player remains on the battle screen. */
 if(typeof window!=='undefined'&&typeof window.setInterval==='function')
  window.setInterval(()=>{void combatSyncActiveSpellArtwork()},12000);
+if(typeof window!=='undefined'&&typeof window.setInterval==='function')
+ window.setInterval(()=>{void elementalRelayTick()},1500);
 if(typeof window!=='undefined'&&typeof window.addEventListener==='function')
  window.addEventListener('focus',()=>{void combatSyncActiveSpellArtwork(true)});
 
