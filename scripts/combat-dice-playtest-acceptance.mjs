@@ -64,10 +64,10 @@ try{
     return labels;
    });
    assert.deepEqual(colored,[
-    ['Färdighetsslag · Astrid','Färdighetsslag · Astrid','#a8b68c',12,true],
-    ['Kroppsdel · Astrid','Kroppsdel · Astrid','#a8b68c',12,true],
-    ['Skada · Astrid','Skada · Astrid','#a8b68c',12,true],
-    ['Sköldparering · Skelettvakt','Sköldparering · Skelettvakt','#c48f80',12,true]
+    ['Färdighetsslag · Astrid','Färdighetsslag · Astrid','#24543d',12,true],
+    ['Kroppsdel · Astrid','Kroppsdel · Astrid','#24543d',12,true],
+    ['Skada · Astrid','Skada · Astrid','#24543d',12,true],
+    ['Sköldparering · Skelettvakt','Sköldparering · Skelettvakt','#6d2723',12,true]
    ]);
    await gm.frame.locator('#combatDiceTag').waitFor({state:'detached'});
    await gm.frame.evaluate(()=>{
