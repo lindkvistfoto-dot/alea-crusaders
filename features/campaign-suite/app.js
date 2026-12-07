@@ -1,6 +1,6 @@
 import { bookPresentation, syncPresentation } from './presentation.js';
 import { campaignSuiteGate, readCampaignSuiteIdentity } from './release-gate.js';
-import { readBook, readChapter, roster, exactCount, PAGE_SIZE } from './data.js';
+import { readBook, readChapter, roster, exactCount, PAGE_SIZE, sessionTimeRange } from './data.js';
 
 const textDate = new Intl.DateTimeFormat('sv-SE', { dateStyle:'long', timeZone:'Europe/Stockholm' });
 const statusLabels = { active:'Pågår', paused:'Pausat', closed:'Avslutat' };
@@ -38,7 +38,7 @@ async function api(path, method, signal) {
 }
 function access() {
   const signal = AbortSignal.timeout(12000);
-  return { campaignId:bookScope.id, get:path=>api(path,'GET',signal), count:path=>api(path,'HEAD',signal) };
+  return { campaignId:bookScope.id, environment:bookScope.environment, get:path=>api(path,'GET',signal), count:path=>api(path,'HEAD',signal) };
 }
 function clearPresentation() {
   element('cb-hero')?.querySelector('.cb-custom-banner')?.remove();
@@ -110,7 +110,7 @@ function participantList() {
 const title = s => s.title || s.adventure_name || 'Spelmöte utan titel';
 function meta(s) {
   const date=new Date(s.session_date || s.started_at || '');
-  return [Number.isFinite(date.valueOf()) ? textDate.format(date) : '', statusLabels[s.status]].filter(Boolean).join(' · ');
+  return [Number.isFinite(date.valueOf()) ? textDate.format(date) : '', sessionTimeRange(s), statusLabels[s.status]].filter(Boolean).join(' · ');
 }
 function listSessions(list) {
   if(!list) return caption('Spelmöten gick inte att läsa.');
