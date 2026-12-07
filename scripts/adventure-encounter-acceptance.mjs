@@ -40,9 +40,11 @@ export async function compareCombatPanels(browser,origin,output){
           if(opts.method==='PATCH')Object.assign(fight,payload);
           return [fight];
         }
-        if(table==='rpc/combat_finish_and_recover'){
+        if(table==='rpc/combat_finish_and_recover_with_reason'){
           assert.equal(payload.p_combat_id,fight.id);
+          assert.equal(payload.p_reason,'interrupted');
           fight.status='completed';
+          fight.settings={...fight.settings,finish_reason:payload.p_reason};
           return {spent:0,recovered:0};
         }
         if(table==='combatants'){
@@ -87,7 +89,7 @@ export async function compareCombatPanels(browser,origin,output){
           iframe.id='nativeEncounterFixture';iframe.style='position:fixed;inset:0;width:100vw;height:100vh;background:#15110c;z-index:9999';
           window.aleaAdventureEncounterContext=child=>child===iframe.contentWindow?{
             id:fight.id,gm,map,scope:'campaign_id=eq.'+fight.campaign_id+'&session_id=eq.'+fight.session_id+'&map_id=eq.'+map.id,
-            visibleFigures:()=>actors.filter(a=>a.visible_to_players).map(a=>a.source_instance_key),finishing:()=>{},refresh:()=>{}
+            visibleFigures:()=>actors.filter(a=>a.visible_to_players).map(a=>a.source_instance_key),finishing:()=>{},refresh:()=>{},holdReport:()=>true,closeReport:()=>iframe.remove()
           }:null;
           document.body.append(iframe);iframe.src='?view=adventure-encounter';
         },{map,fight,actors,gm});

@@ -2954,6 +2954,7 @@ function combatTurnOrderIds(){
 function combatCanEndTurn(combatant){
  return !!combatant&&combatCanManage()&&combatIsActiveTurn(combatant)&&activeCombat?.status==='active'&&(!combatIsMovementPlanning(combatant)||combatCannotMove(combatant))&&!combatPendingParryOpportunity()&&!combatPendingAntimagic()
 }
+let combatRoundClosePrompt=false;
 async function endCombatTurn(event,combatantId){
  event?.stopPropagation?.();
  const actor=combatActiveActor();
@@ -2968,6 +2969,17 @@ async function endCombatTurn(event,combatantId){
  const nextActorId=newRound?null:order[nextIndex];
  const round=currentRound+(newRound?1:0);
  const combatId=activeCombat.id;
+ if(combatRoundClosePrompt)return;
+ if(newRound && typeof window!=='undefined' && window.aleaAskEncounterEnemyOutcome && combatAllEnemiesDefeated(combatants)){
+  combatRoundClosePrompt=true;
+  let choice;
+  try{choice=await window.aleaAskEncounterEnemyOutcome()}
+  finally{combatRoundClosePrompt=false}
+  if(activeCombat?.id!==combatId || Number(activeCombat.round_number)!==currentRound ||
+    !combatCanEndTurn(combatActiveActor()) || combatActiveActor()?.id!==actor.id)return;
+  if(choice==='finish'){await window.combatFinishAndRecover();return}
+  if(choice!=='continue')return;
+ }
  const undoSnapshot=await window.combatUndoBeforeActorAction?.();
  try{
   await combatTickAreaStay(actor,currentRound);
@@ -3601,6 +3613,37 @@ function combatAmmoSummaryHtml(){
    '<p>Striden avslutad. Totalt '+spent+' avfyrade, '+recovered+' återvunna, '+(spent-recovered)+' förlorade.</p>')+
  '</details>'
 }
+function combatAllEnemiesDefeated(fighters){
+ const enemies=fighters.filter(row=>row.side==='enemies'&&row.status!=='removed'&&!row.state?.in_reserve);
+ return enemies.length>0&&enemies.every(row=>['dead','defeated','unconscious'].includes(row.status)||
+  (row.current_kp!=null&&Number(row.current_kp)<=0));
+}
+async function combatAskEnemyOutcome(confirm=askConfirm){
+ const finish=document.createElement('button');
+ finish.type='button';finish.className='btn';finish.textContent='Avsluta striden';
+ let selected=false;
+ finish.onclick=()=>{selected=true;closeAppConfirm(false)};
+ $('appConfirmOk').before(finish);
+ try{
+  const next=await confirm('Alla fiender är nedkämpade',
+   'Avsluta striden eller fortsätt med en ny rond.','Fortsätt striden');
+  return next?'continue':selected?'finish':null;
+ }finally{finish.remove()}
+}
+async function combatAskFinishReason(body,suggested,confirm=askConfirm){
+ const label=document.createElement('label');
+ label.textContent='Hur slutade striden? ';
+ const select=document.createElement('select');
+ for(const [key,text] of [['enemies_defeated','Fienderna nedkämpade'],['party_fled','Äventyrarna flyr'],['interrupted','Striden avbruten av annat skäl']]){
+  const option=document.createElement('option');
+  option.value=key;option.textContent=text;select.append(option);
+ }
+ select.value=suggested;
+ label.append(select);
+ $('appConfirmText').after(label);
+ try{return await confirm('Avsluta striden',body,'■ Avsluta strid')?select.value:null}
+ finally{label.remove()}
+}
 async function combatFinishAndRecover(){
  if(!combatCanManage()||!activeCombat||!['active','paused'].includes(activeCombat.status)||combatStopBusy)return;
  const allow=$('combatAmmoRecoverAllowed')?.checked===true;
@@ -3610,17 +3653,21 @@ async function combatFinishAndRecover(){
  const recoveryHint=spent
   ?(allow?'Projektiler kan återvinnas med '+percent+' % chans per skott.':'Ingen uppsamling är vald – '+spent+' avfyrade projektiler förloras. Du kan ändra detta under Projektiler i SL-kontrollen före avslut.')
   :'Inga förbrukade projektiler finns registrerade.';
- const ok=await askConfirm('Avsluta striden',
-  'Striden stoppas och en sparad sammanfattning skapas av samtliga stridsrundor, deltagarnas slutstatus och loggade händelser. '+recoveryHint+
-  ' Striden kan inte återupptas efter avslut.','■ Avsluta strid');
- if(!ok)return;
- // The existing server RPC finishes the fight and settles projectile recovery atomically.
- combatStopBusy=true;renderCombat();
+ const prompt='Striden stoppas och en sparad sammanfattning skapas. '+recoveryHint+
+  ' Striden kan inte återupptas efter avslut.';
+ const suggested=combatAllEnemiesDefeated(combatants)?'enemies_defeated':'interrupted';
  const combatId=activeCombat.id;
+ combatStopBusy=true;
+ let reason;
+ try{
+  reason=await (window.aleaAskEncounterFinishReason||combatAskFinishReason)(prompt,suggested);
+ }finally{combatStopBusy=false}
+ if(!reason||activeCombat?.id!==combatId||!['active','paused'].includes(activeCombat.status))return;
+ combatStopBusy=true;renderCombat();
  let finished=false;
  try{
-  const result=await dbJson('rpc/combat_finish_and_recover',{method:'POST',body:JSON.stringify({
-   p_combat_id:combatId,p_allow_recovery:allow,p_percent:allow?percent:85})});
+  const result=await dbJson('rpc/combat_finish_and_recover_with_reason',{method:'POST',body:JSON.stringify({
+   p_combat_id:combatId,p_allow_recovery:allow,p_percent:allow?percent:85,p_reason:reason})});
   finished=true;
   combatAmmoLastSummary=result;
   for(const actor of combatants.filter(c=>c.source_type==='character')){
@@ -7509,7 +7556,10 @@ function renderCombat(){
  }
  if(sub)sub.textContent=activeCombat.name||'Aktiv strid';
  if(activeCombat.status==='completed'){
-  body.innerHTML='<div class="combat-finished-shell"><div class="combat-finished-actions"><button class="btn" type="button" onclick="closeCombat()" aria-label="Stäng avslutad strid och återgå till föregående vy">← Stäng stridsvyn</button></div><div id="combatGmControls" class="combat-gm-controls hidden"></div>'+
+  const returnToAdventure=typeof window.aleaCloseEncounterReport==='function';
+  const closeLabel=returnToAdventure?'Tillbaka till utforskning':'Stäng stridsvyn';
+  const closeAction=returnToAdventure?'aleaCloseEncounterReport()':'closeCombat()';
+  body.innerHTML='<div class="combat-finished-shell"><div class="combat-finished-actions"><button class="btn" type="button" data-combat-close-report onclick="'+closeAction+'">'+closeLabel+'</button></div><div id="combatGmControls" class="combat-gm-controls hidden"></div>'+
    (window.combatCompletedSummaryHtml?.(activeCombat)||'<p>Striden är avslutad.</p>')+'</div>';
   renderCombatGmControls();return;
  }
