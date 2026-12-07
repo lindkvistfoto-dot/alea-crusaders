@@ -22,6 +22,8 @@ try{
    status:'active',q:i+1,r:2,current_kp:10,max_kp:10,movement_max:8,movement_remaining:8,
    state:{smi:10},sort_order:i
   }));
+  const expectedColors=Object.fromEntries(actors.filter(a=>a.visible_to_players).map(a=>a.id).sort()
+   .map((id,index)=>[id,['#d7544d','#4f86c6'][index]]));
   let commits=0,logs=[];
   const gm=await mount(true),player=await mount(false);
   try{
@@ -37,6 +39,13 @@ try{
      faces:window.__recordedFaces,error:window.__replayError,random:window.__randomCalls,canvas:window.__recordedCanvas
     }));
     assert.deepEqual(result,{faces:[10,5],error:undefined,random:0,canvas:true});
+    const palette=await role.frame.evaluate(()=>({
+     textures:[...window.__drawnInitiativeColors].sort(),
+     legend:Object.fromEntries([...document.querySelectorAll('#combatInitiativeLegend .combat-initiative-chip')].map(chip=>
+      [chip.dataset.combatantId,chip.style.getPropertyValue('--initiative-color')]))
+    }));
+    assert.deepEqual(palette.textures,Object.values(expectedColors).sort());
+    assert.deepEqual(palette.legend,expectedColors);
     const legend=role.frame.locator('#combatInitiativeLegend');
     assert.equal(await legend.getByText('Dolt skelett').count(),0);
     assert.equal(await legend.getByText(/T10 10/).count(),1);
@@ -82,9 +91,13 @@ try{
    for(let i=0;i<2;i++)await gm.frame.evaluate(()=>endCombatTurn(null,activeCombat.active_actor_id));
    assert.equal(encounter.round_number,2);
    assert.deepEqual(encounter.initiative.results.map(result=>result.die),[9,8]);
-   assert.deepEqual((await gm.frame.evaluate(()=>window.__laterNotation)).map(spec=>spec.themeColor),['#ded1a6','#ded1a6']);
+   const later=await gm.frame.evaluate(()=>({
+    notation:window.__laterNotation.map(spec=>spec.themeColor),
+    participants:[...combatInitiativeVisuals.values()].map(entry=>entry.combatant_id)
+   }));
+   assert.deepEqual(later.notation,later.participants.map(id=>expectedColors[id]));
    await gm.frame.locator('#combatDiceHost canvas').waitFor({state:'detached'});
-   console.log(viewport.width+': Play committed once; real WebGL landed [10,5] for both views; private actor absent; cleanup in both rounds and sided attack/defense labels passed');
+   console.log(viewport.width+': Play committed once; real WebGL matched [10,5] and both die textures; private actor absent; matching later-round colors, cleanup and sided attack/defense labels passed');
   }finally{await Promise.all([gm.ctx.close(),player.ctx.close()])}
 
   async function mount(gm){
@@ -161,12 +174,21 @@ try{
     window.alea3dCombatRoll=()=>{window.__randomCalls++;throw Error('played random dice during authoritative replay')};
     const play=window.aleaPlayRecordedInitiative;
     window.aleaPlayRecordedInitiative=async(...args)=>{
+     const context=CanvasRenderingContext2D.prototype;
+     const fill=context.fillRect;
+     window.__drawnInitiativeColors=new Set();
+     const wanted=new Set(args[2]);
+     context.fillRect=function(...rect){
+      if(wanted.has(this.fillStyle))window.__drawnInitiativeColors.add(this.fillStyle);
+      return fill.apply(this,rect);
+     };
      try{
       const faces=await play(...args);
       window.__recordedCanvas=!!document.querySelector('#combatRecordedInitiativeDice[data-renderer="threejs"] canvas');
       return window.__recordedFaces=faces;
      }
      catch(e){window.__replayError=e.message;throw e}
+     finally{context.fillRect=fill}
     };
     await window.aleaEnterEmbeddedEncounter();
    },{campaign,gm});

@@ -38,7 +38,34 @@ export function recordedDiceNotation(faces){
  }
  return faces.length+'d10@'+faces.join(',');
 }
-export async function playRecordedInitiative(stage,faces){
+export function recordedDiceColors(faces,colors){
+ return faces.map((_,index)=>typeof colors?.[index]==='string'&&/^#[\da-f]{6}$/i.test(colors[index])
+  ?colors[index].toLowerCase():ivory.background)
+}
+async function setRecordedDicePalette(box,colors){
+ if(!colors.some(color=>color!==ivory.background))return;
+ const initialColor=box.colorData;
+ const themes=new Map(await Promise.all([...new Set(colors)].map(async background=>{
+  const [r,g,b]=background.slice(1).match(/../g).map(value=>parseInt(value,16));
+  const foreground=(.2126*r+.7152*g+.0722*b)>=135?'#211a11':'#fff5d8';
+  return [background,await box.DiceColors.makeColorSet({...ivory,name:'Alea initiative '+background,background,foreground})]
+ })));
+ // Pinned dice-box-threejs 0.0.12 creates dice in notation order and reuses
+ // the meshes after simulation. Set their texture before the first spawn.
+ const spawn=box.spawnDice.bind(box);
+ box.spawnDice=(vector,reuse=false)=>{
+  if(reuse)return spawn(vector,reuse);
+  const theme=themes.get(colors[box.diceList.length])||initialColor;
+  box.colorData=theme;
+  box.DiceFactory.applyColorSet(theme);
+  try{return spawn(vector,reuse)}
+  finally{
+   box.colorData=initialColor;
+   box.DiceFactory.applyColorSet(initialColor)
+  }
+ };
+}
+export async function playRecordedInitiative(stage,faces,colors){
  const notation=recordedDiceNotation(faces);
  if(stage.id!=='combatRecordedInitiativeDice'||!stage.isConnected)throw new Error('Initiativets spelplan är inte synlig.');
  cancelRecordedInitiative(stage);
@@ -59,6 +86,8 @@ export async function playRecordedInitiative(stage,faces){
   // one-shot stage; CSS sizes its canvas and the stage is discarded at transfer.
   box.resizeWorld=()=>{};
   await box.initialize();
+  if(state.stopped||!stage.isConnected)throw new Error('Initiativets spelplan är inte synlig.');
+  await setRecordedDicePalette(box,recordedDiceColors(faces,colors));
   if(state.stopped||!stage.isConnected)throw new Error('Initiativets spelplan är inte synlig.');
   const result=await box.roll(notation);
   const landed=(result?.sets||[]).flatMap(set=>set.rolls||[]).map(die=>die.value);
