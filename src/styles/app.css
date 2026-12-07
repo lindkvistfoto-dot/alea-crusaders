@@ -262,6 +262,12 @@ body.editing .shieldtable{grid-template-columns:minmax(150px,1fr) 66px 66px 66px
 #view .layout{gap:18px}
 #view .box{background:radial-gradient(circle at 12% 0%,rgba(128,88,48,.08),transparent 28%),linear-gradient(145deg,#241c16,#18130f 72%);border-color:#755a3d;box-shadow:0 16px 40px #0008,inset 0 1px 0 rgba(255,228,191,.045)}
 #view .sheet{padding:18px}
+/* Editing actions belong with the character fields, not the global nav. */
+#view .roll-edit{display:flex;justify-content:flex-end;align-items:center;gap:8px;margin:0 0 8px}
+#view .roll-edit:not(:has(.btn:not(.hidden))){display:none}
+#view .roll-edit .btn{min-height:44px;min-width:44px;padding:8px 13px;white-space:nowrap;font-size:14px}
+body.editing #view .roll-edit #editBtn{background:#315642;border-color:#62906f;color:#fff4db}
+
 #view .tabs{gap:6px;padding:5px;background:#120f0c;border:1px solid #4d3a29;border-radius:14px;box-shadow:inset 0 1px 8px #0008}
 #view .tab{flex:1;background:transparent;border-color:transparent;border-radius:9px;color:#c9b69d;font:700 14px Georgia,serif;padding:10px 11px}
 #view .tab:hover{background:#2b2119;color:#f4dfc5}
