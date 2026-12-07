@@ -1,6 +1,6 @@
 /* Bilbo – search, gallery and metadata management for private campaign materials. */
 import './zip-import.js?v=0.34.92';
-import './storage.js?v=0.34.92';
+import './storage.js?v=20261207-campaign-scope';
 import {createAragorn} from './links.js?v=0.34.83';
 import {createLegolas} from './viewer.js?v=0.35.239';
 import {mountFrodo} from './frodo-ui.js?v=0.35.239&morph=3&goose=10&carousel=03&seam=01&telescope=03&bronze=01&hatch=02&thumb=01';
@@ -339,13 +339,14 @@ function bilboSetLayout(layout){
 }
 function bilboMountLibrary(){
  if(document.querySelector('[data-admin-section="library"]'))return;
- const place=document.querySelector('.admin-nav-card[onclick*="places"]');
- if(!place)return;
+ // The campaign suite rewires Places; the stable Gimli tile stays mounted.
+ const anchor=document.getElementById('adminCampaignMaterials')||document.querySelector('.admin-nav-card[onclick*="places"]');
+ if(!anchor)return;
  const nav=document.createElement('button');
- nav.type='button';nav.className='admin-nav-card';
+ nav.id='adminLegacyBilbo';nav.type='button';nav.className='admin-nav-card';
  nav.onclick=()=>openAdminSection('library');
  nav.innerHTML='<span class="admin-nav-icon">▧</span><span class="admin-nav-copy"><b>Bildbibliotek</b><small>Bilbo · bilder, dokument och SL-anteckningar</small></span>';
- place.insertAdjacentElement('beforebegin',nav);
+ anchor.insertAdjacentElement('beforebegin',nav);
  const section=document.createElement('section');section.className='adminbox admin-detail hidden';section.dataset.adminSection='library';
  section.innerHTML='<div class="adminsectionhead bilbo-page-header"><div><h2>Bilbo · Bildbibliotek</h2>'+
   '<p class="muted">Sök, granska och organisera kampanjens privata bilder och dokument.</p></div>'+

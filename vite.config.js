@@ -44,6 +44,19 @@ export default defineConfig({
   plugins: [
     copyStaticTree("alea-copy-legacy", "legacy", "legacy"),
     copyStaticTree("alea-copy-features", "features", "features"),
+    {
+      name: "alea-campaign-suite-production",
+      transformIndexHtml: {
+        order: "pre",
+        handler(html, context) {
+          if (context.path !== "/index.html" && context.path !== "/") return html;
+          return { html, tags: [
+            { tag: "link", attrs: { rel: "stylesheet", href: "./features/campaign-suite/book.css" }, injectTo: "head" },
+            { tag: "script", attrs: { type: "module", src: "./features/campaign-suite/app.js" }, injectTo: "body" },
+          ] };
+        },
+      },
+    },
     copyStaticTree("alea-copy-preview", "preview", "preview"),
     ...developmentOnlyBuildPlugins,
     ...liveBuildIsolationPlugins,

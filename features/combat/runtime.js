@@ -5297,7 +5297,7 @@ function combatMiniatureVisual(combatant){
  return {url:portrait,type:portrait?'portrait':'none'}
 }
 
-function combatRowPortraitUrl(combatant){
+function combatRowPortraitUrl(combatant,{allowCombatIcon=true}={}){
  if(!combatant)return '';
  if(combatant.source_type==='character'){
   const portrait=combatPlayerPortraitSource(combatant);
@@ -5305,7 +5305,7 @@ function combatRowPortraitUrl(combatant){
  }
  const source=combatActorImageRecord(combatant);
  return combatNpcPortraitSrc(source.portraitPath)||String(source.portraitUrl||'')||
-  combatNpcIconSrc(source.iconPath)
+  (allowCombatIcon?combatNpcIconSrc(source.iconPath):'')
 }
 // Read-only full portrait resolver for Arcane Gallery.
 window.aleaCombatGalleryPortrait=function(id){
@@ -6260,21 +6260,10 @@ function combatAttackPanelHtml(){
 function combatTurnPortraitHtml(combatant){
  if(!combatant)return '';
  const roleClass=combatant.source_type==='character'?'player-row':combatant.source_type==='npc'?'npc-row':'enemy-row';
- const url=combatRowPortraitUrl(combatant),initials=combatTokenInitials(combatant.name_snapshot||'?');
- // En enda SVG-form styr både bildbeskärning och den färgade ramen.
- // Tidigare nästlad CSS-clip-path gav ojämna gröna kanter och skeva hörn.
- const points='30,4 90,4 116,52 90,100 30,100 4,52';
- const key=String(combatant.id||combatant.source_id||'active').replace(/[^a-zA-Z0-9_-]/g,'_');
- const clipId='combatTurnPortraitClip_'+key;
+ // The active card uses the regular portrait, never the map's framed hex token.
+ const url=combatRowPortraitUrl(combatant,{allowCombatIcon:false}),initials=combatTokenInitials(combatant.name_snapshot||'?');
  return '<span class="combat-turn-portrait '+roleClass+'" role="img" aria-label="Porträtt: '+escAttr(combatant.name_snapshot||'Kombatant')+'">'+
-  '<svg class="combat-turn-portrait-svg" viewBox="0 0 120 104" preserveAspectRatio="xMidYMid meet" aria-hidden="true">'+
-   '<defs><clipPath id="'+clipId+'"><polygon points="'+points+'"/></clipPath></defs>'+
-   '<polygon class="combat-turn-portrait-base" points="'+points+'"/>'+
-   (url?'<image class="combat-turn-portrait-image" href="'+escAttr(url)+'" x="0" y="0" width="120" height="104" preserveAspectRatio="xMidYMid slice" clip-path="url(#'+clipId+')"/>':
-    '<text class="combat-turn-portrait-initials" x="60" y="59" text-anchor="middle">'+escAttr(initials)+'</text>')+
-   '<polygon class="combat-turn-portrait-outline" points="'+points+'"/>'+
-   '<polygon class="combat-turn-portrait-inner-rim" points="32,10 88,10 110,52 88,94 32,94 10,52"/>'+
-  '</svg>'+
+  (url?'<img src="'+escAttr(url)+'" alt="">':'<b class="combat-turn-portrait-initials" aria-hidden="true">'+escAttr(initials)+'</b>')+
  '</span>'
 }
 function combatTurnActionState(combatant){
