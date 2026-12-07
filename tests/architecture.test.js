@@ -769,7 +769,8 @@ describe("application architecture smoke checks", () => {
     expect(combat).toContain("setTimeout(()=>transferOne(0),reduced?700:3000)");
     expect(combat).toContain("data-combatant-id");
     expect(combat).toContain("<small>SMI ");
-    expect(combat).toContain("<small>Initiativ</small>");
+    expect(combat).toContain("Dold · ingen tur");
+    expect(combat).toContain("Nästa initiativ");
     expect(combat).toContain("initiative-arrival");
     expect(combat).toContain("function combatCaptureInitiativeForReset");
     expect(combat).toContain("const initiativeSnapshot=reset?combatCaptureInitiativeForReset():null");
