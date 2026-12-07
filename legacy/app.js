@@ -3366,15 +3366,39 @@ async function saveCampaignNpc(id){
   closeAdminEditor();await loadCampaignContentData();renderAdminCampaignContent();renderAdminOverviewCounts()
  }catch(e){alert('Kunde inte spara SLP:n: '+e.message)}
 }
+const legacyCampaignDeletionFields=Object.freeze({
+ campaign_npcs:'id,campaign_id',
+ campaign_monsters:'id,campaign_id',
+ campaign_sites:'id,campaign_id',
+ campaign_locations:'id,campaign_id',
+ campaign_maps:'id,campaign_id'
+});
+function captureLegacyDeletion(row,id){
+ const campaign=centralCampaignId,account=activeUser()?.id;
+ return campaign&&account&&account===supabaseSession?.user?.id&&canManageCampaignMaps()&&
+  row?.id===id&&row.campaign_id===campaign?Object.freeze({campaign,account,id}):null;
+}
+function legacyDeletionCurrent(scope){
+ return Boolean(scope&&scope.campaign===centralCampaignId&&scope.account===activeUser()?.id&&
+  scope.account===supabaseSession?.user?.id&&canManageCampaignMaps());
+}
+async function legacyCampaignDelete(table,scope){
+ if(!Object.hasOwn(legacyCampaignDeletionFields,table)||!legacyDeletionCurrent(scope))return null;
+ const rows=await dbJson(table+'?campaign_id=eq.'+encodeURIComponent(scope.campaign)+'&id=eq.'+encodeURIComponent(scope.id)+
+  '&select='+legacyCampaignDeletionFields[table],{method:'DELETE',headers:{Prefer:'return=representation'}});
+ if(!legacyDeletionCurrent(scope))return null;
+ const removed=rows?.find(row=>row.id===scope.id&&row.campaign_id===scope.campaign);
+ if(!removed)throw Error('Datan bekräftade inte att posten togs bort i vald kampanj.');
+ return removed;
+}
 async function deleteCampaignNpc(id){
- let x=campaignNpcs.find(v=>v.id===id);if(!x)return;
- if(!await askConfirm('Ta bort SLP','Vill du ta bort '+x.name+'? SLP:n, dess bild och kopplingar tas bort.','Ta bort',true))return;
+ let x=campaignNpcs.find(v=>v.id===id);const scope=captureLegacyDeletion(x,id);if(!scope)return;
+ if(!await askConfirm('Ta bort SLP','Vill du ta bort '+x.name+'? SLP:n och dess kopplingar tas bort. Bildfilerna finns kvar.','Ta bort',true))return;
  try{
-  await dbJson('campaign_npcs?id=eq.'+encodeURIComponent(id),{method:'DELETE',headers:{'Prefer':'return=minimal'}});
-  if(x.image_path)await deleteNpcPortraitAsset(x.image_path).catch(e=>console.warn('Kunde inte rensa SLP-bild',e));
-  if(x.combat_icon_path)await deleteCombatIconAsset(x.combat_icon_path).catch(e=>console.warn('Kunde inte rensa stridsikon',e));
+  const removed=await legacyCampaignDelete('campaign_npcs',scope);if(!removed)return;
+  if(!legacyDeletionCurrent(scope))return;
   await loadCampaignContentData();renderAdminCampaignContent();renderAdminOverviewCounts()
- }catch(e){alert('Kunde inte ta bort SLP: '+e.message)}
+ }catch(e){if(legacyDeletionCurrent(scope))alert('Kunde inte ta bort SLP: '+e.message)}
 }
 function editCampaignMonster(id,actorKind='enemy'){
  id=id||'';if(!campaignContentReady){alert('Kampanjinnehållet är inte tillgängligt.');return}
@@ -3417,15 +3441,14 @@ async function saveCampaignMonster(id,actorKind='enemy'){
  }catch(e){alert('Kunde inte spara '+(actorKind==='monster'?'monstret':'fienden')+': '+e.message)}
 }
 async function deleteCampaignMonster(id){
- let x=campaignMonsters.find(v=>v.id===id);if(!x)return;
+ let x=campaignMonsters.find(v=>v.id===id);const scope=captureLegacyDeletion(x,id);if(!scope)return;
  let actorKind=(x.actor_kind||'enemy')==='monster'?'monster':'enemy',label=actorKind==='monster'?'monster':'fiende';
- if(!await askConfirm('Ta bort '+label,'Vill du ta bort '+x.name+'? '+(actorKind==='monster'?'Monstret':'Fienden')+', dess bild och kopplingar tas bort.','Ta bort',true))return;
+ if(!await askConfirm('Ta bort '+label,'Vill du ta bort '+x.name+'? '+(actorKind==='monster'?'Monstret':'Fienden')+' och dess kopplingar tas bort. Bildfilerna finns kvar.','Ta bort',true))return;
  try{
-  await dbJson('campaign_monsters?id=eq.'+encodeURIComponent(id),{method:'DELETE',headers:{'Prefer':'return=minimal'}});
-  if(x.image_path)await deleteNpcPortraitAsset(x.image_path).catch(e=>console.warn('Kunde inte rensa porträtt',e));
-  if(x.combat_icon_path)await deleteCombatIconAsset(x.combat_icon_path).catch(e=>console.warn('Kunde inte rensa stridsikon',e));
+  const removed=await legacyCampaignDelete('campaign_monsters',scope);if(!removed)return;
+  if(!legacyDeletionCurrent(scope))return;
   await loadCampaignContentData();renderAdminCampaignContent();renderAdminOverviewCounts()
- }catch(e){alert('Kunde inte ta bort '+label+': '+e.message)}
+ }catch(e){if(legacyDeletionCurrent(scope))alert('Kunde inte ta bort '+label+': '+e.message)}
 }
 
 
@@ -4173,13 +4196,14 @@ async function toggleMapPlayerVisibility(id){
  finally{changingMapVisibilityId=null;renderMapLibraryControls()}
 }
 async function deleteCampaignMap(id){
- let m=campaignMaps.find(x=>x.id===id);if(!m)return;if(id===campaignActiveMapId){alert('Byt aktuell karta innan du tar bort denna karta.');return}
- if(!await askConfirm('Ta bort karta',`Vill du ta bort ${m.name}? Kartbild och polygoner tas bort.`,'Ta bort',true))return;
+ let m=campaignMaps.find(x=>x.id===id);const scope=captureLegacyDeletion(m,id);if(!scope)return;if(id===campaignActiveMapId){alert('Byt aktuell karta innan du tar bort denna karta.');return}
+ if(!await askConfirm('Ta bort karta',`Vill du ta bort ${m.name}? Polygonerna tas bort. Kartbildfilen finns kvar.`,'Ta bort',true))return;
  try{
-  await dbJson('campaign_maps?id=eq.'+encodeURIComponent(id),{method:'DELETE',headers:{'Prefer':'return=minimal'}});
-  let r=await mapStorageFetch('object/campaign-maps',{method:'DELETE',headers:{'Content-Type':'application/json'},body:JSON.stringify({prefixes:[m.image_path]})});if(!r.ok)console.warn('Kartfilen kunde inte tas bort från storage');
+  if(id===campaignActiveMapId)return;
+  const removed=await legacyCampaignDelete('campaign_maps',scope);if(!removed)return;
+  if(!legacyDeletionCurrent(scope))return;
   revokeMapImageUrls();await loadCampaignMaps(false);renderAdminMaps();
- }catch(e){alert('Kunde inte ta bort kartan: '+e.message)}
+ }catch(e){if(legacyDeletionCurrent(scope))alert('Kunde inte ta bort kartan: '+e.message)}
 }
 function normalizeSiteKey(name){
  return String(name||'').trim().toUpperCase().replace(/Å/g,'A').replace(/Ä/g,'A').replace(/Ö/g,'O').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^A-Z0-9]+/g,'-').replace(/^-+|-+$/g,'')||'PLATS';
@@ -4214,9 +4238,9 @@ async function saveCampaignSite(id=''){
  try{if(id)await dbJson('campaign_sites?id=eq.'+encodeURIComponent(id),{method:'PATCH',body:JSON.stringify(body)});else{body.created_by=supabaseSession.user.id;await dbJson('campaign_sites',{method:'POST',body:JSON.stringify(body)})}closeAdminEditor();await loadCampaignPlaceData();await loadCampaignMaps(false);renderAdminMaps()}catch(e){alert('Kunde inte spara platsstrukturen: '+e.message)}
 }
 async function deleteCampaignSite(id){
- let s=campaignSites.find(x=>x.id===id);if(!s)return;
+ let s=campaignSites.find(x=>x.id===id);const scope=captureLegacyDeletion(s,id);if(!scope)return;
  if(!await askConfirm('Ta bort platsstruktur',`Vill du ta bort ${s.name}? Strukturen kan bara tas bort om inga kartor, understrukturer eller platser använder den.`,'Ta bort',true))return;
- try{await dbJson('campaign_sites?id=eq.'+encodeURIComponent(id),{method:'DELETE',headers:{'Prefer':'return=minimal'}});await loadCampaignPlaceData();renderAdminMaps()}catch(e){alert('Kunde inte ta bort platsstrukturen: '+e.message)}
+ try{if(!await legacyCampaignDelete('campaign_sites',scope))return;await loadCampaignPlaceData();renderAdminMaps()}catch(e){if(legacyDeletionCurrent(scope))alert('Kunde inte ta bort platsstrukturen: '+e.message)}
 }
 function locationAmbienceOptions(selected=''){
  const cues=window.aleaAudio?.cues?.()||[];
@@ -4392,9 +4416,9 @@ async function deleteLocationAsset(id){
 }
 
 async function deleteCampaignLocation(id){
- let l=campaignLocations.find(x=>x.id===id);if(!l)return;
+ let l=campaignLocations.find(x=>x.id===id);const scope=captureLegacyDeletion(l,id);if(!scope)return;
  if(!await askConfirm('Ta bort plats',`Vill du ta bort ${l.location_key}. ${l.name}? Platsen kan bara tas bort om ingen polygon eller annan koppling använder den.`,'Ta bort',true))return;
- try{await dbJson('campaign_locations?id=eq.'+encodeURIComponent(id),{method:'DELETE',headers:{'Prefer':'return=minimal'}});await loadCampaignPlaceData();renderAdminMaps()}catch(e){alert('Kunde inte ta bort platsen: '+e.message)}
+ try{if(!await legacyCampaignDelete('campaign_locations',scope))return;await loadCampaignPlaceData();renderAdminMaps()}catch(e){if(legacyDeletionCurrent(scope))alert('Kunde inte ta bort platsen: '+e.message)}
 }
 let mapAreaEditMap=null,mapAreaEditAreas=[];
 let mapAreaOpenRequest=0;
