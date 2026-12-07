@@ -44,7 +44,7 @@ function canManageCharacters(){return !!activeUser()?.admin||centralCampaignRole
 function canEditCharacter(c=current){return !!c&&(canManageCharacters()||!!(supabaseSession?.user?.id&&c.ownerId===supabaseSession.user.id))}
 function toggleLoginPassword(){let e=$('loginPassword');e.type=e.type==='password'?'text':'password'}
 syncAppVersionDisplay();
-function showLogin(){window.aleaRefreshLocation?.reveal?.();document.querySelector('header').classList.add('hidden');document.querySelector('main').classList.add('hidden');$('loginScreen').classList.remove('hidden');$('loginSetup').classList.add('hidden');$('loginError').textContent='';setTimeout(()=>$('loginEmail').focus(),0)}
+function showLogin(){clearAdminAccounts();window.aleaRefreshLocation?.reveal?.();document.querySelector('header').classList.add('hidden');document.querySelector('main').classList.add('hidden');$('loginScreen').classList.remove('hidden');$('loginSetup').classList.add('hidden');$('loginError').textContent='';setTimeout(()=>$('loginEmail').focus(),0)}
 function refreshAuthUI(){syncAppVersionDisplay();let u=activeUser(),a=$('adminHomeLink');$('sessionUser').classList.toggle('hidden',!u);$('adminNavBtn').classList.toggle('hidden',!u||!u.admin);$('logoutBtn').classList.toggle('hidden',!u||!u.admin);$('playerLogoutBtn').classList.toggle('hidden',!u||u.admin);if(u)$('sessionUser').textContent=u.name||u.email;if(a)a.classList.toggle('hidden',!u||!u.admin);renderCampaignDayHeader()}
 /* Navigation must not be reset by asynchronous startup: the user may already
    have opened a character, map, shop or dice view while central data loads. */
@@ -1283,7 +1283,7 @@ function scheduleCentralSave(){
 }
 function storeSession(x){supabaseSession=x?{...x}:null;if(supabaseSession&&!Number(supabaseSession.expires_at)&&Number(supabaseSession.expires_in)>0)supabaseSession.expires_at=Math.floor(Date.now()/1000)+Number(supabaseSession.expires_in);if(supabaseSession&&sessionBelongsToProject(supabaseSession))localStorage.setItem(SUPABASE_SESSION_KEY,JSON.stringify(supabaseSession));else{localStorage.removeItem(SUPABASE_SESSION_KEY);supabaseSession=null}}
 async function loginUser(){let email=$('loginEmail').value.trim(),password=$('loginPassword').value,b=$('loginScreen').querySelector('.login-submit');$('loginError').textContent='';b.disabled=true;b.textContent='Loggar in…';try{let r=await authFetch('/auth/v1/token?grant_type=password',{method:'POST',body:JSON.stringify({email,password})});let x=await r.json();if(!r.ok)throw new Error(x.error_description||x.msg||'Fel e-postadress eller lösenord.');storeSession(x);await loadProfile();if(!supabaseProfile)throw new Error('Användarprofil saknas.');$('loginPassword').value='';enterApp()}catch(e){storeSession(null);supabaseProfile=null;$('loginError').textContent=e.message||'Inloggningen misslyckades.'}finally{b.disabled=false;b.textContent='Logga in'}}
-async function logoutUser(){clearLocationEditorScope();++centralRosterLoad;++mapRoleRequest;++chronicleRosterRead;chronicleRosterScope=null;centralReady=false;clearTimeout(centralSaveTimer);try{if(supabaseSession?.access_token)await authFetch('/auth/v1/logout',{method:'POST',headers:{'Authorization':'Bearer '+supabaseSession.access_token}})}catch(e){}adventureRequestedMap=null;adventurePlayerPreview=false;clearAdventureMap();window.aleaAdventureFigures?.close();window.aleaRefreshLocation?.clear?.();revokeMapImageUrls();revokeCombatIconUrls();revokeNpcPortraitUrls();storeSession(null);supabaseProfile=null;centralReady=false;centralCampaignId=null;centralCampaignRole=null;campaignDayState=null;campaignErfAwards=[];campaignCharacterRestStates=[];campaignLocationEventLinks=[];activeCombat=null;combatants=[];combatHexes=[];combatActions=[];combatLogRows=[];combatSelectedTargetId=null;campaignMaps=[];campaignActiveMapId=null;activeCampaignMap=null;current=null;editing=false;showLogin()}
+async function logoutUser(){clearAdminAccounts();clearLocationEditorScope();++centralRosterLoad;++mapRoleRequest;++chronicleRosterRead;chronicleRosterScope=null;centralReady=false;clearTimeout(centralSaveTimer);try{if(supabaseSession?.access_token)await authFetch('/auth/v1/logout',{method:'POST',headers:{'Authorization':'Bearer '+supabaseSession.access_token}})}catch(e){}adventureRequestedMap=null;adventurePlayerPreview=false;clearAdventureMap();window.aleaAdventureFigures?.close();window.aleaRefreshLocation?.clear?.();revokeMapImageUrls();revokeCombatIconUrls();revokeNpcPortraitUrls();storeSession(null);supabaseProfile=null;centralReady=false;centralCampaignId=null;centralCampaignRole=null;campaignDayState=null;campaignErfAwards=[];campaignCharacterRestStates=[];campaignLocationEventLinks=[];activeCombat=null;combatants=[];combatHexes=[];combatActions=[];combatLogRows=[];combatSelectedTargetId=null;campaignMaps=[];campaignActiveMapId=null;activeCampaignMap=null;current=null;editing=false;showLogin()}
 async function restoreSession(){supabaseSession=projectSession();if(!supabaseSession?.refresh_token)return false;try{let r=await authFetch('/auth/v1/token?grant_type=refresh_token',{method:'POST',body:JSON.stringify({refresh_token:supabaseSession.refresh_token})});let x=await r.json();if(!r.ok)throw 0;storeSession(x);await loadProfile();return !!supabaseProfile}catch(e){storeSession(null);supabaseProfile=null;return false}}
 async function initLogin(){if(await restoreSession())enterApp();else showLogin()}
 function saveAdmin(){localStorage.setItem('dod_admin_v014',JSON.stringify(adminData))}
@@ -1375,7 +1375,52 @@ function renderAdminOverviewCounts(){
  set('adminCountPlaces',campaignSites.length);
  Object.entries(RULE_REGISTRY_DEFS).forEach(([key,def])=>set(def.countId,ruleRegistryCount(key,def.count())));
  set('adminCountCampaigns',adminData.campaigns.length);
- set('adminCountUsers',adminData.users.length)
+}
+let adminAccountsRevision=0;
+function clearAdminAccounts(){
+ adminAccountsRevision++;
+ const rows=$('adminAccountsRows'), table=$('adminAccountsTable'), status=$('adminAccountsStatus'), refresh=$('adminAccountsRefresh');
+ if(rows)rows.replaceChildren();
+ if(table)table.hidden=true;
+ if(status)status.textContent='';
+ if(refresh)refresh.disabled=false;
+}
+async function refreshAdminAccounts(){
+ clearAdminAccounts();
+ const revision=adminAccountsRevision, user=activeUser(), rows=$('adminAccountsRows'), table=$('adminAccountsTable'), status=$('adminAccountsStatus'), refresh=$('adminAccountsRefresh');
+ if(!rows||!table||!status||!refresh||activeAdminSection!=='users')return;
+ if(!user?.admin||supabaseSession?.user?.id!==user.id){
+  status.textContent='Administratörsbehörighet krävs.';
+  refresh.disabled=true;
+  return;
+ }
+ const current=()=>revision===adminAccountsRevision&&activeAdminSection==='users'&&
+  !$('admin').classList.contains('hidden')&&activeUser()?.admin===true&&
+  activeUser()?.id===user.id&&supabaseSession?.user?.id===user.id;
+ refresh.disabled=true;
+ status.textContent='Läser in centrala användarkonton…';
+ try{
+  const result=await dbJson('rpc/read_admin_account_directory',{
+   method:'POST',body:'{}',cache:'no-store',signal:AbortSignal.timeout(10000)
+  });
+  if(!current())return;
+  if(!Array.isArray(result)||!result.every(account=>account&&
+   (account.display_name===null||typeof account.display_name==='string')&&
+   (account.is_admin===null||typeof account.is_admin==='boolean')))throw new Error('Invalid directory response');
+  for(const account of result){
+   const row=document.createElement('tr'), name=document.createElement('td'), role=document.createElement('td');
+   name.textContent=account.display_name?.trim()||'Inget visningsnamn';
+   role.textContent=account.is_admin===true?'Administratör':account.is_admin===null?'Profil saknas':'Användare';
+   row.append(name,role);rows.append(row);
+  }
+  table.hidden=result.length===0;
+  status.textContent=result.length===0?'Inga centrala användarkonton hittades.':
+   result.length===1?'1 centralt användarkonto.':result.length+' centrala användarkonton.';
+ }catch{
+  if(current())status.textContent='Kunde inte läsa användarkontona. Prova att läsa in igen.';
+ }finally{
+  if(current())refresh.disabled=false;
+ }
 }
 let adminSelectedSiteId=null;
 let activeSpecialImageTab='roundImages';
@@ -1403,6 +1448,7 @@ async function openAdminSection(key='overview'){
  if(key==='roundImages'||key==='hitFigures'){
   activeSpecialImageTab=key;key='specialImages';
  }
+ if(activeAdminSection==='users'&&key!=='users')clearAdminAccounts();
  activeAdminSection=ADMIN_SECTION_META[key]?key:'overview';
  if(activeAdminSection!=='places')adminSelectedSiteId=null;
  let overview=$('adminOverview'),details=document.querySelectorAll('#admin .admin-detail'),isOverview=activeAdminSection==='overview';
@@ -1437,6 +1483,8 @@ async function openAdminSection(key='overview'){
   await window.aleaPaperDollWorkshop?.mount?.()
  }else if(activeAdminSection==='battlefieldWorkshop'){
   await window.aleaBattlefieldObjectWorkshop?.mount?.()
+ }else if(activeAdminSection==='users'){
+  await refreshAdminAccounts();
  }else if(activeAdminSection==='events'){
   renderAdminEventList(campaignEvents);
   await refreshAdminEventList()
@@ -1486,8 +1534,8 @@ window.aleaPaperDollWorkshopData=async function(){
 async function openAdmin(){if(!activeUser()?.admin)return;
  window.gimliMountAdmin?.();window.bilboMountLibrary?.();
  editing=false;$('view').classList.add('hidden');$('home').classList.add('hidden');$('combatPage').classList.add('hidden');$('back').classList.add('hidden');$('editBtn').classList.add('hidden');$('cancelEditBtn').classList.add('hidden');$('admin').classList.remove('hidden');await Promise.all([loadRuleSkills(),loadRuleMagicRegistry(),loadRuleEffects(),loadRuleProfessions(),loadRuleRaces(),loadRuleArmorRegistry(),loadRuleShields(),loadRuleWeapons(),loadRuleSocialStands(),loadCampaignMaps(false),loadCampaignPlaceData(),loadCampaignContentData(),loadCampaignCombatScenes()]);renderAdmin();openAdminSection('overview')}
-async function closeAdmin(){if(!$('mapAreaEditor').classList.contains('hidden')&&!await leaveMapAreaEditor())return;activeAdminSection='overview';$('admin').classList.add('hidden');$('home').classList.remove('hidden');renderCards()}
-function renderAdmin(){let ut=$('userTable');ut.innerHTML=`<div class="ahead">Namn</div><div class="ahead emailcol">E-post</div><div class="ahead">Admin</div><div class="ahead">Åtgärd</div>`+adminData.users.map(u=>`<div>${escAttr(u.name||'—')}</div><div class="emailcol">${escAttr(u.email||'—')}</div><div>${u.admin?'Ja':'Nej'}</div><div class="adminactions"><button class="smallbtn" onclick="editUser('${u.id}')">✎</button><button class="deletebtn" onclick="deleteUser('${u.id}')">×</button></div>`).join('');let ct=$('campaignTable');ct.innerHTML=`<div class="ahead">Namn</div><div class="ahead">Spelare</div><div class="ahead slcol">SL</div><div class="ahead">Åtgärd</div>`+adminData.campaigns.map(c=>`<div>${escAttr(c.name||'—')}</div><div>${(c.players||[]).map(userName).map(escAttr).join(', ')||'—'}</div><div class="slcol">${(c.gms||[]).map(userName).map(escAttr).join(', ')||'—'}</div><div class="adminactions"><button class="smallbtn" onclick="editCampaign('${c.id}')">✎</button><button class="deletebtn" onclick="deleteCampaign('${c.id}')">×</button></div>`).join('');let dd=$('currentCampaign');dd.innerHTML=`<option value="">Ingen vald</option>`+adminData.campaigns.map(c=>`<option value="${escAttr(c.id)}" ${adminData.currentCampaignId===c.id?'selected':''}>${escAttr(c.name||'Namnlös kampanj')}</option>`).join('');renderCurrentCampaignGM();renderAdminMaps();renderAdminCampaignContent();renderAdminCombatSceneList();renderAdminSkills();renderAdminSpells();renderAdminMagicSchools();renderAdminProfessions();renderAdminRaces();renderAdminSocialStands();renderAdminWeapons();renderAdminArmors();renderAdminShields();renderAdminOverviewCounts()}function renderCurrentCampaignGM(){let el=$('currentCampaignGM');if(!el)return;let c=adminData.campaigns.find(x=>x.id===adminData.currentCampaignId);el.innerHTML=c?`SL: <b>${(c.gms||[]).map(userName).map(escAttr).join(', ')||'Ingen angiven'}</b>`:''}
+async function closeAdmin(){if(!$('mapAreaEditor').classList.contains('hidden')&&!await leaveMapAreaEditor())return;clearAdminAccounts();activeAdminSection='overview';$('admin').classList.add('hidden');$('home').classList.remove('hidden');renderCards()}
+function renderAdmin(){let ct=$('campaignTable');ct.innerHTML=`<div class="ahead">Namn</div><div class="ahead">Spelare</div><div class="ahead slcol">SL</div><div class="ahead">Åtgärd</div>`+adminData.campaigns.map(c=>`<div>${escAttr(c.name||'—')}</div><div>${(c.players||[]).map(userName).map(escAttr).join(', ')||'—'}</div><div class="slcol">${(c.gms||[]).map(userName).map(escAttr).join(', ')||'—'}</div><div class="adminactions"><button class="smallbtn" onclick="editCampaign('${c.id}')">✎</button><button class="deletebtn" onclick="deleteCampaign('${c.id}')">×</button></div>`).join('');let dd=$('currentCampaign');dd.innerHTML=`<option value="">Ingen vald</option>`+adminData.campaigns.map(c=>`<option value="${escAttr(c.id)}" ${adminData.currentCampaignId===c.id?'selected':''}>${escAttr(c.name||'Namnlös kampanj')}</option>`).join('');renderCurrentCampaignGM();renderAdminMaps();renderAdminCampaignContent();renderAdminCombatSceneList();renderAdminSkills();renderAdminSpells();renderAdminMagicSchools();renderAdminProfessions();renderAdminRaces();renderAdminSocialStands();renderAdminWeapons();renderAdminArmors();renderAdminShields();renderAdminOverviewCounts()}function renderCurrentCampaignGM(){let el=$('currentCampaignGM');if(!el)return;let c=adminData.campaigns.find(x=>x.id===adminData.currentCampaignId);el.innerHTML=c?`SL: <b>${(c.gms||[]).map(userName).map(escAttr).join(', ')||'Ingen angiven'}</b>`:''}
 function setCurrentCampaign(id){adminData.currentCampaignId=id;saveAdmin();renderCurrentCampaignGM()}
 function closeAdminEditor(){
  window.aleaSkillArt?.closeEditor();
@@ -1501,13 +1549,8 @@ function closeAdminEditor(){
  let modal=document.querySelector('#adminEditor .admineditor');if(modal){modal.classList.remove('event-combat-editor');modal.classList.remove('slp-editor');modal.classList.remove('enemy-editor')}
  $('adminEditor').classList.add('hidden')
 }
-function addUser(){editUser('')}
-function editUser(id){let u=adminData.users.find(x=>x.id===id)||{id:'',name:'',email:'',password:'',admin:false};$('adminEditorTitle').textContent=id?'Ändra användare':'Lägg till användare';$('adminEditorBody').innerHTML=`<div class="adminform"><label>Namn<input id="auName" value="${escAttr(u.name)}"></label><label>E-post<input id="auEmail" type="email" value="${escAttr(u.email)}"></label><label class="admincheck"><input id="auAdmin" type="checkbox" ${u.admin?'checked':''}> Admin</label><div class="adminformactions"><button class="btn" onclick="closeAdminEditor()">Avbryt</button><button class="btn primary" onclick="saveUserEditor('${id}')">Spara</button></div></div>`;$('adminEditor').classList.remove('hidden')}
-function toggleAdminPassword(){let p=$('auPassword'),b=$('passwordToggle');if(!p)return;let show=p.type==='password';p.type=show?'text':'password';if(b){b.textContent=show?'🙈':'👁';b.title=show?'Dölj lösenord':'Visa lösenord';b.setAttribute('aria-label',b.title)}}
-function saveUserEditor(id){let u=id?adminData.users.find(x=>x.id===id):{id:uid('user')};u.name=$('auName').value.trim();u.email=$('auEmail').value.trim();u.admin=$('auAdmin').checked;if(!id)adminData.users.push(u);saveAdmin();closeAdminEditor();renderAdmin()}
-async function deleteUser(id){let u=adminData.users.find(x=>x.id===id);if(!u)return;if(!await askConfirm('Ta bort användare',`Vill du verkligen ta bort ${u.name||u.email||'användaren'}? Kopplingar till kampanjer och rollfigurer tas bort.`,'Ta bort',true))return;adminData.users=adminData.users.filter(x=>x.id!==id);adminData.campaigns.forEach(c=>{c.players=(c.players||[]).filter(x=>x!==id);c.gms=(c.gms||[]).filter(x=>x!==id)});chars.forEach(c=>{if(c.ownerId===id)c.ownerId='SLP'});saveAdmin();save();renderAdmin()}
 function addCampaign(){editCampaign('')}
-function memberChecks(selected,kind){return adminData.users.map(u=>`<label><input type="checkbox" data-member="${kind}" value="${escAttr(u.id)}" ${(selected||[]).includes(u.id)?'checked':''}> ${escAttr(u.name||u.email||'Namnlös användare')}</label>`).join('')||'<span class="muted">Lägg först till användare.</span>'}
+function memberChecks(selected,kind){return adminData.users.map(u=>`<label><input type="checkbox" data-member="${kind}" value="${escAttr(u.id)}" ${(selected||[]).includes(u.id)?'checked':''}> ${escAttr(u.name||u.email||'Namnlös användare')}</label>`).join('')||'<span class="muted">Inga äldre lokala användare.</span>'}
 function editCampaign(id){let c=adminData.campaigns.find(x=>x.id===id)||{id:'',name:'',players:[],gms:[]};$('adminEditorTitle').textContent=id?'Ändra kampanj':'Lägg till kampanj';$('adminEditorBody').innerHTML=`<div class="adminform"><label>Namn<input id="acName" value="${escAttr(c.name)}"></label><label>Spelare<div class="memberpick">${memberChecks(c.players,'player')}</div></label><label>SL<div class="memberpick">${memberChecks(c.gms,'gm')}</div></label><div class="adminformactions"><button class="btn" onclick="closeAdminEditor()">Avbryt</button><button class="btn primary" onclick="saveCampaignEditor('${id}')">Spara</button></div></div>`;$('adminEditor').classList.remove('hidden')}
 function saveCampaignEditor(id){let c=id?adminData.campaigns.find(x=>x.id===id):{id:uid('campaign')};c.name=$('acName').value.trim();c.players=[...document.querySelectorAll('[data-member="player"]:checked')].map(x=>x.value);c.gms=[...document.querySelectorAll('[data-member="gm"]:checked')].map(x=>x.value);if(!id)adminData.campaigns.push(c);saveAdmin();closeAdminEditor();renderAdmin()}
 async function deleteCampaign(id){let c=adminData.campaigns.find(x=>x.id===id);if(!c)return;if(!await askConfirm('Ta bort kampanj',`Vill du verkligen ta bort ${c.name||'kampanjen'}?`,'Ta bort',true))return;adminData.campaigns=adminData.campaigns.filter(x=>x.id!==id);if(adminData.currentCampaignId===id)adminData.currentCampaignId='';saveAdmin();renderAdmin()}
@@ -1761,10 +1804,14 @@ function confirmCharacterSpellPick(){
  }else return;
  characterSpellPickerIndex=null;closeAdminEditor();save();renderMagic()
 }
+let spellInfoRequest=0;
 async function showSpellInfo(i){
- const spell=current?.spells?.[i];if(!spell)return;
+ const actor=current,spell=actor?.spells?.[i];if(!spell)return;
+ const request=++spellInfoRequest;
  if(!ruleSpellsLoaded)await loadRuleMagicRegistry();
+ if(request!==spellInfoRequest||actor!==current||actor.spells?.[i]!==spell)return;
  const rule=findRuleSpell(spell);
+ if(window.aleaSpellCodex?.renderForCharacter?.(rule,spell))return;
  $('skillModalTitle').textContent=rule?.name||spell.name||'Besvärjelse';
  const meta=(label,value)=>'<span>'+label+': '+escAttr(value===null||value===undefined||value===''?'—':value)+'</span>';
  if(!rule){

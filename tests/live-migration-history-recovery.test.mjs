@@ -33,7 +33,7 @@ describe('LIVE migration history recovery', () => {
     const historical = new Set(manifest.historical_migrations.map((migration) => migration.active_marker.split('/').at(-1)));
     const expected = [...historical, ...manifest.pending_candidate_migrations].sort();
     expect(activeFiles).toEqual(expected);
-    expect(manifest.pending_candidate_migrations).toHaveLength(29);
+    expect(manifest.pending_candidate_migrations).toHaveLength(30);
     const productMigrations = [
       ['20261206110800_campaign_presentation.sql', '08353a5c8b2fd65b9390a4add86463dd3e778cd9264c8c11ecfef92226ddbc56'],
       ['20261206212500_create_campaign_from_admin.sql', '3bfd1054220f286a788a7b4392d0e946ce3aa71b06e48ecaedce090705c75258'],
@@ -63,5 +63,7 @@ describe('LIVE migration history recovery', () => {
     expect(createHash('sha256').update(trophyArt).digest('hex')).toBe('ec113099030ef8493ffefde6394f65164b06dcdb66e31dd02f991cbfcc38ca8f');
     const awardTier = await readFile(resolve(migrationsDir, '20261129233724_honor_grant_award_tier.sql'));
     expect(createHash('sha256').update(awardTier).digest('hex')).toBe('ea432103ce370d085db30af510fa7f9fc8978e78b471f134532c2b52108d7c62');
+    const accountDirectory = await readFile(resolve(migrationsDir, '20261207001500_central_admin_account_directory.sql'));
+    expect(createHash('sha256').update(accountDirectory).digest('hex')).toBe('4ed3457325536e7dd9d14d1427d54e658df1651d301fc0007eae8c3ae87baab5');
   });
 });

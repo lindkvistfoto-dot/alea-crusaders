@@ -41,7 +41,7 @@ function harness(){
   illustration_wide_path:'spell/'+KEY+'/'+KEY+'.webp',
   illustration_path:'spell/'+KEY+'/22222222-2222-4222-8222-222222222222.webp'};
  const art={
-  artFor:vi.fn((row,kind)=>({path:row[kind==='wide'?'illustration_wide_path':'icon_path']||''})),
+  artFor:vi.fn((row,kind)=>({path:row[({wide:'illustration_wide_path',illustration:'illustration_path',icon:'icon_path'})[kind]]||''})),
   resolveUrl:vi.fn(async path=>{resolved.push(path);return 'blob:'+path})
  };
  const window={aleaSpellArt:art};
@@ -161,5 +161,49 @@ describe('Admin spell name opens the ARCANE SPELL CODEX',()=>{
   expect(h.body.innerHTML).toContain('BESVÄRJELSE ILLUSTRATION WIDE saknas');
   expect(h.art.resolveUrl).toHaveBeenCalledTimes(1);
   expect(h.resolved).not.toContain(h.spell.illustration_path);
+ });
+});
+
+describe('Rollperson > Magi opens the same Codex',()=>{
+ it('passes the registry row and that character’s spell to the Codex, not the skill dialog',async()=>{
+  const app=read('legacy/app.js');
+  const start=app.indexOf('let spellInfoRequest=0;'),end=app.indexOf('let armorPickerMaterialKey',start);
+  expect(start).toBeGreaterThan(-1);
+  const spell={name:'Öppna (F)',fv:6,erf:0},rule={name:'Öppna (F)'};
+  const renderForCharacter=vi.fn(()=>true);
+  const ctx={current:{spells:[spell]},ruleSpellsLoaded:false,findRuleSpell:()=>rule,
+   loadRuleMagicRegistry:vi.fn(async()=>{}),window:{aleaSpellCodex:{renderForCharacter}},
+   $:()=>{throw Error('Old modal should not open')}};
+  await runInNewContext(app.slice(start,end)+'\nshowSpellInfo(0);',ctx);
+  expect(ctx.loadRuleMagicRegistry).toHaveBeenCalledOnce();
+  expect(renderForCharacter).toHaveBeenCalledWith(rule,spell);
+ });
+ it('keeps FV, ERF zero, school, damage, EF rules and source, without making empty fact plates',async()=>{
+  const h=harness();
+  const row=Object.assign(h.spell,{damage_text:'1T6',resistance_text:'Motstånd med PSY',effect_per_eg:'En extra ruta',notes:'Se specialregeln',source_label:'Magiboken',target_text:'',target_type:'other'});
+  expect(h.window.aleaSpellCodex.renderForCharacter(row,{fv:6,erf:0})).toBe(true);
+  for(const x of ['FV','ERF','<strong>0</strong>','Elementarmagi','1T6','Motstånd med PSY','En extra ruta','Noteringar','Se specialregeln','Källa: Magiboken'])expect(h.body.innerHTML).toContain(x);
+  expect(h.body.innerHTML).not.toContain('Mål / område');
+  expect(h.classes.has('spell-codex-player')).toBe(true);
+  await new Promise(resolve=>setImmediate(resolve));
+  expect(h.resolved).toContain(row.illustration_wide_path);
+  expect(h.resolved).not.toContain(row.illustration_path);
+  h.window.aleaSpellCodex.openFromAdmin(KEY);
+  expect(h.classes.has('spell-codex-player')).toBe(false);
+  expect(h.body.innerHTML).not.toContain('Källa:');
+ });
+ it('uses the square fallback when WIDE is unavailable, but shows an unlinked spell without asking for art',async()=>{
+  const h=harness();
+  h.spell.illustration_wide_path=null;
+  h.window.aleaSpellCodex.renderForCharacter(h.spell,{name:'Eldklot',fv:6,erf:0});
+  await new Promise(resolve=>setImmediate(resolve));
+  expect(h.resolved).toContain(h.spell.illustration_path);
+  h.art.resolveUrl.mockClear();
+  h.window.aleaSpellCodex.renderForCharacter(null,{name:'Äldre besvärjelse',fv:12,erf:0});
+  await new Promise(resolve=>setImmediate(resolve));
+  expect(h.title.textContent).toBe('Äldre besvärjelse');
+  expect(h.body.innerHTML).toContain('saknas i masterregistret');
+  expect(h.body.innerHTML).toContain('<strong>12</strong>');
+  expect(h.art.resolveUrl).not.toHaveBeenCalled();
  });
 });
