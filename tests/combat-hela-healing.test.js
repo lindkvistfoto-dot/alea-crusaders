@@ -28,7 +28,8 @@ function applyHarness(overrides={}){
  const input={value:'6'},button={disabled:false};
  const document={getElementById:id=>id.startsWith('combatHealAmount-')?input:id.startsWith('combatHealApply-')?button:null};
  let loads=0;const alerts=[];
- const ctx={combatCanManage:()=>true,activeCombat:{id:'combat1',round_number:1},
+ const ctx={window:{location:{origin:'https://development.alea-crusaders.pages.dev',search:'?atomic-kp-fixture=1'}},
+  combatCanManage:()=>true,activeCombat:{id:'combat1',round_number:1},
   combatants,combatActions,document,alert:msg=>alerts.push(msg),centralCampaignId:'campaign1',
   dbJson:async(url,options)=>{
    const body=JSON.parse(options.body);writes.push({url,body});
@@ -37,6 +38,7 @@ function applyHarness(overrides={}){
   },
   loadActiveCombat:async()=>{loads++},...overrides};
  const e=harness('async function combatApplySpellHealing(', 'async function combatCastStatusSpell(',ctx,['combatApplySpellHealing']);
+ runInNewContext(section('function combatLocalAtomicFixtureRequested(', 'async function combatRunLocalAtomicFixture('),e);
  return {e,combatants,combatActions,writes,alerts,input,button,get loads(){return loads}}
 }
 
@@ -57,6 +59,7 @@ describe('HELA · självläkning och tydligt KP-resultat',()=>{
   expect(t.writes.find(w=>w.url.startsWith('combat_actions'))?.body.result).toMatchObject({
    healing_amount:6,healing_restored:6,kp_before:11,kp_after:17,kp_max:19,healing_applied:true,healing_pending:false
   });
+  expect(t.writes.map(w=>w.url.split('?')[0])).toEqual(['combatants','combat_actions','combat_log']);
   expect(t.writes.find(w=>w.url==='combat_log')?.body.message).toContain('6 KP (11 → 17 / 19)');
   expect(t.loads).toBe(1)
  });

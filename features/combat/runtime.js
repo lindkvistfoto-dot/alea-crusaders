@@ -1519,6 +1519,67 @@ function combatChooseAntimagic(mageId,actionId,targetId){
 }
 function combatDeclineAntimagic(actionId){return combatResolveAntimagic(actionId)}
 
+// Disposable QA only.
+// and continue through their existing routines, with no added network calls.
+function combatLocalAtomicFixtureRequested(location=window.location){
+ if(location.origin!=='http://127.0.0.1:4194')return false;
+ const flags=new URLSearchParams(location.search).getAll('atomic-kp-fixture');
+ return flags.length===1&&flags[0]==='1'
+}
+async function combatRunLocalAtomicFixture(run){
+ if(!combatLocalAtomicFixtureRequested()||!combatCanManage()||!activeCombat?.id)return false;
+ const combatId=activeCombat.id;
+ try{
+  const capability=await dbJson('rpc/read_atomic_kp_test_capability',{method:'POST',
+   body:JSON.stringify({p_combat_id:combatId})});
+  if(activeCombat?.id!==combatId)throw Error('Striden ändrades medan testbehörighet hämtades.');
+  if(capability===null)return false;
+  if(capability!=='atomic-pending-kp-fixture-v1')throw Error('Ogiltigt testsvar.');
+ }catch(error){
+  alert('Teståtgärden stoppades före skrivning: '+(error?.message||error));
+  return true
+ }
+ try{await run(combatId)}
+ catch(error){alert('Teståtgärden kunde inte bekräftas: '+(error?.message||error))}
+ return true
+}
+async function combatCommitLocalAtomicFixture(combatId,action,target,kind,payload){
+ if(activeCombat?.id!==combatId||action.combat_id!==combatId||target.combat_id!==combatId||
+    !action.updated_at||!Number.isSafeInteger(Number(target.current_kp)))throw Error('Striden eller handlingen har ändrats.');
+ const requestId=crypto.randomUUID();
+ const body=JSON.stringify({p_action_id:action.id,p_action_at:action.updated_at,p_request_id:requestId,
+   p_kind:kind,p_expected_kp:Number(target.current_kp),p_payload:payload});
+ const send=()=>dbJson('rpc/combat_finalize_pending_kp',{method:'POST',body});
+ let receipt,transportError;
+ try{receipt=await send()}
+ catch(firstError){
+  if(activeCombat?.id!==combatId)throw firstError;
+  try{receipt=await send()} // same ID, action revision, KP and payload; never reroll
+  catch(error){transportError=error}
+ }
+ if(activeCombat?.id===combatId){
+  try{
+   await loadActiveCombat(combatId,{preserveSelectedTarget:true})
+  }catch(error){console.warn('Stridsvyn kunde inte läsas om.',error)}
+  if(!receipt&&activeCombat?.id===combatId){
+   const saved=combatActions.find(row=>row.id===action.id&&row.combat_id===combatId)?.result;
+   if(saved?.kp_resolution_id===requestId)receipt=saved;
+  }
+ }
+ if(!receipt)throw transportError||Error('Servern returnerade inget kvitto. Läs om striden.');
+ return receipt
+}
+async function combatPrepareLocalAtomicHit(attacker,defender,attack,defenseMode){
+ const mode=attack.result?.attack_mode||attack.source_data?.mode||'melee';
+ if(mode!=='melee')throw Error('Testpiloten stöder bara väntande närstrid.');
+ const weapon=combatActionWeapon(attacker,attack,mode);
+ if(!weapon)throw Error('Anfallets vapen finns inte längre.');
+ const hit_location=await combatResolveHitLocation(attacker,defender,mode,defenseMode);
+ const damage=await combatResolveDamage(attacker,defender,weapon,attack.result?.full_damage===true,
+  hit_location,attack.result?.outcome==='perfect',{prepareOnly:true});
+ return {hit_location,damage}
+}
+
 let combatParryConfirmBusy=false;
 async function chooseCombatParry(defenderId,attackActionId,parryKey=''){
  const opportunity=combatPendingParryOpportunity();
@@ -1540,6 +1601,21 @@ async function chooseCombatParry(defenderId,attackActionId,parryKey=''){
   if(!confirmed||current?.attack.id!==attack.id||combatChosenAction(defender)?.id!==existing.id||
     !current.options.some(row=>row.key===option.key&&row.slot===option.slot))return;
  }
+ if(combatLocalAtomicFixtureRequested()&&await combatRunLocalAtomicFixture(async combatId=>{
+  const rolled=await combatExpertRoll('Parering · '+defender.name_snapshot+' med '+option.name,option.fv,
+   {kind:option.kind==='shield'?'shield':'parry',roller:defender,target:attacker});
+  const parry={
+   success:rolled.success,outcome:rolled.outcome,roll:rolled.roll,confirmation_roll:rolled.confirmation_roll,
+   fv:option.fv,item_key:option.key,item_name:option.name,item_kind:option.kind,slot:option.slot,
+   replaced_preparation_id:existing?.status==='planned'&&existing.source_data?.spell_prepared?existing.id:null
+  };
+  if(rolled.success&&option.kind==='shield'){
+   parry.shield_durability=Number.isFinite(option.abs)
+    ?await combatCheckShieldDurability(attacker,defender,attack,option):{unavailable:true}
+  }
+  const hit=rolled.success?{}:await combatPrepareLocalAtomicHit(attacker,defender,attack,'parry_failed');
+  await combatCommitLocalAtomicFixture(combatId,attack,defender,'parry',{parry,...hit});
+ }))return;
  const parryId=existing?.id||crypto.randomUUID();
  const sourceData={
   action_key:'parry',label:'Parera',mode:'reaction',
@@ -1620,6 +1696,10 @@ async function chooseCombatParry(defenderId,attackActionId,parryKey=''){
 async function declineCombatParry(defenderId,attackActionId){
  const opportunity=combatPendingParryOpportunity();
  if(!opportunity||String(opportunity.defender.id)!==String(defenderId)||String(opportunity.attack.id)!==String(attackActionId)||!combatCanManage()||combatParryConfirmBusy)return;
+ if(combatLocalAtomicFixtureRequested()&&await combatRunLocalAtomicFixture(async combatId=>{
+  const hit=await combatPrepareLocalAtomicHit(opportunity.attacker,opportunity.defender,opportunity.attack,'declined');
+  await combatCommitLocalAtomicFixture(combatId,opportunity.attack,opportunity.defender,'take-hit',hit);
+ }))return;
  try{
   const attackMode=opportunity.attack.result?.attack_mode||opportunity.attack.source_data?.mode||'melee';
   const weapon=combatActionWeapon(opportunity.attacker,opportunity.attack,attackMode);
@@ -3979,7 +4059,7 @@ function combatArmorAbsorption(combatant){
  });
  return{absorption,names:[...new Set(names)]}
 }
-async function combatResolveDamage(actor,target,weapon,fullDamage=false,hitLocation=null,ignoreArmor=false){
+async function combatResolveDamage(actor,target,weapon,fullDamage=false,hitLocation=null,ignoreArmor=false,{prepareOnly=false}={}){
  const {damageRolls,weaponSpec,bonusSpec,weaponValue,bonusValue,gross}=await combatRollGrossDamage(actor,target,weapon,fullDamage);
  const armor=combatArmorAbsorption(target),ward=combatProtectionValue(target,weapon?.damage_kind||'physical');
  // Perfect attacks inflict full damage without mundane armor absorption.
@@ -3987,19 +4067,6 @@ async function combatResolveDamage(actor,target,weapon,fullDamage=false,hitLocat
  const effectiveArmor=ignoreArmor===true?0:armor.absorption;
  const net=Math.max(0,gross-effectiveArmor-ward.points);
  const before=Math.max(0,combatNumber(target.current_kp,0)),after=Math.max(0,before-net),defeated=after<=0;
- const patch={current_kp:after,updated_at:new Date().toISOString()};
- if(defeated)patch.status='dead';
- // Optimistic concurrency: never overwrite damage committed by another player.
- // A stale combatant snapshot must be reloaded and the action retried.
- const saved=await dbJson('combatants?id=eq.'+encodeURIComponent(target.id)+
-  '&combat_id=eq.'+encodeURIComponent(activeCombat.id)+
-  '&current_kp=eq.'+encodeURIComponent(before)+'&select=id,current_kp,status',{
-  method:'PATCH',headers:{'Prefer':'return=representation'},body:JSON.stringify(patch)
- });
- if(!Array.isArray(saved)||saved.length!==1){
-  throw new Error('Målets KP har ändrats av en annan handling. Uppdatera striden och försök igen.');
- }
- target.current_kp=Number(saved[0].current_kp);target.status=saved[0].status;
  const result={
   spell_damage:weapon?._spell_damage===true,
   damage_rolls:damageRolls,
@@ -4019,6 +4086,20 @@ async function combatResolveDamage(actor,target,weapon,fullDamage=false,hitLocat
   hit_location:hitLocation||null,
   defeated
  };
+ if(prepareOnly)return result;
+ const patch={current_kp:after,updated_at:new Date().toISOString()};
+ if(defeated)patch.status='dead';
+ // Optimistic concurrency: never overwrite damage committed by another player.
+ // A stale combatant snapshot must be reloaded and the action retried.
+ const saved=await dbJson('combatants?id=eq.'+encodeURIComponent(target.id)+
+  '&combat_id=eq.'+encodeURIComponent(activeCombat.id)+
+  '&current_kp=eq.'+encodeURIComponent(before)+'&select=id,current_kp,status',{
+  method:'PATCH',headers:{'Prefer':'return=representation'},body:JSON.stringify(patch)
+ });
+ if(!Array.isArray(saved)||saved.length!==1){
+  throw new Error('Målets KP har ändrats av en annan handling. Uppdatera striden och försök igen.');
+ }
+ target.current_kp=Number(saved[0].current_kp);target.status=saved[0].status;
  await dbJson('combat_log',{method:'POST',headers:{'Prefer':'return=minimal'},body:JSON.stringify({
   combat_id:activeCombat.id,campaign_id:centralCampaignId,round_number:Number(activeCombat.round_number)||1,
   phase:'damage',actor_id:actor.id,target_id:target.id,event_type:defeated?'defeated':'damage',
@@ -4619,6 +4700,8 @@ async function combatApplySpellHealing(actionId){
  if(button?.disabled)return;
  if(button)button.disabled=true;
  try{
+  if(combatLocalAtomicFixtureRequested()&&await combatRunLocalAtomicFixture(combatId=>
+   combatCommitLocalAtomicFixture(combatId,action,target,'heal',{amount})))return;
   if(restored>0){
    const rows=await dbJson('combatants?id=eq.'+encodeURIComponent(target.id)+
     '&combat_id=eq.'+encodeURIComponent(activeCombat.id)+
