@@ -1,13 +1,13 @@
 import { stories } from './chronicle-issue.js';
 import { newsEdition, stockholmNewsDay, leadBackground, squareKeys } from './chronicle-selection.js';
-import { personArt } from './chronicle-person-art.js';
+import { personArt, personNews } from './chronicle-person-art.js';
 import { weaponStories, weaponImageUrl, weaponRuleId, weaponStatColumns, weaponStats } from './chronicle-weapons.js';
 import { verifiedHonorImageUrl } from '../honors/honors-image-resolver.js';
 
 const grid = document.getElementById('chronicleGrid');
 const dialog = document.getElementById('arcaneChronicleDialog');
 const login = document.getElementById('loginScreen');
-let issueDay, issueCampaign, issueAccount, readerPerson;
+let issueDay, issueCampaign, issueAccount, issueRequiredStories, readerPerson;
 const portraitCards = new Map();
 const newsKeys = {
   'Personer':'personer', 'Rollpersoner':'personer', 'Ereb Altor':'spelvarlden', 'Platser':'spelvarlden',
@@ -226,10 +226,10 @@ function weaponFacts(story) {
   }).catch(() => { if (box.isConnected) missing(); });
   return box;
 }
-function read(story, src) {
+function read(story, src, news) {
   const isWeapon = Boolean(story.weapon_image_path);
   const serial = ++openedArticle;
-  readerPerson = story.category === 'Personer' ? { story, src } : null;
+  readerPerson = story.category === 'Personer' ? { story, src, news } : null;
   dialog.classList.toggle('chronicle-person-reader', Boolean(readerPerson));
   dialog.classList.toggle('chronicle-spell-reader', Boolean(story.spellNews));
   dialog.classList.toggle('chronicle-skill-reader', Boolean(story.skillNews));
@@ -269,14 +269,17 @@ function read(story, src) {
       }
       text.append(section);
     }
+  } else if(news){
+    text.replaceChildren(...(news.headline?[node('h3',news.headline)]:[]),...news.paragraphs.map(p=>node('p',p)));
+    for(const paragraph of text.querySelectorAll('p'))paragraph.style.whiteSpace='pre-line';
   } else text.replaceChildren(node('strong', story.deck), ...story.body.map(p => node('p', p)));
   dialog.showModal();
 }
-function render(campaign, day) {
+function render(campaign, day, reviewedCharacterIds) {
   issueDay = day;
   issueCampaign = campaign;
   portraitCards.clear();
-  const edition = newsEdition(stories, weaponStories, campaign, day);
+  const edition = newsEdition(stories, weaponStories, campaign, day, reviewedCharacterIds);
   const cards = edition.map(presentStory).map((story, index) => {
     const button = document.createElement('button');
     button.type = 'button';
@@ -328,7 +331,7 @@ function render(campaign, day) {
       button.dataset.newsLead = story.id;
       applyNewsBackground(button, leadBackground(story.id), true);
     }
-    button.addEventListener('click', () => read(story, isPerson ? portraitCards.get(story.id)?.src : src));
+    button.addEventListener('click', () => read(story, isPerson ? portraitCards.get(story.id)?.src : src, isPerson ? portraitCards.get(story.id)?.news : null));
     return button;
   });
   grid.replaceChildren(...cards);
@@ -338,10 +341,11 @@ dialog.addEventListener('click', e => { if (e.target === dialog) dialog.close();
 function resetReader() {
   if (dialog.open) dialog.close();
   if (readerPerson) setArticleImage(dialog.querySelector('img'), readerPerson.story, null);
+  if (readerPerson?.news) dialog.querySelector('.chronicle-text').replaceChildren();
   readerPerson = null;
 }
 function clearIssue() {
-  issueDay = issueCampaign = issueAccount = undefined;
+  issueDay = issueCampaign = issueAccount = issueRequiredStories = undefined;
   portraitCards.clear();
   grid.replaceChildren();
 }
@@ -362,21 +366,25 @@ function refresh() {
   const loadingRoster = typeof centralReady !== 'undefined' && !centralReady;
   if (loadingRoster) {
     for (const portrait of portraitCards.values()) {
+      portrait.news = null;
       if (!portrait.src) continue;
       portrait.src = null;
       setArticleImage(portrait.image, portrait.story, null);
     }
-    if (readerPerson?.src) resetReader();
+    if (readerPerson?.src || readerPerson?.news) resetReader();
     return;
   }
   const day = stockholmNewsDay();
-  if (issueDay !== day) {
-    issueAccount = account;
-    render(campaign, day);
-  }
   const roster = campaign && account && typeof centralReady !== 'undefined' && centralReady &&
     typeof chars !== 'undefined' ? chars : [];
+  const reviewedCharacterIds=new Set(stories.filter(story=>story.requiresCharacterNews&&personNews(story.id,campaign,roster)).map(story=>story.id));
+  const requiredStories=[...reviewedCharacterIds].join(',');
+  if (issueDay !== day || issueRequiredStories!==requiredStories) {
+    issueAccount = account;issueRequiredStories=requiredStories;
+    render(campaign, day, reviewedCharacterIds);
+  }
   for (const [id, portrait] of portraitCards) {
+    portrait.news = personNews(id,campaign,roster);
     const src = personArt(id, roster);
     if (src === portrait.src) continue;
     portrait.src = src;
@@ -384,6 +392,7 @@ function refresh() {
   }
   // The open article may no longer be in today's issue. Inspect its own
   // authorization, not whether it happens to be in the new selection.
+  if (readerPerson?.news && !personNews(readerPerson.story.id,campaign,roster)) resetReader();
   if (readerPerson?.src) {
     const src = personArt(readerPerson.story.id, roster);
     if (!src) resetReader();

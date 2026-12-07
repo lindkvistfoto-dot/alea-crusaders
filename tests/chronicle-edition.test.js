@@ -40,3 +40,20 @@ test('the magazine mounts on the landing page and leaves the adventure map contr
   expect(read('features/home/home.css')).toMatch(/@import ["']\.\/chronicle\.css["']/);
   expect(html).not.toContain('features/home/chronicle.css');
 });
+
+test('Astrid enters the Personer rotation only for an authorized populated story',()=>{
+ const id='arcane-hero-class-astrid';
+ const editions=(eligible)=>[20787,20788,20789].map(day=>newsEdition(stories,weaponStories,'skelettbyn',day,eligible)
+   .find(story=>story.category==='Personer').id);
+ expect(editions()).not.toContain(id);
+ expect(new Set(editions(new Set([id])))).toEqual(new Set([id,'arcane-hero-class-evalin','arcane-hero-class-lyra']));
+});
+test('news text has its own field between background and life goal and is rendered as text',()=>{
+ const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
+ const legacy=readFileSync(new URL('../legacy/app.js',import.meta.url),'utf8');
+ const news=html.indexOf('id="characterNewsContent"');
+ expect(news).toBeGreaterThan(html.indexOf('id="backgroundContent"'));
+ expect(news).toBeLessThan(html.indexOf('id="lifeGoalContent"'));
+ expect(legacy).toContain('character.newsText=input.value');
+ expect(legacy).toContain("copy.textContent=value||'Ingen nyhetstext inlagd.'");
+});
