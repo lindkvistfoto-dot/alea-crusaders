@@ -289,10 +289,14 @@ async function renderAwards(){
    root.dbJson('arcane_trophy_public_definitions?select=id,name,description,category,status,visibility,image_asset_id,badge_frame_assets&category=eq.award')
   ]);
   if(seq!==awardSequence)return;
-  const counts=new Map();for(const grant of grants||[])counts.set(String(grant.honor_id),(counts.get(String(grant.honor_id))||0)+1);
+  const counts=new Map(),bestTier=new Map(),tiers=root.ArcaneAwardRenderer.AWARD_TIERS;
+  for(const grant of grants||[]){
+   const key=String(grant.honor_id);
+   counts.set(key,(counts.get(key)||0)+1);
+   if(tiers.indexOf(grant.award_tier)>tiers.indexOf(bestTier.get(key)))bestTier.set(key,grant.award_tier);
+  }
   const awarded=(definitions||[]).filter(d=>counts.has(String(d.id))&&d.category==='award'&&d.status==='active'&&d.visibility==='public').sort((a,b)=>String(a.name).localeCompare(String(b.name),'sv')).slice(0,9);
-  const grantByHonor=new Map((grants||[]).map(g=>[String(g.honor_id),g]));
-  const entries=awarded.map(definition=>({definition,tier:grantByHonor.get(String(definition.id))?.award_tier}));
+  const entries=awarded.map(definition=>({definition,tier:bestTier.get(String(definition.id))}));
   const mounts=await root.ArcaneAwardRenderer.prepareAwards(entries);
   if(seq!==awardSequence)return;
   for(let index=0;index<9;index++){
