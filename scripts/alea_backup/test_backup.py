@@ -124,6 +124,24 @@ class Tests(unittest.TestCase):
         for month,day,utc in [(3,29,2),(10,25,3)]:
             self.assertEqual(dt.datetime(2026,month,day,4,tzinfo=b.STOCKHOLM).astimezone(b.UTC).hour,utc)
 
+    def test_management_export_is_scoped_and_reports_missing_config(self):
+        def fake(endpoint,headers):
+            self.assertTrue(endpoint.startswith("https://api.supabase.com/v1/projects/"+source.SOURCE_REF+"/"))
+            if endpoint.endswith("/functions"):
+                return b'[{"slug":"test","version":1}]',{}
+            if endpoint.endswith("/body"):
+                return b"bundle",{}
+            if endpoint.endswith("/secrets"):
+                return b'[{"name":"EXAMPLE","value":"omit"}]',{}
+            if endpoint.endswith("/config/auth"):
+                raise RuntimeError("denied")
+            return b"{}",{}
+        with patch.object(source,"request",side_effect=fake):
+            files,missing=source.deployed_files("fake")
+        self.assertEqual(missing,["config/auth"])
+        self.assertEqual(files["management/secrets.json"],b'["EXAMPLE"]')
+        self.assertEqual(files["management/functions/test.bundle"],b"bundle")
+
     def test_wrong_db_and_transaction_pooler(self):
         for url in ("postgres://postgres:x@db.wkiuyklzzroavclnsxna.supabase.co/postgres",
                     "postgres://postgres:x@db.wbmosmkirsitkonejzpg.supabase.co:6543/postgres"):

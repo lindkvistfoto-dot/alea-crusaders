@@ -63,3 +63,7 @@ Verktyget skriver endast lokalt i en ny katalog. INCOMPLETE betyder avbruten åt
 6. Förvara en separat, skyddad förteckning över Auth-leverantörer, SMTP, redirect-adresser, mallar, webhooks, signerande nycklar, externa lösenord, Cloudflare, HERMES-original, driftsatt funktionskod och Edge Secrets. De kan behöva återställas eller roteras utanför dumpen. Uppdatera projektreferenser och klienter vid flytt. Kontrollera externa beroenden innan trafik släpps på.
 
 Det syntetiska provet täcker PostgreSQL, kryptering, filer och återläsning. En verklig Supabase-återställning kräver ovanstående kontroller och separat beslut om produktionsmål.
+
+## Kompletterande molnkonfiguration
+
+Om befintlig SUPABASE_ACCESS_TOKEN är tillgänglig hämtar jobbet även driftsatta funktionspaket, versionslista, Auth-, Storage- och Realtime-inställningar samt namn på externa hemligheter via läsningar av LIVE-projektets Management API. Allt hamnar inuti den krypterade punkten. Läs management/coverage.json efter dekryptering. Saknad eller delvis misslyckad komplettering ger varning och stoppar inte databasen och filerna. Räkna inte maskerade värden som återställningsbara. Behåll separata original till externa hemligheter. En funktionsbundle kan behöva packas upp med kompatibelt Supabase- eller Deno-verktyg. Kontrollera versionslistan mot det som återställs.
