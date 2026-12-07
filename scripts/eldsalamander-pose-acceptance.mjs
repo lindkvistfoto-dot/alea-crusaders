@@ -1,0 +1,145 @@
+// Local two-view smoke using the mounted adventure combat UI and exact cutout.
+// CHROMIUM_PATH=... node scripts/eldsalamander-pose-acceptance.mjs http://127.0.0.1:4189 pose.webp
+import assert from 'node:assert/strict';
+import {randomUUID,createHash} from 'node:crypto';
+import {readFileSync} from 'node:fs';
+import {chromium} from 'playwright';
+const [origin,assetFile]=process.argv.slice(2);
+assert.equal(new URL(origin).hostname,'127.0.0.1');
+const asset=readFileSync(assetFile);
+const path='hermes/battle-pose-cutout/'+randomUUID()+'/'+createHash('sha256').update(asset).digest('hex')+'.webp';
+const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH,args:['--no-sandbox','--enable-unsafe-swiftshader']});
+const session=randomUUID(),campaign=randomUUID();
+const map={id:randomUUID(),name:'Bystrid · Eldsalamander',width:1160,height:840,image_url:''};
+const fight={id:randomUUID(),name:map.name,campaign_id:campaign,map_id:map.id,session_id:session,
+ status:'active',round_number:1,phase:'movement',settings:{origin:'adventure',rows:12},rows:12};
+const makeActor=(name,type,q,state={})=>({id:randomUUID(),combat_id:fight.id,campaign_id:campaign,source_id:randomUUID(),
+ source_instance_key:type==='npc'?'summon:'+randomUUID():randomUUID(),name_snapshot:name,side:'heroes',source_type:type,
+ visible_to_players:true,status:'active',q,r:2,current_kp:7,max_kp:7,current_psy:4,max_psy:4,movement_max:8,movement_remaining:8,
+ state:{smi:10,initiative_rank:q,...state},sort_order:q});
+const hero=makeActor('Lyra Gråväv','character',1),summon=makeActor('Eldsalamander','npc',2,{in_reserve:true});
+const hidden=makeActor('Dold skelettvakt','monster',3);
+hidden.visible_to_players=false;hidden.side='enemies';
+summon.status='removed';fight.active_actor_id=hero.id;
+const actors=[hero,summon,hidden];
+const token='[data-token-id="'+summon.id+'"]';
+async function open(gm,viewport){
+ const context=await browser.newContext({viewport});
+ let cutoutRequests=0;
+ await context.route('**/*',route=>{
+  const u=new URL(route.request().url());
+  if(u.pathname.endsWith('/'+path)){cutoutRequests++;return route.fulfill({contentType:'image/webp',body:asset,headers:{'access-control-allow-origin':'*','timing-allow-origin':'*'}});}
+  if(u.pathname.includes('dice-box.es.min.js'))return route.fulfill({contentType:'text/javascript',body:'export default class DiceBox {}'});
+  return u.origin===origin?route.continue():route.abort();
+ });
+ await context.exposeFunction('fixtureTransport',(query,options={})=>{
+  const [table,q]=query.split('?'),params=new URLSearchParams(q);
+  if(table==='combat_instances'){
+   assert.equal(params.get('id'),'eq.'+fight.id);
+   return [{...fight,updated_at:'2026-12-07T10:00:00Z'}];
+  }
+  if(table==='rpc/read_adventure_eldsalamander_poses'){
+   assert.equal(JSON.parse(options.body).p_encounter,fight.id);
+   return (gm||summon.visible_to_players)&&summon.status==='active'?
+    [{combatant_id:summon.id,image_path:path}]:[];
+  }
+  if(table==='combat_log'&&params.get('id')?.startsWith('gt.'))return [{id:1,actor_id:hero.id,round_number:fight.round_number,phase:'movement',event_type:'turn_end',details:{}}];
+  if(table==='combatants'){
+   assert.equal(params.get('combat_id'),'eq.'+fight.id);
+   if(gm)return actors;
+   assert.equal(params.get('visible_to_players'),'eq.true');
+   const keys=(params.get('or')||params.get('source_instance_key')||'')+ (params.get('id')||'');
+   return actors.filter(a=>a.visible_to_players&&(keys.includes(a.source_instance_key)||keys.includes(a.id)));
+  }
+  return [];
+ });
+ const page=await context.newPage();
+ await page.goto(origin);
+ async function mount(){
+  await page.waitForFunction(()=>window.aleaEnterEmbeddedEncounter);
+  await page.evaluate(({map,fight,hero,gm})=>{
+   const iframe=document.createElement('iframe');
+   iframe.id='pose-fixture';iframe.style='position:fixed;inset:0;width:100vw;height:100vh;z-index:9999';
+   window.aleaAdventureEncounterContext=child=>child===iframe.contentWindow?{
+    id:fight.id,gm,map,active:true,scope:'campaign_id=eq.'+fight.campaign_id+'&session_id=eq.'+fight.session_id+'&map_id=eq.'+map.id,
+    visibleFigures:()=>[hero.source_instance_key],
+    drawFigure:()=>'',finishing:()=>{},refresh:()=>{}
+   }:null;
+   document.body.append(iframe);iframe.src='?view=adventure-encounter';
+  },{map,fight,hero,gm});
+  const locator=page.frameLocator('#pose-fixture');
+  await locator.locator('#loginScreen').waitFor({state:'visible'});
+  const frame=page.frames().find(f=>f.url().endsWith('?view=adventure-encounter'));
+  await frame.waitForFunction(()=>window.aleaEnterEmbeddedEncounter);
+  await frame.evaluate(async({fight,gm})=>{
+   supabaseSession={user:{id:'fixture-player'}};
+   centralCampaignId=fight.campaign_id;centralCampaignRole=gm?'gm':'player';
+   // This smoke substitutes the app transport, not sign-in. Keep the fixture
+   // mounted if late unauthenticated startup tries to show the login screen.
+   const login=document.querySelector('#loginScreen'),main=document.querySelector('main');
+   const reveal=()=>{login.classList.add('hidden');main.classList.remove('hidden');};
+   new MutationObserver(()=>{if(main.classList.contains('hidden'))reveal();})
+    .observe(main,{attributes:true,attributeFilter:['class']});
+   reveal();
+   document.querySelectorAll('main > section').forEach(el=>el.classList.toggle('hidden',el.id!=='combatPage'));
+   window.dbJson=window.fixtureTransport;
+   await window.aleaEnterEmbeddedEncounter();
+  },{fight,gm});
+  await frame.locator('.combat-map-svg').waitFor({state:'attached'});
+  return frame;
+ }
+ return {context,page,mount,cutoutRequests:()=>cutoutRequests};
+}
+async function pollPlayer(frame){
+ await frame.waitForFunction(()=>!combatPlayerSyncBusy);
+ await frame.evaluate(async()=>{
+  supabaseSession={user:{id:'fixture-player'}};
+  combatStopPlayerSync();
+  await combatPollPlayerView();
+ });
+}
+async function art(frame){
+ const figure=frame.locator(token+' [data-summon-pose] image');
+ await figure.waitFor({state:'attached'});
+ const src=await figure.getAttribute('href');
+ assert.ok(src.endsWith(path));
+ await frame.waitForFunction(src=>performance.getEntriesByName(src).some(e=>e.responseEnd>0),src);
+ await figure.waitFor({state:'visible',timeout:5000});
+}
+try{
+ const sl=await open(true,{width:1366,height:850}),player=await open(false,{width:390,height:844});
+ const [s,p]=await Promise.all([sl.mount(),player.mount()]);
+ for(const f of [s,p])assert.equal(await f.locator(token).count(),0);
+ const blocked=await s.evaluate(()=>{
+  combatHexes=[{q:4,r:2,movement_mode:'blocked',sight_mode:'clear'}];
+  const actor=combatActiveActor();
+  combatMovementPlan={combatantId:actor.id,startQ:actor.q,startR:actor.r,q:actor.q,r:actor.r,cost:0};
+  renderCombat();
+  const hex=document.querySelector('.combat-map-svg .adventure-show-blocked[data-q="4"][data-r="2"]');
+  return {fill:hex&&getComputedStyle(hex).fill,line:hex&&getComputedStyle(hex).strokeDasharray,
+   reachable:combatReachableHexes(actor).has('4,2'),hatches:document.querySelectorAll('.combat-map-svg [fill*="terrain-blocked"]').length};
+ });
+ assert.equal(blocked.fill,'rgba(0, 0, 0, 0)');
+ assert.notEqual(blocked.line,'none');
+ assert.equal(blocked.hatches,0);
+ assert.equal(blocked.reachable,false);
+
+ summon.status='active';summon.state.in_reserve=false;
+ await Promise.all([s.evaluate(id=>loadActiveCombat(id),fight.id),pollPlayer(p)]);
+ await Promise.all([art(s),art(p)]);
+ assert.ok(sl.cutoutRequests()&&player.cutoutRequests());
+ assert.equal(await p.locator('[data-token-id="'+hidden.id+'"]').count(),0);
+ fight.round_number=2;fight.active_actor_id=summon.id;
+ await Promise.all([s,p].map(f=>f.evaluate(id=>loadActiveCombat(id),fight.id)));
+ await Promise.all([art(s),art(p)]);
+ const done=p.locator('[data-token-id="'+hero.id+'"] .combat-indicator-turn.complete path.combat-indicator-turn-rhombus');
+ assert.equal(await done.getAttribute('d'),'M0 -6 L6 0 0 6 -6 0 Z');
+ await Promise.all([sl.page.reload(),player.page.reload()]);
+ const [s2,p2]=await Promise.all([sl.mount(),player.mount()]);
+ await Promise.all([art(s2),art(p2)]);
+ summon.visible_to_players=false;
+ await pollPlayer(p2);
+ assert.equal(await p2.locator(token).count(),0);
+ await art(s2);
+ console.log('SL desktop / spelare mobil: reserv dold, placering synlig, samma cutout i runda 2 och efter omladdning, Dölj respekteras.');
+}finally{await browser.close();}
