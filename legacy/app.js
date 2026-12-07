@@ -1246,7 +1246,7 @@ async function loadCentralData(){
  let rows=await dbJson('characters?campaign_id=eq.'+encodeURIComponent(campaignId)+'&select=id,campaign_id,owner_id,name,is_npc,schema_version,combat_icon_path,round_background_path,data&order=created_at.asc');
  if(!current()||campaignId!==centralCampaignId)return;
  chronicleRosterScope={account,campaign:campaignId,characters:rows.filter(r=>r.id&&r.campaign_id===campaignId)
-  .map(r=>({_dbId:r.id,identity:{namn:r.name},figureImages:{base:r.data?.figureImages?.base}}))};
+  .map(r=>({_dbId:r.id,identity:{namn:r.name},isNpc:r.is_npc===true,newsText:typeof r.data?.newsText==='string'?r.data.newsText:'',figureImages:{base:r.data?.figureImages?.base}}))};
 
  chars=rows.filter(r=>r.campaign_id===campaignId).map(r=>({...r.data,_dbId:r.id,ownerId:r.owner_id||'SLP',isNpc:r.is_npc===true,_persistedOwnerId:r.owner_id||'SLP',combatIconPath:r.combat_icon_path||r.data?.combatIconPath||'',roundBackgroundPath:r.round_background_path||''}));
  // Keep the older local backup untouched when a newly selected campaign is empty.
@@ -1269,7 +1269,11 @@ async function syncCharacterToCentral(c){
   let rows=await dbJson('characters',{method:'POST',body:JSON.stringify(body)});
   if(rows?.[0]){c._dbId=rows[0].id;c._persistedOwnerId=c.ownerId}
  }
- if(c._dbId)centralCharacterSnapshots.set(c._dbId,fingerprint)
+ if(c._dbId)centralCharacterSnapshots.set(c._dbId,fingerprint);
+  if(centralCampaignId===campaignId && chronicleRosterScope?.campaign===campaignId && chronicleRosterScope.account===activeUser()?.id){
+    const authorized=chronicleRosterScope.characters.find(row=>row._dbId===c._dbId);
+    if(authorized&&authorized.newsText!==body.data.newsText){authorized.newsText=body.data.newsText;window.aleaRefreshChronicleEdition?.();}
+  }
 }
 function scheduleCentralSave(){
  if(!centralReady)return;
@@ -1554,7 +1558,34 @@ function memberChecks(selected,kind){return adminData.users.map(u=>`<label><inpu
 function editCampaign(id){let c=adminData.campaigns.find(x=>x.id===id)||{id:'',name:'',players:[],gms:[]};$('adminEditorTitle').textContent=id?'Ändra kampanj':'Lägg till kampanj';$('adminEditorBody').innerHTML=`<div class="adminform"><label>Namn<input id="acName" value="${escAttr(c.name)}"></label><label>Spelare<div class="memberpick">${memberChecks(c.players,'player')}</div></label><label>SL<div class="memberpick">${memberChecks(c.gms,'gm')}</div></label><div class="adminformactions"><button class="btn" onclick="closeAdminEditor()">Avbryt</button><button class="btn primary" onclick="saveCampaignEditor('${id}')">Spara</button></div></div>`;$('adminEditor').classList.remove('hidden')}
 function saveCampaignEditor(id){let c=id?adminData.campaigns.find(x=>x.id===id):{id:uid('campaign')};c.name=$('acName').value.trim();c.players=[...document.querySelectorAll('[data-member="player"]:checked')].map(x=>x.value);c.gms=[...document.querySelectorAll('[data-member="gm"]:checked')].map(x=>x.value);if(!id)adminData.campaigns.push(c);saveAdmin();closeAdminEditor();renderAdmin()}
 async function deleteCampaign(id){let c=adminData.campaigns.find(x=>x.id===id);if(!c)return;if(!await askConfirm('Ta bort kampanj',`Vill du verkligen ta bort ${c.name||'kampanjen'}?`,'Ta bort',true))return;adminData.campaigns=adminData.campaigns.filter(x=>x.id!==id);if(adminData.currentCampaignId===id)adminData.currentCampaignId='';saveAdmin();renderAdmin()}
-function setTab(t,silent=false){if(editing&&t!==activeTab)return;activeTab=t;window.aleaRefreshLocation?.tabChanged?.(t);$('grundPanel').classList.toggle('hidden',t!=='grund');$('skillsPanel').classList.toggle('hidden',t!=='skills');$('magicPanel').classList.toggle('hidden',t!=='magic');$('weaponsPanel').classList.toggle('hidden',t!=='weapons');$('equipmentPanel').classList.toggle('hidden',t!=='equipment');$('imagesPanel').classList.toggle('hidden',t!=='images');$('tabGrund').classList.toggle('active',t==='grund');$('tabSkills').classList.toggle('active',t==='skills');$('tabMagic').classList.toggle('active',t==='magic');$('tabWeapons').classList.toggle('active',t==='weapons');$('tabEquipment').classList.toggle('active',t==='equipment');$('tabImages').classList.toggle('active',t==='images');$('editArea').classList.toggle('hidden',!editing||t!=='grund');$('addSkillBtn').classList.toggle('hidden',!editing||t!=='skills');$('addLangBtn').classList.toggle('hidden',!editing||t!=='skills');$('addHeroAbilityBtn').classList.toggle('hidden',!editing||t!=='skills');$('addSpellBtn').classList.toggle('hidden',!editing||t!=='magic');$('addSchoolBtn').classList.toggle('hidden',!editing||t!=='magic');$('addFamiliarisBtn').classList.toggle('hidden',!editing||t!=='magic');$('addWeaponBtn').classList.toggle('hidden',!editing||t!=='weapons');$('addProjectileBtn').classList.toggle('hidden',!editing||t!=='weapons');$('addArmorBtn').classList.toggle('hidden',!editing||t!=='weapons');$('addShieldBtn').classList.toggle('hidden',!editing||t!=='weapons');$('addEquipmentBtn').classList.toggle('hidden',!editing||t!=='equipment');$('addArtifactBtn').classList.toggle('hidden',!editing||t!=='equipment');$('editBtn').classList.toggle('hidden',!canEditCharacter(current));$('editBtn').title=editing?'Spara ändringar':'Redigera '+({grund:'Grundsida',skills:'Färdigheter',magic:'Magi',weapons:'Vapen',equipment:'Utrustning',images:'Bilder'}[t]||'');if(!silent)render()}function renderBackground(){current.background=current.background||'';current.lifeGoal=current.lifeGoal||'';$('backgroundContent').innerHTML=editing?`<textarea onchange="setBackground(this.value)">${current.background}</textarea>`:(current.background||'<span class="muted">Ingen bakgrund inlagd.</span>');$('lifeGoalContent').innerHTML=editing?`<textarea onchange="setLifeGoal(this.value)">${current.lifeGoal}</textarea>`:(current.lifeGoal||'<span class="muted">Inget livsmål angivet.</span>')}function setBackground(v){current.background=v;if(!editing)save()}function setLifeGoal(v){current.lifeGoal=v;if(!editing)save()}function renderSkills(){current.heroAbilities=current.heroAbilities||[];current.languages=current.languages||[];let skills=current.skills||[],skillTable=$('skilltable');skillTable.style.setProperty('grid-template-columns',editing?'minmax(0,1fr) 62px 62px 86px':'minmax(0,1fr) 52px 48px 52px','important');
+function setTab(t,silent=false){if(editing&&t!==activeTab)return;activeTab=t;window.aleaRefreshLocation?.tabChanged?.(t);$('grundPanel').classList.toggle('hidden',t!=='grund');$('skillsPanel').classList.toggle('hidden',t!=='skills');$('magicPanel').classList.toggle('hidden',t!=='magic');$('weaponsPanel').classList.toggle('hidden',t!=='weapons');$('equipmentPanel').classList.toggle('hidden',t!=='equipment');$('imagesPanel').classList.toggle('hidden',t!=='images');$('tabGrund').classList.toggle('active',t==='grund');$('tabSkills').classList.toggle('active',t==='skills');$('tabMagic').classList.toggle('active',t==='magic');$('tabWeapons').classList.toggle('active',t==='weapons');$('tabEquipment').classList.toggle('active',t==='equipment');$('tabImages').classList.toggle('active',t==='images');$('editArea').classList.toggle('hidden',!editing||t!=='grund');$('addSkillBtn').classList.toggle('hidden',!editing||t!=='skills');$('addLangBtn').classList.toggle('hidden',!editing||t!=='skills');$('addHeroAbilityBtn').classList.toggle('hidden',!editing||t!=='skills');$('addSpellBtn').classList.toggle('hidden',!editing||t!=='magic');$('addSchoolBtn').classList.toggle('hidden',!editing||t!=='magic');$('addFamiliarisBtn').classList.toggle('hidden',!editing||t!=='magic');$('addWeaponBtn').classList.toggle('hidden',!editing||t!=='weapons');$('addProjectileBtn').classList.toggle('hidden',!editing||t!=='weapons');$('addArmorBtn').classList.toggle('hidden',!editing||t!=='weapons');$('addShieldBtn').classList.toggle('hidden',!editing||t!=='weapons');$('addEquipmentBtn').classList.toggle('hidden',!editing||t!=='equipment');$('addArtifactBtn').classList.toggle('hidden',!editing||t!=='equipment');$('editBtn').classList.toggle('hidden',!canEditCharacter(current));$('editBtn').title=editing?'Spara ändringar':'Redigera '+({grund:'Grundsida',skills:'Färdigheter',magic:'Magi',weapons:'Vapen',equipment:'Utrustning',images:'Bilder'}[t]||'');if(!silent)render()}function renderCharacterNewsText(){
+ const section=$('characterNewsSection'), host=$('characterNewsContent');
+ if(!section||!host)return;
+ section.hidden=current.isNpc===true;
+ host.replaceChildren();
+ if(section.hidden)return;
+ const value=typeof current.newsText==='string'?current.newsText:'';
+ if(editing&&canEditCharacter(current)){
+  const character=current, input=document.createElement('textarea');
+  input.setAttribute('aria-label','Nyhetstext');
+  input.maxLength=6000;input.value=value;
+  const help=document.createElement('p');help.className='muted';
+  help.id='characterNewsHelp';
+  help.textContent='Kan visas i Personer när artikeln är aktiv. Skriv inte in privata anteckningar eller spelhemligheter.';
+  input.setAttribute('aria-describedby',help.id);host.append(help);
+  input.addEventListener('change',()=>{
+   if(current===character&&editing&&canEditCharacter(character))character.newsText=input.value;
+  });
+  host.append(input);
+ }else{
+  const copy=document.createElement('div');
+  copy.style.whiteSpace='pre-wrap';
+  copy.textContent=value||'Ingen nyhetstext inlagd.';
+  if(!value)copy.className='muted';
+  host.append(copy);
+ }
+}
+function renderBackground(){renderCharacterNewsText();current.background=current.background||'';current.lifeGoal=current.lifeGoal||'';$('backgroundContent').innerHTML=editing?`<textarea onchange="setBackground(this.value)">${current.background}</textarea>`:(current.background||'<span class="muted">Ingen bakgrund inlagd.</span>');$('lifeGoalContent').innerHTML=editing?`<textarea onchange="setLifeGoal(this.value)">${current.lifeGoal}</textarea>`:(current.lifeGoal||'<span class="muted">Inget livsmål angivet.</span>')}function setBackground(v){current.background=v;if(!editing)save()}function setLifeGoal(v){current.lifeGoal=v;if(!editing)save()}function renderSkills(){current.heroAbilities=current.heroAbilities||[];current.languages=current.languages||[];let skills=current.skills||[],skillTable=$('skilltable');skillTable.style.setProperty('grid-template-columns',editing?'minmax(0,1fr) 62px 62px 86px':'minmax(0,1fr) 52px 48px 52px','important');
 skillTable.innerHTML=(editing
  ?'<div class="skillhead">Namn</div><div class="skillhead skillnum">FV</div><div class="skillhead skillnum">ERF</div><div class="skillhead editcol"></div>'
  :'<div class="skillhead">Namn</div><div class="skillhead skill-roll-head" title="Färdighetsslag">🎲</div><div class="skillhead skillnum">FV</div><div class="skillhead skillnum">ERF</div>'

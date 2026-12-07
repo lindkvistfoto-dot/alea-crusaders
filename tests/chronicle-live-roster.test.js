@@ -5,8 +5,8 @@ import {runInNewContext} from 'node:vm';
 const app = readFileSync(new URL('../legacy/app.js',import.meta.url),'utf8');
 const candidate = app.slice(app.indexOf('async function readCentralCampaign('),app.indexOf('function characterSyncPayload'));
 const record = (campaign='A',id='remote-1')=>({
-  id, campaign_id:campaign, name:'Evalin Hugger',
-  data:{identity:{namn:'possibly stale'},figureImages:{base:'data:image/png;base64,AAAA'}},
+  id, campaign_id:campaign, name:'Evalin Hugger', is_npc:false,
+  data:{identity:{namn:'possibly stale'},newsText:'Approved from this campaign',figureImages:{base:'data:image/png;base64,AAAA'}},
 });
 function setup(request,{admin=false}={}){
   const window={};
@@ -35,7 +35,7 @@ test('news only adopts rows from the campaign scoped central response',async()=>
   const reader=runtime.window.aleaGetAuthorizedChronicleRoster;
   expect(reader()).toEqual([]);
   await runtime.window.readCampaign();
-  expect(reader()).toEqual([{_dbId:'remote-1',identity:{namn:'Evalin Hugger'},figureImages:{base:'data:image/png;base64,AAAA'}}]);
+  expect(reader()).toEqual([{_dbId:'remote-1',identity:{namn:'Evalin Hugger'},isNpc:false,newsText:'Approved from this campaign',figureImages:{base:'data:image/png;base64,AAAA'}}]);
   runtime.centralCampaignId='B';
   expect(reader()).toEqual([]);
   runtime.centralCampaignId='A';
