@@ -1,6 +1,7 @@
 import {test, expect} from 'vitest';
 import {PGlite} from '@electric-sql/pglite';
 import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
 
 const read = name=>readFileSync(new URL('../supabase/migrations/'+name,import.meta.url),'utf8');
 
@@ -45,3 +46,37 @@ test('close and reason commit together, and a repeated request cannot recover tw
   expect((await db.query('select recovery_attempted,recovered from combat_ammunition_spends')).rows).toEqual([{recovery_attempted:true,recovered:false}]);
  }finally{await db.close()}
 },30000);
+
+test('offers SL a decision before next initiative without counting a hidden living enemy as fallen',async()=>{
+ const code=readFileSync(new URL('../features/combat/runtime.js',import.meta.url),'utf8');
+ const block=(from,to)=>code.slice(code.indexOf(from),code.indexOf(to,code.indexOf(from)));
+ const actor={id:'hero',name_snapshot:'Astrid',side:'heroes',status:'active',current_kp:10};
+ const hiddenEnemy={id:'guard',side:'enemies',status:'active',current_kp:7,visible_to_players:false};
+ const trace=[];
+ let next='finish';
+ const context={
+  activeCombat:{id:'battle',round_number:4,status:'active'},combatants:[actor,hiddenEnemy],
+  centralCampaignId:'campaign',combatMovementPlan:null,
+  combatActiveActor:()=>actor,combatCanEndTurn:()=>true,combatCloseRowActionMenu(){},combatTurnOrderIds:()=>['hero'],
+  combatTickAreaStay:async()=>{},combatTickOngoingEffects:async()=>{},combatInitiativeEligible:row=>row.status==='active',
+  combatMovementMaximum:()=>15,loadActiveCombat:async()=>{},combatRollAndApplyInitiative:async()=>trace.push('initiative'),
+  console,alert:msg=>{throw Error(msg)},dbJson:async key=>trace.push(key),
+  window:{aleaAskEncounterEnemyOutcome:async()=>{trace.push('ask');return next},combatFinishAndRecover:async()=>trace.push('finish')}
+ };
+ runInNewContext(block('function combatAllEnemiesDefeated(','async function combatAskEnemyOutcome(')+
+  block('let combatRoundClosePrompt=','async function loadActiveCombat('),context);
+ await context.endCombatTurn(null,actor.id);
+ expect(trace).not.toContain('ask');
+ expect(trace).toContain('initiative');
+ hiddenEnemy.status='defeated';hiddenEnemy.current_kp=0;
+ trace.length=0;
+ await context.endCombatTurn(null,actor.id);
+ expect(trace).toEqual(['ask','finish']);
+ next=null;trace.length=0;
+ await context.endCombatTurn(null,actor.id);
+ expect(trace).toEqual(['ask']);
+ next='continue';trace.length=0;
+ await context.endCombatTurn(null,actor.id);
+ expect(trace[0]).toBe('ask');
+ expect(trace).toContain('initiative');
+});
