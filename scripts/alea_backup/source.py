@@ -119,6 +119,14 @@ def deployed_files(token):
 
     files = {}
     missing = []
+
+    def note(category, exc):
+        # Only static categories and status codes may reach the public job summary.
+        code = str(exc) if type(exc) is RuntimeError and re.fullmatch(r"HTTP_[1-5][0-9]{2}|NETWORK|FUNCTION_(BODY|CHANGED|NAME)", str(exc)) else "UNAVAILABLE"
+        print("Management coverage:", category, code, flush=True)
+        if category not in missing:
+            missing.append(category)
+
     try:
         raw, _ = get("/functions")
         functions = json.loads(raw)
@@ -126,20 +134,23 @@ def deployed_files(token):
         for function in functions:
             slug = function["slug"]
             require(re.fullmatch("[A-Za-z0-9_-]+", slug), "FUNCTION_NAME")
-            data, h = get("/functions/" + slug + "/body")
-            require(data and not h.get("Content-Type","").startswith("text/html"), "FUNCTION_BODY")
-            files["management/functions/" + slug + ".bundle"] = data
+            try:
+                data, h = get("/functions/" + slug + "/body")
+                require(data and not h.get("Content-Type","").startswith("text/html"), "FUNCTION_BODY")
+                files["management/functions/" + slug + ".bundle"] = data
+            except Exception as exc:
+                note("function bodies", exc)
         after = json.loads(get("/functions")[0])
         versions = lambda items: sorted((f["slug"],f["version"]) for f in items)
         require(versions(functions)==versions(after), "FUNCTION_CHANGED")
-    except Exception:
-        missing.append("functions")
+    except Exception as exc:
+        note("functions", exc)
     for path in ("config/auth","config/storage","config/realtime","secrets"):
         try:
             data = json.loads(get("/"+path)[0])
             if path=="secrets":
                 data = [s["name"] for s in data]
             files["management/"+path+".json"] = json.dumps(data).encode()
-        except Exception:
-            missing.append(path)
+        except Exception as exc:
+            note(path, exc)
     return files, missing
