@@ -162,7 +162,7 @@ export async function compareCombatPanels(browser,origin,output){
       hero.state.attack_profile={weapons:[{id:'sword',name:'Svärd',category:'melee',fv:15,damage:'1T6'}]};
       defender.state.attack_profile={shields:[{id:'shield',name:'Sköld',fv:15,abs:5}]};
       await frame.evaluate(async({id,roll})=>{
-        window.combatRollDice=async()=>({rolls:[{value:roll}]});
+        window.combatRollDice=async(_specs,label)=>({rolls:[{value:label?.startsWith('Skada ·')?4:roll}]});
         await loadActiveCombat(id);
       },{id:fight.id,roll:embedded?9:8});
       await frame.locator('.combat-row-attack').click();
@@ -178,6 +178,7 @@ export async function compareCombatPanels(browser,origin,output){
         await chooseCombatParry(pending.defender.id,pending.attack.id,pending.options[0].key);
       });
       assert.equal(attack.result.parry_decision,'parried');
+      assert.equal(attack.result.parry.shield_durability.roll,null,'damage below shield ABS does not roll durability');
       assert.equal(log.filter(r=>r.event_type==='attack').length,1);
       assert.equal(log.filter(r=>r.event_type==='parry').length,1);
       const heroAttackId=attack.id;
@@ -187,9 +188,9 @@ export async function compareCombatPanels(browser,origin,output){
       [striker.r,defender.r]=[defender.r,striker.r];
       fight.active_actor_id=striker.id;
       hero.state.attack_profile.shields=[{id:'shield',name:'Medelstor sköld',fv:13,abs:5}];
-      striker.state.attack_profile={weapons:[{id:'npc-blade',name:'Kortsvärd',category:'melee',fv:15,damage:'1T6'}]};
+      striker.state.attack_profile={weapons:[{id:'npc-blade',name:'Kortsvärd',category:'melee',fv:15,damage:'7'}]};
       await frame.evaluate(async id=>{
-        window.combatRollDice=async()=>({rolls:[{value:8}]});
+        window.combatRollDice=async(_specs,label)=>({rolls:[{value:label?.startsWith('Sköldens tålighet')?2:8}]});
         await loadActiveCombat(id);
       },fight.id);
       await frame.locator('.combat-row-attack').click();
@@ -203,6 +204,14 @@ export async function compareCombatPanels(browser,origin,output){
       await frame.waitForFunction(()=>combatActions.some(row=>row.slot_key==='shield_parry'&&row.status==='resolved'));
       assert.deepEqual(actions.find(row=>row.id===heroAttackId).result,heroAttackResult);
       assert.equal(actions.filter(row=>row.slot_key==='shield_parry').length,1);
+      const reaction=actions.find(row=>row.slot_key==='shield_parry');
+      assert.deepEqual(reaction.result.shield_durability,{gross:7,abs:5,excess:2,threshold:2,roll:2,destroyed:true,damage_rolls:[]});
+      assert.equal(hero.current_kp,18,'shield durability alone must not change KP');
+      assert.equal(log.filter(row=>row.event_type==='parry'&&row.message.includes('totalförstörs')).length,1);
+      const shieldAvailable=await frame.evaluate(id=>combatParryOptions(combatants.find(row=>row.id===id))
+        .some(option=>option.kind==='shield'),hero.id);
+      assert.equal(shieldAvailable,false,'a broken shield is not offered again after reload');
+
       await frame.locator('#combatBody .slcb-toggle').click();
       await frame.locator('#combatBody .combat-stop-btn').click();
       await frame.locator('#appConfirmOk').click();

@@ -4,22 +4,26 @@ import {runInNewContext} from 'node:vm';
 import {PGlite} from '@electric-sql/pglite';
 const source=readFileSync(new URL('../features/combat/runtime.js',import.meta.url),'utf8');
 const range=(a,b)=>source.slice(source.indexOf(a),source.indexOf(b,source.indexOf(a)));
-function harness({primary,extra=[],hasWeapon=true,shield=true,moved=false,confirmed=false}={}){
+function harness({primary,extra=[],hasWeapon=true,shield=true,moved=false,confirmed=false,durability=null,rolls=[],parrySuccess=true,fullDamage=false}={}){
  const defender={id:'astrid',name_snapshot:'Astrid',state:{}};
  const attacker={id:'skeleton',name_snapshot:'Skelettvakt',state:{}};
  const activeCombat={id:'battle',round_number:4,status:'active',active_actor_id:'astrid'};
- const options=[...(shield?[{key:'shield:medium',kind:'shield',fv:13,name:'Medelstor sköld'}]:[]),
+ const options=[...(shield?[{key:'shield:medium',kind:'shield',fv:13,name:'Medelstor sköld',abs:durability?.abs}]:[]),
   ...(hasWeapon?[{key:'weapon:sword',kind:'weapon',fv:15,name:'Dödsbringaren'}]:[])];
  const incoming={id:'incoming',round_number:4,combatant_id:attacker.id,target_combatant_id:defender.id,action_type:'attack',status:'resolved',
-  result:{attack_mode:'melee',success:true,awaiting_parry:true}};
+  result:{attack_mode:'melee',success:true,awaiting_parry:true,full_damage:fullDamage}};
  const combatActions=[...(primary?[primary]:[]),...extra,incoming];
- const calls=[],prompts=[];
+ const calls=[],prompts=[],dice=[];
  const ctx={defender,activeCombat,combatants:[defender,attacker],combatActions,crypto,console,
   combatCannotReact:()=>false,combatCannotAct:()=>false,combatCanManage:()=>true,combatMovementHasUsedMoreThanHalf:()=>moved,
   combatAvailableWeapons:()=>hasWeapon?[{id:'sword'}]:[],combatAttackWeaponOptions:()=>hasWeapon?[{id:'sword',name:'Dödsbringaren'}]:[],
   combatWeaponKey:item=>item.id,combatParryOptions:()=>options,combatIsOnBattlefield:()=>true,
   combatHideMagicResultPopup:()=>{},loadActiveCombat:async()=>{},window:{},centralCampaignId:'campaign',
-  combatNumber:(v,d)=>v??d,activeUser:()=>({id:'sl'}),combatExpertRoll:async()=>({roll:8,outcome:'success',success:true}),
+  combatNumber:(v,d)=>v??d,activeUser:()=>({id:'sl'}),combatExpertRoll:async()=>({roll:8,outcome:parrySuccess?'success':'fail',success:parrySuccess}),
+  combatActionWeapon:()=>durability?.weapon,
+  combatDamageBonusSpec:()=>durability?.bonus||{qty:0,sides:0,modifier:0,formula:'Ingen'},
+  combatRollDice:async(specs,label)=>{dice.push({specs,label});return {rolls:[{value:rolls.shift()}]}},
+  combatResolveHitLocation:async()=>({label:'Bröst'}),combatResolveDamage:async()=>({net_damage:2}),
   combatOutcomeLabel:v=>v,alert:m=>{throw Error(m)},askConfirm:async(...a)=>{prompts.push(a);return confirmed},
   dbJson:async(path,opts)=>{const body=JSON.parse(opts.body);calls.push({path,body});
     if(path==='combat_actions')combatActions.push(body);
@@ -29,8 +33,10 @@ function harness({primary,extra=[],hasWeapon=true,shield=true,moved=false,confir
  };
  runInNewContext(range('const COMBAT_PRIMARY_ACTIONS=', 'let combatWeaponSwitchCommitBusy=')+
   range('function combatPrimaryActionIsSpent(', '/* Alea reaction variant')+
-  range('let combatParryConfirmBusy=', 'async function declineCombatParry'),ctx);
- return {ctx,calls,prompts,defender,incoming};
+  range('let combatParryConfirmBusy=', 'async function declineCombatParry')+
+  range('function combatParseDamageFormula(', 'function combatDamageBonusSpec(')+
+  range('async function combatRollGrossDamage(', 'function combatDamageResultHtml('),ctx);
+ return {ctx,calls,prompts,dice,defender,incoming};
 }
 const row=(values={})=>({id:'primary',combatant_id:'astrid',round_number:4,slot_key:'primary',status:'resolved',
  action_type:'attack',source_data:{weapon_key:'sword'},...values});
@@ -91,6 +97,38 @@ test.each(['success','fail'])('a %s spell cast in this round cannot be replaced 
  expect(cast.result).toEqual({outcome,cast_round:4});
 });
 
+test.each([
+ ['3',4,[],0,null,false],['4',4,[],0,null,false],['7',4,[3],3,3,true],
+ ['7',4,[4],3,4,false],['27',4,[20],23,20,true]
+])('shield durability from raw damage %s vs ABS %s does not change KP',async(damage,abs,rolls,excess,roll,destroyed)=>{
+ const {ctx,calls,dice,incoming}=harness({durability:{abs,weapon:{damage}},rolls});
+ await ctx.chooseCombatParry('astrid','incoming','shield:medium');
+ const durability={gross:Number(damage),abs,excess,threshold:Math.min(20,excess),roll,destroyed};
+ expect(ctx.combatActions.find(row=>row.action_type==='parry').result.shield_durability).toMatchObject(durability);
+ expect(incoming.result.parry.shield_durability).toMatchObject(durability);
+ expect(incoming.result.damage).toBeUndefined();
+ expect(calls.some(({path})=>path.startsWith('combatants')||path.startsWith('characters'))).toBe(false);
+ expect(dice).toHaveLength(roll===null?0:1);
+ expect(calls.find(c=>c.path==='combat_log').body.message.includes('totalförstörs')).toBe(destroyed);
+ await ctx.chooseCombatParry('astrid','incoming','shield:medium');
+ expect(dice).toHaveLength(roll===null?0:1);
+});
+test('maximum damage and SB count for shield durability, without an extra damage roll',async()=>{
+ const {ctx,dice,incoming}=harness({durability:{abs:4,weapon:{damage:'1T6+1'},
+  bonus:{qty:1,sides:4,modifier:0,formula:'1T4'}},fullDamage:true,rolls:[1]});
+ await ctx.chooseCombatParry('astrid','incoming','shield:medium');
+ expect(incoming.result.parry.shield_durability).toMatchObject({gross:11,threshold:7,destroyed:true});
+ expect(dice.map(d=>d.label)).toEqual(['Sköldens tålighet · Medelstor sköld']);
+});
+test('no durability roll for failed shield parry or successful weapon parry',async()=>{
+ for(const [key,parrySuccess] of [['shield:medium',false],['weapon:sword',true]]){
+  const {ctx,dice,incoming}=harness({durability:{abs:4,weapon:{damage:'8'}},parrySuccess});
+  await ctx.chooseCombatParry('astrid','incoming',key);
+  expect(incoming.result.parry.shield_durability).toBeUndefined();
+  expect(dice).toEqual([]);
+  expect(incoming.result.damage?.net_damage).toBe(parrySuccess?undefined:2);
+ }
+});
 test('database refuses a second shield reserve but allows the one primary attack and a new round',async()=>{
  const db=new PGlite();
  try{
