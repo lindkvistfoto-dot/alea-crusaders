@@ -1,0 +1,54 @@
+name: OLYMPIA LIVE · kontokatalog (#1122)
+
+on:
+  workflow_dispatch:
+    inputs:
+      candidate_sha:
+        description: Exakt verifierad head för LIVE-kandidat 1122
+        type: string
+        required: true
+      operation:
+        description: Torrkör den enda tillåtna migreringen, eller tillämpa den
+        type: choice
+        options: [plan, apply]
+        default: plan
+
+permissions:
+  contents: read
+
+concurrency:
+  group: alea-live-db-change
+  cancel-in-progress: false
+
+jobs:
+  account-directory:
+    if: github.repository == 'lindkvistfoto-dot/alea-crusaders' && github.ref == 'refs/heads/main' && github.actor == 'lindkvistfoto-dot' && github.triggering_actor == 'lindkvistfoto-dot'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check candidate SHA before checkout
+        env:
+          CANDIDATE_SHA: ${{ inputs.candidate_sha }}
+        run: '[[ "$CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ ]]'
+
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ inputs.candidate_sha }}
+          path: candidate-1122
+          persist-credentials: false
+
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13
+        with:
+          version: 2.122.0
+
+      - name: Run exact #1122 migration guard
+        env:
+          LIVE_DATABASE_URL: ${{ secrets.ALEA_PRODUCTION_DATABASE_URL }}
+          CANDIDATE_SHA: ${{ inputs.candidate_sha }}
+          OPERATION: ${{ inputs.operation }}
+        run: python3 scripts/olympia/live-account-directory.py
