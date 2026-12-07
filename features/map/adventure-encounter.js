@@ -388,9 +388,9 @@ export async function enterEmbeddedEncounter(){
         return rows;
       }
       if(path.startsWith('combat_instances?') && path.includes('select=*')){
-        const safeColumns='id,name,map_id,campaign_id,session_id,status,round_number,phase,active_actor_id,active_responder_id,updated_at,rows:settings->rows,hex_scale:settings->hex_scale,opening:settings->opening_initiative';
+        const safeColumns='id,name,map_id,campaign_id,session_id,status,round_number,phase,active_actor_id,active_responder_id,updated_at,rows:settings->rows,hex_scale:settings->hex_scale';
         const rows=await original(path.replace('select=*','select='+safeColumns),{...options,headers:{...options.headers,...headers}});
-        return rows.map(row=>({...row,settings:{rows:row.rows,hex_scale:row.hex_scale,opening_initiative:row.opening}}));
+        return rows.map(row=>({...row,settings:{rows:row.rows,hex_scale:row.hex_scale}}));
       }
       if(path.includes('event_type=eq.gm_hex_trigger'))return [];
       if(path.startsWith('combat_log?') || path.startsWith('combat_actions?')){
@@ -410,7 +410,7 @@ export async function enterEmbeddedEncounter(){
   // Board controls this encounter only, including its normal finish dialog.
   let rollingOpening=false, openingError='';
   const pendingOpening=()=>context.separateBattle&&activeCombat?.id===context.id&&
-    !activeCombat.active_actor_id&&isGatheredBattle({...activeCombat,opening:activeCombat.settings?.opening_initiative});
+    !activeCombat.active_actor_id&&isGatheredBattle({...activeCombat,opening:context.gm?activeCombat.settings?.opening_initiative:true});
   async function rollOpening(){
     if(!context.gm||!context.active||!pendingOpening()||rollingOpening)return;
     const actors=combatants.filter(combatInitiativeEligible);
