@@ -72,3 +72,12 @@ body:has(#mapPage:not(.hidden)) main:has(#mapPage) {
 #sharedMapList {display:grid;gap:.35rem;padding:.5rem 0}
 #sharedMapList .btn {text-align:left;white-space:normal}
 #sharedMapList [aria-pressed=true] {border-color:#c8a36b}
+
+/* Screen-sized only in the exploration overview; map position is unchanged. */
+.adventure-overview-marker {transform:scale(var(--overview-marker-scale, 1))}
+.adventure-overview-hit {fill:transparent}
+.adventure-overview-fill {fill:#241911;stroke:#20140d;stroke-width:2}
+.adventure-overview-portrait {clip-path:circle(50%);pointer-events:none}
+.adventure-overview-initials {fill:#fff0cb;font:bold 12px Georgia,serif;pointer-events:none}
+.adventure-overview-ring {fill:none;stroke:#c6a567;stroke-width:2;pointer-events:none}
+[data-selected] .adventure-overview-ring {stroke:#e6fff6;stroke-width:2.5}
