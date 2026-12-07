@@ -6,7 +6,7 @@ const runtime=readFileSync(new URL('../features/combat/runtime.js',import.meta.u
 const begin=runtime.indexOf('function combatLatestResolvedSpellAction(){');
 const finish=runtime.indexOf('function combatAttackPanelHtml(){',begin);
 if(begin<0||finish<begin)throw Error('Besvärjelsens resultatpanel saknas');
-const panelCode=runtime.slice(begin,finish);
+const panelCode=runtime.slice(runtime.indexOf('function combatPublicVitals('),runtime.indexOf('function combatantCard('))+runtime.slice(begin,finish);
 const attempts=runtime.slice(runtime.indexOf('function combatSpellAttemptThisRound('),runtime.indexOf('function combatActionDefinition('));
 const participants=runtime.slice(runtime.indexOf('function combatMiniParticipantHtml('),runtime.indexOf('// Spell feedback is presentation-only'));
 const artHelpers=runtime.slice(runtime.indexOf('function combatSpellArtPath('),runtime.indexOf('function combatSpellChooserHtml('));

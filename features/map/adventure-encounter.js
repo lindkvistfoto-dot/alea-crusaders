@@ -436,7 +436,13 @@ export async function enterEmbeddedEncounter(){
         if(!ids)return [];
         const log=path.startsWith('combat_log?');
         const actor=log?'actor_id':'combatant_id',target=log?'target_id':'target_combatant_id';
-        path+='&player_visible=eq.true&'+actor+'=in.('+ids+')&or=('+target+'.is.null,'+target+'.in.('+ids+'))';
+        const targets=target+'.is.null,'+target+'.in.('+ids+')';
+        if(log&&path.includes('event_type.in.(turn_end,turn_undo)')){
+          // Environmental damage has no source actor; its target must still
+          // be a discovered figure. Other events require a known source.
+          path+='&player_visible=eq.true&or=(and('+actor+'.in.('+ids+'),or('+targets+
+            ')),and('+actor+'.is.null,'+target+'.in.('+ids+')))';
+        }else path+='&player_visible=eq.true&'+actor+'=in.('+ids+')&or=('+targets+')';
       }
       if(path.startsWith('combat_battlefield_objects?'))path+='&visible_to_players=eq.true';
     }

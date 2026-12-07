@@ -59,7 +59,7 @@ describe('embedded tactical map presentation',()=>{
   expect(camera).toContain("group.setAttribute('clip-path','url(#encounter-discovery)')");
   expect(context).toContain("row.id===instanceId&&row.character_id===characterId");
   expect(render).toContain('terrainPatterns.join(\'\')+terrain+roadLine');
-  expect(render).toContain('footprintVisual+turnHalo+visual+health+turnBadge+flightBadge');
+  expect(render).toContain('footprintVisual+turnHalo+visual+turnBadge+flightBadge+status');
   expect(render).toContain('movementHitTargets');
  });
 });
