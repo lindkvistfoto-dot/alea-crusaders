@@ -228,7 +228,9 @@ function renderModes(v) {
   for(const button of modeSwitch.querySelectorAll('button')){
     const battle=button.dataset.mode==='battle',selected=battle===battleHere;
     const target=battle ? modes?.battleMap : campaignActiveMapId;
-    const other=desktop && target && target!==v?.map.id && campaignMaps.some(m=>m.id===target && (m.player_visible || v?.gm));
+    const alreadyMounted=battle && target===v?.separateBoard?.map.id;
+    const other=desktop && target && !alreadyMounted && target!==v?.map.id &&
+      campaignMaps.some(m=>m.id===target && (m.player_visible || v?.gm));
     button.querySelector('[data-mode-label]').textContent=battle ? (!desktop&&v?.pausedEncounter?'Återuppta strid':'Strid') : 'Utforskning';
     const map=button.querySelector('[data-mode-map]'), badge=button.querySelector('[data-mode-status]');
     button.setAttribute('aria-label',battle ? (v?.pausedEncounter&&!other&&v.gm?'Återuppta strid':'Strid') : 'Utforskning');
