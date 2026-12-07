@@ -82,6 +82,9 @@ def snapshot(env):
             dump = result.stdout
             toc = sp.run(["pg_restore","--list"], input=dump, env=env,
                          capture_output=True, check=True, timeout=60).stdout
+            # Read every compressed data block without writing SQL to disk or executing it.
+            sp.run(["pg_restore","--file=/dev/null"],input=dump,env=env,
+                   capture_output=True,check=True,timeout=300)
             for table in (b"auth users", b"auth identities", b"storage objects", b"supabase_migrations schema_migrations"):
                 require(b"TABLE DATA " + table + b" " in toc, "INCOMPLETE_DUMP")
             return info, catalog, dump, toc
