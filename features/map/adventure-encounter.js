@@ -509,7 +509,7 @@ export async function enterEmbeddedEncounter(){
     try{if(sessionStorage.getItem(openingKey)){presentedOpening=true;return}}catch(_){}
     const results=recordedOpening(activeCombat,combatants,combatLogRows,context.gm);
     if(!results)return;
-    const entries=results.map((result,index)=>({...result,color:COMBAT_INITIATIVE_COLORS[index%COMBAT_INITIATIVE_COLORS.length]}));
+    const entries=results.map(result=>({...result,color:COMBAT_INITIATIVE_DICE_COLOR}));
     if(!combatPresentRecordedInitiative(entries,results))return;
     presentedOpening=true;
     try{sessionStorage.setItem(openingKey,'1')}catch(_){}
@@ -601,7 +601,7 @@ export async function enterEmbeddedEncounter(){
     resize.observe(document.getElementById('combatBody'));
     window.addEventListener('pagehide',()=>resize.disconnect(),{once:true});
   }
-  const suspend=()=>{combatStopPlayerSync();document.getElementById('combatRecordedInitiativeDice')?.remove();combatHideInitiativeLegend();document.getElementById('combatPage').classList.add('hidden');};
+  const suspend=()=>{combatStopPlayerSync();combatHideInitiativeLegend();combatClearDiceTag();combatFadeInitiativeDice();document.getElementById('combatPage').classList.add('hidden');};
   async function readRestartedResources(fight){
     if(fight.settings?.kandra_retry!==true || typeof chars==='undefined')return;
     const ids=new Set(combatants.filter(a=>a.source_type==='character').map(a=>a.source_id));

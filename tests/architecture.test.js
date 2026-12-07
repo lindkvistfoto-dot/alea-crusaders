@@ -762,8 +762,8 @@ describe("application architecture smoke checks", () => {
     expect(combat).toContain("phase:'initiative'");
     expect(combat).toContain("initiative:pendingInitiative");
     expect(combat).toContain("await combatRollAndApplyInitiative(combatId,{roundNumber:round})");
-    expect(combat).toContain("if(index===0&&!recorded)combatFadeInitiativeDice()");
-    expect(combat).toContain("combatShowInitiativeLegend(entries,{results},{recorded:true})");
+    expect(combat).toContain("if(index===0)combatFadeInitiativeDice()");
+    expect(combat).toContain("combatShowInitiativeLegend(entries,{results})");
     expect(combat).toContain("combatShowDiceHost");
     expect(combat).toContain("duration:780");
     expect(combat).toContain("offset:.94");
@@ -1043,7 +1043,7 @@ describe("application architecture smoke checks", () => {
     expect(combat).toContain("function combatBuildInitiative");
     expect(combat).toContain("function combatInitiativeDiceMap");
     expect(combat).toContain("async function combatRollAndApplyInitiative");
-    expect(combat).toContain("themeColor:entry.color");
+    expect(combat).toContain("themeColor:COMBAT_INITIATIVE_DICE_COLOR");
     expect(combat).toContain("phase:'initiative'");
     expect(combat).toContain("await combatRollAndApplyInitiative(replacementCombatId)");
     expect(combat).toContain("groupId:index");
