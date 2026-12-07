@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="700" viewBox="0 0 960 700">
+  <defs>
+    <linearGradient id="earth" x2="1" y2="1"><stop stop-color="#34382a"/><stop offset="1" stop-color="#201e19"/></linearGradient>
+    <pattern id="cobbles" width="48" height="29" patternUnits="userSpaceOnUse"><path d="M1 1h45v25H1z" fill="#655545" stroke="#40362b" stroke-width="3"/><path d="M6 4h27" stroke="#877461" opacity=".57"/></pattern>
+    <pattern id="roof" width="28" height="20" patternUnits="userSpaceOnUse"><rect width="28" height="20" fill="#46332a"/><path d="M0 5h28m0 9H0" stroke="#2d241f" stroke-width="3"/></pattern>
+  </defs>
+  <rect width="960" height="700" fill="url(#earth)"/>
+  <path d="M112 670Q360 440 486 408T735 140L827 52 910 123Q828 189 765 307T517 520 227 700Z" fill="url(#cobbles)"/>
+  <g fill="url(#roof)" stroke="#14120f" stroke-width="13">
+    <path d="M64 49h321v193H64z"/><path d="M96 275h205v158H96z"/><path d="M653 465h237v191H653z"/>
+  </g>
+  <g fill="none" stroke="#9e8d67" opacity=".53" stroke-width="3">
+    <path d="M27 470 184 495 197 560M445 68l137 20 57 115M880 276l42 35-16 95M327 324l54-28 68 20"/>
+  </g>
+  <g fill="#4a5140" opacity=".9"><circle cx="511" cy="170" r="44"/><circle cx="545" cy="198" r="37"/><circle cx="572" cy="145" r="33"/>
+  <circle cx="833" cy="358" r="38"/><circle cx="853" cy="392" r="34"/><circle cx="374" cy="625" r="31"/><circle cx="401" cy="660" r="40"/></g>
+</svg>

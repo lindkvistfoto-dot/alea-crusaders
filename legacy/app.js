@@ -73,7 +73,7 @@ function canManageCharacters(){return !!activeUser()?.admin||centralCampaignRole
 function canEditCharacter(c=current){return !!c&&(canManageCharacters()||!!(supabaseSession?.user?.id&&c.ownerId===supabaseSession.user.id))}
 function toggleLoginPassword(){let e=$('loginPassword');e.type=e.type==='password'?'text':'password'}
 syncAppVersionDisplay();
-function showLogin(){window.aleaRefreshLocation?.reveal?.();document.querySelector('header').classList.add('hidden');document.querySelector('main').classList.add('hidden');$('loginScreen').classList.remove('hidden');$('loginSetup').classList.add('hidden');$('loginError').textContent='';setTimeout(()=>$('loginEmail').focus(),0)}
+function showLogin(){clearAdminAccounts();window.aleaRefreshLocation?.reveal?.();document.querySelector('header').classList.add('hidden');document.querySelector('main').classList.add('hidden');$('loginScreen').classList.remove('hidden');$('loginSetup').classList.add('hidden');$('loginError').textContent='';setTimeout(()=>$('loginEmail').focus(),0)}
 function refreshAuthUI(){syncAppVersionDisplay();let u=activeUser(),a=$('adminHomeLink');$('sessionUser').classList.toggle('hidden',!u);$('adminNavBtn').classList.toggle('hidden',!u||!u.admin);$('logoutBtn').classList.toggle('hidden',!u||!u.admin);$('playerLogoutBtn').classList.toggle('hidden',!u||u.admin);if(u)$('sessionUser').textContent=u.name||u.email;if(a)a.classList.toggle('hidden',!u||!u.admin);renderCampaignDayHeader()}
 /* Navigation must not be reset by asynchronous startup: the user may already
    have opened a character, map, shop or dice view while central data loads. */
@@ -1335,16 +1335,16 @@ async function deleteRuleShield(id){
  }catch(e){alert('Kunde inte ta bort skölden: '+e.message)}
 }
 
-async function ensureCentralCampaign(){
+async function readCentralCampaign(){
  if(kandraRoute()){
-  centralCampaignId=null;centralCampaignRole=null;chars=[];
   if(ALEA_SUPABASE_CONFIG.name!=='development')throw Error('Kandra kräver DEV.');
   const [campaign]=await dbJson('campaigns?select=id,name,created_by&id=eq.'+KANDRA_CAMPAIGN);
   if(!campaign)throw Error('Du saknar åtkomst till Revolutionen i Kandra.');
-  centralCampaignId=campaign.id;
   return campaign;
  }
- let rows=await dbJson('campaigns?select=id,name,created_by&order=created_at.asc');rows=rows.filter(row=>row.id!==KANDRA_CAMPAIGN);let c=rows.find(x=>x.name==='Skelettbyns Hemlighet')||rows[0];if(!c&&activeUser()?.admin){let created=await dbJson('campaigns',{method:'POST',body:JSON.stringify({name:'Skelettbyns Hemlighet',description:'Alea Crusaders-kampanj',created_by:supabaseSession.user.id})});c=created&&created[0];if(c)await dbJson('campaign_members',{method:'POST',headers:{'Prefer':'return=minimal'},body:JSON.stringify({campaign_id:c.id,user_id:supabaseSession.user.id,role:'gm'})})}centralCampaignId=c?.id||null;return c}
+ const rows=(await dbJson('campaigns?select=id,name,created_by&order=created_at.asc')).filter(row=>row.id!==KANDRA_CAMPAIGN);
+ return rows.find(x=>x.name==='Skelettbyns Hemlighet')||rows[0]||null;
+}
 async function switchKandraPerspective(button){
  if(centralCampaignId!==KANDRA_CAMPAIGN||!kandraRoute()||button.disabled)return;
  button.disabled=true;
@@ -1355,38 +1355,69 @@ async function switchKandraPerspective(button){
   window.location.reload();
  }catch(error){button.disabled=false;alert('Perspektivet kunde inte bytas: '+error.message);}
 }
-async function loadCampaignPlayerProfiles(){try{campaignPlayerProfiles=await dbJson('profiles?select=id,display_name&order=display_name.asc')}catch(e){campaignPlayerProfiles=[];console.warn('Kunde inte läsa kampanjspelare',e)}}
-async function importLocalCharactersToCentral(){if(!centralCampaignId||!activeUser()?.admin||!chars.length)return;let payload=chars.map(c=>({campaign_id:centralCampaignId,owner_id:null,name:c.identity?.namn||'Namnlös',is_npc:c.isNpc===true,schema_version:ALEA_SCHEMA_VERSION,combat_icon_path:c.combatIconPath||null,data:cleanCharacterForDb(c),created_by:supabaseSession.user.id}));let rows=await dbJson('characters',{method:'POST',body:JSON.stringify(payload)});if(rows?.length){chars=rows.map(r=>({...r.data,_dbId:r.id,ownerId:r.owner_id||'SLP',isNpc:r.is_npc===true,_persistedOwnerId:r.owner_id||'SLP'}));localStorage.setItem(globalThis.aleaCharacterCacheKey?.()||'dod_chars_v03a',JSON.stringify(chars));}}
-async function loadCentralData(){centralReady=false;let campaign=await ensureCentralCampaign();if(!campaign){chars=[];centralReady=true;window.aleaCharacterDrawerRefresh?.();return}await Promise.all([loadCampaignMapRole(),loadCampaignPlayerProfiles()]);
+async function readCampaignPlayerProfiles(){
+ try{return await dbJson('profiles?select=id,display_name&order=display_name.asc')}
+ catch(e){console.warn('Kunde inte läsa kampanjspelare',e);return []}
+}
+let centralRosterLoad=0;
+async function loadCentralData(){
+ const generation=++centralRosterLoad,account=activeUser()?.id;
+ const current=()=>Boolean(account&&account===activeUser()?.id&&generation===centralRosterLoad);
+ centralReady=false;clearTimeout(centralSaveTimer);
+ centralCampaignId=null;centralCampaignRole=null;campaignPlayerProfiles=[];chars=[];
+ const campaign=await readCentralCampaign();
+ if(!current())return;
+ if(!campaign){centralReady=true;window.aleaCharacterDrawerRefresh?.();return;}
+ centralCampaignId=campaign.id;
+ const [,profiles]=await Promise.all([loadCampaignMapRole(current),readCampaignPlayerProfiles()]);
+ if(!current())return;
+ campaignPlayerProfiles=profiles;
  const perspective=document.getElementById('kandraPerspective');
  if(perspective){
   perspective.hidden=campaign.id!==KANDRA_CAMPAIGN||campaign.created_by!==activeUser()?.id||activeUser()?.admin;
   perspective.textContent=centralCampaignRole==='gm'?'Spela min rollperson':'Återgå till SL';
  }
- let rows=await dbJson('characters?campaign_id=eq.'+encodeURIComponent(centralCampaignId)+'&select=id,owner_id,name,is_npc,schema_version,combat_icon_path,round_background_path,data&order=created_at.asc');if(rows.length){chars=rows.map(r=>({...r.data,_dbId:r.id,ownerId:r.owner_id||'SLP',isNpc:r.is_npc===true,_persistedOwnerId:r.owner_id||'SLP',combatIconPath:r.combat_icon_path||r.data?.combatIconPath||'',roundBackgroundPath:r.round_background_path||''}));localStorage.setItem(globalThis.aleaCharacterCacheKey?.()||'dod_chars_v03a',JSON.stringify(chars))}else if(!kandraRoute()&&activeUser()?.admin){await importLocalCharactersToCentral()}else chars=[];const repairedGripIds=new Set();chars.forEach(c=>{ensureEquipmentState(c);if(refreshEquippedWeaponGrip(c)&&c._dbId)repairedGripIds.add(c._dbId);c.projectiles=c.projectiles||[];c.spells=(Array.isArray(c.spells)?c.spells:[]).filter(sp=>!isRetiredSpellName(sp?.name));c.magicSchools=c.magicSchools||[];c.artifacts=c.artifacts||[];c.live=c.live||{};syncCalculated(c)});await preloadCharacterCombatIcons(chars);centralCharacterSnapshots=new Map(chars.filter(c=>c._dbId).map(c=>[c._dbId,characterSyncFingerprint(c)]));centralReady=true;window.aleaCharacterDrawerRefresh?.();if(repairedGripIds.size){repairedGripIds.forEach(id=>centralCharacterSnapshots.delete(id));scheduleCentralSave()}}
+ // An empty roster is authoritative. Never import an unscoped browser cache,
+ // example character or previous campaign's in-memory roster during a read.
+ const campaignId=campaign.id;
+ let rows=await dbJson('characters?campaign_id=eq.'+encodeURIComponent(campaignId)+'&select=id,campaign_id,owner_id,name,is_npc,schema_version,combat_icon_path,round_background_path,data&order=created_at.asc');
+ if(!current()||campaignId!==centralCampaignId)return;
+ chars=rows.filter(r=>r.campaign_id===campaignId).map(r=>({...r.data,_dbId:r.id,ownerId:r.owner_id||'SLP',isNpc:r.is_npc===true,_persistedOwnerId:r.owner_id||'SLP',combatIconPath:r.combat_icon_path||r.data?.combatIconPath||'',roundBackgroundPath:r.round_background_path||''}));
+ // Keep the older local backup untouched when a newly selected campaign is empty.
+ const repairedGripIds=new Set();chars.forEach(c=>{ensureEquipmentState(c);if(refreshEquippedWeaponGrip(c)&&c._dbId)repairedGripIds.add(c._dbId);c.projectiles=c.projectiles||[];c.spells=(Array.isArray(c.spells)?c.spells:[]).filter(sp=>!isRetiredSpellName(sp?.name));c.magicSchools=c.magicSchools||[];c.artifacts=c.artifacts||[];c.live=c.live||{};syncCalculated(c)});await preloadCharacterCombatIcons(chars);if(!current()||campaignId!==centralCampaignId)return;centralCharacterSnapshots=new Map(chars.filter(c=>c._dbId).map(c=>[c._dbId,characterSyncFingerprint(c)]));centralReady=true;window.aleaCharacterDrawerRefresh?.();if(repairedGripIds.size){repairedGripIds.forEach(id=>centralCharacterSnapshots.delete(id));scheduleCentralSave()}}
 function characterSyncPayload(c){return {name:c.identity?.namn||'Namnlös',is_npc:c.isNpc===true,schema_version:ALEA_SCHEMA_VERSION,combat_icon_path:c.combatIconPath||null,data:cleanCharacterForDb(c)}}
 function characterSyncFingerprint(c){return JSON.stringify(characterSyncPayload(c))}
 async function syncCharacterToCentral(c){
  if(!centralReady||!centralCampaignId||!supabaseSession||!c||!canEditCharacter(c))return;
- const body={campaign_id:centralCampaignId,...characterSyncPayload(c)};
+ const campaignId=centralCampaignId,body=characterSyncPayload(c);
  const fingerprint=characterSyncFingerprint(c);
  if(c._dbId){
   if(centralCharacterSnapshots.get(c._dbId)===fingerprint)return;
   if(canManageCharacters()&&c.ownerId!==c._persistedOwnerId)body.owner_id=(typeof c.ownerId==='string'&&/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(c.ownerId))?c.ownerId:null;
-  await dbJson('characters?id=eq.'+encodeURIComponent(c._dbId),{method:'PATCH',body:JSON.stringify(body)});
+  await dbJson('characters?campaign_id=eq.'+encodeURIComponent(campaignId)+'&id=eq.'+encodeURIComponent(c._dbId),{method:'PATCH',body:JSON.stringify(body)});
   if(Object.prototype.hasOwnProperty.call(body,'owner_id'))c._persistedOwnerId=c.ownerId;
  }else{
   body.owner_id=(typeof c.ownerId==='string'&&/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(c.ownerId))?c.ownerId:null;
   body.created_by=supabaseSession.user.id;
+  body.campaign_id=campaignId;
   let rows=await dbJson('characters',{method:'POST',body:JSON.stringify(body)});
   if(rows?.[0]){c._dbId=rows[0].id;c._persistedOwnerId=c.ownerId}
  }
  if(c._dbId)centralCharacterSnapshots.set(c._dbId,fingerprint)
 }
-function scheduleCentralSave(){if(!centralReady)return;clearTimeout(centralSaveTimer);centralSaveTimer=setTimeout(async()=>{try{for(let c of chars)await syncCharacterToCentral(c);localStorage.setItem(globalThis.aleaCharacterCacheKey?.()||'dod_chars_v03a',JSON.stringify(chars))}catch(e){console.error('Sparning till Supabase misslyckades',e)}},350)}
+function scheduleCentralSave(){
+ if(!centralReady)return;
+ clearTimeout(centralSaveTimer);
+ const campaign=centralCampaignId,account=activeUser()?.id,roster=chars,generation=centralRosterLoad;
+ const current=()=>centralReady&&centralCampaignId===campaign&&activeUser()?.id===account&&centralRosterLoad===generation&&chars===roster;
+ centralSaveTimer=setTimeout(async()=>{try{
+  for(const character of roster){if(!current())return;await syncCharacterToCentral(character);}
+  if(current())localStorage.setItem(globalThis.aleaCharacterCacheKey?.()||'dod_chars_v03a',JSON.stringify(chars));
+ }catch(e){console.error('Sparning till Supabase misslyckades',e)}},350);
+}
 function storeSession(x){supabaseSession=x?{...x}:null;if(supabaseSession&&!Number(supabaseSession.expires_at)&&Number(supabaseSession.expires_in)>0)supabaseSession.expires_at=Math.floor(Date.now()/1000)+Number(supabaseSession.expires_in);if(supabaseSession&&sessionBelongsToProject(supabaseSession))localStorage.setItem(SUPABASE_SESSION_KEY,JSON.stringify(supabaseSession));else{localStorage.removeItem(SUPABASE_SESSION_KEY);supabaseSession=null}}
 async function loginUser(){let email=$('loginEmail').value.trim(),password=$('loginPassword').value,b=$('loginScreen').querySelector('.login-submit');$('loginError').textContent='';b.disabled=true;b.textContent='Loggar in…';try{let r=await authFetch('/auth/v1/token?grant_type=password',{method:'POST',body:JSON.stringify({email,password})});let x=await r.json();if(!r.ok)throw new Error(x.error_description||x.msg||'Fel e-postadress eller lösenord.');storeSession(x);await loadProfile();if(!supabaseProfile)throw new Error('Användarprofil saknas.');$('loginPassword').value='';enterApp()}catch(e){supabaseProfile=null;$('loginError').textContent=e.message||'Inloggningen misslyckades.'}finally{b.disabled=false;b.textContent='Logga in'}}
-async function logoutUser(){const perspective=document.getElementById('kandraPerspective');if(perspective)perspective.hidden=true;try{if(supabaseSession?.access_token)await authFetch('/auth/v1/logout',{method:'POST',headers:{'Authorization':'Bearer '+supabaseSession.access_token}})}catch(e){}adventureRequestedMap=null;adventurePlayerPreview=false;clearAdventureMap();window.aleaAdventureFigures?.close();window.aleaRefreshLocation?.clear?.();revokeMapImageUrls();revokeCombatIconUrls();revokeNpcPortraitUrls();storeSession(null);supabaseProfile=null;centralReady=false;centralCampaignId=null;centralCampaignRole=null;campaignDayState=null;campaignErfAwards=[];campaignCharacterRestStates=[];campaignLocationEventLinks=[];activeCombat=null;combatants=[];combatHexes=[];combatActions=[];combatLogRows=[];combatSelectedTargetId=null;campaignMaps=[];campaignActiveMapId=null;activeCampaignMap=null;current=null;editing=false;showLogin()}
+async function logoutUser(){clearLocationEditorScope();++centralRosterLoad;++mapRoleRequest;centralReady=false;clearTimeout(centralSaveTimer);clearAdminAccounts();const perspective=document.getElementById('kandraPerspective');if(perspective)perspective.hidden=true;try{if(supabaseSession?.access_token)await authFetch('/auth/v1/logout',{method:'POST',headers:{'Authorization':'Bearer '+supabaseSession.access_token}})}catch(e){}adventureRequestedMap=null;adventurePlayerPreview=false;clearAdventureMap();window.aleaAdventureFigures?.close();window.aleaRefreshLocation?.clear?.();revokeMapImageUrls();revokeCombatIconUrls();revokeNpcPortraitUrls();storeSession(null);supabaseProfile=null;centralReady=false;centralCampaignId=null;centralCampaignRole=null;campaignDayState=null;campaignErfAwards=[];campaignCharacterRestStates=[];campaignLocationEventLinks=[];activeCombat=null;combatants=[];combatHexes=[];combatActions=[];combatLogRows=[];combatSelectedTargetId=null;campaignMaps=[];campaignActiveMapId=null;activeCampaignMap=null;current=null;editing=false;showLogin()}
 async function restoreSession(){
  supabaseSession=projectSession();
  if(!supabaseSession?.refresh_token)return false;
@@ -1552,7 +1583,7 @@ function ensureEquipmentState(c){
 function equipItemByRef(c,ref){if(!c||!ref)return null;let group={weapon:'weapons',armor:'armor',shield:'shields',equipment:'equipment'}[ref.kind];return group?(c[group]||[]).find(x=>x.equipId===ref.itemId)||null:null}
 function equipRefEquals(a,b){return !!a&&!!b&&a.kind===b.kind&&a.itemId===b.itemId}
 function clearEquippedItemRefs(c,kind,itemId){if(activeCombat?.status==='active'&&!combatWeaponSwitchSession)return;if(!c?.currentEquipment)return;Object.keys(c.currentEquipment).forEach(slot=>{let r=c.currentEquipment[slot];if(r&&r.kind===kind&&r.itemId===itemId)c.currentEquipment[slot]=null})}
-chars.forEach(c=>{ensureEquipmentState(c);c.projectiles=c.projectiles||[];c.spells=(Array.isArray(c.spells)?c.spells:[]).filter(sp=>!isRetiredSpellName(sp?.name));c.magicSchools=c.magicSchools||[];c.artifacts=c.artifacts||[];c.live=c.live||{};if(c.live.heroPoints==null)c.live.heroPoints=0;if(c.live.reputation==null)c.live.reputation=0;if(c.live.bonusExp==null)c.live.bonusExp=0;if(c.ownerId===undefined)c.ownerId='SLP';c.coins=c.coins||{carried:{GM:0,SM:(c.live&&c.live.Mynt)||0,KM:0},stored:{GM:0,SM:0,KM:0}}});const $=id=>document.getElementById(id);function baseGroup(value){let v=Number(value);if(!Number.isFinite(v)||v<0)return '';if(v<=3)return 0;if(v<=8)return 1;if(v<=12)return 2;if(v<=16)return 3;if(v<=20)return 4;if(v<=25)return 5;if(v<=30)return 6;if(v<=40)return 7;if(v<=50)return 8;if(v<=60)return 9;if(v<=70)return 10;if(v<=80)return 11;if(v<=90)return 12;if(v<=100)return 13;if(v<=110)return 14;if(v<=120)return 15;if(v<=130)return 16;if(v<=140)return 17;if(v<=150)return 18;if(v<=160)return 19;if(v<=170)return 20;if(v<=180)return 21;if(v<=190)return 22;if(v<=200)return 23;if(v<=210)return 24;if(v<=220)return 25;if(v<=230)return 26;if(v<=240)return 27;if(v<=250)return 28;if(v<=260)return 29;if(v<=270)return 30;if(v<=280)return 31;if(v<=290)return 32;if(v<=300)return 33;return 33+Math.ceil((v-300)/10)}function damageBonus(c){if(!c||!c.base)return null;let sty=Number(c.base.Styrka&&c.base.Styrka.v),sto=Number(c.base.Storlek&&c.base.Storlek.v);if(!Number.isFinite(sty)||!Number.isFinite(sto))return null;let avg=Math.ceil((sty+sto)/2),dice=0,sides=6;if(avg<=16)return {avg:avg,dice:0,sides:0,modifier:0};if(avg<=20)return {avg:avg,dice:1,sides:4,modifier:0};if(avg<=25)return {avg:avg,dice:1,sides:6,modifier:0};if(avg<=30)return {avg:avg,dice:1,sides:10,modifier:0};if(avg<=40)dice=2;else if(avg<=50)dice=3;else if(avg<=70)dice=4;else if(avg<=90)dice=5;else dice=5+Math.ceil((avg-90)/20);return {avg:avg,dice:dice,sides:sides,modifier:0}}function damageBonusText(c){let d=damageBonus(c);if(!d)return '—';return d.dice===0?'Ingen':d.dice+'T'+d.sides}function movementRaceModifier(race){let r=String(race||'').trim().toLowerCase();if(r.includes('kattman'))return 1;if(r.includes('älvfolk'))return 1;if(r.includes('svartfolk')||r.includes('orch'))return 1;if(r.includes('anka'))return -1;if(r.includes('reptilman'))return -1;if(r.includes('dvärg'))return -2;return 0}function movementSquares(c){let smi=Number(c.base?.Smidighet?.v),fys=Number(c.base?.Fysik?.v),sto=Number(c.base?.Storlek?.v);if(!Number.isFinite(smi)||!Number.isFinite(fys)||!Number.isFinite(sto))return '';let sum=smi+fys+sto,base=sum<=10?8:sum<=20?10:sum<=30?13:sum<=40?16:sum<=50?18:sum<=60?21:sum<=70?24:26;return Math.max(0,base+movementRaceModifier(c.identity?.ras))}function syncCalculated(c){if(!c||!c.base)return;Object.values(c.base).forEach(o=>{o.g=baseGroup(o.v)});c.derived=c.derived||{};c.derived.Skadebonus=damageBonus(c);let fys=Number(c.base.Fysik&&c.base.Fysik.v),sto=Number(c.base.Storlek&&c.base.Storlek.v),sty=Number(c.base.Styrka&&c.base.Styrka.v),psy=Number(c.base['Psykisk kraft']&&c.base['Psykisk kraft'].v);c.live=c.live||{};c.live.KPmax=(Number.isFinite(fys)&&Number.isFinite(sto))?Math.ceil((fys+sto)/2):0;c.live.PSYmax=Number.isFinite(psy)?psy:0;c.derived['Bärförmåga']=Number.isFinite(sty)?sty:'';c.derived['Förflyttning']=movementSquares(c)}function syncBaseGroups(c){syncCalculated(c)}chars.forEach(c=>{if(!c.identity)c.identity={};if(c.identity.stand==null)c.identity.stand='';if(c.lifeGoal==null)c.lifeGoal='';syncBaseGroups(c)});save();function save(){if(combatWeaponSwitchSession)return;localStorage.setItem(globalThis.aleaCharacterCacheKey?.()||'dod_chars_v03a',JSON.stringify(chars));scheduleCentralSave()}function newCharacterId(){return 'char_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,8)}function emptyCharacter(){return {id:newCharacterId(),icon:'👤',ownerId:'SLP',identity:{namn:'Namnlös',ras:'',yrke:'',kon:'',alder:'',langd:'',vikt:'',stand:''},base:{Styrka:{v:'',g:''},Fysik:{v:'',g:''},Storlek:{v:'',g:''},Smidighet:{v:'',g:''},Intelligens:{v:'',g:''},'Psykisk kraft':{v:'',g:''},Karisma:{v:'',g:''}},derived:{Skadebonus:'',Svärdshand:'',Förflyttning:'',Bärförmåga:''},background:'',lifeGoal:'',skills:[],baseChanceSkills:[],languages:[],heroAbilities:[],spells:[],magicSchools:[],familiaris:[],weapons:[],projectiles:[],armor:[],shields:[],equipment:[],provisionsDays:0,waterDays:0,artifacts:[],currentEquipment:{head:null,torso:null,arms:null,legs:null,leftHand:null,rightHand:null},coins:{carried:{GM:0,SM:0,KM:0},stored:{GM:0,SM:0,KM:0}},live:{KP:0,KPmax:0,PSY:0,PSYmax:0,heroPoints:0,reputation:0,bonusExp:0}}}function askConfirm(title,text,okLabel='OK',danger=false){return new Promise(resolve=>{window.__confirmResolve=resolve;$('appConfirmTitle').textContent=title;$('appConfirmText').textContent=text;let b=$('appConfirmOk');b.textContent=okLabel;b.classList.toggle('danger',danger);$('appConfirm').classList.remove('hidden')})}function closeAppConfirm(ok){$('appConfirm').classList.add('hidden');let r=window.__confirmResolve;window.__confirmResolve=null;if(r)r(!!ok)}async function createCharacter(){if(!await askConfirm('Ny rollfigur','Vill du skapa en ny rollfigur?','Skapa'))return;let c=emptyCharacter();if(!canManageCharacters())c.ownerId=supabaseSession?.user?.id||'SLP';chars.push(c);save();renderCards();openChar(c.id)}async function deleteCharacter(id,event){if(event)event.stopPropagation();if(!canManageCharacters())return;let c=chars.find(x=>x.id===id);if(!c)return;let name=(c.identity&&c.identity.namn)||'Namnlös';if(!await askConfirm('Ta bort rollfigur','Vill du verkligen ta bort '+name+'? Rollfiguren och all sparad information tas bort.','Ta bort',true))return;let dbid=c._dbId;if(c.combatIconPath)await deleteCombatIconAsset(c.combatIconPath).catch(e=>console.warn('Kunde inte rensa stridsikon',e));chars=chars.filter(x=>x.id!==id);if(current&&current.id===id)current=null;save();if(dbid&&centralReady)dbJson('characters?id=eq.'+encodeURIComponent(dbid),{method:'DELETE',headers:{'Prefer':'return=minimal'}}).catch(console.error);renderCards()}function getPortraitSrc(c){return c.portrait||((c.id==='astrid')?ASTRID_PORTRAIT:'')}function renderCards(){
+chars.forEach(c=>{ensureEquipmentState(c);c.projectiles=c.projectiles||[];c.spells=(Array.isArray(c.spells)?c.spells:[]).filter(sp=>!isRetiredSpellName(sp?.name));c.magicSchools=c.magicSchools||[];c.artifacts=c.artifacts||[];c.live=c.live||{};if(c.live.heroPoints==null)c.live.heroPoints=0;if(c.live.reputation==null)c.live.reputation=0;if(c.live.bonusExp==null)c.live.bonusExp=0;if(c.ownerId===undefined)c.ownerId='SLP';c.coins=c.coins||{carried:{GM:0,SM:(c.live&&c.live.Mynt)||0,KM:0},stored:{GM:0,SM:0,KM:0}}});const $=id=>document.getElementById(id);function baseGroup(value){let v=Number(value);if(!Number.isFinite(v)||v<0)return '';if(v<=3)return 0;if(v<=8)return 1;if(v<=12)return 2;if(v<=16)return 3;if(v<=20)return 4;if(v<=25)return 5;if(v<=30)return 6;if(v<=40)return 7;if(v<=50)return 8;if(v<=60)return 9;if(v<=70)return 10;if(v<=80)return 11;if(v<=90)return 12;if(v<=100)return 13;if(v<=110)return 14;if(v<=120)return 15;if(v<=130)return 16;if(v<=140)return 17;if(v<=150)return 18;if(v<=160)return 19;if(v<=170)return 20;if(v<=180)return 21;if(v<=190)return 22;if(v<=200)return 23;if(v<=210)return 24;if(v<=220)return 25;if(v<=230)return 26;if(v<=240)return 27;if(v<=250)return 28;if(v<=260)return 29;if(v<=270)return 30;if(v<=280)return 31;if(v<=290)return 32;if(v<=300)return 33;return 33+Math.ceil((v-300)/10)}function damageBonus(c){if(!c||!c.base)return null;let sty=Number(c.base.Styrka&&c.base.Styrka.v),sto=Number(c.base.Storlek&&c.base.Storlek.v);if(!Number.isFinite(sty)||!Number.isFinite(sto))return null;let avg=Math.ceil((sty+sto)/2),dice=0,sides=6;if(avg<=16)return {avg:avg,dice:0,sides:0,modifier:0};if(avg<=20)return {avg:avg,dice:1,sides:4,modifier:0};if(avg<=25)return {avg:avg,dice:1,sides:6,modifier:0};if(avg<=30)return {avg:avg,dice:1,sides:10,modifier:0};if(avg<=40)dice=2;else if(avg<=50)dice=3;else if(avg<=70)dice=4;else if(avg<=90)dice=5;else dice=5+Math.ceil((avg-90)/20);return {avg:avg,dice:dice,sides:sides,modifier:0}}function damageBonusText(c){let d=damageBonus(c);if(!d)return '—';return d.dice===0?'Ingen':d.dice+'T'+d.sides}function movementRaceModifier(race){let r=String(race||'').trim().toLowerCase();if(r.includes('kattman'))return 1;if(r.includes('älvfolk'))return 1;if(r.includes('svartfolk')||r.includes('orch'))return 1;if(r.includes('anka'))return -1;if(r.includes('reptilman'))return -1;if(r.includes('dvärg'))return -2;return 0}function movementSquares(c){let smi=Number(c.base?.Smidighet?.v),fys=Number(c.base?.Fysik?.v),sto=Number(c.base?.Storlek?.v);if(!Number.isFinite(smi)||!Number.isFinite(fys)||!Number.isFinite(sto))return '';let sum=smi+fys+sto,base=sum<=10?8:sum<=20?10:sum<=30?13:sum<=40?16:sum<=50?18:sum<=60?21:sum<=70?24:26;return Math.max(0,base+movementRaceModifier(c.identity?.ras))}function syncCalculated(c){if(!c||!c.base)return;Object.values(c.base).forEach(o=>{o.g=baseGroup(o.v)});c.derived=c.derived||{};c.derived.Skadebonus=damageBonus(c);let fys=Number(c.base.Fysik&&c.base.Fysik.v),sto=Number(c.base.Storlek&&c.base.Storlek.v),sty=Number(c.base.Styrka&&c.base.Styrka.v),psy=Number(c.base['Psykisk kraft']&&c.base['Psykisk kraft'].v);c.live=c.live||{};c.live.KPmax=(Number.isFinite(fys)&&Number.isFinite(sto))?Math.ceil((fys+sto)/2):0;c.live.PSYmax=Number.isFinite(psy)?psy:0;c.derived['Bärförmåga']=Number.isFinite(sty)?sty:'';c.derived['Förflyttning']=movementSquares(c)}function syncBaseGroups(c){syncCalculated(c)}chars.forEach(c=>{if(!c.identity)c.identity={};if(c.identity.stand==null)c.identity.stand='';if(c.lifeGoal==null)c.lifeGoal='';syncBaseGroups(c)});save();function save(){if(combatWeaponSwitchSession)return;localStorage.setItem(globalThis.aleaCharacterCacheKey?.()||'dod_chars_v03a',JSON.stringify(chars));scheduleCentralSave()}function newCharacterId(){return 'char_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,8)}function emptyCharacter(){return {id:newCharacterId(),icon:'👤',ownerId:'SLP',identity:{namn:'Namnlös',ras:'',yrke:'',kon:'',alder:'',langd:'',vikt:'',stand:''},base:{Styrka:{v:'',g:''},Fysik:{v:'',g:''},Storlek:{v:'',g:''},Smidighet:{v:'',g:''},Intelligens:{v:'',g:''},'Psykisk kraft':{v:'',g:''},Karisma:{v:'',g:''}},derived:{Skadebonus:'',Svärdshand:'',Förflyttning:'',Bärförmåga:''},background:'',newsText:'',lifeGoal:'',skills:[],baseChanceSkills:[],languages:[],heroAbilities:[],spells:[],magicSchools:[],familiaris:[],weapons:[],projectiles:[],armor:[],shields:[],equipment:[],provisionsDays:0,waterDays:0,artifacts:[],currentEquipment:{head:null,torso:null,arms:null,legs:null,leftHand:null,rightHand:null},coins:{carried:{GM:0,SM:0,KM:0},stored:{GM:0,SM:0,KM:0}},live:{KP:0,KPmax:0,PSY:0,PSYmax:0,heroPoints:0,reputation:0,bonusExp:0}}}function askConfirm(title,text,okLabel='OK',danger=false){return new Promise(resolve=>{window.__confirmResolve=resolve;$('appConfirmTitle').textContent=title;$('appConfirmText').textContent=text;let b=$('appConfirmOk');b.textContent=okLabel;b.classList.toggle('danger',danger);$('appConfirm').classList.remove('hidden')})}function closeAppConfirm(ok){$('appConfirm').classList.add('hidden');let r=window.__confirmResolve;window.__confirmResolve=null;if(r)r(!!ok)}async function createCharacter(){if(!await askConfirm('Ny rollfigur','Vill du skapa en ny rollfigur?','Skapa'))return;let c=emptyCharacter();if(!canManageCharacters())c.ownerId=supabaseSession?.user?.id||'SLP';chars.push(c);save();renderCards();openChar(c.id)}async function deleteCharacter(id,event){if(event)event.stopPropagation();if(!canManageCharacters())return;let c=chars.find(x=>x.id===id);if(!c)return;let name=(c.identity&&c.identity.namn)||'Namnlös';if(!await askConfirm('Ta bort rollfigur','Vill du verkligen ta bort '+name+'? Rollfiguren och all sparad information tas bort.','Ta bort',true))return;let dbid=c._dbId;if(c.combatIconPath)await deleteCombatIconAsset(c.combatIconPath).catch(e=>console.warn('Kunde inte rensa stridsikon',e));chars=chars.filter(x=>x.id!==id);if(current&&current.id===id)current=null;save();if(dbid&&centralReady)dbJson('characters?id=eq.'+encodeURIComponent(dbid),{method:'DELETE',headers:{'Prefer':'return=minimal'}}).catch(console.error);renderCards()}function getPortraitSrc(c){return c.portrait||((c.id==='astrid')?ASTRID_PORTRAIT:'')}function renderCards(){
  const host=$('cards');
  host.innerHTML=chars.map(c=>{let p=getPortraitSrc(c),name=c.identity.namn||'Namnlös',meta=[c.identity.ras,c.identity.yrke].filter(Boolean).join(' · ');return `<div class="card charcard" onclick="openChar('${c.id}')"><div class="charportrait avatar">${p?`<img src="${p}" alt="${escAttr(name)}">`:c.icon}</div><div class="charinfo"><h2>${name}</h2><div class="muted charmeta">${meta||'Rollfigur'}</div><div class="charstats"><span>❤️ <b>${c.live.KP}</b>/${c.live.KPmax}</span><span>🔮 <b>${c.live.PSY}</b>/${c.live.PSYmax}</span></div><div class="charowner">Ägare: <b>${c.ownerId==='SLP'?'SLP':escAttr(userName(c.ownerId))}</b></div></div><button class="char-delete" onclick="deleteCharacter('${c.id}',event)" title="Ta bort rollfigur" aria-label="Ta bort ${escAttr(name)}">×</button></div>`}).join('');
  if(!canManageCharacters())host.querySelectorAll('.char-delete').forEach(b=>b.remove());
@@ -1625,7 +1656,52 @@ function renderAdminOverviewCounts(){
  set('adminCountPlaces',campaignSites.length);
  Object.entries(RULE_REGISTRY_DEFS).forEach(([key,def])=>set(def.countId,ruleRegistryCount(key,def.count())));
  set('adminCountCampaigns',adminData.campaigns.length);
- set('adminCountUsers',adminData.users.length)
+}
+let adminAccountsRevision=0;
+function clearAdminAccounts(){
+ adminAccountsRevision++;
+ const rows=$('adminAccountsRows'), table=$('adminAccountsTable'), status=$('adminAccountsStatus'), refresh=$('adminAccountsRefresh');
+ if(rows)rows.replaceChildren();
+ if(table)table.hidden=true;
+ if(status)status.textContent='';
+ if(refresh)refresh.disabled=false;
+}
+async function refreshAdminAccounts(){
+ clearAdminAccounts();
+ const revision=adminAccountsRevision, user=activeUser(), rows=$('adminAccountsRows'), table=$('adminAccountsTable'), status=$('adminAccountsStatus'), refresh=$('adminAccountsRefresh');
+ if(!rows||!table||!status||!refresh||activeAdminSection!=='users')return;
+ if(!user?.admin||supabaseSession?.user?.id!==user.id){
+  status.textContent='Administratörsbehörighet krävs.';
+  refresh.disabled=true;
+  return;
+ }
+ const current=()=>revision===adminAccountsRevision&&activeAdminSection==='users'&&
+  !$('admin').classList.contains('hidden')&&activeUser()?.admin===true&&
+  activeUser()?.id===user.id&&supabaseSession?.user?.id===user.id;
+ refresh.disabled=true;
+ status.textContent='Läser in centrala användarkonton…';
+ try{
+  const result=await dbJson('rpc/read_admin_account_directory',{
+   method:'POST',body:'{}',cache:'no-store',signal:AbortSignal.timeout(10000)
+  });
+  if(!current())return;
+  if(!Array.isArray(result)||!result.every(account=>account&&
+   (account.display_name===null||typeof account.display_name==='string')&&
+   (account.is_admin===null||typeof account.is_admin==='boolean')))throw new Error('Invalid directory response');
+  for(const account of result){
+   const row=document.createElement('tr'), name=document.createElement('td'), role=document.createElement('td');
+   name.textContent=account.display_name?.trim()||'Inget visningsnamn';
+   role.textContent=account.is_admin===true?'Administratör':account.is_admin===null?'Profil saknas':'Användare';
+   row.append(name,role);rows.append(row);
+  }
+  table.hidden=result.length===0;
+  status.textContent=result.length===0?'Inga centrala användarkonton hittades.':
+   result.length===1?'1 centralt användarkonto.':result.length+' centrala användarkonton.';
+ }catch{
+  if(current())status.textContent='Kunde inte läsa användarkontona. Prova att läsa in igen.';
+ }finally{
+  if(current())refresh.disabled=false;
+ }
 }
 let adminSelectedSiteId=null;
 let activeSpecialImageTab='roundImages';
@@ -1653,6 +1729,7 @@ async function openAdminSection(key='overview'){
  if(key==='roundImages'||key==='hitFigures'){
   activeSpecialImageTab=key;key='specialImages';
  }
+ if(activeAdminSection==='users'&&key!=='users')clearAdminAccounts();
  activeAdminSection=ADMIN_SECTION_META[key]?key:'overview';
  if(activeAdminSection!=='places')adminSelectedSiteId=null;
  let overview=$('adminOverview'),details=document.querySelectorAll('#admin .admin-detail'),isOverview=activeAdminSection==='overview';
@@ -1687,6 +1764,8 @@ async function openAdminSection(key='overview'){
   await window.aleaPaperDollWorkshop?.mount?.()
  }else if(activeAdminSection==='battlefieldWorkshop'){
   await window.aleaBattlefieldObjectWorkshop?.mount?.()
+ }else if(activeAdminSection==='users'){
+  await refreshAdminAccounts();
  }else if(activeAdminSection==='events'){
   renderAdminEventList(campaignEvents);
   await refreshAdminEventList()
@@ -1736,31 +1815,54 @@ window.aleaPaperDollWorkshopData=async function(){
 async function openAdmin(){if(!activeUser()?.admin)return;
  window.gimliMountAdmin?.();window.bilboMountLibrary?.();
  editing=false;$('view').classList.add('hidden');$('home').classList.add('hidden');$('combatPage').classList.add('hidden');$('back').classList.add('hidden');$('editBtn').classList.add('hidden');$('cancelEditBtn').classList.add('hidden');$('admin').classList.remove('hidden');await Promise.all([loadRuleSkills(),loadRuleMagicRegistry(),loadRuleEffects(),loadRuleProfessions(),loadRuleRaces(),loadRuleArmorRegistry(),loadRuleShields(),loadRuleWeapons(),loadRuleSocialStands(),loadCampaignMaps(false),loadCampaignPlaceData(),loadCampaignContentData(),loadCampaignCombatScenes()]);renderAdmin();openAdminSection('overview')}
-async function closeAdmin(){if(!$('mapAreaEditor').classList.contains('hidden')&&!await leaveMapAreaEditor())return;activeAdminSection='overview';$('admin').classList.add('hidden');$('home').classList.remove('hidden');renderCards()}
-function renderAdmin(){let ut=$('userTable');ut.innerHTML=`<div class="ahead">Namn</div><div class="ahead emailcol">E-post</div><div class="ahead">Admin</div><div class="ahead">Åtgärd</div>`+adminData.users.map(u=>`<div>${escAttr(u.name||'—')}</div><div class="emailcol">${escAttr(u.email||'—')}</div><div>${u.admin?'Ja':'Nej'}</div><div class="adminactions"><button class="smallbtn" onclick="editUser('${u.id}')">✎</button><button class="deletebtn" onclick="deleteUser('${u.id}')">×</button></div>`).join('');let ct=$('campaignTable');ct.innerHTML=`<div class="ahead">Namn</div><div class="ahead">Spelare</div><div class="ahead slcol">SL</div><div class="ahead">Åtgärd</div>`+adminData.campaigns.map(c=>`<div>${escAttr(c.name||'—')}</div><div>${(c.players||[]).map(userName).map(escAttr).join(', ')||'—'}</div><div class="slcol">${(c.gms||[]).map(userName).map(escAttr).join(', ')||'—'}</div><div class="adminactions"><button class="smallbtn" onclick="editCampaign('${c.id}')">✎</button><button class="deletebtn" onclick="deleteCampaign('${c.id}')">×</button></div>`).join('');let dd=$('currentCampaign');dd.innerHTML=`<option value="">Ingen vald</option>`+adminData.campaigns.map(c=>`<option value="${escAttr(c.id)}" ${adminData.currentCampaignId===c.id?'selected':''}>${escAttr(c.name||'Namnlös kampanj')}</option>`).join('');renderCurrentCampaignGM();renderAdminMaps();renderAdminCampaignContent();renderAdminCombatSceneList();renderAdminSkills();renderAdminSpells();renderAdminMagicSchools();renderAdminProfessions();renderAdminRaces();renderAdminSocialStands();renderAdminWeapons();renderAdminArmors();renderAdminShields();renderAdminOverviewCounts()}function renderCurrentCampaignGM(){let el=$('currentCampaignGM');if(!el)return;let c=adminData.campaigns.find(x=>x.id===adminData.currentCampaignId);el.innerHTML=c?`SL: <b>${(c.gms||[]).map(userName).map(escAttr).join(', ')||'Ingen angiven'}</b>`:''}
+async function closeAdmin(){if(!$('mapAreaEditor').classList.contains('hidden')&&!await leaveMapAreaEditor())return;clearAdminAccounts();activeAdminSection='overview';$('admin').classList.add('hidden');$('home').classList.remove('hidden');renderCards()}
+function renderAdmin(){let ct=$('campaignTable');ct.innerHTML=`<div class="ahead">Namn</div><div class="ahead">Spelare</div><div class="ahead slcol">SL</div><div class="ahead">Åtgärd</div>`+adminData.campaigns.map(c=>`<div>${escAttr(c.name||'—')}</div><div>${(c.players||[]).map(userName).map(escAttr).join(', ')||'—'}</div><div class="slcol">${(c.gms||[]).map(userName).map(escAttr).join(', ')||'—'}</div><div class="adminactions"><button class="smallbtn" onclick="editCampaign('${c.id}')">✎</button><button class="deletebtn" onclick="deleteCampaign('${c.id}')">×</button></div>`).join('');let dd=$('currentCampaign');dd.innerHTML=`<option value="">Ingen vald</option>`+adminData.campaigns.map(c=>`<option value="${escAttr(c.id)}" ${adminData.currentCampaignId===c.id?'selected':''}>${escAttr(c.name||'Namnlös kampanj')}</option>`).join('');renderCurrentCampaignGM();renderAdminMaps();renderAdminCampaignContent();renderAdminCombatSceneList();renderAdminSkills();renderAdminSpells();renderAdminMagicSchools();renderAdminProfessions();renderAdminRaces();renderAdminSocialStands();renderAdminWeapons();renderAdminArmors();renderAdminShields();renderAdminOverviewCounts()}function renderCurrentCampaignGM(){let el=$('currentCampaignGM');if(!el)return;let c=adminData.campaigns.find(x=>x.id===adminData.currentCampaignId);el.innerHTML=c?`SL: <b>${(c.gms||[]).map(userName).map(escAttr).join(', ')||'Ingen angiven'}</b>`:''}
 function setCurrentCampaign(id){adminData.currentCampaignId=id;saveAdmin();renderCurrentCampaignGM()}
 function closeAdminEditor(){
  window.aleaWeaponMotionPreview?.close();
  window.aleaSkillArt?.closeEditor();
+ clearLocationEditorScope();
  let st=eventCombatEditorState;
- if(st?.pendingUploadPath&&st.pendingUploadPath!==st.originalBackgroundPath){
+ if(st?.pendingUploadPath&&st.pendingUploadPath!==st.originalBackgroundPath&&campaignSceneScopeCurrent(st.scope)&&
+     st.pendingUploadPath.startsWith(st.scope.campaign+'/'+st.sceneId+'/')){
   deleteCombatSceneStoredImage(st.pendingUploadPath).catch(e=>console.warn('Kunde inte rensa osparad stridsbild',e))
  }
  eventCombatEditorState=null;resetAdminCombatIconDraft();resetAdminNpcDraft();window.aleaEquipmentArt?.reset();
  let modal=document.querySelector('#adminEditor .admineditor');if(modal){modal.classList.remove('event-combat-editor');modal.classList.remove('slp-editor');modal.classList.remove('enemy-editor')}
  $('adminEditor').classList.add('hidden')
 }
-function addUser(){editUser('')}
-function editUser(id){let u=adminData.users.find(x=>x.id===id)||{id:'',name:'',email:'',password:'',admin:false};$('adminEditorTitle').textContent=id?'Ändra användare':'Lägg till användare';$('adminEditorBody').innerHTML=`<div class="adminform"><label>Namn<input id="auName" value="${escAttr(u.name)}"></label><label>E-post<input id="auEmail" type="email" value="${escAttr(u.email)}"></label><label class="admincheck"><input id="auAdmin" type="checkbox" ${u.admin?'checked':''}> Admin</label><div class="adminformactions"><button class="btn" onclick="closeAdminEditor()">Avbryt</button><button class="btn primary" onclick="saveUserEditor('${id}')">Spara</button></div></div>`;$('adminEditor').classList.remove('hidden')}
-function toggleAdminPassword(){let p=$('auPassword'),b=$('passwordToggle');if(!p)return;let show=p.type==='password';p.type=show?'text':'password';if(b){b.textContent=show?'🙈':'👁';b.title=show?'Dölj lösenord':'Visa lösenord';b.setAttribute('aria-label',b.title)}}
-function saveUserEditor(id){let u=id?adminData.users.find(x=>x.id===id):{id:uid('user')};u.name=$('auName').value.trim();u.email=$('auEmail').value.trim();u.admin=$('auAdmin').checked;if(!id)adminData.users.push(u);saveAdmin();closeAdminEditor();renderAdmin()}
-async function deleteUser(id){let u=adminData.users.find(x=>x.id===id);if(!u)return;if(!await askConfirm('Ta bort användare',`Vill du verkligen ta bort ${u.name||u.email||'användaren'}? Kopplingar till kampanjer och rollfigurer tas bort.`,'Ta bort',true))return;adminData.users=adminData.users.filter(x=>x.id!==id);adminData.campaigns.forEach(c=>{c.players=(c.players||[]).filter(x=>x!==id);c.gms=(c.gms||[]).filter(x=>x!==id)});chars.forEach(c=>{if(c.ownerId===id)c.ownerId='SLP'});saveAdmin();save();renderAdmin()}
 function addCampaign(){editCampaign('')}
-function memberChecks(selected,kind){return adminData.users.map(u=>`<label><input type="checkbox" data-member="${kind}" value="${escAttr(u.id)}" ${(selected||[]).includes(u.id)?'checked':''}> ${escAttr(u.name||u.email||'Namnlös användare')}</label>`).join('')||'<span class="muted">Lägg först till användare.</span>'}
+function memberChecks(selected,kind){return adminData.users.map(u=>`<label><input type="checkbox" data-member="${kind}" value="${escAttr(u.id)}" ${(selected||[]).includes(u.id)?'checked':''}> ${escAttr(u.name||u.email||'Namnlös användare')}</label>`).join('')||'<span class="muted">Inga äldre lokala användare.</span>'}
 function editCampaign(id){let c=adminData.campaigns.find(x=>x.id===id)||{id:'',name:'',players:[],gms:[]};$('adminEditorTitle').textContent=id?'Ändra kampanj':'Lägg till kampanj';$('adminEditorBody').innerHTML=`<div class="adminform"><label>Namn<input id="acName" value="${escAttr(c.name)}"></label><label>Spelare<div class="memberpick">${memberChecks(c.players,'player')}</div></label><label>SL<div class="memberpick">${memberChecks(c.gms,'gm')}</div></label><div class="adminformactions"><button class="btn" onclick="closeAdminEditor()">Avbryt</button><button class="btn primary" onclick="saveCampaignEditor('${id}')">Spara</button></div></div>`;$('adminEditor').classList.remove('hidden')}
 function saveCampaignEditor(id){let c=id?adminData.campaigns.find(x=>x.id===id):{id:uid('campaign')};c.name=$('acName').value.trim();c.players=[...document.querySelectorAll('[data-member="player"]:checked')].map(x=>x.value);c.gms=[...document.querySelectorAll('[data-member="gm"]:checked')].map(x=>x.value);if(!id)adminData.campaigns.push(c);saveAdmin();closeAdminEditor();renderAdmin()}
 async function deleteCampaign(id){let c=adminData.campaigns.find(x=>x.id===id);if(!c)return;if(!await askConfirm('Ta bort kampanj',`Vill du verkligen ta bort ${c.name||'kampanjen'}?`,'Ta bort',true))return;adminData.campaigns=adminData.campaigns.filter(x=>x.id!==id);if(adminData.currentCampaignId===id)adminData.currentCampaignId='';saveAdmin();renderAdmin()}
-function setTab(t,silent=false){if(editing&&t!==activeTab)return;activeTab=t;window.aleaRefreshLocation?.tabChanged?.(t);$('grundPanel').classList.toggle('hidden',t!=='grund');$('skillsPanel').classList.toggle('hidden',t!=='skills');$('magicPanel').classList.toggle('hidden',t!=='magic');$('weaponsPanel').classList.toggle('hidden',t!=='weapons');$('equipmentPanel').classList.toggle('hidden',t!=='equipment');$('imagesPanel').classList.toggle('hidden',t!=='images');$('tabGrund').classList.toggle('active',t==='grund');$('tabSkills').classList.toggle('active',t==='skills');$('tabMagic').classList.toggle('active',t==='magic');$('tabWeapons').classList.toggle('active',t==='weapons');$('tabEquipment').classList.toggle('active',t==='equipment');$('tabImages').classList.toggle('active',t==='images');$('editArea').classList.toggle('hidden',!editing||t!=='grund');$('addSkillBtn').classList.toggle('hidden',!editing||t!=='skills');$('addLangBtn').classList.toggle('hidden',!editing||t!=='skills');$('addHeroAbilityBtn').classList.toggle('hidden',!editing||t!=='skills');$('addSpellBtn').classList.toggle('hidden',!editing||t!=='magic');$('addSchoolBtn').classList.toggle('hidden',!editing||t!=='magic');$('addFamiliarisBtn').classList.toggle('hidden',!editing||t!=='magic');$('addWeaponBtn').classList.toggle('hidden',!editing||t!=='weapons');$('addProjectileBtn').classList.toggle('hidden',!editing||t!=='weapons');$('addArmorBtn').classList.toggle('hidden',!editing||t!=='weapons');$('addShieldBtn').classList.toggle('hidden',!editing||t!=='weapons');$('addEquipmentBtn').classList.toggle('hidden',!editing||t!=='equipment');$('addArtifactBtn').classList.toggle('hidden',!editing||t!=='equipment');$('editBtn').classList.toggle('hidden',!canEditCharacter(current));$('editBtn').title=editing?'Spara ändringar':'Redigera '+({grund:'Grundsida',skills:'Färdigheter',magic:'Magi',weapons:'Vapen',equipment:'Utrustning',images:'Bilder'}[t]||'');if(!silent)render()}function renderBackground(){current.background=current.background||'';current.lifeGoal=current.lifeGoal||'';$('backgroundContent').innerHTML=editing?`<textarea onchange="setBackground(this.value)">${current.background}</textarea>`:(current.background||'<span class="muted">Ingen bakgrund inlagd.</span>');$('lifeGoalContent').innerHTML=editing?`<textarea onchange="setLifeGoal(this.value)">${current.lifeGoal}</textarea>`:(current.lifeGoal||'<span class="muted">Inget livsmål angivet.</span>')}function setBackground(v){current.background=v;if(!editing)save()}function setLifeGoal(v){current.lifeGoal=v;if(!editing)save()}function renderSkills(){current.heroAbilities=current.heroAbilities||[];current.languages=current.languages||[];let skills=current.skills||[],skillTable=$('skilltable');skillTable.style.setProperty('grid-template-columns',editing?'minmax(0,1fr) 62px 62px 86px':'minmax(0,1fr) 52px 48px 52px','important');
+function setTab(t,silent=false){if(editing&&t!==activeTab)return;activeTab=t;window.aleaRefreshLocation?.tabChanged?.(t);$('grundPanel').classList.toggle('hidden',t!=='grund');$('skillsPanel').classList.toggle('hidden',t!=='skills');$('magicPanel').classList.toggle('hidden',t!=='magic');$('weaponsPanel').classList.toggle('hidden',t!=='weapons');$('equipmentPanel').classList.toggle('hidden',t!=='equipment');$('imagesPanel').classList.toggle('hidden',t!=='images');$('tabGrund').classList.toggle('active',t==='grund');$('tabSkills').classList.toggle('active',t==='skills');$('tabMagic').classList.toggle('active',t==='magic');$('tabWeapons').classList.toggle('active',t==='weapons');$('tabEquipment').classList.toggle('active',t==='equipment');$('tabImages').classList.toggle('active',t==='images');$('editArea').classList.toggle('hidden',!editing||t!=='grund');$('addSkillBtn').classList.toggle('hidden',!editing||t!=='skills');$('addLangBtn').classList.toggle('hidden',!editing||t!=='skills');$('addHeroAbilityBtn').classList.toggle('hidden',!editing||t!=='skills');$('addSpellBtn').classList.toggle('hidden',!editing||t!=='magic');$('addSchoolBtn').classList.toggle('hidden',!editing||t!=='magic');$('addFamiliarisBtn').classList.toggle('hidden',!editing||t!=='magic');$('addWeaponBtn').classList.toggle('hidden',!editing||t!=='weapons');$('addProjectileBtn').classList.toggle('hidden',!editing||t!=='weapons');$('addArmorBtn').classList.toggle('hidden',!editing||t!=='weapons');$('addShieldBtn').classList.toggle('hidden',!editing||t!=='weapons');$('addEquipmentBtn').classList.toggle('hidden',!editing||t!=='equipment');$('addArtifactBtn').classList.toggle('hidden',!editing||t!=='equipment');$('editBtn').classList.toggle('hidden',!canEditCharacter(current));$('editBtn').title=editing?'Spara ändringar':'Redigera '+({grund:'Grundsida',skills:'Färdigheter',magic:'Magi',weapons:'Vapen',equipment:'Utrustning',images:'Bilder'}[t]||'');if(!silent)render()}function renderCharacterNewsText(){
+ const section=$('characterNewsSection'), host=$('characterNewsContent');
+ section.hidden=current.isNpc===true;
+ host.replaceChildren();
+ if(section.hidden)return;
+ const value=typeof current.newsText==='string'?current.newsText:'';
+ if(editing&&canEditCharacter(current)){
+  const character=current, input=document.createElement('textarea');
+  input.setAttribute('aria-label','Nyhetstext');
+  input.maxLength=6000;input.value=value;
+  const help=document.createElement('p');help.className='muted';
+  help.id='characterNewsHelp';
+  help.textContent='Kan visas i Personer när artikeln är aktiv. Skriv inte in privata anteckningar eller spelhemligheter.';
+  input.setAttribute('aria-describedby',help.id);host.append(help);
+  input.addEventListener('change',()=>{
+   if(current===character&&editing&&canEditCharacter(character))character.newsText=input.value;
+  });
+  host.append(input);
+ }else{
+  const copy=document.createElement('div');
+  copy.style.whiteSpace='pre-wrap';
+  copy.textContent=value||'Ingen nyhetstext inlagd.';
+  if(!value)copy.className='muted';
+  host.append(copy);
+ }
+}
+function renderBackground(){renderCharacterNewsText();current.background=current.background||'';current.lifeGoal=current.lifeGoal||'';$('backgroundContent').innerHTML=editing?`<textarea onchange="setBackground(this.value)">${current.background}</textarea>`:(current.background||'<span class="muted">Ingen bakgrund inlagd.</span>');$('lifeGoalContent').innerHTML=editing?`<textarea onchange="setLifeGoal(this.value)">${current.lifeGoal}</textarea>`:(current.lifeGoal||'<span class="muted">Inget livsmål angivet.</span>')}function setBackground(v){current.background=v;if(!editing)save()}function setLifeGoal(v){current.lifeGoal=v;if(!editing)save()}function renderSkills(){current.heroAbilities=current.heroAbilities||[];current.languages=current.languages||[];let skills=current.skills||[],skillTable=$('skilltable');skillTable.style.setProperty('grid-template-columns',editing?'minmax(0,1fr) 62px 62px 86px':'minmax(0,1fr) 52px 48px 52px','important');
 skillTable.innerHTML=(editing
  ?'<div class="skillhead">Namn</div><div class="skillhead skillnum">FV</div><div class="skillhead skillnum">ERF</div><div class="skillhead editcol"></div>'
  :'<div class="skillhead">Namn</div><div class="skillhead skill-roll-head" title="Färdighetsslag">🎲</div><div class="skillhead skillnum">FV</div><div class="skillhead skillnum">ERF</div>'
@@ -3290,15 +3392,39 @@ async function saveCampaignNpc(id){
   closeAdminEditor();await loadCampaignContentData();renderAdminCampaignContent();renderAdminOverviewCounts()
  }catch(e){alert('Kunde inte spara SLP:n: '+e.message)}
 }
+const legacyCampaignDeletionFields=Object.freeze({
+ campaign_npcs:'id,campaign_id',
+ campaign_monsters:'id,campaign_id',
+ campaign_sites:'id,campaign_id',
+ campaign_locations:'id,campaign_id',
+ campaign_maps:'id,campaign_id'
+});
+function captureLegacyDeletion(row,id){
+ const campaign=centralCampaignId,account=activeUser()?.id;
+ return campaign&&account&&account===supabaseSession?.user?.id&&canManageCampaignMaps()&&
+  row?.id===id&&row.campaign_id===campaign?Object.freeze({campaign,account,id}):null;
+}
+function legacyDeletionCurrent(scope){
+ return Boolean(scope&&scope.campaign===centralCampaignId&&scope.account===activeUser()?.id&&
+  scope.account===supabaseSession?.user?.id&&canManageCampaignMaps());
+}
+async function legacyCampaignDelete(table,scope){
+ if(!Object.hasOwn(legacyCampaignDeletionFields,table)||!legacyDeletionCurrent(scope))return null;
+ const rows=await dbJson(table+'?campaign_id=eq.'+encodeURIComponent(scope.campaign)+'&id=eq.'+encodeURIComponent(scope.id)+
+  '&select='+legacyCampaignDeletionFields[table],{method:'DELETE',headers:{Prefer:'return=representation'}});
+ if(!legacyDeletionCurrent(scope))return null;
+ const removed=rows?.find(row=>row.id===scope.id&&row.campaign_id===scope.campaign);
+ if(!removed)throw Error('Datan bekräftade inte att posten togs bort i vald kampanj.');
+ return removed;
+}
 async function deleteCampaignNpc(id){
- let x=campaignNpcs.find(v=>v.id===id);if(!x)return;
- if(!await askConfirm('Ta bort SLP','Vill du ta bort '+x.name+'? SLP:n, dess bild och kopplingar tas bort.','Ta bort',true))return;
+ let x=campaignNpcs.find(v=>v.id===id);const scope=captureLegacyDeletion(x,id);if(!scope)return;
+ if(!await askConfirm('Ta bort SLP','Vill du ta bort '+x.name+'? SLP:n och dess kopplingar tas bort. Bildfilerna finns kvar.','Ta bort',true))return;
  try{
-  await dbJson('campaign_npcs?id=eq.'+encodeURIComponent(id),{method:'DELETE',headers:{'Prefer':'return=minimal'}});
-  if(x.image_path)await deleteNpcPortraitAsset(x.image_path).catch(e=>console.warn('Kunde inte rensa SLP-bild',e));
-  if(x.combat_icon_path)await deleteCombatIconAsset(x.combat_icon_path).catch(e=>console.warn('Kunde inte rensa stridsikon',e));
+  const removed=await legacyCampaignDelete('campaign_npcs',scope);if(!removed)return;
+  if(!legacyDeletionCurrent(scope))return;
   await loadCampaignContentData();renderAdminCampaignContent();renderAdminOverviewCounts()
- }catch(e){alert('Kunde inte ta bort SLP: '+e.message)}
+ }catch(e){if(legacyDeletionCurrent(scope))alert('Kunde inte ta bort SLP: '+e.message)}
 }
 function editCampaignMonster(id,actorKind='enemy'){
  id=id||'';if(!campaignContentReady){alert('Kampanjinnehållet är inte tillgängligt.');return}
@@ -3341,34 +3467,35 @@ async function saveCampaignMonster(id,actorKind='enemy'){
  }catch(e){alert('Kunde inte spara '+(actorKind==='monster'?'monstret':'fienden')+': '+e.message)}
 }
 async function deleteCampaignMonster(id){
- let x=campaignMonsters.find(v=>v.id===id);if(!x)return;
+ let x=campaignMonsters.find(v=>v.id===id);const scope=captureLegacyDeletion(x,id);if(!scope)return;
  let actorKind=(x.actor_kind||'enemy')==='monster'?'monster':'enemy',label=actorKind==='monster'?'monster':'fiende';
- if(!await askConfirm('Ta bort '+label,'Vill du ta bort '+x.name+'? '+(actorKind==='monster'?'Monstret':'Fienden')+', dess bild och kopplingar tas bort.','Ta bort',true))return;
+ if(!await askConfirm('Ta bort '+label,'Vill du ta bort '+x.name+'? '+(actorKind==='monster'?'Monstret':'Fienden')+' och dess kopplingar tas bort. Bildfilerna finns kvar.','Ta bort',true))return;
  try{
-  await dbJson('campaign_monsters?id=eq.'+encodeURIComponent(id),{method:'DELETE',headers:{'Prefer':'return=minimal'}});
-  if(x.image_path)await deleteNpcPortraitAsset(x.image_path).catch(e=>console.warn('Kunde inte rensa porträtt',e));
-  if(x.combat_icon_path)await deleteCombatIconAsset(x.combat_icon_path).catch(e=>console.warn('Kunde inte rensa stridsikon',e));
+  const removed=await legacyCampaignDelete('campaign_monsters',scope);if(!removed)return;
+  if(!legacyDeletionCurrent(scope))return;
   await loadCampaignContentData();renderAdminCampaignContent();renderAdminOverviewCounts()
- }catch(e){alert('Kunde inte ta bort '+label+': '+e.message)}
+ }catch(e){if(legacyDeletionCurrent(scope))alert('Kunde inte ta bort '+label+': '+e.message)}
 }
 
 
 let activatingCampaignMap=false,changingMapVisibilityId=null,mapReturn='home',activeCampaignMap=null,campaignMapAreas=[],campaignMaps=[],campaignActiveMapId=null,mapView={scale:1,x:0,y:0},mapPointers=new Map(),mapDragStart=null,mapPinchStart=null,mapDidDrag=false,mapPointerAreaId=null,mapSelectedAreaId=null,mapLocationInfoToken=0,mapImageCache=new Map();
 function canManageCampaignMaps(){return !!activeUser()?.admin||centralCampaignRole==='gm'}
-let mapRoleScope='';
-async function loadCampaignMapRole(){
- const roleScope=centralCampaignId+'/'+supabaseSession?.user?.id;
+let mapRoleScope='',mapRoleRequest=0;
+async function loadCampaignMapRole(callerCurrent=()=>true){
+ const campaign=centralCampaignId,account=supabaseSession?.user?.id,request=++mapRoleRequest;
+ const roleScope=campaign+'/'+account;
+ const current=()=>callerCurrent()&&request===mapRoleRequest&&campaign===centralCampaignId&&account===supabaseSession?.user?.id;
  if(roleScope!==mapRoleScope){mapRoleScope=roleScope;centralCampaignRole=null;}
- if(!centralCampaignId||!supabaseSession?.user?.id)return null;
+ if(!campaign||!account)return null;
  try{
-  let rows=await dbJson('campaign_members?campaign_id=eq.'+encodeURIComponent(centralCampaignId)+'&user_id=eq.'+encodeURIComponent(supabaseSession.user.id)+'&select=role&limit=1');
-  if(roleScope===mapRoleScope){
+  const rows=await dbJson('campaign_members?campaign_id=eq.'+encodeURIComponent(campaign)+'&user_id=eq.'+encodeURIComponent(account)+'&select=role&limit=1');
+  if(current()){
    const role=rows?.[0]?.role||null,changed=role!==centralCampaignRole;
    centralCampaignRole=role;
    if(changed)void window.aleaGather?.refresh();
   }
- }catch(e){if(roleScope===mapRoleScope)centralCampaignRole=null;console.warn('Kunde inte läsa kampanjroll',e)}
- return centralCampaignRole;
+ }catch(e){if(current())centralCampaignRole=null;console.warn('Kunde inte läsa kampanjroll',e)}
+ return current()?centralCampaignRole:null;
 }
 async function loadCampaignDayState(){
  campaignDayState=null;campaignErfAwards=[];campaignCharacterRestStates=[];
@@ -3552,7 +3679,7 @@ async function advanceCampaignDay(withRest){
   showBackupToast('✓ Dag '+campaignDayState.day_number+' startad · '+restHours+' h vila')
  }catch(e){alert('Kunde inte starta ny dag: '+e.message)}
 }
-let adventureRequestedMap=null, adventurePlayerPreview=false, adventurePreviousMap=null, adventurePreviousCamera=null, adventureReadVersion=0, adventureLoading=false, adventureFailedMapId=null, adventureProjectionUrl='', adventureProjectionTag='';
+let adventureRequestedMap=null, adventurePlayerPreview=false, adventurePreviousMap=null, adventurePreviousCamera=null, adventureReadVersion=0, adventureLoading=false, adventureFailedMapId=null, adventureProjectionUrl='', adventureProjectionTag='', adventureKnownMarkers=[];
 function adventureCanManage(){return canManageCampaignMaps()&&!adventurePlayerPreview}
 async function toggleAdventurePreview(){
  if(!canManageCampaignMaps())return;
@@ -3578,7 +3705,7 @@ function clearAdventureMap(failedMapId=null){
  $('mapImage').removeAttribute('src');$('mapOverlay').replaceChildren();
  setCampaignMapData(null,[]);
  if(adventureProjectionUrl)URL.revokeObjectURL(adventureProjectionUrl);
- adventureProjectionUrl='';adventureProjectionTag='';
+ adventureProjectionUrl='';adventureProjectionTag='';adventureKnownMarkers=[];
 }
 async function fetchMapArtwork(read){
  // Storage can return 544 while DEV's connection pool is occupied.
@@ -3596,7 +3723,14 @@ async function readAdventureRaster(map,previous){
  }));
  if(previous&&response.status===304)return null;
  if(!response.ok)throw Error('Spelarkartan kunde inte läsas ('+response.status+').');
- return {url:URL.createObjectURL(await response.blob()),tag:response.headers.get('ETag')||''};
+ let markers=[];
+ try{
+  const header=response.headers.get('X-Alea-Unexplored');
+  const raw=header&&header.length<=4096?JSON.parse(header):[];
+  if(Array.isArray(raw))markers=raw.slice(0,64).filter(pair=>Array.isArray(pair)&&pair.length===2&&
+    pair.every((n,i)=>Number.isFinite(n)&&n>=0&&n<=(i?map.height:map.width)));
+ }catch{/* Old projection, unchanged image or malformed metadata: no badges. */}
+ return {url:URL.createObjectURL(await response.blob()),tag:response.headers.get('ETag')||'',markers};
 }
 async function adventureRaster(map){return (await readAdventureRaster(map)).url}
 async function loadCampaignMaps(loadViewed=true){
@@ -3604,7 +3738,7 @@ async function loadCampaignMaps(loadViewed=true){
  if(!centralCampaignId){campaignMaps=[];campaignActiveMapId=null;setCampaignMapData(null,[]);return}
  await loadCampaignMapRole();
  const playerRead=!adventureCanManage();
- const mapsQuery='campaign_maps?campaign_id=eq.'+encodeURIComponent(centralCampaignId)+(playerRead?'&player_visible=eq.true':'')+'&select=id,campaign_id,site_id,name,'+(playerRead?'':'image_path,')+'width,height,player_visible,first_activated_at,last_activated_at,sort_order';
+ const mapsQuery='campaign_maps?campaign_id=eq.'+encodeURIComponent(centralCampaignId)+(playerRead?'&player_visible=eq.true':'')+'&select=id,campaign_id,site_id,name,'+(playerRead?'':'image_path,')+'width,height,player_visible,fully_revealed,first_activated_at,last_activated_at,sort_order';
  const order='&order=sort_order.asc,name.asc';
  let maps;
  try{maps=await dbJson(mapsQuery+',pixels_per_meter'+order)}
@@ -3908,6 +4042,7 @@ async function viewCampaignMap(id,reset=true){
   if(adventureProjectionUrl&&url!==adventureProjectionUrl)URL.revokeObjectURL(adventureProjectionUrl);
   adventureProjectionUrl=manager?'':url;
   adventureProjectionTag=manager?'':projection?.tag??adventureProjectionTag;
+  adventureKnownMarkers=manager?[]:projection?.markers??adventureKnownMarkers;
   setCampaignMapData({...map,image_url:url},areas,reset||switched);
   if(mapSelectedAreaId&&!areas.some(a=>a.id===mapSelectedAreaId))closeMapLocationInfo();
   else if(!manager&&mapSelectedAreaId)void openMapLocationInfoByArea(mapSelectedAreaId,true);
@@ -4087,13 +4222,14 @@ async function toggleMapPlayerVisibility(id){
  finally{changingMapVisibilityId=null;renderMapLibraryControls()}
 }
 async function deleteCampaignMap(id){
- let m=campaignMaps.find(x=>x.id===id);if(!m)return;if(id===campaignActiveMapId){alert('Byt aktuell karta innan du tar bort denna karta.');return}
- if(!await askConfirm('Ta bort karta',`Vill du ta bort ${m.name}? Kartbild och polygoner tas bort.`,'Ta bort',true))return;
+ let m=campaignMaps.find(x=>x.id===id);const scope=captureLegacyDeletion(m,id);if(!scope)return;if(id===campaignActiveMapId){alert('Byt aktuell karta innan du tar bort denna karta.');return}
+ if(!await askConfirm('Ta bort karta',`Vill du ta bort ${m.name}? Polygonerna tas bort. Kartbildfilen finns kvar.`,'Ta bort',true))return;
  try{
-  await dbJson('campaign_maps?id=eq.'+encodeURIComponent(id),{method:'DELETE',headers:{'Prefer':'return=minimal'}});
-  let r=await mapStorageFetch('object/campaign-maps',{method:'DELETE',headers:{'Content-Type':'application/json'},body:JSON.stringify({prefixes:[m.image_path]})});if(!r.ok)console.warn('Kartfilen kunde inte tas bort från storage');
+  if(id===campaignActiveMapId)return;
+  const removed=await legacyCampaignDelete('campaign_maps',scope);if(!removed)return;
+  if(!legacyDeletionCurrent(scope))return;
   revokeMapImageUrls();await loadCampaignMaps(false);renderAdminMaps();
- }catch(e){alert('Kunde inte ta bort kartan: '+e.message)}
+ }catch(e){if(legacyDeletionCurrent(scope))alert('Kunde inte ta bort kartan: '+e.message)}
 }
 function normalizeSiteKey(name){
  return String(name||'').trim().toUpperCase().replace(/Å/g,'A').replace(/Ä/g,'A').replace(/Ö/g,'O').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^A-Z0-9]+/g,'-').replace(/^-+|-+$/g,'')||'PLATS';
@@ -4128,9 +4264,9 @@ async function saveCampaignSite(id=''){
  try{if(id)await dbJson('campaign_sites?id=eq.'+encodeURIComponent(id),{method:'PATCH',body:JSON.stringify(body)});else{body.created_by=supabaseSession.user.id;await dbJson('campaign_sites',{method:'POST',body:JSON.stringify(body)})}closeAdminEditor();await loadCampaignPlaceData();await loadCampaignMaps(false);renderAdminMaps()}catch(e){alert('Kunde inte spara platsstrukturen: '+e.message)}
 }
 async function deleteCampaignSite(id){
- let s=campaignSites.find(x=>x.id===id);if(!s)return;
+ let s=campaignSites.find(x=>x.id===id);const scope=captureLegacyDeletion(s,id);if(!scope)return;
  if(!await askConfirm('Ta bort platsstruktur',`Vill du ta bort ${s.name}? Strukturen kan bara tas bort om inga kartor, understrukturer eller platser använder den.`,'Ta bort',true))return;
- try{await dbJson('campaign_sites?id=eq.'+encodeURIComponent(id),{method:'DELETE',headers:{'Prefer':'return=minimal'}});await loadCampaignPlaceData();renderAdminMaps()}catch(e){alert('Kunde inte ta bort platsstrukturen: '+e.message)}
+ try{if(!await legacyCampaignDelete('campaign_sites',scope))return;await loadCampaignPlaceData();renderAdminMaps()}catch(e){if(legacyDeletionCurrent(scope))alert('Kunde inte ta bort platsstrukturen: '+e.message)}
 }
 function locationAmbienceOptions(selected=''){
  const cues=window.aleaAudio?.cues?.()||[];
@@ -4160,26 +4296,50 @@ function locationLinkChecks(items,selected,kind,labelFn){
  if(!items.length)return '<div class="content-empty">Inga objekt skapade ännu.</div>';
  return items.map(function(x){return '<label><input type="checkbox" data-location-link="'+kind+'" value="'+x.id+'" '+(set.has(x.id)?'checked':'')+'> '+escAttr(labelFn(x))+'</label>'}).join('');
 }
+let locationEditorScope=null,locationEditorEventLinks=[];
+function clearLocationEditorScope(){
+ locationEditorScope=null;locationEditorEventLinks=[];currentLocationContentId=null;currentLocationAssets=[];
+}
+function placeEditorCurrent(scope,opened=false){
+ return Boolean(scope&&scope===locationEditorScope&&scope.campaign===centralCampaignId&&scope.account===activeUser()?.id&&
+  scope.account===supabaseSession?.user?.id&&canManageCampaignMaps()&&!adventurePlayerPreview&&
+  (!opened||($('lcPlayerText')&&!$('adminEditor').classList.contains('hidden'))));
+}
+function placeEditorFilter(scope){return 'campaign_id=eq.'+encodeURIComponent(scope.campaign)+'&location_id=eq.'+encodeURIComponent(scope.id)}
+function placeEditorRows(rows,scope){return (Array.isArray(rows)?rows:[]).filter(row=>row.campaign_id===scope.campaign&&row.location_id===scope.id)}
+function placeEditorAsset(scope,id){
+ return placeEditorCurrent(scope,true)&&currentLocationAssets.find(row=>row.id===id&&row.campaign_id===scope.campaign&&
+  row.location_id===scope.id&&String(row.storage_path||'').startsWith(scope.campaign+'/'));
+}
 async function editLocationContent(id){
- let l=campaignLocations.find(function(x){return x.id===id});
- if(!l){
-  try{let rows=await dbJson('campaign_locations?id=eq.'+encodeURIComponent(id)+'&select=id,location_key,name&limit=1');l=rows&&rows[0]}catch(_){}
- }
- if(!l)return;
+ const campaign=centralCampaignId,account=activeUser()?.id;
+ if(!id||!campaign||!account||account!==supabaseSession?.user?.id||!canManageCampaignMaps()||adventurePlayerPreview)return;
+ clearLocationEditorScope();
+ const scope=Object.freeze({campaign,account,id});locationEditorScope=scope;
  try{
-  currentLocationContentId=id;
-  let rows=await Promise.all([
-   dbJson('campaign_location_player_texts?location_id=eq.'+encodeURIComponent(id)+'&select=player_description,player_visible&limit=1'),
-   dbJson('campaign_location_gm_notes?location_id=eq.'+encodeURIComponent(id)+'&select=gm_description,hidden_discoveries&limit=1'),
-   dbJson('campaign_location_assets?location_id=eq.'+encodeURIComponent(id)+'&select=id,asset_type,title,description,storage_path,player_visible,sort_order&order=sort_order.asc'),
-   dbJson('campaign_location_event_links?location_id=eq.'+encodeURIComponent(id)+'&select=event_id,relation_kind')
+  const places=await dbJson('campaign_locations?campaign_id=eq.'+encodeURIComponent(campaign)+'&id=eq.'+encodeURIComponent(id)+'&select=id,campaign_id,location_key,name&limit=1');
+  if(!placeEditorCurrent(scope))return;
+  const l=places.find(row=>row.id===id&&row.campaign_id===campaign);
+  if(!l){clearLocationEditorScope();return;}
+  const filter=placeEditorFilter(scope),fields='campaign_id,location_id,';
+  const rows=await Promise.all([
+   dbJson('campaign_location_player_texts?'+filter+'&select='+fields+'player_description,player_visible&limit=1'),
+   dbJson('campaign_location_gm_notes?'+filter+'&select='+fields+'gm_description,hidden_discoveries&limit=1'),
+   dbJson('campaign_location_assets?'+filter+'&select='+fields+'id,asset_type,title,description,storage_path,player_visible,sort_order&order=sort_order.asc'),
+   dbJson('campaign_location_event_links?'+filter+'&select='+fields+'event_id,relation_kind')
   ]);
-  let pt=rows[0]||[],gn=rows[1]||[];currentLocationAssets=Array.isArray(rows[2])?rows[2]:[],placeEventLinks=Array.isArray(rows[3])?rows[3]:[],placeEventIds=new Set(placeEventLinks.map(x=>x.event_id));
+  if(!placeEditorCurrent(scope))return;
+  currentLocationContentId=id;
+  const [pt,gn,assets,placeEventLinks]=rows.map(list=>placeEditorRows(list,scope));
+  currentLocationAssets=assets.filter(asset=>String(asset.storage_path||'').startsWith(campaign+'/'));
+  locationEditorEventLinks=placeEventLinks;
+  const placeEventIds=new Set(placeEventLinks.map(link=>link.event_id));
+  const eligibleEvents=campaignEvents.filter(event=>event.campaign_id===campaign);
   $('adminEditorTitle').textContent='Platsinnehåll · '+(l.location_key?l.location_key+'. ':'')+(l.name||'Plats');
-  $('adminEditorBody').innerHTML='<div class="location-content-grid"><label class="wide">Beskrivning för spelare<textarea id="lcPlayerText">'+escAttr(pt[0]&&pt[0].player_description||'')+'</textarea></label><label class="wide admincheck"><input id="lcPlayerVisible" type="checkbox" '+((pt[0]&&pt[0].player_visible)!==false?'checked':'')+'> Beskrivningen är synlig för spelare när platsen är upplåst</label><label class="wide">SL-noteringar<textarea id="lcGmNotes">'+escAttr(gn[0]&&gn[0].gm_description||'')+'</textarea></label><label class="wide">Finna dolda ting<textarea id="lcHiddenDiscoveries">'+escAttr(gn[0]&&gn[0].hidden_discoveries||'')+'</textarea></label><div class="wide"><div class="admin-subsection-head"><h3>Bilder</h3><button class="smallbtn" type="button" id="locationImageAuthorButton">+ Lägg till bild</button></div><div id="locationLibraryImages" class="location-assets"></div><div id="locationAssetList" class="location-assets"></div></div><div class="wide"><div class="admin-subsection-head"><div><h3>Händelser på platsen</h3><p class="muted" style="margin:3px 0 0">Koppla händelser som hör till eller kan startas från denna plats.</p></div></div><div class="location-link-group">'+(campaignEvents.length?campaignEvents.map(function(e){let link=placeEventLinks.find(x=>x.event_id===e.id);return '<label><input type="checkbox" data-location-event="'+e.id+'" '+(placeEventIds.has(e.id)?'checked':'')+'> <span><b>'+escAttr(e.name||'Händelse')+'</b>'+(link&&link.relation_kind==='primary'?'<small> · huvudplats</small>':'')+'</span></label>'}).join(''):'<div class="content-empty">Inga händelser skapade ännu.</div>')+'</div></div></div><div class="adminformactions"><button class="btn" onclick="closeAdminEditor()">Avbryt</button><button class="btn primary" onclick="saveLocationContent(\''+id+'\')">Spara platsinnehåll</button></div>';
-  const currentCampaign=centralCampaignId,library=$('locationLibraryImages');
+  $('adminEditorBody').innerHTML='<div class="location-content-grid"><label class="wide">Beskrivning för spelare<textarea id="lcPlayerText">'+escAttr(pt[0]&&pt[0].player_description||'')+'</textarea></label><label class="wide admincheck"><input id="lcPlayerVisible" type="checkbox" '+((pt[0]&&pt[0].player_visible)!==false?'checked':'')+'> Beskrivningen är synlig för spelare när platsen är upplåst</label><label class="wide">SL-noteringar<textarea id="lcGmNotes">'+escAttr(gn[0]&&gn[0].gm_description||'')+'</textarea></label><label class="wide">Finna dolda ting<textarea id="lcHiddenDiscoveries">'+escAttr(gn[0]&&gn[0].hidden_discoveries||'')+'</textarea></label><div class="wide"><div class="admin-subsection-head"><h3>Bilder</h3><button class="smallbtn" type="button" id="locationImageAuthorButton">+ Lägg till bild</button></div><div id="locationLibraryImages" class="location-assets"></div><div id="locationAssetList" class="location-assets"></div></div><div class="wide"><div class="admin-subsection-head"><div><h3>Händelser på platsen</h3><p class="muted" style="margin:3px 0 0">Koppla händelser som hör till eller kan startas från denna plats.</p></div></div><div class="location-link-group">'+(eligibleEvents.length?eligibleEvents.map(function(e){let link=placeEventLinks.find(x=>x.event_id===e.id);return '<label><input type="checkbox" data-location-event="'+e.id+'" '+(placeEventIds.has(e.id)?'checked':'')+'> <span><b>'+escAttr(e.name||'Händelse')+'</b>'+(link&&link.relation_kind==='primary'?'<small> · huvudplats</small>':'')+'</span></label>'}).join(''):'<div class="content-empty">Inga händelser skapade ännu.</div>')+'</div></div></div><div class="adminformactions"><button class="btn" onclick="closeAdminEditor()">Avbryt</button><button class="btn primary" onclick="saveLocationContent(\''+id+'\')">Spara platsinnehåll</button></div>';
+  const library=$('locationLibraryImages');
   const label=(l.location_key?l.location_key+'. ':'')+(l.name||'Plats');
-  const active=()=>currentCampaign===centralCampaignId&&currentLocationContentId===id&&library.isConnected&&!$('adminEditor').classList.contains('hidden');
+  const active=()=>placeEditorCurrent(scope,true)&&library.isConnected;
   const refresh=async()=>{
    if(!active()||!canManageCampaignMaps()||adventurePlayerPreview)return;
    try{
@@ -4204,32 +4364,40 @@ async function editLocationContent(id){
    if(active())await window.aleaExplorerGallery?.refreshRoom();
   });
   $('adminEditor').classList.remove('hidden');await Promise.all([renderLocationAssetList(),refresh()]);
- }catch(e){alert('Kunde inte öppna platsinnehållet: '+e.message)}
+ }catch(e){if(placeEditorCurrent(scope)){clearLocationEditorScope();alert('Kunde inte öppna platsinnehållet: '+e.message)}}
 }
 
-function selectedLocationLinks(kind){return Array.from(document.querySelectorAll('[data-location-link="'+kind+'"]:checked')).map(function(x){return x.value})}
-async function replaceLocationLinks(table,idColumn,locationId,ids){
- await dbJson(table+'?location_id=eq.'+encodeURIComponent(locationId),{method:'DELETE',headers:{'Prefer':'return=minimal'}});
- if(ids.length){let payload=ids.map(function(v){let row={campaign_id:centralCampaignId,location_id:locationId,relation_kind:'related'};row[idColumn]=v;return row});await dbJson(table,{method:'POST',body:JSON.stringify(payload)})}
-}
-async function syncLocationEventLinksFromPlace(locationId){
- let selected=new Set(Array.from(document.querySelectorAll('[data-location-event]:checked')).map(x=>x.dataset.locationEvent));
- let existing=campaignLocationEventLinks.filter(x=>x.location_id===locationId);
- for(let link of existing){
-  if(!selected.has(link.event_id))await dbJson('campaign_location_event_links?location_id=eq.'+encodeURIComponent(locationId)+'&event_id=eq.'+encodeURIComponent(link.event_id),{method:'DELETE',headers:{'Prefer':'return=minimal'}});
-  else selected.delete(link.event_id)
+async function syncLocationEventLinksFromPlace(scope,selected,existing){
+ const filter=placeEditorFilter(scope);
+ for(const link of existing){
+  if(!placeEditorCurrent(scope,true))return;
+  if(!selected.has(link.event_id))await dbJson('campaign_location_event_links?'+filter+'&event_id=eq.'+encodeURIComponent(link.event_id),{method:'DELETE',headers:{'Prefer':'return=minimal'}});
+  else selected.delete(link.event_id);
  }
- if(selected.size)await dbJson('campaign_location_event_links',{method:'POST',body:JSON.stringify([...selected].map(eventId=>({campaign_id:centralCampaignId,location_id:locationId,event_id,relation_kind:'related'})))})
+ if(selected.size&&placeEditorCurrent(scope,true))await dbJson('campaign_location_event_links',{method:'POST',
+  body:JSON.stringify([...selected].map(eventId=>({campaign_id:scope.campaign,location_id:scope.id,event_id:eventId,relation_kind:'related'})))});
 }
 async function saveLocationContent(id){
- let player=$('lcPlayerText')?$('lcPlayerText').value:'',gm=$('lcGmNotes')?$('lcGmNotes').value:'',hiddenDiscoveries=$('lcHiddenDiscoveries')?$('lcHiddenDiscoveries').value:'',visible=$('lcPlayerVisible')?$('lcPlayerVisible').checked:true,now=new Date().toISOString();
+ const scope=locationEditorScope;
+ if(scope?.id!==id||!placeEditorCurrent(scope,true))return;
+ const selected=new Set(Array.from(document.querySelectorAll('[data-location-event]:checked')).map(x=>x.dataset.locationEvent));
+ const known=new Set(campaignEvents.filter(event=>event.campaign_id===scope.campaign).map(event=>event.id));
+ if([...selected].some(id=>!known.has(id)))return;
+ const existing=locationEditorEventLinks.slice();
+ const player=$('lcPlayerText').value,gm=$('lcGmNotes')?.value||'',hiddenDiscoveries=$('lcHiddenDiscoveries')?.value||'',
+  visible=$('lcPlayerVisible')?.checked??true,now=new Date().toISOString();
  try{
-  await dbJson('campaign_location_player_texts?on_conflict=location_id',{method:'POST',headers:{'Prefer':'resolution=merge-duplicates,return=representation'},body:JSON.stringify({location_id:id,campaign_id:centralCampaignId,player_description:player,player_visible:visible,updated_at:now})});
-  await dbJson('campaign_location_gm_notes?on_conflict=location_id',{method:'POST',headers:{'Prefer':'resolution=merge-duplicates,return=representation'},body:JSON.stringify({location_id:id,campaign_id:centralCampaignId,gm_description:gm,hidden_discoveries:hiddenDiscoveries,updated_at:now})});
-  await syncLocationEventLinksFromPlace(id);await loadCampaignPlaceData();
+  await dbJson('campaign_location_player_texts?on_conflict=location_id',{method:'POST',headers:{'Prefer':'resolution=merge-duplicates,return=representation'},body:JSON.stringify({location_id:id,campaign_id:scope.campaign,player_description:player,player_visible:visible,updated_at:now})});
+  if(!placeEditorCurrent(scope,true))return;
+  await dbJson('campaign_location_gm_notes?on_conflict=location_id',{method:'POST',headers:{'Prefer':'resolution=merge-duplicates,return=representation'},body:JSON.stringify({location_id:id,campaign_id:scope.campaign,gm_description:gm,hidden_discoveries:hiddenDiscoveries,updated_at:now})});
+  if(!placeEditorCurrent(scope,true))return;
+  await syncLocationEventLinksFromPlace(scope,selected,existing);
+  if(!placeEditorCurrent(scope,true))return;
+  await loadCampaignPlaceData();
+  if(!placeEditorCurrent(scope,true))return;
   closeAdminEditor();renderAdminMaps();renderAdminCampaignContent();showBackupToast('✓ Platsinnehåll sparat');
   if(mapSelectedAreaId)openMapLocationInfoByArea(mapSelectedAreaId);
- }catch(e){alert('Kunde inte spara platsinnehållet: '+e.message)}
+ }catch(e){if(placeEditorCurrent(scope,true))alert('Kunde inte spara platsinnehållet: '+e.message)}
 }
 
 async function locationAssetStorageFetch(path,options){
@@ -4243,27 +4411,30 @@ async function getLocationAssetUrl(asset){
  let blob=await r.blob(),url=URL.createObjectURL(blob);locationAssetUrlCache.set(asset.storage_path,url);return url;
 }
 async function renderLocationAssetList(){
- let el=$('locationAssetList');if(!el)return;
+ const scope=locationEditorScope,el=$('locationAssetList');if(!el||!placeEditorCurrent(scope,true))return;
  if(!currentLocationAssets.length){el.innerHTML='<div class="content-empty">Inga bilder kopplade till platsen ännu.</div>';return}
  el.innerHTML=currentLocationAssets.map(function(a){return '<div class="location-asset-row"><div class="location-asset-thumb" data-asset-thumb="'+a.id+'"></div><div><b>'+escAttr(a.title||'Bild')+'</b><div class="muted">'+(a.player_visible?'Synlig för spelare':'Endast SL')+'</div></div><div class="location-asset-row-actions"><button class="smallbtn" type="button" onclick="toggleLocationAssetVisibility(\''+a.id+'\')" title="'+(a.player_visible?'Gör endast synlig för SL':'Visa för spelare')+'">'+(a.player_visible?'👁':'🔒')+'</button><button class="deletebtn" onclick="deleteLocationAsset(\''+a.id+'\')">×</button></div></div>'}).join('');
- for(let a of currentLocationAssets){try{let url=await getLocationAssetUrl(a),box=document.querySelector('[data-asset-thumb="'+a.id+'"]');if(box)box.innerHTML='<img class="location-asset-thumb" src="'+url+'" alt="">'}catch(e){console.warn(e)}}
+ for(let a of currentLocationAssets){if(!placeEditorCurrent(scope,true))return;try{let url=await getLocationAssetUrl(a);if(!placeEditorCurrent(scope,true))return;let box=document.querySelector('[data-asset-thumb="'+a.id+'"]');if(box)box.innerHTML='<img class="location-asset-thumb" src="'+url+'" alt="">'}catch(e){console.warn(e)}}
 }
 
 async function toggleLocationAssetVisibility(id){
- let a=currentLocationAssets.find(function(x){return x.id===id});if(!a)return;
+ const scope=locationEditorScope,a=placeEditorAsset(scope,id);if(!a)return;
  try{
-  await dbJson('campaign_location_assets?id=eq.'+encodeURIComponent(id),{method:'PATCH',body:JSON.stringify({player_visible:!a.player_visible,updated_at:new Date().toISOString()})});
+  await dbJson('campaign_location_assets?'+placeEditorFilter(scope)+'&id=eq.'+encodeURIComponent(id),{method:'PATCH',body:JSON.stringify({player_visible:!a.player_visible,updated_at:new Date().toISOString()})});
+  if(!placeEditorCurrent(scope,true))return;
   a.player_visible=!a.player_visible;await renderLocationAssetList();
   if(mapSelectedAreaId)openMapLocationInfoByArea(mapSelectedAreaId);
  }catch(e){alert('Kunde inte ändra bildens synlighet: '+e.message)}
 }
 
 async function deleteLocationAsset(id){
- let a=currentLocationAssets.find(function(x){return x.id===id});if(!a)return;
- if(!await askConfirm('Ta bort bild','Vill du ta bort bilden från platsen?','Ta bort',true))return;
+ const scope=locationEditorScope,a=placeEditorAsset(scope,id);if(!a)return;
+ if(!await askConfirm('Ta bort bild','Vill du ta bort bilden från platsen?','Ta bort',true)||!placeEditorAsset(scope,id))return;
  try{
   let r=await locationAssetStorageFetch('object/campaign-location-assets',{method:'DELETE',headers:{'Content-Type':'application/json'},body:JSON.stringify({prefixes:[a.storage_path]})});if(!r.ok){let d=await r.json().catch(function(){return {}});throw new Error(d&&d.message||'Bildfilen kunde inte tas bort från storage.')}
-  await dbJson('campaign_location_assets?id=eq.'+encodeURIComponent(id),{method:'DELETE',headers:{'Prefer':'return=minimal'}});
+  if(!placeEditorCurrent(scope,true))return;
+  await dbJson('campaign_location_assets?'+placeEditorFilter(scope)+'&id=eq.'+encodeURIComponent(id),{method:'DELETE',headers:{'Prefer':'return=minimal'}});
+  if(!placeEditorCurrent(scope,true))return;
   let old=locationAssetUrlCache.get(a.storage_path);if(old){URL.revokeObjectURL(old);locationAssetUrlCache.delete(a.storage_path)}
   currentLocationAssets=currentLocationAssets.filter(function(x){return x.id!==id});await renderLocationAssetList();
   if(mapSelectedAreaId)openMapLocationInfoByArea(mapSelectedAreaId);
@@ -4271,9 +4442,9 @@ async function deleteLocationAsset(id){
 }
 
 async function deleteCampaignLocation(id){
- let l=campaignLocations.find(x=>x.id===id);if(!l)return;
+ let l=campaignLocations.find(x=>x.id===id);const scope=captureLegacyDeletion(l,id);if(!scope)return;
  if(!await askConfirm('Ta bort plats',`Vill du ta bort ${l.location_key}. ${l.name}? Platsen kan bara tas bort om ingen polygon eller annan koppling använder den.`,'Ta bort',true))return;
- try{await dbJson('campaign_locations?id=eq.'+encodeURIComponent(id),{method:'DELETE',headers:{'Prefer':'return=minimal'}});await loadCampaignPlaceData();renderAdminMaps()}catch(e){alert('Kunde inte ta bort platsen: '+e.message)}
+ try{if(!await legacyCampaignDelete('campaign_locations',scope))return;await loadCampaignPlaceData();renderAdminMaps()}catch(e){if(legacyDeletionCurrent(scope))alert('Kunde inte ta bort platsen: '+e.message)}
 }
 let mapAreaEditMap=null,mapAreaEditAreas=[];
 let mapAreaOpenRequest=0;
@@ -4471,10 +4642,13 @@ function renderMapPanel(){
  img.width=w;img.height=h;overlay.setAttribute('viewBox',`0 0 ${w} ${h}`);overlay.setAttribute('width',w);overlay.setAttribute('height',h);
  status.textContent=(activeCampaignMap.name||'Karta')+' · '+campaignMapAreas.length+' områden';
  let maskId='fogMask_'+String(activeCampaignMap.id||'map').replace(/[^a-zA-Z0-9_-]/g,'');
- const fog=campaignMapAreas.length || !adventureCanManage();
+ // The server raster already hides unknown pixels and softens known regions.
+ // Keep the conservative overlay for anything other than that exact raster.
+ const manager=adventureCanManage(),protectedRaster=!manager&&imageUrl&&imageUrl===adventureProjectionUrl;
+ const fog=manager?campaignMapAreas.length:!protectedRaster;
  let maskShapes=campaignMapAreas.map(a=>mapFogMaskShape(a)).join('');
  let hitShapes=campaignMapAreas.map(a=>mapAreaHitSvg(a)).join('');
- overlay.innerHTML=`<defs><mask id="${maskId}" maskUnits="userSpaceOnUse"><rect x="0" y="0" width="${w}" height="${h}" fill="white"/>${maskShapes}</mask></defs><rect class="map-fog" visibility="${fog?'visible':'hidden'}" x="0" y="0" width="${w}" height="${h}" mask="url(#${maskId})"/>${hitShapes}`;
+ overlay.innerHTML=`<defs><mask id="${maskId}" maskUnits="userSpaceOnUse"><rect x="0" y="0" width="${w}" height="${h}" fill="white"/>${maskShapes}</mask></defs><rect class="map-fog" visibility="${fog?'visible':'hidden'}" x="0" y="0" width="${w}" height="${h}" mask="url(#${maskId})"/>${hitShapes}${protectedRaster?'<g id="adventureKnownBadges" aria-hidden="true" pointer-events="none"></g>':''}`;
  window.renderArcaneMapObjects?.();
  void window.syncArcaneMapObjects?.(activeCampaignMap.id);
  renderMapLibraryControls();applyMapTransform();
@@ -4501,11 +4675,32 @@ function adventureCameraFrame(){
  const viewport=$('mapViewport'),width=viewport.clientWidth,height=viewport.clientHeight;
  return {width,height,x:width/2+mapView.x,y:height/2+mapView.y,scale:mapView.scale};
 }
+function renderAdventureKnownBadges(){
+ const group=$('adventureKnownBadges');
+ if(!group)return;
+ const scale=Math.max(.08,mapView.scale);
+ const positions=[];
+ for(const point of adventureKnownMarkers){
+  if(positions.some(([x,y])=>Math.abs(x-point[0])*scale<92&&Math.abs(y-point[1])*scale<43))continue;
+  positions.push(point);
+ }
+ const signature=JSON.stringify([scale,positions]);
+ if(group.dataset.signature===signature)return;
+ group.dataset.signature=signature;
+ group.innerHTML=positions.map(([x,y])=>
+  '<g transform="translate('+x+' '+y+') scale('+(1/scale)+')">'+
+  '<circle cy="-4" r="11.5" fill="#362516" fill-opacity=".92" stroke="#e6c691" stroke-width="1"/>'+
+  '<text y="1" text-anchor="middle" fill="#ffe5b1" font-family="Georgia,serif" font-size="16" font-weight="700">?</text>'+
+  '<rect x="-40" y="13" width="80" height="16" rx="4" fill="#362516" fill-opacity=".91"/>'+
+  '<text x="0" y="24.8" text-anchor="middle" fill="#ffe5b1" font-family="system-ui,sans-serif" font-size="9" font-weight="750" letter-spacing=".55">OUTFORSKAD</text></g>'
+ ).join('');
+}
 function applyMapTransform(){
  let canvas=$('mapCanvas');if(!canvas)return;
  canvas.style.transform=`translate(${mapView.x}px,${mapView.y}px) scale(${mapView.scale})`;
  window.aleaAdventureFigures?.syncCamera?.();
  window.aleaKartakademin?.syncCamera?.();
+ renderAdventureKnownBadges();
  if($('mapZoomLabel'))$('mapZoomLabel').textContent=Math.round(mapView.scale*100)+'%';
 }
 function resetMapView(){

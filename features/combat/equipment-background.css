@@ -4,6 +4,8 @@
   position:relative;
   isolation:isolate;
   box-sizing:border-box;
+  /* Do not hide one axis: that turns the other into a nested scroll area. */
+  overflow:visible;
   padding:7px 11px 8px;
   border-top:0;
   border-radius:0 0 7px 7px;
@@ -29,6 +31,10 @@
 }
 #combatPage .combat-turn-panel > .combat-turn-stats > .combat-turn-equip-art > small {
   color:#e7d2b1;
+  white-space:normal;
+  overflow-wrap:anywhere;
+  overflow:visible;
+  line-height:1.15;
   text-shadow:0 1px 3px #090604;
 }
 @media(max-width:760px){

@@ -52,7 +52,7 @@ for(const mobile of [false,true]){
   const rows=[], requests=[], state={round:0,epoch:0,prefs:{},budgets:{}};
   const enemy={id:crypto.randomUUID(),name:'Kryptväktare',active:true},npc={id:crypto.randomUUID(),name:'Vägvisaren',active:true};
   chars=heroes.map(x=>({id:x.name.split(' ')[0].toLowerCase(),_dbId:x.id,name:x.name,isNpc:false,live:{KP:12,KPmax:12,PSY:10,PSYmax:10},identity:{namn:x.name},ownerId:'fixture'}));
-  campaignNpcs=[npc];campaignMonsters=[enemy];campaignMaps=[map];centralCampaignId=map.campaign_id;centralCampaignRole='gm';
+  campaignNpcs=[npc];campaignMonsters=[enemy];campaignMaps=[map];campaignActiveMapId=map.id;centralCampaignId=map.campaign_id;centralCampaignRole='gm';
   const config={version:1,darkness:0,pixelsPerMeter:25,lights:[],geometry:[],freeSight:null};
   const room={id:crypto.randomUUID(),location_id:crypto.randomUUID(),name:'Kryptan',status:'explored',shape_type:'rect',shape_data:{x:0,y:0,width:800,height:680}};
   window.dbJson=async(path,opts={})=>{
@@ -96,7 +96,9 @@ for(const mobile of [false,true]){
    if(path.includes('read_adventure_player_figures'))return structuredClone(rows.filter(r=>r.player_visible));
    if(path.startsWith('arcane_system_assets?'))return assets;
    if(path.startsWith('combatant_battle_poses?'))return poses;
-   if(path.startsWith('characters?'))return heroes.map(h=>({id:h.id,is_npc:false}));
+   if(path.startsWith('characters?'))return heroes.map(h=>({id:h.id,name:h.name,is_npc:false,campaign_id:map.campaign_id}));
+   if(path.startsWith('campaign_npcs?'))return [{...npc,campaign_id:map.campaign_id}];
+   if(path.startsWith('campaign_monsters?'))return [{...enemy,campaign_id:map.campaign_id}];
    if(path.startsWith('game_sessions?'))return [session];
    if(path.startsWith('campaign_map_academy?'))return [{configuration:config,revision:1}];
    if(path.includes('read_campaign_map_academy_player'))return config;
@@ -266,6 +268,19 @@ async function verifyOverviewMarkers(page, mobile) {
  await page.evaluate(()=>window.fixtureOverviewFocus(6));
  await hero.locator('[data-face]').waitFor({state:'attached'});
  assert.equal(await hero.getAttribute('transform'),anchor);
+ await page.evaluate(async()=>{
+  const read=window.dbJson;
+  window.dbJson=async function(path,options){
+   const value=await read(path,options);
+   return path==='rpc/read_adventure_hex' ? {...value,gridPixelsPerMeter:fixture.config.pixelsPerMeter} : value;
+  };
+  await window.aleaAdventureFigures.refresh();
+  window.aleaAdventureFigures.geometryError(fixture.map);
+  window.fixtureOverviewFocus(.49);
+ });
+ await hit.waitFor({state:'attached'});
+ assert.equal(await hero.getAttribute('transform'),anchor,'A lighting failure must not move or remove the authorized portrait');
+ assert.equal(await surface.locator('[data-concealed]').count(),0);
  console.log(mobile?'Touch overview markers PASS':'Desktop overview markers PASS');
 }
 

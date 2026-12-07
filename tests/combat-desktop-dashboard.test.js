@@ -60,7 +60,8 @@ describe('Desktop combat compact dashboard and GM stop action',()=>{
  });
  it('preserves end-battle RPC, projectile recovery and confirmation',()=>{
   const finish=runtime.slice(runtime.indexOf('async function combatFinishAndRecover()'),runtime.indexOf('function combatAttackWeaponOptions(',runtime.indexOf('async function combatFinishAndRecover()')));
-  expect(finish).toContain("askConfirm('Avsluta striden'");
+  expect(finish).toContain('combatAskFinishReason');
+  expect(runtime).toContain("confirm('Avsluta striden'");
   expect(finish).toContain('rpc/combat_finish_and_recover');
   expect(finish).toContain('combatPersistFinishedSummary');
   expect(runtime).toContain('med stoppknappen vid SL-kontrollerna bredvid Play och Reset');

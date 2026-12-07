@@ -1,8 +1,11 @@
+import {adventureTacticalReadability} from './adventure-tactical-readability.js';
+
 // The adventure page owns the painted surface, projection and camera. The
 // embedded document draws interactive tactical SVG in the same coordinates.
 export function connectEncounterCamera(context) {
   const root=document.documentElement;
   root.classList.add('adventure-tactical-overlay');
+  window.aleaAdventureTacticalReadability=adventureTacticalReadability(context);
   const viewport=context.viewport;
   const cameraDock=viewport.parentElement?.querySelector('.adventure-camera-dock');
   const shell=document.getElementById('combatBody');
@@ -69,6 +72,10 @@ export function connectEncounterCamera(context) {
     if(point)context.pickRoom(point.x,point.y);
   });
   function layout(){
+    if(root.classList.contains('adventure-encounter-report')){
+      context.height(Math.ceil(shell.getBoundingClientRect().height)+24);
+      return;
+    }
     const work=viewport.closest('.mapworkarea');
     const style=getComputedStyle(work);
     root.toggleAttribute('data-stacked',style.gridTemplateColumns.split(' ').length===1);

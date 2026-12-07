@@ -1,16 +1,87 @@
 import {connectEncounterCamera} from './adventure-encounter-camera.js';
+import {adventureTacticalReadability} from './adventure-tactical-readability.js';
 import {figureTravel,landFigure} from './living-hex.js';
+import {encounterPartyPreflight} from './adventure-encounter-party.js';
+import {isGatheredBattle} from './adventure-mode-status.js';
+import {recordedOpening} from './adventure-opening-replay.js';
+import {adventureCombatTerrain} from './adventure-combat-terrain.js';
 // Each embedded fight has its own document. Legacy event handlers, selected
 // targets and pending dice animations belong to that document for its lifetime.
 const clientInfo='alea-adventure-combat';
 const headers={'x-client-info':clientInfo};
 const scope=v=>'campaign_id=eq.'+v.campaign+'&map_id=eq.'+v.map.id+'&session_id=eq.'+v.session;
+const separateFight=row=>row?.position_scope==='battle';
 export async function currentEncounter(v){
-  const rows=await dbJson('combat_instances?'+scope(v)+'&settings->>origin=eq.adventure&status=in.(active,paused)&select=id,status&limit=1',{headers});
+  const rows=await dbJson('combat_instances?campaign_id=eq.'+v.campaign+'&session_id=eq.'+v.session+
+    '&or=(map_id.eq.'+v.map.id+',settings->>position_scope.eq.battle)&settings->>origin=eq.adventure'+
+    '&status=in.(active,paused)&select=id,status,map_id,phase,round_number,opening:settings->opening_initiative,position_scope:settings->>position_scope&order=updated_at.desc&limit=1',{headers});
   return rows[0]||null;
 }
+async function preparedBattleRaster(map,encounter){
+  const response=await fetchMapArtwork(()=>fetch(ALEA_SUPABASE_CONFIG.endpoint('/functions/v1/adventure-player-map'),{
+    method:'POST',headers:{apikey:SUPABASE_KEY,Authorization:'Bearer '+supabaseSession.access_token,'Content-Type':'application/json'},
+    body:JSON.stringify({map_id:map.id,encounter_id:encounter}),cache:'no-store'
+  }));
+  // A stale Edge release would ignore encounter_id and return ordinary fog.
+  if(!response.ok||response.headers.get('X-Alea-Projection-Scope')!=='prepared-battle')
+    throw Error('Den skyddade stridskartan kunde inte läsas ('+response.status+').');
+  return URL.createObjectURL(await response.blob());
+}
+export async function separateEncounterBoard(v,encounter){
+  if(!separateFight(encounter))return null;
+  const old=v.separateBoard;
+  const encoded=encodeURIComponent(encounter.map_id);
+  const fields=v.gm?'id,name,width,height,image_path,player_visible,fully_revealed':'id,name,width,height,player_visible,fully_revealed';
+  const [maps,rows]=await Promise.all([
+    old?.id===encounter.id&&v.gm?[old.map]:dbJson('campaign_maps?campaign_id=eq.'+v.campaign+'&id=eq.'+encoded+'&select='+fields,{headers}),
+    dbJson('combatants?combat_id=eq.'+encounter.id+'&campaign_id=eq.'+v.campaign+
+      '&select=source_instance_key,source_type,source_id,side'+(v.gm?'':'&visible_to_players=eq.true'),{headers})
+  ]);
+  const map=maps.find(m=>m.id===encounter.map_id);
+  if(!map||(!v.gm&&(!map.player_visible||!map.fully_revealed)))throw Error('Stridskartan är inte tillgänglig.');
+  const url=(old?.id===encounter.id&&old.map.image_url)||(v.gm?await getMapImageUrl(map):await preparedBattleRaster(map,encounter.id));
+  if(!url)throw Error('Bild för stridskartan saknas.');
+  return {id:encounter.id,map:{...map,image_url:url},rows:rows.map(row=>({id:row.source_instance_key,side:row.side,
+    character_id:row.source_type==='character'&&row.side==='heroes'?row.source_id:null,
+    npc_character_id:row.source_type==='character'&&row.side!=='heroes'?row.source_id:null}))};
+}
 
-export async function startEncounter(v){
+async function readEncounterSources(campaign,figures){
+  const read=(table,ids,fields,extra='')=>ids.length?
+    dbJson(table+'?campaign_id=eq.'+encodeURIComponent(campaign)+'&id=in.('+ids.map(encodeURIComponent).join(',')+
+      ')&select=id,campaign_id,name,'+fields+extra,{headers}).then(rows=>new Map(rows.filter(r=>r.campaign_id===campaign).map(row=>[row.id,row]))):
+    Promise.resolve(new Map());
+  const ids=(...fields)=>[...new Set(figures.flatMap(row=>fields.map(field=>row[field])).filter(Boolean))];
+  const attrs='image_path,combat_icon_path,attributes,weapons,shield,armor,race,gender';
+  const [characters,npcs,monsters]=await Promise.all([
+    read('characters',ids('character_id','npc_character_id'),'is_npc,owner_id,combat_icon_path,round_background_path,data'),
+    read('campaign_npcs',ids('npc_id'),attrs+',spells','&active=eq.true'),
+    read('campaign_monsters',ids('monster_id'),attrs,'&active=eq.true'),
+  ]);
+  return {characters,npcs,monsters};
+}
+export async function startPreparedEncounter(draft,available=()=>true){
+  if(!adventureCanManage())throw Error('Endast SL kan starta striden.');
+  const known={character:'characters',npc_character:'characters',npc:'npcs',monster:'monsters'};
+  const figures=draft.figures.map(row=>({id:row.id,q:row.q,r:row.r,player_visible:row.player_visible,[row.kind+'_id']:row.source_id}));
+  const [sources,pool]=await Promise.all([readEncounterSources(draft.campaign,figures),window.aleaRoundGallery?.getActivePool?.()||[]]);
+  if(!available())return;
+  for(const [index,row] of draft.figures.entries()){
+    const source=sources[known[row.kind]]?.get(row.source_id);
+    if(!source||(known[row.kind]==='characters'&&source.is_npc!==(row.kind==='npc_character')))
+      throw Error('Figur '+(index+1)+' (hex '+row.q+', '+row.r+') saknas i kampanjens register. Kontrollera Figurer i SL Control Board.');
+    figures[index].name=source.name;
+  }
+  const actors=encounterActors(figures,sources,pool);
+  const smi=Object.fromEntries(actors.filter(combatInitiativeEligible).map(actor=>[actor.id,
+    Math.max(0,combatNumber(combatEffectiveAttribute(actor,'SMI'),combatNumber(actor.state?.smi,10)))]));
+  return dbJson('rpc/play_prepared_adventure_encounter',{method:'POST',headers,body:JSON.stringify({
+    p_campaign:draft.campaign,p_map:draft.map.id,p_session:draft.session,p_revision:draft.revision,p_scene:draft.scene||null,
+    p_actors:actors,p_smi:smi
+  })});
+}
+
+export async function startEncounter(v, available=()=>true){
   if(!v.gm)throw Error('Endast SL kan starta striden.');
   let sceneId=v.rows.length?null:v.seedScene;
   let previousId;
@@ -20,25 +91,56 @@ export async function startEncounter(v){
     previousId=previous[0]?.id;
   }
   if(!v.rows.length&&!sceneId)throw Error('Välj en stridsscen eller placera figurer på kartan.');
-  const [runtime,priorActors,pool,characters]=await Promise.all([
+  const [runtime,priorActors,pool,liveSources,scenePeople]=await Promise.all([
     sceneId?combatLoadSceneRuntimeData({id:sceneId}):null,
     sceneId&&previousId?dbJson('combatants?combat_id=eq.'+previousId+'&select=source_instance_key,state->scene_actor_id',{headers}):[],
     window.aleaRoundGallery?.getActivePool?.()||[],
-    sceneId?[]:dbJson('characters?campaign_id=eq.'+v.campaign+'&select=id,name,owner_id,combat_icon_path,round_background_path,data')
+    sceneId?null:readEncounterSources(v.campaign,v.rows),
+    !v.rows.length&&sceneId?dbJson('characters?campaign_id=eq.'+v.campaign+'&select=id,is_npc'):[]
   ]);
-  const sourceMap=rows=>new Map(rows.map(row=>[row.id,row]));
-  const sources=runtime?.sources||{
-    characters:sourceMap(characters),
-    npcs:sourceMap(campaignNpcs),monsters:sourceMap(campaignMonsters)
-  };
+  if(!available())return;
+  const sources=runtime?.sources||liveSources;
   const figures=!v.rows.length?runtime.sceneCombatants.filter(row=>row.start_q!=null&&row.start_r!=null).map(row=>({
     id:crypto.randomUUID(),scene_actor:row,name:row.name,q:row.start_q,r:row.start_r,
-    [row.source_type+'_id']:row.source_id,player_visible:row.visible_to_players!==false
+    [row.source_type==='character' && scenePeople.find(person=>person.id===row.source_id)?.is_npc
+      ?'npc_character_id':row.source_type+'_id']:row.source_id,player_visible:row.visible_to_players!==false
   })):v.rows.map(figure=>{
     const old=priorActors.find(actor=>actor.source_instance_key===figure.id);
     return {...figure,scene_actor:old&&runtime?.sceneCombatants.find(row=>row.id===old.scene_actor_id)};
   });
-  const actors=figures.map((figure,index)=>{
+  if(!figures.length)throw Error('Placera stridens figurer på kartan före start.');
+  // Seeding moves existing hero figures via a session/character upsert; that
+  // deliberately preserves an existing hidden flag. Validate the same visibility
+  // here before the seed can relocate anything.
+  if(!v.rows.length&&figures.some(figure=>figure.character_id)){
+    const people=figures.filter(figure=>figure.character_id).map(figure=>figure.character_id);
+    const existing=await dbJson('adventure_map_figures?campaign_id=eq.'+v.campaign+'&session_id=eq.'+v.session+
+      '&character_id=in.('+people.join(',')+')&select=character_id,player_visible',{headers});
+    if(!available())return;
+    const visibility=new Map(existing.map(row=>[row.character_id,row.player_visible]));
+    for(const figure of figures)if(visibility.has(figure.character_id))figure.player_visible=visibility.get(figure.character_id);
+  }
+  const otherMapParty=figures.some(figure=>figure.character_id)?[]:await dbJson(
+    'adventure_map_figures?campaign_id=eq.'+v.campaign+'&session_id=eq.'+v.session+
+    '&map_id=neq.'+v.map.id+'&character_id=not.is.null&select=id&limit=1',{headers});
+  if(!available())return;
+  const check=encounterPartyPreflight(figures,{grid:v.grid,areas:campaignMapAreas,otherMapParty});
+  if(check==='confirm-no-party'){
+    const confirmed=await askConfirm('Starta utan rollpersoner?',
+      'Ingen rollperson är utplacerad för den här striden. Spelarna får inga rollpersonsfigurer i striden.',
+      'Starta utan rollpersoner');
+    if(!confirmed||!available())return;
+  }
+  const actors=encounterActors(figures,sources,pool);
+  const initiative=combatBuildInitiative(actors);
+  if(!initiative.order.length)throw Error('Minst en synlig kombattant behövs för initiativ.');
+  return dbJson('rpc/start_adventure_encounter',{method:'POST',headers,body:JSON.stringify({
+    p_map:v.map.id,p_session:v.session,p_scene:sceneId,p_actors:actors,p_initiative:initiative
+  })});
+}
+
+function encounterActors(figures,sources,pool){
+  return figures.map((figure,index)=>{
     const type=figure.monster_id?'monster':figure.npc_id?'npc':'character';
     const source=figure.monster_id||figure.npc_id||figure.character_id||figure.npc_character_id;
     const identity={source_type:type,source_id:source,state:figure.scene_actor?.state||{}};
@@ -58,12 +160,6 @@ export async function startEncounter(v){
         round_background_path:stats.round_background_path||art?.image_path||'assets/combat/round-hero-battle-pilot.avif',
         round_background_id:art?.id||null,footprint:{shape:combatFootprintShape({name:figure.name,state:sourceState}),facing:combatFootprintFacing({state:sourceState})}}};
   });
-  if(!actors.length)throw Error('Placera stridens figurer på kartan före start.');
-  const initiative=combatBuildInitiative(actors);
-  if(!initiative.order.length)throw Error('Minst en synlig kombattant behövs för initiativ.');
-  return dbJson('rpc/start_adventure_encounter',{method:'POST',headers,body:JSON.stringify({
-    p_map:v.map.id,p_session:v.session,p_scene:sceneId,p_actors:actors,p_initiative:initiative
-  })});
 }
 
 let mounted;
@@ -92,7 +188,7 @@ export function transitionMessage(message,retry){
 }
 function conceal(entry){
   entry.frame.hidden=true;entry.frame.inert=true;
-  work.classList.remove('encounter-active');
+  work.classList.remove('encounter-active','encounter-on-separate-map','encounter-report');
   work.style.removeProperty('--encounter-height');
 }
 function dispose(){
@@ -106,6 +202,7 @@ function reveal(entry){
   if(mounted!==entry || !entry.view.encounter)return;
   entry.frame.hidden=false;entry.frame.inert=false;
   work.classList.add('encounter-active');
+  work.classList.toggle('encounter-on-separate-map',Boolean(entry.view.separateBoard));
   entry.layout?.();
   transitionMessage();
 }
@@ -121,14 +218,16 @@ function loadPanels(entry,operation){
   clearTimeout(entry.timeout);
   entry.timeout=setTimeout(failed,45000);
   Promise.resolve().then(operation).then(async()=>{
-    await document.getElementById('mapImage').decode();
+    if(!entry.view.separateBoard)await document.getElementById('mapImage').decode();
     if(mounted!==entry || entry.revision!==revision)return;
     clearTimeout(entry.timeout);
     reveal(entry);
+    entry.presentOpening?.();
   }).catch(failed);
 }
 export function displayEncounter(view){
-  if(mounted?.finishing && mounted.view===view && view.ready)return;
+  if(mounted?.view===view && view?.gm && mounted.session===view.session &&
+    (mounted.report || (view.ready && mounted.finishing)))return;
   const id=view?.encounter||view?.pausedEncounter;
   if(mounted && (mounted.view!==view || mounted.id!==id || !view?.ready))dispose();
   if(!view?.ready || !id)return;
@@ -156,8 +255,8 @@ export function displayEncounter(view){
 function mountEncounter(view,id,paused=false){
   const frame=document.createElement('iframe');
   frame.className='adventure-encounter-frame';frame.hidden=true;frame.inert=true;
-  frame.title='Strid på '+view.map.name;
-  const entry=mounted={view,id,frame,revision:0,paused,finishingPaused:paused};
+  frame.title='Strid på '+(view.separateBoard?.map.name||view.map.name);
+  const entry=mounted={view,id,frame,session:view.session,revision:0,paused,finishingPaused:paused};
   let ready,fail;
   entry.started=new Promise((resolve,reject)=>{ready=resolve;fail=reject;});
   entry.ready=ready;entry.fail=fail;
@@ -187,7 +286,7 @@ export async function finishPausedEncounter(view){
   }finally{
     clearTimeout(timeout);
     entry.finishingPaused=false;entry.finishPending=false;
-    if(mounted===entry&&entry.paused)dispose();
+    if(mounted===entry&&entry.paused&&!entry.report)dispose();
   }
 }
 export function syncEncounterCamera(){mounted?.applyCamera?.();}
@@ -195,7 +294,11 @@ export function syncEncounterCamera(){mounted?.applyCamera?.();}
 window.aleaAdventureEncounterContext=child=>{
   if(!mounted || mounted.frame.contentWindow!==child)return null;
   const entry=mounted,{view,id,frame}=entry;
-  return {id,viewport,observeEncounter:view.observeEncounter,
+  const battleRows=()=>view.separateBoard?.rows||view.rows;
+  const battleMap=()=>view.separateBoard?.map||view.map;
+  return {id,viewport,observeEncounter:view.observeEncounter,reportOpening:view.reportOpening,
+    get separateBattle(){return Boolean(view.separateBoard);},
+    get presented(){return !frame.hidden&&!frame.inert;},
     async confirm(...args){
       const available=()=>mounted===entry &&
         (view.encounter===id || (view.gm&&entry.finishingPaused&&view.pausedEncounter===id));
@@ -204,28 +307,55 @@ window.aleaAdventureEncounterContext=child=>{
       try{return await askConfirm(...args) && available();}
       finally{entry.confirming=false;}
     },
+    finishReason(body,suggested){
+      return combatAskFinishReason(body,suggested,(...args)=>this.confirm(...args));
+    },
+    enemyOutcome(){
+      return combatAskEnemyOutcome((...args)=>this.confirm(...args));
+    },
     get active(){return mounted===entry && view.encounter===id;},
     get finishingPaused(){return entry.finishingPaused&&view.gm&&view.pausedEncounter===id;},
-    bootstrap:userId=>adventureEncounterBootstrap(view,userId),
+    bootstrap:userId=>adventureEncounterBootstrap({...view,rows:battleRows()},userId),
     pickRoom(x,y){
       const point=new DOMPoint(x,y);
       const shapes=[...document.querySelectorAll('#mapOverlay .map-zone')];
       const room=shapes.reverse().find(shape=>shape.isPointInFill(point));
       if(room)void openMapLocationInfoByArea(room.dataset.areaId);
     },
-    playerAreas:()=>campaignMapAreas.filter(area=>area.status==='explored'),get grid(){return view.grid;},camera:adventureCameraFrame,
+    playerAreas:()=>campaignMapAreas.filter(area=>area.status==='explored'),get grid(){return view.grid;},camera:view.separateBoard?null:adventureCameraFrame,
     center:()=>resetMapView(),pan(dx,dy){mapView.fitted=false;mapView.x+=dx;mapView.y+=dy;applyMapTransform();},
     zoom(factor,x,y){const rect=frame.getBoundingClientRect();mapZoomAt(factor,x+rect.left,y+rect.top);},
     select(id){if(view.rows.some(row=>row.id===id))view.selectFigure(id);},
+    isPlayerFigure(instanceId,characterId){
+      return Boolean(characterId && battleRows().some(row=>row.id===instanceId&&row.character_id===characterId));
+    },
     height(height){if(mounted===entry && !frame.hidden)work.style.setProperty('--encounter-height',height+'px');},
     attach(api){Object.assign(entry,api);},ready:entry.ready,fail:entry.fail,
     get motion(){return view.hex?.prefs?.motion;},drawFigure(combatant,width){
-    const row=view.rows.find(row=>row.id===combatant.source_instance_key);
+    const row=battleRows().find(row=>row.id===combatant.source_instance_key);
     if(!row)return '';
     return window.aleaCombatPaperDollMap.renderAdventureToken({...combatant,
-      side:row.character_id?'heroes':row.monster_id?'enemies':'neutral',
-      race:row.race,gender:row.gender},width);
-  },get map(){return view.map;},gm:view.gm,scope:scope(view),visibleFigures:()=>view.rows.map(f=>f.id),finishing:value=>{if(mounted?.id===id)mounted.finishing=value;},refresh:()=>window.aleaAdventureFigures.refresh()};
+      side:row.side||(row.character_id?'heroes':row.monster_id?'enemies':'neutral'),
+      race:row.race||combatant.state?.race_name,gender:row.gender||combatant.state?.gender},width);
+  },get map(){return battleMap();},gm:view.gm,scope:scope({...view,map:battleMap()}),visibleFigures:()=>battleRows().map(f=>f.id),
+    finishing(value){if(mounted===entry)entry.finishing=value;},
+    holdReport(){
+      if(mounted!==entry || !view.ready || !view.gm)return false;
+      entry.report=true;
+      entry.frame.hidden=false;entry.frame.inert=false;
+      entry.frame.title='Sammanfattning av avslutad strid';
+      work.classList.add('encounter-active','encounter-on-separate-map','encounter-report');
+      transitionMessage();
+      entry.layout?.();
+      work.scrollIntoView({block:'start'});
+      return true;
+    },
+    closeReport(){
+      if(mounted!==entry || !entry.report)return;
+      dispose();
+      void window.aleaAdventureFigures.refresh();
+    },
+    refresh:()=>window.aleaAdventureFigures.refresh()};
 };
 
 let attachedEncounter;
@@ -235,11 +365,20 @@ export async function enterEmbeddedEncounter(){
   if(!context||attachedEncounter===context.id)return;
   attachedEncounter=context.id;
   const art=window.aleaCombatPaperDollMap;
-  let committedRoute;
+  let committedRoute,summonPoses=new Map(),summonPoseRequest;
   window.aleaCombatPaperDollMap={...art,render(classic,actor,cell,grid){
     if(actor.status==='dead')return classic;
     const w=grid.xPitch;
-    const figure=context.drawFigure?context.drawFigure(actor,w):art.renderAdventureToken(actor,w);
+    let figure;
+    try {
+      const pose=summonPoses.get(String(actor.id));
+      figure=(pose && art?.renderEncounterSummon?.(pose,w)) ||
+        (context.drawFigure?context.drawFigure(actor,w):art?.renderAdventureToken?.(actor,w));
+      if(!pose&&actor.source_type==='npc'&&String(actor.source_instance_key||'').startsWith('summon:')&&
+        (!figure||figure.includes('adventure-initials')))return classic;
+    }
+    catch {return classic;}
+    if(!figure)return classic;
     return '<g transform="translate('+cell.x+' '+cell.y+')"><rect x="'+(-.47*w)+'" y="'+(-.85*w)+'" width="'+(.94*w)+'" height="'+w+'" fill="transparent"/><g data-face="">'+figure+'</g></g>';
   }};
   window.combatAnimateCommittedMovement=()=>{
@@ -259,20 +398,70 @@ export async function enterEmbeddedEncounter(){
     token.animate(keyframes,{duration,easing:'linear'}).finished.then(()=>landFigure(token.querySelector('[data-face]')),()=>{});
   };
   const original=dbJson;
+  // Only SL can commit tactical movement. Do not fetch or expose unfiltered
+  // floor layouts or solid objects to players sitting in the encounter.
+  async function loadMovementTerrain(){
+    if(!context.gm)return;
+    const mapId=encodeURIComponent(context.map.id);
+    try{
+      const [maps,academy,objects]=await Promise.all([
+        original('campaign_maps?id=eq.'+mapId+'&select=id,width,height,pixels_per_meter,objects_initialized_at',{headers}),
+        original('campaign_map_academy?map_id=eq.'+mapId+'&select=configuration',{headers}),
+        original('campaign_map_objects?map_id=eq.'+mapId+'&movement_blocking=eq.true&select=x,y,rotation,scale_factor,live,movement_blocking,object_definition:arcane_object_definitions(width_m,depth_m)',{headers})
+      ]);
+      if(![maps,academy,objects].every(Array.isArray))throw Error('Kartans terräng kunde inte bekräftas.');
+      window.aleaAdventureCombatTerrain=adventureCombatTerrain(maps[0]||context.map,academy[0]?.configuration,objects);
+    }catch(error){
+      window.aleaAdventureCombatTerrain={unavailable:true,stand:()=>true,step:()=>false};
+      console.warn('Kunde inte läsa stridskartans rörelseytor.',error);
+    }
+  }
+
+  // Identifiers in this projection are authorised server-side for this
+  // encounter. Keep the existing map visibility gate for every other actor.
+  function readSummonPoses(){
+    if(!summonPoseRequest)summonPoseRequest=Promise.resolve().then(()=>original('rpc/read_adventure_eldsalamander_poses',{
+      method:'POST',headers,body:JSON.stringify({p_encounter:context.id})
+    })).then(rows=>new Map((Array.isArray(rows)?rows:[]).filter(row=>
+      /^[a-f0-9-]{36}$/.test(row.combatant_id||'') &&
+      /^hermes\/battle-pose-cutout\/[a-f0-9-]{36}\/[a-f0-9]{64}\.webp$/.test(row.image_path||'')
+    ).map(row=>[row.combatant_id,row.image_path]))).catch(()=>new Map()).finally(()=>{summonPoseRequest=null;});
+    return summonPoseRequest;
+  }
+  window.aleaEmbeddedSummonArtChanged=async()=>{
+    const next=await readSummonPoses();
+    return next.size!==summonPoses.size||[...next].some(([id,path])=>summonPoses.get(id)!==path);
+  };
+  function visibleActorFilter(visible,summons){
+    const mapIds=visible.length?'source_instance_key.in.('+visible.join(',')+')':'';
+    const summonIds=summons.size?'id.in.('+[...summons.keys()].join(',')+')':'';
+    if(!summonIds)return mapIds?'&visible_to_players=eq.true&source_instance_key=in.('+visible.join(',')+')':'';
+    if(!mapIds)return '&visible_to_players=eq.true&'+summonIds.replace('id.in.','id=in.');
+    return '&visible_to_players=eq.true&or=('+mapIds+','+summonIds+')';
+  }
+
   // Every reload, including implicit reloads after movement, stays pinned.
   let allowedKey,allowedIds;
-  function visibleActorIds(){
-    const key=context.visibleFigures().join(',');
-    if(key!==allowedKey){
-      allowedKey=key;
-      allowedIds=key?original('combatants?combat_id=eq.'+context.id+'&visible_to_players=eq.true&source_instance_key=in.('+key+')&select=id',{headers})
+  async function visibleActorIds(){
+    const filter=visibleActorFilter(context.visibleFigures(),await readSummonPoses());
+    if(filter!==allowedKey){
+      allowedKey=filter;
+      allowedIds=filter?original('combatants?combat_id=eq.'+context.id+filter+'&select=id',{headers})
         .then(rows=>rows.map(row=>row.id).join(',')).catch(error=>{allowedKey=null;throw error;}):Promise.resolve('');
     }
     return allowedIds;
   }
   window.dbJson=async(path,options={})=>{
     if(path==='rpc/alea_move_multhex'){
-      const moved=await original('rpc/move_adventure_combatant',{...options,headers:{...options.headers,...headers}});
+      let moved;
+      try{moved=await original('rpc/move_adventure_combatant',{...options,headers:{...options.headers,...headers}});}
+      catch(error){
+        if(/Färdvägen (är blockerad|lämnar fri golvyta)/.test(error?.message||'')){
+          await loadMovementTerrain();
+          renderCombat();
+        }
+        throw error;
+      }
       const args=JSON.parse(options.body);
       committedRoute={id:args.p_combatant_id,path:args.p_path};
       void context.refresh();
@@ -282,21 +471,29 @@ export async function enterEmbeddedEncounter(){
       if(!path.includes('?'))throw Error('En ny scen kan inte skapas inuti striden.');
       path+='&id=eq.'+context.id+'&'+context.scope;
     }
-    if(!context.gm && (!options.method||options.method==='GET')){
-      if(path.startsWith('combatants?')){
-        const visible=context.visibleFigures();
-        if(!visible.length)return Promise.resolve([]);
-        path+='&visible_to_players=eq.true&source_instance_key=in.('+visible.join(',')+')';
+    const read=!options.method||options.method==='GET';
+    if(read&&path.startsWith('combatants?combat_id=eq.'+context.id+'&')&&path.includes('&select=*')){
+      summonPoses=await readSummonPoses();
+      if(!context.gm){
+        const filter=visibleActorFilter(context.visibleFigures(),summonPoses);
+        if(!filter)return [];
+        path+=filter;
       }
+    }else if(!context.gm&&read&&path.startsWith('combatants?')){
+      const filter=visibleActorFilter(context.visibleFigures(),new Map());
+      if(!filter)return [];
+      path+=filter;
+    }
+    if(!context.gm&&read){
       if(path.startsWith('combat_instances?') && path.includes('select=id,updated_at,status')){
         const rows=await original(path,{...options,headers:{...options.headers,...headers}});
         void context.observeEncounter?.(rows[0]||null);
         return rows;
       }
       if(path.startsWith('combat_instances?') && path.includes('select=*')){
-        const safeColumns='id,name,map_id,campaign_id,session_id,status,round_number,phase,active_actor_id,active_responder_id,updated_at,rows:settings->rows,hex_scale:settings->hex_scale';
+        const safeColumns='id,name,map_id,campaign_id,session_id,status,round_number,phase,active_actor_id,active_responder_id,updated_at,rows:settings->rows,hex_scale:settings->hex_scale,opening_initiative:settings->opening_initiative,kandra_retry:settings->kandra_retry';
         const rows=await original(path.replace('select=*','select='+safeColumns),{...options,headers:{...options.headers,...headers}});
-        return rows.map(row=>({...row,settings:{rows:row.rows,hex_scale:row.hex_scale}}));
+        return rows.map(row=>({...row,settings:{rows:row.rows,hex_scale:row.hex_scale,opening_initiative:row.opening_initiative,kandra_retry:row.kandra_retry}}));
       }
       if(path.includes('event_type=eq.gm_hex_trigger'))return [];
       if(path.startsWith('combat_log?') || path.startsWith('combat_actions?')){
@@ -304,26 +501,139 @@ export async function enterEmbeddedEncounter(){
         if(!ids)return [];
         const log=path.startsWith('combat_log?');
         const actor=log?'actor_id':'combatant_id',target=log?'target_id':'target_combatant_id';
-        path+='&player_visible=eq.true&'+actor+'=in.('+ids+')&or=('+target+'.is.null,'+target+'.in.('+ids+'))';
+        const targets=target+'.is.null,'+target+'.in.('+ids+')';
+        if(log&&path.includes('event_type.in.(turn_end,turn_undo)')){
+          // Environmental damage has no source actor; its target must still
+          // be a discovered figure. Other events require a known source.
+          path+='&player_visible=eq.true&or=(and('+actor+'.in.('+ids+'),or('+targets+
+            ')),and('+actor+'.is.null,'+target+'.in.('+ids+')))';
+        }else path+='&player_visible=eq.true&'+actor+'=in.('+ids+')&or=('+targets+')';
       }
       if(path.startsWith('combat_battlefield_objects?'))path+='&visible_to_players=eq.true';
     }
     return original(path,{...options,headers:{...options.headers,...headers}});
   };
   if(context.confirm)window.askConfirm=context.confirm;
+  if(context.enemyOutcome)window.aleaAskEncounterEnemyOutcome=()=>context.enemyOutcome();
+  if(context.finishReason)window.aleaAskEncounterFinishReason=(...args)=>context.finishReason(...args);
   window.combatCanManage=()=>context.gm;
   // Scene replacement belongs to the standalone view. The embedded Control
   // Board controls this encounter only, including its normal finish dialog.
+  let rollingOpening=false, openingError='', restartReady=false, restarting=false, restartError='';
+  const restartScope=context.gm && typeof KANDRA_CAMPAIGN!=='undefined' &&
+    centralCampaignId===KANDRA_CAMPAIGN &&
+    ALEA_SUPABASE_CONFIG.url==='https://wkiuyklzzroavclnsxna.supabase.co';
+  async function restartTestFight(){
+    if(!restartScope||!restartReady||restarting||!context.active||combatStopBusy)return;
+    restarting=true;restartError='';window.renderCombatGmControls();
+    try{
+      const confirmed=await context.confirm('Starta om teststriden?',
+        'Startpositioner, KP, PSY, hjältepoäng, ammunition och sparade föremålsladdningar återställs. Den gamla loggen sparas. Tryck på Play när du vill slå nytt initiativ.',
+        'Starta om teststrid',true);
+      if(!confirmed||!context.active)return;
+      // Finish the local debounced item-use saves before restoring the
+      // database checkpoint; otherwise they can replay old consumption.
+      if(typeof centralSaveTimer!=='undefined'&&centralSaveTimer){
+        clearTimeout(centralSaveTimer);
+        centralSaveTimer=null;
+        if(typeof syncCharacterToCentral==='function')for(const c of chars)await syncCharacterToCentral(c);
+      }
+      if(!context.active)return;
+      const replacement=await dbJson('rpc/restart_kandra_encounter',{method:'POST',headers,
+        body:JSON.stringify({p_encounter:context.id})});
+      if(typeof replacement!=='string'||replacement===context.id)throw Error('Omstarten kunde inte bekräftas.');
+      await context.refresh();
+    }catch(error){
+      // A retry is tied to the old attempt and returns its existing successor.
+      restartError=error?.message||'Omstarten kunde inte bekräftas. Försök igen.';
+      await context.refresh();
+    }finally{restarting=false;window.renderCombatGmControls();}
+  }
+  const pendingOpening=()=>activeCombat?.id===context.id&&
+    !activeCombat.active_actor_id&&isGatheredBattle({...activeCombat,opening:activeCombat.settings?.opening_initiative});
+  async function rollOpening(){
+    if(!context.gm||!context.active||!pendingOpening()||rollingOpening)return;
+    const actors=combatants.filter(combatInitiativeEligible);
+    if(!actors.length)return;
+    const smi=Object.fromEntries(actors.map(actor=>[actor.id,
+      Math.max(0,combatNumber(combatEffectiveAttribute(actor,'SMI'),combatNumber(actor.state?.smi,10)))]));
+    rollingOpening=true;openingError='';window.renderCombatGmControls();
+    try{
+      const receipt=await dbJson('rpc/roll_prepared_adventure_opening_initiative',{method:'POST',headers,
+        body:JSON.stringify({p_encounter:context.id,p_smi:smi})});
+      if(!context.active)return;
+      if(receipt?.status!=='resolved')throw Error('Initiativet kunde inte bekräftas.');
+      await loadActiveCombat(context.id,{preserveSelectedTarget:true});
+    }catch(error){
+      if(context.active){
+        // A lost response need not mean a lost roll. Read persisted state
+        // before restoring the retry button; SQL returns the original receipt.
+        await loadActiveCombat(context.id,{preserveSelectedTarget:true}).catch(()=>{});
+        openingError='Kunde inte bekräfta initiativet. '+(error?.message||'Försök igen.');
+      }
+    }finally{rollingOpening=false;window.renderCombatGmControls();}
+  }
+  let presentedOpening=false;
+  const openingKey='alea-adventure-opening:'+String(context.id)+':'+(context.gm?'gm':'player');
+  function presentOpening(){
+    if(presentedOpening||!context.active||!context.presented||activeCombat?.id!==context.id)return;
+    try{if(sessionStorage.getItem(openingKey)){presentedOpening=true;return}}catch(_){}
+    const results=recordedOpening(activeCombat,combatants,combatLogRows,context.gm);
+    if(!results)return;
+    const colors=combatInitiativeColors(results);
+    const entries=results.map(result=>({...result,color:colors.get(result.combatant_id)}));
+    if(!combatPresentRecordedInitiative(entries,results))return;
+    presentedOpening=true;
+    try{sessionStorage.setItem(openingKey,'1')}catch(_){}
+  }
   window.renderCombatGmControls=()=>{
+    presentOpening();
+    if(activeCombat?.id===context.id)context.reportOpening?.(context.id,Boolean(pendingOpening()));
+    document.getElementById('preparedBattleOpening')?.remove();
+    const board=document.querySelector('#combatBody .combat-board-wrap');
+    document.getElementById('adventureMovementTerrainWarning')?.remove();
+    if(board&&context.gm&&window.aleaAdventureCombatTerrain?.unavailable){
+      const warning=document.createElement('p');
+      warning.id='adventureMovementTerrainWarning';warning.setAttribute('role','status');
+      warning.textContent='Kunde inte läsa blockerad terräng. Ladda om stridsvyn för att planera förflyttning.';
+      board.before(warning);
+    }
+    if(board&&pendingOpening()){
+      const panel=document.createElement('section');
+      panel.id='preparedBattleOpening';panel.className='combat-gm-controls';
+      panel.setAttribute('aria-label','Aktuell stridskarta');
+      const status=document.createElement('p');status.setAttribute('role','status');
+      status.textContent=openingError||'Kartan är aktuell och spelarna är samlade. Striden har inte börjat. Gör klart Taktik före Play.';
+      panel.append(status);
+      if(context.gm){
+        const roll=document.createElement('button');
+        roll.type='button';roll.className='btn primary';roll.disabled=rollingOpening;
+        roll.textContent=rollingOpening?'Slår initiativ …':'▶ Play';
+        roll.title='Starta striden och slå initiativ';
+        roll.onclick=()=>void rollOpening();
+        panel.append(roll);
+      }
+      board.before(panel);
+    }
     const host=document.getElementById('combatGmControls');
     if(!host||!context.gm)return;
     host.classList.remove('hidden');
     host.replaceChildren();
     const finish=document.createElement('button');
     finish.type='button';finish.className='btn combat-stop-btn';finish.textContent='Avsluta strid';
-    finish.disabled=combatStopBusy;
+    finish.disabled=combatStopBusy||restarting;
     finish.onclick=()=>window.combatFinishAndRecover();
     host.append(finish);
+    if(restartReady && !pendingOpening()){
+      const restart=document.createElement('button');
+      restart.type='button';restart.className='btn';restart.textContent=restarting?'Återställer …':'Starta om teststrid';
+      restart.disabled=restarting||combatStopBusy;
+      restart.onclick=()=>void restartTestFight();
+      host.append(restart);
+      if(restartError){
+        const error=document.createElement('p');error.setAttribute('role','alert');error.textContent=restartError;host.append(error);
+      }
+    }
   };
   combatSelectedSceneId=null;
   window.loadCombatRuntimeBackground=async()=>{
@@ -331,27 +641,81 @@ export async function enterEmbeddedEncounter(){
     combatRuntimeMapMeta={width:context.map.width,height:context.map.height,name:context.map.name};
     combatRuntimeMapError='';
   };
-  document.body.classList.add('adventure-encounter-document');
+  document.documentElement.classList.add('adventure-encounter-document');
   document.querySelectorAll('main > section').forEach(el=>el.classList.toggle('hidden',el.id!=='combatPage'));
   const finish=combatFinishAndRecover;
+  let finishing=false;
   window.combatFinishAndRecover=async()=>{
+    if(finishing || !context.gm)return;
+    finishing=true;
     context.finishing(true);
-    try {await finish();}
-    finally {context.finishing(false);await context.refresh();}
+    try {
+      await finish();
+      if(activeCombat?.status==='completed' && String(activeCombat.id)===String(context.id)){
+        document.getElementById('combatPage').classList.remove('hidden');
+        const back=document.querySelector('[data-combat-close-report]');
+        if(back){
+          back.textContent='← Tillbaka till utforskning';
+          back.onclick=context.closeReport;
+          back.setAttribute('aria-label','Tillbaka till utforskning');
+          document.documentElement.classList.add('adventure-encounter-report');
+          window.aleaCloseEncounterReport=context.closeReport;
+          context.holdReport();
+          back.focus({preventScroll:true});
+        }
+      }
+    } finally {
+      finishing=false;
+      context.finishing(false);
+      await context.refresh();
+    }
   };
-  const layout=context.camera?connectEncounterCamera(context):null;
-  const suspend=()=>{combatStopPlayerSync();document.getElementById('combatPage').classList.add('hidden');};
+  const layout=context.camera?connectEncounterCamera(context):()=>{
+    const page=document.getElementById('combatPage');
+    if(!page.classList.contains('hidden'))context.height(Math.ceil(page.getBoundingClientRect().height));
+  };
+  if(!context.camera){
+    window.aleaAdventureTacticalReadability=adventureTacticalReadability(context);
+    const resize=new ResizeObserver(layout);
+    resize.observe(document.getElementById('combatBody'));
+    window.addEventListener('pagehide',()=>resize.disconnect(),{once:true});
+  }
+  const suspend=()=>{combatStopPlayerSync();combatHideInitiativeLegend();combatClearDiceTag();combatFadeInitiativeDice();document.getElementById('combatPage').classList.add('hidden');};
+  async function readRestartedResources(fight){
+    if(fight.settings?.kandra_retry!==true || typeof chars==='undefined')return;
+    const ids=new Set(combatants.filter(a=>a.source_type==='character').map(a=>a.source_id));
+    const local=chars.filter(c=>ids.has(c._dbId));
+    if(!local.length)return;
+    const fields=['live','projectiles','equipment','weapons','armor','shields','artifacts'];
+    const rows=await dbJson('characters?campaign_id=eq.'+encodeURIComponent(fight.campaign_id)+
+      '&id=in.('+local.map(c=>encodeURIComponent(c._dbId)).join(',')+')&select=id,'+
+      fields.map(f=>f+':data->'+f).join(','),{headers});
+    // Restrict refresh to records already in this viewer's authorised roster.
+    for(const c of local){
+      const row=rows.find(item=>item.id===c._dbId);
+      if(!row)continue;
+      c.live=row.live||{};
+      for(const field of fields.slice(1))c[field]=Array.isArray(row[field])?row[field]:[];
+      centralCharacterSnapshots.set(c._dbId,characterSyncFingerprint(c));
+    }
+  }
   const resume=async()=>{
     document.getElementById('combatPage').classList.remove('hidden');
+    await loadMovementTerrain();
     const fight=await loadActiveCombat(context.id,{preserveSelectedTarget:true});
     if(!fight || (context.finishingPaused ? fight.status!=='paused' :
       fight.status!=='active' || !document.querySelector('.combat-board .combat-map-svg')))throw Error('Stridsdata saknas.');
+    await readRestartedResources(fight);
     if(context.active===false)suspend();else combatStartPlayerSync();
   };
-  context.attach?.({layout,applyCamera:window.combatMapApplyView,mask:window.aleaUpdateTacticalDiscovery,resume,suspend});
+  context.attach?.({layout,applyCamera:window.combatMapApplyView,mask:window.aleaUpdateTacticalDiscovery,resume,suspend,presentOpening});
   try {
     await resume();
     if(context.gm)window.aleaReturnToExploration=()=>window.combatFinishAndRecover();
+    if(restartScope)void dbJson('rpc/can_restart_kandra_encounter',{method:'POST',headers,
+      body:JSON.stringify({p_encounter:context.id})}).then(allowed=>{
+        restartReady=allowed===true;window.renderCombatGmControls();
+      }).catch(()=>{});
     context.ready?.();
   }catch(error){context.fail?.(error);}
 }

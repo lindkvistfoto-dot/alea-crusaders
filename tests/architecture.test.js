@@ -48,7 +48,7 @@ describe("application architecture smoke checks", () => {
     expect(combat).toContain("function combatIncapacitation(combatant");
     expect(combat).toContain("function combatCannotReact(combatant)");
     expect(combat).toContain("function combatRestrictionFlags(combatant");
-    expect(combat).toContain("!combatCannotReact(defender)");
+    expect(combat).toContain("if(!defender||combatCannotReact(defender)");
     expect(combat).toContain("woken:'Väck'");
   });
 
@@ -87,7 +87,8 @@ describe("application architecture smoke checks", () => {
 
   test("prepared spells persist to next SR and status casts apply effects", () => {
     const combat = read("features/combat/runtime.js");
-    expect(combat).toContain("'&round_number=gte.'+Math.max(1,round-1)");
+    expect(combat).toContain("'&and=(or(round_number.gte.'+Math.max(1,round-1)");
+    expect(combat).toContain("source_data->>casting_spell.eq.true");
     expect(combat).toContain('(Number(activeCombat?.round_number)||1)<(Number(action.source_data?.ready_round)||1)');
     expect(combat).toContain("async function combatCastStatusSpell(actor,target,action)");
     expect(combat).toContain("event_type:'spell_effect'");
@@ -762,13 +763,15 @@ describe("application architecture smoke checks", () => {
     expect(combat).toContain("initiative:pendingInitiative");
     expect(combat).toContain("await combatRollAndApplyInitiative(combatId,{roundNumber:round})");
     expect(combat).toContain("if(index===0)combatFadeInitiativeDice()");
+    expect(combat).toContain("combatShowInitiativeLegend(entries,{results})");
     expect(combat).toContain("combatShowDiceHost");
     expect(combat).toContain("duration:780");
     expect(combat).toContain("offset:.94");
     expect(combat).toContain("setTimeout(()=>transferOne(0),reduced?700:3000)");
     expect(combat).toContain("data-combatant-id");
     expect(combat).toContain("<small>SMI ");
-    expect(combat).toContain("<small>Initiativ</small>");
+    expect(combat).toContain("Dold · ingen tur");
+    expect(combat).toContain("Nästa initiativ");
     expect(combat).toContain("initiative-arrival");
     expect(combat).toContain("function combatCaptureInitiativeForReset");
     expect(combat).toContain("const initiativeSnapshot=reset?combatCaptureInitiativeForReset():null");
@@ -1144,7 +1147,7 @@ describe("application architecture smoke checks", () => {
     expect(combat).toContain("Math.floor(combatMovementMaximum(combatant)/2)");
     expect(combat).toContain("combatMovementSpent(combatant)+Number(pathCost)<=combatHalfMoveLimit(combatant)");
     expect(combat).toContain("flight.ignore_terrain?1:footprint.some(c=>cellByKey.get(combatFootprintKey(c))?.movement_mode==='difficult')?2:1");
-    expect(combat).toContain("if(!cell||!combatFootprintCanStand(combatant,nq,nr))continue");
+    expect(combat).toContain("if(!cell||!combatFootprintCanStand(combatant,nq,nr,undefined,cellByKey))continue");
     expect(combat).toContain("if(nextCost>budget)continue");
     expect(combat).toContain("cls.push('move-reachable')");
     expect(combat).toContain("'move-action-kept':'move-action-spent'");
@@ -1259,13 +1262,13 @@ describe("application architecture smoke checks", () => {
     expect(css).toContain(".combat-hex.move-origin{");
   });
 
-  test("map glowup uses a bronze frame and warm brown map treatment", () => {
+  test("map glowup keeps the bronze frame without globally filtering the map image", () => {
     const html = read("index.html");
     const css = read("features/map/glowup.css");
     expect(html).not.toContain('class="maphead"');
     expect(html).toContain("./features/map/glowup.css?v="+JSON.parse(read("package.json")).version);
     expect(css).toContain("#mapPage .mapviewport");
-    expect(css).toContain("filter:sepia(.68)");
+    expect(css).not.toMatch(/#mapPage\s+\.mapimage\s*\{[^}]*\bfilter\s*:/);
     expect(css).toContain("color:#d0a052");
   });
 

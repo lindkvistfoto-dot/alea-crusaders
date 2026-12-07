@@ -8,7 +8,7 @@ describe('Melee visual choreography on combat hex map',()=>{
  it('starts before the dice are rolled, then resolves from the actual Expert result',()=>{
   const hook=runtime.indexOf('async function combatResolveAttackAction(');
   const start=runtime.indexOf("const meleeFx=attackMode==='melee'?combatStartMeleeFx(actor,target,weapon):null;",hook);
-  const roll=runtime.indexOf('rolled=await combatExpertRoll(label,fv)',start);
+  const roll=runtime.indexOf('rolled=await combatExpertRoll(label,fv,{kind:',start);
   const finish=runtime.indexOf('meleeFx?.finish(rolled.outcome)',roll);
   expect(start).toBeGreaterThan(hook);
   expect(roll).toBeGreaterThan(start);
@@ -24,7 +24,7 @@ describe('Melee visual choreography on combat hex map',()=>{
   expect(runtime).toContain('const lunge=token?.animate?.(');
  });
  it('preserves dice resolution and displays distinct results without implying that a parry is resolved',()=>{
-  expect(runtime).toContain("if(!svg||!g||window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches)return null;");
+  expect(runtime).toContain("if(!svg||!g||(!dev&&reduce))return null;");
   expect(runtime).toContain("success:'LYCKAT',special:'SÄRSKILT',perfect:'PERFEKT'");
   expect(runtime).toContain("fail:'MISSLYCKAT',fumble:'FUMMEL'");
   expect(runtime).toContain("meleeFx?.finish(rolled.outcome)");

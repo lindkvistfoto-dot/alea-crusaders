@@ -1,6 +1,14 @@
 // Reviewed player-public stories. Image references point to existing immutable HERMES publications.
 export const stories = [
   {
+    "id": "arcane-hero-class-astrid",
+    "category": "Rollpersoner",
+    "title": "Astrid Eldhjärta",
+    "deck": "Vägen hem till Björnklippan.",
+    "body": [],
+    "requiresCharacterNews": true
+  },
+  {
     "id": "arcane-hero-class-evalin",
     "category": "Rollpersoner",
     "title": "Evalin Hugger från Caddo",

@@ -29,10 +29,11 @@ export function leadBackground(storyId) {
 export const activeNewsDesks = Object.freeze(['Personer', 'Vapen', 'Besvärjelser', 'Färdigheter', 'Utmärkelser']);
 const cycleIndex = (day, length) => ((day % length) + length) % length;
 
-export function newsEdition(stories, weapons, campaign, day = stockholmNewsDay()) {
+export function newsEdition(stories, weapons, campaign, day = stockholmNewsDay(), reviewedCharacterIds = new Set()) {
   const seed = ['arcane-news-daily-v1', campaign ?? 'hall'].join('/');
   const pools = new Map(activeNewsDesks.map(desk => [desk, []]));
   for (const story of stories) {
+    if(story.requiresCharacterNews&&!reviewedCharacterIds.has(story.id))continue;
     const category = story.category === 'Rollpersoner' ? 'Personer' : story.category;
     if (category !== 'Vapen' && pools.has(category)) {
       pools.get(category).push(category === story.category ? story : { ...story, category });

@@ -171,6 +171,20 @@ function activateHonorSlot(slot,kind,data){
 
 let badgeSequence=0;
 const { earnedGoldStars, STAR_KEY } = root.ArcaneAwardRenderer;
+// Aperture profiles are calibrated to the published bezel art. Inset framing
+// stays the default: only immutable motifs explicitly prepared for a bezel may fill it.
+const BADGE_APERTURES=new Map([
+ ['arcane-badge-frame-bronze-mechanism','mechanism'],
+ ['arcane-badge-frame-patinated-bronze','patinated-bronze'],
+ ['arcane-badge-frame-polished-silver','polished-silver'],
+ ['arcane-badge-frame-gold','gold']
+]);
+function badgeMotifAperture(frameKey,assetId,frameAssets,allowOverhang){
+ const fullBleedAssetIds=frameAssets?.full_bleed_asset_ids;
+ return !allowOverhang && typeof assetId==='string' && assetId &&
+  Array.isArray(fullBleedAssetIds) && fullBleedAssetIds.includes(assetId)
+  ? BADGE_APERTURES.get(frameKey) : undefined;
+}
 async function renderBadges(){
  const wall=byId('trophyRoomBadgeWall'),picker=byId('trophyRoomCharacter');if(!wall||!picker)return;
  const seq=++badgeSequence;wall.replaceChildren();wall.hidden=true;
@@ -205,10 +219,21 @@ async function renderBadges(){
    const selected=d.published_variant_id;
    const variant=variantsById.get(String(selected));
    const frameKey=badgeFrameKey(d);
-   const reliefUrl=urls.get(variant?.image_asset_id||d.image_asset_id);
+   const motifKey=variant?.image_asset_id||d.image_asset_id;
+   const reliefUrl=urls.get(motifKey);
    const frameUrl=urls.get(frameKey);
    const art=document.createElement('div');art.className='trophy-room-badge-art'+(variant?.allow_overhang?' is-overhanging':'');
-   if(reliefUrl){const img=document.createElement('img');img.className='trophy-room-badge-relief';img.src=reliefUrl;img.alt=d.name;art.append(img)}
+   if(reliefUrl&&frameUrl){
+    const aperture=badgeMotifAperture(frameKey,motifKey,d.badge_frame_assets,variant?.allow_overhang);
+    if(aperture)art.dataset.badgeAperture=aperture;
+   }
+   if(reliefUrl){
+    const img=document.createElement('img');img.className='trophy-room-badge-relief';img.src=reliefUrl;img.alt=d.name;
+    if(art.dataset.badgeAperture){
+     const layer=makeElement('span','trophy-room-badge-bleed'),opening=makeElement('span','trophy-room-badge-aperture');
+     opening.append(img);layer.append(opening);art.append(layer);
+    }else art.append(img);
+   }
    else{const fallback=document.createElement('span');fallback.className='trophy-room-badge-label';fallback.textContent=d.name;art.append(fallback)}
    if(frameUrl){const img=document.createElement('img');img.className='trophy-room-badge-frame';img.src=frameUrl;img.alt='';art.append(img)}
    slot.append(art);

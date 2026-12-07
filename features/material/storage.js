@@ -220,13 +220,7 @@ async function gimliImportZip(event){
 }
 function gimliMountAdmin(){
  if(document.querySelector('[data-admin-section="materials"]'))return;
- const place=document.querySelector('.admin-nav-card[onclick*="places"]');
- if(!place)return;
- const button=document.createElement('button');
- button.type='button';button.className='admin-nav-card';
- button.onclick=()=>openAdminSection('materials');
- button.innerHTML='<span class="admin-nav-icon">▧</span><span class="admin-nav-copy"><b>Materiallagring</b><small>Gimli · säker uppladdning</small></span>';
- place.insertAdjacentElement('afterend',button);
+ if(!document.getElementById('adminCampaignMaterials'))return;
  const section=document.createElement('section');section.className='adminbox admin-detail hidden';
  section.dataset.adminSection='materials';
  section.innerHTML='<div class="adminsectionhead"><h2>Gimli · Materiallagring</h2></div>'+

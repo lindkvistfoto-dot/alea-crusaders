@@ -94,7 +94,7 @@ export async function mountLighting(host, map, readCamera) {
     blurred.width = map.width;
     blurred.height = map.height;
 
-    const roomBlur = new BlurFilter({ strength: 7, quality: 2 });
+    const roomBlur = new BlurFilter({ strength: 1.5, quality: 2 });
     blurred.filters = [roomBlur];
     const unexplored = new Graphics();
     blurred.tint = 0xdddddd;
@@ -170,7 +170,8 @@ export async function mountLighting(host, map, readCamera) {
         if (area.shape_type === 'rect') layer.rect(d.x, d.y, d.width, d.height).fill(color);
         else if (d?.points?.length >= 3) layer.poly(d.points.flat()).fill(color);
       }
-      const level = Math.round(255 * (1 - config.darkness));
+      const darkness = config.environment === 'outdoor' ? 0 : config.darkness;
+      const level = Math.round(255 * (1 - darkness));
       ambient.clear().rect(0, 0, map.width, map.height).fill(level * 0x010101);
       const freeSight = prepareFreeSight(map.width, map.height, config.freeSight);
       const edges = blockers(config.geometry, 'light');

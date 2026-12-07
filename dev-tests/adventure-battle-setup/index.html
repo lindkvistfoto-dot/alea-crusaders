@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="sv">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>DEV-prov · Förbered stridskarta</title>
+  <style>
+    body{margin:0;padding:16px;background:#15110c;color:#f5e8d0;font:1rem/1.5 system-ui}
+    main{max-width:760px;margin:auto} h1,h2{font-family:Georgia,serif}
+    .tag{color:#ffd58b;font-size:.8rem;letter-spacing:.07em}
+    .panel{border:1px solid #977042;background:#231a11;border-radius:12px;padding:1rem;margin:1rem 0}
+    .btn,select{border:1px solid #977042;padding:.5rem .85rem;color:inherit;background:#322315;border-radius:7px;min-height:44px;font:inherit}
+    .btn:disabled{opacity:.55}
+    #roles{display:flex;flex-wrap:wrap;gap:.5rem} button[aria-pressed=true]{background:#60451d}
+  </style>
+</head>
+<body>
+<main>
+  <p class="tag">ALEA CRUSADERS · ISOLERAD DEV-PREVIEW</p>
+  <h1>Förbered två stridskartor</h1>
+  <p>Det här är ett SL-prov med testdata. Uppställningen sparas bara i den här webbläsaren. Ingen riktig strid startas.</p>
+  <div id="roles" aria-label="Testroll">
+    <button class="btn" type="button" id="gm" aria-pressed="true">SL-vy</button>
+    <button class="btn" type="button" id="player" aria-pressed="false">Spelarvy</button>
+  </div>
+  <section class="panel" aria-label="Aktuell utforskarkarta">
+    <p class="tag">AKTUELL UTFORSKARKARTA</p>
+    <h2>Skelettbyn</h2>
+    <p id="overview">Astrid Eldhjärta · utforskningshex 8, 6</p>
+  </section>
+  <section class="panel" id="sl">
+    <h2>SL Control Board</h2>
+    <button class="btn" type="button" id="open">Öppna stridskarta</button>
+    <p>Spara en figur i Bystrid. Byt till Gravkapellet och spara en annan figur. När du väljer Bystrid igen ska den första figuren stå kvar.</p>
+  </section>
+  <section class="panel" id="player-note" hidden>Ingen aktiv strid. Spelare ser inte SL:s uppställning.</section>
+</main>
+<script type="module" src="./preview.js"></script>
+</body>
+</html>

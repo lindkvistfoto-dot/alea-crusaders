@@ -292,6 +292,14 @@ async function openEditor(map, areas, imageUrl, roomData) {
   const leftPanel = document.createElement('aside');
   leftPanel.className = 'kartakademin-navigation';
   const settings = get('[data-settings-panel]');
+  const darknessInput = settings.querySelector('[data-config="darkness"]');
+  function syncDarknessControl() {
+    const outdoor = state.config.environment === 'outdoor';
+    darknessInput.disabled = outdoor;
+    darknessInput.min = outdoor ? '0' : '60';
+    darknessInput.value = outdoor ? 0 : Math.round(state.config.darkness * 100);
+    darknessInput.title = outdoor ? 'Utomhuskartor har inget grundmörker' : '';
+  }
   modal.insertBefore(workspace, root);
   const center = document.createElement('div');
   center.className = 'kartakademin-center';
@@ -861,6 +869,7 @@ async function openEditor(map, areas, imageUrl, roomData) {
         else if (input.dataset.config === 'pixelsPerMeter') input.value = Number((map.width / value).toPrecision(10));
         else input.value = input.dataset.config === 'darkness' ? value * 100 : value ?? 0;
       }
+      syncDarknessControl();
       refreshList();
       state.studio?.render();
       if (!body.hidden) {
@@ -905,6 +914,7 @@ async function openEditor(map, areas, imageUrl, roomData) {
       if (!input.reportValidity()) return;
       if (key === 'pixelsPerMeter') {state.objectScaleKnown=true; state.config[key] = map.width / input.valueAsNumber;}
       else state.config[key] = key === 'environment' ? input.value : input.valueAsNumber / (key === 'darkness' ? 100 : 1);
+      if (key === 'environment') syncDarknessControl();
       markDirty();
     } else if (lightForm.contains(input)) {
       const light = state.config.lights.find(item => item.id === state.selected);

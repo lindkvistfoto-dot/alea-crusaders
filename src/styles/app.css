@@ -2009,6 +2009,15 @@ body:not(.editing) #skilltable .skill-roll-btn{
 .combat-hex.move-blocked{
  cursor:not-allowed;
 }
+.combat-hex.adventure-floor-blocked{
+ fill:transparent;stroke:rgba(225,156,132,.72);stroke-width:1.15;stroke-dasharray:4 4;
+}
+
+/* Tactical restrictions stay visible without covering the illustration. */
+.combat-hex.adventure-blocked-terrain{fill:transparent}
+.combat-hex.adventure-show-blocked{
+ stroke:rgba(225,156,132,.72);stroke-width:1.15;stroke-dasharray:4 4;
+}
 
 
 /* v0.33.3 — halv förflyttning behåller handling */
@@ -4292,6 +4301,24 @@ body:not(.editing) #skilltable .skill-roll-btn{
  dominant-baseline:middle;
 }
 .combat-token-group.defeated{cursor:default}
+.combat-defeated-art{pointer-events:none}
+.combat-token.combat-defeated-hit:not(.selected){fill:transparent;stroke:none;pointer-events:all}
+.combat-participants .combat-order-defeated{visibility:hidden}
+.combat-participants .combat-row-init-defeated{
+ display:grid;
+ align-self:center;
+ justify-self:end;
+ place-items:center;
+ min-width:28px;
+}
+.combat-row-init-defeated .combat-row-defeated-icon{
+ display:block;
+ width:clamp(28px,3vw,36px);
+ height:auto;
+ aspect-ratio:1;
+ object-fit:contain;
+}
+.combat-row-init-defeated .combat-row-defeated-fallback{font-size:23px;color:#edc792}
 .combatant-card.defeated{
  opacity:.7;
  background:#eee6da;
@@ -5762,7 +5789,7 @@ body:not(.editing) #skilltable .skill-roll-btn{
 .combat-turn-equip small{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .combat-turn-equip.projectile b{font-size:18px}
 @media(max-width:700px){
- .combat-turn-stats{grid-template-columns:repeat(7,minmax(78px,1fr));overflow-x:auto}
+ .combat-turn-stats{grid-template-columns:repeat(7,minmax(78px,1fr))}
  .combat-turn-stats>div{min-width:78px}
 }
 
@@ -5871,7 +5898,6 @@ body:not(.editing) #skilltable .skill-roll-btn{
 .combat-turn-actions{grid-area:actions}
 .combat-turn-stats{
   grid-template-columns:repeat(4,minmax(0,1fr)) !important;
-  overflow-x:hidden !important;
   width:100%;
 }
 .combat-turn-stats>div{min-width:0 !important}
@@ -7258,7 +7284,6 @@ body:has(#home:not(.hidden)) #aleaSoundboard{display:none!important}
 /* v0.35.75 — Combat "Runda" uses the same Narsil master artwork as equipment. */
 .combat-turn-stats{
  grid-template-columns:repeat(4,minmax(0,1fr)) !important;
- overflow-x:hidden !important;
 }
 .combat-turn-stats>.combat-turn-equip-art{
  display:grid;
@@ -7723,6 +7748,7 @@ body:has(#home:not(.hidden)) #aleaSoundboard{display:none!important}
  opacity:1;
  animation:combatHitCameraReveal 1.28s cubic-bezier(.22,.78,.22,1) both;
 }
+.combat-hit-art-pending > .combat-hit-model-stage,
 .combat-hit-art-loaded > .combat-hit-model-stage{
  visibility:hidden;
 }
@@ -7763,4 +7789,60 @@ body:has(#home:not(.hidden)) #aleaSoundboard{display:none!important}
 @media(min-width:1024px){
  main:has(> #admin:not(.hidden) #adminPaperDollWorkshop:not(.hidden)){max-width:1600px}
  #admin .adminpage:has(#adminPaperDollWorkshop:not(.hidden)){max-width:1550px;width:100%;padding:12px 8px;margin-inline:auto;box-sizing:border-box}
+}
+
+/* The central account directory intentionally contains no local edit actions. */
+.admin-accounts-table{width:100%;margin-top:12px;border-collapse:collapse;table-layout:fixed}
+.admin-accounts-table th,.admin-accounts-table td{padding:.68rem .75rem;text-align:left;overflow-wrap:anywhere;border-bottom:1px solid rgba(176,135,73,.3)}
+.admin-accounts-table th{color:#ffe5cb;background:#682920}
+.admin-accounts-table th:last-child{width:42%}
+
+/* Authoritative map-start T10 replay, inside the existing dice layer. */
+.combat-recorded-initiative-dice{
+ position:absolute;inset:8% 8% 30%;display:flex;flex-wrap:wrap;
+ align-content:center;justify-content:center;gap:8px;pointer-events:none;
+}
+.combat-recorded-initiative-dice .svg-die{
+ position:relative;width:clamp(28px,6.6vw,66px);height:clamp(28px,6.6vw,66px);
+}
+.combat-recorded-initiative-dice .face-main{fill:var(--initiative-die-color)}
+.combat-recorded-initiative-dice .face-mid{fill:color-mix(in srgb,var(--initiative-die-color),#130d07 32%)}
+.combat-recorded-initiative-dice .face-light{fill:color-mix(in srgb,var(--initiative-die-color),#fff6dd 58%)}
+.combat-recorded-initiative-dice .face-dark{fill:color-mix(in srgb,var(--initiative-die-color),#110a04 58%)}
+@media(prefers-reduced-motion:reduce){.combat-recorded-initiative-dice .rolling{animation:none}}
+.combat-recorded-initiative-dice[data-renderer="threejs"]{inset:0;display:block}
+.combat-recorded-initiative-dice canvas{display:block;width:100%!important;height:100%!important;background:transparent!important}
+.combat-dice-tag{
+ position:absolute;z-index:2;top:var(--combat-dice-tag-top,10px);left:50%;transform:translateX(-50%);
+ max-width:calc(100% - 24px);padding:4px 10px;border:1px solid #d6ba81;border-radius:6px;
+ color:#f7ecd7;background:#1a1713;font-size:clamp(11px,1.3vw,13px);
+ font-weight:700;line-height:1.3;text-align:center;overflow-wrap:anywhere;box-shadow:0 2px 8px #0008;
+}
+.combat-dice-tag.hero{border-color:#a8b68c}
+.combat-dice-tag.enemy{border-color:#c48f80}
+
+/* Saved KP/readiness indicators on the battle map. */
+.combat-map-svg .combat-indicator-status{cursor:help;outline:none}
+.combat-map-svg .combat-indicator-bar-track{fill:#15120d;stroke:#ead3a2;stroke-width:.7;vector-effect:non-scaling-stroke}
+.combat-map-svg .combat-indicator-status:focus-visible .combat-indicator-bar-track{stroke:#fff4ce;stroke-width:1.75}
+.combat-map-svg .combat-indicator-bar-fill.high{fill:#97d584}
+.combat-map-svg .combat-indicator-bar-fill.middle{fill:#f1ce6b}
+.combat-map-svg .combat-indicator-bar-fill.low,.combat-map-svg .combat-indicator-bar-fill.enemy{fill:#e96e60}
+.combat-map-svg .combat-indicator-turn .combat-indicator-turn-rhombus{fill:#1d170f;stroke:#d9a96f;stroke-width:1.15;stroke-linejoin:round}
+.combat-map-svg .combat-indicator-turn.complete .combat-indicator-turn-rhombus{fill:#db9e56;stroke:#ffe0a2}
+.combat-map-svg .combat-indicator-turn .combat-indicator-turn-halo{fill:none;stroke:#17110c;stroke-width:3;stroke-linejoin:round}
+.combat-map-svg .combat-indicator-turn .combat-indicator-check{fill:none;stroke:#27190b;stroke-width:1.55;stroke-linecap:round;stroke-linejoin:round}
+.combat-map-svg .combat-indicator-hidden-eye{fill:none;stroke:#f0d7a1;stroke-width:1.25;stroke-linecap:round;paint-order:stroke}
+.combat-map-svg .combat-indicator-help{display:none;pointer-events:none}
+.combat-map-svg .combat-indicator-status:is(:hover,:focus-visible,[aria-expanded=true]) .combat-indicator-help{display:inline}
+.combat-map-svg .combat-indicator-help rect{fill:#16120f;fill-opacity:.97;stroke:#d2a563;stroke-width:.6}
+.combat-map-svg .combat-indicator-help text{fill:#fff0d0;font:650 8px system-ui;text-anchor:middle}
+.combat-map-svg .combat-indicator-loss{fill:#ff8279;stroke:#281411;stroke-width:2.1;paint-order:stroke;font:750 15px system-ui;animation:combat-kp-loss 1150ms ease-out both}
+@keyframes combat-kp-loss{0%{opacity:0;transform:translateY(3px)} 18%{opacity:1} 55%{opacity:1} 100%{opacity:0;transform:translateY(-21px)}}
+.combat-map-svg .combat-defeated-sword{fill:none;stroke:#ddd0ad;stroke-width:2.4;stroke-linejoin:round;stroke-linecap:round}
+.combat-map-svg .combat-defeated-shield{fill:#624831;stroke:#e2b275;stroke-width:1.65;stroke-linejoin:round}
+.combat-map-svg .combat-defeated-crack{fill:none;stroke:#241810;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+@media (prefers-reduced-motion:reduce){
+ .combat-map-svg .combat-indicator-loss{animation-name:combat-kp-loss-still}
+ @keyframes combat-kp-loss-still{0%,55%{opacity:1}100%{opacity:0}}
 }
