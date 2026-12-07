@@ -40,7 +40,7 @@ export function createAdventureBattleSetup({current,readSession,loadMaps,loadBoa
     '<footer><p data-message role="status" aria-live="polite"></p><button class="btn" type="button" data-reload>Läs om sparat</button> <button class="btn" type="button" data-save>Spara uppställningen</button></footer>';
   dialog.setAttribute('aria-labelledby','battleSetupHeading');
   if(startBattle){
-    const start=elem('button','Starta strid här');start.type='button';start.className='btn primary';
+    const start=elem('button','▶ Play · Starta strid');start.type='button';start.className='btn primary';
     start.setAttribute('data-start','');
     dialog.querySelector('footer').append(start);
   }
@@ -94,6 +94,18 @@ export function createAdventureBattleSetup({current,readSession,loadMaps,loadBoa
       const start=find('start');
       const usable=s.map?.player_visible&&s.map?.fully_revealed;
       start.disabled=s.busy||s.dirty||!s.revision||!s.grid||!s.figures.some(row=>row.kind==='character'&&row.player_visible)||!usable||!canStart();
+      let hint=find('start-hint');
+      if(!hint){
+        hint=elem('p');hint.setAttribute('data-start-hint','');
+        start.before(hint);
+        start.setAttribute('aria-describedby',hint.id='preparedBattleStartHint');
+      }
+      hint.textContent=!s.map?'Välj en stridskarta.':
+        !usable?'Gör stridskartan synlig för spelarna och visa hela kartan före start.':
+        s.dirty||!s.revision?'Spara uppställningen före start.':
+        !s.figures.some(row=>row.kind==='character'&&row.player_visible)?'Placera minst en synlig rollperson före start.':
+        !canStart()?'Striden kan inte startas i det aktuella kartläget.':
+        'Play samlar gruppen. Initiativ slås först när SL är redo.';
       start.title=!usable?'En separat stridskarta måste vara delad och helt synlig för spelarna.':
         'Spara uppställningen med minst en synlig rollperson först.';
     }
@@ -211,7 +223,7 @@ export function createAdventureBattleSetup({current,readSession,loadMaps,loadBoa
     const s=run;
     if(!alive(s)||find('start').disabled)return;
     void perform(s,async()=>{
-      message('Startar striden utan att flytta utforskningsgruppen …');
+      message('Samlar gruppen på stridskartan. Initiativ slås separat …');
       const encounter=await startBattle({campaign:s.campaign,session:s.session,map:s.map,revision:s.revision,
         figures:s.figures,scene:scenePicker.value},()=>alive(s));
       if(encounter&&alive(s))close();

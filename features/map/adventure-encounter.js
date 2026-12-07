@@ -58,11 +58,9 @@ export async function startPreparedEncounter(draft,available=()=>true){
     return {id:row.id,q:row.q,r:row.r,name:source.name,player_visible:row.player_visible,[row.kind+'_id']:row.source_id};
   });
   const actors=encounterActors(figures,sources,pool);
-  const initiative=combatBuildInitiative(actors);
-  if(!initiative.order.length)throw Error('Minst en synlig kombattant behövs för initiativ.');
-  return dbJson('rpc/start_prepared_adventure_encounter',{method:'POST',headers,body:JSON.stringify({
+  return dbJson('rpc/open_prepared_adventure_encounter',{method:'POST',headers,body:JSON.stringify({
     p_campaign:draft.campaign,p_map:draft.map.id,p_session:draft.session,p_revision:draft.revision,p_scene:draft.scene||null,
-    p_actors:actors,p_initiative:initiative
+    p_actors:actors
   })});
 }
 
@@ -284,6 +282,7 @@ window.aleaAdventureEncounterContext=child=>{
   const battleRows=()=>view.separateBoard?.rows||view.rows;
   const battleMap=()=>view.separateBoard?.map||view.map;
   return {id,viewport,observeEncounter:view.observeEncounter,
+    get separateBattle(){return Boolean(view.separateBoard);},
     async confirm(...args){
       const available=()=>mounted===entry &&
         (view.encounter===id || (view.gm&&entry.finishingPaused&&view.pausedEncounter===id));
@@ -408,7 +407,51 @@ export async function enterEmbeddedEncounter(){
   window.combatCanManage=()=>context.gm;
   // Scene replacement belongs to the standalone view. The embedded Control
   // Board controls this encounter only, including its normal finish dialog.
+  let rollingOpening=false, openingError='';
+  const pendingOpening=()=>context.separateBattle&&activeCombat?.id===context.id&&
+    activeCombat.status==='active'&&activeCombat.round_number===1&&activeCombat.phase==='initiative'&&
+    (context.gm?activeCombat.settings?.opening_initiative===true:!activeCombat.active_actor_id);
+  async function rollOpening(){
+    if(!context.gm||!context.active||!pendingOpening()||rollingOpening)return;
+    const actors=combatants.filter(combatInitiativeEligible);
+    if(!actors.length)return;
+    const smi=Object.fromEntries(actors.map(actor=>[actor.id,
+      Math.max(0,combatNumber(combatEffectiveAttribute(actor,'SMI'),combatNumber(actor.state?.smi,10)))]));
+    rollingOpening=true;openingError='';window.renderCombatGmControls();
+    try{
+      const receipt=await dbJson('rpc/roll_prepared_adventure_opening_initiative',{method:'POST',headers,
+        body:JSON.stringify({p_encounter:context.id,p_smi:smi})});
+      if(!context.active)return;
+      if(receipt?.status!=='resolved')throw Error('Initiativet kunde inte bekräftas.');
+      await loadActiveCombat(context.id,{preserveSelectedTarget:true});
+    }catch(error){
+      if(context.active){
+        // A lost response need not mean a lost roll. Read persisted state
+        // before restoring the retry button; SQL returns the original receipt.
+        await loadActiveCombat(context.id,{preserveSelectedTarget:true}).catch(()=>{});
+        openingError='Kunde inte bekräfta initiativet. '+(error?.message||'Försök igen.');
+      }
+    }finally{rollingOpening=false;window.renderCombatGmControls();}
+  }
   window.renderCombatGmControls=()=>{
+    document.getElementById('preparedBattleOpening')?.remove();
+    const board=document.querySelector('#combatBody .combat-board-wrap');
+    if(board&&pendingOpening()){
+      const panel=document.createElement('section');
+      panel.id='preparedBattleOpening';panel.className='combat-gm-controls';
+      panel.setAttribute('aria-label','Före initiativ');
+      const status=document.createElement('p');status.setAttribute('role','status');
+      status.textContent=openingError||'Gruppen är på stridskartan. Gör klart Taktik eller andra förberedelser före initiativ.';
+      panel.append(status);
+      if(context.gm){
+        const roll=document.createElement('button');
+        roll.type='button';roll.className='btn primary';roll.disabled=rollingOpening;
+        roll.textContent=rollingOpening?'Slår initiativ …':'Slå initiativ';
+        roll.onclick=()=>void rollOpening();
+        panel.append(roll);
+      }
+      board.before(panel);
+    }
     const host=document.getElementById('combatGmControls');
     if(!host||!context.gm)return;
     host.classList.remove('hidden');
