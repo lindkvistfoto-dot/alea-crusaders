@@ -69,8 +69,16 @@ describe('Rundans utrustning använder riktiga masterbilder',()=>{
   expect(html).not.toContain('armor/old.webp');
   expect(html).not.toContain('./assets/weapon-icons/');
   expect(html).not.toContain('./assets/armor-icons/');
-  expect(html).toContain('Huvudhand');
-  expect(html).toContain('Sköldarm');
+  expect(html).not.toContain('Huvudhand');
+  expect(html).not.toContain('Sköldarm');
+  const imageFor=(markup,hand)=>markup.split('<span>'+hand+'</span>')[1].split('</small>')[0];
+  expect(imageFor(html,'Höger hand')).toContain('shield/round.webp');
+  expect(imageFor(html,'Vänster hand')).toContain('weapon/dagger.webp');
+  combatant.profile.currentEquipment.leftHand=ref('shield','shield');
+  combatant.profile.currentEquipment.rightHand=ref('weapon','dagger');
+  const reversed=render();
+  expect(imageFor(reversed,'Höger hand')).toContain('weapon/dagger.webp');
+  expect(imageFor(reversed,'Vänster hand')).toContain('shield/round.webp');
  });
  it('lets a twohand weapon fill exactly two hand slots with one horizontal image',()=>{
   const {combatant,render}=setup();
