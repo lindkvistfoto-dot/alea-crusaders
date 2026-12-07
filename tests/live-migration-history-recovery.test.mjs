@@ -33,8 +33,14 @@ describe('LIVE migration history recovery', () => {
     const historical = new Set(manifest.historical_migrations.map((migration) => migration.active_marker.split('/').at(-1)));
     const expected = [...historical, ...manifest.pending_candidate_migrations].sort();
     expect(activeFiles).toEqual(expected);
-    expect(manifest.pending_candidate_migrations).toHaveLength(24);
+    expect(manifest.pending_candidate_migrations).toHaveLength(30);
     const productMigrations = [
+      ['20261206110800_campaign_presentation.sql', '08353a5c8b2fd65b9390a4add86463dd3e778cd9264c8c11ecfef92226ddbc56'],
+      ['20261206212500_create_campaign_from_admin.sql', '3bfd1054220f286a788a7b4392d0e946ce3aa71b06e48ecaedce090705c75258'],
+      ['20261206213500_campaign_scene_event_scope.sql', '1c8238f002f0127ede7de2a977774e540409201bc22774bf0f975cbad1cc6320'],
+      ['20261206223000_campaign_admin_archive.sql', '463d3b428e2ae2c9ef7607444f13a4adfcdb5429e7f426542e1795e9648e4633'],
+      ['20261207001000_campaign_place_actor_scope.sql', 'a97c98054300f0098d4cc692af6f1543f590265465be69e2d6aab17af170de49'],
+      ['20261207193100_campaign_suite_publish_gate.sql', 'a26d3e22af840265cd20043c8968ce33468792afa6c9ce07ca208156ef6ae13d'],
       ['20261117070000_arcane_object_library.sql', 'f12bcd983139865306cc7a742ef325c7965a788f5aa981ea33786fe8d6eb08be'],
       ['20261117225000_arcane_kartakademin.sql', 'af947204424eb164e5b685832a42299ffae511b8d59db3b60f99e43f28491250'],
       ['20261121143000_kartakademin_light_surfaces.sql', '225549331f6e419a6c523705657bdfc568669eda681a4d2231537647c1252829'],
