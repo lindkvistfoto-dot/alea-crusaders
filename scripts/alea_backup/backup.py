@@ -80,7 +80,9 @@ def archive(info, catalog, dump, toc, refs):
     files.update(deployed)
     files["management/coverage.json"] = encode({"missing_or_partial":missing})
     if missing:
-        print("::warning::Additional cloud configuration incomplete. Review encrypted management/coverage.json.")
+        report("Varning: Den kompletterande molnkonfigurationen är ofullständig. Kontrollera management/coverage.json.")
+    else:
+        report("Driftsatta funktionspaket och tillgängliga projektinställningar hämtades. Externa hemligheter behöver egen förvaring.")
     for p in [ROOT/"supabase/config.toml", *(ROOT/"supabase/functions").rglob("*")]:
         if p.is_file() and not p.is_symlink() and not p.name.startswith("."):
             files[str(p.relative_to(ROOT))] = p.read_bytes()
@@ -214,7 +216,7 @@ def main():
             print("Management credential configured. Coverage is checked during encrypted export.")
         else:
             print("::warning::No optional management export credential available.")
-        report("Databasexport i minne och privat läsprov godkända. Ingen backup sparad.")
+        report("Databasexporten kunde läsas i sin helhet. Privat läsprov godkänt. Ingen backup sparad.")
         return
     STAGE = "key"
     generation,encrypt = cipher(recipient,os.environ.get("PASSPHRASE",""))

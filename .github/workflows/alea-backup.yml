@@ -67,7 +67,9 @@ jobs:
           echo /usr/lib/postgresql/17/bin >> "$GITHUB_PATH"
       - name: Test encryption, retention and offline recovery with synthetic data
         if: steps.plan.outputs.mode != 'off'
-        run: python3 scripts/alea_backup/test_backup.py
+        run: |
+          env -u GITHUB_STEP_SUMMARY python3 scripts/alea_backup/test_backup.py
+          echo 'Syntetiska tester godkända. Testerna skapar ingen säkerhetskopia.' >> "$GITHUB_STEP_SUMMARY"
       - name: Verify access or save encrypted recovery point
         if: steps.plan.outputs.mode != 'off'
         env:

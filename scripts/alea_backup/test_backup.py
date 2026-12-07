@@ -34,6 +34,13 @@ class FakeDrive:
 
 class Tests(unittest.TestCase):
     def setUp(self):
+        # A synthetic run must never emit production receipts or touch the GitHub summary.
+        reporting=patch.object(b,"report")
+        reporting.start()
+        self.addCleanup(reporting.stop)
+        management=patch.dict(os.environ, MANAGEMENT_TOKEN="")
+        management.start()
+        self.addCleanup(management.stop)
         self.d=FakeDrive()
         self.t=dt.datetime(2026,1,1,4,tzinfo=b.UTC)
         self.cat=dict(buckets=[dict(id="private")],objects=[dict(id=str(uuid.uuid4()),version="v1",metadata=dict(size=4))])
