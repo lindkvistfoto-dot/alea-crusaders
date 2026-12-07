@@ -1,4 +1,5 @@
 """ALEA LIVE only. No plaintext export files, artifacts or sensitive exception output."""
+from concurrent.futures import ThreadPoolExecutor
 import datetime as dt
 import hashlib
 import io
@@ -130,6 +131,15 @@ def prune(drive, files, points, latest, clock):
                 drive.remove(f)
 
 
+def received():
+    # Runner traffic is an estimate, never the organization's billable egress.
+    try:
+        return sum(int(p.read_text()) for p in Path("/sys/class/net").glob("*/statistics/rx_bytes")
+                   if p.parents[1].name != "lo")
+    except (OSError, ValueError):
+        return 0
+
+
 def save(drive, env, operation, generation, encrypt, allow_prune):
     global STAGE
     STAGE = "Drive inventory"
@@ -144,7 +154,10 @@ def save(drive, env, operation, generation, encrypt, allow_prune):
                 report("Dagens återställningspunkt finns och samtliga Drive-kontrollsummor stämmer.")
                 return
     STAGE = "PostgreSQL snapshot"
+    before = received()
     info,catalog,dump,toc = source.snapshot(env)
+    after = received()
+    db_rx = after-before if after > before > 0 else None
     rows = catalog["objects"]
     require(rows and catalog["buckets"], "EMPTY_LIVE_STORAGE")
     needed = sum(int(r["metadata"]["size"]) for r in rows if blob_name(generation,r) not in files)
@@ -153,16 +166,36 @@ def save(drive, env, operation, generation, encrypt, allow_prune):
     require(needed <= 500_000_000, "REVIEW_EGRESS_OVER_500_MB")
     STAGE = "Storage transfer"
     refs = {}
+    pending = []
     for row in rows:
         name = blob_name(generation,row)
-        if name not in files:
-            data = source.download(row)
-            # Bind the cleartext digest to the bytes inside the authenticated age envelope.
-            files[name] = drive.put(name, encrypt(bytes.fromhex(sha(data))+data))
-        refs[row["id"]] = [name,files[name]["sha256Checksum"]]
+        if name in files:
+            refs[row["id"]] = [name,files[name]["sha256Checksum"]]
+        else:
+            pending.append((name,row))
+
+    def transfer(item):
+        name,row = item
+        data = source.download(row)
+        encrypted = encrypt(bytes.fromhex(sha(data))+data)
+        return row["id"], [name,drive.put(name,encrypted)["sha256Checksum"]]
+
+    # Bound both memory and requests after a failure. Password mode uses a memory-hard KDF.
+    workers = 1 if os.getenv("PASSPHRASE") else 4
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        for i in range(0,len(pending),workers):
+            refs.update(pool.map(transfer,pending[i:i+workers]))
+            if i%100 == 0:
+                print("Storage",min(i+workers,len(pending)),"/",len(pending),flush=True)
     require(len(refs)==len(rows), "DUPLICATE_OBJECT")
     STAGE = "Storage consistency"
+    before = received()
     require(source.sql(env,source.CATALOG)==catalog, "STORAGE_CHANGED_RETRY")
+    after = received()
+    db_rx = db_rx+after-before if db_rx and after >= before > 0 else None
+    if db_rx:
+        report(f"Mottaget på körmiljön under databasläsningarna, ungefär {db_rx/1e6:.2f} MB. Supabases faktiska debiteringsunderlag kan avvika.")
+    report(f"Storage hämtade {len(pending)} objekt och återanvände {len(rows)-len(pending)}.")
     STAGE = "encrypted database"
     payload = encrypt(archive(info,catalog,dump,toc,refs))
     name = "point-" + sha(payload) + ".age"
@@ -173,7 +206,8 @@ def save(drive, env, operation, generation, encrypt, allow_prune):
     STAGE = "commit recovery point"
     fresh = drive.inventory()
     require(all(n in fresh and fresh[n]["sha256Checksum"]==h for n,h in links.items()), "INCOMPLETE_POINT")
-    receipt = encode(dict(format=1,kind=operation,time=info["time"],generation=generation,files=links))
+    receipt = encode(dict(format=1,kind=operation,time=info["time"],generation=generation,files=links,
+                          db_rx_estimate=db_rx,storage_bytes=needed,new_objects=len(pending)))
     done = "done-" + sha(receipt) + ".json"
     require(drive.read(drive.put(done,receipt))==receipt,"COMMIT_READBACK")
     fresh = drive.inventory()
@@ -190,6 +224,7 @@ def main():
     os.umask(0o077)
     cfg = json.loads((HERE/"config.json").read_text())
     recipient = os.getenv("PUBLIC_RECIPIENT") or cfg["recipient"]
+    require(not cfg["recipient"] or recipient.strip()==cfg["recipient"], "RECIPIENT_CONFLICT")
     op = sys.argv[1]
     if op=="plan":
         selected = mode(os.environ["REQUEST"],bool(recipient) or os.getenv("HAS_PASSWORD")=="true",cfg["nightly"])
