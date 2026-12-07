@@ -515,7 +515,8 @@ export async function enterEmbeddedEncounter(){
     try{if(sessionStorage.getItem(openingKey)){presentedOpening=true;return}}catch(_){}
     const results=recordedOpening(activeCombat,combatants,combatLogRows,context.gm);
     if(!results)return;
-    const entries=results.map(result=>({...result,color:COMBAT_INITIATIVE_DICE_COLOR}));
+    const colors=combatInitiativeColors(results);
+    const entries=results.map(result=>({...result,color:colors.get(result.combatant_id)}));
     if(!combatPresentRecordedInitiative(entries,results))return;
     presentedOpening=true;
     try{sessionStorage.setItem(openingKey,'1')}catch(_){}

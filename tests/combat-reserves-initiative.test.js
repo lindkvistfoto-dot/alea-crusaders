@@ -52,7 +52,7 @@ describe('Reserves do not participate in combat rounds v0.35.32',()=>{
  it('setup Play, reset, new-round movement and active actor exclude reserves',()=>{
   expect(source).toContain('combatants.some(combatInitiativeEligible)');
   expect(source).toContain('filter(combatInitiativeEligible).map(row=>dbJson(');
-  expect(source).toContain('const entries=(combatants||[]).filter(combatInitiativeEligible).map');
+  expect(source).toContain('const eligible=(rows||[]).filter(combatInitiativeEligible)');
   expect(source).toContain('if(!combatInitiativeEligible(row))return;');
   expect(source).toContain('combatIsOnBattlefield(row)&&String(row.id)');
   expect(source).toContain("delete state.initiative_rank");

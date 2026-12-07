@@ -1043,7 +1043,7 @@ describe("application architecture smoke checks", () => {
     expect(combat).toContain("function combatBuildInitiative");
     expect(combat).toContain("function combatInitiativeDiceMap");
     expect(combat).toContain("async function combatRollAndApplyInitiative");
-    expect(combat).toContain("themeColor:COMBAT_INITIATIVE_DICE_COLOR");
+    expect(combat).toContain("themeColor:entry.color");
     expect(combat).toContain("phase:'initiative'");
     expect(combat).toContain("await combatRollAndApplyInitiative(replacementCombatId)");
     expect(combat).toContain("groupId:index");

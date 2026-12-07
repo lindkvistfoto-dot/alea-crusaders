@@ -582,6 +582,11 @@ function combatIsOnBattlefield(row){
 function combatInitiativeEligible(row){
  return combatIsOnBattlefield(row)&&row.visible_to_players!==false
 }
+// Tie the palette to actor identity instead of initiative rank or input order.
+function combatInitiativeColors(rows){
+ const ids=[...new Set((rows||[]).map(row=>String(row.combatant_id??row.id)))].sort();
+ return new Map(ids.map((id,index)=>[id,COMBAT_INITIATIVE_COLORS[index%COMBAT_INITIATIVE_COLORS.length]]))
+}
 function combatBuildInitiative(rows,dieByCombatant=new Map(),colorByCombatant=new Map()){
  const visible=(rows||[]).filter(combatInitiativeEligible);
  const results=visible.map((row,index)=>{
@@ -620,11 +625,13 @@ function combatBuildInitiative(rows,dieByCombatant=new Map(),colorByCombatant=ne
  }
 }
 function combatInitiativeEntries(rows){
- return (rows||[]).filter(combatInitiativeEligible).map((row,index)=>({
+ const eligible=(rows||[]).filter(combatInitiativeEligible);
+ const colors=combatInitiativeColors(eligible);
+ return eligible.map((row,index)=>({
   combatant_id:String(row.id),
   name:row.name_snapshot||'Kombatant',
   smi:Math.max(0,combatNumber(row.state?.smi,10)),
-  color:COMBAT_INITIATIVE_DICE_COLOR,
+  color:colors.get(String(row.id)),
   groupId:index
  }))
 }
@@ -763,7 +770,7 @@ function combatPresentRecordedInitiative(entries,results){
    const die=document.createElement('span');
    die.className='svg-die d10'+(reduced?'':' rolling');
    die.dataset.face=String(result.die);
-   die.style.setProperty('--initiative-die-color',COMBAT_INITIATIVE_DICE_COLOR);
+   die.style.setProperty('--initiative-die-color',entries[index]?.color||COMBAT_INITIATIVE_DICE_COLOR);
    die.style.setProperty('--sx',(index%2?-94:94)+'px');
    die.style.setProperty('--sy','-92px');
    die.style.setProperty('--r0',index%2?'290deg':'-290deg');
@@ -780,7 +787,7 @@ function combatPresentRecordedInitiative(entries,results){
  }
  const play=window.aleaPlayRecordedInitiative;
  if(reduced||typeof play!=='function')fallback();
- else Promise.resolve().then(()=>play(stage,results.map(result=>result.die))).then(showResults).catch(fallback);
+ else Promise.resolve().then(()=>play(stage,results.map(result=>result.die),entries.map(entry=>entry.color))).then(showResults).catch(fallback);
  return true
 }
 function combatHideInitiativeLegend(){
@@ -808,7 +815,7 @@ async function combatRollAndApplyInitiative(instanceId,{roundNumber=null}={}){
  const initiativeRollStartedAt=performance.now();
  if(typeof window.alea3dCombatRoll==='function'){
   try{
-   const notation=entries.map(()=>({qty:1,sides:10,theme:'default',themeColor:COMBAT_INITIATIVE_DICE_COLOR}));
+   const notation=entries.map(entry=>({qty:1,sides:10,theme:'default',themeColor:entry.color}));
    const raw=await window.alea3dCombatRoll(notation);
    dieMap=combatInitiativeDiceMap(raw,entries);
    if(dieMap.size!==entries.length)throw new Error('Kunde inte koppla samtliga initiativtärningar till rätt kombatant.');

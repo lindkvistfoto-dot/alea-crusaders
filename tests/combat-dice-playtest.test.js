@@ -1,7 +1,7 @@
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 import {expect,it} from 'vitest';
-import {recordedDiceNotation} from '../src/features/dice/recorded-initiative.js';
+import {recordedDiceNotation,recordedDiceColors} from '../src/features/dice/recorded-initiative.js';
 
 const src=readFileSync(new URL('../features/combat/runtime.js',import.meta.url),'utf8');
 const range=(start,end)=>src.slice(src.indexOf(start),src.indexOf(end,src.indexOf(start)));
@@ -9,6 +9,20 @@ const range=(start,end)=>src.slice(src.indexOf(start),src.indexOf(end,src.indexO
 it('uses only validated authoritative T10 faces as playback notation',()=>{
  expect(recordedDiceNotation([10,7,9])).toBe('3d10@10,7,9');
  for(const bad of [[],[0],[11],['4'],[2.2],[null],Array(21).fill(1)])expect(()=>recordedDiceNotation(bad)).toThrow();
+});
+
+it('uses only validated palette entries for the original faces, with ivory for invalid colors',()=>{
+ expect(recordedDiceColors([10,5,7,2],['#D7544D','#4f86c6','url(example)'])).toEqual([
+  '#d7544d','#4f86c6','#ded1a6','#ded1a6'
+ ]);
+});
+it('keeps the same participant colors when turn order changes and omits hidden dice',()=>{
+ const ctx={combatNumber:(val,fallback)=>val??fallback};
+ runInNewContext(range('const COMBAT_INITIATIVE_DICE_COLOR=', 'function combatInitiativeDiceMap('),ctx);
+ const entries=rows=>Object.fromEntries(ctx.combatInitiativeEntries(rows).map(row=>[row.combatant_id,row.color]));
+ const a={id:'a',q:1,r:2,state:{}},b={id:'b',q:2,r:3,state:{}},hidden={...a,id:'0',visible_to_players:false};
+ expect(entries([b,hidden,a])).toEqual({a:'#d7544d',b:'#4f86c6'});
+ expect(entries([b,hidden,a])).toEqual(entries([a,b]));
 });
 
 it('tints by which side actually rolls, not attack versus defense, and hides private rolls',()=>{
