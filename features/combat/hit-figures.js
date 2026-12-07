@@ -136,27 +136,43 @@
  async function hydrate(root=document){
   const imgs=Array.from(root.querySelectorAll?.('img.combat-hit-art-image[data-hit-part]')||[]);
   if(!imgs.length)return;
+  const settle=(img,loaded)=>{
+   if(!img.isConnected)return;
+   img.parentElement?.classList.toggle('combat-hit-art-loaded',loaded);
+   img.parentElement?.classList.remove('combat-hit-art-pending');
+  };
   let available;
   try{available=await list()}catch(error){
+   for(const img of imgs)settle(img,false);
    console.warn('Träffområdesbilder kunde inte läsas; anatomisk reserv visas.',error);return;
   }
   for(const img of imgs){
-   if(!img.isConnected)return;
+   if(!img.isConnected)continue;
    const part=img.dataset.hitPart,pack=choosePack(img.dataset.hitRace,img.dataset.hitGender,available);
    const record=pack?.images[part];
-   if(!record)continue;
+   if(!record){settle(img,false);continue}
    const requested=record.image_path;
+   if(img.dataset.hitRequested===requested)continue;
    img.dataset.hitRequested=requested;
+   const current=()=>img.isConnected&&img.dataset.hitRequested===requested;
+   const failed=()=>{
+    if(!current())return;
+    delete img.dataset.hitRequested;
+    settle(img,false);
+   };
    blobUrl(requested).then(url=>{
-    if(!img.isConnected||img.dataset.hitRequested!==requested)return;
+    if(!current())return;
     img.onload=()=>{
-     if(!img.isConnected||img.dataset.hitRequested!==requested)return;
+     if(!current())return;
      hitFigureFrameLoadedImage(img);
-     img.parentElement?.classList.add('combat-hit-art-loaded');
+     settle(img,true);
     };
-    img.onerror=()=>img.parentElement?.classList.add('combat-hit-art-failed');
+    img.onerror=failed;
     img.src=url;
-   }).catch(error=>console.warn('Träffbild saknas; anatomisk reserv visas.',requested,error));
+   }).catch(error=>{
+    failed();
+    console.warn('Träffbild saknas; anatomisk reserv visas.',requested,error);
+   });
   }
  }
  function selectedRows(){return (rows||[]).filter(r=>r.race_id===selection.race&&r.gender===selection.gender)}
