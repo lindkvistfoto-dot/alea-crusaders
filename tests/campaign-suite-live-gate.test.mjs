@@ -1,0 +1,34 @@
+import { readFileSync } from 'node:fs';
+import { PGlite } from '@electric-sql/pglite';
+import { it } from 'vitest';
+import assert from 'node:assert/strict';
+const migration=readFileSync(new URL('../supabase/migrations/20261207193100_campaign_suite_publish_gate.sql',import.meta.url),'utf8');
+it('protects active campaign combat and keeps legacy UI when capabilities are incomplete', async()=>{
+const fixture="create schema auth;create schema private;\ncreate role authenticated;create role anon;\ngrant usage on schema auth to authenticated,anon;\ncreate function auth.uid() returns uuid language sql stable as $$\n select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;\ncreate function private.is_admin() returns boolean language sql stable as $$ select current_setting('fixture.admin',true)='yes' $$;\ncreate table public.campaigns (id uuid primary key);\ncreate table public.game_sessions (campaign_id uuid,status text);\ncreate table public.combat_instances (campaign_id uuid,status text);\ncreate table public.campaign_presentation (campaign_id uuid primary key);\ncreate table public.campaign_admin_archive (campaign_id uuid primary key);\ncreate function public.create_campaign_from_admin(uuid,text) returns uuid language sql as $$select $1$$;\ncreate function public.save_campaign_presentation(uuid,text,uuid,uuid,uuid) returns uuid language sql as $$select $1$$;\ncreate function public.campaign_linked_medal(uuid) returns uuid language sql as $$select $1$$;\ncreate table public.campaign_combat_scenes (campaign_id uuid constraint campaign_combat_scenes_source_event_campaign_fkey references campaigns(id));\ncreate table public.campaign_npcs (campaign_id uuid constraint campaign_npcs_current_location_campaign_fkey references campaigns(id));\ncreate table public.campaign_monsters(campaign_id uuid constraint campaign_monsters_current_location_campaign_fkey references campaigns(id));\ncreate table public.campaign_location_npc_links (\n campaign_id uuid constraint campaign_location_npc_links_location_campaign_fkey references campaigns(id),\n npc_id uuid constraint campaign_location_npc_links_npc_campaign_fkey references campaigns(id));\ncreate table public.campaign_location_monster_links (\n campaign_id uuid constraint campaign_location_monster_links_location_campaign_fkey references campaigns(id),\n monster_id uuid constraint campaign_location_monster_links_monster_campaign_fkey references campaigns(id));\n";
+const db=new PGlite(),id='00000000-0000-4000-8000-000000000001',other='00000000-0000-4000-8000-000000000002',user='00000000-0000-4000-8000-000000000003';
+await db.exec(fixture);await db.exec(migration);
+await db.query('insert into public.campaigns values ($1),($2)',[id,other]);
+const version=async()=>(await db.query('select public.read_campaign_suite_version() as v')).rows[0].v;
+const archive=async(id,value)=>db.query('select public.set_campaign_admin_archived($1,$2) as id',[id,value]);
+const stamp=(role,admin=true)=>db.exec("set role "+role+"; set request.jwt.claim.sub='"+user+"'; set fixture.admin='"+(admin?'yes':'no')+"';");
+const clear=()=>db.exec('reset role');
+assert.equal(await version(),0);
+await stamp('anon');await assert.rejects(version(),/permission denied/);await clear();
+await stamp('authenticated',false);assert.equal(await version(),1);await assert.rejects(archive(id,true),/Endast systemadministratörer/);await clear();
+await db.query("insert into combat_instances values ($1,'active')",[id]);
+await stamp('authenticated');
+assert.equal(await version(),1);
+await assert.rejects(archive(id,true),/pågående eller pausade spelmöte eller strid/);
+assert.equal((await archive(other,true)).rows[0].id,other);
+await clear();
+assert.deepEqual((await db.query('select campaign_id from campaign_admin_archive')).rows,[{campaign_id:other}]);
+assert.equal((await db.query("select count(*)::int as n from combat_instances where status='active'")).rows[0].n,1);
+await db.query("update combat_instances set status='paused' where campaign_id=$1",[id]);
+await stamp('authenticated');await assert.rejects(archive(id,true),/pågående eller pausade spelmöte eller strid/);await clear();
+await db.query("update combat_instances set status='completed' where campaign_id=$1",[id]);
+await stamp('authenticated');assert.equal((await archive(id,true)).rows[0].id,id);await archive(id,false);await clear();
+await db.exec('alter table public.campaign_npcs drop constraint campaign_npcs_current_location_campaign_fkey');
+await stamp('authenticated');assert.equal(await version(),0);await clear();
+await db.close();console.log('PASS real PGlite: no-role/anon gate, admin-only archive, orphan active/paused fight, other-campaign scope, zero combat writes, archive/unarchive, missing FK');
+
+});
