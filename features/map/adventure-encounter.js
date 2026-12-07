@@ -3,6 +3,7 @@ import {adventureTacticalReadability} from './adventure-tactical-readability.js'
 import {figureTravel,landFigure} from './living-hex.js';
 import {encounterPartyPreflight} from './adventure-encounter-party.js';
 import {isGatheredBattle} from './adventure-mode-status.js';
+import {recordedOpening} from './adventure-opening-replay.js';
 // Each embedded fight has its own document. Legacy event handlers, selected
 // targets and pending dice animations belong to that document for its lifetime.
 const clientInfo='alea-adventure-combat';
@@ -220,6 +221,7 @@ function loadPanels(entry,operation){
     if(mounted!==entry || entry.revision!==revision)return;
     clearTimeout(entry.timeout);
     reveal(entry);
+    entry.presentOpening?.();
   }).catch(failed);
 }
 export function displayEncounter(view){
@@ -294,6 +296,7 @@ window.aleaAdventureEncounterContext=child=>{
   const battleMap=()=>view.separateBoard?.map||view.map;
   return {id,viewport,observeEncounter:view.observeEncounter,reportOpening:view.reportOpening,
     get separateBattle(){return Boolean(view.separateBoard);},
+    get presented(){return !frame.hidden&&!frame.inert;},
     async confirm(...args){
       const available=()=>mounted===entry &&
         (view.encounter===id || (view.gm&&entry.finishingPaused&&view.pausedEncounter===id));
@@ -472,7 +475,20 @@ export async function enterEmbeddedEncounter(){
       }
     }finally{rollingOpening=false;window.renderCombatGmControls();}
   }
+  let presentedOpening=false;
+  const openingKey='alea-adventure-opening:'+String(context.id)+':'+(context.gm?'gm':'player');
+  function presentOpening(){
+    if(presentedOpening||!context.active||!context.presented||activeCombat?.id!==context.id)return;
+    try{if(sessionStorage.getItem(openingKey)){presentedOpening=true;return}}catch(_){}
+    const results=recordedOpening(activeCombat,combatants,combatLogRows,context.gm);
+    if(!results)return;
+    const entries=results.map((result,index)=>({...result,color:COMBAT_INITIATIVE_COLORS[index%COMBAT_INITIATIVE_COLORS.length]}));
+    if(!combatPresentRecordedInitiative(entries,results))return;
+    presentedOpening=true;
+    try{sessionStorage.setItem(openingKey,'1')}catch(_){}
+  }
   window.renderCombatGmControls=()=>{
+    presentOpening();
     if(activeCombat?.id===context.id)context.reportOpening?.(context.id,Boolean(pendingOpening()));
     document.getElementById('preparedBattleOpening')?.remove();
     const board=document.querySelector('#combatBody .combat-board-wrap');
@@ -537,7 +553,7 @@ export async function enterEmbeddedEncounter(){
     resize.observe(document.getElementById('combatPage'));
     window.addEventListener('pagehide',()=>resize.disconnect(),{once:true});
   }
-  const suspend=()=>{combatStopPlayerSync();document.getElementById('combatPage').classList.add('hidden');};
+  const suspend=()=>{combatStopPlayerSync();document.getElementById('combatRecordedInitiativeDice')?.remove();combatHideInitiativeLegend();document.getElementById('combatPage').classList.add('hidden');};
   async function readRestartedResources(fight){
     if(fight.settings?.kandra_retry!==true || typeof chars==='undefined')return;
     const ids=new Set(combatants.filter(a=>a.source_type==='character').map(a=>a.source_id));
@@ -564,7 +580,7 @@ export async function enterEmbeddedEncounter(){
     await readRestartedResources(fight);
     if(context.active===false)suspend();else combatStartPlayerSync();
   };
-  context.attach?.({layout,applyCamera:window.combatMapApplyView,mask:window.aleaUpdateTacticalDiscovery,resume,suspend});
+  context.attach?.({layout,applyCamera:window.combatMapApplyView,mask:window.aleaUpdateTacticalDiscovery,resume,suspend,presentOpening});
   try {
     await resume();
     if(context.gm)window.aleaReturnToExploration=()=>window.combatFinishAndRecover();

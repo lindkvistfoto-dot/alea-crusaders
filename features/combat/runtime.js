@@ -10,6 +10,8 @@ function combatDiceStageSide(rect){
  return Math.floor(Math.max(0,Math.min(Number(rect?.width)||0,Number(rect?.height)||0)))
 }
 function combatPositionDiceLayer(){
+ const recordedOpening=Boolean(document.getElementById('combatRecordedInitiativeDice'));
+
  const layer=$('combatDiceLayer'),board=document.querySelector('#combatPage .combat-board');
  if(!layer||!board||$('combatPage')?.classList.contains('hidden'))return false;
  let rect=board.getBoundingClientRect();
@@ -17,7 +19,7 @@ function combatPositionDiceLayer(){
  const round=document.querySelector('#combatPage .combat-shell-live .combat-turn-panel');
  const attack=document.querySelector('#combatPage .combat-shell-live .combat-left-column #combatActionPanel > .combat-mini-attack');
  let overPanels=false;
- if(mobile&&round&&attack){
+ if(!recordedOpening&&mobile&&round&&attack){
   const a=round.getBoundingClientRect(),b=attack.getBoundingClientRect();
   const vh=window.innerHeight||document.documentElement.clientHeight;
   const vw=window.innerWidth||document.documentElement.clientWidth;
@@ -41,7 +43,7 @@ function combatPositionDiceLayer(){
  else layer.style.removeProperty('--combat-dice-side');
  layer.classList.toggle('mobile-combat-dice',overPanels);
  layer.classList.add('positioned');
- window.alea3dCombatPrepare?.();
+ if(!recordedOpening)window.alea3dCombatPrepare?.();
  return true
 }
 function combatShowDiceHost(){
@@ -608,7 +610,7 @@ function combatCancelInitiativeTransfer(){
  if(combatInitiativeTransferTimer){clearTimeout(combatInitiativeTransferTimer);combatInitiativeTransferTimer=null}
  document.querySelectorAll('.combat-initiative-flyer').forEach(node=>node.remove())
 }
-function combatInitiativeTransferToOrder(initiative){
+function combatInitiativeTransferToOrder(initiative,{recorded=false}={}){
  const host=$('combatInitiativeLegend');if(!host||!initiative?.results?.length)return;
  combatCancelInitiativeTransfer();
  const token=combatInitiativeTransferToken;
@@ -616,7 +618,7 @@ function combatInitiativeTransferToOrder(initiative){
  const reduced=window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
  const transferOne=index=>{
   if(token!==combatInitiativeTransferToken)return;
-  if(index===0)combatFadeInitiativeDice();
+  if(index===0&&!recorded)combatFadeInitiativeDice();
   if(index>=results.length){
    combatInitiativeTransferTimer=setTimeout(()=>{
     if(token!==combatInitiativeTransferToken)return;
@@ -668,7 +670,7 @@ function combatInitiativeTransferToOrder(initiative){
  host.classList.add('transferring');
  combatInitiativeTransferTimer=setTimeout(()=>transferOne(0),reduced?700:3000)
 }
-function combatShowInitiativeLegend(entries,initiative=null){
+function combatShowInitiativeLegend(entries,initiative=null,options){
  const host=$('combatInitiativeLegend');if(!host)return;
  combatCancelInitiativeTransfer();
  const results=new Map((initiative?.results||[]).map(result=>[String(result.combatant_id),result]));
@@ -684,7 +686,46 @@ function combatShowInitiativeLegend(entries,initiative=null){
  }).join('')+'</div>';
  host.classList.add('show');
  host.classList.toggle('resolved',!!initiative);
- if(initiative?.results?.length)combatInitiativeTransferToOrder(initiative)
+ if(initiative?.results?.length)combatInitiativeTransferToOrder(initiative,options)
+}
+// The map already committed this roll. Play the existing polyhedral dice
+// animation against the recorded faces; never invoke the random DiceBox roll.
+function combatPresentRecordedInitiative(entries,results){
+ if(combatDiceBusy||!entries.length)return false;
+ const layer=$('combatDiceLayer');
+ if(!layer||$('combatRecordedInitiativeDice'))return false;
+ const stage=document.createElement('div');
+ stage.id='combatRecordedInitiativeDice';
+ stage.className='combat-recorded-initiative-dice';
+ stage.setAttribute('aria-hidden','true');
+ layer.append(stage);
+ if(!combatPositionDiceLayer()){stage.remove();return false}
+ const dice=entries.map((entry,index)=>{
+  const die=document.createElement('span');
+  die.className='svg-die d10 rolling';
+  die.dataset.face=String(results[index].die);
+  die.style.setProperty('--initiative-die-color',entry.color);
+  die.style.setProperty('--sx',(index%2?-94:94)+'px');
+  die.style.setProperty('--sy','-92px');
+  die.style.setProperty('--r0',index%2?'290deg':'-290deg');
+  die.style.setProperty('--r1',index%2?'165deg':'-165deg');
+  die.style.setProperty('--r2',index%2?'-25deg':'25deg');
+  die.style.setProperty('--r3','12deg');
+  die.style.setProperty('--r4','-5deg');
+  die.style.setProperty('--rf','0deg');
+  die.innerHTML=dieSvg(10,results[index].die);
+  return die
+ });
+ stage.append(...dice);
+ const reduced=window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+ if(!reduced){window.aleaAudio?.play('dice.roll');combatShowInitiativeLegend(entries)}
+ setTimeout(()=>{
+  if(!stage.isConnected)return;
+  combatShowInitiativeLegend(entries,{results},{recorded:true});
+  if(!reduced)window.aleaAudio?.play('dice.land');
+ },reduced?0:1280);
+ setTimeout(()=>stage.remove(),reduced?1600:4300);
+ return true
 }
 function combatHideInitiativeLegend(){
  combatCancelInitiativeTransfer();
@@ -5354,7 +5395,8 @@ function combatantCard(c,index=0){
  const psy=(c.current_psy==null?'—':c.current_psy)+(c.max_psy==null?'':'/'+c.max_psy);
  const remaining=combatMovementBudget(c),maximum=combatMovementMaximum(c);
  const rank=combatNumber(c.state?.initiative_rank,null),total=combatNumber(c.state?.initiative_total,null),die=combatNumber(c.state?.initiative_roll,null),smi=combatNumber(c.state?.smi,null);
- const order=rank!=null?rank:index+1;
+ const order=rank!=null&&c.visible_to_players!==false?rank:'—';
+ const initiativeLabel=c.visible_to_players===false?'Dold · ingen tur':'Nästa initiativ';
  const roleLabel=c.source_type==='character'?'Spelare':c.source_type==='npc'?'SLP':c.source_type==='monster'?'Monster':'Fiende';
  const plannedSpell=combatChosenAction(c),spellData=plannedSpell?.source_data;
  const spellNote=plannedSpell?.status==='planned'&&spellData?.casting_spell===true?
@@ -5372,7 +5414,7 @@ function combatantCard(c,index=0){
    '<div class="meta">'+roleLabel+(spellNote?' · '+escAttr(spellNote):'')+(c.state?.summoner_id?' · Styrs av '+escAttr(combatSummonerName(c)):'')+' · Förfl. '+remaining+'/'+maximum+(combatIsFlying(c)?' · Flyger':'')+(mental?' · '+escAttr(mental):'')+(effectCount?' · '+effectCount+' effekter':'')+(defeated?' · Nedkämpad':'')+'</div>'+
    '<div class="combat-row-inline-vitals"><span>KP <b>'+kp+'</b></span><i></i><span>PSY <b>'+psy+'</b></span></div>'+
   '</div>'+
-  '<div class="combat-row-init"><b>'+(total!=null?total:'—')+'</b>'+(smi!=null&&die!=null?'<small>SMI '+smi+' + '+die+'</small>':'<small>Initiativ</small>')+'</div>'+
+  '<div class="combat-row-init"><b>'+(total!=null?total:'—')+'</b>'+(smi!=null&&die!=null?'<small>SMI '+smi+' + '+die+'</small>':'<small>'+initiativeLabel+'</small>')+'</div>'+
  '</div>'
 }
 
@@ -7471,7 +7513,9 @@ function renderCombat(){
    (window.combatCompletedSummaryHtml?.(activeCombat)||'<p>Striden är avslutad.</p>')+'</div>';
   renderCombatGmControls();return;
  }
- let displayedCombatants=combatants.filter(c=>c.state?.in_reserve!==true&&c.status!=='removed');
+ let displayedCombatants=combatants.filter(c=>c.state?.in_reserve!==true&&c.status!=='removed')
+  .sort((a,b)=>(a.visible_to_players===false?Infinity:(a.state?.initiative_rank??Infinity))-
+    (b.visible_to_players===false?Infinity:(b.state?.initiative_rank??Infinity)));
   let participantHtml=displayedCombatants.length?displayedCombatants.map((c,index)=>combatantCard(c,index)).join(''):'<div class="combat-target-body"><div class="combat-target-note">Inga synliga deltagare ännu.</div></div>';
  let logHtml=combatLogRows.length?combatLogRows.map(x=>'<div class="combat-log-row"><span class="combat-log-phase">'+escAttr(combatPhaseLabel(x.phase))+'</span>'+escAttr(x.message)+'</div>').join(''):'<div class="combat-log-row">Ingen stridshändelse loggad ännu.</div>';
  if(combatantDetailCombatantId&&!combatants.some(c=>String(c.id)===String(combatantDetailCombatantId)))combatantDetailCombatantId=null;

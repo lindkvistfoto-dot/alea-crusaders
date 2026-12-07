@@ -89,6 +89,7 @@ function saveDraft(v,rows){
 function applyDraftRows(v){
   if(v.draftMode)v.rows=battleDraftRows(v.draft,v.sourceRoster);
 }
+const hiddenDraftEnemy=row=>row.player_visible===false&&Boolean(row.monster_id)&&!row.unavailable;
 function startBlock(v){
   return battleStartBlock({current:v.map.id===campaignActiveMapId,separate:v.draftMode,rows:v.rows,
     rosterLoaded:!!v.sourceRoster,draftError:v.draftError,revealed:v.map.fully_revealed});
@@ -256,8 +257,13 @@ function renderBoard(v) {
     scenes.map(scene=>'<option value="'+escAttr(scene.id)+'" '+(v.seedScene===scene.id?'selected':'')+'>'+escAttr(scene.name)+'</option>').join('')+
     '</select></label>'+(v.draftMode?'<button type="button" class="btn" data-action="load-positions" '+(!v.seedScene||v.busy?'disabled':'')+'>Läs in startpositioner</button>':''):'';
   const blocked=v?.gm?startBlock(v):'';
+  const hiddenEnemyCount=v?.gm?v.rows.filter(hiddenDraftEnemy).length:0;
+  const hiddenNotice=hiddenEnemyCount
+    ?'<p role="status">Dolda fiender slår inte initiativ. Visa dem före Play om de ska agera i första rundan.</p>'+
+      (v.draftMode?'<button class="btn" type="button" data-action="reveal-draft-enemies" '+(v.busy?'disabled':'')+'>Visa dolda fiender ('+hiddenEnemyCount+')</button>':'')
+    :'';
   const fightButton=v?.gm && v.ready && v.session && !v.encounter && !v.pausedEncounter && v.grid ?
-    selectScene+(blocked?'<p role="status">'+escAttr(blocked)+'</p>':'')+
+    selectScene+hiddenNotice+(blocked?'<p role="status">'+escAttr(blocked)+'</p>':'')+
     '<button class="btn primary" type="button" data-action="start-encounter" '+(v.busy||blocked?'disabled':'')+'>▶ Play · Starta strid</button>':'';
   const finishButton=v?.gm&&v.pausedEncounter?'<button class="btn" type="button" data-action="finish-paused-encounter" '+(v.busy?'disabled':'')+'>Avsluta pausad strid</button>':'';
   const setupButton=adventureCanManage()?'<button class="btn" type="button" data-action="prepare-battle-map">Öppna stridskarta</button>':'';
@@ -764,6 +770,10 @@ board.addEventListener('click',async e=>{
     return;
   }
   if(v.encounter||v.pausedEncounter)return;
+  if(action==='reveal-draft-enemies'&&v.draftMode&&v.rows.some(hiddenDraftEnemy)){
+    await change(v,()=>saveDraft(v,v.rows.map(row=>hiddenDraftEnemy(row)?{...row,player_visible:true}:row)));
+    return;
+  }
   if(action==='load-positions'&&v.draftMode&&!v.rows.length&&v.scenes?.some(row=>row.id===v.seedScene)){
     const scene=v.seedScene;
     await change(v,async()=>{
