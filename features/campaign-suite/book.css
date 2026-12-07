@@ -188,3 +188,6 @@ html[data-campaign-suite-ready] #adminPageSubtitle:empty,#admin [data-admin-sect
 
 .cb-chapter-card,.cb-portrait,.cb-plaque,.cb-numbers,.campaign-book .cb-button,.campaign-book .cb-tab{border:1px solid #9a7649;border-radius:.28rem}
 .cb-portrait{border-radius:50%}
+
+/* Scope-enabled overview exposes only the chosen-campaign Bildbibliotek tile. */
+html[data-campaign-suite-ready] #adminLegacyBilbo{display:none!important}
