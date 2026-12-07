@@ -631,3 +631,48 @@
     object-fit:contain;
   }
 }
+
+/* The lead portrait needs breathing room above the head. Move and scale
+   only the cutout; keep the headline, frame and hit area stationary. */
+@media (min-width:901px) {
+  #chronicleGrid > .chronicle-person-card[data-news-lead="arcane-hero-class-lyra"]:first-child > .chronicle-shoulder-art {
+    inset:auto 14% 5% auto;
+    width:57%; height:67%;
+    overflow:visible; mask-image:none;
+  }
+  #chronicleGrid > .chronicle-person-card[data-news-lead="arcane-hero-class-lyra"]:first-child > .chronicle-shoulder-art > img {
+    object-fit:contain; object-position:50% 100%;
+    mask-image:linear-gradient(to bottom,#000 92%,transparent);
+    transform-origin:50% 94%;
+  }
+  #chronicleGrid > .chronicle-person-card[data-news-lead="arcane-hero-class-lyra"]:first-child > .chronicle-copy {
+    z-index:1;
+  }
+}
+@media (prefers-reduced-motion:no-preference) {
+  #chronicleGrid .chronicle-spell-card:not(:first-child) > .chronicle-spell-art {
+    overflow:visible; mask-clip:no-clip; mask-size:100% 118%; mask-position:center bottom; mask-repeat:no-repeat;
+  }
+  #chronicleGrid .chronicle-spell-card:not(:first-child) > .chronicle-spell-art > img {
+    transform-origin:48% 58%;
+    transition:scale 320ms cubic-bezier(.2,.65,.25,1), translate 320ms cubic-bezier(.2,.65,.25,1);
+  }
+  #chronicleGrid .chronicle-spell-card:not(:first-child):focus-visible > .chronicle-spell-art > img {
+    scale:1.07; translate:0 -1%;
+  }
+  @media (min-width:901px) {
+    #chronicleGrid > .chronicle-person-card[data-news-lead="arcane-hero-class-lyra"]:first-child:focus-visible > .chronicle-shoulder-art > img {
+      scale:1.06; translate:0 -1%;
+    }
+  }
+}
+@media (hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference) {
+  #chronicleGrid .chronicle-spell-card:not(:first-child):hover > .chronicle-spell-art > img {
+    scale:1.07; translate:0 -1%;
+  }
+  @media (min-width:901px) {
+    #chronicleGrid > .chronicle-person-card[data-news-lead="arcane-hero-class-lyra"]:first-child:hover > .chronicle-shoulder-art > img {
+      scale:1.06; translate:0 -1%;
+    }
+  }
+}
