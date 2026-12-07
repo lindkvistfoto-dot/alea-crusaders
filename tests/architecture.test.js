@@ -761,7 +761,8 @@ describe("application architecture smoke checks", () => {
     expect(combat).toContain("phase:'initiative'");
     expect(combat).toContain("initiative:pendingInitiative");
     expect(combat).toContain("await combatRollAndApplyInitiative(combatId,{roundNumber:round})");
-    expect(combat).toContain("if(index===0)combatFadeInitiativeDice()");
+    expect(combat).toContain("if(index===0&&!recorded)combatFadeInitiativeDice()");
+    expect(combat).toContain("combatShowInitiativeLegend(entries,{results},{recorded:true})");
     expect(combat).toContain("combatShowDiceHost");
     expect(combat).toContain("duration:780");
     expect(combat).toContain("offset:.94");
