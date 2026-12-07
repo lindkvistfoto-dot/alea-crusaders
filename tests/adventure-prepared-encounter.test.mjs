@@ -38,6 +38,8 @@ it('starts, moves, pauses, resumes and ends a prepared battle without changing e
         name_snapshot text,side text,controller_user_id uuid,q integer,r integer,flying boolean,visible_to_players boolean,
         current_kp integer,max_kp integer,current_psy integer,max_psy integer,movement_max numeric,movement_remaining numeric,
         status text,state jsonb,sort_order integer);
+      create table combat_log(combat_id uuid,campaign_id uuid,round_number integer,phase text,actor_id uuid,
+        event_type text,message text,details jsonb,player_visible boolean);
       create table combat_hexes(combat_id uuid,campaign_id uuid,q integer,r integer,movement_mode text,sight_mode text,movement_cost numeric,notes text);
       create table campaign_combat_scenes(id uuid,campaign_id uuid,map_id uuid);
       create table campaign_combat_scene_hexes(scene_id uuid,q integer,r integer,movement_mode text,sight_mode text,movement_cost numeric,notes text);
@@ -65,6 +67,7 @@ it('starts, moves, pauses, resumes and ends a prepared battle without changing e
     await db.exec(migration('20261206210500_adventure_battle_preparation_per_map.sql'));
     await db.exec(migration('20261206235700_prepared_adventure_raster_plan.sql'));
     await db.exec(migration('20261206235900_start_prepared_adventure_encounter.sql'));
+    await db.exec(migration('20261207063000_stage_prepared_adventure_initiative.sql'));
     await db.exec(`
       create trigger adventure_encounter_session_slot before insert or update of status,session_id,map_id,settings on combat_instances
         for each row execute function private.guard_adventure_encounter_slot();
@@ -94,7 +97,18 @@ it('starts, moves, pauses, resumes and ends a prepared battle without changing e
       delete from combatants where combat_id='${legacy}';
       update combat_instances set status='completed' where id='${legacy}';
       set role authenticated;`);
-    const combat=await start();
+    const staged=()=>query('select open_prepared_adventure_encounter($1,$2,$3,1,null,$4) as id',
+      [campaign,session,detail,JSON.stringify(actors)]).then(rows=>rows[0].id);
+    const combat=await staged();
+    const read=()=>query('select phase,active_actor_id,initiative from combat_instances where id=$1',[combat]).then(r=>r[0]);
+    const roll=(smi={[actors[0].id]:12})=>query('select roll_prepared_adventure_opening_initiative($1,$2) as result',
+      [combat,JSON.stringify(smi)]).then(r=>r[0].result);
+    expect(await read()).toMatchObject({phase:'initiative',active_actor_id:null,initiative:{status:'pending',order:[],results:[]}});
+    await db.exec("set fixture.gm='player'");
+    await expect(roll()).rejects.toThrow(/Endast SL/);
+    await db.exec(`set fixture.gm='${campaign}'`);
+    await expect(roll({[actors[1].id]:99})).rejects.toThrow(/Deltagarna/);
+    expect((await read()).phase).toBe('initiative');
     const raster=(map=detail,fight=combat)=>query('select prepared_adventure_raster_plan($1,$2) as plan',[map,fight]).then(r=>r[0].plan);
     await expect(raster()).rejects.toThrow(/permission denied/);
     await db.exec('reset role; set role service_role');
@@ -108,6 +122,18 @@ it('starts, moves, pauses, resumes and ends a prepared battle without changing e
     expect(await raster()).toBeNull();
     await db.exec(`reset role; update campaign_maps set player_visible=true where id='${detail}'; set role authenticated;`);
     await expect(start()).rejects.toThrow(/öppen strid/);
+    await expect(staged()).rejects.toThrow(/öppen strid/);
+    const receipt=await roll();
+    expect(receipt).toMatchObject({status:'resolved',order:[actors[0].id],results:[{name:'Astrid',smi:12,rank:1}]});
+    expect(receipt.results[0].die).toBeGreaterThanOrEqual(1);
+    expect(receipt.results[0].die).toBeLessThanOrEqual(10);
+    expect(receipt.results[0].total).toBe(12+receipt.results[0].die);
+    expect(await roll({[actors[0].id]:99})).toEqual(receipt);
+    expect(await read()).toMatchObject({phase:'movement',active_actor_id:actors[0].id});
+    await db.exec('reset role');
+    expect(await query('select actor_id,player_visible from combat_log where combat_id=$1',[combat]))
+      .toEqual([{actor_id:actors[0].id,player_visible:true}]);
+    await db.exec('set role authenticated');
     await query('select move_adventure_combatant($1,3,4,8,$2)',[actors[0].id,JSON.stringify([{q:3,r:5}])]);
     await query('select set_adventure_encounter_paused($1,true)',[combat]);
     await query('select set_adventure_encounter_paused($1,false)',[combat]);
