@@ -94,7 +94,7 @@ export async function mountLighting(host, map, readCamera) {
     blurred.width = map.width;
     blurred.height = map.height;
 
-    const roomBlur = new BlurFilter({ strength: 7, quality: 2 });
+    const roomBlur = new BlurFilter({ strength: 1.5, quality: 2 });
     blurred.filters = [roomBlur];
     const unexplored = new Graphics();
     blurred.tint = 0xdddddd;
