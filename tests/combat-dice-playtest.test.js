@@ -18,11 +18,11 @@ it('tints by which side actually rolls, not attack versus defense, and hides pri
  const foe={name_snapshot:'Skelettvakt',side:'enemies',source_type:'monster',visible_to_players:true};
  const hidden={...foe,visible_to_players:false};
  expect(env.combatDicePresentation({kind:'attack',roller:hero,target:foe})).toMatchObject({
-  label:'Färdighetsslag',tone:'hero',themeColor:'#a8b68c',publicRoll:true
+  label:'Färdighetsslag',tone:'hero',themeColor:'#24543d',publicRoll:true
  });
  expect(env.combatDicePresentation({kind:'shield',roller:hero,target:foe})).toMatchObject({label:'Sköldparering',tone:'hero'});
  expect(env.combatDicePresentation({kind:'parry',roller:foe,target:hero,confirmation:true}))
-  .toMatchObject({label:'Parering · kontroll',tone:'enemy',themeColor:'#c48f80'});
+  .toMatchObject({label:'Parering · kontroll',tone:'enemy',themeColor:'#6d2723'});
  expect(env.combatDicePresentation({kind:'damage',roller:foe,target:hero})).toMatchObject({label:'Skada',tone:'enemy'});
  expect(env.combatDicePresentation({kind:'body',roller:foe,target:hero})).toMatchObject({label:'Kroppsdel',tone:'enemy'});
  expect(env.combatDicePresentation({kind:'attack',roller:hidden,target:hero})).toEqual({hidden:true});

@@ -57,7 +57,7 @@ function combatDicePresentation({kind,roller,target,confirmation=false}={},manag
  const publicRoll=roller.visible_to_players!==false&&target?.visible_to_players!==false;
  if(!publicRoll&&!manage)return {hidden:true};
  const tone=roller.side==='enemies'?'enemy':roller.side==='heroes'&&roller.source_type==='character'?'hero':'neutral';
- const themeColor={hero:'#a8b68c',enemy:'#c48f80',neutral:'#d8bd82'}[tone];
+ const themeColor={hero:'#24543d',enemy:'#6d2723',neutral:'#d8bd82'}[tone];
  return {label:label+(confirmation?' · kontroll':''),name:roller.name_snapshot||'Kombatant',tone,themeColor,publicRoll}
 }
 function combatClearDiceTag(){
