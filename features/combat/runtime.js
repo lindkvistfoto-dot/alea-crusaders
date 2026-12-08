@@ -49,7 +49,7 @@ function combatPositionDiceLayer(){
  return true
 }
 const COMBAT_ROLL_LABELS={
- attack:'Färdighetsslag',parry:'Parering',shield:'Sköldparering',damage:'Skada',body:'Kroppsdel',durability:'Sköldens tålighet'
+ magic:'Magi',antimagic:'Antimagi',resist:'Motstånd',fumble:'Fummel',attack:'Färdighetsslag',parry:'Parering',shield:'Sköldparering',damage:'Skada',body:'Kroppsdel',durability:'Sköldens tålighet'
 };
 function combatDicePresentation({kind,roller,target,confirmation=false}={},manage=false){
  const label=COMBAT_ROLL_LABELS[kind];
@@ -189,6 +189,7 @@ async function combatRollDice(specs,label='Slag',description=null){
  outcomeHost?.classList.remove('success','fail','special','perfect','fumble','outcome-show');
  const layer=$('combatDiceLayer'),readout=$('combatDiceReadout');
  if(showDice){
+  if(presentation?.publicRoll)window.aleaShareCombatRoll?.(description,'rolling');
   layer?.classList.add('rolling');
   combatShowDiceTag(presentation,readout,{settled:false});
   if(readout){readout.innerHTML='<b>'+escAttr(label)+'</b><span>Tärningarna rullar…</span>';readout.classList.add('show')}
@@ -221,6 +222,7 @@ async function combatRollDice(specs,label='Slag',description=null){
   const total=rolls.reduce((sum,row)=>sum+row.value,0);
   combatDiceLastRoll={label,rolls,total,expression:combatDiceExpression(rolls)};
   if(showDice){
+   if(presentation?.publicRoll)window.aleaShareCombatRoll?.(description,'result',rolls);
    combatRenderDiceReadout(label,rolls);
    combatShowDiceTag(presentation,readout);
    window.aleaAudio?.play('dice.land');
@@ -1516,11 +1518,11 @@ async function combatResolveAntimagic(actionId,mageId=null,targetId=null,eg=1){
    if(old)await dbJson('combat_actions?id=eq.'+encodeURIComponent(old.id),{method:'PATCH',headers:{'Prefer':'return=minimal'},body:JSON.stringify({...payload,updated_at:new Date().toISOString()})});
    else await dbJson('combat_actions',{method:'POST',headers:{'Prefer':'return=minimal'},body:JSON.stringify({id:reactionId,combat_id:activeCombat.id,campaign_id:centralCampaignId,combatant_id:mage.id,round_number:Number(activeCombat.round_number)||1,sequence:Math.max(0,(Number(mage.state?.initiative_rank)||1)-1),...payload,created_by:activeUser()?.id||null})});
    (typeof window!=='undefined'?window.aleaAudio:null)?.play('magic.cast');
- const fv=Math.max(1,Number(spell.fv)-2*(eg-1)),rolled=await combatExpertRoll('Antimagi · '+mage.name_snapshot,fv),cost=combatMagicPsyCost(rolled.outcome,eg);
+ const fv=Math.max(1,Number(spell.fv)-2*(eg-1)),rolled=await combatExpertRoll('Antimagi · '+mage.name_snapshot,fv,{kind:'antimagic',roller:mage,target:caster}),cost=combatMagicPsyCost(rolled.outcome,eg);
    await combatSpendMagicPsy(mage,cost);
    let resistance=null;
    if(rolled.success){
-    const throwResult=await combatRollDice([{qty:1,sides:20}],'Motstånd · inkommande EG mot Antimagi EG');
+    const throwResult=await combatRollDice([{qty:1,sides:20}],'Motstånd · inkommande EG mot Antimagi EG',{kind:'resist',roller:caster,target:mage});
     const die=Number(throwResult?.rolls?.[0]?.value);if(!Number.isInteger(die)||die<1||die>20)throw new Error('Ogiltigt motståndsslag.');
     resistance=combatAntimagicEgResistance(snapshot.effect_grade,eg,die)
    }
@@ -1695,12 +1697,12 @@ function combatParseSimpleDiceFormula(value){
  const qty=Math.max(1,Math.min(20,Number(match[1])||1)),sides=Number(match[2]);
  return [3,4,6,8,10,20,100].includes(sides)?{qty,sides}:null
 }
-async function combatResolveFumbleParams(rule,weapon){
+async function combatResolveFumbleParams(rule,weapon,description){
  const params={...(rule?.effect_params||{})};
  for(const key of ['count_dice','distance_dice']){
   const spec=combatParseSimpleDiceFormula(params[key]);
   if(!spec)continue;
-  const rolled=await combatRollDice([spec],'Fummel · '+(key==='count_dice'?'antal':'avstånd'));
+  const rolled=await combatRollDice([spec],'Fummel · '+(key==='count_dice'?'antal':'avstånd'),description);
   const value=Number(rolled?.total);
   if(Number.isFinite(value))params[key==='count_dice'?'count':'distance_hex']=value
  }
@@ -1709,7 +1711,7 @@ async function combatResolveFumbleParams(rule,weapon){
   if(category==='thrown'){
    const spec=combatParseSimpleDiceFormula(params.thrown_distance_dice);
    if(spec){
-    const rolled=await combatRollDice([spec],'Fummel · kastvapnets avstånd');
+    const rolled=await combatRollDice([spec],'Fummel · kastvapnets avstånd',description);
     const value=Number(rolled?.total);
     if(Number.isFinite(value))params.distance_hex=value
    }
@@ -1792,18 +1794,19 @@ async function combatApplyFumbleEntries(actor,action,weapon,entries){
  if(patch.movement_remaining!=null)actor.movement_remaining=patch.movement_remaining;
  return{applied:[...new Set(applied)],pending:[...new Set(pending)]}
 }
-async function combatResolveFumbleChain(actor,action,mode,weapon){
+async function combatResolveFumbleChain(actor,action,mode,weapon,target=null){
  const tableKey=combatFumbleTableKey(mode,weapon),entries=[];
  let pendingRolls=1,sequence=0,truncated=false;
  while(pendingRolls>0){
   if(sequence>=20){truncated=true;break}
   pendingRolls--;sequence++;
-  const rolled=await combatRollDice([{qty:1,sides:20}],'Fummel · '+combatFumbleTableLabel(tableKey));
+  const description={kind:'fumble',roller:actor,target};
+  const rolled=await combatRollDice([{qty:1,sides:20}],'Fummel · '+combatFumbleTableLabel(tableKey),description);
   const value=Number(rolled?.rolls?.[0]?.value);
   if(!Number.isInteger(value))throw new Error('Fummelslaget gav inget giltigt T20-resultat.');
   const rule=combatFumbleRule(mode,weapon,value);
   if(!rule)throw new Error('Ingen fummelregel hittades för '+tableKey+' och T20 '+value+'.');
-  const params=await combatResolveFumbleParams(rule,weapon);
+  const params=await combatResolveFumbleParams(rule,weapon,description);
   const entry={
    sequence,table_key:tableKey,roll:value,title:rule.title,effect_text:rule.effect_text,
    effect_type:rule.effect_type,params
@@ -1918,6 +1921,7 @@ async function combatResolveHitLocation(actor,target,attackMode='melee',defenseM
  if(!Number.isInteger(roll))throw new Error('Träffområdesslaget gav inget giltigt resultat.');
  const resolved=combatHitLocationRule(profile,tableKey,roll);
  if(!resolved)return null;
+ if(typeof window!=='undefined')window.aleaShareCombatRoll?.({kind:'body',roller:actor,target},'outcome',[],resolved.row.key);
  // Illustration is visual only; combat dice, hit table and armor are unchanged.
  const declaredAnatomy=String(target?.state?.anatomy_profile||target?.state?.hit_location_profile||'').trim();
  const figureRace=String(target?.state?.race_name||target?.state?.race||'Människa');
@@ -2224,7 +2228,7 @@ async function combatResolveAttackAction(actor,target,action,weapon,attackMode='
  if(attackMode==='melee')(typeof window!=='undefined'?window.aleaAudio:null)?.play('melee.swing');
  (typeof window!=='undefined'?window.aleaSoundboard:null)?.broadcastCue?.('melee.swing');
  let rolled;
- try{rolled=await combatExpertRoll(label,fv,{kind:'attack',roller:actor,target})}
+ try{rolled=await combatExpertRoll(label,fv,{kind:'attack',roller:actor,target,attackMode})}
  catch(error){meleeFx?.stop();throw error}
  meleeFx?.finish(rolled.outcome);
  if(attackMode==='melee'&&!rolled.success){
@@ -2249,7 +2253,7 @@ async function combatResolveAttackAction(actor,target,action,weapon,attackMode='
  if(outcome==='fumble'){
   combatShowOutcomeOverlay(outcome,(weapon?.name||'Vapen')+' · T20 '+rolled.roll+' mot FV '+fv);
   await new Promise(resolve=>setTimeout(resolve,700));
-  result.fumble=await combatResolveFumbleChain(actor,action,attackMode,weapon)
+  result.fumble=await combatResolveFumbleChain(actor,action,attackMode,weapon,target)
  }
  // The attack card is authoritative; avoid a second floating result on normal rolls.
  if(success){
@@ -3189,16 +3193,19 @@ async function loadActiveCombat(combatId=null,{preserveSelectedTarget=false}={})
 }
 // Spelarnas stridsvy följer SL:s Play/Reset utan att visa dolda, förberedda scener.
 let combatPlayerSyncTimer=null,combatPlayerSyncBusy=false;
-async function combatPollPlayerView(){
+let combatPlayerRefreshPending=false;
+async function combatPollPlayerView(force=false){
+ if(force===true)combatPlayerRefreshPending=true;
  if(combatCanManage()||!supabaseSession?.user?.id||!centralCampaignId||
     document.hidden||$('combatPage')?.classList.contains('hidden')||combatPlayerSyncBusy)return;
  combatPlayerSyncBusy=true;
+ const reload=combatPlayerRefreshPending;combatPlayerRefreshPending=false;
  try{
   const cid=encodeURIComponent(centralCampaignId);
   const rows=await dbJson('combat_instances?campaign_id=eq.'+cid+
    '&status=in.(setup,active,paused)&select=id,updated_at,status&order=updated_at.desc&limit=1');
   const newest=rows?.[0]||null;
-  if(String(newest?.id||'')!==String(activeCombat?.id||'')||
+  if(reload||String(newest?.id||'')!==String(activeCombat?.id||'')||
      String(newest?.updated_at||'')!==String(activeCombat?.updated_at||'')||
      String(newest?.status||'')!==String(activeCombat?.status||'')){
    await loadActiveCombat(newest?.id||null,{preserveSelectedTarget:true})
@@ -3217,13 +3224,14 @@ async function combatPollPlayerView(){
    }))await loadActiveCombat(newest.id,{preserveSelectedTarget:true})
   }
  }catch(error){console.warn('Kunde inte uppdatera spelarens stridsvy',error)}
- finally{combatPlayerSyncBusy=false}
+ finally{combatPlayerSyncBusy=false;if(combatPlayerRefreshPending)void combatPollPlayerView()}
 }
 function combatStartPlayerSync(){
  combatStopPlayerSync();
  if(!combatCanManage())combatPlayerSyncTimer=setInterval(combatPollPlayerView,5000)
 }
 function combatStopPlayerSync(){
+ combatPlayerRefreshPending=false;
  if(combatPlayerSyncTimer){clearInterval(combatPlayerSyncTimer);combatPlayerSyncTimer=null}
 }
 async function openCombat(){
@@ -3916,6 +3924,7 @@ async function combatExpertRoll(label,fv,description=null){
    ?expertSkillConfirmationResolution(ctx,confirmationRoll)
    :resolution.fallback
  }
+ if(description&&typeof window!=='undefined')window.aleaShareCombatRoll?.(description,'outcome',[],outcome);
  return{
   roll,confirmation_roll:confirmationRoll,outcome,
   success:['success','special','perfect'].includes(outcome)
@@ -4328,7 +4337,7 @@ async function combatResolveBeskyddarePassage(caster,target,eg){
  if(typeof combatAreaEffects==='undefined'||!Array.isArray(combatAreaEffects)||!combatAreaEffects.length)return {blocked:false,checks:[]};
  const checks=[];
  for(const area of combatBeskyddareCrossings(caster,target)){
-  const dieResult=await combatRollDice([{qty:1,sides:20}],'Beskyddare · passera magispärr');
+  const dieResult=await combatRollDice([{qty:1,sides:20}],'Beskyddare · passera magispärr',{kind:'resist',roller:caster,target});
   const die=Number(dieResult?.rolls?.[0]?.value??dieResult?.total??dieResult?.result);
   if(!Number.isFinite(die))throw Error('Kunde inte läsa motståndsslaget mot Beskyddare.');
   const resistance=combatAntimagicEgResistance(eg,Number(area.parameters?.barrier_eg)||1,die);
@@ -4553,7 +4562,7 @@ async function combatCastManualSpell(actor,action,target=null){
  const spellName=data.spell_name||'Besvärjelse',eg=Math.max(1,Number(data.effect_grade)||1);
  const fv=Math.max(1,(Number(data.spell_fv)||10)-2*(eg-1));
  (typeof window!=='undefined'?window.aleaAudio:null)?.play('magic.cast');
- const rolled=await combatExpertRoll(spellName+' · '+actor.name_snapshot,fv);
+ const rolled=await combatExpertRoll(spellName+' · '+actor.name_snapshot,fv,{kind:'magic',roller:actor,target});
  const cost=combatSpellActualPsyCost(action,rolled.outcome,eg);
  await combatPayForSpell(actor,cost,action);
  const erf=await combatAwardSpellErf(actor,action,rolled.outcome);
@@ -4661,7 +4670,7 @@ async function combatCastStatusSpell(actor,target,action){
   throw new Error('Välj en giltig grundegenskap som finns registrerad på målet.');
  const fv=Math.max(1,(Number(action.source_data.spell_fv)||10)-2*(eg-1));
  (typeof window!=='undefined'?window.aleaAudio:null)?.play('magic.cast');
- const rolled=await combatExpertRoll(spellName+' · '+actor.name_snapshot+' → '+target.name_snapshot,fv);
+ const rolled=await combatExpertRoll(spellName+' · '+actor.name_snapshot+' → '+target.name_snapshot,fv,{kind:'magic',roller:actor,target});
  const cost=combatSpellActualPsyCost(action,rolled.outcome,eg);
  const round=Number(activeCombat.round_number)||1;
  await combatPayForSpell(actor,cost,action);
@@ -4712,7 +4721,7 @@ async function combatCastAreaSpell(actor,action){
  if(!effect)throw new Error('Områdeseffekten finns inte i registret.');
  const fv=Math.max(1,(Number(data.spell_fv)||10)-2*(eg-1));
  (typeof window!=='undefined'?window.aleaAudio:null)?.play('magic.cast');
- const rolled=await combatExpertRoll(data.spell_name+' · '+actor.name_snapshot,fv),cost=combatSpellActualPsyCost(action,rolled.outcome,eg);
+ const rolled=await combatExpertRoll(data.spell_name+' · '+actor.name_snapshot,fv,{kind:'magic',roller:actor}),cost=combatSpellActualPsyCost(action,rolled.outcome,eg);
  await combatPayForSpell(actor,cost,action);
  const erf=await combatAwardSpellErf(actor,action,rolled.outcome);
  const round=Number(activeCombat.round_number)||1,result={cast_round:round,success:rolled.success,
@@ -4766,7 +4775,7 @@ function combatPlaySpellAnimation(caster,victim,action){
 }
 async function combatResolveTestFireball(actor,target,action){
  (typeof window!=='undefined'?window.aleaAudio:null)?.play('magic.cast');
- const spellName=action.source_data?.spell_name||'Eld',eg=Math.max(1,Number(action.source_data?.effect_grade)||1),fv=Math.max(1,(Number(action.source_data?.spell_fv)||10)-2*(eg-1)),rolled=await combatExpertRoll(spellName+' · '+actor.name_snapshot+' → '+target.name_snapshot,fv);
+ const spellName=action.source_data?.spell_name||'Eld',eg=Math.max(1,Number(action.source_data?.effect_grade)||1),fv=Math.max(1,(Number(action.source_data?.spell_fv)||10)-2*(eg-1)),rolled=await combatExpertRoll(spellName+' · '+actor.name_snapshot+' → '+target.name_snapshot,fv,{kind:'magic',roller:actor,target});
  const outcome=rolled.outcome,success=rolled.success,fullDamage=outcome==='special'||outcome==='perfect';
  const result={cast_round:Number(activeCombat.round_number)||1,success,outcome,roll:rolled.roll,confirmation_roll:rolled.confirmation_roll,fv,effect_grade:eg,psy_cost:combatSpellActualPsyCost(action,outcome,eg),spell_name:spellName,attack_mode:'ranged',full_damage:fullDamage,damage_mode:fullDamage?'full':'roll',rule_engine:'expert_skill',hit_resolved:!success};
  if(typeof combatHideMagicResultPopup==='function')combatHideMagicResultPopup();
@@ -7968,6 +7977,7 @@ function renderCombat(){
   const nextSpellList=body.querySelector('.combat-spell-catalog');
   if(nextSpellList)nextSpellList.scrollTop=magicScrollTop;
  }
+ window.aleaLiveBoardRendered?.(combatants);
  renderCombatGmControls();
  requestAnimationFrame(()=>requestAnimationFrame(()=>{combatMapApplyView();combatPositionDiceLayer();combatAnimateCommittedMovement()}))
  void window.aleaRoundGallery?.activate?.(activeCombat,combatActiveActor());
