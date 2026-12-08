@@ -15,6 +15,7 @@ export function mapSignalConfig(campaign){
 
 export function createMapRealtime({
  getCampaign,getToken,isAuthenticated,supabaseUrl,publishableKey,
+ signalTable=MAP_SIGNAL_TABLE,scopeColumn="campaign_id",
  onRefresh=()=>{},onStatus=()=>{},makeSocket=url=>new WebSocket(url),
  clock=()=>Date.now(),timers={setInterval:(...args)=>globalThis.setInterval(...args),clearInterval:id=>globalThis.clearInterval(id)}
 }){
@@ -66,7 +67,7 @@ export function createMapRealtime({
  }
  function applySignal(row){
   if(!state.connected||!authorized()||state.scope!==scope()||
-    row?.campaign_id!==state.scope)return false;
+    row?.[scopeColumn]!==state.scope)return false;
   const rev=Number(row.revision);
   if(!Number.isSafeInteger(rev)||rev<0)return false;
   if(rev>state.revision){
@@ -94,7 +95,7 @@ export function createMapRealtime({
   }
   if(frame.topic===topic(state.scope)&&frame.event==='postgres_changes'){
    const data=frame.payload?.data;
-   if(data?.schema==='public'&&data?.table===MAP_SIGNAL_TABLE&&
+   if(data?.schema==='public'&&data?.table===signalTable&&
      (data.type==='INSERT'||data.type==='UPDATE')){
     applySignal(data.record);
    }
@@ -108,7 +109,7 @@ export function createMapRealtime({
   const campaign=scope(),token=getToken();
   let url,config;try{
    url=galadrielSocketUrl(supabaseUrl,publishableKey);
-   config=mapSignalConfig(campaign);
+   config={...mapSignalConfig(campaign),table:signalTable,filter:scopeColumn+"=eq."+campaign};
   }catch(_){emitStatus('Reservsynk · Realtime saknas');return false}
   let ws;try{ws=makeSocket(url)}catch(_){reconnect();return false}
   state.socket=ws;state.scope=campaign;state.sessionToken=token;
