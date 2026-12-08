@@ -451,6 +451,33 @@
   }
   .alea-app-header .landing-route-nav #landingHomeNavBtn {display:none}
 }
+/* Fit Home and all twelve desktop destinations, including Administration,
+   inside the actual banner. Keep the 104px fallback above for older browsers.
+   Allow 16px around Home, eleven 6px gaps and 2px for rounding. */
+@media(min-width:901px) {
+  @supports (width:1cqi) {
+    .alea-app-header > .bar {
+      container-type:inline-size;
+      --alea-icon-size:var(--adventure-nav-size,clamp(48px,calc((100cqi - 84px) / 13),104px));
+    }
+    .alea-app-header > .bar .alea-toolstrip {
+      min-height:var(--alea-icon-size);
+      padding-left:calc(var(--alea-icon-size) + 16px);
+    }
+    .alea-app-header > .bar .alea-toolstrip > .btn.alea-nav-art {
+      flex-basis:var(--alea-icon-size)!important;
+      min-width:var(--alea-icon-size)!important;
+      min-height:var(--alea-icon-size)!important;
+    }
+    .alea-app-header > .bar .alea-toolstrip > .btn.alea-nav-art,
+    .alea-app-header > .bar .alea-banner-home-link,
+    .alea-app-header > .bar .alea-banner-home-link > img.alea-banner-home-icon {
+      width:var(--alea-icon-size)!important;
+      height:var(--alea-icon-size)!important;
+    }
+  }
+}
+
 @media(max-width:700px) {
   .alea-app-header .alea-toolstrip > .btn.alea-nav-art {
     flex:none;
