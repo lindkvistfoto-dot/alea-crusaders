@@ -1,5 +1,7 @@
 import {validatePair} from './validation.mjs';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const LIVE_PROJECT_URL='https://wbmosmkirsitkonejzpg.supabase.co';
+const LIVE_ORIGINS=new Set(['https://alea-crusaders.pages.dev','https://lindkvistfoto-dot.github.io']);
 const DEV_PROJECT_URL='https://wkiuyklzzroavclnsxna.supabase.co';
 const DEV_FIXED_ORIGINS=new Set(['https://lindkvistfoto-dot.github.io']);
 // Cloudflare Pages preview URLs can have nested labels. Keep the match anchored
@@ -9,8 +11,9 @@ export function createVerifyHandler({env,decode,fetcher=fetch}){
  return async request=>{
   const origin=request.headers.get('Origin')||'';
   const allowed=(env('HERMES_ALEA_ALLOWED_ORIGINS')||'').split(',').map(x=>x.trim()).filter(Boolean);
-  // The deployed GitHub Pages app and previews for this Pages project are DEV-only
-  // exceptions. Authentication and target authorization remain mandatory.
+  // Only the two deployed web origins are built in on LIVE. Preview aliases
+  // belong to DEV. A successful preflight grants no access to an upload job.
+  if(env('SUPABASE_URL')===LIVE_PROJECT_URL && LIVE_ORIGINS.has(origin))allowed.push(origin);
   if(env('SUPABASE_URL')===DEV_PROJECT_URL && (DEV_FIXED_ORIGINS.has(origin)||DEV_PAGES_ORIGIN.test(origin)))allowed.push(origin);
   const cors={'Access-Control-Allow-Origin':allowed.includes(origin)?origin:'null','Access-Control-Allow-Methods':'POST, OPTIONS','Access-Control-Allow-Headers':'authorization,apikey,content-type','Vary':'Origin'};
   const reply=(body,status=200)=>new Response(JSON.stringify(body),{status,headers:{...cors,'Content-Type':'application/json'}});
