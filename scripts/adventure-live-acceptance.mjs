@@ -2,6 +2,7 @@
 // and the physical dice result are fixtures. SQL permissions have separate tests.
 import assert from 'node:assert/strict';
 import {randomUUID as uuid} from 'node:crypto';
+import {mapSignalConfig} from '../features/map/realtime.js';
 
 export async function verifyLiveEncounter(browser,origin,probe=null){
   const map={id:uuid(),width:1535,height:1024,name:'Kandra',image_url:''};
@@ -13,7 +14,8 @@ export async function verifyLiveEncounter(browser,origin,probe=null){
     q:4+i*4,r:4,movement_max:12,movement_remaining:12,state:{initiative_rank:i+1,smi:12}}));
   if(probe){
     assert.equal(new URL(origin).hostname,'127.0.0.1');
-    assert.equal(probe.fight,'c9bdb0d2-986d-439d-067a-0cb3fd666f27');
+    assert.equal(probe.fight,'c6204268-7835-4775-b539-1037a198482d');
+    mapSignalConfig(probe.fight); // Fail early if the legacy signal would silently fall back to polling.
     fight.id=probe.fight;
     fight.campaign_id='bb40ffad-3691-5335-a47e-0d35f0cda7d8';
     fight.session_id='cded19ec-cdcc-b065-4122-a861558aa833';
@@ -76,6 +78,17 @@ export async function verifyLiveEncounter(browser,origin,probe=null){
       };
     });
     const page=await ctx.newPage();
+    if(probe&&!gm){
+      let changes=0;
+      page.on('websocket',socket=>socket.on('framereceived',({payload})=>{
+        if(typeof payload!=='string')return;
+        try{
+          const frame=JSON.parse(payload);
+          if(frame.event==='postgres_changes'&&frame.payload?.data?.table==='adventure_live_signals')changes++;
+        }catch{/* Other transports can use binary frames. */}
+      }));
+      page.on('close',()=>console.log('Encounter change notifications received',changes));
+    }
     await page.goto(origin);await page.waitForFunction(()=>window.aleaEnterEmbeddedEncounter);
     await page.evaluate(({gm,map,fight,actors})=>{
       const frame=document.createElement('iframe');

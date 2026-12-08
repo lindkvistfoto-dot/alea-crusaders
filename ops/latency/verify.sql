@@ -2,7 +2,7 @@
 begin;
 select kandra.assert_dev(kandra.campaign());
 do $$
-declare f uuid:=kandra.id('latency-fight-v1'); a uuid:=kandra.id('latency-1');
+declare f uuid:=kandra.id('latency-fight-v54'); a uuid:=kandra.id('latency-1');
  b uuid:=kandra.id('latency-2'); h uuid:=kandra.id('latency-3');
  u uuid:=kandra.id('user-magiker'); v uuid:=kandra.id('user-tjuv');
  prefix text:='alea-cues:'||f||':'; n int;

@@ -44,7 +44,7 @@ export async function verifyLiveEncounter(browser,origin,fixture){
       if(i>=3)rows.push(samples);
       if(i===2)console.log('Warmup',samples);
       if(i>=3&&rows.slice(-3).length===3&&rows.slice(-3).every(row=>row.every(x=>!x)))throw Error('No visible results');
-      await delay(110);
+      await delay(500);
     }
     const all=rows.flat().filter(Boolean),complete=rows.filter(r=>r.every(Boolean)&&new Set(r.map(x=>x.revision)).size===1);
     const summary={rounds:count,complete:complete.length,missing:count*players.length-all.length,

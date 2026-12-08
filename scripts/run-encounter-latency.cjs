@@ -22,7 +22,7 @@ async function run(){
     const auth=await response.json();
     sessions[role]={uid:auth.user.id,token:auth.access_token};
   }
-  const fixture={sessions,fight:'c9bdb0d2-986d-439d-067a-0cb3fd666f27',
+  const fixture={sessions,fight:'c6204268-7835-4775-b539-1037a198482d',
     actor:'990d295d-a7d2-f19e-d391-6c48a46048f8',target:'bd38404f-a6a3-001c-a44a-47e4242c89d8'};
   const browser=await chromium.launch({executablePath:process.env.CHROME_BIN,
     args:['--disable-background-timer-throttling','--disable-renderer-backgrounding','--disable-backgrounding-occluded-windows']});

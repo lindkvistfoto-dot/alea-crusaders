@@ -40,7 +40,9 @@ Spelarens inbäddade stridsvy har en lokal ringbuffert med de 200 senaste mätni
 
 Första pilotprovet med tre spelarvyer gav 100 av 100 kompletta slag, median 102 ms och P95 119 ms till sista spelaren. I första kartprovet saknades mätningar för två av 30 skadehändelser. Vid högre belastning återkom luckor och ett prov avbröts av ett misslyckat nätanrop. De serierna underkändes. Arbetet ledde till separat bokföring av visad och sparad skada, spårning av markörer från omläsning och bevarad kartgeometri under omläsning.
 
-### Kontrollerade serier med sex spelarvyer
+### Isolerad direktleverans med sex spelarvyer
+
+Den första provstridens deterministiska id var giltigt i PostgreSQL men uppfyllde inte den äldre signalprenumerationens krav på UUID-variant. Direktkanalen och den periodiska kontrollen fungerade. Det isolerar direktleveransen men lämnar samspelet med den äldre signalen oprövat i just dessa serier. Vi bytte därför id i provet, lade till en formatkontroll och räknar nu mottagna ändringssignaler per klient.
 
 Alla tider är millisekunder. Median, P95 och max avser den sista spelarvyn. Sista kolumnen mäter spridningen mellan första och sista vyn för samma händelse.
 
@@ -58,7 +60,19 @@ Alla 600 tärningsvisningar kom via den privata kanalen. Median från mottagning
 
 Bygget och samtliga 2 516 tester i ordinarie CI-urval passerade lokalt. Ett separat webbläsarprov simulerade ett tillfälligt loggfel och verifierade att spelaren därefter fick en böjd rörelse, rätt slag, skada och nästa tur via reservvägen. I DEV godkändes anslutning till egen privat kanal och nekades till en annan spelares kanal. SQL-provet för synlighet och medlemskap passerade med rollback.
 
-Alla fyra händelsetyper klarade de föreslagna tidsgränserna. I den första serien var det ett av 30 turbyten som tog 490 ms och P95 låg endast 2 ms under gränsen. Se [PR #1216](https://github.com/lindkvistfoto-dot/alea-crusaders/pull/1216) för reservprovet med avsiktligt bortkopplade direktmeddelanden och dess uppmätta tider. Underlaget räcker för fortsatt DEV-prov. Det ger ingen garanti för ett helt spelmöte.
+Alla fyra händelsetyper klarade de föreslagna tidsgränserna. I den första serien var det ett av 30 turbyten som tog 490 ms och P95 låg endast 2 ms under gränsen. Underlaget räcker för fortsatt DEV-prov. Det ger ingen garanti för ett helt spelmöte.
+
+### När båda signalvägarna saknas
+
+Med direktmeddelanden avsiktligt stoppade i samma första provstrid fick den periodiska kontrollen ensam hämta resultaten. Alla 30 slag nådde alla sex vyer. Median för en enskild visning blev 3 536 ms. P95 till sista vyn blev 4 886 ms och P95 mellan första och sista vyn blev 2 200 ms. Det liknar fördröjningen vid spelbordet men fastställer inte orsaken under spelmötet. Provet skickade nästa slag strax efter att samtliga fått det föregående, vilket påverkar var i femsekundersintervallet nästa slag hamnar.
+
+### Omprov med normalt strids-id
+
+Med normalt strids-id tog alla sex klienterna emot varsin ändringssignal för alla 30 slag och tre uppvärmningsslag. Vi blockerade bara de privata direktmeddelandena. Alla 180 mätta resultat kom fram via den ordnade läsningen. Median till sista spelaren blev 512 ms, P95 645 ms och max 673 ms. P95 mellan spelarna blev 336 ms. Inget av de 30 slagen nådde hela gruppen inom 300 ms.
+
+Detta ger tre olika driftlägen att skilja på i en framtida SL-panel. En spelare kan få direktmeddelanden, vara hänvisad till signal och läsning eller enbart få periodiska uppdateringar. Visa den senast bekräftade leveransen per spelare och hur gammal den är. Ett inaktivt spelbord behöver särskilda provmeddelanden för att skilja tystnad från avbrott.
+
+Se [PR #1216](https://github.com/lindkvistfoto-dot/alea-crusaders/pull/1216) för kompletterande resultat med båda kanalerna aktiva. I dessa prov är pausen efter varje komplett slag 500 ms och efter varje karthändelse 2 000 ms.
 
 ## Kör om i DEV
 
