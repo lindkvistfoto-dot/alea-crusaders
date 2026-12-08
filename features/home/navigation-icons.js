@@ -59,7 +59,7 @@
     if(banner)banner.setAttribute('aria-current',active==='landingHomeNavBtn'?'page':'false');
     const hub=document.getElementById('mobileHubMenu');
     if(hub){
-      for(const id of ['shopNavBtn','alchemyNavBtn','innNavBtn','academyNavBtn','journalNavBtn']){
+      for(const id of ['shopNavBtn','alchemyNavBtn','innNavBtn','academyNavBtn']){
         const button=hub.querySelector('button[data-mobile-target="'+id+'"]');
         if(button)button.dataset.navActive=String(id===active);
       }

@@ -27,10 +27,63 @@ dialog.className='explorer-image-viewer';dialog.setAttribute('aria-label','Helbi
 dialog.innerHTML='<button type="button" aria-label="Stäng helbild">Stäng</button><img alt="">';
 document.body.append(dialog);
 const fullImage=dialog.querySelector('img');
+const player=document.createElement('video'),playStatus=document.createElement('p');
+player.controls=true;player.playsInline=true;player.hidden=true;
+playStatus.className='eg-play-status';playStatus.setAttribute('role','status');playStatus.hidden=true;
+dialog.append(player,playStatus);
+let clipRequest=null,clipUrl='';
+function stopClip(){
+ clipRequest?.abort();clipRequest=null;
+ player.onerror=null;player.pause();
+ if(player.hasAttribute('src')){player.removeAttribute('src');player.load();}
+ player.removeAttribute('poster');
+ if(clipUrl)URL.revokeObjectURL(clipUrl);
+ clipUrl='';player.hidden=true;playStatus.hidden=true;fullImage.hidden=false;
+ dialog.setAttribute('aria-label','Helbild');
+}
+async function clipBlob(id,poster,signal){
+ const body=JSON.stringify({p_campaign:centralCampaignId,p_clip:id,p_poster:poster});
+ const request=accept=>authFetch('/rest/v1/rpc/read_location_clip',{
+  method:'POST',body,signal,cache:'no-store',headers:dbHeaders({Accept:accept})
+ });
+ let res=await request('application/octet-stream');
+ // Older REST configurations may only offer JSON for bytea.
+ if(res.status===406)res=await request('application/json');
+ if(!res.ok)throw Error('Kunde inte hämta filmen.');
+ let bytes;
+ if(res.headers.get('content-type')?.includes('application/json')){
+  const hex=await res.json();
+  if(!hex?.startsWith('\\x')||hex.length%2)throw Error('Filmen är inte tillgänglig.');
+  bytes=new Uint8Array((hex.length-2)/2);
+  for(let i=0;i<bytes.length;i++)bytes[i]=parseInt(hex.slice(2+2*i,4+2*i),16);
+ }else bytes=await res.arrayBuffer();
+ if(!bytes.byteLength)throw Error('Filmen är inte tillgänglig.');
+ return new Blob([bytes],{type:poster?'image/jpeg':'video/mp4'});
+}
+async function showMedia(row,url,play=false){
+ stopClip();
+ dialog.setAttribute('aria-label',row.source==='clip'?row.title:'Helbild');
+ if(!dialog.open)dialog.showModal();
+ if(row.source!=='clip'){fullImage.src=url;fullImage.alt=row.title||'Bild';return;}
+ fullImage.hidden=true;player.hidden=false;player.poster=url;player.setAttribute('aria-label',row.title);
+ playStatus.textContent='Hämtar film …';playStatus.hidden=false;
+ const request=clipRequest=new AbortController();
+ const valid=()=>request===clipRequest&&dialog.open;
+ const failed=()=>{if(valid()){playStatus.textContent='Filmen kunde inte spelas upp. Stäng och försök igen.';playStatus.hidden=false;}};
+ try{
+  const blob=await clipBlob(row.picture,false,request.signal);
+  if(!valid())return;
+  player.onerror=failed;
+  player.src=clipUrl=URL.createObjectURL(blob);playStatus.hidden=true;
+  // A remote presentation never starts sound. Native controls remain available on mobile.
+  if(play)await player.play().catch(()=>{});
+ }catch{failed();}
+}
 dialog.querySelector('button').onclick=()=>dialog.close();
 dialog.onclick=e=>{if(e.target===dialog)dialog.close();};
 dialog.onclose=()=>{
  if(dialog.open)return;
+ stopClip();
  fullImage.removeAttribute('src');
  const fallback=control('full').disabled?null:control('full');
  if(!root.hidden)(returnFocus?.isConnected?returnFocus:fallback)?.focus({preventScroll:true});
@@ -74,11 +127,11 @@ async function load(row){
  }).catch(()=>{if(media.get(row.id)===entry)media.delete(row.id);return '';});
  return entry.task;
 }
-function openPicture(){
+function openPicture(play=false){
  if(mainImage.hidden || !mainImage.getAttribute('src'))return;
  fullscreenThumb=null;
- fullImage.src=mainImage.src;fullImage.alt=mainImage.alt;
- if(!dialog.open)dialog.showModal();
+ const row=rows().find(r=>r.id===selected);
+ if(row)void showMedia(row,mainImage.src,play);
 }
 function paintThumbControls(){
  const byId=new Map(rows().map(row=>[row.id,row]));
@@ -93,7 +146,7 @@ function paintThumbControls(){
   check.disabled=!!job;
   const cast=tile.querySelector('[data-do="cast"]');
   cast.disabled=!row.visible||!!job;
-  cast.title=row.visible?'Visa i spelarnas delningsram':'Dela bilden först';
+  cast.title=row.visible?'Visa i spelarnas delningsram':row.source==='clip'?'Dela filmen först':'Dela bilden först';
   tile.querySelector('.eg-shared-mark').hidden=!row.visible;
  }
 }
@@ -103,8 +156,7 @@ async function openThumbnail(row, focus){
  if(!url||token!==previewRequest||stamp!==scope||!rows().some(r=>r.id===row.id&&r.version===row.version))return;
  returnFocus=focus;
  fullscreenThumb={id:row.id,version:row.version};
- fullImage.src=url;fullImage.alt=row.title||'Bild';
- if(!dialog.open)dialog.showModal();
+ void showMedia(row,url,true);
 }
 function openRequested(){
  if(requestedWindow&&(!windowValid||windowValid()))openPicture();
@@ -122,6 +174,9 @@ function paintSelected(){
   control('full').disabled=true;return;
  }
  $('.eg-stage').hidden=false;
+ const film=r.source==='clip';
+ control('full').classList.toggle('eg-film',film);
+ control('full').setAttribute('aria-label',film?'Spela '+r.title:'Öppna bilden i helskärm');
  const current=r.id+'|'+(r.version||'');
  if(shown===current){if(requestedWindow && !mainImage.hidden)openRequested();return;}
  shown=current;mainImage.hidden=true;mainImage.removeAttribute('src');empty.hidden=false;empty.textContent='Hämtar bilden …';
@@ -156,6 +211,10 @@ function thumbnail(row,manager=false){
  const tile=document.createElement('div'),b=document.createElement('button'),img=document.createElement('img');
  tile.className='eg-photo';tile.dataset.photo=row.id;
  b.type='button';b.className='eg-photo-open';b.dataset.id=row.id;b.setAttribute('aria-label',row.title);b.title=row.title;
+ if(row.source==='clip'){
+  b.classList.add('eg-film');b.setAttribute('aria-label','Film · '+row.title);
+  b.title='Film · '+row.title;
+ }
  img.alt='';b.append(img);tile.append(b);
  if(manager&&row.source){
   const check=document.createElement('input');
@@ -180,6 +239,7 @@ function sync(mapClickId){
  holder.classList.toggle('explorer-gallery-panel',enabled);
  const current=authenticated?[centralCampaignId,activeUser().id,manage(),adventurePlayerPreview].join('|'):'';
  if(current!==scope){release();scope=current;}
+ if(clipRequest&&dialog.open&&!usable())dialog.close();
  if(!enabled)return;
  const mapId=activeCampaignMap?.id||'';
  const available=rooms(), selectedOnMap=available.find(r=>r.id===mapSelectedAreaId)?.id||'';
@@ -223,9 +283,17 @@ async function refreshRoom(id=galleryAreaId){
  const token=++roomRequest;
  const valid=()=>token===roomRequest&&stamp===scope&&key===roomKey&&area()?.id===id&&!root.hidden;
  try{
-  const pictures=await window.readExplorerRoomPhotos(target);
+  // Fetch only identifiers here. Posters are cached by clip ID and playback is on demand.
+  const path='campaign_location_clips?select=id,title,player_visible&campaign_id=eq.'+
+   encodeURIComponent(centralCampaignId)+'&location_id=eq.'+encodeURIComponent(target.location_id)+'&order=title,id';
+  const [pictures,clips]=await Promise.all([
+   window.readExplorerRoomPhotos(target),dbJson(path).catch(()=>null)
+  ]);
   if(!valid())return;
   const incoming=pictures.filter(r=>manage()||r.player_visible===true).map(r=>pictureRow(r));
+  for(const clip of clips||[]){
+   if(manage()||clip.player_visible===true)incoming.push(pictureRow({...clip,source:'clip'}));
+  }
   pendingRoom=false;galleryFailed=false;roomRows=incoming;paintPhotos();
  }catch{
   if(valid()){roomRows=[];pendingRoom=false;galleryFailed=true;paintPhotos();}
@@ -233,6 +301,8 @@ async function refreshRoom(id=galleryAreaId){
 }
 function pictureRow(row,read=window.readExplorerImageBlob){
  const source=row.source||'legacy';
+ if(source==='clip')return {id:'room:clip:'+row.id,picture:row.id,source,visible:row.player_visible===true,
+  title:row.title||'Platsfilm',version:row.id,read:()=>clipBlob(row.id,true)};
  return {id:'room:'+source+':'+row.id,picture:row.id,source,visible:row.player_visible===true,title:row.title||'Platsbild',
   version:(row.storage_bucket||'campaign-location-assets')+'/'+row.storage_path,read:()=>read(row)};
 }
@@ -276,7 +346,8 @@ async function command(action,row){
    const current=roomRows.find(r=>r.id===row.id);
    if(current)current.visible=job.desired;
   }
-  $('.eg-result').textContent=action==='share'?'Bilden är delad.':action==='revoke'?'Bilden är inte längre delad.':'Bilden visas i spelarnas delningsram.';
+  const item=row.source==='clip'?'Filmen':'Bilden';
+  $('.eg-result').textContent=item+(action==='share'?' är delad.':action==='revoke'?' är inte längre delad.':' visas i spelarnas delningsram.');
   await refreshRoom(a.id);
  }catch(error){if(scope===stamp&&area()?.id===a.id)$('.eg-result').textContent=error.message||'Bildåtgärden misslyckades. Försök igen.';}
  finally{if(pending.get(row.id)===job){pending.delete(row.id);paintThumbControls();}}
@@ -307,7 +378,7 @@ root.onclick=e=>{
   if(action==='thumb-full'){void openThumbnail(row,button);return;}
   selected=row.id;paintSelected();void command('frame',row);return;
  }
- if(action==='full'){returnFocus=button;openPicture();}
+ if(action==='full'){returnFocus=button;openPicture(true);}
  else if(action==='info'){$('.eg-info').hidden=!$('.eg-info').hidden;}
  else if(action==='follow'){void goToActiveCampaignMap();}
  else if(action==='free' && activeCampaignMap){adventureRequestedMap={campaign:centralCampaignId,id:activeCampaignMap.id};sync();picker.focus();}
