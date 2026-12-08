@@ -46,6 +46,9 @@ jobs:
         with:
           version: 2.122.0
 
+      - name: Test the scoped operator without LIVE access
+        run: python3 -m unittest discover -s scripts/olympia -p test_live_outdoor_ambient.py
+
       - name: Check or apply the one guarded outdoor lighting migration
         env:
           LIVE_DATABASE_URL: ${{ secrets.ALEA_PRODUCTION_DATABASE_URL }}
