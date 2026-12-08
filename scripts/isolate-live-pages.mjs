@@ -6,9 +6,9 @@ const root = resolve(process.argv[2] || '');
 const indexPath = join(root, 'index.html');
 if (!existsSync(indexPath)) throw new Error(`LIVE Pages root is missing ${indexPath}`);
 
-// OLYMPIA is available under /dev after the DEV tree is copied there. Remove
-// every top-level LIVE copy and its navigation/iframe entry points.
-for (const path of ['olympia', 'olympia-v2', 'olympia-mini']) {
+// The combined Pages site keeps development tools under /dev. Strip any
+// copies that came from main, including the standalone Kandra test runner.
+for (const path of ['olympia', 'olympia-v2', 'olympia-mini', 'scripts/kandra']) {
   rmSync(join(root, path), { recursive: true, force: true });
 }
 
