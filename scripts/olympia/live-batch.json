@@ -1,8 +1,11 @@
 {
-  "base": "0f7ecff009f5739c90c90f28d782b75c91de6ff5",
+  "base": "99e8c638243a23102e57bc305045cc1e7e0aa5a4",
   "files": {
-    "20261204171959_live_chronicle_draft_targets.sql": "ceaac7f3aa5232621a1248ca346e5cf81cf8772d0fd6d11816c18c305b4b694e",
-    "20261204172000_chronicle_bane_badge_rule_links.sql": "67e1e294bbc687a6cf32116c6b02d32362b6b0a6f9b663e26fdc6675ee2325c1",
-    "20261206083500_chronicle_mitt_i_plymen.sql": "87d0041030da22df5c57a4ebd92f6172a991bed1c2c50436b547063ff23b4646"
+    "20261123224005_arcane_living_objects.sql": "44124d6b3d09264d333a2b450888e8b0a0804089d288c07387d7c7d4f1588522",
+    "20261123233629_object_library_collections.sql": "5ff7cba7fa1fd94b0ac405f68731e924cf51db6a0c9c121061e6c619bdc8c192",
+    "20261124054541_map_object_hermes.sql": "cdda98483a6810f74b5372f0da724883fdbe639061bc1d0e044f7ca7c6dabb39",
+    "20261124064237_hermes_alea_object_image_dimensions.sql": "6bae48d2f8fea14c04ff2a605c4c0839361141c28d2bbd079850977ee60ff70b",
+    "20261124223537_object_factory_categories.sql": "26b6c92d547773b57b936bc690eb7a9e60bfb03494eb994bc3c4cc8e1380d545",
+    "20261208110000_live_summon_pose_target.sql": "4d143172a30cf3028a97e9da22424aefbd32526b2d24a93274bd06fe2a6dd2de"
   }
 }
