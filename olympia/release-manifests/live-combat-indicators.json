@@ -1,0 +1,15 @@
+{
+  "schema": "olympia-image-promotion/v1",
+  "images": [
+    {
+      "asset_key": "arcane-combat-defeated-bronze-shield-v1",
+      "webp_path": "hermes/system-asset/arcane-combat-defeated-bronze-shield-v1/ab96c1da7e09d389cf4cf4f99de91c0b25f8d5cb2a472de66e8d3ea249322c89.webp",
+      "webp_sha256": "ab96c1da7e09d389cf4cf4f99de91c0b25f8d5cb2a472de66e8d3ea249322c89",
+      "webp_bytes": 457696,
+      "width": 1254,
+      "height": 1254,
+      "alpha": true,
+      "target_kind": "system"
+    }
+  ]
+}

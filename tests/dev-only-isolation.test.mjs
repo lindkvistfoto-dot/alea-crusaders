@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
 
-describe('DEV-only OLYMPIA isolation',()=>{
+describe('DEV-only tool isolation',()=>{
   const html=read('index.html');
   const vite=read('vite.config.js');
   const deployment=read('.github/workflows/deploy-pages-live-dev.yml');
@@ -29,7 +29,7 @@ describe('DEV-only OLYMPIA isolation',()=>{
     expect(trigger).not.toMatch(/- development\b/);
   });
 
-  it('removes DEV-only bootstraps and OLYMPIA files while retaining the /dev copy',()=>{
+  it('removes DEV-only bootstraps, Kandra and OLYMPIA files while retaining the /dev copy',()=>{
     const root=mkdtempSync(join(tmpdir(),'alea-pages-'));
     try {
       writeFileSync(join(root,'index.html'),'<script src="./dev-storage-scope.js?v=test"></script><button data-dev-only-tool="olympia">OLYMPIA</button><section data-dev-only-tool="olympia"><iframe src="./olympia-v2/"></iframe></section>');
@@ -37,7 +37,13 @@ describe('DEV-only OLYMPIA isolation',()=>{
         mkdirSync(join(root,path),{recursive:true});
         writeFileSync(join(root,path,'index.html'),'tool');
       }
+      for (const path of ['scripts/kandra','dev/scripts/kandra']) {
+        mkdirSync(join(root,path),{recursive:true});
+        writeFileSync(join(root,path,'runner.cjs'),'DEV runner');
+      }
       execFileSync(process.execPath,[new URL('../scripts/isolate-live-pages.mjs',import.meta.url).pathname,root]);
+      expect(existsSync(join(root,'scripts/kandra'))).toBe(false);
+      expect(readFileSync(join(root,'dev/scripts/kandra/runner.cjs'),'utf8')).toBe('DEV runner');
       const liveHtml=readFileSync(join(root,'index.html'),'utf8');
       expect(liveHtml).not.toMatch(/OLYMPIA|data-dev-only-tool|olympia-v2|dev-storage-scope\.js/i);
       expect(existsSync(join(root,'olympia-v2'))).toBe(false);

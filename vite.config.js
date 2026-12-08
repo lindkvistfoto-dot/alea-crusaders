@@ -42,6 +42,11 @@ export default defineConfig({
   base: "./",
   publicDir: false,
   plugins: [
+    // Combat creates these URLs at runtime, outside Vite's import graph.
+    copyStaticTree("alea-copy-combat-actions", "assets/combat-actions", "assets/combat-actions"),
+    copyStaticTree("alea-copy-slashes", "assets/combat/slashes", "assets/combat/slashes"),
+    copyStaticTree("alea-copy-round-default", "assets/combat/round-hero-battle-pilot.avif", "assets/combat/round-hero-battle-pilot.avif"),
+    copyStaticTree("alea-copy-preparation-hourglass", "assets/combat/frames/preparation-hourglass-1sr.webp", "assets/combat/frames/preparation-hourglass-1sr.webp"),
     copyStaticTree("alea-copy-legacy", "legacy", "legacy"),
     copyStaticTree("alea-copy-features", "features", "features"),
     {

@@ -28,6 +28,51 @@ const complete=(race,gender)=>{
  return p.map(part=>({race_id:race,gender,body_part:part,image_path:'figure/11111111-1111-4111-8111-111111111111.webp'}));
 };
 
+const flush=()=>new Promise(resolve=>setImmediate(resolve));
+function hydration(records,storage){
+ const window={},classes=new Set(['combat-hit-art-pending']);
+ const img={isConnected:true,dataset:{hitRace:'Skelett',hitGender:'Man',hitPart:'head'},
+  naturalWidth:0,naturalHeight:0,style:{setProperty(){}},parentElement:{style:{getPropertyValue(){return ""}},classList:{
+   toggle(key,on){if(on)classes.add(key);else classes.delete(key)},
+   remove(key){classes.delete(key)}
+  }}};
+ runInNewContext(load('features/combat/hit-figures.js'),{window,console:{warn(){}},
+  dbJson:async()=>records,mapStorageFetch:storage,URL:{createObjectURL:()=> 'blob:skeleton'}});
+ const root={querySelectorAll:()=>[img]};
+ return {img,classes,hydrate:()=>window.aleaHitFigures.hydrate(root)};
+}
+it('hides generic anatomy until the skeleton art actually loads, even across rerenders',async()=>{
+ expect(loadRenderer().combatHitLocationFigureHtml({key:'head'})).toContain('combat-hit-art-pending');
+ expect(load('src/styles/app.css')).toContain('.combat-hit-art-pending > .combat-hit-model-stage');
+ let resolve,reads=0;
+ const {img,classes,hydrate}=hydration(complete('skelett','male'),()=>{
+  reads++;return new Promise(done=>{resolve=done});
+ });
+ await hydrate();await hydrate();
+ expect(reads).toBe(1);
+ expect(classes.has('combat-hit-art-pending')).toBe(true);
+ resolve({ok:true,blob:async()=>({type:'image/webp'})});await flush();
+ expect(img.src).toBe('blob:skeleton');
+ expect(classes.has('combat-hit-art-pending')).toBe(true);
+ img.onload();
+ expect([...classes]).toEqual(['combat-hit-art-loaded']);
+});
+it('shows the anatomical fallback when the catalog has no pack or asset retrieval fails',async()=>{
+ const absent=hydration([],()=>{throw new Error('unexpected fetch')});
+ await absent.hydrate();
+ expect([...absent.classes]).toEqual([]);
+ const failed=hydration(complete('skelett','male'),async()=>({ok:false,status:404}));
+ await failed.hydrate();await flush();
+ expect([...failed.classes]).toEqual([]);
+});
+it('ignores a late image load for a detached target',async()=>{
+ let resolve;
+ const {img,classes,hydrate}=hydration(complete('skelett','male'),()=>new Promise(done=>{resolve=done}));
+ await hydrate();img.isConnected=false;
+ resolve({ok:true,blob:async()=>({type:'image/webp'})});await flush();
+ expect(img.src).toBeUndefined();
+ expect(classes.has('combat-hit-art-loaded')).toBe(false);
+});
 describe('Shared race/gender hit-location image packs',()=>{
  it('renders race, gender, and hit area within unchanged anatomical fallback camera',()=>{
   const window=loadRenderer();

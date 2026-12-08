@@ -7,7 +7,7 @@ const css=readFileSync(new URL('../src/styles/app.css',import.meta.url),'utf8');
 
 const mapStart=runtime.indexOf('function renderCombatMap(){');
 const mapEnd=runtime.indexOf('// Stridsdeltagare bär sitt porträtt',mapStart);
-const cardStart=runtime.indexOf('function combatantCard(');
+const cardStart=runtime.indexOf('function combatPublicVitals(');
 const cardEnd=runtime.indexOf('/* Kombatantdetaljer:',cardStart);
 if(mapStart<0||mapEnd<mapStart||cardStart<0||cardEnd<cardStart){
  throw new Error('Combat map or participant renderer not found');

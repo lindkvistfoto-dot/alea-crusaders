@@ -279,5 +279,15 @@
  function prepareAdventureToken(...args){
   return (root.aleaAdventureRuntimeKind==='prepared'?preparePreparedAdventureToken:prepareClassicAdventureToken)(...args);
  }
- root.aleaCombatPaperDollMap=Object.freeze({render,load,renderAdventureToken,prepareAdventureToken,renderMapToken,loadMapTokens,prepareMapToken});
+
+ // The embedded encounter passes only the public HERMES cutout for
+ // an authorised, placed summon. It does not expose the private NPC portrait.
+ function renderEncounterSummon(path,width){
+  if(!/^hermes\/battle-pose-cutout\/[a-f0-9-]{36}\/[a-f0-9]{64}\.webp$/.test(path||'') ||
+    !Number.isFinite(width) || width<=0)return '';
+  const src=SUPABASE_URL+'/storage/v1/object/public/alea-hermes-public/'+path;
+  return '<g class="combat-paper-doll-universal" data-summon-pose="" pointer-events="none">'+
+   mapArt(src,-width*.42,-width*.035,width*.84,width*1.06)+'</g>';
+ }
+ root.aleaCombatPaperDollMap=Object.freeze({render,load,renderEncounterSummon,renderAdventureToken,prepareAdventureToken,renderMapToken,loadMapTokens,prepareMapToken});
 })(globalThis);
