@@ -9,6 +9,8 @@ import re, shutil
 a=Path('live')
 d=Path('dev-core')
 base='features/map/'
+# Use the same stand-alone Hero Class cutout in exploration and the embedded encounter.
+shutil.copyfile(d/'features/combat/paper-doll-map.js',a/'features/combat/paper-doll-map.js')
 files=('adventure-battle-setup.js adventure-battle-setup.css adventure-detail-maps.js adventure-encounter.js adventure-encounter-camera.js adventure-tactical-readability.js adventure-encounter-party.js adventure-mode-status.js adventure-panels.js living-hex.js adventure-hex.js adventure-figures.css campaign-figure-sources.js').split()
 for n in files:
     shutil.copyfile(d/base/n,a/base/n)
