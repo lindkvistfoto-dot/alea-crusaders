@@ -33,7 +33,16 @@ describe('LIVE migration history recovery', () => {
     const historical = new Set(manifest.historical_migrations.map((migration) => migration.active_marker.split('/').at(-1)));
     const expected = [...historical, ...manifest.pending_candidate_migrations].sort();
     expect(activeFiles).toEqual(expected);
-    expect(manifest.pending_candidate_migrations).toHaveLength(30);
+    expect(manifest.pending_candidate_migrations).toHaveLength(48);
+    const combat = await readFile(resolve(root, 'ops/ares/SHA256SUMS'), 'utf8');
+    expect(createHash('sha256').update(combat).digest('hex')).toBe('06daf14bd69292f4577cfcc59fa30c5a342dbdd5d68d169a61c49ad47fb3d071');
+    const combatSql = combat.trim().split('\n').filter(line => line.endsWith('.sql'));
+    expect(combatSql).toHaveLength(18);
+    for (const entry of combatSql) {
+      const [sha, path] = entry.split(/\s+/);
+      expect(manifest.pending_candidate_migrations).toContain(path.split('/').at(-1));
+      expect(createHash('sha256').update(await readFile(resolve(root, path))).digest('hex')).toBe(sha);
+    }
     const productMigrations = [
       ['20261206110800_campaign_presentation.sql', '08353a5c8b2fd65b9390a4add86463dd3e778cd9264c8c11ecfef92226ddbc56'],
       ['20261206212500_create_campaign_from_admin.sql', '3bfd1054220f286a788a7b4392d0e946ce3aa71b06e48ecaedce090705c75258'],

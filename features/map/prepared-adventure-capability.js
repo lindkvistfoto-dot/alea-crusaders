@@ -4,7 +4,7 @@
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const capability = 'read_prepared_adventure_capability';
 
-export function createAdventureModuleLoader({read, loadClassic, loadPrepared, isCurrent, timeout = 3000}) {
+export function createAdventureModuleLoader({read, loadClassic, loadPrepared, isCurrent, timeout = 12000}) {
   let pending;
   return (scope) => pending ??= (async () => {
     if (!scope?.authenticated || !uuid.test(scope.campaign) || !isCurrent(scope.campaign,scope)) return loadClassic();

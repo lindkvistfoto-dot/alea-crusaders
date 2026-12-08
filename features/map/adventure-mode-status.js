@@ -1,7 +1,7 @@
 // Read only the current encounter namespace. Resolving names through the
 // viewer's already authorized map list avoids exposing private map titles.
-export function campaignEncounterQuery(campaign, session) {
-  return 'combat_instances?campaign_id=eq.'+encodeURIComponent(campaign)+
+export function campaignEncounterQuery(campaign, session, gm=false) {
+  return (gm?'combat_instances':'adventure_player_encounters')+'?campaign_id=eq.'+encodeURIComponent(campaign)+
     '&session_id=eq.'+encodeURIComponent(session)+
     '&settings->>origin=eq.adventure&status=in.(active,paused)&select=id,campaign_id,session_id,map_id,status,phase,round_number,opening:settings->opening_initiative&order=updated_at.desc&limit=12';
 }

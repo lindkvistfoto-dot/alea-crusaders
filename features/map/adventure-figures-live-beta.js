@@ -237,7 +237,7 @@ function renderModes(v) {
 function refreshModeEncounters(v) {
   if(!desktopModes.matches||!v?.session||v.modeReading)return;
   const session=v.session,campaign=v.campaign;
-  const job=dbJson(campaignEncounterQuery(campaign,session),{headers:{'x-client-info':'alea-adventure-combat'}});
+  const job=dbJson(campaignEncounterQuery(campaign,session,v.gm),{headers:{'x-client-info':'alea-adventure-combat'}});
   v.modeReading=job;
   void job.then(rows=>{
     if(view===v && v.session===session && v.modeReading===job){v.modeEncounters=rows;renderModes(v);}

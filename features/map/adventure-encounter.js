@@ -10,7 +10,7 @@ const headers={'x-client-info':clientInfo};
 const scope=v=>'campaign_id=eq.'+v.campaign+'&map_id=eq.'+v.map.id+'&session_id=eq.'+v.session;
 const separateFight=row=>row?.position_scope==='battle';
 export async function currentEncounter(v){
-  const rows=await dbJson('combat_instances?campaign_id=eq.'+v.campaign+'&session_id=eq.'+v.session+
+  const rows=await dbJson((v.gm?'combat_instances':'adventure_player_encounters')+'?campaign_id=eq.'+v.campaign+'&session_id=eq.'+v.session+
     '&or=(map_id.eq.'+v.map.id+',settings->>position_scope.eq.battle)&settings->>origin=eq.adventure'+
     '&status=in.(active,paused)&select=id,status,map_id,phase,round_number,opening:settings->opening_initiative,position_scope:settings->>position_scope&order=updated_at.desc&limit=1',{headers});
   return rows[0]||null;
@@ -392,12 +392,13 @@ export async function enterEmbeddedEncounter(){
         if(!visible.length)return Promise.resolve([]);
         path+='&visible_to_players=eq.true&source_instance_key=in.('+visible.join(',')+')';
       }
-      if(path.startsWith('combat_instances?') && path.includes('select=id,updated_at,status')){
+      if(path.startsWith('combat_instances?'))path='adventure_player_encounters'+path.slice('combat_instances'.length);
+      if(path.startsWith('adventure_player_encounters?') && path.includes('select=id,updated_at,status')){
         const rows=await original(path,{...options,headers:{...options.headers,...headers}});
         void context.observeEncounter?.(rows[0]||null);
         return rows;
       }
-      if(path.startsWith('combat_instances?') && path.includes('select=*')){
+      if(path.startsWith('adventure_player_encounters?') && path.includes('select=*')){
         const safeColumns='id,name,map_id,campaign_id,session_id,status,round_number,phase,active_actor_id,active_responder_id,updated_at,rows:settings->rows,hex_scale:settings->hex_scale';
         const rows=await original(path.replace('select=*','select='+safeColumns),{...options,headers:{...options.headers,...headers}});
         return rows.map(row=>({...row,settings:{rows:row.rows,hex_scale:row.hex_scale}}));

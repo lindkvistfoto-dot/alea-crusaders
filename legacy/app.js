@@ -1284,6 +1284,14 @@ async function deleteRuleShield(id){
 
 async function readCentralCampaign(){
  const rows=await dbJson('campaigns?select=id,name,created_by&order=created_at.asc');
+ // A direct campaign link must never silently open a different game.
+ const requested=typeof window.URLSearchParams==='function'
+   ?new window.URLSearchParams(window.location?.search||'').get('campaign'):null;
+ if(requested!==null){
+  const match=rows.find(row=>row.id===requested);
+  if(!match)throw Error('Kampanjen saknas eller är inte tillgänglig för det här kontot.');
+  return match;
+ }
  return rows.find(x=>x.name==='Skelettbyns Hemlighet')||rows[0]||null;
 }
 // News only receives image fields from a successful central roster SELECT for
