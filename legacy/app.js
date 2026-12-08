@@ -3526,7 +3526,7 @@ async function loadCampaignMaps(loadViewed=true){
  const version=adventureReadVersion;
  if(!centralCampaignId){campaignMaps=[];campaignActiveMapId=null;setCampaignMapData(null,[]);return}
  await loadCampaignMapRole();
- const modern=(window.aleaAdventureRuntimeKind==='prepared'),playerRead=modern&&!adventureCanManage();
+ const modern=(globalThis.aleaAdventureRuntimeKind==='prepared'),playerRead=modern&&!adventureCanManage();
  const mapsQuery='campaign_maps?campaign_id=eq.'+encodeURIComponent(centralCampaignId)
   +(playerRead?'&player_visible=eq.true':'')+'&select=id,campaign_id,site_id,name,'
   +(playerRead?'':'image_path,')+'width,height,player_visible,first_activated_at,last_activated_at,sort_order'
