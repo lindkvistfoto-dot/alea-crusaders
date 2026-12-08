@@ -7852,3 +7852,6 @@ body:has(#home:not(.hidden)) #aleaSoundboard{display:none!important}
  .combat-map-svg .combat-indicator-loss{animation-name:combat-kp-loss-still}
  @keyframes combat-kp-loss-still{0%,55%{opacity:1}100%{opacity:0}}
 }
+
+/* Only one turn badge while the full board catches up with the private cue. */
+.combat-map-svg:has([data-direct-turn]) .combat-token-group:not(:has([data-direct-turn])) :is(.combat-active-turn-aura,.combat-active-turn-outline,.combat-active-turn-badge){visibility:hidden}

@@ -1,3 +1,4 @@
+import {directChannel,cueGate} from './adventure-direct.js';
 import {createMapRealtime} from './realtime.js';
 import {figureTravel,landFigure} from './living-hex.js';
 
@@ -41,10 +42,10 @@ export function liveTravel({now=()=>performance.now(),reduced=()=>false,motion})
     },
     move(id,cells){
       const base=anchors.get(id);
-      if(!base||!grid||cells.length<2||reduced())return;
+      if(!base||!grid||cells.length<2||reduced())return false;
       let t=tracks.get(id);
       if(t&&!same(t.cells.at(-1),cells[0])){drop(id);t=null;}
-      if(!t&&!same(base.cell,cells[0]))return;
+      if(!t&&!same(base.cell,cells[0]))return false;
       if(!t||now()>=t.start+t.duration){
         t?.animation?.cancel();
         t={start:now(),duration:0,cells:[cells[0]],times:[0]};
@@ -54,15 +55,16 @@ export function liveTravel({now=()=>performance.now(),reduced=()=>false,motion})
       for(const cell of cells.slice(1)){
         t.cells.push(cell);t.duration+=step;t.times.push(t.duration);
       }
-      paint(id);
+      paint(id);return true;
     },
     clear(){for(const id of tracks.keys())drop(id);anchors.clear();}
   };
 }
 
-// A socket message is just a wake-up. A single ordered read drains bursts,
-// retries missed messages on reconnect and skips history when joining a fight.
-export function liveReader({read,deliver,reload,available}){
+// Private cues can paint immediately. The ordered reader reconciles missed
+// events and board state and skips history when first joining a fight.
+export function liveReader({read,deliver,reload,available,ready=()=>true}){
+  const gate=cueGate(deliver);
   let generation=0,cursor=null,state=null,busy=false,again=false,started=false;
   async function refresh(){
     if(!started||!available())return;
@@ -74,38 +76,49 @@ export function liveReader({read,deliver,reload,available}){
         again=false;
         const batch=await read(cursor);
         if(current!==generation||!available()||!batch)return;
+        if(cursor!==null&&!ready())return;
         if(cursor!==null){
-          for(const event of batch.events)if(event.revision>cursor){
-            deliver(event);cursor=event.revision;
-          }
+          for(const event of batch.events)gate.accept(event,'read');
           if(state!==batch.state)reload();
         }
-        cursor=batch.revision;state=batch.state;
+        cursor=batch.revision;state=batch.state;gate.commit(cursor);
       }while(again);
     }catch(error){console.warn('Stridens direktsynk försöker igen',error);}
     finally{if(current===generation)busy=false;}
   }
-  return {refresh,start(){started=true;return refresh();},
-    stop(){generation++;started=busy=again=false;cursor=state=null;}};
+  return {refresh,push(event){
+      if(!started||!available())return;
+      if(event.kind==='dice'||event.kind==='move'){
+        if(gate.needsRead(event.previous)){void refresh();return;}
+        gate.accept(event,'push');
+      }else if(event.kind==='loss'||event.kind==='turn')deliver(event,'push');
+      // Keep authoritative state moving even if the change subscription fails.
+      if(event.kind!=='dice')void refresh();
+    },start(){started=true;return refresh();},
+    stop(){gate.reset();generation++;started=busy=again=false;cursor=state=null;}};
 }
 
-export function encounterStream({id,read,deliver,reload,available,token,url,key}){
-  const reader=liveReader({read,deliver,reload,available});
+export function encounterStream({id,read,deliver,reload,available,token,url,key,user,status,ready}){
+  const reader=liveReader({read,deliver,reload,available,ready});
   const socket=createMapRealtime({
     getCampaign:()=>id,getToken:token,isAuthenticated:()=>Boolean(token()),
     supabaseUrl:url,publishableKey:key,signalTable:'adventure_live_signals',scopeColumn:'encounter_id',
     onRefresh:reader.refresh
   });
-  let timer;
+  let timer,close;
   return {
     async start(){
       clearInterval(timer);
       timer=setInterval(reader.refresh,5000);
+      close?.();
+      if(user?.()&&token())try{
+        close=directChannel({url,key,token,user,id,status,receive:reader.push,reconcile:reader.refresh});
+      }catch{status?.('FALLBACK');}
       socket.start();
       await reader.start();
     },
     refresh:reader.refresh,
-    stop(){clearInterval(timer);socket.stop();reader.stop();}
+    stop(){clearInterval(timer);close?.();close=null;socket.stop();reader.stop();}
   };
 }
 
@@ -116,19 +129,19 @@ export function liveDice(layer,reduced){
   const clear=()=>{clearTimeout(timer);card?.remove();card=last=null;};
   function show(event,actors,present){
     const actor=actors.get(event.actor),target=actors.get(event.target);
-    if(!actor||(event.target&&!target))return;
+    if(!actor||(event.target&&!target))return false;
     const d=event.data;
     const presentation=present({kind:d.kind,roller:actor,target,confirmation:d.confirmation},false);
-    if(!presentation?.label||presentation.hidden)return;
+    if(!presentation?.label||presentation.hidden)return false;
     const outcome={success:'Lyckat',fail:'Misslyckat',perfect:'Perfekt',special:'Särskilt',fumble:'Fummel',
       head:'Huvud',chest:'Bröstkorg',abdomen:'Mage',left_arm:'Vänster arm',right_arm:'Höger arm',
       left_leg:'Vänster ben',right_leg:'Höger ben'}[d.outcome];
     if(d.stage==='outcome'){
       if(last?.actor===event.actor&&last?.data.kind===d.kind&&outcome){
         card.lastElementChild.textContent=outcome;
-        clearTimeout(timer);timer=setTimeout(clear,3000);
+        clearTimeout(timer);timer=setTimeout(clear,3000);return true;
       }
-      return;
+      return false;
     }
     if(last?.data.stage==='result'){
       recent.push({actor:last.actor,target:last.target,text:card.firstElementChild.textContent+' · '+
@@ -163,7 +176,7 @@ export function liveDice(layer,reduced){
       card.append(line);setTimeout(()=>line.remove(),entry.until-performance.now());
     }
     card.append(result);layer.append(card);
-    timer=setTimeout(clear,rolling?12000:3000);
+    timer=setTimeout(clear,rolling?12000:3000);return true;
   }
   return {show,clear(){recent.length=0;clear();},restrict(actors){
     if([...recent,last].some(e=>e&&(!actors.has(e.actor)||(e.target&&!actors.has(e.target))))){recent.length=0;clear();}
