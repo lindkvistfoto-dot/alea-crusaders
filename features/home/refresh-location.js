@@ -15,7 +15,8 @@
  let pending=null,armed=false,started=false,characterId='',characterTab='grund';
  try{
   const state=JSON.parse(sessionStorage.getItem(KEY)||'null');
-  if(state?.v===1&&PAGES.has(state.page))pending=state;
+  // Olympia opens only by request. Old same-tab snapshots must not reopen it.
+  if(state?.v===1&&PAGES.has(state.page)&&!(state.page==='admin'&&state.adminSection==='olympia'))pending=state;
  }catch(_){}
  const main=document.querySelector('main');
  const sections=()=>Array.from(main?.querySelectorAll(':scope > section[id]')||[]);
@@ -35,7 +36,10 @@
   const state={v:1,page,scrollY:Math.max(0,Math.round(window.scrollY||0))};
   if(page==='shopPage')
    state.alchemy=!!document.getElementById('shopPage')?.classList.contains('shop-alchemy');
-  if(page==='admin')state.adminSection=adminSection();
+  if(page==='admin'){
+   state.adminSection=adminSection();
+   if(state.adminSection==='olympia')return {v:1,page:'landing',scrollY:0};
+  }
   if(page==='view'&&characterId){
    state.characterId=characterId;
    state.characterTab=TABS.has(characterTab)?characterTab:'grund';

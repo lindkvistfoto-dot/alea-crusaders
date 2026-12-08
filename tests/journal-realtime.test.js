@@ -46,14 +46,11 @@ describe('compact clickable journal entries',()=>{
  const entry={id:'row-abc',event_type:'combat',title:'Attack mot skelett',
   message:'Resultat: träff. 12 KP skada.',outcome:'success',actor_name:'Astrid',
   player_visible:true,created_at:'2026-10-09T21:00:00Z'};
- it('renders a compact feed button that opens the right journal entry',()=>{
-  const row=render(entry,true);
-  expect(row).toContain('data-journal-open="row-abc"');
-  expect(row).not.toContain('Resultat: träff');
-  expect(row).toContain('Attack mot skelett');
-  expect(row).toContain('Lyckat');
-  expect(row).toContain('aria-label="Öppna i journalen');
-  expect(source).toContain("jGet('journalLatest').addEventListener('click'");
+ it('only mounts the full campaign journal and its navigation',()=>{
+  expect(source).not.toContain('id="journalFeed"');
+  expect(source).not.toContain('id="journalLatest"');
+  expect(source).toContain('id="journalPage"');
+  expect(source).toContain("jGet('journalNavBtn').addEventListener('click',jOpen)");
  });
  it('keeps full text hidden until the entry is expanded',()=>{
   const row=render(entry);
@@ -74,7 +71,7 @@ describe('compact clickable journal entries',()=>{
    .not.toContain('<script>');
   expect(source).toContain("jState.openRowId='';jRender()");
   expect(source).toContain("jGet('journalAll').addEventListener('click'");
-  expect(source).toContain('filtered.map(r=>jRow(r,false))');
+  expect(source).toContain('filtered.map(jRow)');
   expect(source).toContain("jState.openRowId=jState.openRowId===id?'':id");
   expect(source).toContain("onRefresh:jRefresh");
   expect(css).toContain('.journal-row-trigger{');

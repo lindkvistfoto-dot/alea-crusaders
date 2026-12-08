@@ -1,4 +1,6 @@
 @import "./chronicle.css";
+/* Do not flash the legacy extras as the signed-in news edition hydrates. */
+#landing:has(#chronicleGrid:empty) .chronicle-gallery {display:none}
 
 /* Alea Crusaders v0.35.62 — cinematic start page */
 .landing-route-nav{display:flex;align-items:center;gap:5px;flex:0 0 auto}
