@@ -51,6 +51,7 @@
   "20261207063000_stage_prepared_adventure_initiative.sql",
   "20261207074000_play_current_adventure_battle_map.sql",
   "20261207193100_campaign_suite_publish_gate.sql",
+  "20261208004137_live_kartakademin_outdoor_ambient.sql",
   "20261208061000_adventure_player_scope.sql",
   "20261208061100_prepared_adventure_capability.sql",
   "20261208063031_adventure_raster_service_columns.sql"
