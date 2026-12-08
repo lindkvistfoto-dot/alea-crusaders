@@ -4,9 +4,8 @@ project_id = "alea-crusaders"
 major_version = 17
 
 [functions.hermes-alea]
-# The handler validates the caller's Bearer token with Auth and checks ownership
-# of the upload job. Disable only the gateway precheck so browser OPTIONS
-# preflights can reach the handler; it rejects the preflight before user code.
-verify_jwt = false
+# Match the deployed LIVE gateway. OPTIONS reaches the handler, which checks
+# the exact browser origin and validates the caller and job on every POST.
+verify_jwt = true
 entrypoint = "./functions/hermes-alea/index.ts"
 static_files = ["./functions/hermes-alea/magick.wasm"]

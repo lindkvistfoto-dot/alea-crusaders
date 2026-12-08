@@ -60,3 +60,25 @@ describe('HERMES ALEA CORS preflight',()=>{
     expect(response.headers.get('Access-Control-Allow-Origin')).toBe(origin);
   });
 });
+
+describe('LIVE verifier web origins',()=>{
+  const env=envFor({SUPABASE_URL:'https://wbmosmkirsitkonejzpg.supabase.co'});
+  const request=(origin,method='OPTIONS')=>new Request('https://supabase.test/functions/v1/hermes-alea',{
+    method,headers:{Origin:origin},
+  });
+  const handler=createVerifyHandler({env,fetcher:()=>{throw Error('No upstream call expected')}});
+  it.each(['https://alea-crusaders.pages.dev','https://lindkvistfoto-dot.github.io'])(
+    'accepts preflight but still requires authentication for %s',async origin=>{
+      const response=await handler(request(origin));
+      expect(response.status).toBe(204);
+      expect(response.headers.get('Access-Control-Allow-Origin')).toBe(origin);
+      expect(response.headers.get('Vary')).toBe('Origin');
+      expect((await handler(request(origin,'POST'))).status).toBe(401);
+    });
+  it.each(['https://development.alea-crusaders.pages.dev','https://alea-crusaders.pages.dev.invalid',
+    'https://other.github.io','http://alea-crusaders.pages.dev','null'])('rejects %s',async origin=>{
+      const response=await handler(request(origin));
+      expect(response.status).toBe(403);
+      expect(response.headers.get('Access-Control-Allow-Origin')).toBe('null');
+    });
+});

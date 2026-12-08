@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['supabase/functions/hermes-alea/validation.mjs']
+    paths: ['supabase/functions/hermes-alea/handler.mjs']
 permissions:
   contents: read
 jobs:
@@ -30,17 +30,6 @@ jobs:
         run: node scripts/hermes-alea-prepare-edge.mjs
       - name: Validate packaged binary
         run: python3 -c "from pathlib import Path; p=Path('supabase/functions/hermes-alea/magick.wasm'); assert p.is_file() and p.stat().st_size > 100000"
-      - name: Keep the current LIVE gateway JWT requirement on the automatic release
-        if: github.event_name == 'push'
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          path = Path('supabase/config.toml')
-          source = path.read_text()
-          prefix, section = source.split('[functions.hermes-alea]', 1)
-          assert 'verify_jwt = false' in section.split('\n[', 1)[0]
-          path.write_text(prefix + '[functions.hermes-alea]' + section.replace('verify_jwt = false', 'verify_jwt = true', 1))
-          PY
       - name: Deploy isolated Edge Function (does not enable uploads)
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
