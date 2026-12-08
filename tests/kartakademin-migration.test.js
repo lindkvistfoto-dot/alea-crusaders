@@ -99,7 +99,11 @@ it('keeps map settings and party position changes atomic and protects access by 
     const candidate = readFileSync(new URL('fixtures/live-outdoor-ambient-candidate.sql',import.meta.url),'utf8');
     const canonical = body => body.trim().replace(/;$/, '').trim();
     expect(canonical(candidate)).toBe(canonical(sqlDef.replace("'darkness',config->'darkness'", "'darkness',case when config->>'environment'='outdoor' then '0'::jsonb else config->'darkness' end")));
-    await db.exec(candidate);
+    const ambientMigration = readFileSync(new URL('../supabase/migrations/20261208004137_live_kartakademin_outdoor_ambient.sql',import.meta.url),'utf8');
+    const rollback = readFileSync(new URL('fixtures/live-outdoor-ambient-rollback.sql',import.meta.url),'utf8');
+    await db.exec(ambientMigration);
+    expect(canonical((await db.query("select pg_get_functiondef('public.read_campaign_map_academy_player(uuid)'::regprocedure) ddl")).rows[0].ddl)).toBe(canonical(candidate));
+    await expect(db.exec(ambientMigration)).rejects.toThrow(/drift/);
     await db.exec("set role authenticated; set test.role = 'gm'");
     const indoor = {...config, lightingModel:'painted', geometry:[visible,surface(3,7),surface(13,18),surface(8,9),{...visible,face:null}]};
     await save(2, [], {...indoor,environment:'outdoor'});
@@ -114,6 +118,10 @@ it('keeps map settings and party position changes atomic and protects access by 
     await db.exec("set test.role = 'outsider'");
     expect((await render()).rows).toEqual([{ data: null }]);
     expect((await db.query('select configuration from campaign_map_academy')).rows).toEqual([]);
+    await db.exec('reset role');
+    await db.exec(rollback);
+    expect((await db.query("select pg_get_functiondef('public.read_campaign_map_academy_player(uuid)'::regprocedure) ddl")).rows[0].ddl).toBe(sqlDef);
+    await expect(db.exec(rollback)).rejects.toThrow(/drift/);
     await db.exec("reset role; set role anon");
     await expect(db.query('select configuration from campaign_map_academy')).rejects.toThrow(/permission denied/);
     await expect(render()).rejects.toThrow(/permission denied/);
