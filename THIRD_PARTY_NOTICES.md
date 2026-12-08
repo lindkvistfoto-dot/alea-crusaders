@@ -61,3 +61,12 @@ PixiJS 8.15.0 is used for WebGL rendering in Kartakademin.
 
 Project: https://github.com/pixijs/pixijs
 License: MIT, distributed with the package.
+
+## 3D Dice — deterministic initiative playback
+
+`@3d-dice/dice-box-threejs` 0.0.12 renders saved initiative results. The
+module and its bundled Three.js and cannon-es code are loaded only when this
+animation is used. It is not the random roller for attacks and defense.
+
+Project: https://github.com/3d-dice/dice-box-threejs
+License: MIT, distributed with the package.

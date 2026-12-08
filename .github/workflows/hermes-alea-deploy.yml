@@ -1,14 +1,11 @@
 name: HERMES ALEA – deploy verifier
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths: ['supabase/functions/hermes-alea/handler.mjs']
 permissions:
   contents: read
 jobs:
   deploy:
-    if: github.repository == 'lindkvistfoto-dot/alea-crusaders' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.actor == 'lindkvistfoto-dot' && github.triggering_actor == 'lindkvistfoto-dot' && github.run_attempt == 1))
+    if: github.repository == 'lindkvistfoto-dot/alea-crusaders' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:

@@ -193,14 +193,16 @@
  }
 
  function apply(){
+  // CSS variables can resolve relative paths against the bundled stylesheet.
+  const artUrl=chosenUrl&&document.baseURI?new URL(chosenUrl,document.baseURI).href:chosenUrl;
   // Keep the attack panel artwork synchronized with the current combatant's
   // personal background (or the stable library fallback for this encounter).
   document.querySelectorAll('#combatPage .combat-shell-live .combat-mini-attack').forEach(el=>{
-   if(chosenUrl)el.style.setProperty('--alea-attack-illustration','url('+JSON.stringify(chosenUrl)+')');
+   if(chosenUrl)el.style.setProperty('--alea-attack-illustration','url('+JSON.stringify(artUrl)+')');
    else el.style.removeProperty('--alea-attack-illustration');
   });
   document.querySelectorAll('.combat-turn-panel').forEach(el=>{
-   if(chosenUrl)el.style.setProperty('--alea-round-illustration','url('+JSON.stringify(chosenUrl)+')');
+   if(chosenUrl)el.style.setProperty('--alea-round-illustration','url('+JSON.stringify(artUrl)+')');
    else el.style.removeProperty('--alea-round-illustration');
    if(chosenFocus){
     el.style.setProperty('--alea-round-focus-x',chosenFocus.x+'%');

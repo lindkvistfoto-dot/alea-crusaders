@@ -1,6 +1,5 @@
 // SVG-only presentation for the embedded combat map. Its parent discovery mask
 // and the existing hit targets still own visibility and interaction.
-const blocked='adventure-combat-terrain-blocked';
 const difficult='adventure-combat-terrain-difficult';
 const colors={heroes:'#8cdda0',enemies:'#ff795f',neutral:'#7ec9ff'};
 
@@ -11,16 +10,12 @@ export function adventureTacticalReadability({gm=false,isPlayerFigure=()=>false}
    if(!Number.isFinite(size)||size<=0)return '';
    const unit=size*.18;
    return '<defs>'+
-    '<pattern id="'+blocked+'" patternUnits="userSpaceOnUse" width="'+unit+'" height="'+unit+'" patternTransform="rotate(42)">'+
-     '<rect width="'+unit+'" height="'+unit+'" fill="#17181a" fill-opacity=".29"/>'+
-     '<path d="M 0 0 V '+unit+'" stroke="#b6b9b8" stroke-opacity=".5" stroke-width="'+(unit*.38)+'"/>'+
-    '</pattern>'+
     '<pattern id="'+difficult+'" patternUnits="userSpaceOnUse" width="'+unit+'" height="'+unit+'">'+
      '<circle cx="'+(unit*.5)+'" cy="'+(unit*.5)+'" r="'+(unit*.12)+'" fill="#f3bf62" fill-opacity=".73"/>'+
     '</pattern></defs>';
   },
   terrain(cell,wall,points){
-   const key=wall||cell.movement_mode==='blocked'?blocked:cell.movement_mode==='difficult'?difficult:null;
+   const key=!wall&&cell.movement_mode==='difficult'?difficult:null;
    return key?'<polygon class="adventure-combat-terrain-pattern" points="'+points+'" fill="url(#'+key+')" pointer-events="none" aria-hidden="true"/>':'';
   },
   outline(actor,points,turn){

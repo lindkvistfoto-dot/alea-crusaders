@@ -17,8 +17,8 @@ function fixture(){
  const character={_dbId:'db-char',roundBackgroundFocus:{x:34,y:66}};
  const window={matchMedia:()=>({matches:true})};
  const ctx={
-  window,console,Math,chars:[character],
-  document:{querySelectorAll:selector=>selector==='.combat-turn-panel'?[{style}]:[]}
+  window,console,Math,URL,chars:[character],
+  document:{baseURI:"https://example.test/alea-crusaders/",querySelectorAll:selector=>selector==='.combat-turn-panel'?[{style}]:[]}
  };
  runInNewContext(gallery,ctx);
  return {actor,character,style,window};
@@ -27,6 +27,7 @@ describe('Justera utsnittet i Runda',()=>{
  it('använder rollpersonens sparade fokus i stridsvyn',async()=>{
   const {actor,style,window}=fixture();
   await window.aleaRoundGallery.activate({id:'battle',settings:{}},actor);
+  expect(style.setProperty).toHaveBeenCalledWith('--alea-round-illustration','url("https://example.test/alea-crusaders/assets/combat/round-hero-battle-pilot.avif")');
   expect(style.setProperty).toHaveBeenCalledWith('--alea-round-focus-x','34%');
   expect(style.setProperty).toHaveBeenCalledWith('--alea-round-focus-y','66%');
  });

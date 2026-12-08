@@ -12,7 +12,7 @@ it('does not use one-handed sword pose when gripped with two hands',()=>{
  const equipment={weaponClass:'ovriga_svard',handling:'1-2H',grip:'2H',hasShield:false,hasWeapon:true};
  expect(poses.resolve(equipment,['standard','enhandssvard','ovriga_svard']).poseId).toBe('ovriga_svard');
 });
-it('renders main hand first and shield arm second',()=>{
- expect(runtime).toContain("hand('rightHand','Huvudhand')+hand('leftHand','Sköldarm')");
+it('renders the physical right hand before the left without assuming the shield side',()=>{
+ expect(runtime).toContain("hand('rightHand','Höger hand')+hand('leftHand','Vänster hand')");
  expect(runtime).not.toContain("hand('leftHand','Vänster hand')+hand('rightHand','Höger hand')");
 });

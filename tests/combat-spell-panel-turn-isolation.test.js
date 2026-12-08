@@ -30,7 +30,7 @@ function view(current,action,previous=spell()){
   combatants:[lyra,johan,foe],
   combatSelectedTargetId:null,
   combatActiveActor:()=>current,
-  combatChosenAction:()=>action,
+  combatChosenAction:()=>action,combatActions:action?[action]:[],
   combatLatestResolvedSpellAction:()=>{legacyFallbackCalls++;return previous},
   combatActionDefinition:a=>a?{key:a.source_data?.action_key}:null,
   combatSpellArtworkForAction:()=>({path:'',x:50,y:50,zoom:100}),
@@ -43,7 +43,7 @@ function view(current,action,previous=spell()){
   combatMagicConfirmHtml:()=>'<button>Förbered</button>',
   escAttr:String
  };
- runInNewContext(renderer+'\nthis.renderSpellPanel=combatSpellCastPanelHtml;',context);
+ runInNewContext(runtime.slice(runtime.indexOf("function combatSpellAttemptThisRound("),runtime.indexOf("function combatActionDefinition("))+renderer+'\nthis.renderSpellPanel=combatSpellCastPanelHtml;',context);
  return {html:context.renderSpellPanel(),legacyFallbackCalls};
 }
 describe('Magirutan följer aktiv kombatant',()=>{

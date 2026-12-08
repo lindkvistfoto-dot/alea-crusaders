@@ -33,7 +33,7 @@ function render(round,{quick=false,casting=true}={}){
  const action={id:'spell',combatant_id:'lyra',status:'planned',source_data:data};
  const ctx={
   activeCombat:{round_number:round},combatants:[actor,foe],combatSelectedTargetId:'enemy',
-  combatActiveActor:()=>actor,combatChosenAction:()=>action,combatActionDefinition:()=>({key:'spell_cast'}),
+  combatActiveActor:()=>actor,combatChosenAction:()=>action,combatActions:action?[action]:[],combatActionDefinition:()=>({key:'spell_cast'}),
   combatSpellArtworkForAction:()=>({path:'',x:50,y:50,zoom:100}),
   combatSpellCarouselHtml:()=>'<div data-cryptex-test></div>',
   combatSpellArtPath:path=>path||'',combatMagicTargetIsReady:()=>true,
@@ -44,7 +44,7 @@ function render(round,{quick=false,casting=true}={}){
   combatMagicConfirmHtml:()=>'<button data-magic-confirm></button>',
   combatSpellResultHtml:()=>'',combatLatestResolvedSpellAction:()=>null,escAttr:esc
  };
- runInNewContext(panel+'\nthis.renderSpell=combatSpellCastPanelHtml;',ctx);
+ runInNewContext(runtime.slice(runtime.indexOf("function combatSpellAttemptThisRound("),runtime.indexOf("function combatActionDefinition("))+panel+'\nthis.renderSpell=combatSpellCastPanelHtml;',ctx);
  return ctx.renderSpell();
 }
 describe('Besvärjelser: mål först i kast-SR',()=>{

@@ -53,7 +53,7 @@ describe('Combat reset and close recovery',()=>{
  });
 
  test('completed report can close back to the page that opened combat',()=>{
-  expect(runtime).toContain('onclick="closeCombat()" aria-label="Stäng avslutad strid');
+  expect(runtime).toContain("const closeAction=returnToAdventure?'aleaCloseEncounterReport()':'closeCombat()'");
   expect(runtime).toContain("if(combatReturn==='map'){$('mapPage').classList.remove('hidden')}");
   expect(runtime).toContain("if(activeCombat.status==='completed')");
  });

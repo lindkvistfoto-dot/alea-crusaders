@@ -10,6 +10,10 @@
   const sideLabels = {heroes:'Hjältar', enemies:'Fiender', neutral:'Neutrala'};
   const labels = {attack:'Anfall', spell:'Besvärjelse', parry:'Parering'};
 
+  const reasonLabel = reason => ({
+    enemies_defeated:'Fienderna nedkämpade', party_fled:'Äventyrarna flyr', interrupted:'Striden avbruten av annat skäl'
+  })[reason] || '';
+
   function winnerFromCombatants(rows) {
     const relevant = rows.filter(row => row.side === 'heroes' || row.side === 'enemies');
     if (!relevant.some(row => row.side === 'heroes') || !relevant.some(row => row.side === 'enemies')) return null;
@@ -70,7 +74,7 @@
     return {
       format:1, combatId:String(instance?.id || ''), name:String(instance?.name || 'Strid'),
       startedAt:instance?.started_at || null, completedAt:instance?.completed_at || new Date().toISOString(),
-      rounds:maxRound, winner, groups,
+      rounds:maxRound, winner, groups, finishReason:instance?.settings?.finish_reason || null,
       totals:{
         participants:people.length, fallen:people.filter(p => fallen.has(p.status) || (p.current_kp != null && Number(p.current_kp) <= 0)).length,
         attacks:acts.filter(a => a.action_type === 'attack').length,
@@ -80,7 +84,7 @@
         healing:[...heals.values()].reduce((sum,n) => sum+n, 0),
         projectiles:ammo.length, recovered, lost:ammo.length-recovered
       },
-      recoveryAllowed:recovery?.allowed ?? null,
+      recoveryAllowed:recovery?.allowed ?? instance?.settings?.finish_recovery_allowed ?? null,
       highlights
     };
   }
@@ -132,9 +136,11 @@
   }
   function renderCombatReport(instance) {
     const report = instance?.settings?.end_summary;
+    const reason = reasonLabel(instance?.settings?.finish_reason ?? report?.finishReason);
+    const reasonHtml = reason ? '<p>Avslutsorsak: '+safe(reason)+'</p>' : '';
     if (!report || report.format !== 1) {
       return '<div class="combat-finish-report"><h3>Striden är avslutad</h3>'+
-        '<p>Resultatet är sparat. En detaljerad sammanfattning har ännu inte skapats.</p>'+
+        reasonHtml+'<p>Resultatet är sparat. En detaljerad sammanfattning har ännu inte skapats.</p>'+
         (combatCanManage()?'<button type="button" class="btn" onclick="combatRegenerateFinishedSummary()">Skapa sammanfattning</button>':'')+
         '</div>';
     }
@@ -156,7 +162,7 @@
       : '<p>Inga särskilda händelser har registrerats i stridsloggen.</p>';
     return '<div class="combat-finish-report" aria-label="Sammanfattning av avslutad strid">'+
       '<div class="combat-report-intro"><span class="combat-report-eyebrow">STRIDEN AVSLUTAD</span><h3>'+safe(report.name)+'</h3>'+
-      '<p class="combat-report-winner">'+safe(winner)+'</p>'+
+      '<p class="combat-report-winner">'+safe(winner)+'</p>'+reasonHtml+
       '<p class="combat-report-dates">Start: '+safe(dateLabel(report.startedAt))+' · Slut: '+safe(dateLabel(report.completedAt))+'</p></div>'+
       '<div class="combat-report-metrics">'+
       [['Stridsrundor',report.rounds],['Kombatanter',t.participants],['Utslagna / döda',t.fallen],['Anfall',t.attacks],['Besvärjelser',t.spells],['Skada (KP)',t.damage],['Läkning (KP)',t.healing]]

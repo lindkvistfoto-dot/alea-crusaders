@@ -21,6 +21,7 @@ on:
   workflow_dispatch:
 
 permissions:
+  actions: read
   contents: read
   pull-requests: read
   pages: write
@@ -175,6 +176,27 @@ jobs:
         with:
           name: github-pages-${{ github.run_attempt }}
           path: _site
+
+      # The upload can finish before the artifact is visible to Pages. Wait
+      # only for this run and attempt. Never retry an actual deployment here.
+      - name: Wait for this Pages artifact to be visible
+        env:
+          GH_TOKEN: ${{ github.token }}
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          name="github-pages-$GITHUB_RUN_ATTEMPT"
+          endpoint="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=$name"
+          for delay in 1 2 4 8 12 16 20 0; do
+            if gh api "$endpoint" | jq -e --arg name "$name" '
+              [.artifacts[] | select(.name == $name and .expired == false and .size_in_bytes > 0)]
+              | length == 1' > /dev/null; then
+              exit 0
+            fi
+            sleep "$delay"
+          done
+          echo "::error::Pages artifact $name was not available for run $GITHUB_RUN_ID"
+          exit 1
 
       - name: Deploy to GitHub Pages
         id: deployment
