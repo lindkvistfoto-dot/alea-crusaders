@@ -2,7 +2,7 @@
 (function(){
 'use strict';
 const types={place:['Platser','campaign_locations','name'],person:['Personer','campaign_npcs','name'],enemy:['Fiender','campaign_monsters','name'],event:['Händelser','campaign_events','name'],item:['Föremål','campaign_materials','title']};
-const state={type:'place',target:'',images:[],links:[],targets:[],urls:[],search:''};
+const state={imageSearch:'',type:'place',target:'',images:[],links:[],targets:[],urls:[],search:''};
 const e=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const id=()=>String(centralCampaignId||'');
 const host=()=>document.getElementById('campaignImageLibrary');
@@ -37,6 +37,22 @@ function render(){
  const available=state.images.filter(i=>!linked.has(i.id));
  const old=state.old.filter(i=>i.location_id===state.target);
  host().innerHTML='<div class="cil-heading"><div><h3>Kampanjens bildbibliotek</h3><p>Gemensamma bilder för platser, personer, fiender, händelser och föremål.</p></div><button id="cilReload">Uppdatera</button></div><div class="cil-layout"><aside><label>Kategori<select id="cilType">'+Object.entries(types).map(([key,v])=>'<option value="'+key+'" '+(key===state.type?'selected':'')+'>'+v[0]+'</option>').join('')+'</select></label><label>Sök objekt<input id="cilSearch" placeholder="Sök namn" value="'+e(state.search)+'"></label><div class="cil-targets">'+targets.map(t=>'<button class="'+(state.target===t.id?'selected':'')+'" data-target="'+e(t.id)+'">'+e(t[types[state.type][2]]||'Namnlös')+'</button>').join('')+'</div></aside><main><p id="cilNotice" role="status"></p>'+(state.target?'<div class="cil-toolbar"><b>'+e(state.targets.find(t=>t.id===state.target)?.[types[state.type][2]]||'Objekt')+'</b><label class="cil-upload">+ Ladda upp bilder<input id="cilFiles" type="file" accept="image/png,image/jpeg,image/webp" multiple></label></div><div class="cil-grid">'+selected.map(markupLink).join('')+'</div><h4>Koppla befintlig bild</h4><div class="cil-add"><select id="cilExisting"><option value="">Välj en bild …</option>'+available.map(i=>'<option value="'+e(i.id)+'">'+e(i.title)+'</option>').join('')+'</select><button id="cilLink">Koppla</button></div>'+(old.length?'<h4>Äldre platsbilder ('+old.length+')</h4><p>De här visas fortfarande av gamla platsvyn. Kopiera dem till det nya biblioteket utan att ta bort originalen.</p><button id="cilMigrate">Importera äldre platsbilder</button>':''):'<p>Välj ett objekt till vänster för att hantera dess bilder.</p>')+'</main></div>';
+ const index=document.createElement('details');
+ index.innerHTML='<summary>Sök kampanjens bilder</summary><label>Bildnamn<input type="search"></label><ul aria-label="Bildresultat"></ul>';
+ host().querySelector('.cil-heading').after(index);
+ const field=index.querySelector('input'),results=index.querySelector('ul');
+ field.value=state.imageSearch;
+ field.oninput=()=>{
+  state.imageSearch=field.value;
+  const term=field.value.trim().toLocaleLowerCase('sv-SE');
+  const images=state.images.filter(img=>String(img.title||'').toLocaleLowerCase('sv-SE').includes(term));
+  results.replaceChildren(...images.map(img=>{
+   const row=document.createElement('li'),uses=state.links.filter(l=>l.image_id===img.id);
+   row.textContent=(img.title||'Bild')+' · '+uses.length+' '+(uses.length===1?'koppling':'kopplingar');
+   return row;
+  }));
+ };
+ field.oninput();
  wire();loadPreviews(selected);
 }
 async function loadPreviews(links){
@@ -77,29 +93,144 @@ async function action(linkId,command,card){
   }
  }catch(err){notice(err.message)}
 }
+// A room switch must never change where an in-flight upload is attached.
+function imageTarget(type, target){
+ const person=activeUser();
+ if(!person?.id||!id()||!target||!types[type]||!canManageCampaignMaps()||adventurePlayerPreview)return null;
+ return Object.freeze({campaign:id(),type,target,user:person.id});
+}
+function assertTarget(ctx){
+ if(ctx?.campaign!==id()||ctx.user!==activeUser()?.id||!canManageCampaignMaps()||adventurePlayerPreview)
+  throw Error('Kampanjen eller SL-läget har ändrats. Öppna bildverktyget igen.');
+}
+function targetLinks(ctx){
+ return dbJson('campaign_image_links?campaign_id=eq.'+encodeURIComponent(ctx.campaign)+
+  '&object_type=eq.'+encodeURIComponent(ctx.type)+'&object_id=eq.'+encodeURIComponent(ctx.target)+
+  '&select=id,image_id,sort_order,is_primary,player_visible');
+}
+async function linkPrivateImage(ctx,imageId){
+ assertTarget(ctx);
+ const links=(await targetLinks(ctx))||[];
+ assertTarget(ctx);
+ if(links.some(link=>link.image_id===imageId))return false;
+ const order=links.reduce((last,link)=>Math.max(last,Number(link.sort_order)||0),-1)+1;
+ await dbJson('campaign_image_links',{method:'POST',body:JSON.stringify({campaign_id:ctx.campaign,
+  image_id:imageId,object_type:ctx.type,object_id:ctx.target,sort_order:order,
+  is_primary:links.length===0,player_visible:false})});
+ return true;
+}
+async function storeImage(ctx,file){
+ assertTarget(ctx);
+ if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size===0||file.size>20*1024*1024)
+  throw Error('Välj PNG, JPEG eller WebP, högst 20 MB per bild.');
+ const bucket='campaign-location-assets';
+ const path=ctx.campaign+'/library/'+crypto.randomUUID()+'-'+file.name.replace(/[^a-zA-Z0-9._-]/g,'_').slice(-140);
+ const res=await locationAssetStorageFetch('object/'+bucket+'/'+encodeStoragePath(path),
+  {method:'POST',headers:{'Content-Type':file.type,'x-upsert':'false'},body:file});
+ if(!res.ok)throw Error('Bilduppladdningen misslyckades ('+res.status+').');
+ assertTarget(ctx);
+ const rows=await dbJson('campaign_images',{method:'POST',headers:{Prefer:'return=representation'},body:JSON.stringify({
+  campaign_id:ctx.campaign,title:file.name.replace(/\.[^.]+$/,'')||'Bild',storage_bucket:bucket,
+  storage_path:path,mime_type:file.type,source:'upload'})});
+ if(!rows?.[0]?.id)throw Error('Filen laddades upp men kunde inte registreras.');
+ return rows[0].id;
+}
+async function uploadPrivateImage(ctx,file){
+ const imageId=await storeImage(ctx,file);
+ try{return await linkPrivateImage(ctx,imageId);}
+ catch(error){throw Error('Bilden sparades i biblioteket men kunde inte kopplas. Välj den under Befintlig bild. '+error.message);}
+}
 async function attach(imageId){
- if(!imageId||!state.target)return;
- const links=state.links.filter(l=>l.object_type===state.type&&l.object_id===state.target);
- await dbJson('campaign_image_links',{method:'POST',body:JSON.stringify({campaign_id:id(),image_id:imageId,object_type:state.type,object_id:state.target,sort_order:links.length,is_primary:!links.length,player_visible:false})});
- await refresh();
+ const ctx=imageTarget(state.type,state.target);
+ if(!ctx||!imageId)return;
+ await linkPrivateImage(ctx,imageId);
+ if(ctx.campaign===id()&&ctx.type===state.type&&ctx.target===state.target)await refresh();
 }
 async function upload(files){
- if(!files.length||!state.target)return;
- const target=state.target;
- for(const file of files){
-  if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>20*1024*1024){notice('Endast PNG, JPEG och WebP upp till 20 MB stöds.');continue}
-  const path=id()+'/library/'+crypto.randomUUID()+'-'+file.name.replace(/[^a-zA-Z0-9._-]/g,'_');
-  const bucket='campaign-location-assets';
-  try{
-   const res=await locationAssetStorageFetch('object/'+bucket+'/'+encodeStoragePath(path),{method:'POST',headers:{'Content-Type':file.type,'x-upsert':'false'},body:file});
-   if(!res.ok)throw Error('Bilduppladdning misslyckades ('+res.status+')');
-   const rows=await dbJson('campaign_images',{method:'POST',headers:{Prefer:'return=representation'},body:JSON.stringify({campaign_id:id(),title:file.name.replace(/\.[^.]+$/,''),storage_bucket:bucket,storage_path:path,mime_type:file.type,source:'upload'})});
-   if(!rows?.[0]?.id)throw Error('Bilden laddades upp men registrerades inte – kontrollera biblioteket');
-   await attach(rows[0].id);
-  }catch(err){notice('Fel för '+file.name+': '+err.message)}
+ const ctx=imageTarget(state.type,state.target);
+ if(!ctx||!files.length)return;
+ const errors=[];
+ for(const file of files)try{await uploadPrivateImage(ctx,file);}
+ catch(error){errors.push(file.name+': '+error.message);}
+ if(ctx.campaign===id()&&ctx.type===state.type&&ctx.target===state.target){
+  await refresh();
+  if(errors.length)notice(errors.join(' '));
  }
- await refresh();
 }
+
+let authorDialog;
+function openImageAuthoring(target,label,onChange){
+ const ctx=imageTarget('place',target);
+ if(!ctx||authorDialog?.open)return;
+ const dialog=document.createElement('dialog');
+ authorDialog=dialog;
+ dialog.className='place-image-author';
+ dialog.setAttribute('aria-labelledby','placeImageAuthorTitle');
+ dialog.innerHTML='<header><h2 id="placeImageAuthorTitle">Lägg till platsbild</h2><button class="btn" type="button" data-close>Stäng</button></header>'+
+  '<p><strong data-target-name></strong></p><p>Bilden är privat för SL när den läggs till.</p>'+
+  '<p>Välj en bild ur kampanjens bildbibliotek.</p>'+
+  '<form data-existing><label>Sök i kampanjens bilder<input type="search" placeholder="Bildnamn"></label>'+
+  '<label>Befintlig bild<select required></select></label><button class="btn" type="submit">Koppla bild</button></form>'+
+  '<p data-status role="status" aria-live="polite"></p>';
+ const q=selector=>dialog.querySelector(selector);
+ const status=q('[data-status]'),close=q('[data-close]'),form=q('[data-existing]');
+ const search=form.querySelector('input'),options=form.querySelector('select');
+ let available=[],busy=false,loading=true;
+ const ready=()=>dialog.open;
+ q('[data-target-name]').textContent=label||'Valt rum';
+ close.onclick=()=>dialog.close();
+ dialog.addEventListener('cancel',ev=>{if(busy)ev.preventDefault()});
+ dialog.addEventListener('close',()=>{dialog.remove();if(authorDialog===dialog)authorDialog=null},{once:true});
+ function paint(){
+  const term=search.value.trim().toLocaleLowerCase('sv-SE');
+  const matches=available.filter(img=>img.title.toLocaleLowerCase('sv-SE').includes(term));
+  options.replaceChildren(new Option(loading?'Hämtar bilder …':matches.length?'Välj bild …':'Inga bilder att välja',''),
+   ...matches.map(img=>new Option(img.title,img.id)));
+  options.disabled=busy||loading||!matches.length;
+  form.querySelector('button').disabled=options.disabled;
+ }
+ search.oninput=paint;
+ async function readAvailable(){
+  const scope='campaign_id=eq.'+encodeURIComponent(ctx.campaign);
+  assertTarget(ctx);
+  loading=true;paint();
+  try{
+   const [images,links,old]=await Promise.all([
+    dbJson('campaign_images?'+scope+'&select=id,title,storage_bucket,storage_path&order=title.asc'),
+    targetLinks(ctx),
+    dbJson('campaign_location_assets?'+scope+'&location_id=eq.'+encodeURIComponent(ctx.target)+'&asset_type=eq.image&select=storage_path')
+   ]);
+   assertTarget(ctx);
+   const used=new Set((links||[]).map(x=>x.image_id)),paths=new Set((old||[]).map(x=>x.storage_path));
+   available=(images||[]).filter(img=>!used.has(img.id)&&!(img.storage_bucket==='campaign-location-assets'&&paths.has(img.storage_path)))
+    .map(img=>({id:img.id,title:img.title||'Bild'}));
+  }catch(error){available=[];if(ready())status.textContent='Kunde inte läsa befintliga bilder: '+error.message;}
+  finally{loading=false;if(ready())paint();}
+ }
+ async function run(work){
+  if(busy)return;
+  busy=true;close.disabled=true;paint();
+  status.textContent='Sparar för '+(label||'valt rum')+' …';
+  try{
+   const {count,errors}=await work();
+   if(count)try{await onChange?.();}catch{errors.push('Uppdatera platsvyn för att se bilden.');}
+   if(ready()){
+    const message=count?(count===1?'Bilden har lagts till privat.':count+' bilder har lagts till privat.'):'Ingen ny koppling skapades.';
+    status.textContent=[message,...errors].join(' ');
+    // Keep the result visible and remove the already-linked choices without reloading.
+    await readAvailable();
+   }
+  }catch(error){if(ready())status.textContent=error.message;}
+  finally{busy=false;close.disabled=false;if(ready())paint();}
+ }
+ form.onsubmit=ev=>{
+  ev.preventDefault();const imageId=options.value;
+  if(!available.some(img=>img.id===imageId))return;
+  void run(async()=>({count:Number(await linkPrivateImage(ctx,imageId)),errors:[]}));
+ };
+ document.body.append(dialog);dialog.showModal();void readAvailable();
+}
+window.openPlaceImageAuthoring=openImageAuthoring;
 async function migrateOld(){
  const old=state.old.filter(i=>i.location_id===state.target);
  for(const a of old){

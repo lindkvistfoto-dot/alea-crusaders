@@ -37,11 +37,13 @@ async function loadPrepared() {
   }
   await import('./adventure-figures-live-beta.js');
   await import('./adventure-detail-maps.js');
+  await import('./explorer-gallery.js');
   return 'prepared';
 }
 async function loadClassic() {
   window.aleaAdventureRuntimeKind = 'classic';
   await import('./adventure-figures.js');
+  await import('./explorer-gallery.js');
   return 'classic';
 }
 const initialize = createAdventureModuleLoader({

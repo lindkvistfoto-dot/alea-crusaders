@@ -1,0 +1,25 @@
+{
+  "schema": "olympia-image-promotion/v1",
+  "images": [
+    {
+      "asset_key": "ARCANE_GALLERY_COMPASS",
+      "webp_path": "hermes/system-asset/ARCANE_GALLERY_COMPASS/f99a434436aa4ae45827e935d9586f19d9557ebc71d8bccddea0a52b8b25db2f.webp",
+      "webp_sha256": "f99a434436aa4ae45827e935d9586f19d9557ebc71d8bccddea0a52b8b25db2f",
+      "webp_bytes": 8700,
+      "width": 141,
+      "height": 136,
+      "alpha": true,
+      "target_kind": "system"
+    },
+    {
+      "asset_key": "ARCANE_GALLERY_ICON_MAP",
+      "webp_path": "hermes/system-asset/ARCANE_GALLERY_ICON_MAP/b4a96982657cf748e8d165ab39cd78f2feef4a3514829243b3708e76aaaf3e7c.webp",
+      "webp_sha256": "b4a96982657cf748e8d165ab39cd78f2feef4a3514829243b3708e76aaaf3e7c",
+      "webp_bytes": 4270,
+      "width": 86,
+      "height": 82,
+      "alpha": true,
+      "target_kind": "system"
+    }
+  ]
+}
