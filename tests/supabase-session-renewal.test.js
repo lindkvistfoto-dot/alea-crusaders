@@ -7,7 +7,8 @@ const source=read('legacy/app.js');
 const artSource=read('features/equipment/art.js');
 const begin=source.indexOf('/* v0.35.69 — keep the JWT fresh');
 const end=source.indexOf('async function loadProfile()',begin);
-const code=source.slice(begin,end);
+const restore=source.slice(source.indexOf('async function restoreSession()'),source.indexOf('async function initLogin()'));
+const code=source.slice(begin,end)+restore;
 const makeJwt=exp=>'header.'+Buffer.from(JSON.stringify({exp})).toString('base64url')+'.signature';
 const now=()=>Math.floor(Date.now()/1000);
 const makeResponse=(status,data={},message='')=>({
@@ -24,11 +25,13 @@ function makeAuth(fetch,expiresIn=-30){
   SUPABASE_URL:'https://example.supabase.co',
   ALEA_SUPABASE_CONFIG:{endpoint:path=>'https://example.supabase.co'+path},
   SUPABASE_KEY:'publishable-test',
-  fetch,
+  fetch,AbortSignal,
   atob:s=>Buffer.from(s,'base64').toString('utf8')
  };
+ scope.projectSession=()=>scope.supabaseSession;
+ scope.loadProfile=async()=>{scope.supabaseProfile={id:'user1'}};
  scope.storeSession=value=>{scope.supabaseSession=value};
- runInNewContext(code+';globalThis.api={authFetch,freshSupabaseAccessToken};',scope);
+ runInNewContext(code+';globalThis.api={authFetch,freshSupabaseAccessToken,restoreSession};',scope);
  return scope;
 }
 function makeArt(fetch){
@@ -92,6 +95,31 @@ describe('Supabase access-token renewal',()=>{
   expect(result.ok).toBe(true);
   expect(refreshes).toBe(1);
   expect(writes).toBe(2);
+ });
+ it.each([429,504,'disconnect'])('preserves a saved login after transient refresh failure %s',async failure=>{
+  let online=false;
+  const scope=makeAuth(async(_url,request)=>{
+   expect(request.signal).toBeInstanceOf(AbortSignal);
+   if(!online&&failure==='disconnect')throw new TypeError('offline');
+   return online?makeResponse(200,{access_token:makeJwt(now()+3600),refresh_token:'rotated'}):makeResponse(failure);
+  });
+  expect(await scope.api.restoreSession()).toBe(false);
+  expect(scope.supabaseSession.refresh_token).toBe('refresh-old');
+  online=true;
+  expect(await scope.api.restoreSession()).toBe(true);
+  expect(scope.supabaseSession.refresh_token).toBe('rotated');
+ });
+ it('preserves a rotated login when profile verification fails',async()=>{
+  const scope=makeAuth(async()=>makeResponse(200,{access_token:makeJwt(now()+3600),refresh_token:'rotated'}));
+  scope.loadProfile=async()=>{throw Error('profile timeout')};
+  expect(await scope.api.restoreSession()).toBe(false);
+  expect(scope.supabaseProfile).toBeNull();
+  expect(scope.supabaseSession.refresh_token).toBe('rotated');
+ });
+ it('clears a definitively rejected refresh token',async()=>{
+  const scope=makeAuth(async()=>makeResponse(400,{error_code:'refresh_token_not_found'}));
+  expect(await scope.api.restoreSession()).toBe(false);
+  expect(scope.supabaseSession).toBeNull();
  });
  it('shares one refresh among simultaneous saving requests',async()=>{
   let refreshes=0,writes=0;
