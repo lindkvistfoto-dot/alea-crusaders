@@ -1,4 +1,4 @@
-import {battleDraftRows,toBattleDraft,battleStartBlock,createBattleMapPicker} from './adventure-battle-setup.js';
+import {withSceneFootprints,battleDraftRows,toBattleDraft,battleStartBlock,createBattleMapPicker} from './adventure-battle-setup.js';
 import {createCampaignFigureSources} from './campaign-figure-sources.js';
 import {currentEncounter,startEncounter,startPreparedEncounter,separateEncounterBoard,displayEncounter,finishPausedEncounter,syncEncounterCamera,transitionMessage} from './adventure-encounter.js';
 import {readPanelTurn,renderAdventurePanels} from './adventure-panels.js';
@@ -90,9 +90,27 @@ function applyDraftRows(v){
   if(v.draftMode)v.rows=battleDraftRows(v.draft,v.sourceRoster);
 }
 const hiddenDraftEnemy=row=>row.player_visible===false&&Boolean(row.monster_id)&&!row.unavailable;
+function draftPlacement(v,row,q,r){
+  const occupied=new Set(v.rows.filter(other=>other.id!==row.id)
+    .flatMap(other=>combatFootprintCells(other).map(combatFootprintKey)));
+  const cells=[];
+  for(const hex of combatFootprintCells(row,q,r)){
+    const point=hexCenter(v.grid,hex.q,hex.r);
+    const cell=adventureCell(v.map,v.grid,point,[],row.id);
+    if(!cell||occupied.has(combatFootprintKey(hex))||v.objects.blocks(point))return null;
+    cells.push(cell);
+  }
+  return cells;
+}
 function startBlock(v){
-  return battleStartBlock({current:v.map.id===campaignActiveMapId,separate:v.draftMode,rows:v.rows,
+  const blocked=battleStartBlock({current:v.map.id===campaignActiveMapId,separate:v.draftMode,rows:v.rows,
     rosterLoaded:!!v.sourceRoster,draftError:v.draftError,revealed:v.map.fully_revealed});
+  if(blocked||!v.draftMode||!v.grid)return blocked;
+  for(const row of v.rows){
+    if(combatFootprintCells(row).length>1&&!draftPlacement(v,row,row.q,row.r))
+      return row.name+' behöver plats för hela sin hexform. Flytta figuren före Play.';
+  }
+  return '';
 }
 function tokenArt(row, width, prefix) {
   try {return art()?.renderAdventureToken?.(actor(row,prefix),width) || '';}
@@ -136,7 +154,8 @@ function overviewMarker(row,photo){
 }
 function renderPieces(v, landingId) {
   updateOverviewMarker(v);
-  const rows = v.pending ? [...v.rows.filter(r=>r.id!==v.pending.id), v.pending] : v.rows;
+  const pieces = v.pending ? [...v.rows.filter(r=>r.id!==v.pending.id), v.pending] : v.rows;
+  const rows=v.draftMode?pieces.map(row=>({...row,cells:combatFootprintCells(row)})):pieces;
   v.hexLayer.actors(rows,v.selected,v.hex.dispositions);
   const grid=figureGrid(v);
   if (!grid) { v.pieces.replaceChildren();return; }
@@ -145,7 +164,10 @@ function renderPieces(v, landingId) {
   // Depth order and stable DOM identity survive the server acknowledgement,
   // including the first hero upsert where the server allocates its row ID.
   for (const row of rows.slice().sort((a,b)=>a.r-b.r || a.q-b.q)) {
-    const [x,y] = hexCenter(grid,row.q,row.r), w = grid.width;
+    const cells=row.cells||[row];
+    const q=cells.reduce((sum,c)=>sum+c.q,0)/cells.length;
+    const r=cells.reduce((sum,c)=>sum+c.r,0)/cells.length;
+    const [x,y]=hexCenter(grid,q,r), w=grid.width*(row.footprint?.shape==='triangle3'?Math.sqrt(3):1);
     const key=row.character_id||row.id;
     const overview=Boolean(row.character_id && v.overview);
     const drawing=overview?'':tokenArt(row,w,row.character_id?'hero':'map');
@@ -442,9 +464,14 @@ async function readRows(v,knownEncounter) {
     const picked=separateMaps.has(mapKey(v.campaign,v.map.id));
     v.draftMode=v.gm&&Boolean(v.draft||(!exploration.length&&picked));
     v.draftError=Boolean(v.gm&&draftResult?.error&&!exploration.length);
+    if(v.gm&&(v.draftMode||!exploration.length)&&!v.scenes){
+      const scenes=await dbJson('campaign_combat_scenes?campaign_id=eq.'+v.campaign+'&map_id=eq.'+v.map.id+
+        '&select=id,name,slots:campaign_combat_scene_combatants(source_type,source_id,footprint:state->footprint)&order=name');
+      if(view!==v||v.version!==version)return;
+      v.scenes=scenes;
+    }
+    if(v.draftMode)v.draft=withSceneFootprints(v.draft,v.scenes,v.seedScene);
     const rows=v.draftMode?battleDraftRows(v.draft,v.sourceRoster):exploration;
-    if(v.gm&&!rows.length&&!v.scenes)
-      v.scenes=await dbJson('campaign_combat_scenes?campaign_id=eq.'+v.campaign+'&map_id=eq.'+v.map.id+'&select=id,name&order=name');
     const separate=await separateEncounterBoard(v,encounter);
     if(view!==v||v.version!==version){
       if(separate&&!v.gm&&separate.map.image_url!==v.separateBoard?.map.image_url)URL.revokeObjectURL(separate.map.image_url);
@@ -547,6 +574,10 @@ function begin(v,row,mode,point,pointerId) {
   if(!ready(v)||!row||row.unavailable||!v.hexLoaded||v.encounter||v.pausedEncounter)return false;
   cancel();
   const placed=existing(v,row);
+  if(v.draftMode&&!placed){
+    const draft=withSceneFootprints({figures:toBattleDraft([row])},v.scenes,v.seedScene);
+    row={...row,footprint:draft.figures[0].footprint};
+  }
   const drawing=tokenArt(placed||row,100,'lift');
   drag={v,row:placed||row,mode,point,pointerId,cell:null};
   ghost=svg('svg',{class:'adventure-figure-ghost',viewBox:'-100 -145 200 200','aria-hidden':'true'});
@@ -582,7 +613,12 @@ function updatePointer() {
   token.rejected={x,y};
   const invalid=()=>v.hexLayer.route([{...axial,x,y}],false);
   if(!cell||v.objects.blocks([cell.x,cell.y])){invalid();return;}
-  if(!row.id||v.draftMode){drag.cell=cell;drag.route=[cell];v.hexLayer.route([cell]);return;}
+  if(v.draftMode){
+    const cells=draftPlacement(v,row,cell.q,cell.r);
+    if(!cells){invalid();return;}
+    drag.cell=cell;drag.route=[cell];v.hexLayer.route(cells);return;
+  }
+  if(!row.id){drag.cell=cell;drag.route=[cell];v.hexLayer.route([cell]);return;}
   const budget=v.hex.budgets[row.id];
   const limit=v.hex.round?Math.max(0,(budget?.max??0)-(budget?.spent??0)):Infinity;
   const occupied=new Set(v.rows.filter(other=>other.id!==row.id).map(other=>other.q+','+other.r));

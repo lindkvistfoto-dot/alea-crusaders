@@ -63,7 +63,8 @@ async function readEncounterSources(campaign,figures){
 export async function startPreparedEncounter(draft,available=()=>true){
   if(!adventureCanManage())throw Error('Endast SL kan starta striden.');
   const known={character:'characters',npc_character:'characters',npc:'npcs',monster:'monsters'};
-  const figures=draft.figures.map(row=>({id:row.id,q:row.q,r:row.r,player_visible:row.player_visible,[row.kind+'_id']:row.source_id}));
+  const figures=draft.figures.map(row=>({id:row.id,q:row.q,r:row.r,player_visible:row.player_visible,
+    [row.kind+'_id']:row.source_id,scene_actor:row.footprint?{state:{footprint:row.footprint}}:undefined}));
   const [sources,pool]=await Promise.all([readEncounterSources(draft.campaign,figures),window.aleaRoundGallery?.getActivePool?.()||[]]);
   if(!available())return;
   for(const [index,row] of draft.figures.entries()){
@@ -368,7 +369,7 @@ export async function enterEmbeddedEncounter(){
   let committedRoute,summonPoses=new Map(),summonPoseRequest;
   window.aleaCombatPaperDollMap={...art,render(classic,actor,cell,grid){
     if(actor.status==='dead')return classic;
-    const w=grid.xPitch;
+    const w=grid.xPitch*(actor.state?.footprint?.shape==='triangle3'?Math.sqrt(3):1);
     let figure;
     try {
       const pose=summonPoses.get(String(actor.id));

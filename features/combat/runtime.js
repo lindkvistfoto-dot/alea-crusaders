@@ -4940,9 +4940,10 @@ function combatReachableHexes(combatant){
   for(const [nq,nr] of combatHexNeighbors(q,r)){
    const key=nq+','+nr,cell=cellByKey.get(key);
    if(!cell||!combatFootprintCanStand(combatant,nq,nr,undefined,cellByKey))continue;
-   if(adventureTerrain?.step(q,r,nq,nr)===false)continue;
-   if(!combatMentalMovementAllowed(combatant,{q,r},{q:nq,r:nr}))continue;
    const footprint=combatFootprintCells(combatant,nq,nr);
+   // Each occupied hex crosses an edge, including the ones away from the anchor.
+   if(adventureTerrain&&footprint.some(c=>adventureTerrain.step(c.q+q-nq,c.r+r-nr,c.q,c.r)===false))continue;
+   if(!combatMentalMovementAllowed(combatant,{q,r},{q:nq,r:nr}))continue;
    const stepCost=flight.ignore_terrain?1:footprint.some(c=>cellByKey.get(combatFootprintKey(c))?.movement_mode==='difficult')?2:1;
    const nextCost=current.cost+stepCost;
    if(nextCost>budget)continue;
