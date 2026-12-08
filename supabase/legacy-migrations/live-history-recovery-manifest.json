@@ -23,9 +23,14 @@
   "20261122225242_adventure_preview_lighting.sql",
   "20261123055229_session_gather.sql",
   "20261123060702_session_gather_cascade.sql",
+  "20261123224005_arcane_living_objects.sql",
+  "20261123233629_object_library_collections.sql",
+  "20261124054541_map_object_hermes.sql",
+  "20261124064237_hermes_alea_object_image_dimensions.sql",
   "20261124220200_prepared_map_object_compatibility.sql",
   "20261124220311_adventure_living_hex.sql",
   "20261124220727_adventure_hex_trail_boundary.sql",
+  "20261124223537_object_factory_categories.sql",
   "20261125060944_adventure_mode_switch.sql",
   "20261125183150_adventure_encounters.sql",
   "20261125194403_adventure_encounter_pause.sql",
@@ -69,7 +74,8 @@
   "20261208004137_live_kartakademin_outdoor_ambient.sql",
   "20261208061000_adventure_player_scope.sql",
   "20261208061100_prepared_adventure_capability.sql",
-  "20261208063031_adventure_raster_service_columns.sql"
+  "20261208063031_adventure_raster_service_columns.sql",
+  "20261208110000_live_summon_pose_target.sql"
  ],
  "historical_migrations": [
   {
