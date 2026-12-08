@@ -3600,7 +3600,7 @@ function renderMapLibraryControls(){
    list.innerHTML=shared.map(m=>'<button type="button" class="btn" data-shared-map="'+escAttr(m.id)+'" aria-pressed="'+(m.id===activeCampaignMap?.id)+'">'+escAttr(m.name)+(m.id===campaignActiveMapId?' · Aktuell':'')+'</button>').join('')||'Inga delade kartor ännu.';
   }
  }
- if(typeof window!=='undefined')window.aleaGather?.render();
+ if(typeof window!=='undefined'){window.aleaGather?.render();window.aleaDetailMaps?.sync();}
  let revealBtn=$('mapRevealAllBtn');
  revealBtn?.classList.toggle('hidden',!adventureCanManage()||!activeCampaignMap);
 }
@@ -3953,14 +3953,16 @@ async function saveCampaignMapEditor(id){
  let name=$('amName').value.trim(),site_id=$('amSite').value||null;if(!name){alert('Namn måste anges.');return}
  try{await dbJson('campaign_maps?id=eq.'+encodeURIComponent(id),{method:'PATCH',body:JSON.stringify({name,site_id})});closeAdminEditor();await loadCampaignMaps(false);renderAdminMaps()}catch(e){alert('Kunde inte spara kartan: '+e.message)}
 }
-async function activateCampaignMapById(id){
+async function activateCampaignMapById(id,detailTravel=null){
  let m=campaignMaps.find(x=>x.id===id);
  if(!m||!canManageCampaignMaps()||!centralCampaignId||activatingCampaignMap)return false;
  let targetCampaign=centralCampaignId;
  activatingCampaignMap=true;renderMapLibraryControls();
  try{
-  const saved=await dbJson('rpc/set_shared_current_map',{
-   method:'POST',body:JSON.stringify({p_campaign_id:targetCampaign,p_map_id:id})
+  const saved=await dbJson(detailTravel?'rpc/travel_adventure_detail_map':'rpc/set_shared_current_map',{
+   method:'POST',body:JSON.stringify(detailTravel
+    ?{p_campaign:targetCampaign,p_session:detailTravel.session,p_from:detailTravel.from,p_to:id}
+    :{p_campaign_id:targetCampaign,p_map_id:id})
   });
   if(!Array.isArray(saved)||!saved.some(row=>row.campaign_id===targetCampaign&&row.active_map_id===id))
    throw new Error('Databasen bekräftade inte kartbytet. Kontrollera SL-behörigheten.');
@@ -3971,11 +3973,12 @@ async function activateCampaignMapById(id){
   catch(refreshError){console.warn('Kartan byttes men kartlistan kunde inte uppdateras',refreshError)}
   if(targetCampaign!==centralCampaignId)return false;
   campaignActiveMapId=id;
+  if(detailTravel)adventureRequestedMap=null;
   if(!$('mapPage').classList.contains('hidden'))await viewCampaignMap(id,false);
   renderAdminMaps();renderMapLibraryControls();
-  showBackupToast('✓ Aktuell karta för spelarna: '+m.name);
+  showBackupToast((detailTravel?'✓ Gruppen flyttad till ':'✓ Aktuell karta för spelarna: ')+m.name);
   return true;
- }catch(e){alert('Kunde inte göra kartan aktuell: '+e.message);return false}
+ }catch(e){alert((detailTravel?'Kunde inte flytta gruppen: ':'Kunde inte göra kartan aktuell: ')+e.message);return false}
  finally{activatingCampaignMap=false;renderMapLibraryControls()}
 }
 async function toggleViewedMapPlayerVisibility(){
@@ -4481,9 +4484,10 @@ function mapPointerMove(e){
  else if(mapPointers.size===2&&mapPinchStart){let p=[...mapPointers.values()],dist=Math.hypot(p[1].x-p[0].x,p[1].y-p[0].y);if(mapPinchStart.distance>0){let wanted=mapPinchStart.scale*(dist/mapPinchStart.distance),factor=wanted/mapView.scale,cx=(p[0].x+p[1].x)/2,cy=(p[0].y+p[1].y)/2;mapZoomAt(factor,cx,cy)}}
 }
 function mapPointerUp(e){
- let shouldOpen=!!mapPointerAreaId&&!mapDidDrag&&mapPointers.has(e.pointerId)&&mapPointers.size===1,areaId=mapPointerAreaId;
+ let tap=e.type==='pointerup'&&!mapDidDrag&&mapPointers.has(e.pointerId)&&mapPointers.size===1,shouldOpen=!!mapPointerAreaId&&tap,areaId=mapPointerAreaId;
  mapPointers.delete(e.pointerId);let vp=$('mapViewport');if(!mapPointers.size){vp?.classList.remove('dragging');mapDragStart=null;mapPinchStart=null}
  else if(mapPointers.size===1){let p=[...mapPointers.values()][0];mapDragStart={x:p.x,y:p.y,mx:mapView.x,my:mapView.y};mapPinchStart=null}
+ if(tap&&window.aleaDetailMaps?.pickTap(e)){mapPointerAreaId=null;return}
  if(shouldOpen){
   let a=campaignMapAreas.find(x=>x.id===areaId);
   openMapLocationInfoByArea(areaId);

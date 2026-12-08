@@ -36,6 +36,7 @@ async function loadPrepared() {
     side.append(exploration,panel);
   }
   await import('./adventure-figures-live-beta.js');
+  await import('./adventure-detail-maps.js');
   return 'prepared';
 }
 async function loadClassic() {

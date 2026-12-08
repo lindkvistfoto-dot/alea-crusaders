@@ -53,16 +53,27 @@ function activateContext({failUpsert=false,failRefresh=false,viewerOpen=true}={}
   $:()=>({classList:{contains:()=>!viewerOpen}}),
   dbJson:async (path,opts)=>{
    calls.push({path,opts});
-   if(path==='rpc/set_shared_current_map'){
+   if(path==='rpc/set_shared_current_map'||path==='rpc/travel_adventure_detail_map'){
     return failUpsert?[]:[{campaign_id:campaign,active_map_id:next}];
    }
    return [];
   }
  };
- vm.runInNewContext(sourceBetween('async function activateCampaignMapById(id){','async function toggleMapPlayerVisibility(id){'),ctx);
+ vm.runInNewContext(sourceBetween('async function activateCampaignMapById(id,detailTravel=null){','async function toggleMapPlayerVisibility(id){'),ctx);
  return {ctx,calls,toasts,alerts,viewed};
 }
 describe('Kampanjkarta – välj en annan aktuell karta (v0.34.89)',()=>{
+ it('travels atomically and clears the local preview only after the server confirms arrival',async()=>{
+  for(const failUpsert of [true,false]){
+   const h=activateContext({failUpsert});
+   h.ctx.adventureRequestedMap={id:old};
+   expect(await h.ctx.activateCampaignMapById(next,{session:'meeting',from:old})).toBe(!failUpsert);
+   expect(h.calls[0].path).toBe('rpc/travel_adventure_detail_map');
+   expect(JSON.parse(h.calls[0].opts.body)).toEqual({p_campaign:campaign,p_session:'meeting',p_from:old,p_to:next});
+   expect(h.ctx.adventureRequestedMap).toEqual(failUpsert?{id:old}:null);
+   expect(h.viewed).toEqual(failUpsert?[]:[next]);
+  }
+ });
  it('exposes a distinct GM-only Gör aktuell button in the map panel',()=>{
   expect(html).toContain('id="mapSetCurrentBtn"');
   expect(html).toContain('onclick="activateViewedMap()"');
