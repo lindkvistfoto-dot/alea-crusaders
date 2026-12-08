@@ -2,6 +2,22 @@ import './adventure-battle-setup.css';
 const fields={character:'character_id',npc_character:'npc_character_id',npc:'npc_id',monster:'monster_id'};
 const kinds=Object.fromEntries(Object.entries(fields).map(([kind,field])=>[field,kind]));
 
+// Draft saves contain positions and visibility only. Recover the shape from
+// the GM's map-scoped scene on every load. Never infer identity from a name,
+// a starting coordinate (figures can move), or the order of repeated actors.
+export function withSceneFootprints(draft,scenes,selected){
+  if(!draft?.figures)return draft;
+  const scene=selected?scenes?.find(s=>s.id===selected):scenes?.length===1?scenes[0]:null;
+  if(!scene?.slots?.length)return draft;
+  const figures=draft.figures.map(row=>{
+    const kind=row.kind==='npc_character'?'character':row.kind;
+    const matches=scene.slots.filter(s=>s.source_type===kind&&s.source_id===row.source_id);
+    const footprint=matches.length===1?matches[0].footprint:null;
+    return footprint?{...row,footprint:{shape:footprint.shape,facing:footprint.facing}}:row;
+  });
+  return {...draft,figures};
+}
+
 export function battleDraftRows(draft,roster){
   const known=new Map(Object.values(roster||{}).flat().map(row=>{
     const field=Object.keys(kinds).find(key=>row[key]);
@@ -9,7 +25,7 @@ export function battleDraftRows(draft,roster){
   }));
   return (draft?.figures||[]).map((row,i)=>{
     const source=known.get(row.kind+':'+row.source_id);
-    return {...source,[fields[row.kind]]:row.source_id,id:row.id,q:row.q,r:row.r,
+    return {...source,[fields[row.kind]]:row.source_id,id:row.id,q:row.q,r:row.r,footprint:row.footprint,
       player_visible:row.player_visible,unavailable:!!roster&&!source,
       name:source?.name||'Figur '+(i+1)};
   });

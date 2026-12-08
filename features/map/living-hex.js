@@ -92,11 +92,14 @@ export function livingHexLayer(parent,map,manager){
       let node=markers.get(row.id);
       if(!node){
         node=element('g',{'data-actor-hex':row.id});
-        node.append(polygon(0,0,'hex-halo'),polygon(0,0,'hex-edge'));markers.set(row.id,node);glows.append(node);
-      }else if(node.dataset.size!==String(grid.size)){
-        for(const poly of node.children)poly.setAttribute('points',combatHexPoints(0,0,grid.size*.96));
+        markers.set(row.id,node);glows.append(node);
       }
-      node.dataset.size=grid.size;
+      const offsets=(row.cells||[row]).map(c=>hexCenter(grid,c.q-row.q,c.r-row.r));
+      const shape=grid.size+'|'+offsets.join('|');
+      if(node.dataset.shape!==shape){
+        node.replaceChildren(...offsets.flatMap(([dx,dy])=>[polygon(dx,dy,'hex-halo'),polygon(dx,dy,'hex-edge')]));
+        node.dataset.shape=shape;
+      }
       node.dataset.tone=row.character_id?'emerald':!manager?'unknown':dispositions?.[row.id]||(row.monster_id?'ruby':'amber');
       node.toggleAttribute('data-selected',row.id===selected);
       const [x,y]=hexCenter(grid,row.q,row.r);node.setAttribute('transform','translate('+x+' '+y+')');
