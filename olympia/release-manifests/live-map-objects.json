@@ -1,0 +1,55 @@
+{
+  "schema": "olympia-image-promotion/v1",
+  "images": [
+    {
+      "asset_key": "arcane-object-timber-barricade",
+      "webp_path": "hermes/system-asset/arcane-object-timber-barricade/ace9f6ed7215f129a8225e7f8eac6259a455975004b1489c742247b58bb775d1.webp",
+      "webp_sha256": "ace9f6ed7215f129a8225e7f8eac6259a455975004b1489c742247b58bb775d1",
+      "webp_bytes": 429232,
+      "width": 2172,
+      "height": 724,
+      "alpha": true,
+      "target_kind": "system"
+    },
+    {
+      "asset_key": "arcane-object-wooden-chair",
+      "webp_path": "hermes/system-asset/arcane-object-wooden-chair/f0f3a51ab40bedc814f7e3d95678b33115905bfca0ade1826bdbaf2eff54063d.webp",
+      "webp_sha256": "f0f3a51ab40bedc814f7e3d95678b33115905bfca0ade1826bdbaf2eff54063d",
+      "webp_bytes": 392540,
+      "width": 1254,
+      "height": 1254,
+      "alpha": true,
+      "target_kind": "system"
+    },
+    {
+      "asset_key": "arcane-object-wooden-chest-closed",
+      "webp_path": "hermes/system-asset/arcane-object-wooden-chest-closed/9031987ca7bf307d96978ee985b8f09380fc3a16da19356253576eab453e9dbb.webp",
+      "webp_sha256": "9031987ca7bf307d96978ee985b8f09380fc3a16da19356253576eab453e9dbb",
+      "webp_bytes": 307438,
+      "width": 1254,
+      "height": 1254,
+      "alpha": true,
+      "target_kind": "system"
+    },
+    {
+      "asset_key": "arcane-object-wooden-table",
+      "webp_path": "hermes/system-asset/arcane-object-wooden-table/90ec57a7e56f885f55af4b11ced805000d33edec2f604b657b9c0edc8b25473b.webp",
+      "webp_sha256": "90ec57a7e56f885f55af4b11ced805000d33edec2f604b657b9c0edc8b25473b",
+      "webp_bytes": 380926,
+      "width": 1254,
+      "height": 1254,
+      "alpha": true,
+      "target_kind": "system"
+    },
+    {
+      "asset_key": "arcane-object-woven-rug",
+      "webp_path": "hermes/system-asset/arcane-object-woven-rug/eaf5d17ba7f010973a060031b9c5861df8f7b5ba802c004719899ed15e9bf40d.webp",
+      "webp_sha256": "eaf5d17ba7f010973a060031b9c5861df8f7b5ba802c004719899ed15e9bf40d",
+      "webp_bytes": 487206,
+      "width": 1619,
+      "height": 971,
+      "alpha": true,
+      "target_kind": "system"
+    }
+  ]
+}

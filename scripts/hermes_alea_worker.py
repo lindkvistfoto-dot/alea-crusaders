@@ -125,7 +125,7 @@ def missing_storage_object(error):
 def report_alert(environment, key, severity, code, description, affected, action):
     payload={
         'alert_key':key,'environment':environment,'system':'HERMES ALEA',
-        'component':'staging cleanup','severity':severity,'error_code':code,
+        'component':'Drive archive' if ':archive:' in key else 'staging cleanup','severity':severity,'error_code':code,
         'description':description,'affected':affected,'recommended_action':action,
     }
     return io.rest('rpc/olympia_system_alert_upsert','POST',{'payload':payload})
@@ -239,16 +239,30 @@ def cleanup_report(execute=False, environment='DEV', retention_execute=False):
     return report
 
 
+def verify_archive_access(environment):
+    folder = urllib.parse.quote(io.FOLDER, safe='')
+    url = 'https://www.googleapis.com/drive/v3/files/' + folder + '?supportsAllDrives=true&fields=id,mimeType,trashed,capabilities(canAddChildren)'
+    meta = json.loads(io.fetch(url, headers={'Authorization': 'Bearer ' + io.TOKEN}))
+    if (not io.FOLDER or meta.get('id') != io.FOLDER or meta.get('trashed') is not False or
+            meta.get('mimeType') != 'application/vnd.google-apps.folder' or
+            meta.get('capabilities', {}).get('canAddChildren') is not True):
+        raise ValueError('ARCHIVE_FOLDER_UNVERIFIED')
+    resolve_alert('hermes-alea:' + environment.lower() + ':archive:drive-auth')
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--execute-cleanup', action='store_true')
     parser.add_argument('--execute-retention-cleanup', action='store_true')
+    parser.add_argument('--probe-archive', action='store_true')
     parser.add_argument('--cleanup-only', action='store_true')
     parser.add_argument('--environment', choices=['DEV','LIVE'], default=os.environ.get('OLYMPIA_ENVIRONMENT','DEV'))
     args = parser.parse_args()
     if (args.execute_cleanup or args.execute_retention_cleanup) and os.environ.get('HERMES_ALEA_CLEANUP_APPROVED') != 'true':
         raise RuntimeError('CLEANUP_NOT_APPROVED')
     io.SUPA=os.environ.get('SUPABASE_URL',io.SUPA).rstrip('/')
+    if args.probe_archive and (args.cleanup_only or args.execute_cleanup or args.execute_retention_cleanup):
+        parser.error('archive probe requires a separate run')
     jobs=[]
     drive_error=None
     # Abandoned staging needs no Drive connection. An archive outage must not
@@ -258,18 +272,30 @@ def main():
         try:
             if not io.FOLDER:
                 raise ValueError('HERMES_ALEA_ARCHIVE_FOLDER_MISSING')
-            io.TOKEN=os.environ.get('GOOGLE_ACCESS_TOKEN') or io.user_drive_token()
+            if args.cleanup_only:
+                io.TOKEN=os.environ.get('GOOGLE_ACCESS_TOKEN') or io.user_drive_token()
+            else:
+                io.TOKEN=io.user_drive_token()
+                verify_archive_access(args.environment)
         except Exception as error:
             # OAuth helper exposes only its existing allowlisted status/code.
             message=str(error)
             drive_error=message if ((isinstance(error,RuntimeError) and re.fullmatch(r'HERMES_DRIVE_OAUTH_ERROR status=[0-9]+ code=[a-z_]+',message)) or (isinstance(error,ValueError) and re.fullmatch(r'[A-Z_]+',message))) else type(error).__name__
         else:
-            if not args.cleanup_only:
+            if not args.cleanup_only and not args.probe_archive:
                 jobs=io.rest('rpc/hermes_alea_claim','POST',{'batch_size':3})
+    if args.probe_archive:
+        if drive_error:
+            report_alert(args.environment, 'hermes-alea:'+args.environment.lower()+':archive:drive-auth',
+                         'critical', drive_error, 'Arkivkontot kunde inte verifiera åtkomsten till mappen.',
+                         {'operation':'verify_archive_access'}, 'Kontrollera OAuth och arkivmappens behörighet i HERMES ALEA.')
+            raise SystemExit(drive_error)
+        print('HERMES_ALEA_ARCHIVE_ACCESS_VERIFIED', args.environment)
+        return
     failures=archive_batch(jobs,args.environment)
     report=cleanup_report(args.execute_cleanup,args.environment,args.execute_retention_cleanup and drive_error is None)
     if drive_error:
-        failures.append({'job_id':'drive-auth','error':drive_error})
+        failures.append({'job_id':'retention-drive-auth' if args.cleanup_only else 'drive-auth','error':drive_error})
         report['archive_auth_error']=drive_error
     report['health'] = io.rest('rpc/hermes_alea_health', 'POST', {})
     report['archive_failures'] = failures
