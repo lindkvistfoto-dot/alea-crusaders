@@ -118,3 +118,14 @@ describe('Saved status on the combat map',()=>{
   expect(text({event_type:'spell_healing_applied',target_id:'f',message:'HELA · +2 KP (10 → 12 / 20)'},actors,false)).toBe('HELA · +2 KP');
  });
 });
+it('reconciles previewed damage without skipping totals or replaying the float',()=>{
+ const observe=api().combatObserveIndicatorRows;
+ const initial=observe(battle,actors,[],false);
+ initial.previewed.add(17);
+ expect(initial.seen.has(17)).toBe(false);
+ const saved=observe(battle,actors,[damage(17,10,7),damage(18,7,5)],false,initial);
+ expect(saved.damage.get('f')).toBe(5);
+ expect(saved.floats.get('f')).toEqual([2]);
+ expect(saved.previewed.size).toBe(0);
+ expect(saved.seen.has(17)).toBe(true);
+});

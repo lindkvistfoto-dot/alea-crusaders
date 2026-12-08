@@ -1,0 +1,62 @@
+# Från SL till sista spelarvyn på 300 ms
+
+## Vad vi vill uppnå
+
+Under Skelettbyn upplevde SL omedelbar respons medan spelarna uppskattade fördröjningen till 2–4 sekunder. Det är en observation från spelbordet. Vi saknar en instrumenterad baslinje från det mötet och kan därför inte tillskriva fördröjningen en viss server, kvot eller nätlänk.
+
+Mät varje händelsetyp separat. Starta klockan när SL skickar ett redan bestämt resultat eller en ändring. Stoppa den när den sista berörda spelarvyn har påbörjat den synliga uppdateringen. En förflyttning får gärna ta längre tid att spela färdigt. Hemliga händelser ska aldrig synas.
+
+| Mått per serie | Föreslagen gräns |
+| --- | --- |
+| Median till sista spelaren | Högst 150 ms |
+| P95 till sista spelaren | Högst 300 ms |
+| P95 för skillnaden mellan första och sista spelaren | Högst 100 ms |
+| Saknade händelser | 0 |
+| Dubbletter och läckor av dold information | 0 vid funktionsprov |
+
+Räkna max över spelare först, sedan percentilen över händelser med närmaste rang uppåt. Redovisa också max och bortfall. En snabb median får aldrig väga upp en utebliven händelse.
+
+## Ändringen i DEV
+
+Tidigare väckte en signal en läsning från databasen. För vissa händelser behövde klienten sedan hämta hela striden innan spelaren såg något. En missad signal kunde innebära väntan till nästa femsekunderskontroll.
+
+1. När databasen sparar händelsen bygger den ett litet meddelande inom samma transaktion. Den kontrollerar kampanjmedlemskap, aktiv session, karta, synliga deltagare och vid rörelse även vägen. Varje medlem får en egen privat kanal per strid. Klienterna har läsrätt på sin kanal. Skada innehåller förlusten och loggens id. Återstående fiende-KP och SL-anteckningar följer aldrig med.
+2. Spelarvyn visar rörelsen, slaget, skadevärdet eller turmarkeringen direkt på befintlig karta. En omläsning nollställer tillfälligt kartans metadata. Därför använder markörerna geometrin från den karta som faktiskt visas. Turmarkeringen ger inga nya behörigheter.
+3. Den ordnade läsningen fortsätter i bakgrunden. Revisionsnummer skyddar slag och rörelser mot dubbelvisning. Redan visade skador stäms av mot loggen så att summan räknas utan en ny animation. Vid återanslutning läser klienten ikapp. Det befintliga fönstret för rörelser och slag är högst 64 händelser och 15 sekunder. Längre avbrott kan förlora animationer även om sparat läge återställs.
+4. Signaler och femsekunderskontroll finns kvar som reserv. Vid avbrott gäller därför ingen garanti om 300 ms. Fel i den nya triggern loggas som varning så att en giltig spelhandling fortfarande kan sparas.
+
+Kostnaden är ytterligare en anslutning per öppen spelarvy och ett meddelande per kampanjmedlem per synlig händelse, även för frånvarande medlemmar. Följ antal anslutningar, meddelanden, datatrafik och tid för skrivningar under en hel kväll. Undvik att öka frekvensen på fullständiga omläsningar. Utvärdera delad anslutning och sammanslagna omläsningar om belastningen blir hög.
+
+## Mätning och begränsningar
+
+Provet använder ett lokalt produktionsbygge, riktiga autentiserade anrop till Supabase DEV och riktiga privata WebSocket-kanaler. SL och spelarna kör i skilda Chromium-kontexter på samma maskin med gemensam klocka. Sex vyer använder tre spelarkonton två gånger vardera. Kontona och nätvägen är alltså inte sex oberoende belastningar. Bakgrundsstrypning är avstängd. Kartgrafik, vissa kringuppslag och själva tärningsfysiken är simulerade.
+
+Klockan slutar efter två requestAnimationFrame-anrop. Det ger webbläsaren möjlighet att måla. Det mäter inte den fysiska skärmen. Tärningstestet kontrollerar även rätt valör i spelarens vy och gemensam revision. Rörelseprovet gör ett riktigt anrop för ett hexsteg. Skadeprovet lägger en synlig syntetisk skaderad i loggen och matchar dess id, utan att ändra någons KP. Turprovet byter aktiv figur. Kartprovet mäter när animation eller markör läggs in. Det mäter inte hela regelberäkningen eller tiden tills alla paneler är uppdaterade.
+
+Spelarens inbäddade stridsvy har en lokal ringbuffert med de 200 senaste mätningarna i window.aleaEncounterTiming.snapshot(). Där finns kanalstatus, händelsetyp, källa och tider. Inga slagvärden, namn eller åtkomstnycklar sparas där. Serverns och olika datorers väggklockor kan gå olika. Subtrahera dem aldrig okorrigerat för att ange fördröjning.
+
+## Provresultat
+
+Första pilotprovet med tre spelarvyer gav 100 av 100 kompletta slag, median 102 ms och P95 119 ms till sista spelaren. I första kartprovet saknades mätningar för två av 30 skadehändelser. Vid högre belastning återkom luckor och ett prov avbröts av ett misslyckat nätanrop. De serierna underkändes. Arbetet ledde till separat bokföring av visad och sparad skada, spårning av markörer från omläsning och bevarad kartgeometri under omläsning.
+
+Slutprovet med sex vyer redovisas efter avslutad körning. De första försöken klarade inte samtliga gränser.
+
+## Kör om i DEV
+
+Använd endast projektet wkiuyklzzroavclnsxna och betrodd kod. Kör utan parallell Kandra-verifiering eftersom kontona tillfälligt får ytterligare ett kampanjmedlemskap.
+
+1. Installera migrationen 20261209001000. Kör ops/latency/setup.sql en gång och därefter verify.sql. Verifieringen använder rollback och kontrollerar bland annat dolt mål, reserv, privat loggrad, borttagen medlem och stängd session.
+2. Bygg med npm ci och npm run build. Starta npm run preview -- --host 127.0.0.1 --port 4173 --strictPort. Kontrollera att den lokala servern visar rätt bygge innan några testkonton används.
+3. Använd Playwright och Chromium enligt KANDRA.md. Ange KANDRA_AUTH_FILE utanför repot med läsrätt enbart för operatören. CHROME_BIN kan ange webbläsaren. Kör ALEA_PROBE_CLIENTS=6 node scripts/run-encounter-latency.cjs. Utan variabeln används tre vyer. Standard är tre uppvärmningsslag följda av 100 mätta slag och 30 händelser per karttyp. ALEA_PROBE_COUNT kan användas för korta felsökningsserier. Kör om med ny provkampanj innan rörelsepoängen tar slut.
+4. Kör alltid ops/latency/cleanup.sql efteråt, även vid fel. Kontrollera att den tillfälliga kampanjen är borta. Låt ordinarie Kandra vara orörd.
+
+## Nästa beslut före LIVE
+
+- Verifiera den publicerade DEV-versionen med SL och sex separata konton på olika enheter och nät, inklusive mobil. Mät även från klick till resultat. Kalibrera klockorna, ange mätosäkerhet och kontrollera några förlopp med gemensam videoinspelning.
+- Kör minst 100 av varje typ i tre omgångar, inklusive en längre blandad strid med flera snabba samtidiga händelser. Redovisa kallstart, flikbyte, nätavbrott och återanslutning separat. Kontrollera att logg, KP, position och tur stämmer efter varje serie och att en dold figur förblir dold.
+- Vid långsam leverans, dela upp tiden i skrivning, distribution och lokal rendering. Undersök återanslutningar och långsamma omläsningar innan beslut om mer serverkapacitet. Gå vidare till LIVE först efter granskade resultat och separat releasebeslut.
+- För SL-panelen behövs kvittenser från varje spelare. Visa fördröjning, ålder på senaste kvittens och bortfall. Behåll grön för samma sida och gul för annan sida. Låt blinkande rött med text få företräde vid verifierat synkfel. En ansluten kanal räcker inte för att veta att spelaren sett något. Detta och spelarstyrning av egna figurer är separata arbeten.
+
+## Återställning
+
+Vid problem kan operatören stänga av de tre nya triggrarna adventure_direct_event på private.adventure_live_events, adventure_direct_loss på public.combat_log och adventure_direct_turn på public.combat_instances. Den äldre läsvägen fungerar självständigt. Återställ klientbygget vid behov. För permanent borttagning används en ny migration som tar bort dessa triggrar, policyn adventure_receive_cue på realtime.messages och därefter funktionerna private.adventure_push_cue() och private.adventure_cue_topic_allowed(text). Ändra inga speldata eller övriga kanalregler.

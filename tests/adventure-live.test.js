@@ -15,7 +15,7 @@ it('joins at the current revision, drains concurrent signals once and ignores re
   await reader.start();
   const first=reader.refresh();void reader.refresh();
   resolve({revision:6,state:2,events:[{revision:5},{revision:6}]});await first;
-  expect(deliver.mock.calls.flat().map(e=>e.revision)).toEqual([5,6,7]);
+  expect(deliver.mock.calls.map(([e])=>e.revision)).toEqual([5,6,7]);
   expect(reload).toHaveBeenCalledTimes(1);
   expect(read.mock.calls.flat()).toEqual([null,4,6]);
   const late=reader.refresh();reader.stop();resolve({revision:8,state:3,events:[{revision:8}]});await late;

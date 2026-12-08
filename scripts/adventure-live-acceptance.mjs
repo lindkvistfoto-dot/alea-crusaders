@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import {randomUUID as uuid} from 'node:crypto';
 
-export async function verifyLiveEncounter(browser,origin){
+export async function verifyLiveEncounter(browser,origin,probe=null){
   const map={id:uuid(),width:1535,height:1024,name:'Kandra',image_url:''};
   const fight={id:uuid(),campaign_id:uuid(),session_id:uuid(),map_id:map.id,name:map.name,
     status:'active',phase:'movement',round_number:1,settings:{origin:'adventure',rows:30}};
@@ -11,6 +11,15 @@ export async function verifyLiveEncounter(browser,origin){
     source_instance_key:uuid(),name_snapshot:name,source_type:i?'character':'monster',side:i?'heroes':'enemies',
     visible_to_players:true,status:'active',current_kp:12,max_kp:12,current_psy:0,max_psy:0,sort_order:i,
     q:4+i*4,r:4,movement_max:12,movement_remaining:12,state:{initiative_rank:i+1,smi:12}}));
+  if(probe){
+    assert.equal(new URL(origin).hostname,'127.0.0.1');
+    assert.equal(probe.fight,'c9bdb0d2-986d-439d-067a-0cb3fd666f27');
+    fight.id=probe.fight;
+    fight.campaign_id='bb40ffad-3691-5335-a47e-0d35f0cda7d8';
+    fight.session_id='cded19ec-cdcc-b065-4122-a861558aa833';
+    map.id=fight.map_id='0b06e1ee-be83-3901-a21c-16635c478b77';
+    actors.forEach((a,i)=>Object.assign(a,{combat_id:fight.id,id:i?probe.target:probe.actor,source_instance_key:i?probe.target:probe.actor}));
+  }
   const [enemy,hero]=actors;fight.active_actor_id=enemy.id;
   const events=[],logs=[],contexts=[];
   let revision=0,state=0,player;
@@ -37,9 +46,9 @@ export async function verifyLiveEncounter(browser,origin){
     }
     return [];
   }
-  async function open(gm){
+  async function open(gm,session=null){
     const ctx=await browser.newContext({viewport:{width:1440,height:900}});contexts.push(ctx);
-    await ctx.route('**/*',r=>r.request().url().includes('dice-box.es.min.js')?r.fulfill({contentType:'text/javascript',body:'export default class DiceBox {}'}):new URL(r.request().url()).origin===origin?r.continue():r.abort());
+    await ctx.route('**/*',r=>probe&&r.request().url().startsWith('https://wkiuyklzzroavclnsxna.supabase.co/rest/v1/')?r.continue():r.request().url().includes('dice-box.es.min.js')?r.fulfill({contentType:'text/javascript',body:'export default class DiceBox {}'}):new URL(r.request().url()).origin===origin?r.continue():r.abort());
     await ctx.exposeFunction('fixtureRead',transport);
     const page=await ctx.newPage();
     await page.goto(origin);await page.waitForFunction(()=>window.aleaEnterEmbeddedEncounter);
@@ -54,14 +63,26 @@ export async function verifyLiveEncounter(browser,origin){
     await page.waitForFunction(()=>document.querySelector('iframe[src="?view=adventure-encounter"]')?.contentWindow?.aleaEnterEmbeddedEncounter);
     const frame=page.frames().find(f=>f.url().endsWith('?view=adventure-encounter'));
     await frame.locator('#loginScreen').waitFor({state:'visible'});
-    await frame.evaluate(async({gm,fight})=>{
+    await frame.evaluate(async({gm,fight,session})=>{
       centralCampaignId=fight.campaign_id;centralCampaignRole=gm?'gm':'player';
-      supabaseSession={user:{id:crypto.randomUUID()},access_token:'fixture'};
+      supabaseSession=session?{user:{id:session.uid},access_token:session.token}:{user:{id:crypto.randomUUID()},access_token:'fixture'};
       document.querySelector('#loginScreen').classList.add('hidden');
       document.querySelector('main').classList.remove('hidden');
       document.querySelectorAll('main > section').forEach(el=>el.classList.toggle('hidden',el.id!=='combatPage'));
       window.dbJson=window.fixtureRead;
-      window.WebSocket=class {
+      if(session){
+        if(SUPABASE_URL!=='https://wkiuyklzzroavclnsxna.supabase.co')throw Error('DEV only');
+        window.dbJson=async(path,options={})=>{
+          if(!['rpc/share_adventure_roll','rpc/read_adventure_live','rpc/move_adventure_combatant',
+            'combatants','combat_instances','combat_log'].includes(path.split('?')[0]))return window.fixtureRead(path,options);
+          const r=await fetch(SUPABASE_URL+'/rest/v1/'+path,{method:options.method||'GET',
+            headers:{...options.headers,apikey:SUPABASE_KEY,'x-client-info':'alea-adventure-combat',
+              Authorization:'Bearer '+session.token,'Content-Type':'application/json'},body:options.body});
+          if(!r.ok)throw Error('DEV RPC '+r.status);
+          const text=await r.text();return text?JSON.parse(text):null;
+        };
+        window.probeRequest=window.dbJson;
+      }else window.WebSocket=class {
         readyState=1;
         constructor(){queueMicrotask(()=>this.onopen?.());}
         close(){}
@@ -75,10 +96,11 @@ export async function verifyLiveEncounter(browser,origin){
         }
       };
       await window.aleaEnterEmbeddedEncounter();
-    },{gm,fight});
+    },{gm,fight,session});
     return frame;
   }
   try{
+    if(probe)return await probe.run(open,actors);
     player=await open(false);
     const gm=await open(true);
     const token='[data-token-id="'+enemy.id+'"]';

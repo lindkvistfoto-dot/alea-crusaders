@@ -1,0 +1,65 @@
+// Use only the disposable DEV fixture from docs/testing/ENCOUNTER-LATENCY.md.
+import {readFile} from 'node:fs/promises';
+import {verifyLiveEncounter as openBoard} from './adventure-live-acceptance.mjs';
+import {stats} from './encounter-latency.mjs';
+
+export async function verifyLiveEncounter(browser,origin,fixture){
+  const {sessions,...ids}=fixture??JSON.parse(await readFile(process.env.ALEA_PROBE_FILE,'utf8'));
+  const count=Number(process.env.ALEA_PROBE_COUNT||30);
+  if(!Number.isSafeInteger(count)||count<1)throw Error("Invalid sample count");
+  return openBoard(browser,origin,{...ids,async run(open){
+    const gm=await open(true,sessions.sl),players=[];
+    const roles=['magiker','tjuv','anka'];
+    for(const role of process.env.ALEA_PROBE_CLIENTS==='6'?[...roles,...roles]:roles){
+      const f=await open(false,sessions[role]);
+      await f.waitForFunction(()=>window.aleaEncounterTiming?.snapshot().status==='SUBSCRIBED',null,{timeout:60000});
+      players.push(f);
+    }
+    await gm.evaluate(({fight,actor})=>probeRequest('combat_instances?id=eq.'+fight,{
+      method:'PATCH',body:JSON.stringify({active_actor_id:actor})}),ids);
+    const results={};
+    for(const kind of ['move','loss','turn']){
+      const times=[],skews=[];
+      for(let i=0;i<count;i++){
+        const {start,logId}=await gm.evaluate(async({ids,kind})=>{
+          const {fight,actor,target}=ids;
+          let path,method='POST',data;
+          if(kind==='move'){
+            const [a]=await probeRequest('combatants?id=eq.'+actor+'&select=q,r,movement_remaining');
+            path='rpc/move_adventure_combatant';
+            data={p_combatant_id:actor,p_from_q:a.q,p_from_r:a.r,p_expected_remaining:a.movement_remaining,
+              p_path:[{q:a.q===4?5:4,r:a.r}]};
+          }else if(kind==='turn'){
+            const [b]=await probeRequest('combat_instances?id=eq.'+fight+'&select=active_actor_id');
+            path='combat_instances?id=eq.'+fight;method='PATCH';
+            data={active_actor_id:b.active_actor_id===actor?target:actor};
+          }else{
+            path='combat_log';
+            data={combat_id:fight,campaign_id:centralCampaignId,actor_id:actor,target_id:target,
+              round_number:1,phase:'damage',event_type:'damage',message:'Kandra latency fixture',
+              player_visible:true,details:{kp_before:10,kp_after:9}};
+          }
+          const at=Date.now();
+          const result=await probeRequest(path,{method,headers:kind==='loss'?{Prefer:'return=representation'}:{},body:JSON.stringify(data)});
+          return {start:at,logId:kind==='loss'?Number(result[0].id):null};
+        },{ids,kind});
+        const timesForEvent=await Promise.all(players.map(async f=>{
+          try{
+            const handle=await f.waitForFunction(({start,kind,logId})=>window.aleaEncounterTiming.snapshot().samples
+              .find(t=>t.kind===kind&&t.received>=start&&(kind!=='loss'||t.logId===logId))||false,{start,kind,logId},{timeout:5000});
+            const t=await handle.jsonValue();await handle.dispose();return t.frame-start;
+          }catch{return null;}
+        }));
+        if(timesForEvent.every(x=>x!==null)){
+          times.push(Math.max(...timesForEvent));skews.push(Math.max(...timesForEvent)-Math.min(...timesForEvent));
+        }else console.log('Missing',kind,i,timesForEvent);
+        if(i===2&&!times.length)throw Error('Missing '+kind);
+        await new Promise(r=>setTimeout(r,450));
+      }
+      results[kind]={attempted:count,lastViewer:stats(times),skew:stats(skews)};
+      console.log(kind,JSON.stringify(results[kind]));
+    }
+    if(Object.values(results).some(r=>r.lastViewer.n!==count||r.lastViewer.p50>150||r.lastViewer.p95>300||r.skew.p95>100))throw Error('Board delivery target missed');
+    return 'DEV board delivery passed';
+  }});
+}

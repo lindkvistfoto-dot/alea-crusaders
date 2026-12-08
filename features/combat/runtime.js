@@ -5600,24 +5600,26 @@ function combatObserveIndicatorRows(instance,actors,rows,gm,previous=null){
   ?new Set(instance.initiative.order.map(String)):null;
  const damage=new Map(),finished=new Set(),floats=new Map(),batch=new Set();
  const seen=new Set(same?previous.seen:[]);
+ const previewed=new Set(same?previous.previewed:[]),floatIds=new Map();
  const rollback=rows.some(row=>row.event_type==='turn_undo'&&!seen.has(combatIndicatorNumber(row.id)));
  for(const row of rows){
   const key=combatIndicatorNumber(row.id);
   if(key===null||batch.has(key))continue;
   const fresh=!seen.has(key);
   batch.add(key);seen.add(key);
+  const alreadyShown=previewed.delete(key);
   const target=String(row.target_id||''),actor=String(row.actor_id||'');
   if(!gm&&(row.player_visible===false||(actor&&!visible.has(actor))||(target&&!visible.has(target))))continue;
   if(row.event_type==='turn_end'&&Number(row.round_number)===round&&visible.has(actor))finished.add(actor);
   const delta=combatIndicatorLoss(row);
   if(!delta||!visible.has(target))continue;
   damage.set(target,(damage.get(target)||0)+delta);
-  if(same&&!rollback&&fresh&&previous.visible.has(target)&&(!actor||previous.visible.has(actor))){
+  if(same&&!rollback&&fresh&&!alreadyShown&&previous.visible.has(target)&&(!actor||previous.visible.has(actor))){
    const losses=floats.get(target)||[];
-   losses.push(delta);floats.set(target,losses)
+   losses.push(delta);floats.set(target,losses);floatIds.set(key,target)
   }
  }
- return {id,gm,visible,round,seen,damage,finished,floats,eligible}
+ return {id,gm,visible,round,seen,damage,finished,floats,eligible,previewed,floatIds}
 }
 function combatIndicatorStatusMarkup(actor,cell,size,{gm=false,turn=false,defeated=false,snapshot=null}={}){
  if(!combatIndicatorActorVisible(actor,gm)||!Number.isFinite(size)||size<=0)return '';
@@ -5650,12 +5652,14 @@ function combatIndicatorStatusMarkup(actor,cell,size,{gm=false,turn=false,defeat
  const accessibility=labels.length?' tabindex="0" role="button" aria-label="'+escAttr(labels.join(' · '))+'" aria-expanded="false" onclick="combatToggleIndicatorHelp(event)" onpointerdown="event.stopPropagation()" onkeydown="if(event.key===\'Enter\'||event.key===\' \'||event.key===\'Escape\')combatToggleIndicatorHelp(event)"':'';
  const controls=labels.length&&(bar||diamond||eye)?'<g class="combat-indicator-status" transform="translate('+cell.x+' '+(cell.y+size*.30)+') scale('+(size/42)+')"'+accessibility+'>'+
   '<rect x="-20" y="-3" width="'+(hidden?53:40)+'" height="25" fill="transparent"/>'+bar+diamond+eye+tip+'</g>':'';
- const losses=snapshot?.floats.get(id)||[];
+ return controls+combatLossMarkup(cell,size,snapshot?.floats.get(id)||[])
+}
+function combatLossMarkup(cell,size,losses){
  // Avoid a wall of simultaneous text; all overflow contributes to the last cue.
  const cues=losses.length>3?[...losses.slice(0,2),losses.slice(2).reduce((sum,n)=>sum+n,0)]:losses;
  const float=cues.length?'<g class="combat-indicator-loss-anchor" transform="translate('+cell.x+' '+(cell.y-size*.55)+') scale('+(size/42)+')" pointer-events="none">'+
   cues.map((lost,index)=>'<text class="combat-indicator-loss" y="'+(-12*index)+'" text-anchor="middle" aria-hidden="true">−'+lost+' KP</text>').join('')+'</g>':'';
- return controls+float
+ return float
 }
 function combatToggleIndicatorHelp(event){
  event.stopPropagation();
