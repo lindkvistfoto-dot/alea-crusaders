@@ -1,0 +1,11 @@
+.adventure-battle-setup {
+  width: min(32rem, calc(100% - 2rem));
+  border: 1px solid #9f7946;
+  border-radius: .75rem;
+  padding: 1rem;
+  color: #f5e8ce;
+  background: #22190f;
+}
+.adventure-battle-setup::backdrop {background: rgb(0 0 0 / .7)}
+.adventure-battle-setup label {display: block; margin-block: .8rem}
+.adventure-battle-setup select {display: block; width: 100%}
