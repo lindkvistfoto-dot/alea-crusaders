@@ -4,6 +4,7 @@ import {currentEncounter,startEncounter,startPreparedEncounter,separateEncounter
 import {readPanelTurn,renderAdventurePanels} from './adventure-panels.js';
 import {campaignEncounterQuery,desktopMapModes,isGatheredBattle} from './adventure-mode-status.js';
 import {createLegacyAdventureObstacles} from './live-adventure-obstacles.js';
+import {readPreparedAdventureOccupancy,preparedAdventureOccupancyNotice} from './prepared-adventure-occupancy.js';
 import './adventure-figures-prepared.css';
 import {adventureOverviewMarker} from './adventure-overview-marker.js';
 import {defaults,hexPanel,landFigure,livingHexLayer} from './living-hex.js';
@@ -256,12 +257,13 @@ function renderBoard(v) {
     scenes.map(scene=>'<option value="'+escAttr(scene.id)+'" '+(v.seedScene===scene.id?'selected':'')+'>'+escAttr(scene.name)+'</option>').join('')+
     '</select></label>'+(v.draftMode?'<button type="button" class="btn" data-action="load-positions" '+(!v.seedScene||v.busy?'disabled':'')+'>Läs in startpositioner</button>':''):'';
   const blocked=v?.gm?startBlock(v):'';
+  const occupancy=v?.gm&&v.draftMode?preparedAdventureOccupancyNotice(v.preparedOccupancy):'';
   const fightButton=v?.gm && v.ready && v.session && !v.encounter && !v.pausedEncounter && v.grid ?
     selectScene+(blocked?'<p role="status">'+escAttr(blocked)+'</p>':'')+
     '<button class="btn primary" type="button" data-action="start-encounter" '+(v.busy||blocked?'disabled':'')+'>▶ Play · Starta strid</button>':'';
   const finishButton=v?.gm&&v.pausedEncounter?'<button class="btn" type="button" data-action="finish-paused-encounter" '+(v.busy?'disabled':'')+'>Avsluta pausad strid</button>':'';
   const setupButton=adventureCanManage()?'<button class="btn" type="button" data-action="prepare-battle-map">Öppna stridskarta</button>':'';
-  const content='<div data-map-controls></div>'+fightButton+finishButton+setupButton+(v?.gm?'<section class="slcb-module"><h3>Figurer</h3>'+toolPanel(v)+'</section>'+(v.session&&v.hexLoaded?hexPanel(v.hex):''):'');
+  const content='<div data-map-controls></div>'+(occupancy?'<p role="status" data-prepared-occupancy>'+escAttr(occupancy)+'</p>':'')+fightButton+finishButton+setupButton+(v?.gm?'<section class="slcb-module"><h3>Figurer</h3>'+toolPanel(v)+'</section>'+(v.session&&v.hexLoaded?hexPanel(v.hex):''):'');
   const html=owner?slControlBoardHtml({open:boardOpen,panelId:'adventureFigurePanel',toggle:'aleaAdventureFigures.toggle()',context,panel:boardOpen?content:''}):'<div data-map-controls></div>';
   if(board.htmlSignature!==html){
     const hexExpanded=board.querySelector('.hex-settings details')?.open;
@@ -449,6 +451,7 @@ async function readRows(v,knownEncounter) {
       (v.encounter!==encounter?.id || encounter?.status==='paused'))mapView.fitted=false;
     v.lastEncounterRead=performance.now();
     v.panelTurn=turn;
+    v.preparedOccupancy=null;
     v.pausedEncounter=encounter?.status==='paused'?encounter.id:null;
     v.encounter=v.pausedEncounter?null:encounter?.id;
     v.gathered=isGatheredBattle(encounter);
@@ -456,6 +459,13 @@ async function readRows(v,knownEncounter) {
     v.rows=rows;setHex(v,hex);v.ready=true;
     v.layer.toggleAttribute('data-gm',v.gm);
     renderPieces(v);renderBoard(v);
+    if(v.gm&&v.draftMode&&!encounter&&v.draft?.figures)
+      void readPreparedAdventureOccupancy({
+        manager:v.gm,campaign:v.campaign,figures:v.draft.figures,read:path=>dbJson(path)
+      }).then(count=>{
+        if(view!==v||v.version!==version||!v.gm||!adventureCanManage())return;
+        v.preparedOccupancy=count;renderBoard(v);
+      });
     if(!v.gm)for(const row of rows){
       const before=previous.find(r=>r.id===row.id),trail=hex?.trails?.[row.id];
       if(before&&trail?.length>1&&before.q===trail[0][0]&&before.r===trail[0][1]&&(before.q!==row.q||before.r!==row.r))
@@ -471,7 +481,7 @@ async function readRows(v,knownEncounter) {
 function sessionChanged(campaign,id) {
   const v=view;
   if (!v||v.campaign!==campaign||v.session===id)return;
-  cancel();notice();releaseSeparateBoard(v);v.hexLoaded=false;v.draft=null;v.draftMode=false;v.draftError=false;v.session=id;v.modeReading=null;v.modeEncounters=null;v.encounter=null;v.pausedEncounter=null;v.gathered=false;setHex(v,null);v.pending=null;v.busy=false;v.ready=false;v.rows=[];v.layer.removeAttribute('data-gm');
+  cancel();notice();releaseSeparateBoard(v);v.hexLoaded=false;v.draft=null;v.draftMode=false;v.draftError=false;v.preparedOccupancy=null;v.session=id;v.modeReading=null;v.modeEncounters=null;v.encounter=null;v.pausedEncounter=null;v.gathered=false;setHex(v,null);v.pending=null;v.busy=false;v.ready=false;v.rows=[];v.layer.removeAttribute('data-gm');
   renderPieces(v);renderBoard(v);v.reading=readRows(v);
 }
 async function refresh() {
