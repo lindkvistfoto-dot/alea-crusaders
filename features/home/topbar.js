@@ -40,7 +40,7 @@
       hubMenu.querySelector('button')?.focus({ preventScroll: true });
     });
 
-    // Invoke the original navigation buttons so existing shop, inn and journal logic stays intact.
+    // Invoke the original navigation buttons so existing shop, inn and academy logic stays intact.
     hubMenu.addEventListener('click', event => {
       const item = event.target.closest('button[data-mobile-target]');
       if (!item || !hubMenu.contains(item)) return;
@@ -48,7 +48,6 @@
       closeMobileHub();
       const original = document.getElementById(targetId);
       if (original) original.click();
-      else if (targetId === 'journalNavBtn') window.aleaJournalOpen?.();
     });
 
     document.addEventListener('pointerdown', event => {
