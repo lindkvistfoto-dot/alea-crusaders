@@ -4535,21 +4535,32 @@ function renderAdventureKnownBadges(){
  const group=$('adventureKnownBadges');
  if(!group)return;
  const scale=Math.max(.08,mapView.scale);
- const positions=[];
- for(const point of adventureKnownMarkers){
-  if(positions.some(([x,y])=>Math.abs(x-point[0])*scale<92&&Math.abs(y-point[1])*scale<43))continue;
-  positions.push(point);
- }
- const signature=JSON.stringify([scale,positions]);
+ const signature=JSON.stringify([scale,adventureKnownMarkers]);
  if(group.dataset.signature===signature)return;
  group.dataset.signature=signature;
- group.innerHTML=positions.map(([x,y])=>
-  '<g transform="translate('+x+' '+y+') scale('+(1/scale)+')">'+
-  '<circle cy="-4" r="11.5" fill="#362516" fill-opacity=".92" stroke="#e6c691" stroke-width="1"/>'+
-  '<text y="1" text-anchor="middle" fill="#ffe5b1" font-family="Georgia,serif" font-size="16" font-weight="700">?</text>'+
-  '<rect x="-40" y="13" width="80" height="16" rx="4" fill="#362516" fill-opacity=".91"/>'+
-  '<text x="0" y="24.8" text-anchor="middle" fill="#ffe5b1" font-family="system-ui,sans-serif" font-size="9" font-weight="750" letter-spacing=".55">OUTFORSKAD</text></g>'
- ).join('');
+ // Match the rounded percentage in the zoom control. Keep the question marks
+ // in place when captions appear, even if two neighbouring captions won't fit.
+ const showLabels=Math.round(mapView.scale*100)>=40;
+ const positions=[];
+ for(const point of adventureKnownMarkers){
+  if(positions.some(([x,y])=>Math.hypot(x-point[0],y-point[1])*scale<30))continue;
+  positions.push(point);
+ }
+ const labels=[];
+ const caption='<rect x="-40" y="13" width="80" height="16" rx="4" fill="#362516" fill-opacity=".91"/>'+
+  '<text x="0" y="24.8" text-anchor="middle" fill="#ffe5b1" font-family="system-ui,sans-serif" font-size="9" font-weight="750" letter-spacing=".55">OUTFORSKAD</text>';
+ group.innerHTML=positions.map(([x,y])=>{
+  // In screen pixels the caption is 80 x 16, centred 25 px below the circle.
+  // Leave 4 px between its edge and any other caption or 12 px radius circle.
+  const label=showLabels&&
+   !positions.some(([px,py])=>Math.abs(px-x)*scale<56&&Math.abs((py-y)*scale-25)<24)&&
+   !labels.some(([px,py])=>Math.abs(px-x)*scale<84&&Math.abs(py-y)*scale<20);
+  if(label)labels.push([x,y]);
+  return '<g transform="translate('+x+' '+y+') scale('+(1/scale)+')">'+
+   '<circle cy="-4" r="11.5" fill="#362516" fill-opacity=".92" stroke="#e6c691" stroke-width="1"/>'+
+   '<text y="1" text-anchor="middle" fill="#ffe5b1" font-family="Georgia,serif" font-size="16" font-weight="700">?</text>'+
+   (label?caption:'')+'</g>';
+ }).join('');
 }
 function applyMapTransform(){
  let canvas=$('mapCanvas');if(!canvas)return;
