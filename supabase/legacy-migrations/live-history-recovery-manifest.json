@@ -34,7 +34,8 @@
   "20261206223000_campaign_admin_archive.sql",
   "20261207001000_campaign_place_actor_scope.sql",
   "20261207001500_central_admin_account_directory.sql",
-  "20261207193100_campaign_suite_publish_gate.sql"
+  "20261207193100_campaign_suite_publish_gate.sql",
+  "20261208004137_live_kartakademin_outdoor_ambient.sql"
  ],
  "historical_migrations": [
   {
