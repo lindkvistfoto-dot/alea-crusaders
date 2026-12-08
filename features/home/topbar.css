@@ -451,14 +451,17 @@
   }
   .alea-app-header .landing-route-nav #landingHomeNavBtn {display:none}
 }
-/* Fit Home and all twelve desktop destinations, including Administration,
+/* Keep legacy actions callable by existing code, outside the visible navigation. */
+.alea-app-header .alea-toolstrip > :is(#combatNavBtn,#journalNavBtn)[hidden] {display:none!important}
+
+/* Fit Home and all ten desktop destinations, including Administration,
    inside the actual banner. Keep the 104px fallback above for older browsers.
-   Allow 16px around Home, eleven 6px gaps and 2px for rounding. */
+   Allow 16px around Home, nine 6px gaps and 2px for rounding. */
 @media(min-width:901px) {
   @supports (width:1cqi) {
     .alea-app-header > .bar {
       container-type:inline-size;
-      --alea-icon-size:var(--adventure-nav-size,clamp(48px,calc((100cqi - 84px) / 13),104px));
+      --alea-icon-size:var(--adventure-nav-size,clamp(48px,calc((100cqi - 72px) / 11),104px));
     }
     .alea-app-header > .bar .alea-toolstrip {
       min-height:var(--alea-icon-size);
@@ -524,12 +527,6 @@
   }
   .alea-app-header .mobile-hub-menu button[data-mobile-target="academyNavBtn"][data-nav-active="true"]::before {
     background-image:url("../../assets/navigation/academy-active.avif");
-  }
-  .alea-app-header .mobile-hub-menu button[data-mobile-target="journalNavBtn"]::before {
-    background-image:url("../../assets/navigation/journal-normal.avif");
-  }
-  .alea-app-header .mobile-hub-menu button[data-mobile-target="journalNavBtn"][data-nav-active="true"]::before {
-    background-image:url("../../assets/navigation/journal-active.avif");
   }
   .alea-app-header .mobile-hub-menu button[data-mobile-target] > span {display:none}
 }

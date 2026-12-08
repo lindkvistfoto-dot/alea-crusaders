@@ -39,10 +39,12 @@ describe('Dice, Admin and Journal illustrated navigation',()=>{
   expect(controller).toContain("journalNavBtn:()=>visible('journalPage')");
   expect(css).toContain('.alea-nav-art[aria-current="page"] > .alea-nav-asset--active');
  });
- it('preserves mobile journal hub and uses illustrated state there',()=>{
+ it('keeps the legacy routes hidden on desktop and mobile',()=>{
   expect(css).toContain('.alea-toolstrip>#journalNavBtn{display:none!important}');
-  expect(css).toContain('navigation/journal-normal.avif');
-  expect(css).toContain('navigation/journal-active.avif');
+  expect(html).toMatch(/id="combatNavBtn"[^>]* hidden/);
+  expect(journal).toMatch(/id="journalNavBtn"[^>]* hidden/);
+  expect(css).toContain(':is(#combatNavBtn,#journalNavBtn)[hidden] {display:none!important}');
+  expect(html).not.toContain('data-mobile-target="journalNavBtn"');
   expect(controller).toContain("button.dataset.navActive=String(id===active)");
  });
 });

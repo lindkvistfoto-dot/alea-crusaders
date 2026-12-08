@@ -79,3 +79,19 @@ main:has(> #admin:not(.hidden)) > #journalFeed,
 main:has(> #mapPage:not(.hidden)) > #journalFeed {
  display:none !important;
 }
+
+/* The journal is available below every spread, including individual chapters. */
+.cb-journal-footer {display:grid;justify-items:center;gap:.25rem;padding:.65rem 1rem 0;text-align:center}
+.cb-journal-footer .cb-journal-link {
+  min-height:44px;padding:.5rem .85rem;background:transparent;border:0;
+  color:#efd099;font:inherit;text-decoration:underline;text-underline-offset:.22em;cursor:pointer;
+}
+.cb-journal-footer .cb-journal-link:is(:hover,:focus-visible) {color:#fff3ce}
+.journal-book-dialog {
+  box-sizing:border-box;width:min(72rem,96vw);max-width:96vw;max-height:92dvh;
+  padding:0;border:1px solid #96703e;border-radius:1rem;background:#181d29;
+  color:#f5f0e6;overscroll-behavior:contain;
+}
+.journal-book-dialog::backdrop {background:rgb(8 6 4 / .82)}
+.journal-book-dialog .journal-page {margin:0;width:100%;box-sizing:border-box;overflow-wrap:anywhere}
+.journal-book-dialog :is(input,select,textarea) {max-width:100%;box-sizing:border-box}
