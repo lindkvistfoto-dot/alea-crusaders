@@ -96,7 +96,12 @@ async function syncCampaign(map, areas, refresh = false) {
     }
     state.view ??= mount(host, map, adventureCameraFrame);
     const renderer = await state.view.ready;
-    if (current === state && state.request === request) renderer?.update(state.data.config, state.areas, state.data.positions, state.manager && !state.areas.length);
+    if (current === state && state.request === request) {
+      // A player receives only explored polygons. The server has already painted
+      // the sepia and black regions into this exact image before lighting is applied.
+      const useFullRaster = state.manager ? !state.areas.length : window.isAdventurePlayerRaster?.(map) === true;
+      renderer?.update(state.data.config, state.areas, state.data.positions, useFullRaster);
+    }
   } catch (error) {
     if (current !== state || state.request !== request) return;
     state.loading = null;

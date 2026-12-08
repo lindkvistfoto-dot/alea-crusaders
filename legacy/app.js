@@ -3538,6 +3538,10 @@ async function advanceCampaignDay(withRest){
 }
 let adventureRequestedMap=null, adventurePlayerPreview=false, adventurePreviousMap=null, adventurePreviousCamera=null, adventureReadVersion=0, adventureLoading=false, adventureFailedMapId=null, adventureProjectionUrl='', adventureProjectionTag='', adventureKnownMarkers=[];
 function adventureCanManage(){return canManageCampaignMaps()&&!adventurePlayerPreview}
+function isAdventurePlayerRaster(map){
+ return !adventureCanManage() && !!adventureProjectionUrl && map?.id===activeCampaignMap?.id &&
+  (map?.image_url||map?.imageUrl)===adventureProjectionUrl;
+}
 async function toggleAdventurePreview(){
  if(!canManageCampaignMaps())return;
  const previous=activeCampaignMap?.id,area=mapSelectedAreaId;
@@ -4497,7 +4501,7 @@ function renderMapPanel(){
  status.textContent=(activeCampaignMap.name||'Karta')+' · '+campaignMapAreas.length+' områden';
  let maskId='fogMask_'+String(activeCampaignMap.id||'map').replace(/[^a-zA-Z0-9_-]/g,'');
  // Only the exact server-redacted player image supplies its own discovery mask.
- const protectedRaster=!adventureCanManage()&&imageUrl&&imageUrl===adventureProjectionUrl;
+ const protectedRaster=isAdventurePlayerRaster(activeCampaignMap);
  let maskShapes=campaignMapAreas.map(a=>mapFogMaskShape(a)).join('');
  let hitShapes=campaignMapAreas.map(a=>mapAreaHitSvg(a)).join('');
  overlay.innerHTML=`<defs><mask id="${maskId}" maskUnits="userSpaceOnUse"><rect x="0" y="0" width="${w}" height="${h}" fill="white"/>${maskShapes}</mask></defs><rect class="map-fog" visibility="${protectedRaster?'hidden':'visible'}" x="0" y="0" width="${w}" height="${h}" mask="url(#${maskId})"/>${hitShapes}${protectedRaster?'<g id="adventureKnownBadges" aria-hidden="true" pointer-events="none"></g>':''}`;
