@@ -33,7 +33,9 @@ describe('LIVE migration history recovery', () => {
     const historical = new Set(manifest.historical_migrations.map((migration) => migration.active_marker.split('/').at(-1)));
     const expected = [...historical, ...manifest.pending_candidate_migrations].sort();
     expect(activeFiles).toEqual(expected);
-    expect(manifest.pending_candidate_migrations).toHaveLength(48);
+    expect(manifest.pending_candidate_migrations).toHaveLength(49);
+    const serviceColumns = await readFile(resolve(migrationsDir, '20261208063031_adventure_raster_service_columns.sql'));
+    expect(createHash('sha256').update(serviceColumns).digest('hex')).toBe('be1e5ca8977049f5da8989a9dab3a569d2bbcbb7dd6b925f2276f6f72b5350ae');
     const combat = await readFile(resolve(root, 'ops/ares/SHA256SUMS'), 'utf8');
     expect(createHash('sha256').update(combat).digest('hex')).toBe('06daf14bd69292f4577cfcc59fa30c5a342dbdd5d68d169a61c49ad47fb3d071');
     const combatSql = combat.trim().split('\n').filter(line => line.endsWith('.sql'));

@@ -15,6 +15,12 @@ Använd endast PR #1179 mot `main`. Den innehåller klient, databas, karttjänst
 
 Kampanjvalet styr vilken vy klienten öppnar. Databasreglerna gäller direkt vid installation. Bland annat kan en RP bara delta i en öppen strid per kampanj, även i den klassiska vyn. SL behåller hela stridsposten. Spelaren läser en begränsad vy utan SL:s ångrahistorik. Karttjänsten kontrollerar både karta och strid före leverans av en separat stridskarta.
 
+## Komplettering vid driftsättning, #1180
+
+Ett läsprov med karttjänstens databasroll i LIVE gav nekad åtkomst till underlaget för den vanliga kartan. Båda kartfunktionerna körs med anroparens behörigheter. Efter de 18 ursprungliga filerna tillkommer därför [en separat migrering](../../supabase/migrations/20261208063031_adventure_raster_service_columns.sql) som ger `service_role` läsrätt till de kolumner som funktionerna använder. Spelarnas rättigheter är oförändrade. Kontrollsumman finns även i [publiceringsjobbet](../../.github/workflows/olympia-live-combat-1179.yml).
+
+Verifiera båda funktionerna som `service_role` före aktivering. Kontrollera att en synlig översiktskarta ger en plan, att en felaktig stridsreferens ger tomt svar och att vanliga klienter saknar direkt körbehörighet.
+
 ## Spelprov i DEV
 
 Två separata Chromium-sessioner loggade in som SL och spelare i ett lokalt produktionsbygge mot riktig DEV-inloggning, databas och karttjänst (`wkiuyklzzroavclnsxna`). Provet använde en egen DEV-kampanj för att bevara den pågående striden i Kandra.
@@ -48,8 +54,8 @@ Dessa automatiska prov använder isolerade data. Upprepa spelprovet med två rik
 ## Efter beslut om publicering
 
 1. Kontrollera aktuell bas, exakt godkänd revision, CI och kontrollsummor. Planera utanför pågående spel. Verifiera en färsk extra backup och återställningsunderlag för LIVE `wbmosmkirsitkonejzpg` före databasändring. Bevara befintliga sparade strider och kontrollera vilka RP som redan deltar.
-2. Jämför schema och migrationshistorik på nytt. Vid läskontrollen hade LIVE 208 versioner till och med `20261207193100`. Exakt de 18 angivna versionerna saknades. Flera har äldre tidsstämplar. Granska en torrkörning med äldre versioner inkluderade. Stoppa vid avvikelse eller orelaterade filer. Ändra aldrig historiken för att få planen att stämma.
-3. Installera endast dessa 18 SQL-filer i angiven ordning med ordinarie versionsregistrering. Kontrollera varje resultat, rättigheterna och att `private.prepared_adventure_campaigns` är tom. Driftsätt de tre verifierade filerna för `adventure-player-map` tillsammans med JWT-kontroll påslagen. Kontrollera ordinarie kartläsning och att obehöriga anrop nekas.
+2. Jämför schema och migrationshistorik på nytt. Vid läskontrollen hade LIVE 208 versioner till och med `20261207193100`. För #1180 ska planen innehålla de 18 ursprungliga versionerna följda av rättningen för karttjänsten. Flera har äldre tidsstämplar. Granska en torrkörning med äldre versioner inkluderade. Stoppa vid avvikelse eller orelaterade filer. Ändra aldrig historiken för att få planen att stämma.
+3. Installera endast dessa 19 SQL-filer i angiven ordning med ordinarie versionsregistrering. Kontrollera varje resultat, rättigheterna och att `private.prepared_adventure_campaigns` är tom. Driftsätt de tre verifierade filerna för `adventure-player-map` tillsammans med JWT-kontroll påslagen. Kontrollera ordinarie kartläsning och att obehöriga anrop nekas.
 4. Kontrollera att Pages kör den godkända klienten från #1179 och att befintlig vy fungerar. Om klienten publiceras först väljer den klassisk karta när kampanjbeskedet saknas. Öppna befintliga sparningar varsamt. Skapa inga provmöten i LIVE.
 5. Aktivera bara beslutad kampanj. Bind `$1` till kontrollerat kampanj-ID i operatörens parameteriserade SQL. Ladda om klienterna. Verifiera med normal medlemsåtkomst att `read_prepared_adventure_capability` svarar för rätt kampanj och att övriga behåller ordinarie vy.
 

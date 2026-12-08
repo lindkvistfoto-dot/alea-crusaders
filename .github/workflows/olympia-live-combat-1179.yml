@@ -27,6 +27,12 @@ jobs:
         with:
           ref: c51deb9ef5413854beac02b14cee91714b07bf2c
           persist-credentials: false
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          path: repair
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /supabase/migrations/20261208063031_adventure_raster_service_columns.sql
       - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13
         with:
           version: 2.122.0
@@ -59,7 +65,7 @@ jobs:
                             for s in job['steps']), 'Missing the verified LIVE backup from 8 December.')
           def check_db(url, after):
               gate = 'is not null' if after else 'is null'
-              expected = '226|t|0' if after else '208|t|0'
+              expected = '227|t|0' if after else '208|t|0'
               sql = f"""begin read only;
               select (select count(*) from supabase_migrations.schema_migrations),
                      to_regclass('private.prepared_adventure_campaigns') {gate},
@@ -85,6 +91,11 @@ jobs:
                   if source.parent == Path('supabase/migrations'):
                       files[source.name] = source
               check(len(files) == 18 and list(files) == sorted(files), 'Invalid release order.')
+              repair = Path('repair/supabase/migrations/20261208063031_adventure_raster_service_columns.sql')
+              check(not repair.is_symlink() and hashlib.sha256(repair.read_bytes()).hexdigest() ==
+                    'be1e5ca8977049f5da8989a9dab3a569d2bbcbb7dd6b925f2276f6f72b5350ae',
+                    'Incorrect service column grants.')
+              files[repair.name] = repair
               with tempfile.TemporaryDirectory() as work:
                   root = Path(work) / 'supabase'
                   stage = root / 'migrations'
@@ -102,7 +113,7 @@ jobs:
                   names = [s.strip()[1:].strip() for s in lines if s.strip().startswith('•')]
                   check(plan.returncode == 0 and lines.count('Would push these migrations:') == 1
                         and lines.count('Finished supabase db push.') == 1 and names == list(files),
-                        'Dry run differs from the 18 approved migrations. Nothing applied.')
+                        'Dry run differs from the 18 migrations plus the service grant. Nothing applied.')
                   print('LIVE dry run matched', *names, sep='\n', flush=True)
                   current()
                   check_db(url, False)
@@ -114,7 +125,7 @@ jobs:
                   final = run([*args,'--dry-run'], work)
                   check(final.returncode == 0 and 'up to date' in final.stdout.lower(),
                         'Verify final migration history.')
-                  print('All 18 migrations installed. Edge deployment and campaign activation are separate.')
+                  print('All 19 migrations installed. Edge deployment and campaign activation are separate.')
           try:
               deploy()
           except Exception:
