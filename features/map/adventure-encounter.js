@@ -318,6 +318,10 @@ window.aleaAdventureEncounterContext=child=>{
     },
     get active(){return mounted===entry && view.encounter===id;},
     get finishingPaused(){return entry.finishingPaused&&view.gm&&view.pausedEncounter===id;},
+    loadFigureArt(){
+      // The parent owns the renderer. A separate battle can have no exploration tokens.
+      return view.artReady ??= window.aleaCombatPaperDollMap.loadMapTokens();
+    },
     bootstrap:userId=>adventureEncounterBootstrap({...view,rows:battleRows()},userId),
     pickRoom(x,y){
       const point=new DOMPoint(x,y);
@@ -369,8 +373,27 @@ export async function enterEmbeddedEncounter(){
   attachedEncounter=context.id;
   const art=window.aleaCombatPaperDollMap;
   let committedRoute,summonPoses=new Map(),summonPoseRequest;
+  let artRoster,sharedArt=new Map(),retryArtAt=0;
+  function refreshArt(rows){
+    if(!context.loadFigureArt)return;
+    const ids=rows.filter(a=>a.visible_to_players&&!a.state?.in_reserve&&a.status!=='removed')
+      .map(a=>a.id).sort().join(',');
+    if(ids===artRoster||Date.now()<retryArtAt)return;
+    artRoster=ids;
+    sharedArt.clear();
+    const repaint=()=>{
+      if(context.active&&activeCombat?.id===context.id&&document.querySelector('.combat-map-svg'))renderCombat();
+    };
+    void context.loadFigureArt().then(repaint).catch(()=>{});
+    void rpc('read_adventure_figure_art',{p_encounter:context.id}).then(result=>{
+      if(artRoster!==ids)return;
+      sharedArt=new Map(result.map(row=>[row.actor_id,row]));
+      repaint();
+    }).catch(()=>{if(artRoster===ids){artRoster=undefined;retryArtAt=Date.now()+15000;}});
+  }
   window.aleaCombatPaperDollMap={...art,render(classic,actor,cell,grid){
     if(actor.status==='dead')return classic;
+    if(sharedArt.has(actor.id))actor={...actor,encounterArt:sharedArt.get(actor.id)};
     const w=grid.xPitch*(actor.state?.footprint?.shape==='triangle3'?Math.sqrt(3):1);
     let figure;
     try {
@@ -617,7 +640,8 @@ export async function enterEmbeddedEncounter(){
       path+='&id=eq.'+context.id+'&'+context.scope;
     }
     const read=!options.method||options.method==='GET';
-    if(read&&path.startsWith('combatants?combat_id=eq.'+context.id+'&')&&path.includes('&select=*')){
+    const fullRoster=read&&path.startsWith('combatants?combat_id=eq.'+context.id+'&')&&path.includes('&select=*');
+    if(fullRoster){
       summonPoses=await readSummonPoses();
       if(!context.gm){
         const filter=visibleActorFilter(context.visibleFigures(),summonPoses);
@@ -657,6 +681,11 @@ export async function enterEmbeddedEncounter(){
       if(path.startsWith('combat_battlefield_objects?'))path+='&visible_to_players=eq.true';
     }
     const request=()=>original(path,{...options,headers:{...options.headers,...headers}});
+    if(fullRoster){
+      const rows=await request();
+      refreshArt(rows);
+      return rows;
+    }
     try{return await request();}
     catch(error){
       // A transient transport failure on the history read otherwise clears
