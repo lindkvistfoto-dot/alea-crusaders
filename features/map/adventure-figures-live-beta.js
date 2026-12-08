@@ -3,7 +3,7 @@ import {createCampaignFigureSources} from './campaign-figure-sources.js';
 import {currentEncounter,startEncounter,startPreparedEncounter,separateEncounterBoard,displayEncounter,finishPausedEncounter,syncEncounterCamera,transitionMessage} from './adventure-encounter.js';
 import {readPanelTurn,renderAdventurePanels} from './adventure-panels.js';
 import {campaignEncounterQuery,desktopMapModes,isGatheredBattle} from './adventure-mode-status.js';
-import {createLegacyAdventureObstacles} from './live-adventure-obstacles.js';
+import {createObjectEditor} from './object-library.js';
 import {readPreparedAdventureOccupancy,preparedAdventureOccupancyNotice} from './prepared-adventure-occupancy.js';
 import './adventure-figures-prepared.css';
 import {adventureOverviewMarker} from './adventure-overview-marker.js';
@@ -90,6 +90,7 @@ function saveDraft(v,rows){
 function applyDraftRows(v){
   if(v.draftMode)v.rows=battleDraftRows(v.draft,v.sourceRoster);
 }
+const hiddenDraftEnemy=row=>row.player_visible===false&&Boolean(row.monster_id)&&!row.unavailable;
 function startBlock(v){
   return battleStartBlock({current:v.map.id===campaignActiveMapId,separate:v.draftMode,rows:v.rows,
     rosterLoaded:!!v.sourceRoster,draftError:v.draftError,revealed:v.map.fully_revealed});
@@ -258,12 +259,17 @@ function renderBoard(v) {
     '</select></label>'+(v.draftMode?'<button type="button" class="btn" data-action="load-positions" '+(!v.seedScene||v.busy?'disabled':'')+'>Läs in startpositioner</button>':''):'';
   const blocked=v?.gm?startBlock(v):'';
   const occupancy=v?.gm&&v.draftMode?preparedAdventureOccupancyNotice(v.preparedOccupancy):'';
+  const hiddenEnemyCount=v?.gm?v.rows.filter(hiddenDraftEnemy).length:0;
+  const hiddenNotice=hiddenEnemyCount
+    ?'<p role="status">Dolda fiender slår inte initiativ. Visa dem före Play om de ska agera i första rundan.</p>'+
+      (v.draftMode?'<button class="btn" type="button" data-action="reveal-draft-enemies" '+(v.busy?'disabled':'')+'>Visa dolda fiender ('+hiddenEnemyCount+')</button>':'')
+    :'';
   const fightButton=v?.gm && v.ready && v.session && !v.encounter && !v.pausedEncounter && v.grid ?
-    selectScene+(blocked?'<p role="status">'+escAttr(blocked)+'</p>':'')+
+    selectScene+hiddenNotice+(blocked?'<p role="status">'+escAttr(blocked)+'</p>':'')+
     '<button class="btn primary" type="button" data-action="start-encounter" '+(v.busy||blocked?'disabled':'')+'>▶ Play · Starta strid</button>':'';
   const finishButton=v?.gm&&v.pausedEncounter?'<button class="btn" type="button" data-action="finish-paused-encounter" '+(v.busy?'disabled':'')+'>Avsluta pausad strid</button>':'';
   const setupButton=adventureCanManage()?'<button class="btn" type="button" data-action="prepare-battle-map">Öppna stridskarta</button>':'';
-  const content='<div data-map-controls></div>'+(occupancy?'<p role="status" data-prepared-occupancy>'+escAttr(occupancy)+'</p>':'')+fightButton+finishButton+setupButton+(v?.gm?'<section class="slcb-module"><h3>Figurer</h3>'+toolPanel(v)+'</section>'+(v.session&&v.hexLoaded?hexPanel(v.hex):''):'');
+  const content='<div data-map-controls></div>'+(occupancy?'<p role="status" data-prepared-occupancy>'+escAttr(occupancy)+'</p>':'')+fightButton+finishButton+setupButton+(v?.gm?'<section class="slcb-module"><button class="btn" type="button" data-objects-toggle aria-expanded="'+Boolean(v.objects?.active)+'">'+(v.objects?.active?'Avsluta objektredigering':'Objekt')+'</button><div data-object-panel></div></section><section class="slcb-module"><h3>Figurer</h3>'+toolPanel(v)+'</section>'+(v.session&&v.hexLoaded?hexPanel(v.hex):''):'');
   const html=owner?slControlBoardHtml({open:boardOpen,panelId:'adventureFigurePanel',toggle:'aleaAdventureFigures.toggle()',context,panel:boardOpen?content:''}):'<div data-map-controls></div>';
   if(board.htmlSignature!==html){
     const hexExpanded=board.querySelector('.hex-settings details')?.open;
@@ -271,6 +277,11 @@ function renderBoard(v) {
     board.innerHTML=html;board.htmlSignature=html;
     if(hexExpanded)board.querySelector('.hex-settings details')?.setAttribute('open','');
     board.querySelector('[data-map-controls]')?.append(controls);
+  }
+  const objectHost=board.querySelector('[data-object-panel]');
+  if(objectHost&&v?.objects){
+    objectHost.hidden=!v.objects.active;
+    if(!objectHost.contains(v.objects.panel))objectHost.append(v.objects.panel);
   }
   controls.hidden=owner&&!boardOpen;
   const preview=document.getElementById('adventurePreview');
@@ -284,7 +295,7 @@ function renderBoard(v) {
     option.label=option.textContent+(missing?' · '+missing:'');
   }
 }
-function toggle() {boardOpen=!boardOpen;renderBoard(view);}
+function toggle() {boardOpen=!boardOpen;if(!boardOpen)view?.objects?.closeLibrary();renderBoard(view);}
 function selectPiece(v,id){v.selected=id;renderPieces(v);renderBoard(v);}
 function zoomTo(mode){
  const v=view;if(!v||!mode)return;
@@ -338,9 +349,9 @@ function sync(map) {
     v.observeEncounter=row=>observePlayerEncounter(v,row);
     v.encounterTimer=setInterval(()=>void followPlayerEncounter(v),5000);
   }
-  v.objects=createLegacyAdventureObstacles({mapId:map.id,campaignId:campaign,manager:gm,read:dbJson,
-    getScale:()=>Number(v.config?.pixelsPerMeter)||Number(v.map.pixels_per_meter)||0});
-  void v.objects.refresh();
+  v.objects=createObjectEditor({map,parent:bounds,before:lights,live:true,manager:gm,areas:()=>campaignMapAreas,
+    getScale:()=>Number(v.config?.pixelsPerMeter)||Number(v.map.pixels_per_meter)||0,onEnter:cancel,
+    onPick:()=>viewport.scrollIntoView({block:'nearest'})});
   syncCamera();renderBoard(view);
   if(gm)void readFigureSources(campaign).then(roster=>{
     if(view!==v||!canReadSources(campaign))return;
@@ -365,7 +376,7 @@ function setGeometry(map,config) {
   if (view?.map.id!==map.id) return;
   if (view.grid && view.config===config && view.scale===map.pixels_per_meter) return;
   view.config=config; view.scale=map.pixels_per_meter; view.grid=adventureGrid(map,config);
-  view.hexLayer.update(view);renderPieces(view);renderBoard(view);updatePointer();
+  view.hexLayer.update(view);view.objects.updateScale();renderPieces(view);renderBoard(view);updatePointer();
 }
 function geometryError(map) {
   if(view?.map.id!==map.id)return;
@@ -542,6 +553,7 @@ function animateMove(v,row,path){
 function ready(v) {return v && v.gm && v.ready && v.grid && v.session && !v.busy && !v.draftError && canReadSources(v.campaign);}
 function existing(v,row) {return row.id ? row : row.character_id ? v.rows.find(r=>r.character_id===row.character_id) : null;}
 function begin(v,row,mode,point,pointerId) {
+  if(v.objects?.active){v.objects.editing(false);renderBoard(v);}
   if(!ready(v)||!row||row.unavailable||!v.hexLoaded||v.encounter||v.pausedEncounter)return false;
   cancel();
   const placed=existing(v,row);
@@ -745,6 +757,9 @@ board.addEventListener('change',e=>{
   renderBoard(v);
 });
 board.addEventListener('click',async e=>{
+  if(e.target.closest('[data-objects-toggle]')&&view?.gm){
+    view.objects.editing(!view.objects.active);renderBoard(view);return;
+  }
   const action=e.target.closest('[data-action]')?.dataset.action,v=view;
   const mode=e.target.closest('[data-hex-command]')?.dataset.hexCommand;
   if(mode&&v?.gm){void command(v,mode,{});return;}
@@ -765,6 +780,10 @@ board.addEventListener('click',async e=>{
     return;
   }
   if(v.encounter||v.pausedEncounter)return;
+  if(action==='reveal-draft-enemies'&&v.draftMode&&v.rows.some(hiddenDraftEnemy)){
+    await change(v,()=>saveDraft(v,v.rows.map(row=>hiddenDraftEnemy(row)?{...row,player_visible:true}:row)));
+    return;
+  }
   if(action==='load-positions'&&v.draftMode&&!v.rows.length&&v.scenes?.some(row=>row.id===v.seedScene)){
     const scene=v.seedScene;
     await change(v,async()=>{
@@ -833,7 +852,7 @@ document.addEventListener('pointerdown',e=>{
   if(!e.isPrimary){if(drag||press){cancel();swallowClick=true;e.preventDefault();e.stopPropagation();}return;}
   swallowClick=false;
   const v=view;
-  if(!v?.ready)return;
+  if(!v?.ready || (v.objects?.active&&viewport.contains(e.target)))return;
   const point={clientX:e.clientX,clientY:e.clientY};
   if(!v.gm){
     const piece=pointerFigure(v,e.target,point);
@@ -896,13 +915,18 @@ window.addEventListener('blur',cancel);
 window.addEventListener('scroll',updatePointer,true);
 window.addEventListener('resize',updatePointer);
 new MutationObserver(()=>{if(page.classList.contains('hidden')){adventureRequestedMap=null;close();}}).observe(page,{attributes:true,attributeFilter:['class']});
+function mountRoomObjects(panel,area){
+  if(!view?.gm||!adventureCanManage()||view.map.id!==activeCampaignMap?.id)return;
+  const host=document.createElement('section');host.className='map-location-section living-room-objects';
+  panel.append(host);view.objects.room(host,area);
+}
 function entranceHex(event){
  const v=view;
  if(!v?.gm||!v.grid||v.map.id!==activeCampaignMap?.id||!v.objects)return null;
  const cell=adventureCell(v.map,v.grid,mapPointer(event,v.layer),v.rows,null);
  return cell&&!v.objects.blocks([cell.x,cell.y])?cell:null;
 }
-window.aleaAdventureFigures=Object.freeze({entranceHex,sync,syncCamera,refresh,sessionChanged,setGeometry,geometryError,close,toggle});
+window.aleaAdventureFigures=Object.freeze({entranceHex,sync,syncCamera,refresh,sessionChanged,setGeometry,geometryError,close,toggle,mountRoomObjects});
 if(typeof activeCampaignMap!=='undefined' && !page.classList.contains('hidden'))renderMapPanel();
 
 const header=document.querySelector('.alea-app-header');

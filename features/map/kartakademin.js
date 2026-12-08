@@ -1,3 +1,4 @@
+import {createObjectEditor} from './object-library.js';
 import './kartakademin.css';
 import { mountPolygonStudio } from './polygon-studio.js';
 import { mapPointer } from './polygon-edit-geometry.js';
@@ -95,7 +96,7 @@ async function syncCampaign(map, areas, refresh = false) {
     }
     state.view ??= mount(host, map, adventureCameraFrame);
     const renderer = await state.view.ready;
-    if (current === state && state.request === request) renderer?.update(state.data.config, state.areas, state.data.positions);
+    if (current === state && state.request === request) renderer?.update(state.data.config, state.areas, state.data.positions, state.manager && !state.areas.length);
   } catch (error) {
     if (current !== state || state.request !== request) return;
     state.loading = null;
@@ -118,6 +119,7 @@ function option(value, text) {
 
 function closeEditor() {
   if (!editor) return;
+  editor.objects?.destroy();
   editor.studio?.destroy();
   editor.disposeFlood?.();
   dispose(editor.view);
@@ -335,6 +337,10 @@ async function openEditor(map, areas, imageUrl, roomData) {
   const tokenLayer = node('g', { 'data-character-token-layer': '' });
   const rulerLayer = node('g', { 'data-ruler-layer': '', 'aria-hidden': 'true' });
   academyLayer.after(tokenLayer, rulerLayer);
+  state.objects=createObjectEditor({map,parent:svg,before:tokenLayer,live:false,manager:true,
+    getScale:()=>state.objectScaleKnown ? state.config.pixelsPerMeter : 0});
+  toolPanel.append(state.objects.panel);
+  state.objects.panel.hidden=true;
   const measurementOutput = get('[data-measurement]');
   let viewTool = '', measurement;
   const tokenPreview = get('[data-token-preview]');
@@ -520,7 +526,12 @@ async function openEditor(map, areas, imageUrl, roomData) {
     get('[data-tool-picker]').hidden = !get('[data-tool-picker]').childElementCount;
     get('[data-tool-controls]').hidden = !['sight', 'lights'].includes(modeKey) || state.tool === 'pan' || drawingMask;
     get('[data-mode-note]')?.remove();
-    if (modeKey === 'effects' || modeKey === 'objects') { const note=document.createElement('p'); note.dataset.modeNote=''; note.className='muted'; note.textContent=modeKey === 'effects' ? 'Förberett läge. PR #916 innehåller ingen kartbunden effektmodell.' : 'Förberett läge. Objektfunktioner ingår inte i den här versionen.'; body.append(note); }
+    state.objects.panel.hidden=modeKey !== 'objects';
+    state.objects.editing(modeKey === 'objects' && state.loaded && state.layers.objects);
+    if (modeKey === 'effects') {
+      const note=document.createElement('p'); note.dataset.modeNote=''; note.className='muted';
+      note.textContent='Förberett läge. PR #916 innehåller ingen kartbunden effektmodell.'; body.append(note);
+    }
     let elements;
     if (tool.value === 'light') elements = state.config.lights.map(light => option(light.id, light.name));
     else if (tool.value === 'surface') elements = state.config.geometry
@@ -676,6 +687,8 @@ async function openEditor(map, areas, imageUrl, roomData) {
     const lightOnly = get('[data-light-only]').checked;
     const discovery = get('[data-player]').checked;
     board.classList.toggle('kartakademin-light-only', lightOnly);
+    state.objects.show(state.layers.objects && !lightOnly);
+    state.objects.updateScale();
     state.view?.renderer?.update(state.config, areas, state.positions, lightOnly || !discovery, moving);
     get('[data-map-scale]').textContent = `${state.config.pixelsPerMeter.toLocaleString('sv-SE', { maximumFractionDigits: 2 })} px/m`;
     updateMaskOverlay();
@@ -838,6 +851,8 @@ async function openEditor(map, areas, imageUrl, roomData) {
         const data = await load(map);
         if (editor !== state) return;
         state.config = { ...defaults(), ...(data.config || {lightingModel:'painted'}) };
+        state.objectScaleKnown=Number(data.config?.pixelsPerMeter)>0 || Number(map.pixels_per_meter)>0;
+        if(!data.config?.pixelsPerMeter && Number(map.pixels_per_meter)>0)state.config.pixelsPerMeter=Number(map.pixels_per_meter);
         state.revision = data.revision ?? 0;
         state.positions = data.positions;
         mask = createMask(map.width, map.height, state.config.freeSight);
@@ -878,7 +893,7 @@ async function openEditor(map, areas, imageUrl, roomData) {
       claimEditPointer();
       state.selected = '';
       for (const button of modeButtons) button.setAttribute('aria-selected', String(button.dataset.modeButton === state.mode));
-      refreshToolPicker(state.mode === 'rooms' ? 'room' : state.mode === 'sight' ? 'mask' : state.mode === 'lights' ? 'light' : 'pan');
+      refreshToolPicker(state.mode === 'rooms' ? 'room' : state.mode === 'sight' ? 'mask' : state.mode === 'lights' ? 'light' : state.mode === 'objects' ? 'object' : 'pan');
       state.points = [];
       maskPoints.length = 0;
       resetFlood();
@@ -897,8 +912,7 @@ async function openEditor(map, areas, imageUrl, roomData) {
     const key = input.dataset.config;
     if (key) {
       if (!input.reportValidity()) return;
-      if (key === 'pixelsPerMeter') state.config[key] = map.width / input.valueAsNumber;
-      else if (key === 'darkness' && darknessInput.disabled) return;
+      if (key === 'pixelsPerMeter') {state.objectScaleKnown=true; state.config[key] = map.width / input.valueAsNumber;}
       else state.config[key] = key === 'environment' ? input.value : input.valueAsNumber / (key === 'darkness' ? 100 : 1);
       if (key === 'environment') syncDarknessControl();
       markDirty();
@@ -1035,6 +1049,7 @@ async function openEditor(map, areas, imageUrl, roomData) {
     const input = get(`[data-layer="${layer}"]`);
     if (!input) return;
     state.layers[layer] = input.checked = visible;
+    if(layer==='objects')refreshList();
     draw();
     state.studio?.render();
   };
@@ -1153,6 +1168,7 @@ async function openEditor(map, areas, imageUrl, roomData) {
     if (!measurement || !state.loaded) return;
     const ppm = Math.hypot(measurement.end[0]-measurement.start[0],measurement.end[1]-measurement.start[1])/10;
     if (!(ppm > 0)) return;
+    state.objectScaleKnown=true;
     state.config.pixelsPerMeter = ppm;
     get('[data-config="pixelsPerMeter"]').value = Number((map.width/ppm).toPrecision(10));
     markDirty(); draw();
@@ -1304,7 +1320,14 @@ async function openEditor(map, areas, imageUrl, roomData) {
   refreshToolPicker('room');
   for (const button of modeButtons) button.setAttribute('aria-selected', String(button.dataset.modeButton === state.mode));
   refreshList();
-  initialize();
+  const initialized=initialize();
+  state.openObjects=async()=>{
+    await initialized;
+    if(editor!==state||!state.loaded)return;
+    modeButtons.find(button=>button.dataset.modeButton==='objects').click();
+    if(!state.layers.objects)state.setLayer('objects',true);
+    state.objects.openLibrary();
+  };
   maskMode.onchange = () => { resetFlood(); maskPoints.length = 0; refreshList(); draw(); };
   get('[data-find-islands]').onclick = () => {
     const limit = get('[data-island-size]');
@@ -1490,4 +1513,7 @@ async function openEditor(map, areas, imageUrl, roomData) {
   };
 }
 
-window.aleaKartakademin = { openEditor, closeEditor, syncCampaign, clearCampaign, syncCamera: () => current?.view?.renderer?.syncCamera(), getEditMode: () => editor?.mode ?? null, getTool: () => editor?.tool ?? null, isLayerVisible: name => editor?.layers?.[name] ?? true, setLayer: (name, visible) => editor?.setLayer?.(name, visible), updateEditorAreas: areas => editor?.updateAreas?.(areas), hasPendingChanges: () => Boolean(editor?.dirty || editor?.saving || editor?.studio?.pending), isSaving: () => Boolean(editor?.saving || editor?.studio?.busy) };
+function openObjects(mapId){
+  if(editor?.objects?.map.id===mapId)return editor.openObjects?.();
+}
+window.aleaKartakademin = { openEditor, openObjects, closeEditor, syncCampaign, clearCampaign, syncCamera: () => current?.view?.renderer?.syncCamera(), getEditMode: () => editor?.mode ?? null, getTool: () => editor?.tool ?? null, isLayerVisible: name => editor?.layers?.[name] ?? true, setLayer: (name, visible) => editor?.setLayer?.(name, visible), updateEditorAreas: areas => editor?.updateAreas?.(areas), hasPendingChanges: () => Boolean(editor?.dirty || editor?.saving || editor?.studio?.pending), isSaving: () => Boolean(editor?.saving || editor?.studio?.busy) };
