@@ -55,8 +55,17 @@ function create() {
   for(const [key,label] of tabs){const tab=button(label,()=>{++version; const firstPage=page===0; active=key; page=0; if (model&&firstPage) render(); else load();},'cb-tab');tab.dataset.cbTab=key;menu.append(tab);}
   const spread=node('div',null,'cb-spread');spread.id='cb-spread';
   spread.setAttribute('aria-live','polite');
-  dialog.append(bar,hero,menu,spread);
-  dialog.addEventListener('close',()=>{++version; clearPresentation(); model=null; bookScope=null; spread.replaceChildren(); openedFrom?.focus({preventScroll:true});});
+  const footer=node('footer',null,'cb-journal-footer');
+  const message=node('span');
+  message.setAttribute('role','status');
+  const journal=button('Öppna kampanjjournalen',()=>{
+    if(!sameScope(bookScope,currentScope())){dialog.close();return;}
+    message.textContent=window.aleaJournalOpenInBook?.(dialog)?'':'Journalen kunde inte öppnas. Försök igen.';
+  },'cb-journal-link');
+  journal.setAttribute('aria-haspopup','dialog');
+  footer.append(journal,message);
+  dialog.append(bar,hero,menu,spread,footer);
+  dialog.addEventListener('close',()=>{message.textContent='';++version; clearPresentation(); model=null; bookScope=null; spread.replaceChildren(); openedFrom?.focus({preventScroll:true});});
   document.body.append(dialog);
 }
 function open() {
