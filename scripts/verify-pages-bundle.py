@@ -16,7 +16,10 @@ class EntryPoints(HTMLParser):
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
         if tag == 'script' and attrs.get('type') == 'module' and attrs.get('src'):
-            self.modules.append(urlsplit(attrs['src']).path.removeprefix('./'))
+            src = urlsplit(attrs['src'])
+            if src.query or src.fragment:
+                raise ValueError('Published module must keep its built URL for imports: ' + attrs['src'])
+            self.modules.append(src.path.removeprefix('./'))
         if tag == 'link' and 'stylesheet' in attrs.get('rel', '').split():
             href = urlsplit(attrs.get('href', ''))
             if not href.scheme and not href.netloc and href.path.removeprefix('./').startswith('assets/'):
