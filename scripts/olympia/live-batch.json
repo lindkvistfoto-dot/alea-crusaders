@@ -1,16 +1,9 @@
 {
-  "base": "eab39c5ed638971c77b643b1ec13653d05304a92",
+  "base": "e901b90b9f3f98eb64268efce15248e64d5449c0",
   "files": {
-    "20261126051651_explorer_gallery_visible_image_link.sql": "35de4edfabea11a9e606227389744474bbd0d5adcb7d5591e368eb0d4eb470a7",
-    "20261126063040_arcane_gallery_live_reveal.sql": "40d3b1a2a237b32d946f6820c98770078b21256b07206c270da7c5301a8978c5",
-    "20261203182010_arcane_gallery_share_without_presentation.sql": "21f6f1482e4a3cc3044197b9bd5d84b9502c5aee142374fe42b26be749301b8d",
-    "20261204050000_chronicle_detailed_event_ledger.sql": "1ab5e311ae1e95964ff21ef1c242a5c650a3f30b952e3716a9ef224c5096de24",
-    "20261204052000_chronicle_character_statistics.sql": "c8c8240c15ca2b3dc501ce3c96c99ed0c58fbc57b690078f1256012ff5fb50f5",
-    "20261204120000_chronicle_play_statistics.sql": "300343ce5870586046841179b560ba1044c7af365565fa5201de1fa817ad2af2",
-    "20261205083000_rule_weapon_animation_motion.sql": "1a271aa0649bedace93aa120c084ddabb5e3fb10568a38fb3dea0fb092408b1d",
-    "20261207110000_combat_finish_reason.sql": "0002f2726861ca4872ec23ca408f2e521f096bda26c14425c621ae28664cd892",
-    "20261207111000_chronicle_spell_cast_round.sql": "aaacc693c915baf310a24a54e4227e1f470807ee1e8106dcf6fe2a70dc834c1e",
-    "20261207112000_combat_shield_reaction_slot.sql": "8dd2efc0a1016ba1bdf0e8f02ba7b4712a76613e9245636a5ac51688aec2a83c",
-    "20261207164500_adventure_eldsalamander_map_pose.sql": "0e55848b7b52e3348d3c569cee8000728d976de19b7d2a523fd4d07a54112ad3"
+    "20261204123000_chronicle_bane_badges.sql": "1864be7dcc308aa56e0dcfacd30815e24e277d3e7e4eaefedbeb0594303c61db",
+    "20261204171959_live_chronicle_draft_targets.sql": "3f193d5069bba25bae229d528f487db913ac3fe23fa56652682854824b810619",
+    "20261204172000_chronicle_bane_badge_rule_links.sql": "67e1e294bbc687a6cf32116c6b02d32362b6b0a6f9b663e26fdc6675ee2325c1",
+    "20261206083500_chronicle_mitt_i_plymen.sql": "87d0041030da22df5c57a4ebd92f6172a991bed1c2c50436b547063ff23b4646"
   }
 }
