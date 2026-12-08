@@ -40,6 +40,6 @@ describe('Trophy Room square badge aperture',()=>{
   expect(css).toMatch(/\.trophy-room-badge-frame\{z-index:2;transform:scale\(var\(--badge-frame-scale\)\)/);
   expect(css).toContain('inset:var(--badge-aperture)');
   expect(css).toContain('transform:none;object-fit:cover');
-  expect(css).toContain('#arcaneHonorInspector .arcane-honor-inspector-object{--badge-frame-scale:1}');
+  expect(css).toContain(':not([data-badge-aperture]):has(> .trophy-room-badge-frame)::before');
  });
 });

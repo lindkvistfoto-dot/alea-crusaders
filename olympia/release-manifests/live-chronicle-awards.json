@@ -1,0 +1,40 @@
+{
+  "schema": "olympia-image-promotion/v1",
+  "images": [
+    {
+      "asset_key": "arcane-honor-definition-a3d613fb-6061-4bf9-ac99-00268e757df8-199dbfe06a3f5fb4",
+      "webp_path": "hermes/system-asset/arcane-honor-definition-a3d613fb-6061-4bf9-ac99-00268e757df8-199dbfe06a3f5fb4/199dbfe06a3f5fb47273883fcae4cff7da7c14f062228d0d8d3c27d8724bf17d.webp",
+      "webp_sha256": "199dbfe06a3f5fb47273883fcae4cff7da7c14f062228d0d8d3c27d8724bf17d",
+      "webp_bytes": 274246,
+      "width": 1254,
+      "height": 1254,
+      "alpha": true,
+      "target_kind": "honor-definition",
+      "target_id": "a3d613fb-6061-4bf9-ac99-00268e757df8"
+    },
+    {
+      "asset_key": "arcane-honor-relief-0960fc48-8884-45d0-992a-9f753bcb4262-cd69c5914d8282e4",
+      "webp_path": "hermes/system-asset/arcane-honor-relief-0960fc48-8884-45d0-992a-9f753bcb4262-cd69c5914d8282e4/cd69c5914d8282e45224df3cac9d413b67cd05b3c339dbb38e49238197f9eba9.webp",
+      "webp_sha256": "cd69c5914d8282e45224df3cac9d413b67cd05b3c339dbb38e49238197f9eba9",
+      "webp_bytes": 487314,
+      "width": 1254,
+      "height": 1254,
+      "alpha": false,
+      "target_kind": "honor-relief",
+      "target_id": "0960fc48-8884-45d0-992a-9f753bcb4262",
+      "target_material": "other"
+    },
+    {
+      "asset_key": "arcane-honor-relief-8398496c-9c10-483a-9e16-41dbe33d80c8-d9dd0cef62c342e5",
+      "webp_path": "hermes/system-asset/arcane-honor-relief-8398496c-9c10-483a-9e16-41dbe33d80c8-d9dd0cef62c342e5/d9dd0cef62c342e562d85f1f58e7658408edd5b0f1145550e042b34fbccc2fb3.webp",
+      "webp_sha256": "d9dd0cef62c342e562d85f1f58e7658408edd5b0f1145550e042b34fbccc2fb3",
+      "webp_bytes": 465864,
+      "width": 1254,
+      "height": 1254,
+      "alpha": false,
+      "target_kind": "honor-relief",
+      "target_id": "8398496c-9c10-483a-9e16-41dbe33d80c8",
+      "target_material": "other"
+    }
+  ]
+}
