@@ -1,0 +1,48 @@
+name: Restore the private Bystrid map once
+on:
+  push:
+    branches: ['operations/restore-bystrid-56d43048']
+    paths: ['.github/workflows/bystrid-56d43048.yml']
+permissions: {}
+jobs:
+  copy:
+    if: github.repository == 'lindkvistfoto-dot/alea-crusaders' && github.ref == 'refs/heads/operations/restore-bystrid-56d43048' && github.event.before == 'be2b67734f77952e551c79c45530492042f54df0' && github.actor == 'lindkvistfoto-dot' && github.triggering_actor == 'lindkvistfoto-dot' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - name: Copy the existing private LIVE scene image and verify identical bytes
+        env:
+          STORAGE_KEY: ${{ secrets.HERMES_SUPABASE_SERVICE_ROLE_KEY }}
+        shell: python
+        run: |
+          import hashlib, http.client, os
+          host = 'wbmosmkirsitkonejzpg.supabase.co'
+          src = '/storage/v1/object/combat-scene-maps/846e8089-24da-4825-af34-32903117152a/939b6c94-c52a-4b4e-b5d0-72db108f3d46/background-4380befc-c657-48ca-beaa-9899ddcbbd8e.webp'
+          dst = '/storage/v1/object/campaign-maps/846e8089-24da-4825-af34-32903117152a/56d43048-bde5-416f-8409-70b22aff408c/map.webp'
+          key = os.environ.pop('STORAGE_KEY')
+          if not key:
+              raise RuntimeError('Missing configured storage credential')
+          auth = {'apikey': key}
+          if not key.startswith('sb_secret_'):
+              auth['Authorization'] = 'Bearer ' + key
+          def request(method, path, body=None):
+              headers = dict(auth)
+              if body is not None:
+                  headers.update({'Content-Type': 'image/webp', 'x-upsert': 'false'})
+              conn = http.client.HTTPSConnection(host, timeout=40)
+              try:
+                  conn.request(method, path, body, headers)
+                  res = conn.getresponse()
+                  print(method, 'source' if path == src else 'destination', res.status)
+                  if res.status not in (200, 201):
+                      raise RuntimeError('Unexpected Storage response')
+                  return res.read(2600000)
+              finally:
+                  conn.close()
+          image = request('GET', src)
+          if len(image) != 2534708 or image[8:12] != b'WEBP' or hashlib.md5(image).hexdigest() != '18f0b597051d6ec0050b7f54dd298bfb':
+              raise RuntimeError('Source no longer matches the original scene')
+          request('POST', dst, image)
+          if request('GET', dst) != image:
+              raise RuntimeError('Destination differs from original')
+          print('BYSTRID_VERIFIED', len(image), hashlib.sha256(image).hexdigest())
