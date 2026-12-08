@@ -23,7 +23,8 @@ Tidigare väckte en signal en läsning från databasen. För vissa händelser be
 1. När databasen sparar händelsen bygger den ett litet meddelande inom samma transaktion. Den kontrollerar kampanjmedlemskap, aktiv session, karta, synliga deltagare och vid rörelse även vägen. Varje medlem får en egen privat kanal per strid. Klienterna har läsrätt på sin kanal. Skada innehåller förlusten och loggens id. Återstående fiende-KP och SL-anteckningar följer aldrig med.
 2. Spelarvyn visar rörelsen, slaget, skadevärdet eller turmarkeringen direkt på befintlig karta. En omläsning nollställer tillfälligt kartans metadata. Därför använder markörerna geometrin från den karta som faktiskt visas. Turmarkeringen ger inga nya behörigheter.
 3. Den ordnade läsningen fortsätter i bakgrunden. Revisionsnummer skyddar slag och rörelser mot dubbelvisning. Redan visade skador stäms av mot loggen så att summan räknas utan en ny animation. Vid återanslutning läser klienten ikapp. Det befintliga fönstret för rörelser och slag är högst 64 händelser och 15 sekunder. Längre avbrott kan förlora animationer även om sparat läge återställs.
-4. Signaler och femsekunderskontroll finns kvar som reserv. Vid avbrott gäller därför ingen garanti om 300 ms. Fel i den nya triggern loggas som varning så att en giltig spelhandling fortfarande kan sparas.
+4. Spelarvyn samlar täta begäranden om full omläsning från händelseflödet, med minst en sekund mellan starterna. Vid ett tillfälligt nätfel gör den ett nytt försök att läsa den filtrerade loggen. Skrivningar upprepas aldrig av denna mekanism.
+5. Signaler och femsekunderskontroll finns kvar som reserv. Vid avbrott gäller därför ingen garanti om 300 ms. Fel i den nya triggern loggas som varning så att en giltig spelhandling fortfarande kan sparas.
 
 Kostnaden är ytterligare en anslutning per öppen spelarvy och ett meddelande per kampanjmedlem per synlig händelse, även för frånvarande medlemmar. Följ antal anslutningar, meddelanden, datatrafik och tid för skrivningar under en hel kväll. Undvik att öka frekvensen på fullständiga omläsningar. Utvärdera delad anslutning och sammanslagna omläsningar om belastningen blir hög.
 
@@ -39,7 +40,24 @@ Spelarens inbäddade stridsvy har en lokal ringbuffert med de 200 senaste mätni
 
 Första pilotprovet med tre spelarvyer gav 100 av 100 kompletta slag, median 102 ms och P95 119 ms till sista spelaren. I första kartprovet saknades mätningar för två av 30 skadehändelser. Vid högre belastning återkom luckor och ett prov avbröts av ett misslyckat nätanrop. De serierna underkändes. Arbetet ledde till separat bokföring av visad och sparad skada, spårning av markörer från omläsning och bevarad kartgeometri under omläsning.
 
-Slutprovet med sex vyer redovisas efter avslutad körning. De första försöken klarade inte samtliga gränser.
+### Kontrollerade serier med sex spelarvyer
+
+Alla tider är millisekunder. Median, P95 och max avser den sista spelarvyn. Sista kolumnen mäter spridningen mellan första och sista vyn för samma händelse.
+
+| Händelse | Kompletta | Median | P95 | Max | P95 mellan vyerna |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Tärningsresultat | 100/100 | 102 | 119 | 153 | 17 |
+| Förflyttning | 30/30 | 107 | 158 | 180 | 30 |
+| Skademarkör | 30/30 | 97 | 143 | 147 | 18 |
+| Turbyte | 30/30 | 104 | 298 | 490 | 17 |
+
+Alla 600 tärningsvisningar kom via den privata kanalen. Median från mottagning till mätpunkten i webbläsaren var 29 ms. Testet väntade 110 ms efter varje komplett slag och 450 ms efter varje komplett förflyttning. Skador och turbyten provades i separata serier med 2 000 ms paus. Siffrorna gäller en redan öppen strid.
+
+**Tätare belastning är fortfarande en risk.** I en tidigare serie tog två rörelser mer än 300 ms och P95 blev 361 ms. Vid täta följder av rörelser och skador rapporterade webbläsaren även nätfel med saknad CORS-rubrik. En skrivning från SL avbröts. Felet kunde också reproduceras vid läsning av stridsloggen. Vi har inte kunnat placera orsaken hos nätvägen, testmiljön eller tjänsten. Det finns inget underlag här för att tillskriva felet en Supabase-kvot. Upprepa den tätare blandade serien på separata nät före LIVE och följ HTTP-status, antal samtidiga läsningar och serverloggar.
+
+Bygget och samtliga 2 516 tester i ordinarie CI-urval passerade lokalt. Ett separat webbläsarprov simulerade ett tillfälligt loggfel och verifierade att spelaren därefter fick en böjd rörelse, rätt slag, skada och nästa tur via reservvägen. I DEV godkändes anslutning till egen privat kanal och nekades till en annan spelares kanal. SQL-provet för synlighet och medlemskap passerade med rollback.
+
+Alla fyra serier klarade de föreslagna tidsgränserna. Ett av 30 turbyten tog 490 ms och P95 låg endast 2 ms under gränsen. Se [PR #1216](https://github.com/lindkvistfoto-dot/alea-crusaders/pull/1216) för kompletterande omprov och prov med avsiktligt bortkopplade direktmeddelanden. Underlaget räcker för fortsatt DEV-prov. Det ger ingen garanti för ett helt spelmöte.
 
 ## Kör om i DEV
 
@@ -48,7 +66,9 @@ Använd endast projektet wkiuyklzzroavclnsxna och betrodd kod. Kör utan paralle
 1. Installera migrationen 20261209001000. Kör ops/latency/setup.sql en gång och därefter verify.sql. Verifieringen använder rollback och kontrollerar bland annat dolt mål, reserv, privat loggrad, borttagen medlem och stängd session.
 2. Bygg med npm ci och npm run build. Starta npm run preview -- --host 127.0.0.1 --port 4173 --strictPort. Kontrollera att den lokala servern visar rätt bygge innan några testkonton används.
 3. Använd Playwright och Chromium enligt KANDRA.md. Ange KANDRA_AUTH_FILE utanför repot med läsrätt enbart för operatören. CHROME_BIN kan ange webbläsaren. Kör ALEA_PROBE_CLIENTS=6 node scripts/run-encounter-latency.cjs. Utan variabeln används tre vyer. Standard är tre uppvärmningsslag följda av 100 mätta slag och 30 händelser per karttyp. ALEA_PROBE_COUNT kan användas för korta felsökningsserier. Kör om med ny provkampanj innan rörelsepoängen tar slut.
-4. Kör alltid ops/latency/cleanup.sql efteråt, även vid fel. Kontrollera att den tillfälliga kampanjen är borta. Låt ordinarie Kandra vara orörd.
+4. För ett separat reservprov, sätt ALEA_PROBE_DROP_CUES=1 och kör om. Då släpper testet igenom signaler men stoppar privata animationer i webbläsaren. Alla slag måste återfinnas via läsning. Detta simulerar förlorade direktmeddelanden med fungerande läsväg. Ett totalt nätavbrott behöver provas separat.
+5. För ett isolerat kartprov, sätt ALEA_PROBE_KIND till move, loss eller turn. ALEA_PROBE_PAUSE_MS styr pausen efter varje kartresultat. Standard är 2 000 ms. Använd 450 för tätare händelser och rapportera serierna var för sig.
+6. Kör alltid ops/latency/cleanup.sql efteråt, även vid fel. Kontrollera att den tillfälliga kampanjen är borta. Låt ordinarie Kandra vara orörd.
 
 ## Nästa beslut före LIVE
 

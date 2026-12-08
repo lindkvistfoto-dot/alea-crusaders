@@ -50,6 +50,21 @@ export async function verifyLiveEncounter(browser,origin,probe=null){
     const ctx=await browser.newContext({viewport:{width:1440,height:900}});contexts.push(ctx);
     await ctx.route('**/*',r=>probe&&r.request().url().startsWith('https://wkiuyklzzroavclnsxna.supabase.co/rest/v1/')?r.continue():r.request().url().includes('dice-box.es.min.js')?r.fulfill({contentType:'text/javascript',body:'export default class DiceBox {}'}):new URL(r.request().url()).origin===origin?r.continue():r.abort());
     await ctx.exposeFunction('fixtureRead',transport);
+    if(probe?.dropCues&&!gm)await ctx.addInitScript(()=>{
+      // Keep the real signal subscription and all HTTP reads. Suppress only
+      // incoming private animations to exercise recovery on the same build.
+      window.WebSocket=class extends WebSocket{
+        constructor(...args){
+          super(...args);
+          this.addEventListener('message',e=>{
+            if(typeof e.data!=='string')return;
+            let frame;
+            try{frame=JSON.parse(e.data);}catch{return;}
+            if(frame.event==='broadcast'&&frame.payload?.event==='cue')e.stopImmediatePropagation();
+          },true);
+        }
+      };
+    });
     const page=await ctx.newPage();
     await page.goto(origin);await page.waitForFunction(()=>window.aleaEnterEmbeddedEncounter);
     await page.evaluate(({gm,map,fight,actors})=>{
@@ -95,6 +110,17 @@ export async function verifyLiveEncounter(browser,origin,probe=null){
           queueMicrotask(()=>emit('phx_reply',{status:'ok',response:{postgres_changes:[{id:1}]}}));
         }
       };
+      if(!session&&!gm){
+        const read=window.dbJson;
+        window.historyReadFailures=0;
+        window.dbJson=(path,options)=>{
+          if(path.startsWith('combat_log?')&&path.includes('turn_undo')&&!window.historyReadFailures){
+            window.historyReadFailures++;
+            throw new TypeError('Simulated transient history failure');
+          }
+          return read(path,options);
+        };
+      }
       await window.aleaEnterEmbeddedEncounter();
     },{gm,fight,session});
     return frame;
@@ -102,6 +128,7 @@ export async function verifyLiveEncounter(browser,origin,probe=null){
   try{
     if(probe)return await probe.run(open,actors);
     player=await open(false);
+    assert.equal(await player.evaluate(()=>window.historyReadFailures),1);
     const gm=await open(true);
     const token='[data-token-id="'+enemy.id+'"]';
     await player.locator(token).waitFor();

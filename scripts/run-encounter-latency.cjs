@@ -27,7 +27,8 @@ async function run(){
   const browser=await chromium.launch({executablePath:process.env.CHROME_BIN,
     args:['--disable-background-timer-throttling','--disable-renderer-backgrounding','--disable-backgrounding-occluded-windows']});
   try{
-    for(const name of ['encounter-latency','encounter-board-latency']){
+    const tests=process.env.ALEA_PROBE_KIND?['encounter-board-latency']:process.env.ALEA_PROBE_DROP_CUES==='1'?['encounter-latency']:['encounter-latency','encounter-board-latency'];
+    for(const name of tests){
       const test=await import('./'+name+'.mjs');
       await test.verifyLiveEncounter(browser,'http://127.0.0.1:4173',fixture);
     }

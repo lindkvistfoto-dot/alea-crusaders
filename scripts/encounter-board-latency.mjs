@@ -18,7 +18,11 @@ export async function verifyLiveEncounter(browser,origin,fixture){
     await gm.evaluate(({fight,actor})=>probeRequest('combat_instances?id=eq.'+fight,{
       method:'PATCH',body:JSON.stringify({active_actor_id:actor})}),ids);
     const results={};
-    for(const kind of ['move','loss','turn']){
+    const kinds=['move','loss','turn'],only=process.env.ALEA_PROBE_KIND;
+    if(only&&!kinds.includes(only))throw Error('Unknown board probe');
+    const pause=Number(process.env.ALEA_PROBE_PAUSE_MS||2000);
+    if(!Number.isSafeInteger(pause)||pause<0)throw Error('Invalid event spacing');
+    for(const kind of only?[only]:kinds){
       const times=[],skews=[];
       for(let i=0;i<count;i++){
         const {start,logId}=await gm.evaluate(async({ids,kind})=>{
@@ -54,7 +58,7 @@ export async function verifyLiveEncounter(browser,origin,fixture){
           times.push(Math.max(...timesForEvent));skews.push(Math.max(...timesForEvent)-Math.min(...timesForEvent));
         }else console.log('Missing',kind,i,timesForEvent);
         if(i===2&&!times.length)throw Error('Missing '+kind);
-        await new Promise(r=>setTimeout(r,450));
+        await new Promise(r=>setTimeout(r,pause));
       }
       results[kind]={attempted:count,lastViewer:stats(times),skew:stats(skews)};
       console.log(kind,JSON.stringify(results[kind]));

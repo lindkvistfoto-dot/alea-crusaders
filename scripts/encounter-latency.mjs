@@ -13,7 +13,8 @@ export async function verifyLiveEncounter(browser,origin,fixture){
   const {sessions,...ids}=fixture??JSON.parse(await readFile(process.env.ALEA_PROBE_FILE,'utf8'));
   const count=Number(process.env.ALEA_PROBE_COUNT||100);
   if(!Number.isSafeInteger(count)||count<1)throw Error("Invalid sample count");
-  return openBoard(browser,origin,{...ids,async run(open,actors){
+  const dropCues=process.env.ALEA_PROBE_DROP_CUES==='1';
+  return openBoard(browser,origin,{...ids,dropCues,async run(open,actors){
     const gm=await open(true,sessions.sl),players=[];
     const roles=['magiker','tjuv','anka'];
     for(const role of process.env.ALEA_PROBE_CLIENTS==='6'?[...roles,...roles]:roles){
@@ -52,6 +53,10 @@ export async function verifyLiveEncounter(browser,origin,fixture){
       skew:stats(complete.map(r=>Math.max(...r.map(x=>x.ms))-Math.min(...r.map(x=>x.ms)))),
       localFrame:stats(all.map(x=>x.paint))};
     console.log(JSON.stringify(summary));
+    if(dropCues){
+      if(complete.length!==count||summary.viaPush!==0)throw Error('Recovery failed or private messages still received');
+      return 'All dice recovered through the ordered reader. Compare timing separately.';
+    }
     if(complete.length!==count||summary.lastViewer.p50>150||summary.lastViewer.p95>300||summary.skew.p95>100)throw Error('Delivery target missed');
     return 'DEV dice delivery passed';
   }});
