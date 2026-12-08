@@ -57,11 +57,21 @@ export async function verifyLiveEncounter(browser,origin,probe=null){
         constructor(...args){
           super(...args);
           this.addEventListener('message',e=>{
-            if(typeof e.data!=='string')return;
+            // Phoenix v2 uses binary broadcasts or five-element arrays.
+            // The independent change signal uses JSON objects.
+            if(typeof e.data!=='string'){
+              if(this.cueSocket)e.stopImmediatePropagation();
+              return;
+            }
             let frame;
             try{frame=JSON.parse(e.data);}catch{return;}
-            if(frame.event==='broadcast'&&frame.payload?.event==='cue')e.stopImmediatePropagation();
+            const event=Array.isArray(frame)?frame[3]:frame.event;
+            if(this.cueSocket&&event==='broadcast')e.stopImmediatePropagation();
           },true);
+        }
+        send(data){
+          if(typeof data==='string'&&data.includes('realtime:alea-cues:'))this.cueSocket=true;
+          return super.send(data);
         }
       };
     });

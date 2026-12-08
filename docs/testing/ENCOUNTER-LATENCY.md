@@ -32,7 +32,7 @@ Kostnaden är ytterligare en anslutning per öppen spelarvy och ett meddelande p
 
 Provet använder ett lokalt produktionsbygge, riktiga autentiserade anrop till Supabase DEV och riktiga privata WebSocket-kanaler. SL och spelarna kör i skilda Chromium-kontexter på samma maskin med gemensam klocka. Sex vyer använder tre spelarkonton två gånger vardera. Kontona och nätvägen är alltså inte sex oberoende belastningar. Bakgrundsstrypning är avstängd. Kartgrafik, vissa kringuppslag och själva tärningsfysiken är simulerade.
 
-Klockan slutar efter två requestAnimationFrame-anrop. Det ger webbläsaren möjlighet att måla. Det mäter inte den fysiska skärmen. Tärningstestet kontrollerar även rätt valör i spelarens vy och gemensam revision. Rörelseprovet gör ett riktigt anrop för ett hexsteg. Skadeprovet lägger en synlig syntetisk skaderad i loggen och matchar dess id, utan att ändra någons KP. Turprovet byter aktiv figur. Kartprovet mäter när animation eller markör läggs in. Det mäter inte hela regelberäkningen eller tiden tills alla paneler är uppdaterade.
+Klockan slutar efter två requestAnimationFrame-anrop. Det ger webbläsaren möjlighet att måla. Det mäter inte den fysiska skärmen. Tärningstestet kontrollerar även rätt valör i spelarens vy och gemensam revision. Rörelseprovet gör ett riktigt anrop för ett hexsteg. Skadeprovet lägger en synlig syntetisk skaderad i loggen och matchar dess id, utan att ändra någons KP. Turprovet växlar aktiv figur mellan två deltagare inom samma stridsrond. Det mäter när turmarkeringen flyttas. Övergång till ny rond, initiativ och andra regelberäkningar ingår inte. Kartprovet mäter när animation eller markör läggs in. Det mäter inte hela regelberäkningen eller tiden tills alla paneler är uppdaterade.
 
 Spelarens inbäddade stridsvy har en lokal ringbuffert med de 200 senaste mätningarna i window.aleaEncounterTiming.snapshot(). Där finns kanalstatus, händelsetyp, källa och tider. Inga slagvärden, namn eller åtkomstnycklar sparas där. Serverns och olika datorers väggklockor kan gå olika. Subtrahera dem aldrig okorrigerat för att ange fördröjning.
 
@@ -50,6 +50,7 @@ Alla tider är millisekunder. Median, P95 och max avser den sista spelarvyn. Sis
 | Förflyttning | 30/30 | 107 | 158 | 180 | 30 |
 | Skademarkör | 30/30 | 97 | 143 | 147 | 18 |
 | Turbyte | 30/30 | 104 | 298 | 490 | 17 |
+| Turbyte, omprov | 30/30 | 100 | 135 | 146 | 19 |
 
 Alla 600 tärningsvisningar kom via den privata kanalen. Median från mottagning till mätpunkten i webbläsaren var 29 ms. Testet väntade 110 ms efter varje komplett slag och 450 ms efter varje komplett förflyttning. Skador och turbyten provades i separata serier med 2 000 ms paus. Siffrorna gäller en redan öppen strid.
 
@@ -57,7 +58,7 @@ Alla 600 tärningsvisningar kom via den privata kanalen. Median från mottagning
 
 Bygget och samtliga 2 516 tester i ordinarie CI-urval passerade lokalt. Ett separat webbläsarprov simulerade ett tillfälligt loggfel och verifierade att spelaren därefter fick en böjd rörelse, rätt slag, skada och nästa tur via reservvägen. I DEV godkändes anslutning till egen privat kanal och nekades till en annan spelares kanal. SQL-provet för synlighet och medlemskap passerade med rollback.
 
-Alla fyra serier klarade de föreslagna tidsgränserna. Ett av 30 turbyten tog 490 ms och P95 låg endast 2 ms under gränsen. Se [PR #1216](https://github.com/lindkvistfoto-dot/alea-crusaders/pull/1216) för kompletterande omprov och prov med avsiktligt bortkopplade direktmeddelanden. Underlaget räcker för fortsatt DEV-prov. Det ger ingen garanti för ett helt spelmöte.
+Alla fyra händelsetyper klarade de föreslagna tidsgränserna. I den första serien var det ett av 30 turbyten som tog 490 ms och P95 låg endast 2 ms under gränsen. Se [PR #1216](https://github.com/lindkvistfoto-dot/alea-crusaders/pull/1216) för reservprovet med avsiktligt bortkopplade direktmeddelanden och dess uppmätta tider. Underlaget räcker för fortsatt DEV-prov. Det ger ingen garanti för ett helt spelmöte.
 
 ## Kör om i DEV
 
