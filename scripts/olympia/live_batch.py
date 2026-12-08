@@ -60,8 +60,19 @@ def main():
     if not approved_target(url) or base != os.environ.get('BEFORE') or git('rev-parse', 'HEAD^') != base:
         raise SystemExit('Wrong project or release parent')
     changes = git('diff', '--name-status', '--no-renames', base, 'HEAD', '--', 'supabase/migrations').splitlines()
-    if sorted(changes) != ['A\tsupabase/migrations/'+name for name in sorted(files)]:
-        raise SystemExit('Only the listed additions may change in migrations')
+    expected = ['A\tsupabase/migrations/'+name for name in sorted(files)]
+    # Only this partially installed release can resume. Its first migration
+    # is already registered. Only the unapplied draft seed may differ.
+    if base == '0f7ecff009f5739c90c90f28d782b75c91de6ff5':
+        previous = json.loads(git('show',base+':scripts/olympia/live-batch.json'))['files']
+        previous.pop('20261204123000_chronicle_bane_badges.sql')
+        seed = '20261204171959_live_chronicle_draft_targets.sql'
+        previous[seed] = files[seed]
+        if previous != files:
+            raise SystemExit('Unexpected recovery files')
+        expected = ['M\tsupabase/migrations/'+seed]
+    if sorted(changes) != expected:
+        raise SystemExit('Unexpected migration changes')
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp) / 'supabase'
         stage(root, folder / 'migrations', files)

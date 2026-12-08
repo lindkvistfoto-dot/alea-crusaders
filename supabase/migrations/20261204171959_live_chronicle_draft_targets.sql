@@ -11,7 +11,23 @@ begin
   insert into public.honor_definitions
     (id,name,type,description,requirement_text,visibility,grant_mode,status,category,tier_criteria,created_by)
   values ('a3d613fb-6061-4bf9-ac99-00268e757df8','Mitt i plymen','achievement','Träffa motståndare i huvudet flera gånger under ett och samma spelmöte.','Samma rollperson och spelmöte: 3 bekräftade huvudträffar för brons, 4 för silver, 5 för guld. Bara högsta valören räknas. Ångrade träffar räknas inte.',
-          'public','manual','draft','award','{"gold":"5 bekräftade huvudträffar under samma spelmöte","bronze":"3 bekräftade huvudträffar under samma spelmöte","silver":"4 bekräftade huvudträffar under samma spelmöte"}'::jsonb,author);
+          'public','manual','draft','award','{"gold":"5 bekräftade huvudträffar under samma spelmöte","bronze":"3 bekräftade huvudträffar under samma spelmöte","silver":"4 bekräftade huvudträffar under samma spelmöte"}'::jsonb,author)
+  on conflict (id) do update set
+    name=excluded.name,description=excluded.description,requirement_text=excluded.requirement_text,
+    tier_criteria=excluded.tier_criteria,updated_at=now()
+  where honor_definitions.name='Headshot'
+    and honor_definitions.created_at='2026-10-25 11:31:12.453075+00'::timestamptz
+    and honor_definitions.updated_at=honor_definitions.created_at
+    and honor_definitions.created_by=excluded.created_by
+    and honor_definitions.category='award' and honor_definitions.type='achievement'
+    and honor_definitions.status='draft' and honor_definitions.grant_mode='manual'
+    and honor_definitions.campaign_id is null and honor_definitions.adventure_id is null
+    and honor_definitions.image_asset_id is null and honor_definitions.image_revision=0
+    and honor_definitions.preview_variant_id is null and honor_definitions.published_variant_id is null
+    and honor_definitions.tier_criteria='{}'::jsonb
+    and not exists (select from public.honor_grants g where g.honor_id=honor_definitions.id)
+    and not exists (select from public.honor_relief_variants v where v.honor_id=honor_definitions.id);
+  if not found then raise exception 'The earlier Headshot draft changed. No catalog changes applied.'; end if;
   select created_by into strict author from public.honor_definitions where id='78ea391e-fa3d-4f22-b6a2-c04705dc99d7';
   if exists (select from public.honor_definitions where lower(name)=lower('Orcherbane')) then
     raise exception 'Catalog conflict for Orcherbane';
