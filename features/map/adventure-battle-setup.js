@@ -1,0 +1,63 @@
+import './adventure-battle-setup.css';
+const fields={character:'character_id',npc_character:'npc_character_id',npc:'npc_id',monster:'monster_id'};
+const kinds=Object.fromEntries(Object.entries(fields).map(([kind,field])=>[field,kind]));
+
+export function battleDraftRows(draft,roster){
+  const known=new Map(Object.values(roster||{}).flat().map(row=>{
+    const field=Object.keys(kinds).find(key=>row[key]);
+    return [kinds[field]+':'+row[field],row];
+  }));
+  return (draft?.figures||[]).map((row,i)=>{
+    const source=known.get(row.kind+':'+row.source_id);
+    return {...source,[fields[row.kind]]:row.source_id,id:row.id,q:row.q,r:row.r,
+      player_visible:row.player_visible,unavailable:!!roster&&!source,
+      name:source?.name||'Figur '+(i+1)};
+  });
+}
+
+export function toBattleDraft(rows){
+  return rows.map(({id,q,r,player_visible,...row})=>{
+    const field=Object.keys(kinds).find(key=>row[key]);
+    return {id,kind:kinds[field],source_id:row[field],q,r,player_visible};
+  });
+}
+
+export function battleStartBlock({current,separate,rows,rosterLoaded,draftError,revealed}){
+  if(draftError)return 'Uppställningen kunde inte läsas. Läs om kartan före start.';
+  if(!current)return 'Gör kartan aktuell före Play.';
+  if(separate&&revealed===false)return 'Lås upp hela stridskartan från SL Control Board före Play.';
+  if(separate&&!rosterLoaded)return 'Figurregistret måste vara inläst före Play.';
+  if(separate&&rows.some(r=>r.unavailable))return 'Kontrollera de markerade figurerna under Figurer före Play.';
+  if(separate&&!rows.some(r=>r.character_id&&r.player_visible))return 'Placera minst en synlig rollperson före Play.';
+  return '';
+}
+
+export function createBattleMapPicker({onOpen}){
+  const dialog=document.createElement('dialog');
+  dialog.className='adventure-battle-setup';
+  dialog.setAttribute('aria-labelledby','battleMapPickerHeading');
+  dialog.innerHTML='<form method="dialog"><h2 id="battleMapPickerHeading">Öppna stridskarta</h2>'+
+    '<p>Bara SL byter vy. Spelarna stannar kvar tills du gör kartan aktuell.</p>'+
+    '<label>Stridskarta <select required></select></label> '+
+    '<button class="btn primary" value="open">Öppna</button> '+
+    '<button class="btn" formnovalidate value="cancel">Avbryt</button></form>';
+  document.body.append(dialog);
+  const picker=dialog.querySelector('select');
+  const submit=dialog.querySelector('[value=open]');
+  let scope;
+  dialog.addEventListener('close',()=>{
+    if(dialog.returnValue==='open'&&picker.value)void onOpen(picker.value,scope);
+  });
+  return {
+    open(maps,campaign){
+      if(dialog.open)return;
+      scope=campaign;dialog.returnValue='';
+      picker.replaceChildren(...maps.map(map=>new Option(map.name,map.id)));
+      picker.disabled=submit.disabled=!maps.length;
+      if(!maps.length)picker.append(new Option('Inga andra kartor',''));
+      dialog.showModal();
+    },
+    closeIfOutOfScope(campaign){if(dialog.open&&scope!==campaign)dialog.close('cancel');},
+    close(){if(dialog.open)dialog.close('cancel');},
+  };
+}

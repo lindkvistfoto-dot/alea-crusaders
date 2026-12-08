@@ -84,3 +84,14 @@ it('creates an explicitly saved new actor in the current campaign and never move
   expect(patch.url).toBe('characters?campaign_id=eq.'+B+'&id=eq.previous-hero');
   expect(JSON.parse(patch.params.body)).not.toHaveProperty('campaign_id');
 });
+it('a direct link chooses only a readable campaign and never falls through to another game',async()=>{
+  const {runtime,get}=makeRuntime();
+  runtime.window.URLSearchParams=URLSearchParams;
+  runtime.window.location={search:'?campaign='+B};
+  get(url=>url.startsWith('campaigns?')?[{id:A,name:'Skelettbyns Hemlighet'},{id:B}]:undefined);
+  expect((await runtime.readCentralCampaign()).id).toBe(B);
+  runtime.window.location.search='?campaign=forbidden';
+  await expect(runtime.readCentralCampaign()).rejects.toThrow(/tillgänglig/);
+  runtime.window.location.search='';
+  expect((await runtime.readCentralCampaign()).id).toBe(A);
+});
