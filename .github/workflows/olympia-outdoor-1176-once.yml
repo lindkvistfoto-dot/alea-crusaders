@@ -1,0 +1,58 @@
+name: OLYMPIA LIVE · installera utomhusljus för 1176
+
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/olympia-outdoor-1176-once.yml']
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: alea-live-db-change
+  cancel-in-progress: false
+
+jobs:
+  outdoor:
+    if: >-
+      github.repository == 'lindkvistfoto-dot/alea-crusaders' &&
+      github.ref == 'refs/heads/main' &&
+      github.actor == 'lindkvistfoto-dot' &&
+      github.triggering_actor == 'lindkvistfoto-dot' &&
+      github.event.before == '23272f5eac6447e89e932d2368bba5c21d146c05' &&
+      github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      CANDIDATE_SHA: 9f7d84de9a78671e0ee9c97e7df0c0eb5d9b1524
+    steps:
+      # Run only the already published operator. No code from the candidate runs.
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: 23272f5eac6447e89e932d2368bba5c21d146c05
+          persist-credentials: false
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: 9f7d84de9a78671e0ee9c97e7df0c0eb5d9b1524
+          path: candidate-1176
+          persist-credentials: false
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13
+        with:
+          version: 2.122.0
+      - name: Test the existing operator offline
+        run: python3 -m unittest discover -s scripts/olympia -p test_live_outdoor_ambient.py
+      - name: Verify the release, then plan and install the single approved migration
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LIVE_DATABASE_URL: ${{ secrets.ALEA_PRODUCTION_DATABASE_URL }}
+        run: |
+          set -euo pipefail
+          check_heads() {
+            test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+            test "$(gh api "repos/$GITHUB_REPOSITORY/pulls/1176" --jq '[.state,.base.ref,.head.sha] | join(" ")')" = "open main $CANDIDATE_SHA"
+          }
+          check_heads
+          OPERATION=plan python3 scripts/olympia/live-outdoor-ambient.py
+          check_heads
+          OPERATION=apply python3 scripts/olympia/live-outdoor-ambient.py
