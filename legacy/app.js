@@ -48,7 +48,80 @@ function showLogin(){clearAdminAccounts();window.aleaRefreshLocation?.reveal?.()
 function refreshAuthUI(){syncAppVersionDisplay();let u=activeUser(),a=$('adminHomeLink');$('sessionUser').classList.toggle('hidden',!u);$('adminNavBtn').classList.toggle('hidden',!u||!u.admin);$('logoutBtn').classList.toggle('hidden',!u||!u.admin);$('playerLogoutBtn').classList.toggle('hidden',!u||u.admin);if(u)$('sessionUser').textContent=u.name||u.email;if(a)a.classList.toggle('hidden',!u||!u.admin);renderCampaignDayHeader()}
 /* Navigation must not be reset by asynchronous startup: the user may already
    have opened a character, map, shop or dice view while central data loads. */
+function adventureEncounterBootstrap(view,userId){
+ if(!centralReady || !userId || userId!==activeUser()?.id || view.campaign!==centralCampaignId || view.gm!==adventureCanManage())return null;
+ const visible=new Set(view.rows.map(row=>row.character_id||row.npc_character_id).filter(Boolean));
+ const roster=view.gm?chars:chars.filter(c=>visible.has(c._dbId));
+ return structuredClone({campaign:centralCampaignId,role:view.gm?'gm':'player',roster,
+  icons:roster.filter(c=>c.combatIconPath&&combatIconCachedUrl(c.combatIconPath)).map(c=>[c.combatIconPath,{url:combatIconCachedUrl(c.combatIconPath)}]),
+  rules:{ruleSkills,ruleSkillsLoaded,ruleMagicSchools,ruleMagicSchoolsLoaded,ruleSpells,ruleSpellsLoaded,
+   ruleEffects,ruleEffectsLoaded,ruleProfessions,ruleProfessionsLoaded,ruleRaces,ruleRacesLoaded,ruleRaceAttributes,ruleRaceAttributesLoaded,
+   ruleArmorTypes,ruleArmorMaterials,ruleArmorLoaded,ruleShields,ruleShieldsLoaded,ruleWeapons,ruleWeaponsLoaded,
+   ruleProjectileTypes,ruleProjectileTypesLoaded,ruleWeaponMaterials,ruleWeaponMaterialsLoaded,ruleCombatFumbles,ruleCombatFumblesLoaded,ruleSocialStands,ruleSocialStandsLoaded}});
+}
+function useAdventureEncounterBootstrap(data){
+ centralCampaignId=data.campaign;centralCampaignRole=data.role;chars=data.roster;centralReady=true;
+ combatIconImageCache=new Map(data.icons);
+ centralCharacterSnapshots=new Map(chars.filter(c=>c._dbId).map(c=>[c._dbId,characterSyncFingerprint(c)]));
+ ({ruleSkills,ruleSkillsLoaded,ruleMagicSchools,ruleMagicSchoolsLoaded,ruleSpells,ruleSpellsLoaded,
+  ruleEffects,ruleEffectsLoaded,ruleProfessions,ruleProfessionsLoaded,ruleRaces,ruleRacesLoaded,ruleRaceAttributes,ruleRaceAttributesLoaded,
+  ruleArmorTypes,ruleArmorMaterials,ruleArmorLoaded,ruleShields,ruleShieldsLoaded,ruleWeapons,ruleWeaponsLoaded,
+  ruleProjectileTypes,ruleProjectileTypesLoaded,ruleWeaponMaterials,ruleWeaponMaterialsLoaded,ruleCombatFumbles,ruleCombatFumblesLoaded,ruleSocialStands,ruleSocialStandsLoaded}=data.rules);
+}
+
+let resolveAdventureEntry,boundAdventureScope;
+const adventureEntry = new Promise(resolve=>{resolveAdventureEntry=resolve});
+window.aleaRegisterAdventureModule = initialize => resolveAdventureEntry(initialize);
+if(typeof window.aleaAdventureInitializer==='function')resolveAdventureEntry(window.aleaAdventureInitializer);
+window.aleaReadAdventureCapability = (path,opts) => dbJson(path,opts);
+window.aleaAdventureScopeCurrent = (campaign,user) => Boolean(centralReady && user && activeUser()?.id===user && centralCampaignId===campaign);
+async function setupAdventureRuntime(){
+ const user=activeUser()?.id,campaign=centralCampaignId;
+ if(!centralReady||!user||!campaign)return null;
+ if(boundAdventureScope&&(boundAdventureScope.user!==user||boundAdventureScope.campaign!==campaign)){
+  window.aleaAdventureFigures?.close();
+  window.location.reload();
+  return null;
+ }
+ let timer;
+ try{
+  const initialize=await Promise.race([adventureEntry,new Promise(resolve=>{timer=setTimeout(()=>resolve(null),4000)})]);
+  if(!initialize||centralCampaignId!==campaign||activeUser()?.id!==user)return null;
+  const mode=await initialize({campaign,userId:user,authenticated:true});
+  boundAdventureScope={user,campaign};
+  if(centralCampaignId!==campaign||activeUser()?.id!==user)return null;
+  return mode;
+ }catch(error){console.error('Kartvyn kunde inte starta:',error);return null;}finally{clearTimeout(timer)}
+}
+function authorizedAdventureFrame(){
+ if(window.parent===window||window.location?.search!=='?view=adventure-encounter')return null;
+ try{
+  if(window.parent.location.origin!==window.location.origin)return null;
+  return window.parent.aleaAdventureEncounterContext?.(window)||null;
+ }catch{return null}
+}
+const canAttachAdventureFrame = context => Boolean(context?.active||(context?.gm===true&&context?.finishingPaused===true));
+async function enterPreparedAdventureFrame(context){
+ if(!context?.map||!canAttachAdventureFrame(context))return;
+ try{
+  const boot=context.bootstrap?.(activeUser()?.id);
+  if(!boot||!boot.campaign)throw Error('Striden kunde inte verifieras för den inloggade användaren.');
+  useAdventureEncounterBootstrap(boot);
+  campaignMaps=[context.map];
+  if(await setupAdventureRuntime()!=='prepared'||!canAttachAdventureFrame(context)||!window.aleaEnterEmbeddedEncounter)
+   throw Error('Moderna stridskartan är inte tillgänglig.');
+  $('loginScreen').classList.add('hidden');
+  document.querySelector('main').classList.remove('hidden');
+  await window.aleaEnterEmbeddedEncounter();
+ }catch(error){
+  context.fail?.(error);
+ }
+}
 async function enterApp(){
+ // A child combat frame attaches only to the parent-issued scope. It must
+ // never enter the general roster loader or run cached-character imports.
+ if(window.parent!==window&&window.location?.search==='?view=adventure-encounter')
+  return enterPreparedAdventureFrame(authorizedAdventureFrame());
  $('loginScreen').classList.add('hidden');
  document.querySelector('header').classList.remove('hidden');
  document.querySelector('main').classList.remove('hidden');
@@ -58,6 +131,7 @@ async function enterApp(){
  window.aleaRefreshLocation?.restoreEarly?.();
  try{
   await loadCentralData();
+  await setupAdventureRuntime();
   await Promise.all([loadRuleSkills(),loadRuleMagicRegistry(),loadRuleEffects(),loadRuleProfessions(),loadRuleRaces(),loadRuleArmorRegistry(),loadRuleShields(),loadRuleWeapons(),loadRuleProjectileTypes(),loadRuleWeaponMaterials(),loadRuleCombatFumbles(),loadRuleSocialStands(),loadCampaignMaps(false),window.aleaEquipmentCatalog?.load()]);
   await loadCampaignDayState();
  }catch(e){
@@ -1210,6 +1284,14 @@ async function deleteRuleShield(id){
 
 async function readCentralCampaign(){
  const rows=await dbJson('campaigns?select=id,name,created_by&order=created_at.asc');
+ // A direct campaign link must never silently open a different game.
+ const requested=typeof window.URLSearchParams==='function'
+   ?new window.URLSearchParams(window.location?.search||'').get('campaign'):null;
+ if(requested!==null){
+  const match=rows.find(row=>row.id===requested);
+  if(!match)throw Error('Kampanjen saknas eller är inte tillgänglig för det här kontot.');
+  return match;
+ }
  return rows.find(x=>x.name==='Skelettbyns Hemlighet')||rows[0]||null;
 }
 // News only receives image fields from a successful central roster SELECT for
@@ -3452,7 +3534,11 @@ async function loadCampaignMaps(loadViewed=true){
  const version=adventureReadVersion;
  if(!centralCampaignId){campaignMaps=[];campaignActiveMapId=null;setCampaignMapData(null,[]);return}
  await loadCampaignMapRole();
- const mapsQuery='campaign_maps?campaign_id=eq.'+encodeURIComponent(centralCampaignId)+'&select=id,campaign_id,site_id,name,image_path,width,height,player_visible,first_activated_at,last_activated_at,sort_order';
+ const modern=(globalThis.aleaAdventureRuntimeKind==='prepared'),playerRead=modern&&!adventureCanManage();
+ const mapsQuery='campaign_maps?campaign_id=eq.'+encodeURIComponent(centralCampaignId)
+  +(playerRead?'&player_visible=eq.true':'')+'&select=id,campaign_id,site_id,name,'
+  +(playerRead?'':'image_path,')+'width,height,player_visible,first_activated_at,last_activated_at,sort_order'
+  +(modern?',fully_revealed':'');
  const order='&order=sort_order.asc,name.asc';
  let maps;
  try{maps=await dbJson(mapsQuery+',pixels_per_meter'+order)}
@@ -4277,6 +4363,7 @@ async function setMapLocationStatus(locationId,status){
  }catch(e){alert('Kunde inte ändra platsstatus: '+e.message)}
 }
 async function openMap(){
+ await setupAdventureRuntime();
  mapReturn=!$('combatPage').classList.contains('hidden')?'combat':(!$('dicePage').classList.contains('hidden')?'dice':(!$('view').classList.contains('hidden')?'view':(!$('admin').classList.contains('hidden')?'admin':'home')));
  ['home','view','admin','dicePage','combatPage'].forEach(id=>$(id).classList.add('hidden'));
  $('mapPage').classList.remove('hidden');$('back').classList.add('hidden');$('editBtn').classList.add('hidden');$('cancelEditBtn').classList.add('hidden');

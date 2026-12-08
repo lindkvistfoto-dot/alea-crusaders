@@ -100,6 +100,25 @@ describe('Kampanjkarta – välj en annan aktuell karta (v0.34.89)',()=>{
   expect(viewed).toEqual([next]);
   expect(context.campaignActiveMapId).toBe(next);
  });
+
+ it('keeps the classic map query intact and confines prepared player reads to visible metadata',async()=>{
+  for(const [mode,manager] of [[undefined,false],['prepared',false],['prepared',true]]){
+   const queries=[];
+   const ctx={
+    aleaAdventureRuntimeKind:mode,centralCampaignId:campaign,campaignMaps:[],campaignActiveMapId:null,
+    adventureReadVersion:0,adventureCanManage:()=>manager,loadCampaignMapRole:async()=>{},
+    renderMapLibraryControls:()=>{},dbJson:async path=>{queries.push(path);return [];},
+    encodeURIComponent
+   };
+   vm.runInNewContext(sourceBetween('async function loadCampaignMaps(loadViewed=true){','function renderMapLibraryControls(){'),ctx);
+   await ctx.loadCampaignMaps(false);
+   const params=new URLSearchParams(queries[0].split('?')[1]);
+   expect(params.get('campaign_id')).toBe('eq.'+campaign);
+   expect(params.has('player_visible')).toBe(mode==='prepared'&&!manager);
+   expect(params.get('select').split(',').includes('fully_revealed')).toBe(mode==='prepared');
+   expect(params.get('select').split(',').includes('image_path')).toBe(mode!=='prepared'||manager);
+  }
+ });
  it('persists setting, verifies actual saved row, and displays the new current map',async()=>{
   const h=activateContext();
   expect(await h.ctx.activateCampaignMapById(next)).toBe(true);

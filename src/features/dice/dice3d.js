@@ -1,4 +1,5 @@
-import DiceBox from "https://unpkg.com/@3d-dice/dice-box@1.1.4/dist/dice-box.es.min.js";
+// Keep the map and its role checks available when the optional 3D CDN is offline.
+const loadDiceBox=()=>import("https://unpkg.com/@3d-dice/dice-box@1.1.4/dist/dice-box.es.min.js");
 let box=null,ready=null;
 const statusEl=()=>document.getElementById("dice3dStatus");
 window.alea3dStatus=(message,state="",error=null)=>{
@@ -26,6 +27,7 @@ async function ensureAleaDice3D(){
   window.alea3dStatus("3D-motor: startar…");
   await waitForDiceHost();
   const appPath=new URL(".",document.baseURI).pathname;
+  const {default:DiceBox}=await loadDiceBox();
   const instance=new DiceBox({
    container:"#dice3dHost",
    id:"alea-dice-canvas",
@@ -94,6 +96,7 @@ async function ensureInnDice3D(){
  innReady=(async()=>{
   await waitForDiceHostSelector("#innGameDiceHost");
   const appPath=new URL(".",document.baseURI).pathname;
+  const {default:DiceBox}=await loadDiceBox();
   const instance=new DiceBox({
    container:"#innGameDiceHost",
    id:"alea-inn-dice-canvas",
@@ -151,6 +154,7 @@ async function ensureCombatDice3D(){
  combatReady=(async()=>{
   await waitForDiceHostSelector("#combatDiceHost");
   const appPath=new URL(".",document.baseURI).pathname;
+  const {default:DiceBox}=await loadDiceBox();
   const instance=new DiceBox({
    container:"#combatDiceHost",
    id:"alea-combat-dice-canvas",
