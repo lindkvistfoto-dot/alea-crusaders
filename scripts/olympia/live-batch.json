@@ -1,8 +1,7 @@
 {
-  "base": "e901b90b9f3f98eb64268efce15248e64d5449c0",
+  "base": "0f7ecff009f5739c90c90f28d782b75c91de6ff5",
   "files": {
-    "20261204123000_chronicle_bane_badges.sql": "1864be7dcc308aa56e0dcfacd30815e24e277d3e7e4eaefedbeb0594303c61db",
-    "20261204171959_live_chronicle_draft_targets.sql": "3f193d5069bba25bae229d528f487db913ac3fe23fa56652682854824b810619",
+    "20261204171959_live_chronicle_draft_targets.sql": "ceaac7f3aa5232621a1248ca346e5cf81cf8772d0fd6d11816c18c305b4b694e",
     "20261204172000_chronicle_bane_badge_rule_links.sql": "67e1e294bbc687a6cf32116c6b02d32362b6b0a6f9b663e26fdc6675ee2325c1",
     "20261206083500_chronicle_mitt_i_plymen.sql": "87d0041030da22df5c57a4ebd92f6172a991bed1c2c50436b547063ff23b4646"
   }
