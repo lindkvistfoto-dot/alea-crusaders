@@ -110,6 +110,28 @@ function elapsed(start,end=null){
  const h=Math.floor(ms/3600000),m=Math.floor(ms%3600000/60000);
  return h+' h '+String(m).padStart(2,'0')+' min'
 }
+function renderSessionStats(id){
+ if(!canManage())return '';
+ return '<div><button class="btn" type="button" data-session-stats="'+esc(id)+'">Visa statistik</button><div class="game-session-muted" aria-live="polite"></div></div>';
+}
+async function loadSessionStats(button){
+ if(!canManage())return;
+ const campaign=centralCampaignId,user=activeUser()?.id;
+ const output=button.nextElementSibling;
+ button.disabled=true;output.textContent='Laddar statistik…';
+ try{
+  const result=await dbJson('rpc/chronicle_session_statistics',{method:'POST',
+   body:JSON.stringify({p_session_id:button.dataset.sessionStats})});
+  if(campaign!==centralCampaignId||user!==activeUser()?.id||!canManage()){output.textContent='';return}
+  const m=result?.[0];
+  if(!m){output.textContent='Statistiken är inte tillgänglig.';return}
+  output.textContent=[
+   [m.participants,'deltagande rollpersoner'],[m.skill_checks,'färdighetsslag'],[m.spells,'besvärjelser'],
+   [m.free_dice_rolls,'fria tärningsslag'],[m.attacks,'attacker'],[m.parries,'parader']
+  ].map(([count,label])=>count+' '+label).join(' · ')+'. Bara registrerade händelser räknas. Äldre spelmöten kan sakna uppgifter.';
+ }catch(error){output.textContent='Kunde inte läsa statistiken.';console.warn('Spelmötesstatistik',error)}
+ finally{button.disabled=false}
+}
 function renderSession(session,participants){
  const manager=canManage(),people=characters(),roster=new Set(participants.map(p=>String(p.character_id)));
  if(!session){
@@ -124,17 +146,18 @@ function renderSession(session,participants){
  }else{
   html+='<p class="game-session-muted">'+(session.ended_at?'Avslutat '+esc(new Date(session.ended_at).toLocaleString('sv-SE')):'Pausat')+'</p>'+(session.summary?'<div class="chronicle-summary"><strong>Sammanfattning</strong><p>'+esc(session.summary)+'</p></div>':'')+(session.status==='paused'&&manager?'<button id="gameSessionResumeBtn" class="btn primary" type="button">Återuppta Spelmöte</button>':'');
  }
- return html+'</section>'
+ return html+renderSessionStats(session.id)+'</section>'
 }
 function renderHistory(rows){
  rows=rows.filter(s=>s.status==='closed');
  if(!rows.length)return '<section class="chronicle-section"><h3>Tidigare spelmöten</h3><p class="game-session-muted">Inga tidigare Spelmöten.</p></section>';
- return '<section class="chronicle-section"><h3>Tidigare spelmöten</h3><div class="chronicle-history">'+rows.map(s=>'<details><summary><span>'+esc(s.session_date)+' · '+esc(s.title||'Spelmöte')+'</span><em>'+(s.status==='closed'?'Avslutat':'Pågår')+'</em></summary><div><p>Start '+esc(new Date(s.started_at).toLocaleString('sv-SE'))+(s.ended_at?' · Slut '+esc(new Date(s.ended_at).toLocaleString('sv-SE')):'')+'</p>'+(s.adventure_name?'<p>Äventyr: '+esc(s.adventure_name)+'</p>':'')+(s.summary?'<p>'+esc(s.summary)+'</p>':'')+'</div></details>').join('')+'</div></section>'
+ return '<section class="chronicle-section"><h3>Tidigare spelmöten</h3><div class="chronicle-history">'+rows.map(s=>'<details><summary><span>'+esc(s.session_date)+' · '+esc(s.title||'Spelmöte')+'</span><em>'+(s.status==='closed'?'Avslutat':'Pågår')+'</em></summary><div><p>Start '+esc(new Date(s.started_at).toLocaleString('sv-SE'))+(s.ended_at?' · Slut '+esc(new Date(s.ended_at).toLocaleString('sv-SE')):'')+'</p>'+(s.adventure_name?'<p>Äventyr: '+esc(s.adventure_name)+'</p>':'')+(s.summary?'<p>'+esc(s.summary)+'</p>':'')+renderSessionStats(s.id)+'</div></details>').join('')+'</div></section>'
 }
 function renderPanel(){
  const body=$id('gameSessionBody');if(!body)return;
  const session=activeGameSession;
  body.innerHTML=renderSession(session,window.aleaSessionParticipants||[])+renderDay()+(window.aleaSessionHistory?renderHistory(window.aleaSessionHistory):'');
+ body.querySelectorAll('[data-session-stats]').forEach(button=>button.addEventListener('click',()=>loadSessionStats(button)));
  $id('gameSessionStartBtn')?.addEventListener('click',startSession);
  $id('gameSessionEndBtn')?.addEventListener('click',()=>endSession(session));
  $id('gameSessionSaveRoster')?.addEventListener('click',()=>saveRoster(session,window.aleaSessionParticipants||[]));
