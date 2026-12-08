@@ -1,0 +1,237 @@
+#adventureSlBoard { position:relative; z-index:5; margin-block:.4rem }
+#adventureSlBoard:empty, #adventureFigureStatus:empty { display:none }
+#adventureSlBoard .slcb-panel { position:static; margin-top:.3rem }
+#adventureSlBoard .figure-picker { display:flex; flex-wrap:wrap; align-items:end; gap:.6rem }
+#adventureSlBoard label { display:grid; gap:.25rem; color:#ddc9a7; font-size:.82rem }
+#adventureSlBoard select { max-width:100%; min-height:2.3rem }
+#adventureSlBoard .figure-picker label:has(input) { display:flex; align-items:center; min-height:2.3rem }
+#adventureSlBoard .slcb-visibility-row { flex-wrap:wrap }
+#adventureFigureStatus { display:block; padding:.25rem .5rem; color:#eed6aa }
+#adventureFigureStatus button { margin-inline-start:.75rem }
+.adventure-figure-layer { position:absolute; inset:0; z-index:3; pointer-events:none; overflow:hidden }
+.adventure-figure-layer [data-figure-id] { pointer-events:none }
+.adventure-figure-layer[data-gm] [data-figure-id] { pointer-events:all; cursor:grab; touch-action:none }
+.adventure-figure-layer [data-concealed] { opacity:.65 }
+.adventure-figure-layer [data-concealed] .figure-secret { fill:#242034; stroke:#e4bee7; stroke-width:1.5; vector-effect:non-scaling-stroke }
+.adventure-figure-ghost { pointer-events:none; position:fixed; top:0; left:0; z-index:10002; overflow:visible; filter:drop-shadow(0 5px 4px #160e0ac9); will-change:transform }
+body:has(.adventure-figure-layer[data-gm]) .arcane-character-portrait[data-character] { cursor:grab; touch-action:none; user-select:none }
+body:has(.adventure-figure-ghost), body:has(.adventure-figure-ghost) * { cursor:grabbing!important; user-select:none!important }
+#mapPage #adventureControls[hidden] { display:none }
+.adventure-figure-layer [data-figure-id] { pointer-events:all }
+body:has(#mapPage:not(.hidden)) main:has(#mapPage) {
+  box-sizing:border-box; width:100%; max-width:none; margin:0;
+  padding:0 var(--alea-navigation-inline-padding);
+}
+#mapPage .mappage { max-width:none; margin:0; padding:0; border:0 }
+#mapPage .mapviewport {
+  width:100%; height:auto; min-height:0;
+  max-height:max(12rem,calc(100dvh - var(--adventure-header, 130px) - 5rem));
+  scroll-margin-top:var(--adventure-header,130px);
+  aspect-ratio:var(--campaign-map-aspect-ratio, 16 / 10);
+}
+#mapPage .maptoolbar { margin:0; flex-wrap:wrap }
+#mapPage .maptoolbar select { min-width:0; max-width:100% }
+#mapPage .map-location-images-panel, #mapPage .map-location-panel { position:static }
+@media(min-width:901px){
+  #mapPage .mapworkarea {
+    grid-template-columns:minmax(0,1fr) minmax(0,2fr) minmax(0,1fr);
+    grid-template-areas:"images map info"; gap:8px;
+  }
+  #mapPage .map-location-images-panel, #mapPage .map-location-panel {
+    max-height:calc(100dvh - var(--adventure-header, 130px) - .5rem); overflow:auto;
+  }
+}
+@media(max-width:900px){
+  #mapPage .mapworkarea { grid-template-columns:minmax(0,1fr); grid-template-areas:"map" "images" "info";gap:.45rem }
+  #mapPage .map-location-images-panel, #mapPage .map-location-panel {max-height:none}
+}
+
+@media(min-width:1024px) {
+  body:has(#mapPage:not(.hidden)) main:has(#mapPage) {
+    width:min(var(--alea-desktop-grid-width),calc(100% - var(--alea-desktop-grid-gutters)));
+    margin-inline:auto;
+    padding-inline:0;
+  }
+  #mapPage .mapworkarea {gap:12px}
+}
+
+#sharedMapArchive {margin-top:.65rem;border-top:1px solid #685137;padding-top:.5rem}
+#sharedMapArchive summary {cursor:pointer;font-weight:600}
+#sharedMapList {display:grid;gap:.35rem;padding:.5rem 0}
+#sharedMapList .btn {text-align:left;white-space:normal}
+#sharedMapList [aria-pressed=true] {border-color:#c8a36b}
+
+.arcane-mesh-line {fill:none;stroke:#d0bd8a;stroke-width:1;vector-effect:non-scaling-stroke}
+[data-tactical-grid] {opacity:0;transition:opacity var(--fade-time,800ms) ease-out}
+[data-tactical-grid].awakened {opacity:var(--grid-opacity,.38)}
+[data-actor-hex] {--tone:#c5c1b6;color:var(--tone)}
+[data-tone=emerald] {--tone:#6cc89e}
+[data-tone=ruby] {--tone:#df7773}
+[data-tone=amber] {--tone:#cda662}
+[data-tone=sapphire] {--tone:#70a2dd}
+.hex-halo,.hex-edge,.hex-path,.hex-invalid {vector-effect:non-scaling-stroke;pointer-events:none}
+.hex-halo {fill:none;stroke:currentColor;stroke-width:4;opacity:calc(.16 * var(--hex-glow))}
+.hex-edge {fill:none;stroke:currentColor;stroke-width:1.3;opacity:calc(.52 + .36 * var(--hex-glow))}
+[data-actor-hex][data-selected] .hex-edge {stroke-width:2.4;opacity:1}
+[data-actor-hex][data-selected] .hex-halo {stroke-width:6;opacity:calc(.3 * var(--hex-glow))}
+.hex-path,.hex-invalid {fill:#acdcc4;fill-opacity:.09;stroke:#9edbbb;stroke-width:1.4}
+.hex-path[data-destination] {stroke:#f0deb0;stroke-width:2;fill-opacity:.2}
+.hex-path[data-move-type=half] {fill:#80bb77;stroke:#8dd076}
+.hex-path[data-move-type=full] {fill:#d59637;stroke:#f3b54e}
+.hex-invalid {stroke:#b36664;fill:#8d4342;fill-opacity:.13}
+.hex-settings details {margin-block:.5rem}
+.hex-settings summary {cursor:pointer}
+.hex-settings details[open] {display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:.5rem}
+.hex-settings summary {grid-column:1/-1}
+#adventureSlBoard .hex-settings label:has([type=checkbox]) {display:flex;align-items:center}
+.adventure-initials {fill:#f7eaca;stroke:#31251b;stroke-width:.06em;paint-order:stroke;font-family:Georgia,serif}
+
+#mapPage .adventure-mode-switch:not([hidden]) {display:flex;justify-content:center;gap:.35rem;margin:.4rem 0}
+#mapPage .adventure-mode-switch button {min-height:44px}
+#mapPage .adventure-mode-switch button[aria-pressed="true"] {opacity:1;border-color:var(--gold,#aa8956);font-weight:bold;text-decoration:underline;text-underline-offset:.22em}
+#mapPage .adventure-mode-switch button:focus-visible {outline:2px solid #ffdc96;outline-offset:3px}
+#mapPage .adventure-mode-switch [hidden] {display:none}
+@media(min-width:1024px) {
+  #mapPage .mappage:has(.adventure-mode-switch:not([hidden])) {
+    --mode-space:136px;
+    padding-inline-end:max(0px,calc(var(--mode-space) - (100vw - min(var(--alea-desktop-grid-width),calc(100vw - var(--alea-desktop-grid-gutters)))) / 2));
+  }
+  #mapPage .adventure-mode-switch:not([hidden]) {
+    position:fixed;z-index:121;top:calc(var(--alea-header-bottom,72px) + 4px);right:8px;
+    width:120px;flex-direction:column;justify-content:flex-start;align-items:stretch;gap:4px;margin:0;
+  }
+  body:has(#mapPage:not(.hidden) .adventure-mode-switch:not([hidden])) > #partyRail.party-adventure,
+  body:has(#mapPage:not(.hidden) .adventure-mode-switch:not([hidden])) .arcane-character-rail {
+    top:calc(var(--alea-header-bottom,72px) + var(--adventure-mode-stack-height,180px) + 10px);
+  }
+  body:has(#mapPage:not(.hidden) .adventure-mode-switch:not([hidden])) .arcane-character-rail {
+    transform:none;max-height:calc(100dvh - var(--alea-header-bottom,72px) - var(--adventure-mode-stack-height,180px) - 65px);
+  }
+  #mapPage .adventure-mode-switch button {
+    display:grid;justify-items:center;gap:3px;width:100%;padding:5px 4px;
+    color:#f6e5c7;line-height:1.15;font-size:13px;
+    text-align:center;white-space:normal;overflow-wrap:anywhere;
+  }
+  #mapPage .adventure-mode-switch button::before {
+    content:"";width:30px;aspect-ratio:1;
+    background:var(--adventure-mode-art) center / contain no-repeat;
+  }
+  #mapPage .adventure-mode-switch [data-mode-map] {
+    color:#e4cda6;font-size:11px;max-width:100%;
+  }
+  #mapPage .adventure-mode-switch [data-mode-status] {
+    font-size:10px;font-weight:700;padding:2px 6px;border:1px solid #806145;border-radius:4px;
+    background:#322414;color:#eed1a3;
+  }
+  #mapPage .adventure-mode-switch button[data-battle-state="active"] {border-color:#cf7c58}
+  #mapPage .adventure-mode-switch button[data-battle-state="active"] [data-mode-status] {background:#702e22;color:#ffe1bc}
+  #mapPage .adventure-mode-switch button:disabled {opacity:1}
+  #mapPage [data-mode="exploration"] {--adventure-mode-art:url("../../assets/navigation/map-normal.avif")}
+  #mapPage [data-mode="battle"] {--adventure-mode-art:url("../../assets/navigation/combat-normal.avif")}
+  #mapPage [data-mode="exploration"][aria-pressed="true"] {--adventure-mode-art:url("../../assets/navigation/map-active.avif")}
+  #mapPage [data-mode="battle"][aria-pressed="true"],
+  #mapPage [data-mode="battle"][data-battle-state="active"] {--adventure-mode-art:url("../../assets/navigation/combat-active.avif")}
+}
+
+#mapPage aside:not(.in-battle) > .battle-content,
+#mapPage aside.in-battle > .exploration-content {display:none}
+#mapPage .battle-content ol {padding-inline-start:1.6rem}
+#mapPage .adventure-participant {padding:.5rem .3rem;border-bottom:1px solid #55432f}
+
+#mapPage .mapworkarea[hidden] {display:none}
+.adventure-encounter-frame {display:block;width:100%;height:calc(100dvh - var(--adventure-header,130px));border:0}
+.adventure-encounter-document .alea-app-header,
+.adventure-encounter-document #aleaAudioDock,
+.adventure-encounter-document #aleaSoundboard,
+.adventure-encounter-document .arcane-character-rail {display:none!important}
+.adventure-encounter-document main,
+.adventure-encounter-document #combatPage .combatpage {width:100%;max-width:none;margin:0;padding:0}
+
+/* The embedded viewport can be shorter than the outer game window. */
+.adventure-encounter-document #combatPage .combat-shell-live .combat-turn-actions .combat-row-tool-btn {
+  width:min(100%, 3.4rem);
+  height:auto;
+  min-height:0;
+  aspect-ratio:1;
+  flex:none;
+}
+.adventure-encounter-document #combatPage .combat-turn-actions .combat-turn-action-tool {
+  flex-direction:column;
+  align-items:center;
+}
+.adventure-encounter-document #combatPage .combat-turn-actions .combat-turn-action-tool::after {
+  position:static;
+  transform:none;
+  margin-top:.15rem;
+  line-height:1.2;
+}
+[data-encounter-choice] {max-width:min(31rem,90vw);color:#f4e4c4;background:#251d15;border:1px solid #937247;border-radius:.6rem;padding:1.1rem}
+[data-encounter-choice]::backdrop {background:#100b08b8}
+[data-encounter-choice] h2 {margin:0 0 1rem;font-size:1.2rem}
+[data-encounter-choice] button {margin-block:.2rem}
+
+#mapPage .adventure-camera-dock {box-sizing:border-box;padding:.35rem 0 .45rem}
+#mapPage .adventure-camera-tools {justify-content:center;align-items:center;margin:0}
+#mapPage .encounter-active .adventure-camera-dock {position:relative;z-index:5}
+#mapPage .adventure-camera-tools select {min-width:7rem}
+#mapPage .mapworkarea, #mapPage .mapmain {position:relative}
+#mapPage .mapworkarea.encounter-active {min-height:var(--encounter-height,0)}
+#mapPage .encounter-active > aside,
+#mapPage .encounter-active .mapmain > :not(#mapViewport,.adventure-camera-dock,.adventure-transition),
+#mapPage .encounter-active .adventure-figure-layer [data-figure-id],
+#mapPage .encounter-active .adventure-figure-layer [data-actor-hex] {visibility:hidden;pointer-events:none}
+#mapPage .encounter-active > aside {display:none}
+#mapPage .adventure-encounter-frame {
+  position:absolute;inset:0 0 auto;z-index:4;width:100%;height:var(--encounter-height,100%);
+  border:0;background:transparent;color-scheme:normal;
+}
+#mapPage .adventure-encounter-frame[hidden] {display:none}
+#mapPage .adventure-transition:not(:empty) {
+  position:absolute;top:.75rem;left:50%;transform:translateX(-50%);z-index:6;
+  border:1px solid #87704f;border-radius:6px;background:#211c16f2;color:#f6e8ca;
+  padding:.4rem .75rem;max-width:95%;width:max-content;font-size:.9rem;
+}
+html.adventure-tactical-overlay,html.adventure-tactical-overlay body,
+.adventure-tactical-overlay #combatPage, .adventure-tactical-overlay .combat-shell-live,
+.adventure-tactical-overlay #combatPage .combat-board-wrap,
+.adventure-tactical-overlay #combatPage .combat-board {background:transparent;box-shadow:none}
+html.adventure-tactical-overlay {overflow:hidden;color-scheme:normal}
+.adventure-tactical-overlay body {min-height:0}
+.adventure-tactical-overlay .combatpage,.adventure-tactical-overlay main {border:0}
+.adventure-tactical-overlay #combatPage .combat-shell-live {
+  display:grid;grid-template-columns:var(--encounter-tracks);gap:var(--encounter-gap);align-items:start;
+}
+.adventure-tactical-overlay #combatPage .combat-board-wrap {border:0;order:0;position:relative;border-radius:16px;margin-block-end:var(--encounter-camera-space,0px)}
+.adventure-tactical-overlay #combatPage .combat-board {
+  height:var(--encounter-map-height);aspect-ratio:auto!important;border:1px solid transparent;
+  box-sizing:border-box;touch-action:none;
+}
+.adventure-tactical-overlay .combat-map-presets,.adventure-tactical-overlay .combat-board-footer {display:none}
+.adventure-tactical-overlay #combatPage .combat-board-wrap > :not(.combat-board,.combat-board-footer) {position:absolute;bottom:0;z-index:1}
+.adventure-tactical-overlay[data-stacked] #combatPage .combat-shell-live {display:flex;flex-direction:column}
+.adventure-tactical-overlay[data-stacked] #combatPage :is(.combat-left-column,.combat-center-column){display:contents}
+.adventure-tactical-overlay[data-stacked] #combatPage .combat-board-wrap {order:-1;width:100%}
+.adventure-tactical-overlay:not([data-stacked]) #combatPage :is(.combat-left-column,.combat-center-column){display:flex;flex-direction:column}
+.adventure-tactical-overlay .combat-map-svg {touch-action:none}
+/* Terrain patterns are non-interactive SVG artwork under the original hit
+   polygons. Movement planning, targets and active TUR keep their styles. */
+.adventure-tactical-overlay .combat-map-svg .combat-hex:not(.move-reachable):not(.move-origin):not(.move-preview):not(.yellow-brick-road):not(.hex-trigger-selected):not(.gm-placement-hex) {
+  fill:transparent;stroke:#8d806b;stroke-opacity:.55;stroke-width:1;
+}
+
+
+/* Screen-sized only in the exploration overview; map position is unchanged. */
+.adventure-overview-marker {transform:scale(var(--overview-marker-scale, 1))}
+.adventure-overview-hit {fill:transparent}
+.adventure-overview-fill {fill:#241911;stroke:#20140d;stroke-width:2}
+.adventure-overview-portrait {clip-path:circle(50%);pointer-events:none}
+.adventure-overview-initials {fill:#fff0cb;font:bold 12px Georgia,serif;pointer-events:none}
+.adventure-overview-ring {fill:none;stroke:#c6a567;stroke-width:2;pointer-events:none}
+[data-selected] .adventure-overview-ring {stroke:#e6fff6;stroke-width:2.5}
+
+#mapPage .encounter-on-separate-map #mapViewport,
+#mapPage .encounter-on-separate-map .adventure-camera-dock{visibility:hidden;pointer-events:none}
+#mapPage .mapworkarea.encounter-on-separate-map>.adventure-encounter-frame{
+  position:relative;grid-column:1/-1;min-height:var(--encounter-height,100dvh)
+}
+#mapPage .mapworkarea.encounter-on-separate-map>.mapmain{display:none}
