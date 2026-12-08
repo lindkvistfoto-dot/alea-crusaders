@@ -33,8 +33,9 @@ describe('LIVE migration history recovery', () => {
     const historical = new Set(manifest.historical_migrations.map((migration) => migration.active_marker.split('/').at(-1)));
     const expected = [...historical, ...manifest.pending_candidate_migrations].sort();
     expect(activeFiles).toEqual(expected);
-    expect(manifest.pending_candidate_migrations).toHaveLength(30);
+    expect(manifest.pending_candidate_migrations).toHaveLength(31);
     const productMigrations = [
+      ['20261208004137_live_kartakademin_outdoor_ambient.sql', 'f25764bc82cf2ff46d765433c8c9022237fa6aed3a46663e27fbfb9bbb656018'],
       ['20261206110800_campaign_presentation.sql', '08353a5c8b2fd65b9390a4add86463dd3e778cd9264c8c11ecfef92226ddbc56'],
       ['20261206212500_create_campaign_from_admin.sql', '3bfd1054220f286a788a7b4392d0e946ce3aa71b06e48ecaedce090705c75258'],
       ['20261206213500_campaign_scene_event_scope.sql', '1c8238f002f0127ede7de2a977774e540409201bc22774bf0f975cbad1cc6320'],
