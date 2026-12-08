@@ -41,6 +41,7 @@ it('keeps map settings and party position changes atomic and protects access by 
     `);
     await db.exec(migration);
     await db.exec(readFileSync(new URL('../supabase/migrations/20261121143000_kartakademin_light_surfaces.sql', import.meta.url), 'utf8'));
+    await db.exec(readFileSync(new URL('../supabase/migrations/20261122225242_adventure_preview_lighting.sql', import.meta.url), 'utf8'));
     const config = {
       version: 1, darkness: .7, pixelsPerMeter: 40, north: 115,
       secretObjects: ['hidden'],
@@ -92,6 +93,23 @@ it('keeps map settings and party position changes atomic and protects access by 
     expect(display.lightingModel).toBe('painted');
     expect(display.visibleFaces).toEqual([{points:visible.points,face:visible.face}]);
     expect(display.geometry).toEqual([]);
+    expect(display.darkness).toBe(.7);
+    await db.exec('reset role');
+    const sqlDef = (await db.query("select pg_get_functiondef('public.read_campaign_map_academy_player(uuid)'::regprocedure) ddl")).rows[0].ddl;
+    const candidate = readFileSync(new URL('fixtures/live-outdoor-ambient-candidate.sql',import.meta.url),'utf8');
+    const canonical = body => body.trim().replace(/;$/, '').trim();
+    expect(canonical(candidate)).toBe(canonical(sqlDef.replace("'darkness',config->'darkness'", "'darkness',case when config->>'environment'='outdoor' then '0'::jsonb else config->'darkness' end")));
+    await db.exec(candidate);
+    await db.exec("set role authenticated; set test.role = 'gm'");
+    const indoor = {...config, lightingModel:'painted', geometry:[visible,surface(3,7),surface(13,18),surface(8,9),{...visible,face:null}]};
+    await save(2, [], {...indoor,environment:'outdoor'});
+    expect((await db.query('select configuration from campaign_map_academy')).rows[0].configuration.darkness).toBe(.7);
+    await db.exec("set test.role = 'member'");
+    expect((await render()).rows[0].data).toEqual({...display,darkness:0});
+    await db.exec("set test.role = 'gm'");
+    await save(3, [], {...indoor,environment:'underground'});
+    await db.exec("set test.role = 'member'");
+    expect((await render()).rows[0].data).toEqual(display);
     await expect(save(1, [])).rejects.toThrow(/ändrats/);
     await db.exec("set test.role = 'outsider'");
     expect((await render()).rows).toEqual([{ data: null }]);
