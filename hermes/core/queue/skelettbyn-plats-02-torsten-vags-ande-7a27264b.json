@@ -1,0 +1,12 @@
+{
+  "schema": 3,
+  "label": "Torsten Vågs ande",
+  "target": {
+    "kind": "profile",
+    "profile_id": "campaign-location-asset",
+    "id": "b18f8bbe-710d-4c34-94e3-7d14a46876c6"
+  },
+  "drive_file_id": "12Mn02dSo7B3eO2pHjWVHA8-ZjPzXZQlG",
+  "archive_file_id": "1ma-aUy3dr2EAvu4lJ2c0-O_niFzLpTd5",
+  "source_sha256": "7a27264bf88cfde9042c3734bb416b97bfe102fc378702f801772f8944d92fd7"
+}
