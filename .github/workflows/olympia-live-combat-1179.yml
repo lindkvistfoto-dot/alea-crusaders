@@ -45,7 +45,7 @@ jobs:
           set -euo pipefail
           supabase db push --help >/dev/null
           python3 - <<'PY'
-          import hashlib, os, re, runpy, shutil, tempfile
+          import hashlib, json, os, re, runpy, shutil, tempfile
           from pathlib import Path
 
           # Reuse the reviewed endpoint allowlist, private subprocess output and GitHub reader.
@@ -111,8 +111,18 @@ jobs:
                   plan = run([*args,'--dry-run'], work)
                   lines = re.sub(r'\x1b\[[0-9;]*m', '', plan.stdout).splitlines()
                   names = [s.strip()[1:].strip() for s in lines if s.strip().startswith('•')]
+                  # The CLI can emit the final receipt as plain text or one JSON line.
+                  receipts = [json.loads(s) for s in lines if s.startswith('{"upToDate"')]
+                  if receipts:
+                      check(len(receipts) == 1 and receipts[0].get('dryRun') is True
+                            and receipts[0].get('upToDate') is False
+                            and receipts[0].get('migrations') == list(files)
+                            and receipts[0].get('roles') == [] and receipts[0].get('seeds') == [],
+                            'Unexpected structured plan.')
+                  finished = (receipts[0].get('message') == 'Finished supabase db push.'
+                              if receipts else lines.count('Finished supabase db push.') == 1)
                   check(plan.returncode == 0 and lines.count('Would push these migrations:') == 1
-                        and lines.count('Finished supabase db push.') == 1 and names == list(files),
+                        and finished and names == list(files),
                         'Dry run differs from the 18 migrations plus the service grant. Nothing applied.')
                   print('LIVE dry run matched', *names, sep='\n', flush=True)
                   current()
