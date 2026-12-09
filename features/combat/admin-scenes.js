@@ -85,6 +85,15 @@ async function openCampaignCombatSceneEditor(sceneId,presetEventId){
  const scope=captureCampaignSceneScope();
  if(!scope)return;
  const version=++campaignSceneOpenVersion;
+ const linkedMap=sceneId&&campaignCombatScenes.find(s=>s.id===sceneId)?.map_id;
+ if(linkedMap&&window.aleaPlaces){
+  try{
+   if(await window.aleaPlaces.locked(linkedMap)){
+    alert('Scenen är skrivskyddad. Redigera kartan under Platser → Kartor.');return;
+   }
+  }catch(error){if(!/PGRST202|schema cache|place_map_editor/i.test(error.message)){alert(error.message);return;}}
+  if(version!==campaignSceneOpenVersion||!campaignSceneScopeCurrent(scope))return;
+ }
  const current=()=>version===campaignSceneOpenVersion&&campaignSceneScopeCurrent(scope)&&!$('adminEditor').classList.contains('hidden');
  let existingSceneId=sceneId||'',isNew=!existingSceneId,draftSceneId=existingSceneId||crypto.randomUUID();
  $('adminEditorTitle').textContent=(isNew?'Lägg till':'Redigera')+' stridsscen';

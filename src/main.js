@@ -1,3 +1,4 @@
+import '../features/map/place-setups.js';
 import {installVitals} from '../features/character/vitals.js';
 window.aleaVitals=installVitals();
 import "../features/ui/arcane-paper-doll-assets.js";
