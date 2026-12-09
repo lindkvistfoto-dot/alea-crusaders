@@ -1390,22 +1390,27 @@ async function loadCentralData(){
 function characterSyncPayload(c){return {name:c.identity?.namn||'Namnlös',is_npc:c.isNpc===true,schema_version:ALEA_SCHEMA_VERSION,combat_icon_path:c.combatIconPath||null,data:cleanCharacterForDb(c)}}
 function characterSyncFingerprint(c){return JSON.stringify(characterSyncPayload(c))}
 async function syncCharacterToCentral(c){
+ if(c&&window.aleaVitals)return window.aleaVitals.save(c,()=>writeCentralCharacter(c));
+ return writeCentralCharacter(c)
+}
+async function writeCentralCharacter(c){
  if(!centralReady||!centralCampaignId||!supabaseSession||!c||!canEditCharacter(c))return;
  const campaignId=centralCampaignId,body=characterSyncPayload(c);
  const fingerprint=characterSyncFingerprint(c);
+ const sent=JSON.parse(fingerprint);let saved;
  if(c._dbId){
   if(centralCharacterSnapshots.get(c._dbId)===fingerprint)return;
   if(canManageCharacters()&&c.ownerId!==c._persistedOwnerId)body.owner_id=(typeof c.ownerId==='string'&&/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(c.ownerId))?c.ownerId:null;
-  await dbJson('characters?campaign_id=eq.'+encodeURIComponent(campaignId)+'&id=eq.'+encodeURIComponent(c._dbId),{method:'PATCH',body:JSON.stringify(body)});
+  saved=(await dbJson('characters?campaign_id=eq.'+encodeURIComponent(campaignId)+'&id=eq.'+encodeURIComponent(c._dbId),{method:'PATCH',body:JSON.stringify(body)}))?.[0];
   if(Object.prototype.hasOwnProperty.call(body,'owner_id'))c._persistedOwnerId=c.ownerId;
  }else{
   body.owner_id=(typeof c.ownerId==='string'&&/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(c.ownerId))?c.ownerId:null;
   body.created_by=supabaseSession.user.id;
   body.campaign_id=campaignId;
   let rows=await dbJson('characters',{method:'POST',body:JSON.stringify(body)});
-  if(rows?.[0]){c._dbId=rows[0].id;c._persistedOwnerId=c.ownerId}
+  if(rows?.[0]){saved=rows[0];c._dbId=rows[0].id;c._persistedOwnerId=c.ownerId}
  }
- if(c._dbId)centralCharacterSnapshots.set(c._dbId,fingerprint)
+ if(c._dbId&&campaignId===centralCampaignId)centralCharacterSnapshots.set(c._dbId,window.aleaVitals?.saved(c,sent,saved)||fingerprint)
 }
 function scheduleCentralSave(){
  if(!centralReady)return;

@@ -493,6 +493,12 @@ function combatSourceStats(sceneCombatant,sources){
  let currentKp=combatNumber(combatStateValue(state,'current_kp','kp'),combatNumber(live.KP,maxKp));
  let maxPsy=combatNumber(combatStateValue(state,'max_psy','psy_max'),combatNumber(live.PSYmax,combatNumber(attributes.PSY,null)));
  let currentPsy=combatNumber(combatStateValue(state,'current_psy','psy'),combatNumber(live.PSY,maxPsy));
+ // A saved scene can contain old HP and PSY. Sheet-backed participants
+ // always preview the same values the server binds when the encounter opens.
+ if(sceneCombatant.source_type==='character'){
+  maxKp=combatNumber(live.KPmax,maxKp);maxPsy=combatNumber(live.PSYmax,maxPsy);
+  currentKp=combatNumber(live.KP,currentKp);currentPsy=combatNumber(live.PSY,currentPsy)
+ }
  let move=combatNumber(combatStateValue(state,'movement_max','movement','move'),
   combatNumber(derived['Förflyttning'],combatNumber(attributes.FORFLYTTNING,combatNumber(attributes.SMI,10))));
  const propertyNames={STY:'Styrka',FYS:'Fysik',STO:'Storlek',SMI:'Smidighet',INT:'Intelligens',PSY:'Psykisk kraft',KAR:'Karisma'};
