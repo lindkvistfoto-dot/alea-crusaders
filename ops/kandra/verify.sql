@@ -40,7 +40,10 @@ begin
  perform set_config('request.jwt.claim.sub',current_setting('kandra_test.user_magiker'),true);
  begin perform public.kandra_set_perspective(c,'gm');raise exception 'Player could assume SL';
  exception when insufficient_privilege then null;end;
- if exists(select from public.campaigns where id<>c) then raise exception 'Player has another campaign';end if;
+ -- Test accounts can also have explicit membership in other DEV arenas.
+ if exists(select from public.campaigns x where not exists(
+   select from public.campaign_members m where m.user_id=auth.uid() and m.campaign_id=x.id
+ )) then raise exception 'Player sees a campaign without membership';end if;
  if public.read_arcane_gallery_image(c,'library',current_setting('kandra_test.link_brev')::uuid) is not null then raise exception 'Hidden gallery picture';end if;
  if public.read_arcane_gallery_image(c,'library',current_setting('kandra_test.link_bud')::uuid) is null then raise exception 'Shared gallery picture missing';end if;
  if has_schema_privilege(current_user,'kandra','usage') then raise exception 'Player could access reset';end if;
@@ -58,7 +61,11 @@ begin
  perform set_config('request.jwt.claim.sub',kandra.id('user-sl')::text,true);
  perform public.set_adventure_encounter_paused(encounter,true);
  if (select status from public.combat_instances where id=encounter)<>'paused' then raise exception 'Pause failed';end if;
+ -- Resuming requires the encounter map to be current. Return to the street
+ -- for the movement checks. Both switches stay inside the rehearsal.
+ update public.campaign_map_settings set active_map_id=kandra.id('map-krypta') where campaign_id=c;
  perform public.set_adventure_encounter_paused(encounter,false);
+ update public.campaign_map_settings set active_map_id=kandra.id('map-gata') where campaign_id=c;
  if (select count(*) from public.combatants a join public.adventure_map_figures f on f.id::text=a.source_instance_key
     where a.combat_id=encounter and f.session_id=meeting_key and (a.q,a.r)=(f.q,f.r))<>2 then raise exception 'Encounter positions changed';end if;
  update public.combatants set current_kp=1 where campaign_id=c and combat_id=encounter and id=kandra.id('crypt-actor-vakt');
