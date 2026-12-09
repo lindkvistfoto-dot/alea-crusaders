@@ -30,3 +30,21 @@ describe('encounter health',()=>{
    expect(()=>mergeIndicators([],{tags:{1:'x'},changed:[]})).toThrow();
  });
 });
+it('limits empty broadcasts but sends state changes, frames and heartbeats',()=>{
+  let t=1000;const r=frameReports(()=>t);
+  const accept=()=>{const out=r.prepare();out.finish({accepted:true,clock:t});return out.report;};
+  expect(accept()).toBeTruthy();
+  t+=5000;expect(accept()).toBeNull();
+  t+=5000;expect(accept()).toBeTruthy();
+  r.status('SUBSCRIBED');r.board(true);expect(accept().connected).toBe(true);
+  r.frame({revision:37});expect(accept().frames[0].key).toBe('r37');
+  r.board(false);expect(accept().connected).toBe(false);
+  r.fail();expect(accept()).toBeTruthy();
+});
+
+it('records a calibrated server estimate only after a clock sample',()=>{
+  let t=1000;const r=frameReports(()=>t);
+  expect(r.serverTime(t)).toBeNull();
+  const first=r.prepare();t+=40;first.finish({accepted:true,clock:2020});
+  expect(r.serverTime(1050)).toBe(2050);
+});

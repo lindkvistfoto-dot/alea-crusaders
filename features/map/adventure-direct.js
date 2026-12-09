@@ -67,7 +67,7 @@ export function cueGate(deliver){
 // A bounded, local trace contains no names, rolls, tokens or map coordinates.
 // A frame opportunity is a rendering proxy. Clock skew rules out interpreting
 // sentAt as a one-way measurement without an independent clock calibration.
-export function frameTrace(onFrame=()=>{}){
+export function frameTrace(onFrame=()=>{},serverTime=()=>null){
   const samples=[];
   let status='CONNECTING';
   const api={snapshot:()=>({status,samples:samples.map(s=>({...s}))})};
@@ -75,8 +75,9 @@ export function frameTrace(onFrame=()=>{}){
     requestAnimationFrame(()=>requestAnimationFrame(()=>{
       if(document.hidden)return;
       onFrame(event);
-      samples.push({cueId:event.cueId,kind:event.kind,revision:event.revision??null,logId:event.logId??null,
-        source,sentAt:event.sentAt??null,received,frame:Date.now()});
+      const frame=Date.now();
+      samples.push({serverFrame:serverTime(frame),cueId:event.cueId,kind:event.kind,revision:event.revision??null,logId:event.logId??null,
+        source,sentAt:event.sentAt??null,received,frame});
       if(samples.length>200)samples.shift();
     }));
   }};

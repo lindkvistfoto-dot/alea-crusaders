@@ -85,13 +85,15 @@ export async function verifyLiveEncounter(browser,origin,fixture){
           return {start:at,logId:kind==='loss'?Number(result[0].id):null};
         },{ids,kind,actors,i}));}
         catch(error){await recovered;fail(i,'write '+error.message.slice(0,80));await delay(startTime+(i+1)*spacing-Date.now());continue;}
-        const timesForEvent=await Promise.all(players.map(async f=>{
+        const delivery=await Promise.all(players.map(async f=>{
           try{
             const handle=await f.waitForFunction(({start,kind,logId})=>window.aleaEncounterTiming.snapshot().samples
               .find(t=>t.kind===kind&&t.received>=start&&(kind!=='loss'||t.logId===logId))||false,{start,kind,logId},{timeout:fault?12500:5500});
-            const t=await handle.jsonValue();await handle.dispose();return t.frame-start;
+            const t=await handle.jsonValue();await handle.dispose();return {ms:t.frame-start,source:t.source,
+              serverToFrame:Number.isFinite(t.serverFrame)&&Number.isFinite(t.sentAt)?t.serverFrame-t.sentAt:null};
           }catch{return null;}
         }));
+        const timesForEvent=delivery.map(t=>t?.ms??null);
         await recovered;
         if(timesForEvent.some(t=>t===null))fail(i,'missing frame');
         if(fault==='503'&&!injected)await delay(900);
@@ -122,7 +124,7 @@ export async function verifyLiveEncounter(browser,origin,fixture){
         const health=await gm.evaluate(()=>{const h=window.aleaEncounterHealth;
           return h&&[h.connected,h.players.map(p=>[p.ms,p.missing,p.problem,p.rejoins])];});
         if(i>2&&(!health?.[0]||health[1].length!==6))fail(i,'missing GM telemetry');
-        console.log(JSON.stringify({i,kind,fault,timesForEvent,traffic,errors,health,elapsed:Date.now()-startTime}));
+        console.log(JSON.stringify({i,kind,fault,timesForEvent,delivery,traffic,errors,health,elapsed:Date.now()-startTime}));
         await delay(startTime+(i+1)*spacing-Date.now());
     }
     const results={};

@@ -110,21 +110,25 @@ export function liveReader({read,deliver,reload,available,wake,ready=()=>true}){
 export function encounterStream({id,read,deliver,reload,available,token,url,key,user,status,ready,turn}){
   // The push, log trigger and row signal often describe one transaction.
   // Never delay painting. Collapse only the subsequent authoritative reads.
-  let pending;
+  let pending,timer,close,running=false;
+  // A signal read also serves as the safety read. Never postpone the next
+  // check by more than five seconds, even after errors or a hidden tab.
+  function schedule(){
+    clearTimeout(timer);
+    if(running)timer=setTimeout(()=>{schedule();wake();},5000);
+  }
   function wake(){
     if(!pending)pending=setTimeout(()=>{pending=null;void reader.refresh();},220);
   }
-  const reader=liveReader({read,deliver,reload,available,ready,wake});
+  const reader=liveReader({read:cursor=>{schedule();return read(cursor);},deliver,reload,available,ready,wake});
   const socket=createMapRealtime({
     getCampaign:()=>id,getToken:token,isAuthenticated:()=>Boolean(token()),
     supabaseUrl:url,publishableKey:key,signalTable:'adventure_live_signals',scopeColumn:'encounter_id',
     onRefresh:wake
   });
-  let timer,close;
   return {
     async start(){
-      clearInterval(timer);
-      timer=setInterval(wake,5000);
+      running=true;schedule();
       close?.();
       if(user?.()&&token())try{
         close=directChannel({url,key,token,user,id,status,turn,receive:reader.push,reconcile:reader.refresh});
@@ -133,7 +137,7 @@ export function encounterStream({id,read,deliver,reload,available,token,url,key,
       await reader.start();
     },
     refresh:reader.refresh,
-    stop(){clearTimeout(pending);pending=null;clearInterval(timer);close?.();close=null;socket.stop();reader.stop();}
+    stop(){running=false;clearTimeout(pending);pending=null;clearTimeout(timer);close?.();close=null;socket.stop();reader.stop();}
   };
 }
 
