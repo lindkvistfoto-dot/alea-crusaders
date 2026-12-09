@@ -3198,7 +3198,13 @@ async function loadActiveCombat(combatId=null,{preserveSelectedTarget=false}={})
   if(!combatId&&(!Array.isArray(rows)||!rows.length)&&combatCanManage()){
    rows=await dbJson('combat_instances?campaign_id=eq.'+encodeURIComponent(centralCampaignId)+'&status=eq.completed&select=*&order=updated_at.desc&limit=1');
   }
-  activeCombat=rows?.[0]||null;
+  const nextFight=rows?.[0]||null;
+  if(nextFight?.settings?.place_undo_version&&combatCanManage()){
+   const cached=activeCombat?.id===nextFight.id&&activeCombat.settings?.place_undo_version===nextFight.settings.place_undo_version;
+   const undo=cached?activeCombat.settings:await dbJson('rpc/read_place_undo',{method:'POST',body:JSON.stringify({p_fight:nextFight.id})});
+   for(const key of ['turn_undo_current','turn_undo_last'])if(undo&&key in undo)nextFight.settings[key]=undo[key];
+  }
+  activeCombat=nextFight;
   if(activeCombat){
    const activeSceneId=combatActiveSceneId();
    if(activeSceneId&&!combatSceneFromId(combatSelectedSceneId)&&combatSceneFromId(activeSceneId))combatSelectedSceneId=activeSceneId;

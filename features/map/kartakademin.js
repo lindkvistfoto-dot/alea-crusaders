@@ -307,7 +307,10 @@ async function openEditor(map, areas, imageUrl, roomData) {
   controls.className = 'kartakademin-footer';
   controls.append(get('.kartakademin-view-controls'), get('.kartakademin-mask-history'), get('[data-save-row]'));
   workspace.append(leftPanel, center, toolPanel);
-  leftPanel.append(settings, get('[data-mode-controls]'));
+  const setups=document.createElement('button');
+  setups.type='button';setups.className='btn';setups.textContent='Figurer och ingångar';
+  setups.onclick=()=>window.aleaPlaces?.editor(map.id);
+  leftPanel.append(setups,settings, get('[data-mode-controls]'));
   center.append(modeNav, mapStage, controls);
   mapStage.append(board);
   const frame = document.createElement('div');

@@ -40,7 +40,7 @@ export function adventureCell(map,grid,point,rows,movingId){
 
 // A* expands only hexes that can still reach the destination within the movement allowance.
 // Yield periodically so the pointer can supersede a long search on a large or partitioned map.
-export function* adventureRoute(map,grid,start,end,occupied,obstacles,budget,neighbors,distance){
+export function* adventureRoute(map,grid,start,end,occupied,obstacles,budget,neighbors,distance,offsets=[{q:0,r:0}]){
   const key=(q,r)=>q+','+r;
   const goal=key(end.q,end.r),origin=key(start.q,start.r);
   if(goal===origin)return [];
@@ -67,10 +67,14 @@ export function* adventureRoute(map,grid,start,end,occupied,obstacles,budget,nei
       const id=key(q,r),cost=cur.cost+1,priority=cost+distance({q,r},end);
       if(priority>budget||cost>=(best.get(id)??Infinity)||occupied.has(id))continue;
       const point=hexCenter(grid,q,r);
-      if(!adventureCell(map,grid,point,[],null))continue;
       const dx=point[0]-cur.x,dy=point[1]-cur.y,len=Math.hypot(dx,dy);
-      if(unobstructedDistance([cur.x,cur.y],dx/len,dy/len,len,grid.edges,grid.mask)<len-1e-7||
-         obstacles([cur.x,cur.y],point))continue;
+      if(offsets.some(offset=>{
+        const x=q+offset.q,y=r+offset.r;
+        if(occupied.has(key(x,y)))return true;
+        const to=hexCenter(grid,x,y),from=hexCenter(grid,cur.q+offset.q,cur.r+offset.r);
+        return !adventureCell(map,grid,to,[],null)||
+          unobstructedDistance(from,dx/len,dy/len,len,grid.edges,grid.mask)<len-1e-7||obstacles(from,to);
+      }))continue;
       best.set(id,cost);parents.set(id,cur);push({q,r,x:point[0],y:point[1],cost},priority);
     }
   }
