@@ -18,6 +18,10 @@ function sql(statement,who){
 function endings(who,c=campaign,before=null,limit=20,meetings=null){
   return JSON.parse(sql('select coalesce(json_agg(x),\'[]\') from public.read_group_endings('+quote(c)+','+(before===null?'null':Number(before))+','+Number(limit)+','+(meetings?'ARRAY['+meetings.map(quote).join(',')+']::uuid[]':'null')+') x;',who));
 }
+function report(who,action,r=null,offset=0,c=campaign){
+  return JSON.parse(sql('select coalesce(public.battle_report('+quote(c)+','+quote(action)+','+
+    (r===null?'null':Number(r))+','+Number(offset)+"),'null'::jsonb);",who));
+}
 function closeFight(f,reason,who=gm){
   return sql('select public.combat_finish_and_recover_with_reason('+quote(f)+',false,85,'+quote(reason)+');',who);
 }
@@ -36,6 +40,9 @@ async function enter(who,{mobile=false,combat=false}={}){
     if(url.origin===origin)return route.continue();
     if(url.pathname.endsWith('dice-box.es.min.js'))return route.fulfill({contentType:'text/javascript',body:'export default class DiceBox {}'});
     if(url.pathname==='/auth/v1/token')return reply({user:{id:who},access_token:'local.'+Buffer.from(JSON.stringify({iss:url.origin+'/auth/v1',exp:Math.floor(Date.now()/1000)+3600})).toString('base64url')+'.fixture',refresh_token:'fixture'});
+    if(url.pathname.includes('/storage/v1/object/public/alea-hermes-public/'))return route.fulfill({
+      contentType:'image/png',headers:{'Access-Control-Allow-Origin':'*'},
+      body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64')});
     if(!url.pathname.startsWith('/rest/v1/'))return route.abort();
     const key=url.pathname.slice(9),args=req.postData()?req.postDataJSON():{},q=url.searchParams;
     try{
@@ -43,6 +50,9 @@ async function enter(who,{mobile=false,combat=false}={}){
       case 'profiles':return reply([{id:who,display_name:'Fixture '+who.slice(-1),is_admin:false}]);
       case 'campaigns':return reply([{id:who===other?id(11):campaign,name:'Provkampanj'}]);
       case 'campaign_members':return reply([{user_id:who,role:who===gm||who===other?'gm':'player'}]);
+      case 'rpc/battle_report':return reply(report(who,args.p_action,args.p_id,args.p_offset,args.p_campaign));
+      case 'arcane_trophy_public_definitions':return reply(table("select id,category,name,case when category='badge' then 'arcane-test-relief' else 'arcane-test-award' end image_asset_id from honor_definitions where id="+quote(q.get('id').slice(3))));
+      case 'arcane_system_assets':return reply(q.get('asset_key').slice(4,-1).split(',').map(asset_key=>({asset_key,asset_path:'hermes/system-asset/'+asset_key+'/'+'a'.repeat(64)+'.webp'})));
       case 'rpc/read_group_endings':
         if(req.method()==='GET')return reply(endings(who,q.get('p_campaign'),null,1,[q.get('p_meetings').slice(1,-1)]));
         return reply(endings(who,args.p_campaign,args.p_before,args.p_limit,args.p_meetings));
@@ -95,25 +105,77 @@ try{
   const previousSilver=automatic?sql(manualSql):null;
   dropNext=true;
   await fightButton(sl.page);
-  await readView(sl.page,'Striden är avslutad');
-  const text=await readView(reader.page,'Striden är avslutad');
-  assert.equal(text,await dialog(sl.page).innerText());
-  assert.ok(text.includes('Avgörda attacker: '+(automatic?2:1)));assert.match(text,/Rond 1 · Astrid anföll Visible skeleton/);assert.match(text,/Astrid · Förödande slag · Guld/);
+  await readView(sl.page,'Stridsrapport');
+  const text=await readView(reader.page,'Stridsrapport');
+  const mobile=dialog(reader.page);
+  await mobile.locator('.trophy-room-badge-relief').waitFor();
+  await mobile.locator('.trophy-room-badge-stars img').waitFor();
+  assert.match(text,/Skelettbane/);
+  assert.match(text,/Rond 1 · Astrid anföll Visible skeleton/);
+  assert.equal(await mobile.locator('.br-stats dd').nth(3).innerText(),String(automatic?2:1));
+  assert.equal(await mobile.locator('.br-scroll').evaluate(n=>n.scrollWidth<=n.clientWidth+1),true);
+  await mobile.getByRole('button',{name:'Nästa utmärkelse'}).click();
+  await mobile.locator('.arcane-award-motif').waitFor();
+  assert.match(await mobile.innerText(),/Förödande slag/);
+  assert.match(await mobile.innerText(),/Guld/);
+  if(automatic)assert.match(await mobile.innerText(),/20 skada före rustning/);
+  assert.match(await dialog(sl.page).innerText(),/Skelettbane/);
+  await reader.page.keyboard.press('ArrowLeft');
+  await mobile.locator('.trophy-room-badge-relief').waitFor();
+  await mobile.locator('.br-honours').evaluate(box=>{
+    for(const [type,clientX] of [['touchstart',210],['touchend',50]]){
+      const touch=new Touch({identifier:1,target:box,clientX,clientY:100});
+      box.dispatchEvent(new TouchEvent(type,{touches:type==='touchstart'?[touch]:[],changedTouches:[touch]}));
+    }
+  });
+  await mobile.locator('.arcane-award-motif').waitFor();
+  await mobile.getByRole('button',{name:'Föregående utmärkelse'}).click();
+  await mobile.getByText('Visa stridsloggen').click();
+  await mobile.locator('.br-log li').first().waitFor();
+  assert.doesNotMatch(await mobile.innerText(),/SECRET|Private GM|989/);
+  await dialog(sl.page).getByText('Spelledarens detaljer och fullständiga logg').click();
+  await dialog(sl.page).getByText('Private GM name').waitFor();
   assert.doesNotMatch(text,/SECRET|Private GM|989|Äldre manuell|Ångrad träff/);
   assert.equal(dropped,1);assert.equal(finishRequests,2);
   assert.equal(await reader.page.evaluate(()=>document.documentElement.clientWidth>=document.querySelector('.group-ending').getBoundingClientRect().right),true);
   const first=endings(player)[0];
   closeFight(fight,first.reason);assert.equal(endings(player).length,1);
-  await acknowledge(sl.page);await acknowledge(reader.page);
+  assert.equal(first.report.participants,2);assert.equal(first.report.defeated,1);
+  assert.equal(first.events.spells,1);assert.equal(first.events.damage,10);
+  assert.equal(first.awards[0].stars,1);
+  assert.equal(report(player,'details',first.id),null);
+  assert.equal(sql('select count(*) from combat_instances where id='+quote(fight)+';',player),'0');
+  for(const who of [absent,other])for(const action of ['read','dismiss','log','details','access'])
+    assert.equal(report(who,action,first.id),null);
+  await acknowledge(sl.page);
+  assert.equal(await mobile.isVisible(),true);
+  assert.equal(report(player,'next').id,first.id);
   const reconnect=await enter(player);
-  assert.equal(await readView(reconnect.page,'Striden är avslutad'),text);
-  await acknowledge(reconnect.page);
+  await readView(reconnect.page,'Stridsrapport');
+  await reconnect.ctx.close();
+  // Losing connectivity while closing must not bring the report back.
+  let offline=true;
+  await reader.page.route('**/rpc/battle_report',route=>offline?route.abort('internetdisconnected'):route.fallback());
+  const failed=reader.page.waitForEvent('requestfailed',r=>r.url().endsWith('/rpc/battle_report') && r.postDataJSON()?.p_action==='dismiss');
+  await acknowledge(reader.page);
+  await failed;
+  assert.equal(report(player,'next').id,first.id);
+  offline=false;
+  await reader.page.evaluate(()=>window.dispatchEvent(new Event('online')));
+  await reader.page.waitForFunction(()=>localStorage.getItem('alea.pendingClosures/'+centralCampaignId+'/'+activeUser().id)==='[]');
+  assert.equal(report(player,'next'),null);
+  const archive=await enter(player);
+  await archive.page.evaluate(()=>window.aleaGroupEndings.openHistory());
+  await dialog(archive.page).getByRole('button',{name:/Stridsrapport/}).click();
+  await readView(archive.page,'Stridsrapport');
+  await archive.ctx.close();
   sql("insert into combat_instances(id,campaign_id,session_id,name,status,settings) values("+[id(41),campaign,session,'Second','active','{}'].map(quote).join(',')+");");
   closeFight(id(41),'party_fled');
   assert.deepEqual(endings(player)[0].awards,[]);
-  assert.match(await readView(sl.page,'Striden är avslutad'),/Inga utdelningar/);await acknowledge(sl.page);
-  const heldBattle=await readView(reader.page,'Striden är avslutad');
+  assert.match(await readView(sl.page,'Stridsrapport'),/Inga utdelningar/);await acknowledge(sl.page);
+  const heldBattle=await readView(reader.page,'Stridsrapport');
   assert.match(heldBattle,/Inga utdelningar/);
+  assert.equal(await mobile.locator('.br-next,.br-prev').count(),0);
   await sl.page.locator('#gameSessionBtn').click();
   await sl.page.locator('#gameSessionSummary').fill('Vi återvänder till byn.');
   await sl.page.locator('#gameSessionEndBtn').click();
@@ -150,7 +212,7 @@ try{
     await mod.getByText(who===player?'Vi återvänder till byn.':'Ingen sammanfattning är sparad.',{exact:true}).waitFor();
     await book.ctx.close();
   }
-  assert.equal(sql('select count(*) from honor_grants;'),automatic?'6':'5');
+  assert.equal(sql('select count(*) from honor_grants;'),automatic?'7':'6');
   if(automatic){
     const grant=sql("select id from honor_grants where devastating_blow_combat_id="+quote(fight)+";");
     assert.match(grant,/^[a-f0-9-]{36}$/);
@@ -171,6 +233,8 @@ try{
   }
   if(!automatic)sql("update honor_grants set revoked_at=now(),revoked_by='10000000-0000-4000-8000-000000000001',revocation_reason='fixture' where honor_id="+quote(id(70))+';');
   assert.ok(endings(player).every(row=>row.awards.every(a=>a.title!=='Förödande slag')));
+  sql("update combat_actions set status='cancelled' where id="+quote(id(90))+";",gm);
+  assert.ok(endings(player).every(row=>row.awards.every(a=>a.title!=='Skelettbane')));
   assert.deepEqual(errors,[]);
   console.log('PASS: built DEV, GM + mobile player, timeout and repeated close, visible/undone/hidden attacks, two battles, empty awards, reconnect, session, denied and other campaign, revocation, no extra grants. Finish requests:',finishRequests);
 }finally{await browser.close();}

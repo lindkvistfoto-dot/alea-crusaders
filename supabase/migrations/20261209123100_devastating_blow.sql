@@ -69,7 +69,9 @@ begin
   if not found then return null; end if;
   for winner in select w.* from private.devastating_blow_winners(new) w
     join public.characters ch on ch.id=w.recipient and ch.campaign_id=new.campaign_id
-      and not ch.is_npc and ch.owner_id=any(new.audience)
+      and not ch.is_npc and (ch.owner_id=any(new.audience) or exists(
+        select from public.campaign_members m where m.campaign_id=new.campaign_id
+          and m.user_id=ch.owner_id and m.role='gm'))
     where exists(select from public.game_session_participants p where p.character_id=ch.id
       and p.session_id=new.session_id and p.campaign_id=new.campaign_id and p.participant_kind='player' and p.left_at is null)
   loop

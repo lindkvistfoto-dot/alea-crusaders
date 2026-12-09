@@ -141,3 +141,9 @@ begin
   end;
 end $$;
 rollback;
+
+-- A participating non-NPC played by the GM also qualifies.
+begin;
+update characters set owner_id=pg_temp.ident(1) where id=pg_temp.ident(30);
+call pg_temp.check_case(20,'gold');
+rollback;

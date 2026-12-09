@@ -1,5 +1,5 @@
-// The server returns a group projection. Acknowledgements belong to this reader and contain IDs only.
 import './group-endings.css';
+import {renderBattle, tierLabel} from './battle-report.js';
 
 if (window.top === window) installGroupEndings();
 
@@ -9,10 +9,9 @@ function installGroupEndings() {
   dialog.setAttribute('aria-labelledby', 'groupEndingTitle');
   document.body.append(dialog);
   const date = new Intl.DateTimeFormat('sv-SE', {dateStyle:'medium',timeStyle:'short'});
-  const reasons = {enemies_defeated:'Fienderna nedkämpade',party_fled:'Äventyrarna flyr',interrupted:'Striden avbröts'};
-  const tiers = {gold:'Guld',silver:'Silver',bronze:'Brons'};
-  let scope = '', seen = 0n, current = null, mode = '', busy = false, generation = 0;
+  let scope = '', current = null, busy = false, generation = 0, again = false;
   let history = [], more = false, opener;
+  const pending = new Set();
   function context() {
     if (typeof centralReady === 'undefined' || !centralReady || !centralCampaignId || !activeUser()?.id) return '';
     return centralCampaignId + '/' + activeUser().id;
@@ -21,9 +20,16 @@ function installGroupEndings() {
     generation++;
     if (dialog.open) dialog.close();
     dialog.replaceChildren();
-    current = null; mode = ''; busy = false; history = []; scope = next;
-    try { seen = BigInt(localStorage.getItem('alea.endings/'+scope) || '0'); }
-    catch { seen = 0n; }
+    current = null; busy = again = false; history = []; scope = next;
+    pending.clear();
+    try {
+      for (const id of JSON.parse(localStorage.getItem('alea.pendingClosures/'+scope) || '[]')) {
+        if (/^\d+$/.test(id)) pending.add(id);
+      }
+    } catch {}
+  }
+  function savePending() {
+    try { localStorage.setItem('alea.pendingClosures/'+scope,JSON.stringify([...pending])); } catch {}
   }
   function element(tag, text) {
     const el = document.createElement(tag);
@@ -36,77 +42,77 @@ function installGroupEndings() {
     return el;
   }
   function start(title) {
+    dialog.classList.remove('battle-report');
+    dialog.onkeydown=null;
     if (!dialog.open) { opener = document.activeElement; dialog.showModal(); }
     const h = element('h2', title); h.id = 'groupEndingTitle'; h.tabIndex = -1;
     dialog.replaceChildren(h); h.focus();
   }
-  function acknowledge() {
-    if (!current || scope !== context()) return;
-    if (BigInt(current.id) <= seen) return;
-    seen = BigInt(current.id);
-    try { localStorage.setItem('alea.endings/'+scope, String(seen)); } catch {}
+  function request(action,id=null,offset=0) {
+    if (!scope || scope!==context()) throw Error('Bytt kampanj');
+    return dbJson('rpc/battle_report',{method:'POST',body:JSON.stringify({
+      p_campaign:centralCampaignId,p_action:action,p_id:id,p_offset:offset
+    }),signal:AbortSignal.timeout(10000)});
   }
   function close() {
-    acknowledge(); current = null; mode = ''; dialog.close(); dialog.replaceChildren();
+    if (scope!==context()) return reset();
+    if (current) { pending.add(current.id); savePending(); }
+    current = null; dialog.onkeydown=null; dialog.close(); dialog.replaceChildren();
     if (opener?.isConnected) opener.focus();
+    refresh();
   }
   dialog.addEventListener('cancel', event => { event.preventDefault(); close(); });
-  const title = row => row.kind === 'battle' ? 'Striden är avslutad' : 'Spelmötet är avslutat';
+  const title = row => row.kind === 'battle' ? 'Stridsrapport' : 'Spelmötet är avslutat';
   function show(row) {
     if (scope !== context()) return reset();
-    mode = 'detail'; current = row;
+    current = row;
     start(title(row));
-    dialog.append(element('p', date.format(new Date(row.closed))));
     if (row.kind === 'battle') {
-      dialog.append(element('h3','Utgång'),element('p',reasons[row.reason] || 'Striden avslutades'));
-      dialog.append(element('h3','Händelser'),element('p','Ronder: '+row.rounds+
-        ' · Avgörda attacker: '+row.events.attacks+' · Avgörda parader: '+row.events.parries));
-      if (row.highlights.length) {
-        const list = document.createElement('ul');
-        for (const h of row.highlights) {
-          const verb = h.kind === 'combat.attack_resolved' ? 'anföll' : 'parerade';
-          list.append(element('li','Rond '+h.round+' · '+h.actor+' '+verb+' '+h.target));
-        }
-        dialog.append(list);
-      }
-    } else if (row.message) {
-      dialog.append(element('h3','Kvällens sammanfattning'),element('p',row.message));
+      renderBattle(dialog,row,close,()=>openHistory(),(action,offset)=>request(action,row.id,offset),
+        !!activeUser()?.admin || centralCampaignRole==='gm');
+      return;
     }
-    dialog.append(element('h3',row.kind === 'battle' ? 'Stridens utmärkelser' : 'Kvällens utmärkelser'));
+    dialog.append(element('p', date.format(new Date(row.closed))));
+    if (row.message) dialog.append(element('h3','Kvällens sammanfattning'),element('p',row.message));
+    dialog.append(element('h3','Kvällens utmärkelser'));
     if (!row.awards.length) dialog.append(element('p','Inga utdelningar.'));
     else {
       const list = document.createElement('ul');
-      for (const a of row.awards) list.append(element('li',[a.recipient,a.title,tiers[a.tier]].filter(Boolean).join(' · ')));
+      for (const a of row.awards) list.append(element('li',[a.recipient,a.title,tierLabel(a)].filter(Boolean).join(' · ')));
       dialog.append(list);
     }
-    dialog.append(button('Alla avslut',()=>{acknowledge();openHistory();}),button('Stäng',close));
-  }
-  async function read(before,limit) {
-    return await dbJson('rpc/read_group_endings',{method:'POST',body:JSON.stringify({
-      p_campaign:centralCampaignId,p_before:before,p_limit:limit
-    }),signal:AbortSignal.timeout(10000)});
+    dialog.append(button('Alla avslut',()=>openHistory()),button('Stäng',close));
   }
   function historyView() {
     start('Gemensamma avslut');
     if (!history.length) dialog.append(element('p','Inga avslut att visa.'));
-    for (const row of history) dialog.append(button(title(row)+' · '+date.format(new Date(row.closed)),()=>show(row)));
+    for (const row of history) dialog.append(button([title(row),row.report?.title,date.format(new Date(row.closed))].filter(Boolean).join(' · '),async()=>{
+      const token=generation;
+      try {
+        const fresh=await request('read',row.id);
+        if (token===generation && dialog.open && !current && fresh) show(fresh);
+      } catch { if(token===generation && !current) openHistory(); }
+    }));
     if (more) dialog.append(button('Visa äldre avslut',()=>openHistory(true)));
     dialog.append(button('Stäng',close));
   }
+  // Looking in the archive never dismisses a report. Only explicit close does.
   async function openHistory(older = false) {
     const next = context();
     if (scope !== next) reset(next);
     if (!next) return;
-    const token = ++generation; busy = false; mode = 'history'; current = null;
+    const token = ++generation; busy = false; current = null;
     start('Gemensamma avslut');
     dialog.append(element('p','Läser avslut…'),button('Stäng',close));
     try {
-      const rows = await read(older ? history.at(-1)?.id : null, 20);
-      if (token !== generation || next !== context() || mode !== 'history') return;
+      const rows = await dbJson('rpc/read_group_endings',{method:'POST',body:JSON.stringify({
+        p_campaign:centralCampaignId,p_before:older ? history.at(-1)?.id : null,p_limit:20
+      }),signal:AbortSignal.timeout(10000)});
+      if (token !== generation || next !== context() || !dialog.open || current) return;
       history = older ? history.concat(rows) : rows; more = rows.length === 20;
       historyView();
     } catch {
-      if (token !== generation || next !== context() || mode !== 'history') return;
+      if (token !== generation || next !== context() || !dialog.open || current) return;
       start('Gemensamma avslut');
       dialog.append(element('p','Kunde inte läsa avsluten.'),button('Försök igen',()=>openHistory(older)),button('Stäng',close));
     }
@@ -114,17 +120,33 @@ function installGroupEndings() {
   async function refresh() {
     const next = context();
     if (next !== scope) reset(next);
-    if (!scope || busy || document.hidden || document.querySelector('dialog[open]')) return;
+    if (!scope) return;
+    if (busy) { again=true; return; }
     const token = generation;
+    const valid = ()=>token===generation && next===context();
     busy = true;
     try {
-      const latest = await read(null, 12);
-      if (token !== generation || next !== context() || document.querySelector('dialog[open]')) return;
-      const unread = latest.filter(r=>BigInt(r.id)>seen);
-      const row = seen ? unread.at(-1) : unread[0];
-      if (row) show(row);
-    } catch { /* Offline readers retry on focus, reconnect or the next tick. */ }
-    finally { if (token === generation) busy = false; }
+      for (const id of pending) {
+        await request('dismiss',id);
+        if (!valid()) return;
+        pending.delete(id); savePending();
+      }
+      if (document.hidden) return;
+      const held=current;
+      if (held) {
+        const access=await request('access',held.id);
+        if (valid() && held===current && !access) reset();
+      } else if (!dialog.open) {
+        const row=await request('next');
+        if (valid() && !dialog.open && row && !pending.has(row.id)) show(row);
+      }
+    } catch { /* Retry pending closures and reads on reconnect, focus or the next tick. */ }
+    finally {
+      if (token===generation) {
+        busy=false;
+        if (again) { again=false; void refresh(); }
+      }
+    }
   }
   window.aleaGroupEndings = {refresh,reset,openHistory};
   document.addEventListener('visibilitychange', refresh);
