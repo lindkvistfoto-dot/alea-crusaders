@@ -37,7 +37,11 @@ async function page(role){
  page.on('pageerror',e=>errors.push(role+' '+e.message));
  page.on('console',m=>{if(/Spelarens|Kunde inte|Error:/.test(m.text()))console.log('console',role,m.text().slice(0,250));});
  page.on('dialog',async d=>{console.log('dialog',d.message());await d.dismiss();});
- await page.route('**/*',r=>r.request().url().startsWith(origin+'/')?r.continue():r.abort());
+ await page.route('**/*',r=>{
+   const url=r.request().url();
+   if(url.includes('dice-box.es.min.js'))return r.fulfill({contentType:'text/javascript',body:'export default class DiceBox {async init(){} show(){} hide(){} clear(){}}'});
+   return url.startsWith(origin+'/')?r.continue():r.abort();
+ });
  await page.goto(origin+'/',{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>typeof window.aleaEnterEmbeddedEncounter==='function');
 
@@ -50,7 +54,7 @@ async function page(role){
    }:null;
    document.body.append(frame);frame.src='?view=adventure-encounter';
  },{f,role,a,c});
- await page.frameLocator('iframe').locator('#loginScreen').waitFor({state:'attached'});
+ await page.frameLocator('iframe[src="?view=adventure-encounter"]').locator('#loginScreen').waitFor({state:'attached'});
  const p=page.frames().find(frame=>frame.url().endsWith('?view=adventure-encounter'));
  await p.waitForFunction(()=>typeof window.aleaEnterEmbeddedEncounter==='function');
   await page.exposeFunction('mockDB',(path,opt={})=>{
