@@ -10,14 +10,16 @@ let combatWeaponSwitchSession=null,combatWeaponSwitchBusy=false;let adminData=JS
 const ALEA_SUPABASE_CONFIG=window.ALEA_SUPABASE_CONFIG||{url:"https://wkiuyklzzroavclnsxna.supabase.co",key:"sb_publishable_LEWEgrZpK5hktEw6UPCAog_zB2R83et",sessionKey:'alea_supabase_session_dev',endpoint:function(path){return this.url+(String(path||'').startsWith('/')?'':'/')+String(path||'')}};const SUPABASE_URL=ALEA_SUPABASE_CONFIG.url;
 const SUPABASE_KEY=ALEA_SUPABASE_CONFIG.key;
 const SUPABASE_SESSION_KEY=ALEA_SUPABASE_CONFIG.sessionKey;
-function sessionBelongsToProject(session){
+function sessionTokenClaims(token){
  try{
-  const part=String(session?.access_token||'').split('.')[1];
-  if(!part)return false;
+  const part=String(token||'').split('.')[1];
+  if(!part)return null;
   const normalized=part.replace(/-/g,'+').replace(/_/g,'/');
-  const payload=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(normalized.padEnd(Math.ceil(normalized.length/4)*4,'=')),ch=>ch.charCodeAt(0))));
-  return payload.iss===SUPABASE_URL+'/auth/v1';
- }catch(e){return false}
+  return JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(normalized.padEnd(Math.ceil(normalized.length/4)*4,'=')),ch=>ch.charCodeAt(0))));
+ }catch{return null}
+}
+function sessionBelongsToProject(session){
+ return sessionTokenClaims(session?.access_token)?.iss===SUPABASE_URL+'/auth/v1';
 }
 function parseStoredSession(value){
  try{return JSON.parse(value)}catch{return null}
@@ -174,21 +176,42 @@ function sameSessionRevision(a,b){
 }
 // All tabs serialize the short local read/compare/write. Network waits never hold the lock.
 async function withSessionLock(action){
- if(navigator.locks)return navigator.locks.request(SUPABASE_SESSION_KEY,action);
- // An IndexedDB readwrite transaction also excludes other tabs on older browsers.
+ if(navigator.locks?.request)return navigator.locks.request(SUPABASE_SESSION_KEY,action);
+ // IndexedDB holds the same-origin readwrite lock during the synchronous action.
  return new Promise((resolve,reject)=>{
-  const open=indexedDB.open('alea-session-lock',1);
-  open.onupgradeneeded=()=>open.result.createObjectStore('writers');
-  open.onerror=()=>reject(open.error);
-  open.onsuccess=()=>{
-   const db=open.result,tx=db.transaction('writers','readwrite');
-   let result,error;
-   tx.objectStore('writers').get(SUPABASE_SESSION_KEY).onsuccess=()=>{
-    try{result=action()}catch(e){error=e;tx.abort()}
+  let db,finished=false;
+  function fail(error){
+   if(finished)return;
+   finished=true;clearTimeout(timer);db?.close();reject(error);
+  }
+  const unavailable=()=>fail(new Error('Webbläsarens sessionslagring är upptagen.'));
+  const timer=setTimeout(unavailable,5000);
+  try{
+   const open=indexedDB.open('alea-session-lock',1);
+   open.onblocked=unavailable;
+   open.onerror=()=>fail(open.error);
+   open.onupgradeneeded=()=>{
+    if(finished){open.transaction.abort();return}
+    open.result.createObjectStore('writers');
    };
-   tx.oncomplete=()=>{db.close();resolve(result)};
-   tx.onabort=()=>{db.close();reject(error||tx.error)};
-  };
+   open.onsuccess=()=>{
+    db=open.result;
+    if(finished){db.close();return}
+    try{
+     const tx=db.transaction('writers','readwrite');
+     tx.onabort=()=>fail(tx.error);
+     const request=tx.objectStore('writers').get(SUPABASE_SESSION_KEY);
+     request.onerror=()=>fail(request.error);
+     request.onsuccess=()=>{
+      if(finished)return;
+      try{
+       const result=action();
+       finished=true;clearTimeout(timer);db.close();resolve(result);
+      }catch(error){fail(error)}
+     };
+    }catch(error){fail(error)}
+   };
+  }catch(error){fail(error)}
  });
 }
 function currentLogin(expected){
@@ -1526,16 +1549,26 @@ async function loginUser(){
 }
 async function logoutUser(){
  const login=supabaseSession;
+ let token;
+ try{
+  token=await withSessionLock(()=>{
+   const saved=projectSession();
+   if(!sameLogin(login,saved))return null;
+   storeSession(null);
+   return saved.access_token;
+  });
+ }catch{
+  showBackupToast('Kunde inte logga ut. Försök igen.');
+  return;
+ }
  clearAdminAccounts();clearLocationEditorScope();++centralRosterLoad;++mapRoleRequest;++chronicleRosterRead;chronicleRosterScope=null;centralReady=false;clearTimeout(centralSaveTimer);
- const token=await withSessionLock(()=>{
-  const saved=projectSession();
-  if(!sameLogin(login,saved))return null;
-  storeSession(null);
-  return saved.access_token;
- });
  adventureRequestedMap=null;adventurePlayerPreview=false;clearAdventureMap();window.aleaAdventureFigures?.close();window.aleaRefreshLocation?.clear?.();revokeMapImageUrls();revokeCombatIconUrls();revokeNpcPortraitUrls();supabaseProfile=null;centralReady=false;centralCampaignId=null;centralCampaignRole=null;campaignDayState=null;campaignErfAwards=[];campaignCharacterRestStates=[];campaignLocationEventLinks=[];activeCombat=null;combatants=[];combatHexes=[];combatActions=[];combatLogRows=[];combatSelectedTargetId=null;campaignMaps=[];campaignActiveMapId=null;activeCampaignMap=null;current=null;editing=false;supabaseSession=null;showLogin();
  // The remote logout belongs to the captured login even if another one starts now.
- if(token)try{await fetch(ALEA_SUPABASE_CONFIG.endpoint('/auth/v1/logout'),{
+ // GoTrue falls back to account-wide revocation for legacy tokens without a session.
+ const sessionId=sessionTokenClaims(token)?.session_id;
+ if(typeof sessionId!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sessionId)||
+    sessionId==='00000000-0000-0000-0000-000000000000')return;
+ try{await fetch(ALEA_SUPABASE_CONFIG.endpoint('/auth/v1/logout?scope=local'),{
   method:'POST',headers:{apikey:SUPABASE_KEY,Authorization:'Bearer '+token},signal:AbortSignal.timeout(8000)
  })}catch{}
 }

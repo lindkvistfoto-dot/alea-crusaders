@@ -199,3 +199,29 @@ describe('Supabase access-token renewal',()=>{
   expect(requests).toBe(2);
  });
 });
+
+describe('IndexedDB session lock failures',()=>{
+ const lockSource=source.slice(source.indexOf('async function withSessionLock('),source.indexOf('function currentLogin('));
+ function fallback(){
+  const open={};let timeout;
+  const context={navigator:{},SUPABASE_SESSION_KEY:'session',indexedDB:{open:()=>open},
+   setTimeout:fn=>{timeout=fn;return 1},clearTimeout(){}};
+  runInNewContext(lockSource,context);
+  return {run:context.withSessionLock,open,expire:()=>timeout()};
+ }
+ it.each(['blocked','timeout'])('discards a late open after %s',async reason=>{
+  const {run,open,expire}=fallback();let writes=0,closed=0;
+  const pending=run(()=>++writes);
+  if(reason==='blocked')open.onblocked();else expire();
+  await expect(pending).rejects.toThrow(/upptagen/);
+  open.result={close(){closed++}};open.onsuccess();
+  expect(writes).toBe(0);expect(closed).toBe(1);
+ });
+ it('cannot run a queued stale action after the request times out',async()=>{
+  const {run,open,expire}=fallback();const request={};let value='previous';
+  const pending=run(()=>{value=null});
+  open.result={transaction:()=>({objectStore:()=>({get:()=>request})}),close(){}};
+  open.onsuccess();expire();await expect(pending).rejects.toThrow();
+  value='new-login';request.onsuccess();expect(value).toBe('new-login');
+ });
+});
