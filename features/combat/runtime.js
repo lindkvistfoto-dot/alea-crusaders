@@ -2168,7 +2168,7 @@ function combatStartMeleeFx(actor,target,weapon=null){
   try{
    const model=engine.weaponMotionModel(weapon,ruleWeaponForItem(weapon),combatAttackProfile(actor),
     row=>window.aleaHermesAssetResolver?.reference(row),ref=>window.aleaEquipmentArt?.src(ref));
-   if(model)played=engine.play({svg,a,b,...model,isCurrent,onFailure:fallback});
+   if(model)played=engine.play({svg,a,b,...model,isCurrent,onWaiting:()=>mark(false),onFailure:fallback});
   }catch{ /* Art is optional; the attack continues. */ }
  }
  if(!played)fallback();

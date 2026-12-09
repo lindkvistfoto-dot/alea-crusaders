@@ -89,13 +89,9 @@ for(const width of [1400,390])for(const embedded of [false,true]){
    document.querySelectorAll('#loginScreen,#landing').forEach(n=>n.classList.add('hidden'));document.querySelector('main').classList.remove('hidden');
    document.querySelectorAll('main > section').forEach(n=>n.classList.toggle('hidden',n.id!=='combatPage'));
    window.dbJson=window.fixtureRead;
-   window.WebSocket=class{
-    readyState=1;constructor(){queueMicrotask(()=>this.onopen?.());}close(){}
-    send(raw){const {event,topic,ref,payload}=JSON.parse(raw);if(event!=='phx_join'||payload?.config?.postgres_changes?.[0]?.table!=='adventure_live_signals')return;
-     const emit=(event,payload)=>this.onmessage({data:JSON.stringify({event,topic,ref,payload})});
-     window.fixtureSignal=revision=>emit('postgres_changes',{data:{schema:'public',table:'adventure_live_signals',type:'UPDATE',record:{encounter_id:fight.id,revision}}});
-     queueMicrotask(()=>emit('phx_reply',{status:'ok',response:{postgres_changes:[{id:1}]}}));}
-   };
+   // Deliver fixture revisions via the normal refresh-on-visibility path.
+   // The isolated client never opens a network socket.
+   window.WebSocket=class{readyState=0;close(){}send(){}};
    if(embedded){
     window.aleaAdventureScopeCurrent=()=>true;window.aleaReadAdventureCapability=async()=>({version:1,campaign_id:fight.campaign_id,prepared_raster:true});
     await window.aleaAdventureInitializer({authenticated:true,campaign:fight.campaign_id,userId:id});await window.aleaEnterEmbeddedEncounter();
@@ -127,7 +123,7 @@ for(const width of [1400,390])for(const embedded of [false,true]){
   await btn.click();
   await f.waitForFunction(n=>window.physicalRolls===n+1,count);
   const effect=fallback?'.combat-melee-direction-cue':'.combat-weapon-motion canvas';
-  await f.locator(effect).waitFor({state:'attached',timeout:3500});
+  await f.locator(effect).waitFor({state:'attached',timeout:5500});
   if(!fallback){
    await f.waitForFunction(n=>window.swingFrames>n,frames);
    const chosen=await f.evaluate(()=>window.aleaWeaponCalls.at(-1));assert.equal(chosen.reference,catalog[i].image_path);assert.equal(chosen.hand,i===0?'left':'right');
@@ -141,15 +137,14 @@ for(const width of [1400,390])for(const embedded of [false,true]){
  f=await prepare(false);
  assert.equal(await f.locator('[data-token-id="'+actors[2].id+'"]').count(),0);
  if(embedded){
-  await f.waitForFunction(()=>typeof window.fixtureSignal==='function');
   for(const [target,show] of [[actors[1].id,true],[actors[2].id,false]]){
    events.push({kind:'dice',actor:actors[0].id,target,revision:++revision,data:{kind:'melee',stage:'rolling',faces:[]}});
-   await f.evaluate(n=>window.fixtureSignal(n),revision);
+   await f.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
    if(show){
     await f.locator('.combat-melee-direction-cue').waitFor({state:'attached'});
     assert.equal(await f.locator('.combat-melee-target-cue').count(),0);
     events.push({kind:'dice',actor:actors[0].id,target,revision:++revision,data:{kind:'melee',stage:'outcome',faces:[],outcome:'success'}});
-    await f.evaluate(n=>window.fixtureSignal(n),revision);
+    await f.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
     await f.locator('.combat-melee-target-cue').waitFor({state:'attached'});
     await f.locator('.combat-melee-target-cue').waitFor({state:'detached'});
    }

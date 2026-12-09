@@ -36,15 +36,15 @@ export function visualHand(profile={},id){
 
 // A separate Pixi canvas is positioned in combat-map coordinates. It does not own tokens,
 // time, hit resolution, sound, or combat-log state.
-function play({svg,a,b,mode,hand,url,reference,isCurrent,onFailure}){
+function play({svg,a,b,mode,hand,url,reference,isCurrent,onWaiting,onFailure}){
  if(!svg?.isConnected||!url||!['sweep','thrust'].includes(mode))return null;
  const direction=attackVector(a,b);
  if(!direction||direction.distance>600)return null;
  const {angle,distance}=direction,radius=Math.ceil(distance*1.35);
- let app,texture,host,animation=0,cancelled=false,deadline=0;
+ let app,texture,host,animation=0,cancelled=false,deadline=0,waiting=0;
  const release=()=>{
   if(cancelled)return;
-  cancelled=true;clearTimeout(deadline);cancelAnimationFrame(animation);
+  cancelled=true;clearTimeout(deadline);clearTimeout(waiting);cancelAnimationFrame(animation);
   host?.remove();
   if(app?.renderer)app.destroy({removeView:true},{children:true,texture:false,textureSource:false});
   texture?.destroy(true);
@@ -81,7 +81,7 @@ function play({svg,a,b,mode,hand,url,reference,isCurrent,onFailure}){
   fo.setAttribute('class','combat-weapon-motion');
   const div=document.createElement('div');div.style.cssText='width:100%;height:100%;pointer-events:none';
   app.canvas.style.cssText='display:block;width:100%;height:100%';div.appendChild(app.canvas);fo.appendChild(div);
-  host=fo;svg.appendChild(fo);clearTimeout(deadline);
+  host=fo;svg.appendChild(fo);clearTimeout(deadline);clearTimeout(waiting);
   const duration=mode==='sweep'?910:610,mult=distance/145,squash=mode==='sweep'?.67:1;
   let previous=-1,zero=null;
   function paint(frame){
@@ -115,7 +115,10 @@ function play({svg,a,b,mode,hand,url,reference,isCurrent,onFailure}){
   if(cancelled)return;
   try{if(isCurrent())onFailure?.(error);}finally{release();}
  };
- deadline=setTimeout(()=>failed(Error('Vapenrörelsen tog för lång tid att ladda.')),1800);
+ // Cold WebGL startup can outlast a fast roll. Show direction while it loads;
+ // finishing the roll cancels a blade that has not appeared on the board.
+ waiting=setTimeout(()=>{if(isCurrent())onWaiting();},420);
+ deadline=setTimeout(()=>failed(Error('Vapenrörelsen tog för lång tid att ladda.')),4500);
  start().catch(failed);
  return {stop:release,started:()=>!!host};
 }
