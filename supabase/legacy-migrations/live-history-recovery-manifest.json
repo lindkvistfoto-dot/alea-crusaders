@@ -75,7 +75,10 @@
   "20261208061000_adventure_player_scope.sql",
   "20261208061100_prepared_adventure_capability.sql",
   "20261208063031_adventure_raster_service_columns.sql",
-  "20261208110000_live_summon_pose_target.sql"
+  "20261208110000_live_summon_pose_target.sql",
+  "20261208190000_campaign_location_clips.sql",
+  "20261208203000_encounter_live_motion.sql",
+  "20261209003000_visible_encounter_art.sql"
  ],
  "historical_migrations": [
   {

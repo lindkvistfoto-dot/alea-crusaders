@@ -31,7 +31,9 @@ export function createPersonDetails(container,{sheet,inbox,onManage,onTab,onPeer
       const key=b.dataset.mode;
       const unread=key==='inbox'?inbox.totalUnread():inbox.info(key==='private'?person:{owner:key})?.unread;
       const badge=b.querySelector('small');badge.hidden=!unread;badge.textContent=unread || '';
-      b.setAttribute('aria-label',modes[key]+(unread?' · '+unread+' olästa':''));
+      const label=key==='private' && person.gmCharacter ? 'Privat till SL' : modes[key];
+      if (b.firstChild.nodeValue!==label) b.firstChild.nodeValue=label;
+      b.setAttribute('aria-label',label+(unread?' · '+unread+' olästa':''));
       b.setAttribute('aria-pressed',String(key===mode));b.disabled=key==='private' && person.self===true;
     }
   }
@@ -101,7 +103,9 @@ export function createPersonDetails(container,{sheet,inbox,onManage,onTab,onPeer
       }else render();
       return;
     }
-    const index=intent?pages.indexOf('Meddelanden'):Math.max(0,preserved);
+    // A portrait click from the SL inbox opens the sheet. Explicit mail actions still win.
+    const openSheet=next.character && label==='Meddelanden' && (!previous?.character || next.gmCharacter);
+    const index=intent ? pages.indexOf('Meddelanden') : openSheet ? 0 : Math.max(0,preserved);
     const nextMode=typeof intent==='object'?intent.mode:person.self?'inbox':'private';
     if(!intent && previous===person && index===active && !showingMail())return;
     active=index;mode=nextMode;section=intent?.section || null;render();

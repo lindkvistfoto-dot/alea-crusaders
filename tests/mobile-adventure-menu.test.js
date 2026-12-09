@@ -54,13 +54,13 @@ describe('Mobile adventure shortcut',()=>{
     const strip=html.split('<nav class="alea-toolstrip"')[1].split('</nav>')[0];
     expect(strip).toContain('id="mobileHubNavBtn"');
     expect(strip).toContain('id="mobileHubMenu"');
+    expect(strip).not.toContain('data-mobile-target="journalNavBtn"');
     expect(strip).toContain('aria-expanded="false"');
     for(const [id,label] of [
       ['shopNavBtn','Targans Gille'],
       ['alchemyNavBtn','Alkemi'],
       ['innNavBtn','Värdshus'],
-      ['academyNavBtn','Akademin'],
-      ['journalNavBtn','Krönika']
+      ['academyNavBtn','Akademin']
     ]){
       expect(strip).toContain('data-mobile-target="'+id+'"');
       expect(strip).toContain(label);

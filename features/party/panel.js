@@ -21,6 +21,33 @@ export function partyProfileName(displayName, fallback) {
   return given ? given.charAt(0).toLocaleUpperCase('sv-SE') + given.slice(1) : fallback;
 }
 
+// A GM can have several portraits, but presence and mail still belong to one account.
+export function partyPortraitKey(person) {
+  if (person.gmCharacter) return person.owner+':character:'+(person.character._dbId || person.character.id);
+  return person.owner ?? person.name;
+}
+
+export function buildPartyRoster({members,characters,profiles,user,displayName,sheet,storyteller}) {
+  const ordered=members.slice().sort((a,b)=>Number(b.role==='gm')-Number(a.role==='gm'));
+  if (!ordered.some(m=>m.user_id===user)) ordered.push({user_id:user});
+  return ordered.flatMap(({user_id:owner,role})=>{
+    const account={owner,self:owner===user};
+    const owned=characters.filter(c=>c.ownerId===owner && !c.isNpc);
+    const portrait=character=>({
+      ...account,character,name:partyFirstName(sheet.name(character)),portrait:sheet.portrait(character)
+    });
+    if (role==='gm') {
+      return [
+        {...account,name:'SL',portrait:storyteller},
+        ...owned.map(c=>({...portrait(c),gmCharacter:true}))
+      ];
+    }
+    if (owned.length) return [portrait(owned[0])];
+    const profileName=profiles.find(p=>p.id===owner)?.display_name || (account.self ? displayName : '');
+    return [{...account,name:partyProfileName(profileName,account.self ? 'Du' : 'Spelare'),portrait:''}];
+  });
+}
+
 export function loadArt(components, target) {
   const art = {};
   for (const {key,url} of components) {
@@ -48,7 +75,7 @@ export function createPartyPanel(mount, art, {opened=false, onStatus, onRead, on
   let adventure=false, desktopAdventureOpened=false;
   const supportsFull = () => Boolean(onDetails && (media.matches || adventure));
   let state = 0, roster = [], selected, records = new Map();
-  const key = person => person.owner ?? person.name;
+  const key = partyPortraitKey;
 
   const shared=drawer.querySelector('.party-shared-unread');
   function openPerson(person,intent,trigger){

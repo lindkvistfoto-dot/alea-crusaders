@@ -1,7 +1,7 @@
 import {createMessenger} from './messenger.js';
 import artRecords from './components.json';
 import {verifiedHonorImageUrl} from '../honors/honors-image-resolver.js';
-import {createPartyPanel,loadArt,partyFirstName,partyProfileName} from './panel.js';
+import {createPartyPanel,loadArt,buildPartyRoster} from './panel.js';
 import honorArtStyles from '../honors/honor-art.css?inline';
 import styles from './panel.css?inline';
 import {createPersonDetails} from './person-details.js';
@@ -85,7 +85,8 @@ function start() {
     lastPage=page;
     panel?.setSharedUnread(['GROUP','SYSTEM'].reduce((n,owner)=>n+Number(inbox?.info({owner})?.unread || 0),0));
     people.forEach((p,i)=>{
-      const unread=inbox?.info(p)?.unread || 0;
+      // Only the account portrait carries its envelope.
+      const unread=p.gmCharacter ? 0 : (inbox?.info(p)?.unread || 0);
       if (p.unread!==unread){p.unread=unread;rows[i].refresh()}
       const locations=live?.pages.get(p.owner);
       let colour=null, label='Hämtar närvaro';
@@ -104,22 +105,11 @@ function start() {
     const known=scope.campaign && centralReady;
     const profiles=known ? campaignPlayerProfiles : [];
     const characters=known ? (window.aleaPartyCharacters?.list() || []) : [];
-    const members=roster.slice().sort((a,b)=>Number(b.role==='gm')-Number(a.role==='gm'));
-    if (!members.some(m=>m.user_id===scope.user)) members.push({user_id:scope.user});
-    // Presence belongs to a person. Their first player character supplies the portrait.
-    const next=members.map(({user_id,role})=>{
-      if (role==='gm') return {owner:user_id,self:user_id===scope.user,name:'SL',portrait:storyteller};
-      const character=characters.find(c=>c.ownerId===user_id);
-      const profileName=profiles.find(p=>p.id===user_id)?.display_name ||
-        (user_id===scope.user ? supabaseProfile?.display_name : '');
-      const name=character ? partyFirstName(window.aleaPartyCharacters.name(character)) :
-        partyProfileName(profileName, user_id===scope.user ? 'Du' : 'Spelare');
-      return {
-        owner:user_id, self:user_id===scope.user, character, name,
-        portrait:character?window.aleaPartyCharacters.portrait(character):''
-      };
+    const next=buildPartyRoster({
+      members:roster,characters,profiles,user:scope.user,displayName:supabaseProfile?.display_name,
+      sheet:window.aleaPartyCharacters,storyteller
     });
-    if (next.length!==people.length || next.some((p,i)=>['name','portrait','owner','character'].some(k=>people[i][k]!==p[k]))) {
+    if (next.length!==people.length || next.some((p,i)=>['name','portrait','owner','character','gmCharacter'].some(k=>people[i][k]!==p[k]))) {
       people=next; rows=panel.setPeople(people);
     }
     paint();
@@ -164,7 +154,7 @@ function start() {
         const binding=scope;
         inbox=createMessenger(campaign,user,{changed:()=>{if(scope===binding)paint()},
           request:(path,opts)=>{if(scope!==binding || supabaseSession?.user?.id!==user) throw Error('Kontot har växlat.');return dbJson(path,opts)},
-          identity:id=>channelPeers[id] || people.find(p=>p.owner===id)});
+          identity:id=>channelPeers[id] || people.find(p=>p.owner===id && !p.gmCharacter)});
         inbox.schedule(0);
       }
     }

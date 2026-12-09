@@ -3563,8 +3563,12 @@ async function advanceCampaignDay(withRest){
   showBackupToast('✓ Dag '+campaignDayState.day_number+' startad · '+restHours+' h vila')
  }catch(e){alert('Kunde inte starta ny dag: '+e.message)}
 }
-let adventureRequestedMap=null, adventurePlayerPreview=false, adventurePreviousMap=null, adventurePreviousCamera=null, adventureReadVersion=0, adventureLoading=false, adventureFailedMapId=null, adventureProjectionUrl='', adventureProjectionTag='';
+let adventureRequestedMap=null, adventurePlayerPreview=false, adventurePreviousMap=null, adventurePreviousCamera=null, adventureReadVersion=0, adventureLoading=false, adventureFailedMapId=null, adventureProjectionUrl='', adventureProjectionTag='', adventureKnownMarkers=[];
 function adventureCanManage(){return canManageCampaignMaps()&&!adventurePlayerPreview}
+function isAdventurePlayerRaster(map){
+ return !adventureCanManage() && !!adventureProjectionUrl && map?.id===activeCampaignMap?.id &&
+  (map?.image_url||map?.imageUrl)===adventureProjectionUrl;
+}
 async function toggleAdventurePreview(){
  if(!canManageCampaignMaps())return;
  const previous=activeCampaignMap?.id,area=mapSelectedAreaId;
@@ -3588,7 +3592,7 @@ function clearAdventureMap(failedMapId=null){
  $('mapImage').removeAttribute('src');$('mapOverlay').replaceChildren();
  setCampaignMapData(null,[]);
  if(adventureProjectionUrl)URL.revokeObjectURL(adventureProjectionUrl);
- adventureProjectionUrl='';adventureProjectionTag='';
+ adventureProjectionUrl='';adventureProjectionTag='';adventureKnownMarkers=[];
 }
 async function fetchMapArtwork(read){
  // Storage can return 544 while DEV's connection pool is occupied.
@@ -3606,7 +3610,14 @@ async function readAdventureRaster(map,previous){
  }));
  if(previous&&response.status===304)return null;
  if(!response.ok)throw Error('Spelarkartan kunde inte läsas ('+response.status+').');
- return {url:URL.createObjectURL(await response.blob()),tag:response.headers.get('ETag')||''};
+ let markers=[];
+ try{
+  const header=response.headers.get('X-Alea-Unexplored');
+  const raw=header&&header.length<=4096?JSON.parse(header):[];
+  if(Array.isArray(raw))markers=raw.slice(0,64).filter(pair=>Array.isArray(pair)&&pair.length===2&&
+    pair.every((n,i)=>Number.isFinite(n)&&n>=0&&n<=(i?map.height:map.width)));
+ }catch{/* Old projection, unchanged image or malformed metadata: no badges. */}
+ return {url:URL.createObjectURL(await response.blob()),tag:response.headers.get('ETag')||'',markers};
 }
 async function adventureRaster(map){return (await readAdventureRaster(map)).url}
 async function loadCampaignMaps(loadViewed=true){
@@ -3915,6 +3926,7 @@ async function viewCampaignMap(id,reset=true){
   if(adventureProjectionUrl&&url!==adventureProjectionUrl)URL.revokeObjectURL(adventureProjectionUrl);
   adventureProjectionUrl=manager?'':url;
   adventureProjectionTag=manager?'':projection?.tag??adventureProjectionTag;
+  adventureKnownMarkers=manager?[]:projection?.markers??adventureKnownMarkers;
   setCampaignMapData({...map,image_url:url},areas,reset||switched);
   if(mapSelectedAreaId&&!areas.some(a=>a.id===mapSelectedAreaId))closeMapLocationInfo();
   else if(!manager&&mapSelectedAreaId)void openMapLocationInfoByArea(mapSelectedAreaId,true);
@@ -4507,16 +4519,19 @@ function renderMapPanel(){
   status.textContent=placeholder.querySelector('h3').textContent;renderMapLibraryControls();return
  }
  placeholder.classList.add('hidden');img.classList.remove('hidden');overlay.classList.remove('hidden');
- img.src=activeCampaignMap.image_url||activeCampaignMap.imageUrl||'';img.alt=activeCampaignMap.name||'Kampanjkarta';
+ const imageUrl=activeCampaignMap.image_url||activeCampaignMap.imageUrl||'';
+ img.src=imageUrl;img.alt=activeCampaignMap.name||'Kampanjkarta';
  let w=Number(activeCampaignMap.width)||1600,h=Number(activeCampaignMap.height)||1000;
  viewport?.style.setProperty('--campaign-map-aspect-ratio',w+' / '+h);
  viewport?.style.setProperty('--campaign-map-aspect-ratio-number',String(w/h));
  img.width=w;img.height=h;overlay.setAttribute('viewBox',`0 0 ${w} ${h}`);overlay.setAttribute('width',w);overlay.setAttribute('height',h);
  status.textContent=(activeCampaignMap.name||'Karta')+' · '+campaignMapAreas.length+' områden';
  let maskId='fogMask_'+String(activeCampaignMap.id||'map').replace(/[^a-zA-Z0-9_-]/g,'');
+ // Only the exact server-redacted player image supplies its own discovery mask.
+ const protectedRaster=isAdventurePlayerRaster(activeCampaignMap);
  let maskShapes=campaignMapAreas.map(a=>mapFogMaskShape(a)).join('');
  let hitShapes=campaignMapAreas.map(a=>mapAreaHitSvg(a)).join('');
- overlay.innerHTML=`<defs><mask id="${maskId}" maskUnits="userSpaceOnUse"><rect x="0" y="0" width="${w}" height="${h}" fill="white"/>${maskShapes}</mask></defs><rect class="map-fog" x="0" y="0" width="${w}" height="${h}" mask="url(#${maskId})"/>${hitShapes}`;
+ overlay.innerHTML=`<defs><mask id="${maskId}" maskUnits="userSpaceOnUse"><rect x="0" y="0" width="${w}" height="${h}" fill="white"/>${maskShapes}</mask></defs><rect class="map-fog" visibility="${protectedRaster?'hidden':'visible'}" x="0" y="0" width="${w}" height="${h}" mask="url(#${maskId})"/>${hitShapes}${protectedRaster?'<g id="adventureKnownBadges" aria-hidden="true" pointer-events="none"></g>':''}`;
  window.renderArcaneMapObjects?.();
  void window.syncArcaneMapObjects?.(activeCampaignMap.id);
  renderMapLibraryControls();applyMapTransform();
@@ -4543,11 +4558,43 @@ function adventureCameraFrame(){
  const viewport=$('mapViewport'),width=viewport.clientWidth,height=viewport.clientHeight;
  return {width,height,x:width/2+mapView.x,y:height/2+mapView.y,scale:mapView.scale};
 }
+function renderAdventureKnownBadges(){
+ const group=$('adventureKnownBadges');
+ if(!group)return;
+ const scale=Math.max(.08,mapView.scale);
+ const signature=JSON.stringify([scale,adventureKnownMarkers]);
+ if(group.dataset.signature===signature)return;
+ group.dataset.signature=signature;
+ // Match the rounded percentage in the zoom control. Keep the question marks
+ // in place when captions appear, even if two neighbouring captions won't fit.
+ const showLabels=Math.round(mapView.scale*100)>=40;
+ const positions=[];
+ for(const point of adventureKnownMarkers){
+  if(positions.some(([x,y])=>Math.hypot(x-point[0],y-point[1])*scale<30))continue;
+  positions.push(point);
+ }
+ const labels=[];
+ const caption='<rect x="-40" y="13" width="80" height="16" rx="4" fill="#362516" fill-opacity=".91"/>'+
+  '<text x="0" y="24.8" text-anchor="middle" fill="#ffe5b1" font-family="system-ui,sans-serif" font-size="9" font-weight="750" letter-spacing=".55">OUTFORSKAD</text>';
+ group.innerHTML=positions.map(([x,y])=>{
+  // In screen pixels the caption is 80 x 16, centred 25 px below the circle.
+  // Leave 4 px between its edge and any other caption or 12 px radius circle.
+  const label=showLabels&&
+   !positions.some(([px,py])=>Math.abs(px-x)*scale<56&&Math.abs((py-y)*scale-25)<24)&&
+   !labels.some(([px,py])=>Math.abs(px-x)*scale<84&&Math.abs(py-y)*scale<20);
+  if(label)labels.push([x,y]);
+  return '<g transform="translate('+x+' '+y+') scale('+(1/scale)+')">'+
+   '<circle cy="-4" r="11.5" fill="#362516" fill-opacity=".92" stroke="#e6c691" stroke-width="1"/>'+
+   '<text y="1" text-anchor="middle" fill="#ffe5b1" font-family="Georgia,serif" font-size="16" font-weight="700">?</text>'+
+   (label?caption:'')+'</g>';
+ }).join('');
+}
 function applyMapTransform(){
  let canvas=$('mapCanvas');if(!canvas)return;
  canvas.style.transform=`translate(${mapView.x}px,${mapView.y}px) scale(${mapView.scale})`;
  window.aleaAdventureFigures?.syncCamera?.();
  window.aleaKartakademin?.syncCamera?.();
+ renderAdventureKnownBadges();
  if($('mapZoomLabel'))$('mapZoomLabel').textContent=Math.round(mapView.scale*100)+'%';
 }
 function resetMapView(){
@@ -4594,7 +4641,7 @@ function closeMapLocationInfo(){
  mapSelectedAreaId=null;mapLocationInfoToken++;globalThis.aleaExplorerGallery?.sync();
  let gallery=$('mapLocationGallery');if(gallery){gallery.classList.remove('campaign-map-image-gallery');gallery.innerHTML='<div class="map-location-empty">Välj en plats på kartan för att visa dess delade bilder.</div>'}
  let imagesName=$('mapLocationImagesName');if(imagesName)imagesName.textContent='Välj en plats på kartan';
- let p=$('mapLocationPanel');if(p){p.classList.add('empty');p.innerHTML='<div class="map-location-empty">Klicka på en synlig plats på kartan för att visa information.</div>'}
+ let p=$('mapLocationPanel');if(p){p.locationView=null;p.classList.add('empty');p.innerHTML='<div class="map-location-empty">Klicka på en synlig plats på kartan för att visa information.</div>'}
  if(activeCampaignMap)renderMapPanel();
 }
 function mapLocationStatusButtons(a){
@@ -4646,41 +4693,70 @@ async function setCampaignEventStatusFromMap(eventId,status){
 }
 async function openMapLocationInfoByArea(areaId,keepToken,fromMapClick=false){
  let a=campaignMapAreas.find(function(x){return x.id===areaId});if(!a)return;
- if(!adventureCanManage()&&a.status!=='explored')return;
+ if(!adventureCanManage()&&a.status!=='explored'){
+  if(mapSelectedAreaId===a.id)closeMapLocationInfo();
+  return;
+ }
  const token=++mapLocationInfoToken;
  mapSelectedAreaId=a.id;
  if(fromMapClick)globalThis.aleaExplorerGallery?.mapSelected?.(a.id);
  else globalThis.aleaExplorerGallery?.sync();
  renderMapPanel();
  let imagesName=$('mapLocationImagesName');if(imagesName)imagesName.textContent=a.name||'Plats';
- let gallery=$('mapLocationGallery');if(gallery){gallery.classList.remove('campaign-map-image-gallery');gallery.innerHTML='<div class="map-location-loading">Laddar delade bilder…</div>'}
  let p=$('mapLocationPanel');if(!p)return;
+ const scope=()=>JSON.stringify([centralCampaignId,activeCampaignMap?.id,activeUser()?.id,adventureCanManage(),a.id,a.location_id]);
+ const key=scope(),same=p.locationView?.key===key&&!p.classList.contains('empty');
+ const gallery=$('mapLocationGallery');
+ if(!same){
+  p.locationView={key};
+  if(gallery){gallery.classList.remove('campaign-map-image-gallery');gallery.innerHTML='<div class="map-location-loading">Laddar delade bilder…</div>'}
+ }
  p.classList.remove('empty');
+ // The prepared map scrolls an outer aside. The classic map scrolls the panel itself.
+ const outer=p.parentElement?.closest('.map-location-panel');
+ if(!same){p.scrollTop=0;if(outer)outer.scrollTop=0;}
+ function showLocation(html){
+  // Read offsets after the request so scrolling during a slow refresh also survives.
+  const top=p.scrollTop,outerTop=outer?.scrollTop,pageTop=window.scrollY;
+  if(p.locationView.html!==html){
+   p.innerHTML=html;
+   p.locationView.html=html;
+  }
+  if(!p.querySelector('.living-room-objects'))window.aleaAdventureFigures?.mountRoomObjects?.(p,a);
+  if(same){
+   p.scrollTop=top;
+   if(outer)outer.scrollTop=outerTop;
+   if(window.scrollY!==pageTop)window.scrollTo(window.scrollX,pageTop);
+  }
+ }
  if(!a.location_id){
   if(gallery)gallery.innerHTML='<div class="map-location-empty">Området saknar kopplad plats och har därför inget bildgalleri.</div>';
-  p.innerHTML='<div class="map-location-head"><div><h3>'+escAttr(a.name||'Område')+'</h3><div class="map-location-meta">Ingen plats är kopplad till polygonen.</div></div><button class="map-location-close" onclick="closeMapLocationInfo()">×</button></div>';
-  window.aleaAdventureFigures?.mountRoomObjects?.(p,a);
+  showLocation('<div class="map-location-head"><div><h3>'+escAttr(a.name||'Område')+'</h3><div class="map-location-meta">Ingen plats är kopplad till polygonen.</div></div><button class="map-location-close" onclick="closeMapLocationInfo()">×</button></div>');
   return;
  }
- p.innerHTML='<div class="map-location-head"><div><h3>'+escAttr(a.name||'Plats')+'</h3><div class="map-location-meta">'+statusLabel(a.status)+'</div></div><button class="map-location-close" onclick="closeMapLocationInfo()">×</button></div><div class="map-location-loading">Laddar platsinformation…</div>';
+ if(!same)p.innerHTML='<div class="map-location-head"><div><h3>'+escAttr(a.name||'Plats')+'</h3><div class="map-location-meta">'+statusLabel(a.status)+'</div></div><button class="map-location-close" onclick="closeMapLocationInfo()">×</button></div><div class="map-location-loading">Laddar platsinformation…</div>';
  try{
   let queries=[
    dbJson('campaign_location_player_texts?location_id=eq.'+encodeURIComponent(a.location_id)+(adventureCanManage()?'':'&player_visible=eq.true')+'&select=player_description,player_visible&limit=1'),
    dbJson('campaign_location_assets?location_id=eq.'+encodeURIComponent(a.location_id)+(adventureCanManage()?'':'&player_visible=eq.true')+'&select=id,asset_type,title,description,storage_path,player_visible,sort_order&order=sort_order.asc')
   ];
   if(adventureCanManage())queries.push(dbJson('campaign_location_gm_notes?location_id=eq.'+encodeURIComponent(a.location_id)+'&select=gm_description,hidden_discoveries&limit=1'));
-  let rows=await Promise.all(queries);if(token!==mapLocationInfoToken)return;
+  let rows=await Promise.all(queries);if(token!==mapLocationInfoToken||scope()!==key)return;
   let pt=rows[0]||[],assets=(rows[1]||[]).filter(function(x){return !x.asset_type||x.asset_type==='image'}),gm=adventureCanManage()?(rows[2]||[]):[];
   let playerText=pt[0]&&pt[0].player_description||'',gmText=gm[0]&&gm[0].gm_description||'',hiddenText=gm[0]&&gm[0].hidden_discoveries||'';
   let editBtn=adventureCanManage()?'<button class="btn" type="button" onclick="editLocationContent(\''+a.location_id+'\')">✎ Redigera innehåll</button>':'';
-  p.innerHTML='<div class="map-location-head"><div><h3>'+escAttr(a.name||'Plats')+'</h3><div class="map-location-meta">'+statusLabel(a.status)+(adventureCanManage()?' · SL-vy':'')+'</div></div><button class="map-location-close" onclick="closeMapLocationInfo()">×</button></div>'+editBtn+mapLocationStatusButtons(a)+'<div class="map-location-section"><h4>'+(adventureCanManage()&&pt[0]?.player_visible===false?'Beskrivning · endast SL':'Beskrivning')+'</h4>'+mapLocationTextHtml(playerText)+'</div>'+mapLocationEventsHtml(a.location_id)+(adventureCanManage()?'<div class="map-location-section map-location-gm"><h4>SL-noteringar</h4>'+mapLocationTextHtml(gmText)+'</div><div class="map-location-section map-location-hidden"><h4>Finna dolda ting</h4>'+mapLocationTextHtml(hiddenText)+'</div>':'');
-  window.aleaAdventureFigures?.mountRoomObjects?.(p,a);
-  await renderMapLocationPhotos(assets);
+  showLocation('<div class="map-location-head"><div><h3>'+escAttr(a.name||'Plats')+'</h3><div class="map-location-meta">'+statusLabel(a.status)+(adventureCanManage()?' · SL-vy':'')+'</div></div><button class="map-location-close" onclick="closeMapLocationInfo()">×</button></div>'+editBtn+mapLocationStatusButtons(a)+'<div class="map-location-section"><h4>'+(adventureCanManage()&&pt[0]?.player_visible===false?'Beskrivning · endast SL':'Beskrivning')+'</h4>'+mapLocationTextHtml(playerText)+'</div>'+mapLocationEventsHtml(a.location_id)+(adventureCanManage()?'<div class="map-location-section map-location-gm"><h4>SL-noteringar</h4>'+mapLocationTextHtml(gmText)+'</div><div class="map-location-section map-location-hidden"><h4>Finna dolda ting</h4>'+mapLocationTextHtml(hiddenText)+'</div>':''));
+  const photos=JSON.stringify(assets);
+  if(p.locationView.photos!==photos){
+   p.locationView.photos=photos;
+   await renderMapLocationPhotos(assets);
+  }
  }catch(e){
-  if(token!==mapLocationInfoToken)return;
+  if(token!==mapLocationInfoToken||scope()!==key)return;
+  p.locationView={key};
+  if(gallery)gallery.replaceChildren();
   globalThis.aleaExplorerGallery?.roomFailed(a.id);
-  p.innerHTML='<div class="map-location-head"><div><h3>'+escAttr(a.name||'Plats')+'</h3></div><button class="map-location-close" onclick="closeMapLocationInfo()">×</button></div><div class="map-location-empty">Kunde inte läsa platsinformationen: '+escAttr(e.message||'okänt fel')+'</div>';
-  window.aleaAdventureFigures?.mountRoomObjects?.(p,a);
+  showLocation('<div class="map-location-head"><div><h3>'+escAttr(a.name||'Plats')+'</h3></div><button class="map-location-close" onclick="closeMapLocationInfo()">×</button></div><div class="map-location-empty">Kunde inte läsa platsinformationen: '+escAttr(e.message||'okänt fel')+'</div>');
  }
 }
 const DICE_SIDES=[3,4,6,8,10,20,100];let diceSelection={3:0,4:0,6:0,8:0,10:0,20:0,100:0},diceReturn='home',diceRolling=false,diceRollContext=null,diceJournalContext=null;

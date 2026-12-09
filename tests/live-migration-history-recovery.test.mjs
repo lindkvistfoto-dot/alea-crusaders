@@ -33,7 +33,7 @@ describe('LIVE migration history recovery', () => {
     const historical = new Set(manifest.historical_migrations.map((migration) => migration.active_marker.split('/').at(-1)));
     const expected = [...historical, ...manifest.pending_candidate_migrations].sort();
     expect(activeFiles).toEqual(expected);
-    expect(manifest.pending_candidate_migrations).toHaveLength(71);
+    expect(manifest.pending_candidate_migrations).toHaveLength(74);
     const serviceColumns = await readFile(resolve(migrationsDir, '20261208063031_adventure_raster_service_columns.sql'));
     expect(createHash('sha256').update(serviceColumns).digest('hex')).toBe('be1e5ca8977049f5da8989a9dab3a569d2bbcbb7dd6b925f2276f6f72b5350ae');
     const combat = await readFile(resolve(root, 'ops/ares/SHA256SUMS'), 'utf8');
@@ -46,6 +46,9 @@ describe('LIVE migration history recovery', () => {
       expect(createHash('sha256').update(await readFile(resolve(root, path))).digest('hex')).toBe(sha);
     }
     const productMigrations = [
+      ['20261209003000_visible_encounter_art.sql', 'b913222c6d2aa9c974a704cc345adc8ed08d7e076b52e711296019e0244bc2db'],
+      ['20261208203000_encounter_live_motion.sql', '9182fe6e91a811ea0d90dd58e8e875876f9d5909d09d4cf9abfe8ce28b7748c6'],
+      ['20261208190000_campaign_location_clips.sql', 'a64cd97b19a680df7e86f1cbb18994184380ab4b6b9536320f6afdc589e21c85'],
       ['20261208004137_live_kartakademin_outdoor_ambient.sql', 'f25764bc82cf2ff46d765433c8c9022237fa6aed3a46663e27fbfb9bbb656018'],
       ['20261206110800_campaign_presentation.sql', '08353a5c8b2fd65b9390a4add86463dd3e778cd9264c8c11ecfef92226ddbc56'],
       ['20261206212500_create_campaign_from_admin.sql', '3bfd1054220f286a788a7b4392d0e946ce3aa71b06e48ecaedce090705c75258'],
