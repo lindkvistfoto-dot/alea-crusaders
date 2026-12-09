@@ -107,13 +107,16 @@ try{
   closeFight(id(41),'party_fled');
   assert.deepEqual(endings(player)[0].awards,[]);
   assert.match(await readView(sl.page,'Striden är avslutad'),/Inga utdelningar/);await acknowledge(sl.page);
+  const heldBattle=await readView(reader.page,'Striden är avslutad');
+  assert.match(heldBattle,/Inga utdelningar/);
   await sl.page.locator('#gameSessionBtn').click();
   await sl.page.locator('#gameSessionSummary').fill('Vi återvänder till byn.');
   await sl.page.locator('#gameSessionEndBtn').click();
   await sl.page.locator('#appConfirmOk').click();
   const summary=await readView(sl.page,'Spelmötet är avslutat');
-  // The player may still be reading the preceding battle when the meeting ends.
-  if(await dialog(reader.page).getByRole('heading',{name:'Striden är avslutad',exact:true}).count())await acknowledge(reader.page);
+  // Closing the meeting must leave the player's open battle in their hands.
+  assert.equal(await dialog(reader.page).innerText(),heldBattle);
+  await acknowledge(reader.page);
   assert.equal(await readView(reader.page,'Spelmötet är avslutat'),summary);
   assert.match(summary,/Vi återvänder till byn/);assert.match(summary,/Astrid · Kvällens insats · Silver/);
   assert.equal(summary.split('Förödande slag').length,2);
