@@ -2103,7 +2103,6 @@ function combatSlashSpriteOnMap(group,target,size,style,variant,rotation=0){
  image.addEventListener('error',stop,{once:true});
  image.addEventListener('load',()=>{
   if(finished||!group.isConnected){stop();return}
-  group.classList.add('slash-sprite-active');
   let frame=0;
   interval=setInterval(()=>{
    frame+=1;
@@ -2116,10 +2115,15 @@ function combatSlashSpriteOnMap(group,target,size,style,variant,rotation=0){
  return{stop}
 }
 
-function combatStartMeleeFx(actor,target){
+function combatStartMeleeFx(actor,target,weapon=null){
  const svg=document.querySelector('#combatPage .combat-board .combat-map-svg');
  const g=combatRuntimeGeometry();
- if(!svg||!g||window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches)return null;
+ if(!svg||!g||!actor?.id||!target?.id)return null;
+ const tokenFor=combatant=>svg.querySelector('.combat-token-group[data-token-id="'+CSS.escape(String(combatant.id))+'"]');
+ const attackerToken=tokenFor(actor),targetToken=tokenFor(target);
+ const isCurrent=()=>!!(svg.isConnected&&svg.contains(attackerToken)&&svg.contains(targetToken)&&
+  (combatCanManage()||(actor.visible_to_players===true&&target.visible_to_players===true)));
+ if(!isCurrent())return null;
  const center=combatant=>{
   if(!combatant||combatant.q==null||combatant.r==null||combatant.state?.in_reserve)return null;
   const cells=combatFootprintCells(combatant);
@@ -2137,91 +2141,59 @@ function combatStartMeleeFx(actor,target){
  if(!a||!b)return null;
  const dx=b.x-a.x,dy=b.y-a.y,distance=Math.hypot(dx,dy);
  if(!Number.isFinite(distance)||distance<.01)return null;
- const ux=dx/distance,uy=dy/distance,px=-uy,py=ux,size=Math.max(9,Number(g.size)||15);
- const slashVariant=1+Math.floor(Math.random()*5);
- // Cache likely result colors while the 3D dice are rolling.
- const preloadedSlashes=[];
- if(typeof Image==='function')for(const style of ['classic','blue','fire']){
-  const preload=new Image();
-  preload.src=combatSlashSpritePath(style,slashVariant);
-  preloadedSlashes.push(preload)
- }
- const ns='http://www.w3.org/2000/svg';
- const fx=document.createElementNS(ns,'g');
- fx.setAttribute('class','combat-melee-fx');
- fx.setAttribute('aria-hidden','true');
- fx.setAttribute('pointer-events','none');
- fx.dataset.meleeActor=String(actor.id);
- const add=(name,cls,attrs={})=>{
-  const node=document.createElementNS(ns,name);
-  node.setAttribute('class',cls);
-  Object.entries(attrs).forEach(([key,value])=>node.setAttribute(key,String(value)));
-  fx.appendChild(node);
-  return node
+ const size=Math.max(9,Number(g.size)||15);
+ const reduced=window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+ const engine=window.aleaBattleWeaponMotion;
+ let played=null,cue=null,spriteAnimation=null,cueTimer,usedFallback=false;
+ const mark=hit=>{
+  cue?.remove();clearTimeout(cueTimer);
+  if(!isCurrent())return;
+  cue=document.createElementNS('http://www.w3.org/2000/svg',hit?'circle':'path');
+  cue.setAttribute('class',hit?'combat-melee-target-cue':'combat-melee-direction-cue');
+  if(hit){
+   cue.setAttribute('cx',b.x);cue.setAttribute('cy',b.y);cue.setAttribute('r',size*.32);
+  }else{
+   const ux=dx/distance,uy=dy/distance,tail=Math.min(size*.35,distance*.22),wing=tail*.55;
+   const x=a.x+ux*Math.min(size*.92,distance*.42),y=a.y+uy*Math.min(size*.92,distance*.42);
+   cue.setAttribute('d','M '+(x-ux*tail-uy*wing)+' '+(y-uy*tail+ux*wing)+' L '+x+' '+y+' L '+(x-ux*tail+uy*wing)+' '+(y-uy*tail-ux*wing));
+  }
+  cue.setAttribute('fill','none');cue.setAttribute('stroke','#e7c99a');
+  cue.setAttribute('stroke-width',Math.max(1,size*.08));cue.setAttribute('opacity','.78');
+  cue.setAttribute('pointer-events','none');cue.setAttribute('aria-hidden','true');
+  svg.appendChild(cue);cueTimer=setTimeout(()=>cue.remove(),420);
  };
- const pos=(x,y)=>x.toFixed(2)+' '+y.toFixed(2);
- add('circle','combat-melee-windup',{cx:a.x,cy:a.y,r:size*.78});
- const arc='M '+pos(a.x+ux*size*.26,a.y+uy*size*.26)+
-  ' Q '+pos((a.x+b.x)/2+px*size*.65,(a.y+b.y)/2+py*size*.65)+
-  ' '+pos(b.x-ux*size*.23,b.y-uy*size*.23);
- add('path','combat-melee-rush',{d:arc,pathLength:100});
- const slash='M '+pos(b.x-px*size*.88-ux*size*.30,b.y-py*size*.88-uy*size*.30)+
-  ' Q '+pos(b.x+ux*size*.64,b.y+uy*size*.64)+
-  ' '+pos(b.x+px*size*.89+ux*size*.23,b.y+py*size*.89+uy*size*.23);
- add('path','combat-melee-slash-glow',{d:slash,pathLength:100});
- add('path','combat-melee-slash',{d:slash,pathLength:100});
- add('circle','combat-melee-impact-ring',{cx:b.x,cy:b.y,r:size*.57});
- for(let i=0;i<8;i++){
-  const angle=2*Math.PI*i/8, vx=Math.cos(angle),vy=Math.sin(angle);
-  add('line','combat-melee-spark',{
-   x1:b.x+vx*size*.30,y1:b.y+vy*size*.30,
-   x2:b.x+vx*size*1.00,y2:b.y+vy*size*1.00
-  }).style.setProperty('--melee-delay',i*27+'ms');
+ let resolved=false;
+ const fallback=()=>{usedFallback=true;if(!resolved)mark(false);};
+ if(!reduced&&engine&&weapon&&!weapon._unarmed){
+  try{
+   const model=engine.weaponMotionModel(weapon,ruleWeaponForItem(weapon),combatAttackProfile(actor),
+    row=>window.aleaHermesAssetResolver?.reference(row),ref=>window.aleaEquipmentArt?.src(ref));
+   if(model)played=engine.play({svg,a,b,...model,isCurrent,onFailure:fallback});
+  }catch{ /* Art is optional; the attack continues. */ }
  }
- const caption=add('text','combat-melee-outcome',{
-  x:b.x,y:b.y-size*1.15,'text-anchor':'middle'
- });
- svg.appendChild(fx);
- const token=[...svg.querySelectorAll('.combat-token-group')].find(el=>el.getAttribute('data-token-id')===String(actor.id));
- const lunge=token?.animate?.([
-  {transform:'translate(0px,0px)',offset:0},
-  {transform:'translate('+(ux*size*.36)+'px,'+(uy*size*.36)+'px)',offset:.38},
-  {transform:'translate('+(ux*size*.21)+'px,'+(uy*size*.21)+'px)',offset:.57},
-  {transform:'translate(0px,0px)',offset:1}
- ],{duration:800,easing:'ease-in-out'});
- let timer=null,finished=false,spriteAnimation=null;
+ if(!played)fallback();
  return{
   finish(outcome){
-   if(finished)return;
-   finished=true;
-   const kind=['success','special','perfect'].includes(outcome)?'success':outcome==='fumble'?'fumble':'miss';
-   fx.classList.add('resolved',kind);
+   if(resolved||!isCurrent())return;
+   resolved=true;
+   if(played&&!played.started()){played.stop();usedFallback=true;}
    const style=combatSlashSpriteStyle(outcome);
-   if(style){
-    const rotation=Math.atan2(dy,dx)*180/Math.PI-90;
-    spriteAnimation=combatSlashSpriteOnMap(fx,b,size,style,slashVariant,rotation)
-   }
-   caption.textContent={
-    success:'LYCKAT',special:'SÄRSKILT',perfect:'PERFEKT',
-    fail:'MISSLYCKAT',fumble:'FUMMEL'
-   }[outcome]||'MISSLYCKAT';
-   timer=setTimeout(()=>fx.remove(),1100)
+   if(!style)return;
+   if(usedFallback){mark(true);return;}
+   const variant=1+Math.floor(Math.random()*5),rotation=Math.atan2(dy,dx)*180/Math.PI-90;
+   spriteAnimation=combatSlashSpriteOnMap(svg,b,size,style,variant,rotation);
   },
   stop(){
-   if(timer)clearTimeout(timer);
-   spriteAnimation?.stop();
-   lunge?.cancel?.();
-   fx.remove();
-   finished=true
+   resolved=true;played?.stop();spriteAnimation?.stop();clearTimeout(cueTimer);cue?.remove();
   }
- }
+ };
 }
 
 async function combatResolveAttackAction(actor,target,action,weapon,attackMode='melee'){
  const fv=combatAttackFv(weapon,actor);
  if(fv==null)throw new Error((weapon?.name||'Vapnet')+' saknar ett giltigt FV.');
  const label=(weapon?.name||'Vapen')+' · '+actor.name_snapshot+' → '+target.name_snapshot;
- const meleeFx=attackMode==='melee'?combatStartMeleeFx(actor,target):null;
+ const meleeFx=attackMode==='melee'?combatStartMeleeFx(actor,target,weapon):null;
  // Visual-only HERMES cue: never await it and never alter dice or damage.
  if(attackMode==='melee')window.aleaAnimations?.play('melee.attack',{target});
  else if(attackMode==='ranged')window.aleaAnimations?.play('ranged.attack',{target});
