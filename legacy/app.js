@@ -2603,7 +2603,7 @@ async function cancelCombatWeaponSwitch(){
  await window.combatCancelWeaponSwitch?.(session)
 }
 function beginCombatWeaponSwitch(combatant,action){
- if(!combatant||combatant.source_type!=='character'||!action||action.status!=='planned'||action.source_data?.action_key!=='weapon_switch'||activeCombat?.status!=='active'||!combatCanManage())return false;
+ if(!combatant||combatant.source_type!=='character'||!action||action.status!=='planned'||action.source_data?.action_key!=='weapon_switch'||activeCombat?.status!=='active'||(!combatCanManage()&&!globalThis.aleaPlayerTurns?.can(combatant)))return false;
  const character=(chars||[]).find(row=>String(row._dbId||row.id)===String(combatant.source_id));
  if(!character||!canEditCharacter(character))return false;
  ensureEquipmentState(character);current=character;

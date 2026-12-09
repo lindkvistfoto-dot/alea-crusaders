@@ -1,3 +1,4 @@
+import {installPlayerTurns} from './adventure-player-turns.js';
 import {frameTrace} from './adventure-direct.js';
 import {encounterStream,liveTravel,liveDice} from './adventure-live.js';
 import {connectEncounterCamera} from './adventure-encounter-camera.js';
@@ -429,6 +430,9 @@ export async function enterEmbeddedEncounter(){
   const dice=liveDice(document.getElementById('combatDiceLayer'),reduced);
   let roster=new Map(),stream,refreshTimer,readyForLive=false;
   const rpc=(name,body)=>original('rpc/'+name,{method:'POST',headers,body:JSON.stringify(body)});
+  const turns=installPlayerTurns(context,rpc,{
+    url:SUPABASE_URL,key:SUPABASE_KEY,token:()=>supabaseSession?.access_token||'',user:()=>supabaseSession?.user?.id
+  });
   if(context.gm){
     // Preserve roll order without delaying the authoritative game action.
     let sending=Promise.resolve();
@@ -522,7 +526,7 @@ export async function enterEmbeddedEncounter(){
     };
     stream=encounterStream({
       id:context.id,url:SUPABASE_URL,key:SUPABASE_KEY,token:()=>supabaseSession?.access_token||'',
-      user:()=>supabaseSession?.user?.id,status:trace.status,ready:()=>readyForLive,
+      user:()=>supabaseSession?.user?.id,status:trace.status,turn:turns.refresh,ready:()=>readyForLive,
       available:()=>context.active&&!document.hidden,
       read:after=>rpc('read_adventure_live',{p_encounter:context.id,p_after:after}),
       deliver(event,source){
@@ -550,6 +554,7 @@ export async function enterEmbeddedEncounter(){
         return painted;
       },
       reload(){
+        void turns.refresh();
         clearTimeout(refreshTimer);
         // Combine bursts without postponing reconciliation indefinitely.
         const wait=Math.max(65,lastReload+1000-performance.now());
@@ -601,6 +606,8 @@ export async function enterEmbeddedEncounter(){
     return next.size!==summonPoses.size||[...next].some(([id,path])=>summonPoses.get(id)!==path);
   };
   function visibleActorFilter(visible,summons){
+    visible=visible.filter(key=>!String(key).startsWith('summon:'));
+    summons=new Map([...summons,...turns.summons.map(id=>[id,true])]);
     const mapIds=visible.length?'source_instance_key.in.('+visible.join(',')+')':'';
     const summonIds=summons.size?'id.in.('+[...summons.keys()].join(',')+')':'';
     if(!summonIds)return mapIds?'&visible_to_players=eq.true&source_instance_key=in.('+visible.join(',')+')':'';
@@ -772,6 +779,7 @@ export async function enterEmbeddedEncounter(){
     try{sessionStorage.setItem(key,'1')}catch(_){}
   }
   window.renderCombatGmControls=()=>{
+    turns.paint();
     presentOpening();
     if(activeCombat?.id===context.id)context.reportOpening?.(context.id,Boolean(pendingOpening()));
     document.getElementById('preparedBattleOpening')?.remove();
@@ -865,7 +873,7 @@ export async function enterEmbeddedEncounter(){
     resize.observe(document.getElementById('combatBody'));
     window.addEventListener('pagehide',()=>resize.disconnect(),{once:true});
   }
-  const suspend=()=>{readyForLive=false;stream?.stop();clearTimeout(refreshTimer);travel.clear();dice.clear();combatStopPlayerSync();combatHideInitiativeLegend();combatClearDiceTag();combatFadeInitiativeDice();document.getElementById('combatPage').classList.add('hidden');};
+  const suspend=()=>{turns.stop();readyForLive=false;stream?.stop();clearTimeout(refreshTimer);travel.clear();dice.clear();combatStopPlayerSync();combatHideInitiativeLegend();combatClearDiceTag();combatFadeInitiativeDice();document.getElementById('combatPage').classList.add('hidden');};
   async function readRestartedResources(fight){
     if(fight.settings?.kandra_retry!==true || typeof chars==='undefined')return;
     const ids=new Set(combatants.filter(a=>a.source_type==='character').map(a=>a.source_id));
@@ -887,7 +895,7 @@ export async function enterEmbeddedEncounter(){
   const resume=async()=>{
     document.getElementById('combatPage').classList.remove('hidden');
     if(stream)await Promise.race([stream.start(),new Promise(resolve=>setTimeout(resolve,1200))]);
-    await loadMovementTerrain();
+    await Promise.all([loadMovementTerrain(),turns.start()]);
     const fight=await loadActiveCombat(context.id,{preserveSelectedTarget:true});
     if(!fight || (context.finishingPaused ? fight.status!=='paused' :
       fight.status!=='active' || !document.querySelector('.combat-board .combat-map-svg')))throw Error('Stridsdata saknas.');
