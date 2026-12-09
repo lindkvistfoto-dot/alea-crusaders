@@ -35,8 +35,8 @@ describe('ARCANE Spelmöte',()=>{
   expect(panel).toContain("window.openCampaignDay=openPanel");
   expect(panel).toContain("window.openGameSessionPanel=openGameSessionPanel");
   expect(panel).toContain('started_at:start.toISOString()');
-  expect(panel).toContain("status:'closed',ended_at:new Date().toISOString()");
-  expect(panel).toContain('summary:$id(\'gameSessionSummary\')?.value.trim()||null');
+  expect(panel).toContain("rpc/close_group_meeting");
+  expect(panel).toContain('p_message:$id(\'gameSessionSummary\')?.value.trim()||null');
   expect(panel).toContain('Tidigare spelmöten');
  });
 });

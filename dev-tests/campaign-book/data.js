@@ -60,13 +60,17 @@ export function roster(characters, members, profiles, portrait) {
 }
 export async function readChapter({get,campaignId,session}) {
   if (!isId(campaignId) || !isId(session?.id)) throw Error('Ogiltigt spelmöte.');
-  const [summaries, participants] = await Promise.allSettled([
+  const [summaries, participants, endings] = await Promise.allSettled([
     session.status === 'closed' ?
       get(select('game_sessions', campaignId, { select: 'id,summary', status:'eq.closed', id:'eq.'+session.id, limit:1 }))
       : Promise.resolve([]),
     get(select('game_session_participants', campaignId, {
       select:'character_name_snapshot', session_id:'eq.'+session.id, participant_kind:'eq.player', order:'character_name_snapshot.asc',
     })),
+    session.status === 'closed' ? get(query('rpc/read_group_endings', {
+      p_campaign:campaignId,p_meetings:'{'+session.id+'}',p_limit:1
+    })) : Promise.resolve([]),
   ]);
-  return { summary: text(value(summaries, [])[0]?.summary), participants: value(participants)?.map(p=>text(p.character_name_snapshot)).filter(Boolean) ?? null };
+  const shared = value(endings, []).find(row=>row.session===session.id && row.kind==='meeting')?.message;
+  return { summary: [text(value(summaries, [])[0]?.summary),text(shared)].filter(Boolean).join('\n\n'), participants: value(participants)?.map(p=>text(p.character_name_snapshot)).filter(Boolean) ?? null };
 }

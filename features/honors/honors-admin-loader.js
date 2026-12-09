@@ -23,7 +23,7 @@
     if (mount) mount.textContent = 'Laddar Honors-registret…';
 
     try {
-      pending ||= import('./honors-entry.js?v=20261130-honours');
+      pending ||= import('./honors-entry.js?v=20261209-ending');
       await pending;
       if (window.openArcaneHonorsAdmin === openHonorsAdmin) {
         throw new Error('HONORS_ADMIN_ENTRYPOINT_NOT_REGISTERED');

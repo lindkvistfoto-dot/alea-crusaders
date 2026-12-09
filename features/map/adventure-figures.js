@@ -531,6 +531,7 @@ async function readRows(v,knownEncounter) {
       (v.encounter!==encounter?.id || encounter?.status==='paused'))mapView.fitted=false;
     v.lastEncounterRead=performance.now();
     v.panelTurn=turn;
+    if(!encounter && (v.encounter||v.pausedEncounter))window.aleaGroupEndings?.refresh();
     v.pausedEncounter=encounter?.status==='paused'?encounter.id:null;
     v.encounter=v.pausedEncounter?null:encounter?.id;
     v.gathered=isGatheredBattle(encounter);

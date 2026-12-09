@@ -73,7 +73,7 @@ function canManageCharacters(){return !!activeUser()?.admin||centralCampaignRole
 function canEditCharacter(c=current){return !!c&&(canManageCharacters()||!!(supabaseSession?.user?.id&&c.ownerId===supabaseSession.user.id))}
 function toggleLoginPassword(){let e=$('loginPassword');e.type=e.type==='password'?'text':'password'}
 syncAppVersionDisplay();
-function showLogin(){clearAdminAccounts();window.aleaRefreshLocation?.reveal?.();document.querySelector('header').classList.add('hidden');document.querySelector('main').classList.add('hidden');$('loginScreen').classList.remove('hidden');$('loginSetup').classList.add('hidden');$('loginError').textContent='';setTimeout(()=>$('loginEmail').focus(),0)}
+function showLogin(){window.aleaGroupEndings?.reset();window.aleaClearSessionPanel?.();clearAdminAccounts();window.aleaRefreshLocation?.reveal?.();document.querySelector('header').classList.add('hidden');document.querySelector('main').classList.add('hidden');$('loginScreen').classList.remove('hidden');$('loginSetup').classList.add('hidden');$('loginError').textContent='';setTimeout(()=>$('loginEmail').focus(),0)}
 function refreshAuthUI(){syncAppVersionDisplay();let u=activeUser(),a=$('adminHomeLink');$('sessionUser').classList.toggle('hidden',!u);$('adminNavBtn').classList.toggle('hidden',!u||!u.admin);$('logoutBtn').classList.toggle('hidden',!u||!u.admin);$('playerLogoutBtn').classList.toggle('hidden',!u||u.admin);if(u)$('sessionUser').textContent=u.name||u.email;if(a)a.classList.toggle('hidden',!u||!u.admin);renderCampaignDayHeader()}
 /* Navigation must not be reset by asynchronous startup: the user may already
    have opened a character, map, shop or dice view while central data loads. */
@@ -120,6 +120,7 @@ async function enterApp(){
   console.error('Central data:',e);
   alert('Kunde inte läsa central data från Supabase: '+e.message)
  }finally{
+  window.aleaGroupEndings?.refresh();
   window.aleaRefreshChronicleEdition?.();
   // Roster may have opened before campaign characters were fetched.
   // Refresh content only, without changing the currently visible page.
@@ -211,6 +212,17 @@ async function authFetch(path,options={}){
 async function loadProfile(){if(!supabaseSession?.user?.id)return null;const auth={'Authorization':'Bearer '+supabaseSession.access_token};const profileRequest=()=>({headers:auth,signal:AbortSignal.timeout(8000)});let path='/rest/v1/profiles?id=eq.'+encodeURIComponent(supabaseSession.user.id)+'&select=id,display_name,email,is_admin';let r=await authFetch(path,profileRequest());if(!r.ok)throw new Error('Kunde inte läsa användarprofilen ('+r.status+').');let rows=await r.json();supabaseProfile=rows[0]||null;if(!supabaseProfile&&supabaseSession.user.email){path='/rest/v1/profiles?email=eq.'+encodeURIComponent(supabaseSession.user.email)+'&select=id,display_name,email,is_admin';r=await authFetch(path,profileRequest());if(r.ok){rows=await r.json();supabaseProfile=rows[0]||null}}return supabaseProfile}
 function dbHeaders(extra={}){return {'Authorization':'Bearer '+supabaseSession.access_token,'Prefer':'return=representation',...extra}}
 function cleanCharacterForDb(c){let d=JSON.parse(JSON.stringify(c));delete d._dbId;delete d._persistedOwnerId;delete d._combatIconUrl;delete d.combatIconPath;delete d.roundBackgroundPath;return d}
+// Both close RPCs lock their record and return without reapplying an already committed ending.
+async function submitGroupEnding(path,options){
+ const campaign=centralCampaignId,account=activeUser()?.id;
+ try{return await dbJson(path,options)}
+ catch(error){
+  if(!account||activeUser()?.id!==account||centralCampaignId!==campaign||
+     !(error instanceof TypeError||error.name==='TimeoutError'||error.name==='AbortError'||
+       error.status===408||error.status>=500))throw error;
+  return dbJson(path,options);
+ }
+}
 async function dbJson(path,options={}){let r=await authFetch('/rest/v1/'+path,{...options,headers:dbHeaders(options.headers||{})});let text=await r.text(),data;
  try{data=text?JSON.parse(text):null}catch(error){error.status=r.status;throw error}
  if(!r.ok)throw Object.assign(new Error((data&&data.message)||('Databasfel '+r.status)),{status:r.status});return data}
@@ -1366,7 +1378,7 @@ async function loadCentralData(){
  const generation=++centralRosterLoad,account=activeUser()?.id;
  const current=()=>Boolean(account&&account===activeUser()?.id&&generation===centralRosterLoad);
  centralReady=false;clearTimeout(centralSaveTimer);
- centralCampaignId=null;centralCampaignRole=null;campaignPlayerProfiles=[];chars=[];
+ window.aleaGroupEndings?.reset();window.aleaClearSessionPanel?.();centralCampaignId=null;centralCampaignRole=null;campaignPlayerProfiles=[];chars=[];
  const campaign=await readCentralCampaign();
  if(!current())return;
  if(!campaign){centralReady=true;window.aleaCharacterDrawerRefresh?.();return;}

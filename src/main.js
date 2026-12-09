@@ -1,3 +1,4 @@
+import '../features/chronicle/group-endings.js';
 import '../features/map/place-setups.js';
 import {installVitals} from '../features/character/vitals.js';
 window.aleaVitals=installVitals();

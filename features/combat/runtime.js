@@ -3879,9 +3879,10 @@ async function combatFinishAndRecover(){
  combatStopBusy=true;renderCombat();
  let finished=false;
  try{
-  const result=await dbJson('rpc/combat_finish_and_recover_with_reason',{method:'POST',body:JSON.stringify({
+  const result=await submitGroupEnding('rpc/combat_finish_and_recover_with_reason',{method:'POST',body:JSON.stringify({
    p_combat_id:combatId,p_allow_recovery:allow,p_percent:allow?percent:85,p_reason:reason})});
   finished=true;
+  window.aleaGroupEndings?.refresh();
   combatAmmoLastSummary=result;
   for(const actor of combatants.filter(c=>c.source_type==='character')){
    try{await combatReloadAmmoCharacter(actor)}

@@ -957,6 +957,11 @@ export async function enterEmbeddedEncounter(){
     try {
       await finish();
       if(activeCombat?.status==='completed' && String(activeCombat.id)===String(context.id)){
+        // The parent survives disposal of this encounter frame.
+        if(activeCombat.session_id && window.parent.aleaGroupEndings){
+          window.parent.aleaGroupEndings.refresh();
+          return;
+        }
         document.getElementById('combatPage').classList.remove('hidden');
         const back=document.querySelector('[data-combat-close-report]');
         if(back){

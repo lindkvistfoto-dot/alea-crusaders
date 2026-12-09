@@ -1,0 +1,110 @@
+dialog.group-ending.battle-report {
+  width:min(1100px,97vw); max-width:none; max-height:96dvh; padding:0;
+  border:0; border-radius:0; overflow:hidden; background:#16100c;
+  font:clamp(16px,1.35vw,19px)/1.35 Georgia,'Times New Roman',serif;
+  color:#fff1d4; color-scheme:dark; text-align:left; overflow-wrap:anywhere;
+}
+.battle-report *, .battle-report *::before,.battle-report *::after {box-sizing:border-box}
+.br-frame {
+  position:relative; display:flex; flex-direction:column; max-height:95dvh;
+  border:1px solid #bc9159; border-image:var(--br-window,none) 10.547% 7.03% fill / 58px stretch;
+  padding:12px; text-shadow:0 2px 3px #090604;
+}
+.br-scroll {overflow:auto; overscroll-behavior:contain; scrollbar-color:#866338 #15100b; padding:0 clamp(5px,1.3vw,16px) 4px}
+.battle-report :is(h2,h3,h4,p,dl,dd,ul,ol) {margin:0; color:inherit; font-family:inherit; line-height:1.28}
+.battle-report h3 {font-size:1.37em}
+.battle-report button,.br-log summary {
+  font:inherit; min-width:44px; min-height:44px; padding:6px 12px; border:0;
+  color:#ffd793; background:none; cursor:pointer; text-shadow:inherit; box-shadow:none;
+}
+.battle-report button:hover:not(:disabled),.br-log summary:hover {filter:brightness(1.25); text-decoration:underline}
+.battle-report :is(button,summary):focus-visible {outline:2px solid #ffe4a3;outline-offset:-3px}
+.battle-report button:disabled {opacity:.33;cursor:default}
+.br-head {
+  position:relative; isolation:isolate; text-align:center; padding:2px 36px 14px;
+}
+.br-head::before {
+  content:'';position:absolute;inset:0 0 0 55%;z-index:-1;
+  background:var(--br-ruins,none) right center/100% 100% no-repeat;
+}
+.battle-report .br-ribbon {
+  display:flex; align-items:center; justify-content:center; gap:12px; text-align:center;
+  letter-spacing:.14em; text-transform:uppercase; font-weight:normal; font-size:1em; color:#f6cb86;
+}
+.br-ribbon::before,.br-ribbon::after {
+  content:'';flex:1; height:12px; background:var(--br-ornament,none) center/100% 100% no-repeat;
+}
+.br-ribbon::after {transform:scaleX(-1)}
+.br-place {font-size:1.42em;margin:.18em 0}
+.br-result {display:flex;align-items:center;justify-content:center;gap:.32em;font-size:clamp(25px,3.2vw,45px);font-weight:bold;line-height:1.09;color:#ffcf77}
+.br-result::before,.br-result::after {content:'';flex:0 0 .76em;height:1.25em;background:var(--br-laurel,none) center/contain no-repeat}
+.br-result::after {transform:scaleX(-1)}
+.br-reason {font-size:1.12em}
+.battle-report .br-close {position:absolute;right:13px;top:10px;font-size:26px}
+.has-close .br-close {background:var(--br-close) center/21px auto no-repeat;font-size:0}
+.br-honours {
+  display:grid;grid-template-columns:46px minmax(0,1fr) 46px;align-items:center;gap:4px;
+  padding:12px clamp(12px,2.4vw,36px) 18px;text-align:center;touch-action:pan-y pinch-zoom;
+  border:1px solid #ba8451;border-image:var(--br-honours,none) 37.79% 7.16% fill / 40px 47px stretch;
+}
+.br-honours :is(h3,p),.br-award:last-child {grid-column:1/-1}
+.br-slide {display:flex;align-items:center;justify-content:center;gap:clamp(24px,4vw,52px);padding:10px 0 0}
+.br-art {width:clamp(108px,12vw,154px);flex:none;font-size:.8em;color:#d0b38b}
+.br-object {position:relative;width:100%;aspect-ratio:1}
+.br-object .trophy-room-badge-stars {display:flex;justify-content:center;top:auto;bottom:-4%;font-size:1.85em}
+.br-copy {min-width:0;text-align:left}
+.br-award-name {font-size:clamp(23px,2.75vw,39px);line-height:1.15}
+.br-level {display:block;color:#ffce7f}
+.br-copy .br-names {display:flex;gap:8px;flex-wrap:wrap;list-style:none;padding:0;margin-top:8px}
+.br-names li,.battle-report .br-done,.br-honours button {
+  border:1px solid #aa7c43;border-image:var(--br-button,none) 30.19% 5.42% fill / 12px stretch;
+  padding:7px 15px;text-align:center;
+}
+.br-names small {display:block}
+.br-honours button {padding:0;font-size:30px}
+.has-next .br-honours button {font-size:0}
+.has-next .br-honours button::before {content:'';display:block;height:24px;background:var(--br-next) center/contain no-repeat}
+.br-prev::before {transform:scaleX(-1)}
+.battle-report .br-stats {display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px;margin:12px 0 16px;text-align:center}
+.br-panel {min-width:0;border:1px solid #aa7c43;border-image:var(--br-panel,none) 18.84% 5.67% fill / 12px stretch;padding:9px 5px}
+.br-stats dt {font-size:.84em}
+.br-stats dd {font-size:1.58em;font-weight:bold}
+.br-columns {display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.br-columns .br-panel {padding:14px 22px}
+.br-columns h3,.br-person,.br-event {padding:6px 0;background:var(--br-line,none) bottom center/100% 2px no-repeat}
+.br-person,.br-event {display:flex;align-items:center;gap:12px;min-height:44px}
+.br-person::before,.br-event::before {content:'';flex:0 0 30px;height:36px;background:var(--shield,none) center/contain no-repeat}
+.br-event::before {flex-basis:20px;background-image:var(--br-star,none)}
+.br-person span {margin-left:auto;white-space:nowrap}
+.br-columns p {padding:10px 0}
+.br-fallen {text-align:center;font-style:italic}
+.br-log {margin-top:8px}
+.br-log summary {text-align:center;padding:10px 0}
+.br-log ol {padding-left:1.6em}
+.br-log li,.br-private p {margin:.45em 0}
+.br-foot {display:flex;align-items:center;justify-content:center;gap:1em;padding:8px 0 2px}
+.br-foot .br-done {min-width:118px}
+@media(max-width:840px) {
+  .battle-report .br-stats {grid-template-columns:repeat(4,minmax(0,1fr))}
+  .br-columns .br-panel {padding:12px 15px}
+}
+@media(max-width:660px) {
+  .br-frame {padding:8px;border-image-width:34px}
+  .br-head {padding:12px 12px 14px}
+  .br-head::before {inset:0;opacity:.4;background-size:auto 100%}
+  .battle-report .br-close {top:7px;right:7px}
+  .br-head .br-ribbon {margin:0 22px;font-size:.85em}
+  .br-place {font-size:1.12em}
+  .br-honours {padding:14px 7px;border-image-width:29px;grid-template-columns:44px minmax(0,1fr) 44px}
+  .br-honours .br-ribbon {font-size:.85em;letter-spacing:.07em;gap:4px}
+  .br-slide {flex-direction:column;gap:14px}
+  .br-copy {text-align:center;max-width:100%}
+  .br-copy .br-names {justify-content:center}
+  .battle-report .br-stats {display:flex;flex-wrap:wrap;gap:4px;margin:7px 0}
+  .br-stats .br-panel {flex:1 1 21%;padding:7px 3px}
+  .br-stats .br-panel:nth-child(n+5) {flex-basis:28%}
+  .br-stats dt {font-size:clamp(11px,3vw,15px)}
+  .br-stats dd {font-size:1.25em}
+  .br-columns {grid-template-columns:minmax(0,1fr);gap:8px}
+  .br-foot {padding:4px 0}
+}
