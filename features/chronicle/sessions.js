@@ -30,11 +30,11 @@ function setBannerPhase(value){
  })[item.tone])}
 }
 window.aleaSetBannerTimePhase=setBannerPhase;
-async function refreshActive(){
+async function refreshActive({signal,current}={}){
  if(!centralCampaignId){activeGameSession=null;window.aleaCurrentGameSessionId=null;return null}
  const campaignId=centralCampaignId;
- const rows=await dbJson('game_sessions?campaign_id=eq.'+encodeURIComponent(campaignId)+'&status=in.(active,paused)&select=id,campaign_id,title,adventure_name,session_date,status,started_at,ended_at,summary,started_by,ended_by&order=started_at.desc&limit=1');
- if(campaignId!==centralCampaignId)return null;
+ const rows=await dbJson('game_sessions?campaign_id=eq.'+encodeURIComponent(campaignId)+'&status=in.(active,paused)&select=id,campaign_id,title,adventure_name,session_date,status,started_at,ended_at,summary,started_by,ended_by&order=started_at.desc&limit=1',signal?{signal}:{});
+ if(campaignId!==centralCampaignId||signal?.aborted||(current&&!current()))return null;
  activeGameSession=rows?.[0]||null;window.aleaCurrentGameSessionId=activeGameSession?.status==='active'?activeGameSession.id:null;
  window.aleaAdventureFigures?.sessionChanged(campaignId, window.aleaCurrentGameSessionId);
  window.aleaRefreshChronicleEdition?.();
