@@ -36,6 +36,13 @@ it('shares only the selected prepared background and preserves discovery, figure
     expect(await query('select status from campaign_location_state')).toEqual([{status:'unknown'}]);
     expect(await query('select figures,revision from private.adventure_battle_preparations')).toEqual([{figures,revision:1}]);
     expect(await query('select fully_revealed from campaign_maps where id=$1',[overview])).toEqual([{fully_revealed:false}]);
+    const room=crypto.randomUUID();
+    await query("insert into campaign_map_areas values($1,$2,$3,$1,'rect','{\"x\":0,\"y\":0,\"width\":12,\"height\":12}',0)",[room,campaign,detail]);
+    await query("insert into campaign_location_state(campaign_id,location_id,status) values($1,$2,'unknown')",[campaign,room]);
+    await share();
+    expect((await plan(detail)).map(area=>area.status)).toEqual(['unknown']);
+    expect(await query('select status from campaign_location_state where location_id=$1',[room])).toEqual([{status:'unknown'}]);
+    await query('delete from campaign_map_areas where id=$1',[room]);
     await query('update campaign_map_settings set active_map_id=$1',[overview]);
     expect(await plan(detail)).toEqual([]);
     await query('update campaign_map_settings set active_map_id=$1',[detail]);

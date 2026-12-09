@@ -328,7 +328,7 @@ function renderBoard(v) {
     '<button class="btn primary" type="button" data-action="start-encounter" '+(v.busy||blocked?'disabled':'')+'>▶ Play · Starta strid</button>':'';
   const finishButton=v?.gm&&v.pausedEncounter?'<button class="btn" type="button" data-action="finish-paused-encounter" '+(v.busy?'disabled':'')+'>Avsluta pausad strid</button>':'';
   const setupButton=adventureCanManage()?'<button class="btn" type="button" data-action="prepare-battle-map">Öppna stridskarta</button>':'';
-  const content='<div data-map-controls></div>'+fightButton+finishButton+setupButton+companionPanel(v)+(v?.gm?'<section class="slcb-module"><button class="btn" type="button" data-objects-toggle aria-expanded="'+Boolean(v.objects?.active)+'">'+(v.objects?.active?'Avsluta objektredigering':'Objekt')+'</button><div data-object-panel></div></section><section class="slcb-module"><h3>Figurer</h3>'+toolPanel(v)+'</section>'+(v.session&&v.hexLoaded?hexPanel(v.hex):''):'');
+  const content='<div data-map-controls></div>'+finishButton+setupButton+companionPanel(v)+(v?.gm?'<section class="slcb-module"><button class="btn" type="button" data-objects-toggle aria-expanded="'+Boolean(v.objects?.active)+'">'+(v.objects?.active?'Avsluta objektredigering':'Objekt')+'</button><div data-object-panel></div></section><section class="slcb-module"><h3>Figurer</h3>'+fightButton+toolPanel(v)+'</section>'+(v.session&&v.hexLoaded?hexPanel(v.hex):''):'');
   const html=owner?slControlBoardHtml({open:boardOpen,panelId:'adventureFigurePanel',toggle:'aleaAdventureFigures.toggle()',context,panel:boardOpen?content:''}):'<div data-map-controls></div>'+companionPanel(v);
   if(board.htmlSignature!==html){
     const hexExpanded=board.querySelector('.hex-settings details')?.open;

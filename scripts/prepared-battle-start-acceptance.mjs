@@ -159,6 +159,7 @@ try{
     sl.gate.hold=false;await retry.click();
     const play=sl.page.locator('[data-action=start-encounter]');
     await play.waitFor();assert.equal(await play.isDisabled(),true);
+    assert.equal(await play.locator('..').locator('h3').innerText(),'Figurer');
     // Deliver the superseded read after the newer result.
     for(const stale of sl.gate.pending)await stale.fulfill({headers:{'Access-Control-Allow-Origin':'*'},json:[]}).catch(()=>{});
     sl.gate.pending=[];sl.gate.hold=true;
