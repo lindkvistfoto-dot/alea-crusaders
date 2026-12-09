@@ -3682,6 +3682,9 @@ async function advanceCampaignDay(withRest){
  }catch(e){alert('Kunde inte starta ny dag: '+e.message)}
 }
 let adventureRequestedMap=null, adventurePlayerPreview=false, adventurePreviousMap=null, adventurePreviousCamera=null, adventureReadVersion=0, adventureLoading=false, adventureFailedMapId=null, adventureProjectionUrl='', adventureProjectionTag='', adventureKnownMarkers=[];
+function isAdventurePlayerRaster(map){
+ return !adventureCanManage() && !!adventureProjectionUrl && activeCampaignMap?.id===map?.id && map?.image_url===adventureProjectionUrl;
+}
 function adventureCanManage(){return canManageCampaignMaps()&&!adventurePlayerPreview}
 async function toggleAdventurePreview(){
  if(!canManageCampaignMaps())return;
@@ -4061,7 +4064,7 @@ async function activateViewedMap(){
 }
 async function revealEntireViewedMap(){
  if(!adventureCanManage()||!activeCampaignMap)return;
- let ok=await askConfirm('Lås upp hela kartan',`Alla kopplade platser på ${activeCampaignMap.name||'kartan'} sätts till Utforskad. Du kan sedan ändra tillbaka status på enskilda rum.`,'Lås upp');
+ let ok=await askConfirm('Utforska kopplade platser',`Alla kopplade platser på ${activeCampaignMap.name||'kartan'} sätts till Utforskad. Du kan sedan ändra tillbaka status på enskilda rum.`,'Utforska platser');
  if(!ok)return;
  try{
   let mapId=activeCampaignMap.id;
@@ -4646,7 +4649,7 @@ function renderMapPanel(){
  let maskId='fogMask_'+String(activeCampaignMap.id||'map').replace(/[^a-zA-Z0-9_-]/g,'');
  // The server raster already hides unknown pixels and softens known regions.
  // Keep the conservative overlay for anything other than that exact raster.
- const manager=adventureCanManage(),protectedRaster=!manager&&imageUrl&&imageUrl===adventureProjectionUrl;
+ const manager=adventureCanManage(),protectedRaster=isAdventurePlayerRaster(activeCampaignMap);
  const fog=manager?campaignMapAreas.length:!protectedRaster;
  let maskShapes=campaignMapAreas.map(a=>mapFogMaskShape(a)).join('');
  let hitShapes=campaignMapAreas.map(a=>mapAreaHitSvg(a)).join('');

@@ -210,7 +210,8 @@ function renderPieces(v, landingId) {
   for(const el of remaining.values())el.remove();
 }
 function toolPanel(v) {
-  if (v.session===undefined) return '<p>Läser spelmötet…</p>';
+  if (v.session===undefined) return '<p role="status">'+(v.sessionReadFailed?'Spelmötet kunde inte läsas.':'Läser spelmötet…')+'</p>'+
+    '<button type="button" class="btn" data-action="retry-session">Läs spelmötet igen</button>';
   if (!v.session) return '<p>Starta eller återuppta ett spelmöte för att placera figurer.</p><button class="btn" type="button" data-action="session">Öppna Spelmöte</button>';
   const choices=sources(v.category,v.campaign);
   if (!choices.some(r=>r[sourceField(r)]===v.choice)) v.choice=choices[0]?.[sourceField(choices[0])];
@@ -319,8 +320,11 @@ function renderBoard(v) {
     ?'<p role="status">Dolda fiender slår inte initiativ. Visa dem före Play om de ska agera i första rundan.</p>'+
       (v.draftMode?'<button class="btn" type="button" data-action="reveal-draft-enemies" '+(v.busy?'disabled':'')+'>Visa dolda fiender ('+hiddenEnemyCount+')</button>':'')
     :'';
+  const shareBackground=v?.gm&&v.draftMode&&v.draft&&v.map.id===campaignActiveMapId&&v.map.player_visible&&
+    (!v.map.fully_revealed||!v.draft.background_shared)
+    ?'<button class="btn" type="button" data-action="share-background" '+(v.busy?'disabled':'')+'>Dela stridsbakgrunden</button>':'';
   const fightButton=v?.gm && v.ready && v.session && !v.encounter && !v.pausedEncounter && v.grid ?
-    selectScene+hiddenNotice+(blocked?'<p role="status">'+escAttr(blocked)+'</p>':'')+
+    selectScene+shareBackground+hiddenNotice+(blocked?'<p role="status">'+escAttr(blocked)+'</p>':'')+
     '<button class="btn primary" type="button" data-action="start-encounter" '+(v.busy||blocked?'disabled':'')+'>▶ Play · Starta strid</button>':'';
   const finishButton=v?.gm&&v.pausedEncounter?'<button class="btn" type="button" data-action="finish-paused-encounter" '+(v.busy?'disabled':'')+'>Avsluta pausad strid</button>':'';
   const setupButton=adventureCanManage()?'<button class="btn" type="button" data-action="prepare-battle-map">Öppna stridskarta</button>':'';
@@ -376,6 +380,7 @@ document.getElementById('adventureZoomPreset').addEventListener('change',e=>{zoo
 function close(resetSetup=true) {
   if(resetSetup){battleSetup.close();separateMaps.clear();}
   cancel();
+  view?.sessionRead?.abort();
   clearInterval(view?.encounterTimer);
   releaseSeparateBoard(view);
   view?.hexLayer.destroy();view?.objects?.destroy();
@@ -549,17 +554,31 @@ function sessionChanged(campaign,id) {
   cancel();notice();releaseSeparateBoard(v);v.hexLoaded=false;v.draft=null;v.draftMode=false;v.draftError=false;v.session=id;v.modeReading=null;v.modeEncounters=null;v.encounter=null;v.pausedEncounter=null;v.gathered=false;setHex(v,null);v.pending=null;v.busy=false;v.ready=false;v.rows=[];v.layer.removeAttribute('data-gm');
   renderPieces(v);renderBoard(v);v.reading=readRows(v);
 }
-async function refresh() {
+async function refresh(retry=false) {
   const v=view;if(!v)return;
+  if(v.sessionRead&&!retry)return;
+  v.sessionRead?.abort();
+  const attempt=new AbortController();
+  v.sessionRead=attempt;
+  v.sessionReadFailed=false;
+  const current=()=>view===v&&v.campaign===centralCampaignId&&v.sessionRead===attempt;
   const previous=v.session;
+  const timeout=setTimeout(()=>attempt.abort(),10000);
   try {
-    const session=await window.aleaReadAdventureSession();
-    if(view!==v)return;
+    const session=await window.aleaReadAdventureSession({current,signal:attempt.signal});
+    if(!current())return;
+    attempt.signal.throwIfAborted();
     sessionChanged(v.campaign,session?.status==='active'?session.id:null);
     if(previous===v.session && !v.busy) await readRows(v);
     else await v.reading;
   } catch(error) {
-    if(view===v){sessionChanged(v.campaign,null);notice('Spelmötet kunde inte läsas. '+error.message);}
+    if(!current())return;
+    v.sessionReadFailed=true;
+    renderBoard(v);
+    notice('Spelmötet kunde inte läsas. '+error.message);
+  } finally {
+    clearTimeout(timeout);
+    if(v.sessionRead===attempt)v.sessionRead=null;
   }
 }
 function stopPress() {
@@ -852,11 +871,29 @@ board.addEventListener('click',async e=>{
     return;
   }
   if(!action||!v?.gm)return;
+  if(action==='retry-session'){void refresh(true);return;}
   if(action==='session'){window.openGameSessionPanel();return;}
   if(!ready(v))return;
   if(action==='finish-paused-encounter'){
     const id=v.pausedEncounter;if(!id)return;
     try{await finishPausedEncounter(v);}catch(error){notice(error.message);}
+    return;
+  }
+  if(action==='share-background'){
+    const session=v.session;
+    const current=()=>view===v&&v.session===session&&v.campaign===centralCampaignId&&v.map.id===campaignActiveMapId&&adventureCanManage();
+    if(!v.draftMode||!v.draft||!current())return;
+    if(!await askConfirm('Dela stridsbakgrunden', 'Visa hela bakgrundsbilden för '+v.map.name+' i strid? På en karta utan utforskningsområden visas bilden också vid utforskning under detta spelmöte. Dolda figurer förblir dolda.', 'Dela bakgrunden')||!current()||v.busy)return;
+    v.busy=true;renderBoard(v);
+    try{
+      await draftRpc('share_prepared_battle_background',{p_campaign:v.campaign,p_session:session,p_map:v.map.id});
+      if(!current())return;
+      const map=campaignMaps.find(row=>row.id===v.map.id);
+      if(map)map.fully_revealed=true;
+      v.map.fully_revealed=true;
+      await readRows(v);
+    }catch(error){if(current())notice('Kunde inte dela stridsbakgrunden. '+error.message);}
+    finally{if(view===v&&v.session===session){v.busy=false;renderBoard(v);}}
     return;
   }
   if(action==='start-encounter'){
