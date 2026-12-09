@@ -23,3 +23,13 @@ Spelaren och SL:s spelarpreview använder samma projektion. Tillhörighet för a
 ## Mästerskapsprov
 
 `scripts/adventure-figures-visual.mjs` använder en isolerad spelsession i DEV-preview, publicerade HERMES-bilder för Astrid, Lyra och Evalin och en kalibrerad karta. Testet körs med mus och pekinmatning. Underlaget finns i GitHub Actions-artefakten **living-hex-desktop-mobile** och innehåller skärmbilder samt korta kartinspelningar när FFmpeg finns tillgängligt. PostgreSQL-testen provar den faktiska migrationen, en spärrad dörrpassage, positionskonflikter, budget, kartbehörighet och spelarprojektion.
+
+## Terräng i den inbäddade stridskartan
+
+I överblicksläget följer en kort glimt den sammanhängande terrängens ytterkant. Den röda konturen markerar hinder och den streckade guldfärgade konturen svår terräng. Kartan syns mellan glimtarna. Med standardinställningarna varar varje glimt ungefär två sekunder och återkommer efter 8,4 sekunder. En gångbar öppning mitt i ett område får en egen kontur.
+
+När den aktiva deltagaren väljer **Förflyttning** ligger markeringarna kvar tills valet avslutas. Ett kryss markerar blockerad terräng och en tvåa markerar dubbel stegkostnad. Befintliga markeringar för räckvidd, valbar destination och planerad väg används fortfarande. En ruta utanför räckvidden kan vara fri terräng. Vid flygning följer tecknen stridsmotorns undantag för terräng. Väggar och faktiska golvhinder förblir spärrade.
+
+Visningen använder kartans befintliga hexgeometri och samma klippning för spelarens upptäckta områden. Den arbetar lokalt med terräng som klienten redan har fått. Exempelvis kan SL ha information om privata golvytor och objekt som saknas hos spelaren. Inga nya kartuppgifter skickas. Redigeringsläget i Kartakademin och reglerna för förflyttning är oförändrade.
+
+Reglaget för sken styr glimtens intensitet. Noll döljer glimten. Med reducerad rörelse eller noll animationsintensitet visas bara tunna konturer i överblicken. Förflyttningens tecken fungerar i alla lägen.

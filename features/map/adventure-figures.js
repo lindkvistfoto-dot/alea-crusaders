@@ -5,6 +5,7 @@ import {readPanelTurn,renderAdventurePanels} from './adventure-panels.js';
 import {campaignEncounterQuery,desktopMapModes,isGatheredBattle} from './adventure-mode-status.js';
 import {createObjectEditor} from './object-library.js';
 import './adventure-figures.css';
+import './terrain-shimmer.css';
 import {adventureOverviewMarker} from './adventure-overview-marker.js';
 import {defaults,hexPanel,landFigure,livingHexLayer} from './living-hex.js';
 import { adventureCell, adventureGrid, hexCenter, nearestHex, adventureRoute } from './adventure-hex.js';

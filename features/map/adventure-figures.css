@@ -217,9 +217,8 @@ html.adventure-tactical-overlay {overflow:hidden;color-scheme:normal}
 .adventure-tactical-overlay[data-stacked] #combatPage .combat-board-wrap {order:-1;width:100%}
 .adventure-tactical-overlay:not([data-stacked]) #combatPage :is(.combat-left-column,.combat-center-column){display:flex;flex-direction:column}
 .adventure-tactical-overlay .combat-map-svg {touch-action:none}
-/* Terrain patterns are non-interactive SVG artwork under the original hit
-   polygons. Movement planning, targets and active TUR keep their styles. */
-.adventure-tactical-overlay .combat-map-svg .combat-hex:not(.move-reachable):not(.move-origin):not(.move-preview):not(.yellow-brick-road):not(.hex-trigger-selected):not(.gm-placement-hex) {
+/* Leave ordinary cells clear. Preserve movement restrictions and action previews. */
+.adventure-tactical-overlay .combat-map-svg .combat-hex:not(.adventure-show-blocked):not(.move-reachable):not(.move-origin):not(.move-preview):not(.yellow-brick-road):not(.hex-trigger-selected):not(.gm-placement-hex) {
   fill:transparent;stroke:#8d806b;stroke-opacity:.55;stroke-width:1;
 }
 

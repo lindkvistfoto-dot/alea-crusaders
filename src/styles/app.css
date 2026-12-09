@@ -2015,17 +2015,6 @@ body:not(.editing) #skilltable .skill-roll-btn{
 .combat-hex.move-blocked{
  cursor:not-allowed;
 }
-.combat-hex.adventure-floor-blocked{
- fill:transparent;stroke:rgba(225,156,132,.72);stroke-width:1.15;stroke-dasharray:4 4;
-}
-
-/* Tactical restrictions stay visible without covering the illustration. */
-.combat-hex.adventure-blocked-terrain{fill:transparent}
-.combat-hex.adventure-show-blocked{
- stroke:rgba(225,156,132,.72);stroke-width:1.15;stroke-dasharray:4 4;
-}
-
-
 /* v0.33.3 — halv förflyttning behåller handling */
 .combat-hex.move-reachable.move-action-kept{
  fill:rgba(64,178,89,.38);

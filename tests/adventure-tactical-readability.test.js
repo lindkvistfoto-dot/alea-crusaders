@@ -8,14 +8,15 @@ const cell={x:22,y:40},size=42;
 const player=adventureTacticalReadability({isPlayerFigure:(figure,character)=>figure==='fig'&&character==='pc'});
 
 describe('embedded tactical map presentation',()=>{
- it('distinguishes blocked/difficult even without color and ignores ordinary terrain',()=>{
-  const svg=player.definitions(size);
-  expect(svg).not.toContain('adventure-combat-terrain-blocked');
-  expect(svg).toContain('<circle');
-  expect(player.terrain({movement_mode:'blocked'},false,vertices)).toBe('');
-  expect(player.terrain({movement_mode:'difficult'},true,vertices)).toBe('');
-  expect(player.terrain({movement_mode:'difficult'},false,vertices)).toContain('url(#adventure-combat-terrain-difficult)');
-  expect(player.terrain({movement_mode:'free'},false,vertices)).toBe('');
+ it('reads current shared preferences when the board is redrawn',()=>{
+  const context={glow:0,motion:0},view=adventureTacticalReadability(context);
+  const fields={blocked:[],difficult:[{q:0,r:0,x:0,y:0}]},grid={size:10,xPitch:Math.sqrt(3)*10};
+  expect(view.terrainOverlay(fields,grid,false)).toBe('');
+  expect(view.terrainOverlay(fields,grid,true)).toContain('terrain-marks');
+  context.glow=65;
+  expect(view.terrainOverlay(fields,grid,false)).toContain('terrain-still');
+  context.motion=80;
+  expect(view.terrainOverlay(fields,grid,false)).toContain('terrain-ambient');
  });
  it('outlines existing footprint polygons with no fill, but never replaces the gold turn or draws hidden actors',()=>{
   const hexes=[vertices,vertices],s=player.outline(pc,hexes,false);
@@ -58,12 +59,12 @@ describe('embedded tactical map presentation',()=>{
   expect(camera).toContain("if(el.tagName!=='defs')group.append(el)");
   expect(camera).toContain("group.setAttribute('clip-path','url(#encounter-discovery)')");
   expect(context).toContain("row.id===instanceId&&row.character_id===characterId");
-  expect(render).toContain('terrainPatterns.join(\'\')+terrain+roadLine');
+  expect(render).toContain('const terrain=hexes+(readability?.terrainOverlay(fields,g,!!planningActor)');
   expect(render).toContain('footprintVisual+turnHalo+visual+turnBadge+flightBadge+status');
   expect(render).toContain('movementHitTargets');
-  expect(render).toContain("if(planningActor)cls.push('adventure-show-blocked')");
-  const css=read('src/styles/app.css');
-  expect(css).toContain('.combat-hex.adventure-blocked-terrain{fill:transparent}');
-  expect(css).toMatch(/\.combat-hex\.adventure-show-blocked\{[^}]*stroke-dasharray/);
+  expect(render).toContain("if(kind==='blocked'&&planningActor&&inside)cls.push('adventure-show-blocked')");
+  const css=read('features/map/terrain-shimmer.css');
+  expect(css).toContain('pointer-events:none');
+  expect(css).toMatch(/\.combat-hex\.adventure-show-blocked[^{]*\{[^}]*stroke-dasharray/);
  });
 });

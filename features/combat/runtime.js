@@ -5462,22 +5462,23 @@ function renderCombatMap(){
    {center_q:currentMagic.source_data.area_center.q,center_r:currentMagic.source_data.area_center.r,
     effect_id:combatEffectRegistry.find(d=>d.code==='area_beskyddare'&&d.active)?.id,
     parameters:combatBeskyddareAreaParameters(currentMagic.source_data,currentMagic.id)}:null;
- const terrainPatterns=[];
- const terrain=cells.map(cell=>{
+ const fields={blocked:[],difficult:[]};
+ const overfly=!!(readability&&planningActor&&combatFlightCapabilities(planningActor).ignore_terrain);
+ const hexes=cells.map(cell=>{
   const cls=['combat-hex'];
   const moveCost=reachable.get(cell.key);
-  if(cell.movement_mode==='difficult')cls.push('difficult');
-  if(cell.movement_mode==='blocked')cls.push('move-blocked');
-  if(planningActor&&cell.adventure_movement_blocked)cls.push('adventure-floor-blocked');
   const wall=combatTerrainIsWall(cell);
+  const kind=readability?readability.terrainKind(cell,wall,overfly):cell.movement_mode;
+  if(kind==='difficult')cls.push('difficult');
+  if(kind==='blocked')cls.push('move-blocked');
   if(wall)cls.push('wall');
-  if(readability&&(wall||cell.movement_mode==='blocked')){
-   cls.push('adventure-blocked-terrain');
-   if(planningActor)cls.push('adventure-show-blocked');
-  }
-  if(readability){
-   const pattern=readability.terrain(cell,wall,combatHexPoints(cell.x,cell.y,g.size*.97));
-   if(pattern)terrainPatterns.push(pattern);
+  if(readability&&kind){
+   // The geometry includes a margin of off-board cells. Its clipped floor
+   // must not produce an artificial glowing ring around the entire map.
+   const inside=cell.x>0&&cell.x<g.width&&cell.y>0&&cell.y<g.height;
+   if(inside)fields[kind].push(cell);
+   if(!planningActor||!inside)cls.push('terrain-rest');
+   if(kind==='blocked'&&planningActor&&inside)cls.push('adventure-show-blocked');
   }
   if(cell.sight_mode==='obscuring')cls.push('sight-obscuring');
   if(cell.sight_mode==='blocked')cls.push('sight-blocked');
@@ -5490,7 +5491,8 @@ function renderCombatMap(){
   const triggerSelected=combatHexTriggerSelected.includes(cell.key);
   if(combatHexTriggerPlacement)cls.push('hex-trigger-selectable');
   if(triggerSelected)cls.push('hex-trigger-selected');
-  const reachText=cell.adventure_movement_blocked?' · Blockerad':moveCost!=null
+  const terrainLabel=readability?(kind==='blocked'?'blockerad':kind==='difficult'?'svår (två steg)':'fri'):cell.movement_mode;
+  const reachText=moveCost!=null
    ?' · kostnad '+moveCost+(combatDestinationKeepsAction(actor,moveCost)?' · handling kvar':' · full rörelse')
    :'';
   const occupied=mapActors.some(row=>String(row.id)!==String(planningActor?.id||'')&&combatFootprintCells(row).some(pos=>pos.q===cell.q&&pos.r===cell.r));
@@ -5502,8 +5504,9 @@ function renderCombatMap(){
   const click=combatHexTriggerPlacement?'onclick="combatHexTriggerPick(event,'+cell.q+','+cell.r+')"':gmPlaceMode?'onclick="combatChooseGmHex(event,'+cell.q+','+cell.r+')"':battlefieldObjectPlaceMode?'onclick="combatPlaceBattlefieldObject(event,'+cell.q+','+cell.r+')"':battlefieldPlaceMode?'onclick="combatApplyBattlefieldPreset(event,'+cell.q+','+cell.r+')"':spellAreaMode?'onclick="combatSetMagicAreaCenter(\''+actor.id+'\','+cell.q+','+cell.r+','+(Number(currentMagic.source_data.area_radius)||0)+')"':
    areaMode?'onclick="combatChooseAreaCenter(event,'+cell.q+','+cell.r+')"':
    clickable?'onclick="previewCombatMovementToHex(event,'+cell.q+','+cell.r+')"':'';
-  return '<polygon class="'+cls.join(' ')+'" data-q="'+cell.q+'" data-r="'+cell.r+'" data-move-cost="'+(moveCost==null?'':moveCost)+'" '+click+' points="'+combatHexPoints(cell.x,cell.y,g.size*.97)+'"><title>Hex '+cell.q+','+cell.r+' · rörelse '+cell.movement_mode+' · sikt '+cell.sight_mode+reachText+(occupied?' · upptagen':'')+(combatHexTriggerPlacement?' · välj för händelseutlösare':'')+(triggerSelected?' · vald för händelseutlösare':'')+'</title></polygon>'
+  return '<polygon class="'+cls.join(' ')+'" data-q="'+cell.q+'" data-r="'+cell.r+'" data-move-cost="'+(moveCost==null?'':moveCost)+'" '+click+' points="'+combatHexPoints(cell.x,cell.y,g.size*.97)+'"><title>Hex '+cell.q+','+cell.r+' · rörelse '+terrainLabel+' · sikt '+cell.sight_mode+reachText+(occupied?' · upptagen':'')+(combatHexTriggerPlacement?' · välj för händelseutlösare':'')+(triggerSelected?' · vald för händelseutlösare':'')+'</title></polygon>'
  }).join('');
+ const terrain=hexes+(readability?.terrainOverlay(fields,g,!!planningActor)||'');
  // Visual guide only: the exact server-validated route, never a straight shortcut.
  const roadPoints=previewRoute&&planningActor
   ?[{q:Number(planningActor.q)||0,r:Number(planningActor.r)||0},...previewRoute.path]
@@ -5591,7 +5594,7 @@ function renderCombatMap(){
  const image=combatRuntimeMapUrl
   ?'<image class="combat-map-background" href="'+escAttr(combatRuntimeMapUrl)+'" x="0" y="0" width="'+g.width+'" height="'+g.height+'" preserveAspectRatio="none"/>'
   :'';
- return '<svg class="combat-map-svg'+(combatMapView.zoom>1.001?' zoomed':'')+'" viewBox="'+mapView.x+' '+mapView.y+' '+mapView.width+' '+mapView.height+'" preserveAspectRatio="xMidYMid meet" aria-label="Hexkarta med bakgrund" onwheel="combatMapWheel(event)" ontouchstart="combatMapTouchGate(event)" ontouchmove="combatMapTouchGate(event)" onpointerdown="combatMapPointerDown(event)" onpointermove="combatMapPointerMove(event)" onpointerup="combatMapPointerEnd(event)" onpointercancel="combatMapPointerEnd(event)" ondblclick="combatMapDoubleClick(event)">'+combatMiniatureDefs()+(readability?.definitions(g.size)||'')+image+terrainPatterns.join('')+terrain+roadLine+areasOverlay+battlefieldObjectsOverlay+tokens+movementHitTargets+'</svg>'
+ return '<svg class="combat-map-svg'+(combatMapView.zoom>1.001?' zoomed':'')+'" viewBox="'+mapView.x+' '+mapView.y+' '+mapView.width+' '+mapView.height+'" preserveAspectRatio="xMidYMid meet" aria-label="Hexkarta med bakgrund" onwheel="combatMapWheel(event)" ontouchstart="combatMapTouchGate(event)" ontouchmove="combatMapTouchGate(event)" onpointerdown="combatMapPointerDown(event)" onpointermove="combatMapPointerMove(event)" onpointerup="combatMapPointerEnd(event)" onpointercancel="combatMapPointerEnd(event)" ondblclick="combatMapDoubleClick(event)">'+combatMiniatureDefs()+image+terrain+roadLine+areasOverlay+battlefieldObjectsOverlay+tokens+movementHitTargets+'</svg>'
 }
 
 /* Presentation only. Saved damage and turn receipts are authoritative; do not
@@ -6745,6 +6748,7 @@ function combatMovementPanelHtml(){
  return '<section class="combat-mini-attack combat-action-placeholder combat-movement-panel" aria-label="Förflyttning">'+
   '<div class="combat-action-placeholder-label"><span aria-hidden="true">➜</span><b>Förflyttning</b></div>'+
   '<p class="combat-action-placeholder-copy">'+escAttr(destination)+' · kvar '+escAttr(remaining)+'</p>'+
+  (globalThis.aleaAdventureTacticalReadability?.terrainKey(combatFlightCapabilities(actor).ignore_terrain)||'')+
   '<div class="combat-action-confirm">'+
    '<button type="button" class="btn combat-confirm-movement" onclick="combatMovementButton(event,\''+escAttr(actor.id)+'\')"'+
    (!cost?' disabled':'')+'>Bekräfta förflyttning</button>'+
