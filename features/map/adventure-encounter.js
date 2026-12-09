@@ -1,3 +1,4 @@
+import {frameReports,healthMonitor,mergeIndicators} from './encounter-health.js';
 import {installPlayerTurns} from './adventure-player-turns.js';
 import {frameTrace} from './adventure-direct.js';
 import {encounterStream,liveTravel,liveDice} from './adventure-live.js';
@@ -429,8 +430,30 @@ export async function enterEmbeddedEncounter(){
   const travel=liveTravel({reduced,motion:()=>context.motion});
   const dice=liveDice(document.getElementById('combatDiceLayer'),reduced);
   let roster=new Map(),stream,refreshTimer,readyForLive=false;
-  const rpc=(name,body)=>original('rpc/'+name,{method:'POST',headers,body:JSON.stringify(body)});
+  const reports=frameReports(),monitor=healthMonitor();
+  let healthTimer,retryTimer,retries=0,refreshBoard=()=>{},generation=0,legacyUntil=0,lastCheck=0;
+  // Count actual REST requests made by this frame, including retries.
+  const resources=new PerformanceObserver(list=>{
+    for(const entry of list.getEntries())if(entry.name.startsWith(SUPABASE_URL+'/rest/v1/'))reports.request();
+  });
+  resources.observe({type:'resource',buffered:true});
+  const rpc=(name,body)=>{
+    return original('rpc/'+name,{method:'POST',headers,body:JSON.stringify(body),
+      ...(name.startsWith('encounter_')?{signal:AbortSignal.timeout(6000)}:{})});
+  };
+  function publishHealth(clear=false){
+    if(!context.gm)return;
+    const detail=clear?null:{...monitor.snapshot(),campaign:centralCampaignId,user:supabaseSession?.user?.id};
+    window.aleaEncounterHealth=detail;
+    window.parent.dispatchEvent(new window.parent.CustomEvent('alea-encounter-health',{detail}));
+  }
+  function stopHealth(){
+    generation++;reports.board(false);clearInterval(healthTimer);clearTimeout(retryTimer);reports.fail();
+    monitor.clear();publishHealth(true);
+  }
+  window.addEventListener('pagehide',stopHealth);
   const turns=installPlayerTurns(context,rpc,{
+    receive:monitor.cue,receipt:monitor.receipt,status:monitor.status,healthy:()=>reports.healthy,reload:()=>refreshBoard(),
     url:SUPABASE_URL,key:SUPABASE_KEY,token:()=>supabaseSession?.access_token||'',user:()=>supabaseSession?.user?.id
   });
   if(context.gm){
@@ -447,7 +470,68 @@ export async function enterEmbeddedEncounter(){
     // A background reload temporarily clears activeCombat and map metadata.
     // Position incoming cues against the SVG that is still on screen.
     let melee,displayGrid,displayRound,pendingTurn,lastReload=-Infinity;
-    const losses=new Map(),trace=frameTrace();
+    const losses=new Map(),trace=frameTrace(e=>{if(readyForLive&&context.active&&context.presented)reports.frame(e);});
+    let tags={},indicators=[],lastFigures='',lastArtCheck=0;
+    const scope=new URLSearchParams(context.scope);
+    const field=k=>scope.get(k)?.replace(/^eq\./,'');
+    const figures=()=>context.visibleFigures().filter(x=>!String(x).startsWith('summon:'));
+    const fallback=e=>[404,405].includes(e.status)||/Could not find the function/.test(e.message);
+    window.aleaEncounterRendered=ok=>reports.board(ok);
+    window.aleaEncounterHealthy=()=>reports.healthy&&Date.now()-lastCheck<30000;
+    window.aleaRetryEncounter=()=>{
+      reports.board(false);reports.fail();clearTimeout(retryTimer);
+      retryTimer=setTimeout(()=>{if(readyForLive&&context.active)refreshBoard();},Math.min(8000,500*2**Math.min(4,retries++)));
+    };
+    window.aleaReadEncounterBoard=async id=>{
+      if(id!==context.id||Date.now()<legacyUntil||!context.active)return null;
+      const epoch=generation,keys=figures(),oldRows=indicators;
+      let board;
+      try{
+        board=await rpc('encounter_board',{f:id,campaign:field('campaign_id'),game:field('session_id'),
+          board_map:field('map_id'),figures:keys,known:tags});
+      }catch(e){if(!fallback(e))throw e;legacyUntil=Date.now()+60000;return null;}
+      if(!board?.fight){
+        reports.fail();
+        if(board===null)void context.observeEncounter?.(null);
+        return null;
+      }
+      if(epoch!==generation||!context.active||JSON.stringify(keys)!==JSON.stringify(figures())){
+        throw new DOMException('Stridsvyn ändrades','TimeoutError');
+      }
+      indicators=mergeIndicators(oldRows,board);tags=board.tags;
+      summonPoses=new Map(board.poses.map(p=>[p.combatant_id,p.image_path]));
+      refreshArt(board.actors);lastFigures=JSON.stringify(keys);lastCheck=Date.now();
+      lastArtCheck ||= lastCheck;retries=0;clearTimeout(retryTimer);
+      return {...board,indicators};
+    };
+    async function readSync(after){
+      const epoch=generation;
+      if(Date.now()>=legacyUntil){
+        const sent=reports.prepare();
+        try{
+          const batch=await rpc('encounter_sync',{f:context.id,after_revision:after,report:sent.report});
+          if(epoch!==generation||!context.active)return null;
+          if(batch?.turns){
+            sent.finish(batch);
+            if(readyForLive){
+              void turns.accept(batch.turns);
+              if(lastFigures!==JSON.stringify(figures()))refreshBoard();
+              // Periodically check art and encounter closure even without signals.
+              if(Date.now()-lastArtCheck>25000){lastArtCheck=Date.now();lastCheck=0;void combatPollPlayerView().finally(()=>{lastCheck=Date.now();});}
+            }
+            return batch;
+          }
+          reports.fail();
+          if(batch===null&&readyForLive)void combatPollPlayerView();
+          legacyUntil=Date.now()+30000;
+        }catch(e){
+          reports.fail();
+          if(!fallback(e))throw e;
+          legacyUntil=Date.now()+60000;
+        }
+      }
+      return rpc('read_adventure_live',{p_encounter:context.id,p_after:after});
+    }
     window.aleaEncounterTiming=trace.api;
     const tokenFor=id=>document.querySelector('[data-token-id="'+CSS.escape(id)+'"]');
     function directMarker(event){
@@ -526,9 +610,9 @@ export async function enterEmbeddedEncounter(){
     };
     stream=encounterStream({
       id:context.id,url:SUPABASE_URL,key:SUPABASE_KEY,token:()=>supabaseSession?.access_token||'',
-      user:()=>supabaseSession?.user?.id,status:trace.status,turn:turns.refresh,ready:()=>readyForLive,
+      user:()=>supabaseSession?.user?.id,status:s=>{trace.status(s);reports.status(s);},turn:turns.refresh,ready:()=>readyForLive,
       available:()=>context.active&&!document.hidden,
-      read:after=>rpc('read_adventure_live',{p_encounter:context.id,p_after:after}),
+      read:readSync,
       deliver(event,source){
         if(!readyForLive||(event.actor&&!roster.has(event.actor))||(event.target&&!roster.has(event.target)))return false;
         const at=Date.now();
@@ -553,18 +637,21 @@ export async function enterEmbeddedEncounter(){
         if(painted)trace.record(event,source,at);
         return painted;
       },
-      reload(){
-        void turns.refresh();
-        clearTimeout(refreshTimer);
-        // Combine bursts without postponing reconciliation indefinitely.
-        const wait=Math.max(65,lastReload+1000-performance.now());
-        refreshTimer=setTimeout(()=>{
-          if(!readyForLive||!context.active)return;
-          lastReload=performance.now();
-          void combatPollPlayerView(true);
-        },wait);
-      }
+      reload(){if(!reports.healthy)void turns.refresh();refreshBoard();}
     });
+    refreshBoard=()=>{
+      if(refreshTimer)return;
+      refreshTimer=setTimeout(()=>{
+        refreshTimer=null;
+        if(!readyForLive||!context.active)return;
+        lastReload=performance.now();
+        void combatPollPlayerView(true);
+      },Math.max(45,lastReload+400-performance.now()));
+    };
+    window.addEventListener('pagehide',()=>{refreshTimer=null;});
+    const recover=()=>{if(readyForLive&&context.active){void stream.refresh();refreshBoard();}};
+    window.addEventListener('online',recover);
+    window.addEventListener('pageshow',e=>{if(e.persisted&&context.active)void resume();});
     document.addEventListener('visibilitychange',()=>{
       if(document.hidden){dice.clear();travel.clear();}
       else if(readyForLive){void stream.refresh();void combatPollPlayerView(true);}
@@ -873,7 +960,7 @@ export async function enterEmbeddedEncounter(){
     resize.observe(document.getElementById('combatBody'));
     window.addEventListener('pagehide',()=>resize.disconnect(),{once:true});
   }
-  const suspend=()=>{turns.stop();readyForLive=false;stream?.stop();clearTimeout(refreshTimer);travel.clear();dice.clear();combatStopPlayerSync();combatHideInitiativeLegend();combatClearDiceTag();combatFadeInitiativeDice();document.getElementById('combatPage').classList.add('hidden');};
+  const suspend=()=>{stopHealth();turns.stop();readyForLive=false;stream?.stop();clearTimeout(refreshTimer);refreshTimer=null;travel.clear();dice.clear();combatStopPlayerSync();combatHideInitiativeLegend();combatClearDiceTag();combatFadeInitiativeDice();document.getElementById('combatPage').classList.add('hidden');};
   async function readRestartedResources(fight){
     if(fight.settings?.kandra_retry!==true || typeof chars==='undefined')return;
     const ids=new Set(combatants.filter(a=>a.source_type==='character').map(a=>a.source_id));
@@ -893,6 +980,7 @@ export async function enterEmbeddedEncounter(){
     }
   }
   const resume=async()=>{
+    if(context.gm){clearInterval(healthTimer);healthTimer=setInterval(()=>publishHealth(!context.active),1000);}
     document.getElementById('combatPage').classList.remove('hidden');
     if(stream)await Promise.race([stream.start(),new Promise(resolve=>setTimeout(resolve,1200))]);
     await Promise.all([loadMovementTerrain(),turns.start()]);

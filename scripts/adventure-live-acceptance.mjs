@@ -54,6 +54,13 @@ export async function verifyLiveEncounter(browser,origin,probe=null){
   async function open(gm,session=null){
     const ctx=await browser.newContext({viewport:{width:1440,height:900}});contexts.push(ctx);
     await ctx.route('**/*',r=>probe&&r.request().url().startsWith('https://wkiuyklzzroavclnsxna.supabase.co/rest/v1/')?r.continue():r.request().url().includes('dice-box.es.min.js')?r.fulfill({contentType:'text/javascript',body:'export default class DiceBox {}'}):new URL(r.request().url()).origin===origin?r.continue():r.abort());
+    if(probe?.faults&&!gm)await ctx.addInitScript(()=>{
+      const sockets=new Set();
+      window.WebSocket=class extends WebSocket{
+        constructor(...args){super(...args);sockets.add(this);this.addEventListener('close',()=>sockets.delete(this));}
+      };
+      window.disconnectProbe=()=>{for(const socket of sockets)socket.close();};
+    });
     await ctx.exposeFunction('fixtureRead',transport);
     if(probe?.dropCues&&!gm)await ctx.addInitScript(()=>{
       // Keep the real signal subscription and all HTTP reads. Suppress only
@@ -116,11 +123,11 @@ export async function verifyLiveEncounter(browser,origin,probe=null){
         if(SUPABASE_URL!=='https://wkiuyklzzroavclnsxna.supabase.co')throw Error('DEV only');
         window.dbJson=async(path,options={})=>{
           if(!['rpc/share_adventure_roll','rpc/read_adventure_live','rpc/move_adventure_combatant',
-            'combatants','combat_instances','combat_log'].includes(path.split('?')[0]))return window.fixtureRead(path,options);
+            'rpc/adventure_player_turn','rpc/read_adventure_eldsalamander_poses','rpc/encounter_sync','rpc/encounter_board','combatants','combat_instances','combat_log'].includes(path.split('?')[0]))return window.fixtureRead(path,options);
           const r=await fetch(SUPABASE_URL+'/rest/v1/'+path,{method:options.method||'GET',
             headers:{...options.headers,apikey:SUPABASE_KEY,'x-client-info':'alea-adventure-combat',
-              Authorization:'Bearer '+session.token,'Content-Type':'application/json'},body:options.body});
-          if(!r.ok)throw Error('DEV RPC '+r.status);
+              Authorization:'Bearer '+supabaseSession.access_token,'Content-Type':'application/json'},body:options.body});
+          if(!r.ok)throw Object.assign(Error('DEV RPC '+r.status),{status:r.status});
           const text=await r.text();return text?JSON.parse(text):null;
         };
         window.probeRequest=window.dbJson;

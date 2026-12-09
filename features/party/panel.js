@@ -165,6 +165,9 @@ export function createPartyPanel(mount, art, {opened=false, onStatus, onRead, on
     function refresh() {
       lamp.firstChild.src = art['LAMP_' + (person.colour || 'GREEN')];
       lamp.classList.toggle('unknown', !person.colour);
+      lamp.classList.toggle('sync-alert',Boolean(person.syncAlert));
+      lamp.classList.toggle('sync-offline',Boolean(person.offline));
+      lamp.title=person.statusLabel||'';
       lamp.setAttribute('aria-label', person.name + ' · ' + person.statusLabel);
       const unread = person.unread || 0;
       mail.hidden = !unread;
