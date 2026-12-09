@@ -25,7 +25,8 @@ function makeAuth(fetch,expiresIn=-30){
   SUPABASE_URL:'https://example.supabase.co',
   ALEA_SUPABASE_CONFIG:{endpoint:path=>'https://example.supabase.co'+path},
   SUPABASE_KEY:'publishable-test',
-  fetch,AbortSignal,
+  fetch,AbortSignal,crypto:globalThis.crypto,supabaseProfile:null,navigator:{locks:{request:(_key,fn)=>fn()}},
+  SUPABASE_SESSION_KEY:'test-session',localStorage:{getItem:()=>'test'},
   atob:s=>Buffer.from(s,'base64').toString('utf8')
  };
  scope.projectSession=()=>scope.supabaseSession;
@@ -116,10 +117,36 @@ describe('Supabase access-token renewal',()=>{
   expect(scope.supabaseProfile).toBeNull();
   expect(scope.supabaseSession.refresh_token).toBe('rotated');
  });
+ it('restores an older saved session when renewal fills in its missing user',async()=>{
+  const scope=makeAuth(async()=>makeResponse(200,{access_token:makeJwt(now()+3600),refresh_token:'rotated',user:{id:'user1'}}));
+  delete scope.supabaseSession.user;
+  expect(await scope.api.restoreSession()).toBe(true);
+  expect(scope.supabaseSession.user.id).toBe('user1');
+  expect(scope.supabaseSession.aleaLoginId).toBeTruthy();
+ });
  it('clears a definitively rejected refresh token',async()=>{
   const scope=makeAuth(async()=>makeResponse(400,{error_code:'refresh_token_not_found'}));
   expect(await scope.api.restoreSession()).toBe(false);
   expect(scope.supabaseSession).toBeNull();
+ });
+ it.each(['logout','account switch','rotation','rotation with late rejection'])('honors a concurrent %s when the old tab finishes',async scenario=>{
+  let finish;
+  const old=makeAuth(()=>new Promise(resolve=>{finish=resolve}));
+  let saved={...old.supabaseSession,aleaLoginId:'login-A'};
+  old.supabaseSession=saved;
+  old.projectSession=()=>saved;
+  const commits=[];
+  old.storeSession=value=>{commits.push(value);saved=value;old.supabaseSession=value};
+  const pending=old.api.freshSupabaseAccessToken();
+  const newer={...saved,access_token:makeJwt(now()+7200),refresh_token:'other-rotation'};
+  if(scenario==='logout')saved=null;
+  else if(scenario==='account switch')saved={...newer,aleaLoginId:'login-B',user:{id:'user2'}};
+  else saved=newer;
+  finish(scenario.includes('rejection')?makeResponse(400,{error_code:'refresh_token_not_found'}):
+      makeResponse(200,{access_token:makeJwt(now()+3600),refresh_token:'late'}));
+  if(scenario.startsWith('rotation'))await expect(pending).resolves.toBe(newer.access_token);
+  else await expect(pending).rejects.toThrow(/ändrats/);
+  expect(commits).toEqual([]);
  });
  it('shares one refresh among simultaneous saving requests',async()=>{
   let refreshes=0,writes=0;

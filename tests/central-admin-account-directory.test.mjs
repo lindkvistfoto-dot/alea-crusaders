@@ -161,7 +161,7 @@ it('preserves older campaign administration and clears directory before LIVE Aut
  expect(html).toContain("onclick=\"addCampaign()\"");
  expect(app).toContain('function saveCampaignEditor(id)');
  const start=app.indexOf('async function logoutUser(){');
- const auth=app.indexOf("authFetch('/auth/v1/logout'",start);
+ const auth=app.indexOf("fetch(ALEA_SUPABASE_CONFIG.endpoint('/auth/v1/logout')",start);
  expect(start).toBeGreaterThan(-1);
  expect(auth).toBeGreaterThan(start);
  expect(app.slice(start,auth)).toContain('clearAdminAccounts();');

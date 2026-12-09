@@ -19,17 +19,16 @@ function sessionBelongsToProject(session){
   return payload.iss===SUPABASE_URL+'/auth/v1';
  }catch(e){return false}
 }
+function parseStoredSession(value){
+ try{return JSON.parse(value)}catch{return null}
+}
 function projectSession(){
- try{
-  const scoped=JSON.parse(localStorage.getItem(SUPABASE_SESSION_KEY)||'null');
-  if(scoped&&sessionBelongsToProject(scoped))return scoped;
-  if(scoped)localStorage.removeItem(SUPABASE_SESSION_KEY);
-  const legacy=JSON.parse(localStorage.getItem('alea_supabase_session')||'null');
-  if(legacy&&sessionBelongsToProject(legacy)){
-   localStorage.setItem(SUPABASE_SESSION_KEY,JSON.stringify(legacy));
-   return legacy;
-  }
- }catch(e){}
+ const scoped=parseStoredSession(localStorage.getItem(SUPABASE_SESSION_KEY));
+ if(scoped&&sessionBelongsToProject(scoped))return scoped;
+ if(SUPABASE_SESSION_KEY!=='alea_supabase_session'){
+  const legacy=parseStoredSession(localStorage.getItem('alea_supabase_session'));
+  if(legacy&&sessionBelongsToProject(legacy))return legacy;
+ }
  return null;
 }
 window.aleaEquipmentArt?.configure(SUPABASE_URL);
@@ -162,37 +161,81 @@ function supabaseTokenExpiry(){
  }catch(e){}
  return Number(supabaseSession.expires_at)||0;
 }
+function newLoginId(){
+ return crypto.randomUUID?.()||crypto.getRandomValues(new Uint32Array(4)).join('-');
+}
+function sameLogin(a,b){
+ if(!a||!b||a.aleaLoginId!==b.aleaLoginId)return false;
+ if(a.user?.id&&b.user?.id)return a.user.id===b.user.id;
+ return !!a.aleaLoginId||a.refresh_token===b.refresh_token;
+}
+function sameSessionRevision(a,b){
+ return a===b||(sameLogin(a,b)&&a.access_token===b.access_token&&a.refresh_token===b.refresh_token);
+}
+// All tabs serialize the short local read/compare/write. Network waits never hold the lock.
+async function withSessionLock(action){
+ if(navigator.locks)return navigator.locks.request(SUPABASE_SESSION_KEY,action);
+ // An IndexedDB readwrite transaction also excludes other tabs on older browsers.
+ return new Promise((resolve,reject)=>{
+  const open=indexedDB.open('alea-session-lock',1);
+  open.onupgradeneeded=()=>open.result.createObjectStore('writers');
+  open.onerror=()=>reject(open.error);
+  open.onsuccess=()=>{
+   const db=open.result,tx=db.transaction('writers','readwrite');
+   let result,error;
+   tx.objectStore('writers').get(SUPABASE_SESSION_KEY).onsuccess=()=>{
+    try{result=action()}catch(e){error=e;tx.abort()}
+   };
+   tx.oncomplete=()=>{db.close();resolve(result)};
+   tx.onabort=()=>{db.close();reject(error||tx.error)};
+  };
+ });
+}
+function currentLogin(expected){
+ const saved=projectSession();
+ if(!sameLogin(expected,saved)||!sameLogin(expected,supabaseSession)){
+  throw new Error('Inloggningen har ändrats. Ladda om sidan.');
+ }
+ supabaseSession=saved;
+ return saved;
+}
 async function refreshSupabaseSession(){
- if(supabaseRefreshPromise)return supabaseRefreshPromise;
- supabaseRefreshPromise=(async()=>{
-  const previous=supabaseSession;
-  if(!previous?.refresh_token)throw new Error('Inloggningen har gått ut. Logga in igen.');
+ const previous=currentLogin(supabaseSession);
+ if(!previous.refresh_token)throw new Error('Inloggningen har gått ut. Logga in igen.');
+ if(sameSessionRevision(supabaseRefreshPromise?.session,previous))return supabaseRefreshPromise.promise;
+ const promise=(async()=>{
   const response=await authFetch('/auth/v1/token?grant_type=refresh_token',{
    method:'POST',signal:AbortSignal.timeout(8000),body:JSON.stringify({refresh_token:previous.refresh_token})
   });
   const fresh=await response.json().catch(()=>({}));
-  if(supabaseSession?.refresh_token!==previous.refresh_token)throw new Error('Inloggningen har ändrats.');
-  if(!response.ok||!fresh.access_token){
-   const rejected=[400,401,403].includes(response.status)&&
-    ['refresh_token_not_found','refresh_token_already_used','session_not_found','session_expired','user_banned','user_not_found','invalid_grant'].includes(fresh.error_code||fresh.code||fresh.error);
-   if(rejected&&projectSession()?.refresh_token===previous.refresh_token){
-    storeSession(null);supabaseProfile=null;
-    throw new Error('Inloggningen har gått ut. Logga in igen.');
+  return withSessionLock(()=>{
+   const saved=currentLogin(previous);
+   if(!sameSessionRevision(previous,saved))return saved.access_token;
+   if(!response.ok||!fresh.access_token){
+    const rejected=[400,401,403].includes(response.status)&&
+     ['refresh_token_not_found','refresh_token_already_used','session_not_found','session_expired','user_banned','user_not_found','invalid_grant'].includes(fresh.error_code||fresh.code||fresh.error);
+    if(rejected){
+     storeSession(null);
+     if(supabaseProfile)window.location.reload();
+     supabaseProfile=null;
+     throw new Error('Inloggningen har gått ut. Logga in igen.');
+    }
+    throw new Error('Inloggningen kunde inte verifieras. Försök igen.');
    }
-   throw new Error('Inloggningen kunde inte verifieras. Försök igen.');
-  }
-  storeSession({...previous,...fresh,refresh_token:fresh.refresh_token||previous.refresh_token});
-  return supabaseSession.access_token;
+   storeSession({...previous,...fresh,aleaLoginId:previous.aleaLoginId,refresh_token:fresh.refresh_token||previous.refresh_token});
+   return supabaseSession.access_token;
+  });
  })();
- try{return await supabaseRefreshPromise}finally{supabaseRefreshPromise=null}
+ supabaseRefreshPromise={session:previous,promise};
+ try{return await promise}finally{if(supabaseRefreshPromise?.promise===promise)supabaseRefreshPromise=null}
 }
 async function freshSupabaseAccessToken(force=false,failedToken=''){
- if(!supabaseSession?.access_token)throw new Error('Du behöver logga in igen.');
- // A concurrent request may already have refreshed the token. Avoid rotating twice.
- if(failedToken&&failedToken!==supabaseSession.access_token)force=false;
+ const saved=currentLogin(supabaseSession);
+ if(!saved.access_token)throw new Error('Du behöver logga in igen.');
+ if(failedToken&&failedToken!==saved.access_token)force=false;
  const expiry=supabaseTokenExpiry();
  if(force||(expiry&&expiry*1000-Date.now()<120000))return refreshSupabaseSession();
- return supabaseSession.access_token;
+ return saved.access_token;
 }
 async function expiredJwtResponse(response){
  if(response.status===401)return true;
@@ -203,19 +246,39 @@ async function expiredJwtResponse(response){
 async function authFetch(path,options={}){
  const headers={'apikey':SUPABASE_KEY,'Content-Type':'application/json',...(options.headers||{})};
  const authorized=/^Bearer\s+/i.test(String(headers.Authorization||headers.authorization||''));
+ const requestLogin=supabaseSession;
  if(authorized){
   headers.Authorization='Bearer '+await freshSupabaseAccessToken();
   delete headers.authorization;
  }
  let response=await fetch(ALEA_SUPABASE_CONFIG.endpoint(path),{...options,headers});
  if(authorized&&await expiredJwtResponse(response)){
+  currentLogin(requestLogin);
   const failedToken=headers.Authorization.slice(7);
   headers.Authorization='Bearer '+await freshSupabaseAccessToken(true,failedToken);
   response=await fetch(ALEA_SUPABASE_CONFIG.endpoint(path),{...options,headers});
  }
  return response;
 }
-async function loadProfile(){if(!supabaseSession?.user?.id)return null;const auth={'Authorization':'Bearer '+supabaseSession.access_token};const profileRequest=()=>({headers:auth,signal:AbortSignal.timeout(8000)});let path='/rest/v1/profiles?id=eq.'+encodeURIComponent(supabaseSession.user.id)+'&select=id,display_name,email,is_admin';let r=await authFetch(path,profileRequest());if(!r.ok)throw new Error('Kunde inte läsa användarprofilen ('+r.status+').');let rows=await r.json();supabaseProfile=rows[0]||null;if(!supabaseProfile&&supabaseSession.user.email){path='/rest/v1/profiles?email=eq.'+encodeURIComponent(supabaseSession.user.email)+'&select=id,display_name,email,is_admin';r=await authFetch(path,profileRequest());if(r.ok){rows=await r.json();supabaseProfile=rows[0]||null}}return supabaseProfile}
+async function loadProfile(){
+ const login=currentLogin(supabaseSession);
+ if(!login.user?.id)return null;
+ const read=async filter=>{
+  currentLogin(login);
+  const response=await authFetch('/rest/v1/profiles?'+filter+'&select=id,display_name,email,is_admin',{
+   headers:{Authorization:'Bearer '+login.access_token},signal:AbortSignal.timeout(8000)
+  });
+  if(!response.ok)throw new Error('Kunde inte läsa användarprofilen ('+response.status+').');
+  const rows=await response.json();
+  currentLogin(login);
+  return rows[0]||null;
+ };
+ let profile=await read('id=eq.'+encodeURIComponent(login.user.id));
+ if(!profile&&login.user.email)profile=await read('email=eq.'+encodeURIComponent(login.user.email));
+ currentLogin(login);
+ supabaseProfile=profile;
+ return profile;
+}
 function dbHeaders(extra={}){return {'Authorization':'Bearer '+supabaseSession.access_token,'Prefer':'return=representation',...extra}}
 function cleanCharacterForDb(c){let d=JSON.parse(JSON.stringify(c));delete d._dbId;delete d._persistedOwnerId;delete d._combatIconUrl;delete d.combatIconPath;delete d.roundBackgroundPath;return d}
 async function dbJson(path,options={}){let r=await authFetch('/rest/v1/'+path,{...options,headers:dbHeaders(options.headers||{})});let text=await r.text(),data=text?JSON.parse(text):null;if(!r.ok)throw new Error((data&&data.message)||('Databasfel '+r.status));return data}
@@ -1427,19 +1490,74 @@ function scheduleCentralSave(){
   if(current())localStorage.setItem(globalThis.aleaCharacterCacheKey?.()||'dod_chars_v03a',JSON.stringify(chars));
  }catch(e){console.error('Sparning till Supabase misslyckades',e)}},350);
 }
-function storeSession(x){supabaseSession=x?{...x}:null;if(supabaseSession&&!Number(supabaseSession.expires_at)&&Number(supabaseSession.expires_in)>0)supabaseSession.expires_at=Math.floor(Date.now()/1000)+Number(supabaseSession.expires_in);if(supabaseSession&&sessionBelongsToProject(supabaseSession))localStorage.setItem(SUPABASE_SESSION_KEY,JSON.stringify(supabaseSession));else{localStorage.removeItem(SUPABASE_SESSION_KEY);supabaseSession=null}}
-async function loginUser(){let email=$('loginEmail').value.trim(),password=$('loginPassword').value,b=$('loginScreen').querySelector('.login-submit');$('loginError').textContent='';b.disabled=true;b.textContent='Loggar in…';try{let r=await authFetch('/auth/v1/token?grant_type=password',{method:'POST',body:JSON.stringify({email,password})});let x=await r.json();if(!r.ok)throw new Error(x.error_description||x.msg||'Fel e-postadress eller lösenord.');storeSession(x);await loadProfile();if(!supabaseProfile)throw new Error('Användarprofil saknas.');$('loginPassword').value='';enterApp()}catch(e){storeSession(null);supabaseProfile=null;$('loginError').textContent=e.message||'Inloggningen misslyckades.'}finally{b.disabled=false;b.textContent='Logga in'}}
-async function logoutUser(){clearAdminAccounts();clearLocationEditorScope();++centralRosterLoad;++mapRoleRequest;++chronicleRosterRead;chronicleRosterScope=null;centralReady=false;clearTimeout(centralSaveTimer);try{if(supabaseSession?.access_token)await authFetch('/auth/v1/logout',{method:'POST',headers:{'Authorization':'Bearer '+supabaseSession.access_token}})}catch(e){}adventureRequestedMap=null;adventurePlayerPreview=false;clearAdventureMap();window.aleaAdventureFigures?.close();window.aleaRefreshLocation?.clear?.();revokeMapImageUrls();revokeCombatIconUrls();revokeNpcPortraitUrls();storeSession(null);supabaseProfile=null;centralReady=false;centralCampaignId=null;centralCampaignRole=null;campaignDayState=null;campaignErfAwards=[];campaignCharacterRestStates=[];campaignLocationEventLinks=[];activeCombat=null;combatants=[];combatHexes=[];combatActions=[];combatLogRows=[];combatSelectedTargetId=null;campaignMaps=[];campaignActiveMapId=null;activeCampaignMap=null;current=null;editing=false;showLogin()}
-async function restoreSession(){
- supabaseSession=projectSession();
- if(!supabaseSession?.refresh_token)return false;
+function storeSession(x){
+ const saved=x?{...x}:null;
+ if(saved&&!Number(saved.expires_at)&&Number(saved.expires_in)>0)saved.expires_at=Math.floor(Date.now()/1000)+Number(saved.expires_in);
+ if(saved&&!sessionBelongsToProject(saved))throw new Error('Inloggningen tillhör inte denna miljö.');
+ if(saved)localStorage.setItem(SUPABASE_SESSION_KEY,JSON.stringify(saved));
+ else localStorage.removeItem(SUPABASE_SESSION_KEY);
+ if(SUPABASE_SESSION_KEY!=='alea_supabase_session'){
+  const legacy=localStorage.getItem('alea_supabase_session');
+  if(legacy&&sessionBelongsToProject(parseStoredSession(legacy)))localStorage.removeItem('alea_supabase_session');
+ }
+ supabaseSession=saved;
+}
+async function loginUser(){
+ const email=$('loginEmail').value.trim(),password=$('loginPassword').value,b=$('loginScreen').querySelector('.login-submit');
+ $('loginError').textContent='';b.disabled=true;b.textContent='Loggar in…';
  try{
-  if(!supabaseSession.access_token||!supabaseSession.user?.id)await refreshSupabaseSession();
+  const expected=projectSession();
+  const response=await authFetch('/auth/v1/token?grant_type=password',{method:'POST',body:JSON.stringify({email,password})});
+  const session=await response.json();
+  if(!response.ok)throw new Error(session.error_description||session.msg||'Fel e-postadress eller lösenord.');
+  await withSessionLock(()=>{
+   if(!sameSessionRevision(expected,projectSession()))throw new Error('Inloggningen har ändrats. Ladda om sidan.');
+   storeSession({...session,aleaLoginId:newLoginId()});
+  });
+  const login=supabaseSession;
+  if(!await loadProfile()){
+   await withSessionLock(()=>{currentLogin(login);storeSession(null)});
+   throw new Error('Användarprofil saknas.');
+  }
+  currentLogin(login);
+  $('loginPassword').value='';enterApp();
+ }catch(e){$('loginError').textContent=e.message||'Inloggningen misslyckades.'}
+ finally{b.disabled=false;b.textContent='Logga in'}
+}
+async function logoutUser(){
+ const login=supabaseSession;
+ clearAdminAccounts();clearLocationEditorScope();++centralRosterLoad;++mapRoleRequest;++chronicleRosterRead;chronicleRosterScope=null;centralReady=false;clearTimeout(centralSaveTimer);
+ const token=await withSessionLock(()=>{
+  const saved=projectSession();
+  if(!sameLogin(login,saved))return null;
+  storeSession(null);
+  return saved.access_token;
+ });
+ adventureRequestedMap=null;adventurePlayerPreview=false;clearAdventureMap();window.aleaAdventureFigures?.close();window.aleaRefreshLocation?.clear?.();revokeMapImageUrls();revokeCombatIconUrls();revokeNpcPortraitUrls();supabaseProfile=null;centralReady=false;centralCampaignId=null;centralCampaignRole=null;campaignDayState=null;campaignErfAwards=[];campaignCharacterRestStates=[];campaignLocationEventLinks=[];activeCombat=null;combatants=[];combatHexes=[];combatActions=[];combatLogRows=[];combatSelectedTargetId=null;campaignMaps=[];campaignActiveMapId=null;activeCampaignMap=null;current=null;editing=false;supabaseSession=null;showLogin();
+ // The remote logout belongs to the captured login even if another one starts now.
+ if(token)try{await fetch(ALEA_SUPABASE_CONFIG.endpoint('/auth/v1/logout'),{
+  method:'POST',headers:{apikey:SUPABASE_KEY,Authorization:'Bearer '+token},signal:AbortSignal.timeout(8000)
+ })}catch{}
+}
+async function restoreSession(){
+ try{
+  await withSessionLock(()=>{
+   supabaseSession=projectSession();
+   if(supabaseSession&&!supabaseSession.user?.id&&!supabaseSession.aleaLoginId){
+    storeSession({...supabaseSession,aleaLoginId:newLoginId()});
+   }else if(supabaseSession&&!localStorage.getItem(SUPABASE_SESSION_KEY))storeSession(supabaseSession);
+  });
+  if(!supabaseSession?.refresh_token)return false;
+  const login=supabaseSession;
+  if(!login.access_token||!login.user?.id)await refreshSupabaseSession();
   else await freshSupabaseAccessToken();
+  currentLogin(login);
   await loadProfile();
+  currentLogin(login);
   return !!supabaseProfile;
  }catch(error){
   supabaseProfile=null;
+  try{supabaseSession=projectSession()}catch{supabaseSession=null}
   return false;
  }
 }
@@ -1450,6 +1568,12 @@ async function initLogin(){
   if(supabaseSession?.refresh_token)$('loginError').textContent='Inloggningen kunde inte verifieras. Ladda om sidan för att försöka igen med den sparade sessionen.';
  }
 }
+window.addEventListener('storage',event=>{
+ if(event.key!==SUPABASE_SESSION_KEY&&event.key!==null)return;
+ const saved=projectSession();
+ if(sameLogin(supabaseSession,saved)){supabaseSession=saved;return}
+ if(supabaseProfile)window.location.reload();
+});
 function saveAdmin(){localStorage.setItem('dod_admin_v014',JSON.stringify(adminData))}
 function uid(prefix){return prefix+'_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,7)}
 function newEquipItemId(kind='item'){return (globalThis.crypto&&typeof crypto.randomUUID==='function')?crypto.randomUUID():'eq_'+kind+'_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,9)}
