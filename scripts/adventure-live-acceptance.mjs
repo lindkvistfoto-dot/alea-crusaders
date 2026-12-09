@@ -19,11 +19,14 @@ export async function verifyLiveEncounter(browser,origin){
     if(event)events.push({...event,revision});
     await player.evaluate(n=>window.notifyFight(n),revision);
   }
+  let releaseArt;
+  const delayedArt=new Promise(resolve=>{releaseArt=resolve;});
   async function transport(path,options={}){
     const table=path.split('?')[0],body=JSON.parse(options.body||'{}');
     if(table==='combat_instances'||table==='adventure_player_encounters')return [fight];
     if(table==='combatants')return actors;
     if(table==='combat_log')return logs;
+    if(table==='rpc/read_adventure_figure_art')return delayedArt;
     if(table==='rpc/read_adventure_live')return {revision,state,events:body.p_after===null?[]:events.filter(e=>e.revision>body.p_after)};
     if(table==='rpc/move_adventure_combatant'){
       const cells=[[enemy.q,enemy.r],...body.p_path.map(c=>[c.q,c.r])];
@@ -48,6 +51,7 @@ export async function verifyLiveEncounter(browser,origin){
       frame.style='position:fixed;inset:0;width:100vw;height:100vh;z-index:9999';
       window.aleaAdventureEncounterContext=()=>({id:fight.id,active:true,presented:true,height:()=>{},gm,map,
         scope:'campaign_id=eq.'+fight.campaign_id+'&session_id=eq.'+fight.session_id+'&map_id=eq.'+map.id,
+        loadFigureArt:async()=>{},
         visibleFigures:()=>actors.map(a=>a.source_instance_key),refresh:()=>{},fail:e=>{throw e;}});
       document.body.append(frame);frame.src='?view=adventure-encounter';
     },{gm,map,fight,actors});
@@ -86,6 +90,10 @@ export async function verifyLiveEncounter(browser,origin){
     const gm=await open(true);
     const token='[data-token-id="'+enemy.id+'"]';
     await player.locator(token).waitFor();
+    await player.locator(token+' .adventure-initials').waitFor({timeout:3500});
+    const path='hermes/battle-pose-cutout/'+uuid()+'/'+'a'.repeat(64)+'.webp';
+    releaseArt([{actor_id:enemy.id,poses:{standard:path}}]);
+    for(const frame of [player,gm])await frame.locator(token+' image[href$="'+path+'"]').waitFor({state:'attached',timeout:3500});
     await gm.evaluate(id=>dbJson('rpc/alea_move_multhex',{method:'POST',body:JSON.stringify({
       p_combatant_id:id,p_path:[{q:5,r:4},{q:5,r:5},{q:6,r:5}]})}),enemy.id);
     await player.waitForFunction(sel=>document.querySelector(sel)?.getAnimations().some(a=>

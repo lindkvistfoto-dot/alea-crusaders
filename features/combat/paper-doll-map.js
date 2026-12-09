@@ -84,6 +84,8 @@
   const requested=catalog?.resolve(equipment,[])?.requestedPoseId;
   // Resolve across all aliases by priority, not by whichever alias appears first.
   for(const key of [...new Set([requested,'standard'])]){
+   const shared=actor.encounterArt?.poses?.[key];
+   if(/^hermes\/battle-pose-cutout\/[a-f0-9-]{36}\/[a-f0-9]{64}\.webp$/.test(shared||''))return {image_path:shared};
    for(const kind of aliases){
     const row=poseRows.get(kind+':'+id+':'+key);
     if(row)return row;
@@ -240,9 +242,9 @@
   return Promise.all(images);
  }
  function renderPreparedAdventureToken(actor,width,collectArt){
-  if(actor?.side==='heroes'&&typeof chars!=='undefined'){
-   const source=chars.find(c=>c._dbId===actor.source_id);
-   const key=Object.hasOwn(heroProfiles,source?.heroClassProfile)?source.heroClassProfile:source?.id;
+  if(actor?.side==='heroes'){
+   const source=typeof chars!=='undefined'?chars.find(c=>c._dbId===actor.source_id):null;
+   const key=actor.encounterArt?.hero_key||(Object.hasOwn(heroProfiles,source?.heroClassProfile)?source.heroClassProfile:source?.id);
    const profile=Object.hasOwn(heroProfiles,key)?heroProfiles[key]:null,hero=assets['arcane-hero-class-'+key];
    // The available Hero Class repertoire currently contains only the standard pose.
    const catalog=root.aleaBattlePoseCatalog;
