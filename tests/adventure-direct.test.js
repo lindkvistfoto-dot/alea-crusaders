@@ -63,3 +63,13 @@ it('authenticates before joining, refreshes the token and closes on logout',asyn
     expect(calls.slice(3)).toEqual(['second','leave','end']);
   }finally{close();vi.useRealTimers();}
 });
+it('ignores repeated damage IDs and delayed older turn markers',async()=>{
+  const deliver=vi.fn(),reader=liveReader({deliver,available:()=>true,reload:vi.fn(),wake:vi.fn(),
+    read:async()=>({revision:0,state:0,events:[]})});
+  await reader.start();
+  reader.push({kind:'loss',cueId:'a'});
+  reader.push({kind:'loss',cueId:'a'});
+  reader.push({kind:'turn',cueId:'b',sentAt:200});
+  reader.push({kind:'turn',cueId:'c',sentAt:100});
+  expect(deliver.mock.calls.map(([e])=>e.cueId)).toEqual(['a','b']);
+});

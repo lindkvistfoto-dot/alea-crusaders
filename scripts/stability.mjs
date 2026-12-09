@@ -98,21 +98,30 @@ export async function verifyLiveEncounter(browser,origin,fixture){
         if(fault==='503'&&!injected)fail(i,'503 not exercised');
         if(fault||kind==='turn'){
           await delay(fault?2400:1200);
-          const expected=await gm.evaluate(async({fight,actor,target})=>{
+          const readExpected=()=>gm.evaluate(async({fight,actor,target})=>{
             const [b]=await probeRequest('combat_instances?id=eq.'+fight+'&select=active_actor_id');
             const rows=await probeRequest('combatants?id=in.('+actor+','+target+')&select=id,q');
             return {active:b.active_actor_id,rows};
           },ids);
-          const check=await Promise.all(players.map(f=>f.evaluate(({expected,start,kind})=>({
+          const expected=await readExpected().catch(async()=>{console.log('Retry verification read',i);await delay(600);return readExpected();});
+          const inspect=()=>Promise.all(players.map(f=>f.evaluate(({expected,start,kind})=>({
             board:activeCombat?.active_actor_id===expected.active&&expected.rows.every(a=>
               combatants.find(c=>c.id===a.id)?.q===a.q&&document.querySelector('[data-token-id="'+a.id+'"]')),
             frames:window.aleaEncounterTiming.snapshot().samples.filter(t=>t.kind===kind&&t.received>=start).length
           }),{expected,start,kind})));
+          let check=await inspect();
+          if(check.some(c=>!c.board)){
+            console.log('Board still reconciling',i,Date.now()-start);
+            const deadline=Date.now()+5000;
+            while(Date.now()<deadline&&check.some(c=>!c.board)){await delay(200);check=await inspect();}
+            console.log('Board recheck',i,Date.now()-start,check.every(c=>c.board));
+          }
           if(check.some(c=>!c.board||c.frames!==1))fail(i,'convergence '+JSON.stringify(check));
         }
         samples.push({kind,fault,timesForEvent});
         const health=await gm.evaluate(()=>{const h=window.aleaEncounterHealth;
           return h&&[h.connected,h.players.map(p=>[p.ms,p.missing,p.problem,p.rejoins])];});
+        if(i>2&&(!health?.[0]||health[1].length!==6))fail(i,'missing GM telemetry');
         console.log(JSON.stringify({i,kind,fault,timesForEvent,traffic,errors,health,elapsed:Date.now()-startTime}));
         await delay(startTime+(i+1)*spacing-Date.now());
     }

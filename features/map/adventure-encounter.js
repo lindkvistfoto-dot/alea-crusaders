@@ -471,7 +471,7 @@ export async function enterEmbeddedEncounter(){
     // Position incoming cues against the SVG that is still on screen.
     let melee,displayGrid,displayRound,pendingTurn,lastReload=-Infinity;
     const losses=new Map(),trace=frameTrace(e=>{if(readyForLive&&context.active&&context.presented)reports.frame(e);});
-    let tags={},indicators=[],lastFigures='',lastArtCheck=0;
+    let boardRead=0,tags={},indicators=[],lastFigures='',lastArtCheck=0;
     const scope=new URLSearchParams(context.scope);
     const field=k=>scope.get(k)?.replace(/^eq\./,'');
     const figures=()=>context.visibleFigures().filter(x=>!String(x).startsWith('summon:'));
@@ -484,15 +484,19 @@ export async function enterEmbeddedEncounter(){
     };
     window.aleaReadEncounterBoard=async id=>{
       if(id!==context.id||Date.now()<legacyUntil||!context.active)return null;
-      const epoch=generation,keys=figures(),oldRows=indicators;
+      const epoch=generation,serial=++boardRead,keys=figures(),oldRows=indicators;
       let board;
       try{
         board=await rpc('encounter_board',{f:id,campaign:field('campaign_id'),game:field('session_id'),
           board_map:field('map_id'),figures:keys,known:tags});
       }catch(e){if(!fallback(e))throw e;legacyUntil=Date.now()+60000;return null;}
+      if(serial!==boardRead)throw new DOMException('Nyare läsning pågår','AbortError');
       if(!board?.fight){
         reports.fail();
-        if(board===null)void context.observeEncounter?.(null);
+        if(board===null){
+          void context.observeEncounter?.(null);
+          throw Object.assign(Error('Striden är inte längre tillgänglig.'),{status:403});
+        }
         return null;
       }
       if(epoch!==generation||!context.active||JSON.stringify(keys)!==JSON.stringify(figures())){

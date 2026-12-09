@@ -3232,6 +3232,7 @@ async function loadActiveCombat(combatId=null,{preserveSelectedTarget=false}={})
    await window.aleaRoundGallery?.activate?.(activeCombat,combatActiveActor())
   }
  }catch(e){
+  if(window.aleaReadEncounterBoard&&e.name==='AbortError')return activeCombat;
   console.error('Kunde inte läsa strid',e);
   if(previous&&centralCampaignId===previous.activeCombat.campaign_id&&
     (e instanceof TypeError||e.name==='TimeoutError'||[408,429].includes(e.status)||e.status>=500)){
