@@ -1,3 +1,4 @@
+import {renderHealth} from './sync-health.js';
 import {createMessenger} from './messenger.js';
 import artRecords from './components.json';
 import {verifiedHonorImageUrl} from '../honors/honors-image-resolver.js';
@@ -15,7 +16,13 @@ function start() {
   const login = document.getElementById('loginScreen');
   const main = document.querySelector('main');
   let host, panel, detailView, syncViewport, scope, live, loadedAt=0, loading=false, roster=[], people=[], rows=[];
-  let inbox;
+  let inbox,health,box,expiry;
+  window.addEventListener('alea-encounter-health',e=>{
+    health=e.detail;
+    clearTimeout(expiry);
+    if(health)expiry=setTimeout(()=>{health=null;if(scope&&panel)paint();},4500);
+    if(scope&&panel)paint();
+  });
   const channelPeers=Object.fromEntries(['GROUP','SYSTEM'].map(id=>[id,{
     owner:id,channel:id,name:id==='GROUP'?'Följet':'System',
     portrait:verifiedHonorImageUrl(artRecords.find(c=>c.key==='ARCANE_MESSENGER_'+id+'_PORTRAIT'))
@@ -30,7 +37,10 @@ function start() {
     const sheet=document.createElement('style');
     sheet.textContent=honorArtStyles+'\n'+sheetStyles+'\n'+styles+'\n'+detailStyles+'\n'+dockStyles;
     const mountPoint=document.createElement('div');
-    shadow.append(sheet,mountPoint);
+    box=document.createElement('details');
+    box.className='sync-health';box.hidden=true;
+    box.innerHTML='<summary title="Visa stridskartans synkstatus"></summary><div></div>';
+    shadow.append(sheet,mountPoint,box);
     function details(container,onTab) {
       return createPersonDetails(container,{sheet:()=>window.aleaPartyCharacters,onTab,inbox,onPeer:(p,intent)=>panel.openPerson(p,intent),
         onManage(c,page){
@@ -84,6 +94,9 @@ function start() {
     live?.move(page);
     lastPage=page;
     panel?.setSharedUnread(['GROUP','SYSTEM'].reduce((n,owner)=>n+Number(inbox?.info({owner})?.unread || 0),0));
+    const current=adventure&&health&&health.campaign===scope.campaign&&health.user===scope.user&&centralCampaignRole==='gm'?health:null;
+    renderHealth(box,current,people);
+    host.classList.toggle('has-sync',Boolean(current));
     people.forEach((p,i)=>{
       // Only the account portrait carries its envelope.
       const unread=p.gmCharacter ? 0 : (inbox?.info(p)?.unread || 0);
@@ -96,7 +109,12 @@ function start() {
         colour=locations.includes(page)?'GREEN':locations.length?'YELLOW':'RED';
         label={GREEN:'På samma sida',YELLOW:'På en annan sida',RED:'Ej ansluten'}[colour];
       }
-      if (p.colour!==colour || p.statusLabel!==label) {
+      const report=current?.players.find(r=>r.id===p.owner);
+      const offline=Boolean(current&&locations&&!locations.length&&(!report||report.stale));
+      const alert=Boolean(report?.problem&&(!report.stale||locations?.includes(page)));
+      if(alert){colour='RED';label='Synkproblem · '+(report.stale?'kvittens saknas':report.ms!=null?report.ms+' ms':'kontrollera anslutningen');}
+      if (p.colour!==colour || p.statusLabel!==label || p.syncAlert!==alert || p.offline!==offline) {
+        p.syncAlert=alert;p.offline=offline;
         p.colour=colour; p.statusLabel=label; rows[i].refresh();
       }
     });

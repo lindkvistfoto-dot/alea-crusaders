@@ -27,3 +27,35 @@
   }
   :host(.party-adventure.party-full) { z-index:6700; }
 }
+
+.sync-health {
+  position:fixed; right:3px; top:var(--alea-header-bottom,72px); z-index:5;
+  pointer-events:auto; color:#f6e8cb; font:13px/1.45 system-ui;
+}
+.sync-health[hidden]{display:none}
+.sync-health summary,.sync-health div {
+  padding:8px; border:1px solid #b99559; background:#191712fa; border-radius:6px;
+}
+.sync-health summary { cursor:pointer; color:#a5e5ac; writing-mode:vertical-rl; }
+.sync-health.warn summary {color:#ffaaa0}
+.sync-health div {
+  position:absolute; right:100%; top:0; width:min(270px,75vw);
+  white-space:pre-line; overflow:auto; max-height:72dvh;
+}
+.lamp.sync-offline {filter:grayscale(1);opacity:.65}
+.lamp.sync-alert {outline:2px solid #ff5545;border-radius:50%}
+@media (prefers-reduced-motion:no-preference) {
+  .lamp.sync-alert {animation:sync-pulse 1.2s ease-in-out infinite}
+  @keyframes sync-pulse {50%{opacity:.42}}
+}
+/* Align with the portraits below the map switch. Keep both audio buttons free. */
+@media (min-width:1100px) {
+  :host(.has-sync) {right:42px}
+  :host(.has-sync) .sync-health {position:absolute;top:5px;right:-39px}
+  .sync-health div {max-height:calc(100dvh - var(--alea-header-bottom,72px) - var(--adventure-mode-stack-height,180px) - 48px)}
+}
+@media (max-width:1099px) {
+  .sync-health {top:auto;right:50%;transform:translateX(50%);bottom:calc(env(safe-area-inset-bottom,0px) + 6px)}
+  .sync-health summary {writing-mode:horizontal-tb}
+  .sync-health div {top:auto;bottom:100%;right:50%;transform:translateX(50%)}
+}

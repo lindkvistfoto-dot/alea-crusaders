@@ -63,8 +63,9 @@ export function liveTravel({now=()=>performance.now(),reduced=()=>false,motion})
 
 // Private cues can paint immediately. The ordered reader reconciles missed
 // events and board state and skips history when first joining a fight.
-export function liveReader({read,deliver,reload,available,ready=()=>true}){
-  const gate=cueGate(deliver);
+export function liveReader({read,deliver,reload,available,wake,ready=()=>true}){
+  const gate=cueGate(deliver),markers=new Set();
+  let latestTurn=-Infinity;
   let generation=0,cursor=null,state=null,busy=false,again=false,started=false;
   async function refresh(){
     if(!started||!available())return;
@@ -91,25 +92,39 @@ export function liveReader({read,deliver,reload,available,ready=()=>true}){
       if(event.kind==='dice'||event.kind==='move'){
         if(gate.needsRead(event.previous)){void refresh();return;}
         gate.accept(event,'push');
-      }else if(event.kind==='loss'||event.kind==='turn')deliver(event,'push');
+      }else if(event.kind==='loss'||event.kind==='turn'){
+        if(event.cueId&&markers.has(event.cueId))return;
+        if(event.kind==='turn'&&event.sentAt<latestTurn)return;
+        if(deliver(event,'push')!==false){
+          if(event.kind==='turn'&&Number.isFinite(event.sentAt))latestTurn=event.sentAt;
+          if(event.cueId)markers.add(event.cueId);
+          if(markers.size>200)markers.delete(markers.values().next().value);
+        }
+      }
       // Keep authoritative state moving even if the change subscription fails.
-      if(event.kind!=='dice')void refresh();
+      if(event.kind!=='dice')void (wake||refresh)();
     },start(){started=true;return refresh();},
-    stop(){gate.reset();generation++;started=busy=again=false;cursor=state=null;}};
+    stop(){gate.reset();markers.clear();latestTurn=-Infinity;generation++;started=busy=again=false;cursor=state=null;}};
 }
 
 export function encounterStream({id,read,deliver,reload,available,token,url,key,user,status,ready,turn}){
-  const reader=liveReader({read,deliver,reload,available,ready});
+  // The push, log trigger and row signal often describe one transaction.
+  // Never delay painting. Collapse only the subsequent authoritative reads.
+  let pending;
+  function wake(){
+    if(!pending)pending=setTimeout(()=>{pending=null;void reader.refresh();},220);
+  }
+  const reader=liveReader({read,deliver,reload,available,ready,wake});
   const socket=createMapRealtime({
     getCampaign:()=>id,getToken:token,isAuthenticated:()=>Boolean(token()),
     supabaseUrl:url,publishableKey:key,signalTable:'adventure_live_signals',scopeColumn:'encounter_id',
-    onRefresh:reader.refresh
+    onRefresh:wake
   });
   let timer,close;
   return {
     async start(){
       clearInterval(timer);
-      timer=setInterval(reader.refresh,5000);
+      timer=setInterval(wake,5000);
       close?.();
       if(user?.()&&token())try{
         close=directChannel({url,key,token,user,id,status,turn,receive:reader.push,reconcile:reader.refresh});
@@ -118,7 +133,7 @@ export function encounterStream({id,read,deliver,reload,available,token,url,key,
       await reader.start();
     },
     refresh:reader.refresh,
-    stop(){clearInterval(timer);close?.();close=null;socket.stop();reader.stop();}
+    stop(){clearTimeout(pending);pending=null;clearInterval(timer);close?.();close=null;socket.stop();reader.stop();}
   };
 }
 

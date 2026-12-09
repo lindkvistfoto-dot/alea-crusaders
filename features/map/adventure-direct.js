@@ -2,7 +2,7 @@ import {RealtimeClient} from '@supabase/realtime-js';
 
 // One private, receive-only inbox per account and encounter. PostgreSQL decides
 // who may see the cue. A socket failure must never disable the durable reader.
-export function directChannel({url,key,token,user,id,receive,reconcile,turn=()=>{},status=()=>{},Client=RealtimeClient}){
+export function directChannel({url,key,token,user,id,receive,reconcile,receipt,turn=()=>{},status=()=>{},Client=RealtimeClient}){
   const owner=user(),topic='alea-cues:'+id+':'+owner;
   let closed=false,lastToken=token();
   const socket=new Client(url.replace(/^https:/,'wss:')+'/realtime/v1',{
@@ -11,6 +11,9 @@ export function directChannel({url,key,token,user,id,receive,reconcile,turn=()=>
   const channel=socket.channel(topic,{config:{private:true}});
   channel.on('broadcast',{event:'turn-control'},({payload})=>{
     if(!closed&&user()===owner&&token()&&payload?.fight===id)turn();
+  });
+  if(receipt)channel.on('broadcast',{event:'receipt'},({payload})=>{
+    if(!closed&&user()===owner&&token()&&payload?.fight===id)receipt(payload);
   });
   channel.on('broadcast',{event:'cue'},({payload})=>{
     if(!closed&&user()===owner&&token()&&payload?.fight===id)receive(payload);
@@ -64,14 +67,15 @@ export function cueGate(deliver){
 // A bounded, local trace contains no names, rolls, tokens or map coordinates.
 // A frame opportunity is a rendering proxy. Clock skew rules out interpreting
 // sentAt as a one-way measurement without an independent clock calibration.
-export function frameTrace(){
+export function frameTrace(onFrame=()=>{}){
   const samples=[];
   let status='CONNECTING';
   const api={snapshot:()=>({status,samples:samples.map(s=>({...s}))})};
   return {api,status:value=>{status=value;},record(event,source,received){
     requestAnimationFrame(()=>requestAnimationFrame(()=>{
       if(document.hidden)return;
-      samples.push({kind:event.kind,revision:event.revision??null,logId:event.logId??null,
+      onFrame(event);
+      samples.push({cueId:event.cueId,kind:event.kind,revision:event.revision??null,logId:event.logId??null,
         source,sentAt:event.sentAt??null,received,frame:Date.now()});
       if(samples.length>200)samples.shift();
     }));

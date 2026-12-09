@@ -3177,13 +3177,17 @@ async function endCombatTurn(event,combatantId){
 }
 async function loadActiveCombat(combatId=null,{preserveSelectedTarget=false}={}){
  const selectedTargetBeforeLoad=combatSelectedTargetId;
- activeCombat=null;combatants=[];combatHexes=[];combatBattlefieldObjects=[];combatHexTriggers=[];combatActions=[];combatLogRows=[];combatActiveEffects=[];combatAreaEffects=[];combatSelectedTargetId=null;combatRuntimeMapUrl='';combatRuntimeMapMeta=null;combatRuntimeMapError='';
+ const retain=window.aleaReadEncounterBoard&&combatId&&activeCombat?.id===combatId&&activeCombat.campaign_id===centralCampaignId;
+ const previous=retain?{activeCombat,combatants,combatHexes,combatBattlefieldObjects,combatHexTriggers,combatActions,combatLogRows,combatActiveEffects,combatAreaEffects,combatSelectedTargetId,combatRuntimeMapUrl,combatRuntimeMapMeta,combatRuntimeMapError,combatIndicatorSnapshot}:null;
+ const reset=()=>{activeCombat=null;combatants=[];combatHexes=[];combatBattlefieldObjects=[];combatHexTriggers=[];combatActions=[];combatLogRows=[];combatActiveEffects=[];combatAreaEffects=[];combatSelectedTargetId=null;combatRuntimeMapUrl='';combatRuntimeMapMeta=null;combatRuntimeMapError='';};
+ if(!retain)reset();
  if(!centralCampaignId){renderCombat();return null}
  try{
   const instanceQuery=combatId
    ?'combat_instances?id=eq.'+encodeURIComponent(combatId)+'&campaign_id=eq.'+encodeURIComponent(centralCampaignId)+'&select=*&limit=1'
    :'combat_instances?campaign_id=eq.'+encodeURIComponent(centralCampaignId)+'&status=in.(setup,active,paused)&select=*&order=updated_at.desc&limit=1';
-  let rows=await dbJson(instanceQuery);
+  const snapshot=combatId&&await window.aleaReadEncounterBoard?.(combatId);
+  let rows=snapshot?[snapshot.fight]:await dbJson(instanceQuery);
   // Completed battles remain archived and the GM can reopen their report.
   if(!combatId&&(!Array.isArray(rows)||!rows.length)&&combatCanManage()){
    rows=await dbJson('combat_instances?campaign_id=eq.'+encodeURIComponent(centralCampaignId)+'&status=eq.completed&select=*&order=updated_at.desc&limit=1');
@@ -3194,13 +3198,13 @@ async function loadActiveCombat(combatId=null,{preserveSelectedTarget=false}={})
    if(activeSceneId&&!combatSceneFromId(combatSelectedSceneId)&&combatSceneFromId(activeSceneId))combatSelectedSceneId=activeSceneId;
    let cid=encodeURIComponent(activeCombat.id),round=Number(activeCombat.round_number)||1;
    let data=await Promise.all([
-    dbJson('combatants?combat_id=eq.'+cid+'&select=*&order=sort_order.asc,name_snapshot.asc'),
-    dbJson('combat_hexes?combat_id=eq.'+cid+'&select=*&order=r.asc,q.asc'),
-    dbJson('combat_actions?combat_id=eq.'+cid+'&and=(or(round_number.gte.'+Math.max(1,round-1)+',result->>cast_round.eq.'+round+',and(action_type.eq.parry,status.eq.resolved,result->shield_durability->>destroyed.eq.true),and(action_type.eq.spell,status.eq.planned,source_data->>casting_spell.eq.true)))&select=*&order=round_number.desc,sequence.asc,created_at.asc'),
-    dbJson('combat_log?combat_id=eq.'+cid+'&or=(event_type.neq.gm_event_pending,details->>queue_status.eq.pending)&select=*&order=created_at.desc,id.desc&limit=60'),
-    dbJson('combat_battlefield_objects?combat_id=eq.'+cid+'&select=*&order=r.asc,q.asc').catch(error=>{console.warn('Kartobjektstabellen är inte tillgänglig ännu',error);return []}),
-    dbJson('combat_log?combat_id=eq.'+cid+'&event_type=eq.gm_hex_trigger&select=*&order=created_at.desc,id.desc').catch(error=>{console.warn('Hexutlösare kunde inte läsas in',error);return []}),
-    combatReadIndicatorRows(cid).catch(error=>{console.warn('Stridens sparade status kunde inte läsas',error);return null})
+    snapshot?snapshot.actors:dbJson('combatants?combat_id=eq.'+cid+'&select=*&order=sort_order.asc,name_snapshot.asc'),
+    snapshot?snapshot.hexes:dbJson('combat_hexes?combat_id=eq.'+cid+'&select=*&order=r.asc,q.asc'),
+    snapshot?snapshot.actions:dbJson('combat_actions?combat_id=eq.'+cid+'&and=(or(round_number.gte.'+Math.max(1,round-1)+',result->>cast_round.eq.'+round+',and(action_type.eq.parry,status.eq.resolved,result->shield_durability->>destroyed.eq.true),and(action_type.eq.spell,status.eq.planned,source_data->>casting_spell.eq.true)))&select=*&order=round_number.desc,sequence.asc,created_at.asc'),
+    snapshot?snapshot.log:dbJson('combat_log?combat_id=eq.'+cid+'&or=(event_type.neq.gm_event_pending,details->>queue_status.eq.pending)&select=*&order=created_at.desc,id.desc&limit=60'),
+    snapshot?snapshot.objects:dbJson('combat_battlefield_objects?combat_id=eq.'+cid+'&select=*&order=r.asc,q.asc').catch(error=>{console.warn('Kartobjektstabellen är inte tillgänglig ännu',error);return []}),
+    snapshot?[]:dbJson('combat_log?combat_id=eq.'+cid+'&event_type=eq.gm_hex_trigger&select=*&order=created_at.desc,id.desc').catch(error=>{console.warn('Hexutlösare kunde inte läsas in',error);return []}),
+    snapshot?snapshot.indicators:combatReadIndicatorRows(cid).catch(error=>{console.warn('Stridens sparade status kunde inte läsas',error);return null})
    ]);
    combatants=Array.isArray(data[0])?data[0]:[];
    await combatLoadActorImageSources();
@@ -3213,7 +3217,10 @@ async function loadActiveCombat(combatId=null,{preserveSelectedTarget=false}={})
    combatLogRows=(Array.isArray(data[3])?data[3]:[]).reverse();
    combatIndicatorSnapshot=data[6]&&['active','paused'].includes(activeCombat.status)
     ?combatObserveIndicatorRows(activeCombat,combatants,data[6],combatCanManage(),combatIndicatorSnapshot):null;
-   await combatLoadEffects();
+   if(snapshot){
+    if(!combatEffectRegistry?.length)combatEffectRegistry=await dbJson('rule_effects?select=*&order=name.asc');
+    combatActiveEffects=snapshot.effects;combatAreaEffects=snapshot.areas;
+   }else await combatLoadEffects();
    await combatLoadAmmoSpends();
    await combatExpireElapsedEffects();
    const selectedTargetStillExists=selectedTargetBeforeLoad==null||combatants.some(row=>String(row.id)===String(selectedTargetBeforeLoad));
@@ -3224,9 +3231,19 @@ async function loadActiveCombat(combatId=null,{preserveSelectedTarget=false}={})
    await loadCombatRuntimeBackground()
    await window.aleaRoundGallery?.activate?.(activeCombat,combatActiveActor())
   }
- }catch(e){console.error('Kunde inte läsa strid',e);activeCombat=null}
- if(!activeCombat)combatIndicatorSnapshot=null;
- renderCombat();renderCombatGmControls();return activeCombat
+ }catch(e){
+  if(window.aleaReadEncounterBoard&&e.name==='AbortError')return activeCombat;
+  console.error('Kunde inte läsa strid',e);
+  if(previous&&centralCampaignId===previous.activeCombat.campaign_id&&
+    (e instanceof TypeError||e.name==='TimeoutError'||[408,429].includes(e.status)||e.status>=500)){
+   ({activeCombat,combatants,combatHexes,combatBattlefieldObjects,combatHexTriggers,combatActions,combatLogRows,combatActiveEffects,combatAreaEffects,combatSelectedTargetId,combatRuntimeMapUrl,combatRuntimeMapMeta,combatRuntimeMapError,combatIndicatorSnapshot}=previous);
+   window.aleaRetryEncounter?.();
+   return activeCombat;
+  }
+  reset();
+ }
+ if(!activeCombat){reset();combatIndicatorSnapshot=null;}
+ renderCombat();renderCombatGmControls();window.aleaEncounterRendered?.(Boolean(activeCombat));return activeCombat
 }
 // Spelarnas stridsvy följer SL:s Play/Reset utan att visa dolda, förberedda scener.
 let combatPlayerSyncTimer=null,combatPlayerSyncBusy=false;
@@ -3238,6 +3255,10 @@ async function combatPollPlayerView(force=false){
  combatPlayerSyncBusy=true;
  const reload=combatPlayerRefreshPending;combatPlayerRefreshPending=false;
  try{
+  if(reload&&window.aleaReadEncounterBoard&&activeCombat?.id){
+   await loadActiveCombat(activeCombat.id,{preserveSelectedTarget:true});return;
+  }
+  if(!reload&&window.aleaEncounterHealthy?.())return;
   const cid=encodeURIComponent(centralCampaignId);
   const rows=await dbJson('combat_instances?campaign_id=eq.'+cid+
    '&status=in.(setup,active,paused)&select=id,updated_at,status&order=updated_at.desc&limit=1');
