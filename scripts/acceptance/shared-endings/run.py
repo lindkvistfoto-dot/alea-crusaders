@@ -1,4 +1,5 @@
 """Run at the repo root after a DEV build. The PostgreSQL image must be cached locally."""
+import argparse
 import functools
 import http.server
 import os
@@ -26,7 +27,7 @@ class LocalFiles(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-def run():
+def run(devastating_blow):
     assert Path('dist/index.html').is_file(), 'Build the DEV client first'
     docker('run', '-d', '--rm', '--pull=never', '--network=none', '--name', NAME,
            '-e', 'POSTGRES_HOST_AUTH_METHOD=trust', IMAGE, stdout=subprocess.DEVNULL)
@@ -49,13 +50,19 @@ def run():
                 source = source.split('  create policy "alea_campaign_maps_storage_delete"', 1)[0]
                 source = source.replace('CREATE EXTENSION IF NOT EXISTS "supabase_vault" WITH SCHEMA "vault";', '')
             sql('begin;\n' + source + '\ncommit;')
-        sql('begin;\n' + (HERE / 'seed.sql').read_text() + '\ncommit;')
+        fixture = "set local fixture.devastating_blow='on';" if devastating_blow else ''
+        sql('begin;\n' + fixture + (HERE / 'seed.sql').read_text() + '\ncommit;')
+        if devastating_blow:
+            sql((HERE / 'devastating-blow.sql').read_text())
         with http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(LocalFiles, directory='dist')) as server:
             threading.Thread(target=server.serve_forever, daemon=True).start()
-            subprocess.run(['node', str(HERE / 'browser.mjs'), f'http://127.0.0.1:{server.server_port}', NAME, 'postgres'],
+            subprocess.run(['node', str(HERE / 'browser.mjs'), f'http://127.0.0.1:{server.server_port}', NAME, 'postgres']
+                           + (['--devastating-blow'] if devastating_blow else []),
                            check=True, env=ENV)
     finally:
         docker('rm', '-f', '-v', NAME, stdout=subprocess.DEVNULL)
 
 if __name__ == '__main__':
-    run()
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--devastating-blow', action='store_true')
+    run(parser.parse_args().devastating_blow)
