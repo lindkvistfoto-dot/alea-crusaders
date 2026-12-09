@@ -493,6 +493,12 @@ function combatSourceStats(sceneCombatant,sources){
  let currentKp=combatNumber(combatStateValue(state,'current_kp','kp'),combatNumber(live.KP,maxKp));
  let maxPsy=combatNumber(combatStateValue(state,'max_psy','psy_max'),combatNumber(live.PSYmax,combatNumber(attributes.PSY,null)));
  let currentPsy=combatNumber(combatStateValue(state,'current_psy','psy'),combatNumber(live.PSY,maxPsy));
+ // A saved scene can contain old HP and PSY. Sheet-backed participants
+ // always preview the same values the server binds when the encounter opens.
+ if(sceneCombatant.source_type==='character'){
+  maxKp=combatNumber(live.KPmax,maxKp);maxPsy=combatNumber(live.PSYmax,maxPsy);
+  currentKp=combatNumber(live.KP,currentKp);currentPsy=combatNumber(live.PSY,currentPsy)
+ }
  let move=combatNumber(combatStateValue(state,'movement_max','movement','move'),
   combatNumber(derived['Förflyttning'],combatNumber(attributes.FORFLYTTNING,combatNumber(attributes.SMI,10))));
  const propertyNames={STY:'Styrka',FYS:'Fysik',STO:'Storlek',SMI:'Smidighet',INT:'Intelligens',PSY:'Psykisk kraft',KAR:'Karisma'};
@@ -4023,14 +4029,16 @@ function combatDamageBonusSpec(combatant){
  const qty=avg<=40?2:avg<=50?3:avg<=70?4:avg<=90?5:5+Math.ceil((avg-90)/20);
  return{qty,sides:6,modifier:0,formula:qty+'T6'}
 }
-function combatArmorAbsorption(combatant){
+function combatArmorAbsorption(combatant,hitLocation=null){
  const profile=combatAttackProfile(combatant),all=Array.isArray(profile.armor)?profile.armor:[];
- let items=all;
- if(combatant?.source_type==='character'&&profile.currentEquipment){
-  const refs=['head','torso','arms','legs'].map(slot=>profile.currentEquipment?.[slot])
-   .filter(ref=>ref?.kind==='armor'&&ref.itemId);
-  const ids=new Set(refs.map(ref=>String(ref.itemId)));
-  items=ids.size?all.filter(item=>item?.equipId&&ids.has(String(item.equipId))):[]
+ // NPCs and monsters have a general armor value. Spells without a hit
+ // location still use the strongest protection the character is wearing.
+ let items=all,uncovered=false;
+ if(combatant?.source_type==='character'){
+  const slot={head:'head',chest:'torso',abdomen:'torso',
+   right_arm:'arms',left_arm:'arms',right_leg:'legs',left_leg:'legs'}[hitLocation?.key];
+  items=combatWornArmor(profile).filter(entry=>!hitLocation?.key||entry.slot===slot).map(entry=>entry.item);
+  uncovered=Boolean(hitLocation?.key)&&items.length===0
  }
  let absorption=0,names=[];
  items.forEach(item=>{
@@ -4038,11 +4046,11 @@ function combatArmorAbsorption(combatant){
   if(value>absorption)absorption=value;
   if(item?.name)names.push(item.name)
  });
- return{absorption,names:[...new Set(names)]}
+ return{absorption,names:[...new Set(names)],uncovered}
 }
 async function combatResolveDamage(actor,target,weapon,fullDamage=false,hitLocation=null,ignoreArmor=false){
  const {damageRolls,weaponSpec,bonusSpec,weaponValue,bonusValue,gross}=await combatRollGrossDamage(actor,target,weapon,fullDamage);
- const armor=combatArmorAbsorption(target),ward=combatProtectionValue(target,weapon?.damage_kind||'physical');
+ const armor=combatArmorAbsorption(target,hitLocation),ward=combatProtectionValue(target,weapon?.damage_kind||'physical');
  // Perfect attacks inflict full damage without mundane armor absorption.
  // Magical protection wards remain effective and are accounted for separately.
  const effectiveArmor=ignoreArmor===true?0:armor.absorption;
@@ -4072,6 +4080,7 @@ async function combatResolveDamage(actor,target,weapon,fullDamage=false,hitLocat
   armor_absorption:effectiveArmor,
   armor_original_absorption:armor.absorption,
   armor_ignored:ignoreArmor===true,
+  armor_uncovered:armor.uncovered===true,
   armor_names:armor.names,
   effect_protection:ward.points,protection_names:ward.names,
   net_damage:net,
@@ -4084,7 +4093,7 @@ async function combatResolveDamage(actor,target,weapon,fullDamage=false,hitLocat
   combat_id:activeCombat.id,campaign_id:centralCampaignId,round_number:Number(activeCombat.round_number)||1,
   phase:'damage',actor_id:actor.id,target_id:target.id,event_type:defeated?'defeated':'damage',
   message:actor.name_snapshot+' träffar '+(hitLocation?.label||'målet')+' och gör '+net+' KP skada på '+target.name_snapshot+
-   ' ('+weaponValue+(weapon?._spell_damage?'':' + '+bonusValue)+' − ABS '+effectiveArmor+(ignoreArmor===true?' [ingen rustning]':'')+' − Skydd '+ward.points+' = '+net+') · KP '+before+' → '+after+(defeated?' · NEDKÄMPAD':''),
+   ' ('+weaponValue+(weapon?._spell_damage?'':' + '+bonusValue)+' − ABS '+effectiveArmor+(ignoreArmor===true?' [ingen rustning]':armor.uncovered?' [utan rustning här]':'')+' − Skydd '+ward.points+' = '+net+') · KP '+before+' → '+after+(defeated?' · NEDKÄMPAD':''),
   details:result,player_visible:true
  })});
  // Result details live in the attack/magic panel; the floating dice readout is transient.
@@ -4155,7 +4164,7 @@ function combatDamageResultHtml(damage,spellDamage=false,showKp=true){
   }
  }
  const armor=Math.max(0,Number(damage.armor_absorption)||0),ward=Math.max(0,Number(damage.effect_protection)||0),net=Math.max(0,Number(damage.net_damage)||0);
- const armorText=damage.armor_ignored===true?'Ignorerad':Array.isArray(damage.armor_names)&&damage.armor_names.length?damage.armor_names.join(', '):'ABS';
+ const armorText=damage.armor_ignored===true?'Ignorerad':damage.armor_uncovered?'Ingen här':Array.isArray(damage.armor_names)&&damage.armor_names.length?damage.armor_names.join(', '):'ABS';
  return '<div class="combat-damage-result'+(damage.defeated?' defeated':'')+'">'+
   '<div class="combat-damage-grid">'+
    '<div class="combat-damage-col"><span>Skada</span><b>'+weaponValue+'</b><small>'+escAttr(weaponFormula)+'</small></div>'+
@@ -6850,7 +6859,7 @@ function combatTurnActionState(combatant){
  return{key:'none',label:'Redo'}
 }
 /* Real master artwork for the active combatant: equipped weapons, shield,
-   chest armor and the ammunition for currently equipped ranged weapons only. */
+   worn armor and the ammunition for currently equipped ranged weapons only. */
 function combatTurnEquipmentHtml(combatant){
  const profile=combatAttackProfile(combatant),eq=profile.currentEquipment||{};
  const weapons=Array.isArray(profile.weapons)?profile.weapons:[];
@@ -6873,7 +6882,7 @@ function combatTurnEquipmentHtml(combatant){
   const quadrant=master?.combat_crop_quadrant||item?.combat_crop_quadrant||'top-right';
   return ['top-right','top-left','bottom-right','bottom-left','full'].includes(quadrant)?quadrant:'top-right';
  };
- const imageTile=(kind,label,item,path,wide=false,count=null,crop='top-right')=>{
+ const imageTile=(kind,label,item,path,wide=false,count=null,crop='top-right',description='')=>{
   const img=srcImg(path,'combat-turn-art');
   const magical=magicalItem(item);
   const magicBadge=magical?'<span class="alea-magic-item-dot" aria-hidden="true"><img src="./features/character/assets/alea-magic-item-sigil.png" alt="" loading="lazy"></span>':'';
@@ -6882,7 +6891,7 @@ function combatTurnEquipmentHtml(combatant){
    '<span>'+escAttr(label)+'</span>'+
    '<div class="combat-turn-art-frame">'+(img||'<b class="combat-turn-art-empty">—</b>')+
     (count===null?'':'<b class="combat-turn-ammo-count" title="'+count+' facklor kvar">'+count+'</b>')+magicBadge+'</div>'+
-   '<small title="'+escAttr(name)+'">'+escAttr(name)+'</small></div>';
+   '<small title="'+escAttr(description||name)+'">'+escAttr(name)+'</small></div>';
  };
  const left=eq.leftHand,right=eq.rightHand;
  const merged=!!(left?.kind==='weapon'&&right?.kind==='weapon'&&left.itemId&&
@@ -6920,18 +6929,17 @@ function combatTurnEquipmentHtml(combatant){
    hands=imageTile('weapon','Båda händerna',item,item.imageOverridePath||rule?.image_path||item.image_path,true,null,'top-right');
   }else hands=separateHands();
  }else hands=separateHands();
- // Older NPCs/enemies may have no selected hand slots at all.
- // In that case only display armor; never invent a loadout for the HUD.
- const torsoRef=eq.torso||eq.body;
- const torsoItem=torsoRef?.kind==='armor'?itemForRef(torsoRef,'armor'):null;
- const worn=torsoItem||armor.find(item=>['torso','body','chest'].includes(
-  String(item.slot||item.zone||'').toLowerCase()))||armor[0]||null;
+ const pieces=combatWornArmor(profile);
+ const worn=pieces[0]?.item||(combatant?.source_type==='character'?null:
+  armor.find(item=>['torso','body','chest'].includes(String(item.slot||item.zone||'').toLowerCase()))||armor[0]||null);
  const armorRule=worn?(typeof ruleArmorTypes!=='undefined'?ruleArmorTypes:[]).find(r=>
   String(r.id)===String(worn.armorTypeId||worn.armor_type_id||'')||
   (worn.armorTypeKey&&r.type_key===worn.armorTypeKey)||
   String(r.name||'').localeCompare(String(worn.name||''),'sv',{sensitivity:'base'})===0):null;
- const armorArt=armorRule?.image_torso_path||armorRule?.image_path||worn?.image_torso_path||worn?.image_path;
- const armorHtml=imageTile('armor','Rustning',worn,armorArt,false,null,cropValue(armorRule,worn));
+ const artField='image_'+(pieces[0]?.slot||'torso')+'_path';
+ const armorArt=armorRule?.[artField]||worn?.[artField]||armorRule?.image_path||worn?.image_path;
+ const coverage=pieces.map(p=>p.label+' · '+p.item.name).join(' / ');
+ const armorHtml=imageTile('armor','Rustning',worn,armorArt,false,null,cropValue(armorRule,worn),coverage);
  const projectileEntries=[],projectileKeys=new Set();
  for(const {item,rule} of shownWeapons){
   const category=rule?.category||item.weaponCategory||item.category;
@@ -6967,6 +6975,17 @@ function combatTurnEquipmentHtml(combatant){
   '<small title="'+escAttr(description||'Inga projektiler valda')+'">'+
   escAttr(projectileEntries.map(row=>row.name).join(' / ')||'Inga')+'</small></div>';
  return hands+armorHtml+projectileHtml;
+}
+function combatWornArmor(profile){
+ const eq=profile.currentEquipment||{},armor=Array.isArray(profile.armor)?profile.armor:[];
+ const pieces=[];
+ for(const [slot,label] of Object.entries({torso:'Kropp',head:'Huvud',arms:'Armar',legs:'Ben'})){
+  const ref=slot==='torso'&&!Object.hasOwn(eq,'torso')?eq.body:eq[slot];
+  if(ref?.kind!=='armor'||!ref.itemId)continue;
+  const item=armor.find(a=>String(a?.equipId||a?.id||'')===String(ref.itemId));
+  if(item)pieces.push({slot,label,item})
+ }
+ return pieces
 }
 function combatTurnVitalPercent(current,maximum){
  const value=Number(current),max=Number(maximum);

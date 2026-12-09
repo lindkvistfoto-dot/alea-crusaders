@@ -28,7 +28,9 @@ try{
   const s=await api('/auth/v1/token?grant_type=password',null,{email:'kandra-'+role+'@alea-crusaders.test',password:secrets[role]});
   assert.equal(s.user.id,id('user-'+role)); sessions[role]=s.access_token;
   const rows=await api('/rest/v1/campaigns?select=id',s.access_token);
-  assert.deepEqual(rows,[{id:c}]);
+  const memberships=await api('/rest/v1/campaign_members?user_id=eq.'+s.user.id+'&select=campaign_id',s.access_token);
+  assert.ok(rows.some(row=>row.id===c));
+  assert.deepEqual(rows.map(row=>row.id).sort(),memberships.map(row=>row.campaign_id).sort());
   const [profile]=await api('/rest/v1/profiles?id=eq.'+s.user.id+'&select=is_admin',s.access_token);
   assert.equal(profile.is_admin,false);
   const [member]=await api('/rest/v1/campaign_members?campaign_id=eq.'+c+'&user_id=eq.'+s.user.id+'&select=role',s.access_token);
