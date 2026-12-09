@@ -45,8 +45,12 @@ begin
  end loop;
 end $capture$;
 create or replace function kandra.semantic(rows jsonb) returns jsonb language sql immutable as $$
+ -- Compare game values. Revisions must advance even when restoring the same KP.
+ -- Older snapshots predate the nullable award_tier field. Preserve every actual tier.
  select coalesce(jsonb_agg(val order by val),'[]') from
- (select value-array['updated_at','revision'] val from jsonb_array_elements(rows)) s
+ (select ((case when value->'award_tier'='null'::jsonb then value-'award_tier' else value end)
+          -array['updated_at','revision']) #- '{data,live,vitalRevision}' val
+  from jsonb_array_elements(rows)) s
 $$;
 create or replace function kandra.fingerprint(c uuid,part text default 'all') returns text
 language plpgsql stable as $$

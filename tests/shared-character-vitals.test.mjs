@@ -32,6 +32,24 @@ it('updates the live actor, preserving reserve status and independent creatures'
  expect(projectVitals(actor,{...zero,KP:7})).toBe(false);
 });
 
+it('lets Kandra compare restored game values while preserving stale-write protection',async()=>{
+ const reset=readFileSync(new URL('../ops/kandra/reset.sql',import.meta.url),'utf8');
+ const comparator=reset.slice(reset.indexOf('create or replace function kandra.semantic('),reset.indexOf('create or replace function kandra.fingerprint')).trim();
+ expect(migration).toContain(comparator);
+ const db=new PGlite();
+ try{
+  await db.exec('create schema kandra;'+comparator);
+  const equal=async(a,b)=>(await db.query('select kandra.semantic($1)=kandra.semantic($2) as ok',
+   [JSON.stringify([a]),JSON.stringify([b])])).rows[0].ok;
+  const old={data:{live:{KP:9,PSY:7}}};
+  expect(await equal(old,{data:{live:{KP:9,PSY:7,vitalRevision:42}}})).toBe(true);
+  expect(await equal(old,{data:{live:{KP:8,PSY:7,vitalRevision:42}}})).toBe(false);
+  expect(await equal(old,{data:{live:{KP:9,PSY:6,vitalRevision:42}}})).toBe(false);
+  expect(await equal({id:1},{id:1,award_tier:null})).toBe(true);
+  expect(await equal({id:1},{id:1,award_tier:'gold'})).toBe(false);
+ }finally{await db.close();}
+},30000);
+
 it('enforces a shared sheet across combat, rest and later fights without touching history or templates',async()=>{
  const db=new PGlite();
  const [camp,hero,old,fight,next,actor,template,figure]=[1,2,3,4,5,6,7,8].map(uuid);

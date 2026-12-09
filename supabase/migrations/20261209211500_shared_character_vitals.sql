@@ -238,3 +238,21 @@ begin
  end if;
  execute replace(replace(definition,stop_at,''),restore_at,stop_at||chr(10)||restore_at);
 end $migration$;
+
+-- Keep an installed Kandra arena compatible with its original snapshots.
+-- Same comparator as ops/kandra/reset.sql. Other installations have no arena.
+do $migration$
+begin
+ if to_regprocedure('kandra.semantic(jsonb)') is not null then
+  execute $definition$
+create or replace function kandra.semantic(rows jsonb) returns jsonb language sql immutable as $$
+ -- Compare game values. Revisions must advance even when restoring the same KP.
+ -- Older snapshots predate the nullable award_tier field. Preserve every actual tier.
+ select coalesce(jsonb_agg(val order by val),'[]') from
+ (select ((case when value->'award_tier'='null'::jsonb then value-'award_tier' else value end)
+          -array['updated_at','revision']) #- '{data,live,vitalRevision}' val
+  from jsonb_array_elements(rows)) s
+$$;
+$definition$;
+ end if;
+end $migration$;
