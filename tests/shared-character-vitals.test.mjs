@@ -71,7 +71,9 @@ it('enforces a shared sheet across combat, rest and later fights without touchin
    insert into combat_instances(id,campaign_id,status) values ('${old}','${camp}','completed'),('${fight}','${camp}','active');
    insert into combatants values ('${uuid(9)}','${camp}','${old}','character','${hero}',null,'active',9,11,12,13,'{}'),
     ('${actor}','${camp}','${fight}','character','${hero}',null,'active',3,11,10,13,'{}');
-   begin;${migration}commit;`);
+  `);
+  // The deploy runner can send a single statement outside an explicit transaction.
+  await db.query(migration);
   expect(await sheet()).toMatchObject({live:{KP:3,PSY:10,heroPoints:3},gear:'keep'});
   expect((await rows('select previous_live from private.vital_cutover'))[0].previous_live.KP).toBe(11);
   const stale=await sheet();

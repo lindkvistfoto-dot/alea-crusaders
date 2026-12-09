@@ -1,3 +1,7 @@
+-- Supabase CLI can execute individual statements without an explicit BEGIN.
+-- Keep the locks, schema changes and cutover in one atomic statement.
+do $install$
+begin
 -- characters.data.live is authoritative for a sheet-backed individual.
 -- Open combat rows are transactionally maintained projections for the existing
 -- board, conditional damage writes and undo. Closed rows are historical.
@@ -256,3 +260,4 @@ $$;
 $definition$;
  end if;
 end $migration$;
+end $install$;
