@@ -1,0 +1,2 @@
+2026-12-09 · DEV only · repeat the interrupted two-hour test of #1226.
+Change this marker deliberately to request a new run on a reviewed development merge.

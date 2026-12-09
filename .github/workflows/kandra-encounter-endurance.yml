@@ -1,0 +1,96 @@
+name: Kandra encounter endurance
+on:
+  push:
+    branches: [development]
+    paths: ['ops/latency/endurance-run.txt']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: kandra-dev-reference
+  cancel-in-progress: false
+jobs:
+  endurance:
+    if: github.repository == 'lindkvistfoto-dot/alea-crusaders' && github.ref == 'refs/heads/development'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 165
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Build trusted DEV client
+        run: |
+          set -euo pipefail
+          npm ci --no-audit --no-fund
+          ALEA_BUILD_ENV=development npm run build
+          npm install --no-save --package-lock=false playwright@1.56.1
+          echo "CHROME_BIN=$(command -v google-chrome)" >> "$GITHUB_ENV"
+          echo "KANDRA_AUTH_FILE=$RUNNER_TEMP/encounter-credentials.json" >> "$GITHUB_ENV"
+          command -v psql || (sudo apt-get update && sudo apt-get install -y postgresql-client)
+          sha256sum dist/assets/index-*.js
+      - name: Verify isolated DEV fixture and resolve test identities
+        env:
+          PGURL: ${{ secrets.ALEA_DEVELOPMENT_DATABASE_URL }}
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 - <<'PY'
+          import os, urllib.parse as u
+          p=u.urlparse(os.environ['PGURL'])
+          assert p.scheme in ('postgres','postgresql')
+          assert p.hostname=='db.wkiuyklzzroavclnsxna.supabase.co' or (p.hostname.endswith('.pooler.supabase.com') and u.unquote(p.username)=='postgres.wkiuyklzzroavclnsxna')
+          PY
+          db() { psql -XqAt "$PGURL" -v ON_ERROR_STOP=1 "$@"; }
+          db -c 'select kandra.assert_dev(kandra.campaign())'
+          if [[ "$(db -c "select count(*) from public.campaigns where id=kandra.id('latency-campaign')")" == 0 ]]; then
+            db -f ops/latency/setup.sql -f ops/latency/verify.sql -f ops/latency/extra.sql
+          fi
+          db -f ops/latency/verify-stability.sql -f ops/latency/verify-cached-access.sql >/dev/null
+          db -c "select jsonb_object_agg(substr(name,11),decrypted_secret) from vault.decrypted_secrets where name in ('kandra-v1-sl','kandra-v1-magiker','kandra-v1-tjuv','kandra-v1-anka','kandra-v1-probe4','kandra-v1-probe5','kandra-v1-probe6')" > "$KANDRA_AUTH_FILE"
+          jq -e 'length==7' "$KANDRA_AUTH_FILE" >/dev/null
+          db -c "select count(*) as initial_damage_rows from public.combat_log where combat_id=kandra.id('latency-fight-v54') and phase='damage'"
+      - name: Run two hours with six players
+        run: |
+          set -euo pipefail
+          mkdir -p results
+          node_modules/.bin/vite preview --host 127.0.0.1 --port 4173 --strictPort &
+          pid=$!
+          trap 'kill "$pid" || true' EXIT
+          curl --retry 8 --retry-connrefused -fsS http://127.0.0.1:4173/ >/dev/null
+          FAULTS=1 ALEA_PROBE_COUNT=1000 SPACING=7200 node scripts/run-stability.cjs | tee "$RUNNER_TEMP/probe.log" | awk '/^FAIL|^renewed|^Board|^\{"results"/ || NR%50==1 {print;fflush()}'
+      - name: Preserve measurements even if a target was missed
+        if: always()
+        run: |
+          rm -f "$KANDRA_AUTH_FILE"
+          mkdir -p results
+          if [[ -f "$RUNNER_TEMP/probe.log" ]]; then
+            grep '^{' "$RUNNER_TEMP/probe.log" > results/events.jsonl || true
+            grep '^{"results"' results/events.jsonl > results/summary.json || true
+            if [[ -s results/summary.json ]]; then
+              echo '### Kandra DEV' >> "$GITHUB_STEP_SUMMARY"
+              jq '{results,traffic,errors,elapsed,failures:(.failures|length)}' results/summary.json | sed 's/^/    /' >> "$GITHUB_STEP_SUMMARY"
+              python3 ops/latency/summarize.py results/events.jsonl | tee results/timing.txt
+            fi
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: encounter-${{ github.sha }}
+          path: results/
+          retention-days: 30
+      - name: Remove only the disposable fixture after a complete run
+        if: always() && !cancelled()
+        env:
+          PGURL: ${{ secrets.ALEA_DEVELOPMENT_DATABASE_URL }}
+        run: |
+          set -euo pipefail
+          test -s results/summary.json || exit 0
+          jq -e '.elapsed >= 7200000' results/summary.json >/dev/null
+          { echo 'begin;'; cat ops/latency/remove-extra.sql; tail -n +2 ops/latency/cleanup.sql; } | psql -XqAt "$PGURL" -v ON_ERROR_STOP=1
