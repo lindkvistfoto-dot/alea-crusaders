@@ -35,7 +35,7 @@ async function data(path,query,body,who){
     case 'profiles':return [{id:who,display_name:isGM?'Test SL':'Testspelare',is_admin:false}];
     case 'campaigns':return [{id:campaign,name:'Disponibel kampanj'}];
     case 'campaign_members':return [{role:isGM?'gm':'player',user_id:who}];
-    case 'game_sessions':return [{id:session,campaign_id:campaign,status:'active'}];
+    case 'game_sessions':return sql("select * from game_sessions where status in ('active','paused')");
     case 'campaign_maps':{
       const rows=await sql('select * from campaign_maps');
       return rows.filter(row=>!query.has('id')||query.get('id')==='eq.'+row.id).map(row=>{
@@ -43,7 +43,7 @@ async function data(path,query,body,who){
         return row;
       });
     }
-    case 'campaign_map_settings':return [{active_map_id:detail}];
+    case 'campaign_map_settings':return sql('select active_map_id from campaign_map_settings');
     case 'campaign_map_academy':return [{configuration:config,revision:1}];
     case 'rpc/read_campaign_map_academy_player':return config;
     case 'rpc/read_adventure_hex':return {round:0,epoch:1,prefs:{},budgets:{},gridPixelsPerMeter:10};
@@ -189,6 +189,34 @@ try{
     assert.equal((await sql("select count(*)::int n from combat_instances where status='active' and round_number=1"))[0].n,1);
     assert.equal((await sql('select visible_to_players from combatants where source_id=$1',[monster]))[0].visible_to_players,false);
     assert.ok(audit.playerActors.includes(figures[0].id));assert.ok(!audit.playerActors.includes(figures[1].id));
-    console.log('PASS: separate GM/player browsers, stalled meeting read and retry, black then shared raster, one Play and encounter, hidden enemy stays hidden.');
+    // Arrange the next meeting in this disposable database. Both users keep
+    // their browser profiles and re-enter through the ordinary map navigation.
+    const nextSession=randomUUID();
+    await sql("update game_sessions set status='closed' where id=$1",[session]);
+    await sql("update combat_instances set status='completed' where session_id=$1",[session]);
+    await sql("insert into game_sessions values ($1,$2,'active')",[nextSession,campaign]);
+    await scoped(gm,'select save_adventure_battle_preparation_for_map($1,$2,$3,0,$4) as value',
+      [campaign,nextSession,detail,JSON.stringify(figures)]);
+    const readCurrentMap=async map=>{
+      await client.page.locator('#mapNavBtn').click();
+      await client.page.waitForFunction(id=>activeCampaignMap?.id===id,map);
+      await expectPixel(client.page,[0,0,0]);
+    };
+    await sql('update campaign_map_settings set active_map_id=$1',[overview]);
+    await readCurrentMap(overview);
+    await sql('update campaign_map_settings set active_map_id=$1',[detail]);
+    await readCurrentMap(detail);
+    await sl.page.reload();
+    await sl.page.waitForFunction(()=>centralReady&&typeof window.aleaAdventureFigures?.sync==='function');
+    await sl.page.locator('#mapNavBtn').click();
+    await sl.page.waitForFunction(id=>window.aleaCurrentGameSessionId===id,nextSession);
+    const board=sl.page.locator('#adventureSlBoard .slcb-toggle');
+    if(await board.getAttribute('aria-expanded')!=='true')await board.click();
+    await sl.page.getByRole('button',{name:'Dela stridsbakgrunden',exact:true}).waitFor();
+    await play.waitFor();
+    assert.equal(await play.isDisabled(),true);
+    assert.equal(audit.play,1);
+    assert.equal((await sql('select count(*)::int n from combat_instances where session_id=$1',[nextSession]))[0].n,0);
+    console.log('PASS: separate GM/player browsers, retry, scoped art, one fight, hidden enemy. After closing A and changing maps, B has black player art and disabled Play.');
   }
 }finally{await browser.close();await db.close();}

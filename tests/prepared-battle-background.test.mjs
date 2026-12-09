@@ -31,7 +31,7 @@ it('shares only the selected prepared background and preserves discovery, figure
     await db.exec('reset role');
     expect(await plan(detail)).toEqual([{shape_type:'rect',shape_data:{x:0,y:0,width:320,height:320},explored:true,status:'explored'}]);
     await query('select reveal_campaign_map($1)',[detail]);
-    expect(await query('select fully_revealed from campaign_maps where id=$1',[detail])).toEqual([{fully_revealed:true}]);
+    expect(await query('select fully_revealed from campaign_maps where id=$1',[detail])).toEqual([{fully_revealed:false}]);
     expect(await plan(overview)).toEqual(other);
     expect(await query('select status from campaign_location_state')).toEqual([{status:'unknown'}]);
     expect(await query('select figures,revision from private.adventure_battle_preparations')).toEqual([{figures,revision:1}]);

@@ -104,7 +104,7 @@ function draftPlacement(v,row,q,r){
 }
 function startBlock(v){
   const blocked=battleStartBlock({current:v.map.id===campaignActiveMapId,separate:v.draftMode,rows:v.rows,
-    rosterLoaded:!!v.sourceRoster,draftError:v.draftError,revealed:v.map.fully_revealed});
+    rosterLoaded:!!v.sourceRoster,draftError:v.draftError,revealed:v.draft?.background_available??v.map.fully_revealed});
   if(blocked||!v.draftMode||!v.grid)return blocked;
   for(const row of v.rows){
     if(combatFootprintCells(row).length>1&&!draftPlacement(v,row,row.q,row.r))
@@ -321,7 +321,7 @@ function renderBoard(v) {
       (v.draftMode?'<button class="btn" type="button" data-action="reveal-draft-enemies" '+(v.busy?'disabled':'')+'>Visa dolda fiender ('+hiddenEnemyCount+')</button>':'')
     :'';
   const shareBackground=v?.gm&&v.draftMode&&v.draft&&v.map.id===campaignActiveMapId&&v.map.player_visible&&
-    (!v.map.fully_revealed||!v.draft.background_shared)
+    !v.draft.background_shared
     ?'<button class="btn" type="button" data-action="share-background" '+(v.busy?'disabled':'')+'>Dela stridsbakgrunden</button>':'';
   const fightButton=v?.gm && v.ready && v.session && !v.encounter && !v.pausedEncounter && v.grid ?
     selectScene+shareBackground+hiddenNotice+(blocked?'<p role="status">'+escAttr(blocked)+'</p>':'')+
@@ -888,9 +888,6 @@ board.addEventListener('click',async e=>{
     try{
       await draftRpc('share_prepared_battle_background',{p_campaign:v.campaign,p_session:session,p_map:v.map.id});
       if(!current())return;
-      const map=campaignMaps.find(row=>row.id===v.map.id);
-      if(map)map.fully_revealed=true;
-      v.map.fully_revealed=true;
       await readRows(v);
     }catch(error){if(current())notice('Kunde inte dela stridsbakgrunden. '+error.message);}
     finally{if(view===v&&v.session===session){v.busy=false;renderBoard(v);}}

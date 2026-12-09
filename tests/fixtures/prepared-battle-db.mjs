@@ -1,7 +1,9 @@
 import {readFileSync} from 'node:fs';
 const migration=name=>readFileSync(new URL('../../supabase/migrations/'+name,import.meta.url),'utf8');
 
-export async function initializePreparedBattle(db,{campaign,overview,detail,session,hero,gm,monster,marker}){
+export const applyPreparedBackground=db=>db.exec(migration('20261209110000_share_prepared_battle_background.sql'));
+
+export async function initializePreparedBattle(db,{campaign,overview,detail,session,hero,gm,monster,marker},{withBackground=true}={}){
   await db.exec(`
     create role authenticated; create role anon; create role service_role; create schema private; create schema auth;
     create function auth.uid() returns uuid language sql as 'select nullif(current_setting(''fixture.actor'',true),'''')::uuid';
@@ -58,7 +60,7 @@ export async function initializePreparedBattle(db,{campaign,overview,detail,sess
   await db.exec(migration('20261207063000_stage_prepared_adventure_initiative.sql'));
   await db.exec(migration('20261207074000_play_current_adventure_battle_map.sql'));
   await db.exec(migration('20261206232000_adventure_raster_visibility_levels.sql'));
-  await db.exec(migration('20261209110000_share_prepared_battle_background.sql'));
+  if(withBackground)await applyPreparedBackground(db);
   await db.exec(`
     create trigger adventure_encounter_session_slot before insert or update of status,session_id,map_id,settings on combat_instances
       for each row execute function private.guard_adventure_encounter_slot();
