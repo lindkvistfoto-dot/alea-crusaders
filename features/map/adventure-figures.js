@@ -11,7 +11,9 @@ import { adventureCell, adventureGrid, hexCenter, nearestHex, adventureRoute } f
 import { mapPointer, mapScreenScale } from './polygon-edit-geometry.js';
 
 const table = 'adventure_map_figures';
-const columns = 'id,character_id,npc_character_id,npc_id,monster_id,name,race,gender,q,r,player_visible';
+// The exploration table contains only public piece fields. Older installations
+// lack the optional footprint columns while the DEV deployment rolls out.
+const columns = '*';
 const sourceFields = ['character_id','npc_character_id','npc_id','monster_id'];
 const ns = 'http://www.w3.org/2000/svg';
 const board = document.getElementById('adventureSlBoard');
@@ -103,6 +105,8 @@ function draftPlacement(v,row,q,r){
   return cells;
 }
 function startBlock(v){
+  if(v.place&&!v.place.ready)return 'Öppna kartgrunden innan striden startar.';
+  if(v.place&&!v.rows.some(r=>r.place_participates!==false&&r.player_visible))return 'Minst en synlig deltagare krävs.';
   const blocked=battleStartBlock({current:v.map.id===campaignActiveMapId,separate:v.draftMode,rows:v.rows,
     rosterLoaded:!!v.sourceRoster,draftError:v.draftError,revealed:v.map.fully_revealed});
   if(blocked||!v.draftMode||!v.grid)return blocked;
@@ -166,7 +170,7 @@ function overviewMarker(row,photo){
 function renderPieces(v, landingId) {
   updateOverviewMarker(v);
   const pieces = v.pending ? [...v.rows.filter(r=>r.id!==v.pending.id), v.pending] : v.rows;
-  const rows=v.draftMode?pieces.map(row=>({...row,cells:combatFootprintCells(row)})):pieces;
+  const rows=pieces.map(row=>v.draftMode||row.footprint?{...row,cells:combatFootprintCells(row)}:row);
   v.hexLayer.actors(rows,v.selected,v.hex.dispositions);
   const grid=figureGrid(v);
   if (!grid) { v.pieces.replaceChildren();return; }
@@ -181,7 +185,7 @@ function renderPieces(v, landingId) {
     const [x,y]=hexCenter(grid,q,r), w=grid.width*(row.footprint?.shape==='triangle3'?Math.sqrt(3):1);
     const key=row.character_id||row.id;
     const overview=Boolean(row.character_id && v.overview);
-    const drawing=overview?'':tokenArt(row,w,row.character_id?'hero':'map');
+    const drawing=overview||row.place_art==='label'?'':tokenArt(row,w,row.character_id?'hero':'map');
     const piece=remaining.get(key)||svg('g',{'data-piece-key':key});
     remaining.delete(key);
     piece.dataset.figureId=row.id;
@@ -323,8 +327,8 @@ function renderBoard(v) {
     selectScene+hiddenNotice+(blocked?'<p role="status">'+escAttr(blocked)+'</p>':'')+
     '<button class="btn primary" type="button" data-action="start-encounter" '+(v.busy||blocked?'disabled':'')+'>▶ Play · Starta strid</button>':'';
   const finishButton=v?.gm&&v.pausedEncounter?'<button class="btn" type="button" data-action="finish-paused-encounter" '+(v.busy?'disabled':'')+'>Avsluta pausad strid</button>':'';
-  const setupButton=adventureCanManage()?'<button class="btn" type="button" data-action="prepare-battle-map">Öppna stridskarta</button>':'';
-  const content='<div data-map-controls></div>'+fightButton+finishButton+setupButton+companionPanel(v)+(v?.gm?'<section class="slcb-module"><button class="btn" type="button" data-objects-toggle aria-expanded="'+Boolean(v.objects?.active)+'">'+(v.objects?.active?'Avsluta objektredigering':'Objekt')+'</button><div data-object-panel></div></section><section class="slcb-module"><h3>Figurer</h3>'+toolPanel(v)+'</section>'+(v.session&&v.hexLoaded?hexPanel(v.hex):''):'');
+  const setupButton=adventureCanManage()&&!v?.place?'<button class="btn" type="button" data-action="prepare-battle-map">Öppna stridskarta</button>':'';
+  const content='<div data-map-controls></div>'+(v?.place&&v.gm?window.aleaPlaces.controls(v):'')+fightButton+finishButton+setupButton+companionPanel(v)+(v?.gm?'<section class="slcb-module"><button class="btn" type="button" data-objects-toggle aria-expanded="'+Boolean(v.objects?.active)+'">'+(v.objects?.active?'Avsluta objektredigering':'Objekt')+'</button><div data-object-panel></div></section><section class="slcb-module"><h3>Figurer</h3>'+toolPanel(v)+'</section>'+(v.session&&v.hexLoaded?hexPanel(v.hex):''):'');
   const html=owner?slControlBoardHtml({open:boardOpen,panelId:'adventureFigurePanel',toggle:'aleaAdventureFigures.toggle()',context,panel:boardOpen?content:''}):'<div data-map-controls></div>'+companionPanel(v);
   if(board.htmlSignature!==html){
     const hexExpanded=board.querySelector('.hex-settings details')?.open;
@@ -497,11 +501,14 @@ async function readRows(v,knownEncounter) {
       companions(v,'list').catch(()=>[]),hexRead(v),knownEncounter===undefined?currentEncounter(v):knownEncounter,v.gm?dbJson(table+'?'+scope(v)+'&select='+columns+'&order=r,q'):dbJson('rpc/read_adventure_player_figures',{method:'POST',body:JSON.stringify({p_map_id:v.map.id,p_session_id:v.session})}),v.gm?readDraft(v).then(draft=>({draft})).catch(error=>({error})):null]);
     if(view!==v||v.version!==version)return;
     v.companions=Array.isArray(companionsHere)?companionsHere:[];
-    v.draft=draftResult?.draft?.map_id===v.map.id?draftResult.draft:null;
+    const info=draftResult?.draft?.map_id===v.map.id?draftResult.draft:null;
+    v.place=info?.placeMode?info:null;
+    if(v.place){v.scenes=null;v.seedScene=null;}
+    v.draft=v.place?null:info;
     const picked=separateMaps.has(mapKey(v.campaign,v.map.id));
-    v.draftMode=v.gm&&Boolean(v.draft||(!exploration.length&&picked));
-    v.draftError=Boolean(v.gm&&draftResult?.error&&!exploration.length);
-    if(v.gm&&(v.draftMode||!exploration.length)&&!v.scenes){
+    v.draftMode=v.gm&&!v.place&&Boolean(v.draft||(!exploration.length&&picked));
+    v.draftError=Boolean(v.gm&&draftResult?.error);
+    if(v.gm&&!v.place&&!draftResult?.error&&(v.draftMode||!exploration.length)&&!v.scenes){
       const scenes=await dbJson('campaign_combat_scenes?campaign_id=eq.'+v.campaign+'&map_id=eq.'+v.map.id+
         '&select=id,name,slots:campaign_combat_scene_combatants(source_type,source_id,footprint:state->footprint)&order=name');
       if(view!==v||v.version!==version)return;
@@ -546,7 +553,7 @@ async function readRows(v,knownEncounter) {
 function sessionChanged(campaign,id) {
   const v=view;
   if (!v||v.campaign!==campaign||v.session===id)return;
-  cancel();notice();releaseSeparateBoard(v);v.hexLoaded=false;v.draft=null;v.draftMode=false;v.draftError=false;v.session=id;v.modeReading=null;v.modeEncounters=null;v.encounter=null;v.pausedEncounter=null;v.gathered=false;setHex(v,null);v.pending=null;v.busy=false;v.ready=false;v.rows=[];v.layer.removeAttribute('data-gm');
+  cancel();notice();releaseSeparateBoard(v);v.hexLoaded=false;v.place=null;v.draft=null;v.draftMode=false;v.draftError=false;v.session=id;v.modeReading=null;v.modeEncounters=null;v.encounter=null;v.pausedEncounter=null;v.gathered=false;setHex(v,null);v.pending=null;v.busy=false;v.ready=false;v.rows=[];v.layer.removeAttribute('data-gm');
   renderPieces(v);renderBoard(v);v.reading=readRows(v);
 }
 async function refresh() {
@@ -604,7 +611,7 @@ function animateMove(v,row,path){
   if(!v.grid)return; // The movement animation needs the real geometry.
   v.hexLayer.travel(row,path,v.pieces.querySelector('[data-figure-id="'+CSS.escape(row.id)+'"]'));
 }
-function ready(v) {return v && v.gm && v.ready && v.grid && v.session && !v.busy && !v.draftError && canReadSources(v.campaign);}
+function ready(v) {return v && v.gm && (!v.place||v.place.ready) && v.ready && v.grid && v.session && !v.busy && !v.draftError && canReadSources(v.campaign);}
 function existing(v,row) {return row.id ? row : row.character_id ? v.rows.find(r=>r.character_id===row.character_id) : null;}
 function begin(v,row,mode,point,pointerId) {
   if(v.objects?.active){v.objects.editing(false);renderBoard(v);}
@@ -658,8 +665,10 @@ function updatePointer() {
   if(!row.id){drag.cell=cell;drag.route=[cell];v.hexLayer.route([cell]);return;}
   const budget=v.hex.budgets[row.id];
   const limit=v.hex.round?Math.max(0,(budget?.max??0)-(budget?.spent??0)):Infinity;
-  const occupied=new Set(v.rows.filter(other=>other.id!==row.id).map(other=>other.q+','+other.r));
-  const search=adventureRoute(v.map,v.grid,row,cell,occupied,v.objects.blocks,limit,combatHexNeighbors,combatAxialDistance);
+  const occupied=new Set(v.rows.filter(other=>other.id!==row.id)
+    .flatMap(other=>(other.footprint?combatFootprintCells(other):[other]).map(c=>c.q+','+c.r)));
+  const offsets=row.footprint?combatFootprintCells(row,0,0):undefined;
+  const search=adventureRoute(v.map,v.grid,row,cell,occupied,v.objects.blocks,limit,combatHexNeighbors,combatAxialDistance,offsets);
   function advance(){
     if(drag!==token||token.targetKey!==key)return;
     const end=performance.now()+5;
@@ -831,6 +840,13 @@ board.addEventListener('click',async e=>{
     notice(v.placingCompanion?(v.gm?'Välj en ledig hex.':'Välj en synlig grannhex.'):'');
     renderBoard(v);
     if(v.placingCompanion)viewport.scrollIntoView({block:'nearest'});
+    return;
+  }
+  if(button?.dataset.pm&&v?.gm&&v.place&&!v.busy){
+    v.busy=true;button.disabled=true;
+    try{await window.aleaPlaces.travel(v,button);notice();}
+    catch(error){notice(error.message);}
+    finally{button.disabled=false;v.busy=false;if(view===v)await readRows(v);}
     return;
   }
   if(v?.gm&&button?.hasAttribute('data-advance-companions')){

@@ -86,8 +86,29 @@ export async function startPreparedEncounter(draft,available=()=>true){
   })});
 }
 
+async function startPlaceEncounter(v,available){
+  const revision=v.place.revision,rows=v.rows.filter(r=>r.place_participates!==false);
+  if(!v.place.ready||!rows.length)throw Error('Öppna kartgrunden och välj deltagare före start.');
+  if(!rows.some(r=>r.character_id)){
+    const confirmed=await askConfirm('Starta utan rollpersoner?',
+      'Ingen rollperson deltar. Vill du starta striden med enbart kartans övriga figurer?',
+      'Starta utan rollpersoner');
+    if(!confirmed||!available()||v.place?.revision!==revision)return;
+  }
+  const [sources,pool]=await Promise.all([readEncounterSources(v.campaign,rows),window.aleaRoundGallery?.getActivePool?.()||[]]);
+  if(!available()||v.place?.revision!==revision)return;
+  const figures=rows.map(f=>({...f,scene_actor:{state:{footprint:f.footprint,side:f.place_side}}}));
+  const actors=encounterActors(figures,sources,pool);
+  const initiative=combatBuildInitiative(actors);
+  if(!initiative.order.length)throw Error('Minst en synlig deltagare krävs.');
+  return dbJson('rpc/play_place_encounter',{method:'POST',headers,body:JSON.stringify({
+    p_map:v.map.id,p_session:v.session,p_revision:revision,p_actors:actors,p_initiative:initiative
+  })});
+}
+
 export async function startEncounter(v, available=()=>true){
   if(!v.gm)throw Error('Endast SL kan starta striden.');
+  if(v.place)return startPlaceEncounter(v,available);
   let sceneId=v.rows.length?null:v.seedScene;
   let previousId;
   if(v.rows.length){
