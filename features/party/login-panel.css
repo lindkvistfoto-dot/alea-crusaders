@@ -48,11 +48,14 @@
   .lamp.sync-alert {animation:sync-pulse 1.2s ease-in-out infinite}
   @keyframes sync-pulse {50%{opacity:.42}}
 }
+/* Align with the portraits below the map switch. Keep both audio buttons free. */
 @media (min-width:1100px) {
   :host(.has-sync) {right:42px}
+  :host(.has-sync) .sync-health {position:absolute;top:5px;right:-39px}
+  .sync-health div {max-height:calc(100dvh - var(--alea-header-bottom,72px) - var(--adventure-mode-stack-height,180px) - 48px)}
 }
 @media (max-width:1099px) {
-  .sync-health {top:auto;bottom:env(safe-area-inset-bottom,0px)}
+  .sync-health {top:auto;right:50%;transform:translateX(50%);bottom:calc(env(safe-area-inset-bottom,0px) + 6px)}
   .sync-health summary {writing-mode:horizontal-tb}
-  .sync-health div {top:auto;bottom:100%;right:0}
+  .sync-health div {top:auto;bottom:100%;right:50%;transform:translateX(50%)}
 }

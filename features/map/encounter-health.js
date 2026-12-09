@@ -30,13 +30,13 @@ export function frameReports(now=Date.now){
 
 export function healthMonitor(now=Date.now){
   const viewers=new Map(),events=new Map();
-  let connected=false;
+  let connected=false,connecting=true;
   function expire(){
     for(const [key,e] of events)if(now()-e.time>60000)events.delete(key);
     for(const [id,p] of viewers)if(now()-p.last>120000)viewers.delete(id);
   }
   return {
-    status(s){connected=s==='SUBSCRIBED';},
+    status(s){connecting=false;connected=s==='SUBSCRIBED';},
     cue(e){
       expire();const key=cueKey(e);if(!key||events.has(key))return;
       events.set(key,{time:now(),sent:e.sentAt,expected:new Set([...viewers].filter(([,p])=>now()-p.last<16000).map(([id])=>id))});
@@ -66,9 +66,9 @@ export function healthMonitor(now=Date.now){
         return {id,ms,missing,late,requests:p.requests,rejoins:p.rejoins,stale,
           problem:!connected||stale||!p.connected||unresolved||ms>300};
       });
-      return {connected,players};
+      return {connected,connecting,players};
     },
-    clear(){events.clear();viewers.clear();connected=false;}
+    clear(){events.clear();viewers.clear();connected=false;connecting=true;}
   };
 }
 
