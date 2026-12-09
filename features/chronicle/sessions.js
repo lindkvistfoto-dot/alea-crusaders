@@ -1,6 +1,8 @@
 (function(){
 'use strict';
 let activeGameSession=null,sessionUiBusy=false,sessionTimer=null;
+let panelRequest=0,panelScope='';
+const scope=()=>centralCampaignId+'/'+(activeUser()?.id||'');
 const $id=id=>document.getElementById(id);
 const PHASES=[
  {key:'dawn',icon:'🌅',name:'Soluppgång',tone:'dawn'},
@@ -103,7 +105,14 @@ async function getActiveParticipants(session){
 }
 async function getHistory(){
  if(!centralCampaignId)return [];
- return dbJson('game_sessions?campaign_id=eq.'+encodeURIComponent(centralCampaignId)+'&select=id,title,adventure_name,session_date,status,started_at,ended_at,summary&order=started_at.desc&limit=25')
+ const campaign=centralCampaignId;
+ const rows=await dbJson('game_sessions?campaign_id=eq.'+encodeURIComponent(campaign)+'&select=id,title,adventure_name,session_date,status,started_at,ended_at,summary&order=started_at.desc&limit=25')
+ const ids=rows.filter(row=>row.status==='closed').map(row=>row.id);
+ if(!ids.length)return rows;
+ const endings=await dbJson('rpc/read_group_endings',{method:'POST',body:JSON.stringify({p_campaign:campaign,p_meetings:ids,p_limit:25})}).catch(()=>[]);
+ if(campaign!==centralCampaignId)return [];
+ const messages=new Map(endings.map(row=>[row.session,row.message]));
+ return rows.map(row=>({...row,group_message:messages.get(row.id)}));
 }
 function elapsed(start,end=null){
  const ms=Math.max(0,(new Date(end||Date.now()).getTime()-new Date(start).getTime()));
@@ -139,7 +148,7 @@ function renderSession(session,participants){
  const status=session.status==='closed'?'Avslutat':session.status==='paused'?'Pausat':'Pågår';
  let html='<section class="chronicle-section"><div class="chronicle-section-head"><div><span class="game-session-eyebrow">VERKLIGT SPELMÖTE</span><h3>'+status+'</h3></div><span class="game-session-status-pill '+(session.status==='active'?'is-active':'')+'">'+status+'</span></div><div class="chronicle-session-title">'+esc(session.title||'Spelmöte')+'</div>'+(session.adventure_name?'<p class="game-session-muted">Äventyr: '+esc(session.adventure_name)+'</p>':'')+'<div class="chronicle-session-timing"><div><span>Datum</span><strong>'+esc(session.session_date)+'</strong></div><div><span>Starttid</span><strong>'+esc(new Date(session.started_at).toLocaleTimeString('sv-SE',{hour:'2-digit',minute:'2-digit'}))+'</strong></div><div><span>Speltid</span><strong id="gameSessionElapsed">'+elapsed(session.started_at,session.ended_at)+'</strong></div></div>';
  if(session.status==='active'&&manager){
-  html+='<label class="game-session-field">Sammanfattning vid avslut<textarea id="gameSessionSummary" rows="3" placeholder="Viktiga händelser, beslut och cliffhanger"></textarea></label><fieldset class="game-session-roster"><legend>Deltagande rollpersoner</legend>'+(people.length?people.map(c=>'<label><input type="checkbox" value="'+esc(c._dbId)+'" '+(roster.has(String(c._dbId))?'checked':'')+'><span>'+esc(c.identity?.namn||c.name||'Namnlös')+'</span></label>').join(''):'<p>Inga sparade spelarrollpersoner hittades.</p>')+'</fieldset><div class="game-session-actions"><button id="gameSessionSaveRoster" class="btn" type="button">Spara deltagare</button><button id="gameSessionEndBtn" class="btn danger" type="button">Avsluta Spelmöte</button></div>';
+  html+='<label class="game-session-field">Gemensam sammanfattning till spelgruppen<textarea id="gameSessionSummary" rows="3" placeholder="Viktiga händelser, beslut och cliffhanger"></textarea></label><fieldset class="game-session-roster"><legend>Deltagande rollpersoner</legend>'+(people.length?people.map(c=>'<label><input type="checkbox" value="'+esc(c._dbId)+'" '+(roster.has(String(c._dbId))?'checked':'')+'><span>'+esc(c.identity?.namn||c.name||'Namnlös')+'</span></label>').join(''):'<p>Inga sparade spelarrollpersoner hittades.</p>')+'</fieldset><div class="game-session-actions"><button id="gameSessionSaveRoster" class="btn" type="button">Spara deltagare</button><button id="gameSessionEndBtn" class="btn danger" type="button">Avsluta Spelmöte</button></div>';
  }else{
   html+='<p class="game-session-muted">'+(session.ended_at?'Avslutat '+esc(new Date(session.ended_at).toLocaleString('sv-SE')):'Pausat')+'</p>'+(session.summary?'<div class="chronicle-summary"><strong>Sammanfattning</strong><p>'+esc(session.summary)+'</p></div>':'')+(session.status==='paused'&&manager?'<button id="gameSessionResumeBtn" class="btn primary" type="button">Återuppta Spelmöte</button>':'');
  }
@@ -148,12 +157,14 @@ function renderSession(session,participants){
 function renderHistory(rows){
  rows=rows.filter(s=>s.status==='closed');
  if(!rows.length)return '<section class="chronicle-section"><h3>Tidigare spelmöten</h3><p class="game-session-muted">Inga tidigare Spelmöten.</p></section>';
- return '<section class="chronicle-section"><h3>Tidigare spelmöten</h3><div class="chronicle-history">'+rows.map(s=>'<details><summary><span>'+esc(s.session_date)+' · '+esc(s.title||'Spelmöte')+'</span><em>'+(s.status==='closed'?'Avslutat':'Pågår')+'</em></summary><div><p>Start '+esc(new Date(s.started_at).toLocaleString('sv-SE'))+(s.ended_at?' · Slut '+esc(new Date(s.ended_at).toLocaleString('sv-SE')):'')+'</p>'+(s.adventure_name?'<p>Äventyr: '+esc(s.adventure_name)+'</p>':'')+(s.summary?'<p>'+esc(s.summary)+'</p>':'')+renderSessionStats(s.id)+'</div></details>').join('')+'</div></section>'
+ return '<section class="chronicle-section"><h3>Tidigare spelmöten</h3><div class="chronicle-history">'+rows.map(s=>'<details><summary><span>'+esc(s.session_date)+' · '+esc(s.title||'Spelmöte')+'</span><em>'+(s.status==='closed'?'Avslutat':'Pågår')+'</em></summary><div><p>Start '+esc(new Date(s.started_at).toLocaleString('sv-SE'))+(s.ended_at?' · Slut '+esc(new Date(s.ended_at).toLocaleString('sv-SE')):'')+'</p>'+(s.adventure_name?'<p>Äventyr: '+esc(s.adventure_name)+'</p>':'')+(s.summary?'<p>'+esc(s.summary)+'</p>':'')+(s.group_message?'<p>'+esc(s.group_message)+'</p>':'')+renderSessionStats(s.id)+'</div></details>').join('')+'</div></section>'
 }
 function renderPanel(){
  const body=$id('gameSessionBody');if(!body)return;
+ if(panelScope!==scope())return;
  const session=activeGameSession;
- body.innerHTML=renderSession(session,window.aleaSessionParticipants||[])+renderDay()+(window.aleaSessionHistory?renderHistory(window.aleaSessionHistory):'');
+ body.innerHTML='<button class="btn" type="button" id="groupEndingHistory">Gemensamma avslut</button>'+renderSession(session,window.aleaSessionParticipants||[])+renderDay()+(window.aleaSessionHistory?renderHistory(window.aleaSessionHistory):'');
+ $id('groupEndingHistory')?.addEventListener('click',()=>window.aleaGroupEndings?.openHistory());
  body.querySelectorAll('[data-session-stats]').forEach(button=>button.addEventListener('click',()=>loadSessionStats(button)));
  $id('gameSessionStartBtn')?.addEventListener('click',startSession);
  $id('gameSessionEndBtn')?.addEventListener('click',()=>endSession(session));
@@ -170,15 +181,24 @@ async function openPanel(){
  await loadAndRender()
 }
 function closePanel(){if(sessionTimer)clearInterval(sessionTimer);sessionTimer=null;$id('gameSessionModal')?.classList.add('hidden');document.body.classList.remove('game-session-open')}
+window.aleaClearSessionPanel=()=>{
+ ++panelRequest;panelScope='';sessionUiBusy=false;activeGameSession=null;
+ window.aleaCurrentGameSessionId=null;window.aleaSessionParticipants=[];window.aleaSessionHistory=[];
+ $id('gameSessionBody')?.replaceChildren();closePanel();renderButton();
+};
 async function loadAndRender(){
+ const request=++panelRequest,identity=scope();
+ const current=()=>request===panelRequest&&identity===scope();
  ensureUi();sessionUiBusy=true;renderButton();const body=$id('gameSessionBody');if(body)body.innerHTML='<p class="game-session-muted">Laddar Spelmöte…</p>';
  try{
   if(!centralCampaignId){if(body)body.innerHTML='<p class="game-session-muted">Logga in och välj en kampanj först.</p>';return}
   await loadCampaignDayState();const session=await refreshActive();
-  window.aleaSessionParticipants=await getActiveParticipants(session);
-  window.aleaSessionHistory=await getHistory();renderPanel();
- }catch(error){if(body)body.innerHTML='<p class="game-session-error">Kunde inte läsa Spelmöte: '+esc(error.message)+'</p>'}
- finally{sessionUiBusy=false;renderButton()}
+  const [participants,history]=await Promise.all([getActiveParticipants(session),getHistory()]);
+  if(!current())return;
+  panelScope=identity;window.aleaSessionParticipants=participants;
+  window.aleaSessionHistory=history;renderPanel();
+ }catch(error){if(body&&current())body.innerHTML='<p class="game-session-error">Kunde inte läsa Spelmöte: '+esc(error.message)+'</p>'}
+ finally{if(current()){sessionUiBusy=false;renderButton()}}
 }
 async function startSession(){
  if(sessionUiBusy||!canManage()||!centralCampaignId)return;
@@ -211,12 +231,15 @@ async function saveRoster(session,existing){
  }catch(error){alert('Kunde inte spara deltagarna: '+error.message);sessionUiBusy=false;renderButton();await loadAndRender()}
 }
 async function endSession(session){
- if(!await askConfirm('Avsluta Spelmötet?','Sluttid och sammanfattning sparas i kampanjens möteshistorik.','Avsluta Spelmöte'))return;
- if(sessionUiBusy||!canManage())return;
+ if(sessionUiBusy||!canManage()||centralCampaignId!==session.campaign_id)return;
  sessionUiBusy=true;renderButton();
  try{
-  await dbJson('game_sessions?id=eq.'+encodeURIComponent(session.id),{method:'PATCH',headers:{Prefer:'return=minimal'},body:JSON.stringify({status:'closed',ended_at:new Date().toISOString(),summary:$id('gameSessionSummary')?.value.trim()||null,ended_by:activeUser()?.id||null,updated_at:new Date().toISOString()})});
-  await refreshActive();showBackupToast('✓ Spelmöte avslutat');await loadAndRender()
+  if(!await askConfirm('Avsluta Spelmötet?','Deltagarna får läsa gruppens sammanfattning och kvällens utdelningar.','Avsluta Spelmöte')||
+      !canManage()||centralCampaignId!==session.campaign_id){sessionUiBusy=false;renderButton();return}
+  await submitGroupEnding('rpc/close_group_meeting',{method:'POST',headers:{Prefer:'return=minimal'},body:JSON.stringify({
+    p_campaign:session.campaign_id,p_session:session.id,p_message:$id('gameSessionSummary')?.value.trim()||null
+  })});
+  window.aleaGroupEndings?.refresh();await refreshActive();showBackupToast('✓ Spelmöte avslutat');await loadAndRender()
  }catch(error){alert('Kunde inte avsluta Spelmöte: '+error.message);sessionUiBusy=false;renderButton()}
 }
 async function setSessionStatus(session,status){
