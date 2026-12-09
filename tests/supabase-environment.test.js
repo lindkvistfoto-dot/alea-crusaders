@@ -60,6 +60,7 @@ describe('Supabase environment selection',()=>{
       fetch:async(url,options)=>{calls.push({url,options});return {ok:true,status:200};},
       atob:value=>Buffer.from(value,'base64').toString('utf8'),
     };
+    scope.projectSession=()=>scope.supabaseSession;
     scope.storeSession=value=>{scope.supabaseSession=value;};
     runInNewContext(code+';globalThis.api={authFetch};',scope);
     await scope.api.authFetch('/auth/v1/token?grant_type=password',{method:'POST',body:'{}'});

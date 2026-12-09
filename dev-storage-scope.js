@@ -15,6 +15,8 @@
     return all;
   }
   Object.defineProperty(proto,'__aleaDevStorageScopeV1',{value:true});
+  // StorageEvent.key contains the physical key, even when getItem is scoped.
+  window.aleaDevStorageEventKey=function(key){return prefix+String(key)};
   proto.getItem=function(key){return rawGet.call(this,prefix+String(key))};
   proto.setItem=function(key,value){return rawSet.call(this,prefix+String(key),String(value))};
   proto.removeItem=function(key){return rawRemove.call(this,prefix+String(key))};
