@@ -85,7 +85,10 @@ it('uses the Administration → Användare entry and has no local manage-account
  expect(html.match(/data-admin-section="users">([\s\S]*?)<\/section>/)[1]).not.toMatch(/addUser|Redigera|Ta bort|E-post/);
  expect(app).toContain("else if(activeAdminSection==='users'){\n  await refreshAdminAccounts();");
  expect(app).not.toContain('adminCountUsers');
- expect(app.slice(app.indexOf('async function logoutUser(){'),app.indexOf("authFetch('/auth/v1/logout'"))).toContain('clearAdminAccounts();');
+ const start=app.indexOf('async function logoutUser(){');
+ const remote=app.indexOf("fetch(ALEA_SUPABASE_CONFIG.endpoint('/auth/v1/logout?scope=local')",start);
+ expect(remote).toBeGreaterThan(start);
+ expect(app.slice(start,remote)).toContain('clearAdminAccounts();');
  expect(frag).not.toContain('adminData');
 });
 

@@ -291,7 +291,7 @@ describe('OLYMPIA ZEUS CONTROL baseline and acceptance queue',()=>{
     expect(legacy).toContain("sessionKey:'alea_supabase_session_dev'");
     expect(legacy).toContain("const SUPABASE_SESSION_KEY=ALEA_SUPABASE_CONFIG.sessionKey;");
     expect(legacy).toContain('function sessionBelongsToProject(session)');
-    expect(legacy).toContain('return payload.iss===SUPABASE_URL');
+    expect(legacy).toContain("sessionTokenClaims(session?.access_token)?.iss===SUPABASE_URL+'/auth/v1'");
     expect(legacy).toContain('function projectSession()');
     expect(page).toContain('localStorage.getItem("alea_supabase_session_dev")');
     expect(page).toContain('function sessionBelongsToDev(session)');
