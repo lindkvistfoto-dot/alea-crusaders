@@ -470,7 +470,7 @@ export async function enterEmbeddedEncounter(){
     // A background reload temporarily clears activeCombat and map metadata.
     // Position incoming cues against the SVG that is still on screen.
     let melee,displayGrid,displayRound,pendingTurn,lastReload=-Infinity;
-    const losses=new Map(),trace=frameTrace(e=>{if(readyForLive&&context.active&&context.presented)reports.frame(e);});
+    const losses=new Map(),trace=frameTrace(e=>{if(readyForLive&&context.active&&context.presented)reports.frame(e);},reports.serverTime);
     let boardRead=0,tags={},indicators=[],lastFigures='',lastArtCheck=0;
     const scope=new URLSearchParams(context.scope);
     const field=k=>scope.get(k)?.replace(/^eq\./,'');

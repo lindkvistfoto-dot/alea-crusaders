@@ -3,6 +3,7 @@
 export const cueKey=e=>e.revision?'r'+e.revision:e.logId?'l'+e.logId:e.cueId;
 export function frameReports(now=Date.now){
   const pending=new Map(),reads=[];
+  let reported=-Infinity,previousStatus=null;
   let boardOK=false,offset=null,best=Infinity,calibrated=0,last=0,connected=false,joins=0,healthy=false;
   return {
     board(ok){boardOK=ok;},
@@ -10,11 +11,16 @@ export function frameReports(now=Date.now){
     frame(e){const key=cueKey(e);if(key)pending.set(key,now());if(pending.size>200)pending.delete(pending.keys().next().value);},
     request(){reads.push(now());while(reads[0]<now()-60000)reads.shift();},
     get healthy(){return healthy&&now()-last<16000;},
-    fail(){healthy=false;},
+    fail(){healthy=false;reported=-Infinity;},
+    serverTime(local){return offset===null?null:Math.round(local+offset);},
     prepare(){
       while(reads[0]<now()-60000)reads.shift();
       const start=now(),frames=[...pending].slice(0,64).map(([key,t])=>({key,at:offset===null?null:Math.round(t+offset)}));
-      const report={frames,connected:connected&&boardOK,rejoins:Math.max(0,joins-1),requests:reads.length};
+      // An idle read needs no database broadcast. Leave enough margin for
+      // the next five-second safety read before the GM marks a client stale.
+      const status=[connected,boardOK,joins].join('/');
+      const send=frames.length||status!==previousStatus||start-reported>=6500;
+      const report=send?{frames,connected:connected&&boardOK,rejoins:Math.max(0,joins-1),requests:reads.length}:null;
       return {report,finish(batch){
         if(!Number.isFinite(batch?.clock))return;
         const end=now(),rtt=end-start;
@@ -22,7 +28,10 @@ export function frameReports(now=Date.now){
           best=rtt;offset=batch.clock-(start+end)/2;calibrated=end;
         }
         healthy=true;last=end;
-        if(batch.accepted)for(const {key} of frames)pending.delete(key);
+        if(report&&batch.accepted){
+          reported=start;previousStatus=status;
+          for(const {key} of frames)pending.delete(key);
+        }
       }};
     }
   };

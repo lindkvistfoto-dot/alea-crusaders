@@ -27,3 +27,13 @@ Tiden i panelen börjar vid serverns utskick och slutar efter två bildruteanrop
 Kontrollera SL-medlemskap för administratörskontot. Kampanjägaren väljer Spela min rollperson och styr Signe på dator två. Kontrollera karta, Hero Class, eget turval, flera snabba steg, skada, slag och turbyte inom samma rond. Läs en platstext under uppdateringar och kontrollera rullningsläget. Byt flik och bryt sedan spelarens nät kort. Kontrollera varningen, återanslutning, rätt slutposition, rätt tur och att inget slag utförs dubbelt. Återställ ägarens perspektiv efteråt.
 
 Vid regression kan klientändringen återställas separat. De nya RPC-funktionerna är tillägg. Föregående klient ignorerar det extra ID-fältet på direktkanalen.
+
+## Uppföljning vid databasfördröjning
+
+Det första långa DEV-provet fångade PostgreSQL 57014. Tre synkanrop och en skadeskrivning fick HTTP 500 under samma störning. Att bara mäta spridningen mellan spelarna missar en gemensam fördröjning. Kontrollera även den långsammaste spelarens tid från SL:s publicering och skilj en nekad skrivning från förlorad leverans. Upprepa aldrig en oklar skadeskrivning utan att kontrollera sparat läge.
+
+Migreringen encounter_query_plans behåller befintliga SELECT-uttryck och behörigheter. PostgreSQL får återanvända exekveringsplaner per anslutning. Resultat och användaridentiteter cachas inte. Vid ett jämförande prov i samma transaktion gav upprepade läsningar av provstriden samma JSON och tog omkring 6–8 ms mot 13–17 ms tidigare. Det är en lokal SQL-mätning i DEV. Den säger inget direkt om den totala spelartiden.
+
+En avstämning efter en signal startar om femsekundersintervallet. En tom kvittens behöver bara skickas när status ändras eller när nästa livstecken behövs. Nya bildrutor skickas vid nästa avstämning även om senaste livstecknet är färskt. Provet sparar dessutom leveransväg och uppskattad tid från serverns utskick till spelarens bildruta, när klockjämförelse finns. Klockfel och asymmetrisk trafik kan ge missvisande enskilda värden.
+
+Kör verify-stability.sql igen efter migrering. Kontrollera även växlande användare med samma databasanslutning och att funktionsägare, åtkomst och synliga resultat är oförändrade. Vid återställning ska funktionskropparna från föregående revision återställas med CREATE OR REPLACE så att befintliga rättigheter bevaras.
