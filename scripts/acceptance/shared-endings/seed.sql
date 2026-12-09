@@ -38,7 +38,8 @@ set request.jwt.claim.sub='10000000-0000-4000-8000-000000000001';
 insert into honor_grants(character_id,honor_id,granted_by,reason,award_tier,ending_session_id,ending_combat_id)
  select '10000000-0000-4000-8000-000000000030',('10000000-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid,auth.uid(),'SECRET award note',t,
  '10000000-0000-4000-8000-000000000020',case when n<>71 then '10000000-0000-4000-8000-000000000040'::uuid end
- from (values (70,'gold'),(71,'silver'),(72,'bronze')) awards(n,t);
+ from (values (70,'gold'),(71,'silver'),(72,'bronze')) awards(n,t)
+ where n<>70 or current_setting('fixture.devastating_blow',true) is distinct from 'on';
 
 -- Neither the time of a manual award nor the existence of a corrected fact assigns it to this meeting.
 insert into honor_grants(character_id,honor_id,granted_by,reason,award_tier)

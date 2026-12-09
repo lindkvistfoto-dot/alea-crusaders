@@ -1,9 +1,11 @@
 // Run via run.py against a temporary local PostgreSQL container and built DEV client.
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
+import {concurrentClose} from './devastating-blow.mjs';
 import {chromium,devices} from 'playwright';
 
 const [origin,container,database]=process.argv.slice(2);
+const automatic=process.argv.includes('--devastating-blow');
 assert.equal(new URL(origin).hostname,'127.0.0.1');
 assert.match(container,/^alea-shared-endings-[a-z0-9]+$/);
 const id=n=>'10000000-0000-4000-8000-'+String(n).padStart(12,'0');
@@ -46,7 +48,8 @@ async function enter(who,{mobile=false,combat=false}={}){
         return reply(endings(who,args.p_campaign,args.p_before,args.p_limit,args.p_meetings));
       case 'rpc/combat_finish_and_recover_with_reason':{
         finishRequests++;
-        const result=JSON.parse(closeFight(args.p_combat_id,args.p_reason,who));
+        if(automatic&&dropNext)await concurrentClose(container,database,sql,who,args.p_combat_id,args.p_reason);
+        const result=automatic&&dropNext?null:JSON.parse(closeFight(args.p_combat_id,args.p_reason,who));
         if(dropNext){dropNext=false;dropped++;return route.abort('timedout');}
         return reply(result);
       }
@@ -88,12 +91,14 @@ async function fightButton(p){
 }
 try{
   const sl=await enter(gm,{combat:true}), reader=await enter(player,{mobile:true});
+  const manualSql="select row_to_json(g)::text from honor_grants g where reason='Astrids äldre manuella silver';";
+  const previousSilver=automatic?sql(manualSql):null;
   dropNext=true;
   await fightButton(sl.page);
   await readView(sl.page,'Striden är avslutad');
   const text=await readView(reader.page,'Striden är avslutad');
   assert.equal(text,await dialog(sl.page).innerText());
-  assert.match(text,/Avgörda attacker: 1/);assert.match(text,/Rond 1 · Astrid anföll Visible skeleton/);assert.match(text,/Astrid · Förödande slag · Guld/);
+  assert.ok(text.includes('Avgörda attacker: '+(automatic?2:1)));assert.match(text,/Rond 1 · Astrid anföll Visible skeleton/);assert.match(text,/Astrid · Förödande slag · Guld/);
   assert.doesNotMatch(text,/SECRET|Private GM|989|Äldre manuell|Ångrad träff/);
   assert.equal(dropped,1);assert.equal(finishRequests,2);
   assert.equal(await reader.page.evaluate(()=>document.documentElement.clientWidth>=document.querySelector('.group-ending').getBoundingClientRect().right),true);
@@ -145,8 +150,26 @@ try{
     await mod.getByText(who===player?'Vi återvänder till byn.':'Ingen sammanfattning är sparad.',{exact:true}).waitFor();
     await book.ctx.close();
   }
-  assert.equal(sql('select count(*) from honor_grants;'),'5');
-  sql("update honor_grants set revoked_at=now(),revoked_by='10000000-0000-4000-8000-000000000001',revocation_reason='fixture' where honor_id="+quote(id(70))+';');
+  assert.equal(sql('select count(*) from honor_grants;'),automatic?'6':'5');
+  if(automatic){
+    const grant=sql("select id from honor_grants where devastating_blow_combat_id="+quote(fight)+";");
+    assert.match(grant,/^[a-f0-9-]{36}$/);
+    const notice="select count(*) from messenger_messages m join messenger_receipts r on r.msg=m.seq where m.event_type='honor-granted' and m.event_ref="+quote(grant)+" and r.recipient="+quote(player)+";";
+    assert.equal(sql(notice),'1');
+    assert.equal(sql("select count(*) from messenger_messages where event_ref="+quote(grant)+";"),'1');
+    sql("update combat_actions set status='cancelled' where id="+quote(id(80))+";",gm);
+    for(const row of endings(player).filter(r=>r.kind==='meeting'||r.id===first.id)){
+      assert.deepEqual(row.awards.filter(a=>a.title==='Förödande slag').map(a=>a.tier),['silver']);
+    }
+    sql("update combat_actions set status='cancelled' where id="+quote(id(84))+";",gm);
+    assert.ok(endings(player).every(r=>r.awards.every(a=>a.title!=='Förödande slag')));
+    assert.equal(sql("select revoked_at is not null from honor_grants where id="+quote(grant)+";"),'t');
+    assert.equal(sql("select count(*) from honor_grants where devastating_blow_combat_id="+quote(fight)+";"),'1');
+    assert.equal(sql(manualSql),previousSilver);
+    assert.equal(sql(notice),'1');
+    console.log('PASS: concurrent close waited on the row lock, one grant + recipient notification, late gold → silver → revoked; manual Astrid silver unchanged.');
+  }
+  if(!automatic)sql("update honor_grants set revoked_at=now(),revoked_by='10000000-0000-4000-8000-000000000001',revocation_reason='fixture' where honor_id="+quote(id(70))+';');
   assert.ok(endings(player).every(row=>row.awards.every(a=>a.title!=='Förödande slag')));
   assert.deepEqual(errors,[]);
   console.log('PASS: built DEV, GM + mobile player, timeout and repeated close, visible/undone/hidden attacks, two battles, empty awards, reconnect, session, denied and other campaign, revocation, no extra grants. Finish requests:',finishRequests);
