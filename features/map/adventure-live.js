@@ -98,7 +98,7 @@ export function liveReader({read,deliver,reload,available,ready=()=>true}){
     stop(){gate.reset();generation++;started=busy=again=false;cursor=state=null;}};
 }
 
-export function encounterStream({id,read,deliver,reload,available,token,url,key,user,status,ready}){
+export function encounterStream({id,read,deliver,reload,available,token,url,key,user,status,ready,turn}){
   const reader=liveReader({read,deliver,reload,available,ready});
   const socket=createMapRealtime({
     getCampaign:()=>id,getToken:token,isAuthenticated:()=>Boolean(token()),
@@ -112,7 +112,7 @@ export function encounterStream({id,read,deliver,reload,available,token,url,key,
       timer=setInterval(reader.refresh,5000);
       close?.();
       if(user?.()&&token())try{
-        close=directChannel({url,key,token,user,id,status,receive:reader.push,reconcile:reader.refresh});
+        close=directChannel({url,key,token,user,id,status,turn,receive:reader.push,reconcile:reader.refresh});
       }catch{status?.('FALLBACK');}
       socket.start();
       await reader.start();

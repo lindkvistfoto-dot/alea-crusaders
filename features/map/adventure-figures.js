@@ -113,6 +113,17 @@ function startBlock(v){
   return '';
 }
 function tokenArt(row, width, prefix) {
+  const companion=view?.companions?.find(c=>c.id===row.id&&c.here);
+  if(companion){
+    const pose=art()?.renderEncounterSummon?.(companion.pose,width);
+    if(pose)return pose;
+    // Use the published spell emblem until this NPC has a standard figure.
+    const spell=(typeof ruleSpells==='undefined'?[]:ruleSpells||[]).find(s=>
+      combatElementalSummonDefinition(s.name)?.key===companion.template);
+    const icon=combatSpellArtPath(spell?.icon_path);
+    if(icon.startsWith('hermes/spell/'))return '<image href="'+escAttr(SUPABASE_URL+'/storage/v1/object/public/alea-hermes-public/'+icon)+
+      '" x="'+(-width*.45)+'" y="'+(-width*.45)+'" width="'+(width*.9)+'" height="'+(width*.9)+'"/>';
+  }
   try {return art()?.renderAdventureToken?.(actor(row,prefix),width) || '';}
   catch {return '';}
 }
@@ -268,6 +279,30 @@ function refreshModeEncounters(v) {
   }).finally(()=>{if(v.modeReading===job)v.modeReading=null;});
 }
 desktopModes.addEventListener('change',()=>{renderModes(view);refreshModeEncounters(view);});
+function companions(v,op,params={}){
+  return draftRpc('adventure_companions',{board:v.map.id,sess:v.session,op,params});
+}
+function companionPanel(v){
+  if(!v?.session||v.encounter||v.pausedEncounter||v.draftMode)return '';
+  const rows=(v.companions||[]).filter(c=>v.gm||c.here);
+  if(!rows.length)return '';
+  return '<section class="slcb-module"><h3>Framkallade SLP</h3>'+rows.map(c=>
+    '<div class="slcb-visibility-row"><span><b>'+escAttr(c.name)+'</b> · '+escAttr(c.caster||'SL')+
+    ' · '+(c.remaining==null?'SL avgör tiden':Number(c.remaining)+' SR kvar')+(c.here?'':' · utanför kartan')+'</span>'+
+    (v.gm||c.owned?'<button type="button" class="btn" data-companion="'+c.id+'">'+
+      (v.placingCompanion===c.id?'Avbryt':v.gm?'Placera här':'Flytta en hex')+'</button>':'')+
+    (v.gm?'<button type="button" class="btn" data-dismiss-companion="'+c.id+'">Skicka bort</button>':'')+'</div>').join('')+
+    (v.gm?'<p>Vid fri utforskning anger du hur många SR som gått för alla framkallade varelser utanför strid.</p>'+
+      '<label>Förfluten tid i SR <input data-elapsed type="number" min="1" max="9999" value="1"></label>'+
+      '<button class="btn" type="button" data-advance-companions>Räkna av tid</button>':'')+'</section>';
+}
+async function companionChange(v,run){
+  if(v.busy)return;
+  v.busy=true;
+  try{await run();notice();}
+  catch(error){notice(error.message||'Kunde inte uppdatera varelsen.');}
+  finally{v.busy=false;v.placingCompanion=null;if(view===v)await readRows(v);}
+}
 function renderBoard(v) {
   displayEncounter(v);
   renderAdventurePanels(v);
@@ -289,8 +324,8 @@ function renderBoard(v) {
     '<button class="btn primary" type="button" data-action="start-encounter" '+(v.busy||blocked?'disabled':'')+'>▶ Play · Starta strid</button>':'';
   const finishButton=v?.gm&&v.pausedEncounter?'<button class="btn" type="button" data-action="finish-paused-encounter" '+(v.busy?'disabled':'')+'>Avsluta pausad strid</button>':'';
   const setupButton=adventureCanManage()?'<button class="btn" type="button" data-action="prepare-battle-map">Öppna stridskarta</button>':'';
-  const content='<div data-map-controls></div>'+fightButton+finishButton+setupButton+(v?.gm?'<section class="slcb-module"><button class="btn" type="button" data-objects-toggle aria-expanded="'+Boolean(v.objects?.active)+'">'+(v.objects?.active?'Avsluta objektredigering':'Objekt')+'</button><div data-object-panel></div></section><section class="slcb-module"><h3>Figurer</h3>'+toolPanel(v)+'</section>'+(v.session&&v.hexLoaded?hexPanel(v.hex):''):'');
-  const html=owner?slControlBoardHtml({open:boardOpen,panelId:'adventureFigurePanel',toggle:'aleaAdventureFigures.toggle()',context,panel:boardOpen?content:''}):'<div data-map-controls></div>';
+  const content='<div data-map-controls></div>'+fightButton+finishButton+setupButton+companionPanel(v)+(v?.gm?'<section class="slcb-module"><button class="btn" type="button" data-objects-toggle aria-expanded="'+Boolean(v.objects?.active)+'">'+(v.objects?.active?'Avsluta objektredigering':'Objekt')+'</button><div data-object-panel></div></section><section class="slcb-module"><h3>Figurer</h3>'+toolPanel(v)+'</section>'+(v.session&&v.hexLoaded?hexPanel(v.hex):''):'');
+  const html=owner?slControlBoardHtml({open:boardOpen,panelId:'adventureFigurePanel',toggle:'aleaAdventureFigures.toggle()',context,panel:boardOpen?content:''}):'<div data-map-controls></div>'+companionPanel(v);
   if(board.htmlSignature!==html){
     const hexExpanded=board.querySelector('.hex-settings details')?.open;
     if(board.contains(controls))board.after(controls);
@@ -458,8 +493,10 @@ async function readRows(v,knownEncounter) {
   if(!v.session)return;
   refreshModeEncounters(v);
   try {
-    const [hex,encounter,exploration,draftResult]=await Promise.all([hexRead(v),knownEncounter===undefined?currentEncounter(v):knownEncounter,v.gm?dbJson(table+'?'+scope(v)+'&select='+columns+'&order=r,q'):dbJson('rpc/read_adventure_player_figures',{method:'POST',body:JSON.stringify({p_map_id:v.map.id,p_session_id:v.session})}),v.gm?readDraft(v).then(draft=>({draft})).catch(error=>({error})):null]);
+    const [companionsHere,hex,encounter,exploration,draftResult]=await Promise.all([
+      companions(v,'list').catch(()=>[]),hexRead(v),knownEncounter===undefined?currentEncounter(v):knownEncounter,v.gm?dbJson(table+'?'+scope(v)+'&select='+columns+'&order=r,q'):dbJson('rpc/read_adventure_player_figures',{method:'POST',body:JSON.stringify({p_map_id:v.map.id,p_session_id:v.session})}),v.gm?readDraft(v).then(draft=>({draft})).catch(error=>({error})):null]);
     if(view!==v||v.version!==version)return;
+    v.companions=Array.isArray(companionsHere)?companionsHere:[];
     v.draft=draftResult?.draft?.map_id===v.map.id?draftResult.draft:null;
     const picked=separateMaps.has(mapKey(v.campaign,v.map.id));
     v.draftMode=v.gm&&Boolean(v.draft||(!exploration.length&&picked));
@@ -788,6 +825,27 @@ board.addEventListener('click',async e=>{
   }
   const action=e.target.closest('[data-action]')?.dataset.action,v=view;
   const mode=e.target.closest('[data-hex-command]')?.dataset.hexCommand;
+  const button=e.target.closest('button');
+  if(button?.dataset.companion&&v?.ready){
+    v.placingCompanion=v.placingCompanion===button.dataset.companion?null:button.dataset.companion;
+    notice(v.placingCompanion?(v.gm?'Välj en ledig hex.':'Välj en synlig grannhex.'):'');
+    renderBoard(v);
+    if(v.placingCompanion)viewport.scrollIntoView({block:'nearest'});
+    return;
+  }
+  if(v?.gm&&button?.hasAttribute('data-advance-companions')){
+    const rounds=Number(board.querySelector('[data-elapsed]').value);
+    if(!Number.isInteger(rounds)||rounds<1||rounds>9999){notice('Ange 1–9999 SR.');return;}
+    if(await askConfirm('Låt '+rounds+' SR gå?','Varelser vars tid tar slut försvinner från kartan.','Räkna av tid')&&view===v)
+      await companionChange(v,()=>companions(v,'advance',{rounds}));
+    return;
+  }
+  if(v?.gm&&button?.dataset.dismissCompanion){
+    const id=button.dataset.dismissCompanion;
+    if(await askConfirm('Skicka bort varelsen?','Figuren försvinner och framkallningen avslutas.','Skicka bort')&&view===v)
+      await companionChange(v,()=>companions(v,'dismiss',{id}));
+    return;
+  }
   if(mode&&v?.gm){void command(v,mode,{});return;}
   if(action==='prepare-battle-map'&&adventureCanManage()){
     battleSetup.open(campaignMaps.filter(map=>map.id!==v?.map.id&&map.image_path&&map.width>0&&map.height>0),centralCampaignId);
@@ -837,6 +895,9 @@ board.addEventListener('click',async e=>{
   }
   const row=v.rows.find(r=>r.id===e.target.closest('[data-instance]')?.dataset.instance);
   if(!row)return;
+  if(action==='remove'&&v.companions?.some(c=>c.id===row.id)){
+    notice('Använd Skicka bort under Framkallade SLP för att avsluta besvärjelsen.');return;
+  }
   if(action==='move'){selectPiece(v,row.id);void arm(row);return;}
   if(v.draftMode){
     const rows=action==='remove'?v.rows.filter(r=>r.id!==row.id):v.rows.map(r=>r.id===row.id?{...r,player_visible:!r.player_visible}:r);
@@ -880,6 +941,17 @@ document.addEventListener('pointerdown',e=>{
   const v=view;
   if(!v?.ready || (v.objects?.active&&viewport.contains(e.target)))return;
   const point={clientX:e.clientX,clientY:e.clientY};
+  if(v.placingCompanion&&viewport.contains(e.target)&&!v.encounter&&!v.pausedEncounter&&!v.draftMode){
+    const grid=figureGrid(v),id=v.placingCompanion;
+    const cell=grid&&nearestHex(grid,mapPointer(point,v.layer));
+    const row=v.rows.find(r=>r.id===id);
+    if(!cell||(!v.gm&&!row))return;
+    e.preventDefault();e.stopPropagation();swallowClick=true;
+    const {q,r}=cell;
+    void companionChange(v,()=>v.gm?companions(v,'place',{id,q,r}):
+      hexCommand(v,'move',{id,from:[row.q,row.r],path:[[q,r]]}));
+    return;
+  }
   if(!v.gm){
     const piece=pointerFigure(v,e.target,point);
     if(piece&&v.layer.contains(piece)){e.preventDefault();e.stopPropagation();swallowClick=true;selectPiece(v,piece.dataset.figureId);}

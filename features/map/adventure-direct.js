@@ -2,13 +2,16 @@ import {RealtimeClient} from '@supabase/realtime-js';
 
 // One private, receive-only inbox per account and encounter. PostgreSQL decides
 // who may see the cue. A socket failure must never disable the durable reader.
-export function directChannel({url,key,token,user,id,receive,reconcile,status=()=>{},Client=RealtimeClient}){
+export function directChannel({url,key,token,user,id,receive,reconcile,turn=()=>{},status=()=>{},Client=RealtimeClient}){
   const owner=user(),topic='alea-cues:'+id+':'+owner;
   let closed=false,lastToken=token();
   const socket=new Client(url.replace(/^https:/,'wss:')+'/realtime/v1',{
     params:{apikey:key},accessToken:async()=>user()===owner?token():null
   });
   const channel=socket.channel(topic,{config:{private:true}});
+  channel.on('broadcast',{event:'turn-control'},({payload})=>{
+    if(!closed&&user()===owner&&token()&&payload?.fight===id)turn();
+  });
   channel.on('broadcast',{event:'cue'},({payload})=>{
     if(!closed&&user()===owner&&token()&&payload?.fight===id)receive(payload);
   });

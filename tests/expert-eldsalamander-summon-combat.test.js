@@ -62,7 +62,7 @@ describe('Eldsalamander – SL creates creature after Expert summon',()=>{
  x.combatActions[0].status='planned';
   expect(x.api.candidates()).toHaveLength(0)
  });
- it('instantiates a reusable NPC in reserve with caster side, verified KP and action link',async()=>{
+ it('instantiates an individual NPC in reserve with caster side, verified KP and action link',async()=>{
   const x=setup();
   await x.api.create('spell-1');
   const inserted=x.writes.find(w=>w.path.startsWith('combatants?select=id'))?.body;
@@ -74,6 +74,22 @@ describe('Eldsalamander – SL creates creature after Expert summon',()=>{
    summoning_action_id:'spell-1',summon_template_key:'eldsalamander_frammanad'});
   expect(x.env.combatGmPlacementId).toBe('new-summon-1');
   expect(x.writes.some(w=>w.path==='combat_log')).toBe(true)
+ });
+ it('a new cast after dismissal starts a fresh individual with the template values',async()=>{
+  const x=setup();
+  await x.api.create('spell-1');
+  const first=x.combatants.at(-1);
+  first.current_kp=1;first.q=19;
+  await x.api.dismiss(first.id);
+  Object.assign(first,x.writes.find(w=>w.path.startsWith('combatants?id=eq.'+first.id)).body);
+  x.combatActions.push({...structuredClone(successful),id:'spell-2'});
+  await x.api.create('spell-2');
+  const second=x.combatants.at(-1);
+  expect(second.id).not.toBe(first.id);
+  expect(second.source_id).toBe(first.source_id);
+  expect(second).toMatchObject({current_kp:11,q:caster.q,source_instance_key:'summon:spell-2'});
+  expect(second.state.summon_dismissed).toBeUndefined();
+  expect(first.state.summon_dismissed).toBe(true);
  });
  it('never creates two creatures from the same spell',async()=>{
   const x=setup();
