@@ -87,7 +87,7 @@ const spellRows = new Map();
 function spellRow(key) {
   if (!spellRows.has(key)) {
     const pending = Promise.resolve().then(() => window.dbJson(
-      'rule_spells?select=spell_key,illustration_path,illustration_wide_path,cutout_path,range_text,duration_text,psy_cost_text&spell_key=eq.' + encodeURIComponent(key) + '&limit=1'
+      'rule_spells?select=spell_key,illustration_path,cutout_path,range_text,duration_text,psy_cost_text&spell_key=eq.' + encodeURIComponent(key) + '&limit=1'
     )).then(rows => {
       if (rows?.[0]?.spell_key !== key) throw Error('Besvärjelsen saknas');
       return rows[0];
@@ -242,7 +242,7 @@ function read(story, src, news) {
     stage.append(illustration);
   }
   setArticleImage(illustration, story, src);
-  if (story.spellNews) illustration.alt = 'Illustration: ' + (story.id === 'antimagi' ? 'Antimagi' : 'Mörkerväg');
+  if (story.spellNews) illustration.alt = 'Illustration: ' + story.leadTitle;
   if (story.skillNews) illustration.alt = 'Illustration: ' + story.id;
   dialog.querySelector('small').textContent = isWeapon ? 'Arcane News · Vapen' : (story.spellNews || story.skillNews) ? 'Arcane News · ' + story.category : story.category;
   dialog.querySelector('h2').textContent = story.title;
@@ -296,7 +296,7 @@ function render(campaign, day, reviewedCharacterIds) {
     if (['arcane-banner-skymning', 'arcane-trophy-room-v2.2'].includes(story.id)) button.dataset.landscape = '';
     button.setAttribute('aria-haspopup', 'dialog');
     // Keep the desk background while the correctly framed spell art decodes.
-    // The square reference icon is not a placeholder for wide/cutout art.
+    // Use the cutout on the cover and keep the full illustration in the reader.
     const src = isWeapon ? weaponImageUrl(story) : (isPerson || story.spellNews) ? null : verifiedHonorImageUrl(story);
     const image = document.createElement('img');
     setArticleImage(image, story, src);
@@ -305,13 +305,14 @@ function render(campaign, day, reviewedCharacterIds) {
     copy.className = 'chronicle-copy';
     const teaser = index > 0 ? (story.bannerDeck ?? story.deck) : story.deck;
     copy.append(node('small', story.category), node('strong', (index > 0 ? story.bannerTitle : story.leadTitle) ?? story.title), node('span', teaser));
-    if (story.spellNews) {
+    if (story.spellNews) void loadSpellImage(image, story.id, 'cutout', () => button.isConnected);
+    // Only the narrow banner needs a separate crop. The lead follows its square frame.
+    if (story.spellNews && index > 0) {
       const art = node('span', '');
       art.className = 'chronicle-spell-art';
       art.setAttribute('aria-hidden', 'true');
       art.append(image);
       button.append(art, copy);
-      void loadSpellImage(image, story.id, index === 0 ? 'wide' : 'cutout', () => button.isConnected);
     } else if (isWeapon && index > 0) {
       const detail = node('span', '');
       detail.className = 'chronicle-weapon-detail';
