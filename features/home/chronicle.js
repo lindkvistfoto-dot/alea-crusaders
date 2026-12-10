@@ -1,4 +1,5 @@
 import { stories } from './chronicle-issue.js';
+import { storiesWithSkillRegistry } from './chronicle-skills.js';
 import { newsEdition, stockholmNewsDay, leadBackground, squareKeys } from './chronicle-selection.js';
 import { personArt, personNews } from './chronicle-person-art.js';
 import { weaponStories, weaponImageUrl, weaponRuleId, weaponStatColumns, weaponStats } from './chronicle-weapons.js';
@@ -7,7 +8,7 @@ import { verifiedHonorImageUrl } from '../honors/honors-image-resolver.js';
 const grid = document.getElementById('chronicleGrid');
 const dialog = document.getElementById('arcaneChronicleDialog');
 const login = document.getElementById('loginScreen');
-let issueDay, issueCampaign, issueAccount, issueRequiredStories, readerPerson;
+let issueDay, issueCampaign, issueAccount, issueRequiredStories, issueSkillRows, readerPerson;
 const portraitCards = new Map();
 const newsKeys = {
   'Personer':'personer', 'Rollpersoner':'personer', 'Ereb Altor':'spelvarlden', 'Platser':'spelvarlden',
@@ -39,49 +40,45 @@ const trackingArticle = {
   tale: 'Sällskapet trodde att kuriren hade tagit färjan från Kandra. Men under bryggan hittade Caelion Dimmspår ett avtryck av den lagade stöveln, med tån vänd uppströms. Han följde strandkanten i stället. Kuriren satt ännu under alarna med brevet innanför rocken.'
 };
 const skillKeys = { 'Spåra': 'spara', 'Grottorientering': 'grottorientering' };
-const skillSquares = new Map();
-function skillIllustration(key) {
-  if (!skillSquares.has(key)) {
-    const pending = Promise.resolve().then(() => window.dbJson(
-      'rule_skills?select=id,illustration_path&id=eq.' + encodeURIComponent(key) + '&limit=1'
-    )).then(async rows => {
-      const row = rows?.[0];
-      const path = row?.illustration_path;
-      if (row?.id !== key || !window.aleaSkillArt?.validPath(path, key, 'illustration')) {
-        throw Error('Färdighetens illustration saknas');
-      }
-      const response = await mapStorageFetch('object/alea-skill-art/' + path.split('/').map(encodeURIComponent).join('/'), {method:'GET'});
-      if (!response.ok) throw Error('Färdighetens illustration kunde inte hämtas');
-      const blob = await response.blob();
-      if (!blob.size || !blob.type.startsWith('image/')) throw Error('Ogiltig illustration');
-      return URL.createObjectURL(blob);
-    });
-    skillSquares.set(key, pending);
-    pending.catch(() => { if (skillSquares.get(key) === pending) skillSquares.delete(key); });
-  }
-  return skillSquares.get(key);
-}
-function readSkill(story, image, text, serial) {
-  if (story.id === 'Spåra') {
-    const technique = node('section', '');
-    technique.append(node('h3', 'Att läsa ett spår'), node('p', trackingArticle.description));
-    const lore = node('section', '');
-    lore.className = 'chronicle-ereb-story';
-    lore.append(node('small', 'Berättelse från Ereb Altor'), node('h3', trackingArticle.legend), node('p', trackingArticle.tale));
-    text.replaceChildren(node('strong', story.deck), technique, lore);
-  } else {
-    text.replaceChildren(node('strong', story.deck), ...story.body.map(p => node('p', p)));
-  }
-  void skillIllustration(story.skillNews).then(async url => {
+async function loadSkillImage(image, row, kind, isCurrent) {
+  const path = row[kind === 'icon' ? 'icon_path' : 'illustration_path'];
+  if (!window.aleaSkillArt?.validPath?.(path, row.id, kind) || typeof mapStorageFetch !== 'function') return;
+  const bucket = kind === 'icon' && path.startsWith('hermes/skill/') ? 'alea-hermes-public' : 'alea-skill-art';
+  let url;
+  try {
+    const response = await mapStorageFetch('object/' + bucket + '/' + path.split('/').map(encodeURIComponent).join('/'), {method:'GET'});
+    if (!response.ok || !isCurrent()) return;
+    const blob = await response.blob();
+    if (!blob.size || !['image/png', 'image/jpeg', 'image/webp'].includes(blob.type) || !isCurrent()) return;
+    url = URL.createObjectURL(blob);
     const ready = new Image();
     ready.src = url;
     await ready.decode();
-    if (openedArticle !== serial || !dialog.open) return;
+    if (!isCurrent()) return;
     image.src = url;
     image.hidden = false;
-  }).catch(error => {
-    if (openedArticle === serial && dialog.open) console.warn('ARCANE NEWS skill illustration unavailable.', error);
-  });
+    await image.decode();
+  } catch {
+    // Keep the reviewed fallback image or the category frame.
+  } finally {
+    if (url) URL.revokeObjectURL(url);
+  }
+}
+function readSkill(story, image, text, serial) {
+  const row = story.registrySkill;
+  if (story.skillNews === 'spara') {
+    const technique = node('section', '');
+    technique.append(node('h3', 'Att läsa ett spår'), node('p', row?.description ?? trackingArticle.description));
+    const lore = node('section', '');
+    lore.className = 'chronicle-ereb-story';
+    lore.append(node('small', 'Berättelse från Ereb Altor'), node('h3', trackingArticle.legend), node('p', trackingArticle.tale));
+    text.replaceChildren(node('strong', trackingArticle.deck), technique, lore);
+  } else if (row) {
+    text.replaceChildren(node('p', row.description), ...story.body.map(p => node('p', p)));
+  } else {
+    text.replaceChildren(node('strong', story.deck), ...story.body.map(p => node('p', p)));
+  }
+  if (row) void loadSkillImage(image, row, 'illustration', () => openedArticle === serial && dialog.open);
 }
 const spellRows = new Map();
 function spellRow(key) {
@@ -144,6 +141,7 @@ function presentStory(story) {
   if (story.category === 'Besvärjelser' && Object.hasOwn(spellArticles, story.id)) {
     return {...story, ...spellArticles[story.id], spellNews: true};
   }
+  if (story.registrySkill) return {...story, skillNews: story.registrySkill.id};
   if (story.category === 'Färdigheter' && Object.hasOwn(skillKeys, story.id)) {
     const copy = story.id === 'Spåra' ? trackingArticle : {};
     return {...story, ...copy, skillNews: skillKeys[story.id]};
@@ -243,7 +241,7 @@ function read(story, src, news) {
   }
   setArticleImage(illustration, story, src);
   if (story.spellNews) illustration.alt = 'Illustration: ' + story.leadTitle;
-  if (story.skillNews) illustration.alt = 'Illustration: ' + story.id;
+  if (story.skillNews) illustration.alt = 'Illustration: ' + story.title;
   dialog.querySelector('small').textContent = isWeapon ? 'Arcane News · Vapen' : (story.spellNews || story.skillNews) ? 'Arcane News · ' + story.category : story.category;
   dialog.querySelector('h2').textContent = story.title;
   const text = dialog.querySelector('.chronicle-text');
@@ -275,11 +273,12 @@ function read(story, src, news) {
   } else text.replaceChildren(node('strong', story.deck), ...story.body.map(p => node('p', p)));
   dialog.showModal();
 }
-function render(campaign, day, reviewedCharacterIds) {
+function render(campaign, day, reviewedCharacterIds, skillRows) {
+  issueSkillRows = skillRows;
   issueDay = day;
   issueCampaign = campaign;
   portraitCards.clear();
-  const edition = newsEdition(stories, weaponStories, campaign, day, reviewedCharacterIds);
+  const edition = newsEdition(storiesWithSkillRegistry(stories, skillRows), weaponStories, campaign, day, reviewedCharacterIds);
   const cards = edition.map(presentStory).map((story, index) => {
     const button = document.createElement('button');
     button.type = 'button';
@@ -290,7 +289,10 @@ function render(campaign, day, reviewedCharacterIds) {
       button.classList.add('chronicle-spell-card');
       button.dataset.spellNews = story.id;
     }
-    if (story.skillNews) button.classList.add('chronicle-skill-card');
+    if (story.skillNews) {
+      button.classList.add('chronicle-skill-card');
+      button.dataset.skillNews = story.skillNews;
+    }
     const isPerson = story.category === 'Personer';
     if (isPerson) button.classList.add('chronicle-person-card');
     if (['arcane-banner-skymning', 'arcane-trophy-room-v2.2'].includes(story.id)) button.dataset.landscape = '';
@@ -306,6 +308,7 @@ function render(campaign, day, reviewedCharacterIds) {
     const teaser = index > 0 ? (story.bannerDeck ?? story.deck) : story.deck;
     copy.append(node('small', story.category), node('strong', (index > 0 ? story.bannerTitle : story.leadTitle) ?? story.title), node('span', teaser));
     if (story.spellNews) void loadSpellImage(image, story.id, 'cutout', () => button.isConnected);
+    if (story.registrySkill) void loadSkillImage(image, story.registrySkill, index ? 'icon' : 'illustration', () => button.isConnected);
     // Only the narrow banner needs a separate crop. The lead follows its square frame.
     if (story.spellNews && index > 0) {
       const art = node('span', '');
@@ -346,7 +349,7 @@ function resetReader() {
   readerPerson = null;
 }
 function clearIssue() {
-  issueDay = issueCampaign = issueAccount = issueRequiredStories = undefined;
+  issueDay = issueCampaign = issueAccount = issueRequiredStories = issueSkillRows = undefined;
   portraitCards.clear();
   grid.replaceChildren();
 }
@@ -380,9 +383,12 @@ function refresh() {
     typeof chars !== 'undefined' ? chars : [];
   const reviewedCharacterIds=new Set(stories.filter(story=>story.requiresCharacterNews&&personNews(story.id,campaign,roster)).map(story=>story.id));
   const requiredStories=[...reviewedCharacterIds].join(',');
-  if (issueDay !== day || issueRequiredStories!==requiredStories) {
+  // Reuse the same authenticated snapshot as Admin → Färdigheter.
+  const skillRows = account && typeof ruleSkillsLoaded !== 'undefined' && ruleSkillsLoaded &&
+    typeof ruleSkills !== 'undefined' ? ruleSkills : undefined;
+  if (issueDay !== day || issueRequiredStories !== requiredStories || issueSkillRows !== skillRows) {
     issueAccount = account;issueRequiredStories=requiredStories;
-    render(campaign, day, reviewedCharacterIds);
+    render(campaign, day, reviewedCharacterIds, skillRows);
   }
   for (const [id, portrait] of portraitCards) {
     portrait.news = personNews(id,campaign,roster);
