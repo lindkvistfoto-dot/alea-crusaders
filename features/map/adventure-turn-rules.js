@@ -48,7 +48,7 @@ export async function playDecision(fight,{actor:id,command:c,visible,owned}){
     requireChoice(id===parry.defender.id&&c.action===parry.attack.id);
     if(c.kind==='pass')return declineCombatParry(id,c.action);
     requireChoice(c.kind==='parry'&&parry.options.some(o=>o.key===c.key));
-    return chooseCombatParry(id,c.action,c.key);
+    return chooseCombatParry(id,c.action,c.key,c.consent??null);
   }
   requireChoice(combatIsActiveTurn(actor));
   const action=combatChosenAction(actor),data=action?.source_data||{};
@@ -59,11 +59,13 @@ export async function playDecision(fight,{actor:id,command:c,visible,owned}){
   }
   if(c.kind==='move'){
     requireChoice(combatCanPlanMovement(actor)&&Number.isInteger(c.q)&&Number.isInteger(c.r));
+    await globalThis.aleaPrepareMovement?.(actor);
+    requireChoice((c.overflight??false)===combatFlightCapabilities(actor,true).ignore_terrain);
     const route=combatMovementHexPath(actor,c.q,c.r);
     // Do not silently substitute a different path around a hidden obstruction.
     requireChoice(route&&route.cost===c.cost&&route.cost>0&&route.cost<=combatMovementBudget(actor)&&
       JSON.stringify(route.path.map(h=>[h.q,h.r]))===JSON.stringify(c.path));
-    return moveActiveCombatantToHex(c.q,c.r);
+    requireChoice(await moveActiveCombatantToHex(c.q,c.r));return;
   }
   requireChoice(combatCanUseActionMenu(actor)&&(!action||!combatPrimaryActionIsSpent(action)));
   if(c.kind==='select'){
@@ -111,7 +113,7 @@ export async function playDecision(fight,{actor:id,command:c,visible,owned}){
     case 'add':case 'remove':
       requireChoice(binding.kind==='damage'&&data.casting_spell&&visible.includes(c.target));
       return c.kind==='add'?combatAddMagicTarget(id,c.target):combatRemoveMagicTarget(id,c.target);
-    case 'cancelSpell':requireChoice(data.casting_spell);return combatCancelPreparedSpell(id);
+    case 'cancelSpell':requireChoice(data.casting_spell);return combatCancelPreparedSpell(id,c.consent??null);
     case 'prepare':requireChoice(data.spell_prepared&&!data.casting_spell);break;
     case 'cast':
       requireChoice(data.casting_spell&&Number(activeCombat.round_number)>=Number(data.ready_round||1));

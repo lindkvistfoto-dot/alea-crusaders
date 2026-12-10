@@ -60,7 +60,7 @@ describe('embedded tactical map presentation',()=>{
   expect(camera).toContain("group.setAttribute('clip-path','url(#encounter-discovery)')");
   expect(context).toContain("row.id===instanceId&&row.character_id===characterId");
   expect(render).toContain('const terrain=hexes+(readability?.terrainOverlay(fields,g,!!planningActor)');
-  expect(render).toContain('footprintVisual+turnHalo+visual+turnBadge+flightBadge+status');
+  expect(render).toContain('footprintVisual+turnHalo+visual+turnBadge+status');
   expect(render).toContain('movementHitTargets');
   expect(render).toContain("if(kind==='blocked'&&planningActor&&inside)cls.push('adventure-show-blocked')");
   const css=read('features/map/terrain-shimmer.css');

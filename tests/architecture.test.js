@@ -1147,7 +1147,7 @@ describe("application architecture smoke checks", () => {
     expect(combat).toContain("Math.floor(combatMovementMaximum(combatant)/2)");
     expect(combat).toContain("combatMovementSpent(combatant)+Number(pathCost)<=combatHalfMoveLimit(combatant)");
     expect(combat).toContain("flight.ignore_terrain?1:footprint.some(c=>cellByKey.get(combatFootprintKey(c))?.movement_mode==='difficult')?2:1");
-    expect(combat).toContain("if(!cell||!combatFootprintCanStand(combatant,nq,nr,undefined,cellByKey))continue");
+    expect(combat).toContain("if(!cell||!combatFootprintCanStand(combatant,nq,nr,undefined,cellByKey,flight.ignore_terrain))continue");
     expect(combat).toContain("if(nextCost>budget)continue");
     expect(combat).toContain("cls.push('move-reachable')");
     expect(combat).toContain("'move-action-kept':'move-action-spent'");

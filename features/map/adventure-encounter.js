@@ -684,6 +684,29 @@ export async function enterEmbeddedEncounter(){
     });
     window.addEventListener('pagehide',()=>{stream.stop();travel.clear();dice.clear();clearTimeout(refreshTimer);});
   }
+  // Ask for passable, discovered edges only while the owner plans. Fail closed
+  // during the read and discard replies from a previous turn or closed map.
+  let edgeRequest=0;
+  window.aleaPrepareMovement=async actor=>{
+    const seq=++edgeRequest;
+    if(context.gm){
+      await loadMovementTerrain();
+      if(context.active&&seq===edgeRequest)renderCombat();
+      return;
+    }
+    const edges=new Set();
+    window.aleaAdventureCombatTerrain={stand:()=>true,step:(...edge)=>edges.has(edge.join(','))};
+    try{
+      const rows=await rpc('adventure_movement_edges',{p_actor:actor.id});
+      for(const [x,y,a,b] of rows){
+        edges.add([x,y,a,b].join(','));edges.add([a,b,x,y].join(','));
+      }
+    }catch(error){
+      edges.clear();
+      if(context.active&&seq===edgeRequest)alert('Kunde inte kontrollera vägen. Öppna förflyttning igen.');
+    }
+    if(context.active&&seq===edgeRequest&&combatMovementPlanningActor()?.id===actor.id)renderCombat();
+  };
   // Only SL can commit tactical movement. Do not fetch or expose unfiltered
   // floor layouts or solid objects to players sitting in the encounter.
   async function loadMovementTerrain(){
@@ -751,7 +774,8 @@ export async function enterEmbeddedEncounter(){
         throw error;
       }
       const args=JSON.parse(options.body);
-      committedRoute={id:args.p_combatant_id,path:args.p_path};
+      const steps=args.p_path;
+      committedRoute={id:args.p_combatant_id,path:moved?.interrupted?steps.slice(0,steps.findIndex(h=>h.q===moved.q&&h.r===moved.r)+1):steps};
       void context.refresh();
       return moved;
     }

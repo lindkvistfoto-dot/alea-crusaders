@@ -19,7 +19,7 @@ function create({action=null,gm=true,effects=[],override={}}={}){
   combatAttackProfile:()=>({weapons:[{name:'Svärd'}],spells:[{name:'ELD'}],sty:13,smi:14}),
   combatantEffectsHtml:()=>'<div class="combat-effect-tags">Flyga · 2 SR</div>',
   combatEffectAttributeHtml:()=>'',combatSideLabel:()=> 'Hjältar',
-  combatCanManage:()=>gm,combatIsFlying:()=>false,combatMentalStatusLabel:()=>'',combatIsMovementPlanning:()=>false,
+  combatCanManage:()=>gm,combatIsFlying:()=>false,combatFlightCapabilities:()=>({flying:false}),combatPreparing:()=>false,combatMentalStatusLabel:()=>'',combatIsMovementPlanning:()=>false,
   combatActiveActor:()=>row,combatChosenAction:()=>action,combatActionDefinition:()=>action?.action_type==='attack'?{type:'attack'}:{type:'spell'},
   combatNumber:(v,d=null)=>v==null?d:Number(v),combatMovementBudget:c=>c.movement_remaining,
   combatMovementMaximum:c=>c.movement_max,combatIsActiveTurn:()=>false,combatCurrentAttackTargets:()=>new Map(),

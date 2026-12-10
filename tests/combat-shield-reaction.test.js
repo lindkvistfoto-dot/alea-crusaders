@@ -87,6 +87,17 @@ test('a different-round prepared spell requires confirmation before parry can re
  await approved.ctx.chooseCombatParry('astrid','incoming','shield:medium');
  expect(approved.calls[0]).toMatchObject({path:'combat_actions?id=eq.primary',body:{slot_key:'primary',action_type:'parry'}});
 });
+test('the owner confirms a specific preparation once and a stale reply cannot break its replacement',async()=>{
+ const planned=row({round_number:3,status:'planned',action_type:'spell',source_data:{casting_spell:true,spell_key:'eld'}});
+ const {ctx,calls,prompts}=harness({primary:planned});
+ const consent=ctx.combatBreakKey(planned);
+ planned.updated_at='new revision';
+ await expect(ctx.chooseCombatParry('astrid','incoming','shield:medium',consent)).rejects.toThrow(/ändrats/);
+ expect(calls).toEqual([]);
+ await ctx.chooseCombatParry('astrid','incoming','shield:medium',ctx.combatBreakKey(planned));
+ expect(prompts).toEqual([]);
+ expect(calls[0].body.action_type).toBe('parry');
+});
 test.each(['success','fail'])('a %s spell cast in this round cannot be replaced by an attack',async(outcome)=>{
  const cast=row({round_number:2,action_type:'spell',result:{outcome,cast_round:4}});
  const {ctx,calls,defender}=harness({primary:cast});

@@ -8,6 +8,7 @@ export function adventureTacticalReadability(context={}){
  let started;
  const visible=actor=>actor && actor.status!=='removed' && (gm||actor.visible_to_players!==false);
  return {
+  get still(){return context.motion===0;},
   terrainKind,
   terrainOverlay(fields,g,planning){
    const now=performance.now();
@@ -17,7 +18,7 @@ export function adventureTacticalReadability(context={}){
   },
   terrainKey(overfly){
    return '<div class="terrain-key"><span><b class="blocked">×</b> Blockerat</span>'+
-    (overfly?'':'<span><b class="difficult">2</b> Svår terräng · två steg</span>')+'</div>';
+    (overfly?'<span>↝ Endast passage</span>':'<span><b class="difficult">2</b> Svår terräng · två steg</span>')+'</div>';
   },
   outline(actor,points,turn){
    if(!visible(actor)||actor.status==='dead'||turn||!points.length)return '';
