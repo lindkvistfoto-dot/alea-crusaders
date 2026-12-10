@@ -67,6 +67,28 @@ function clearCampaign() {
   }
 }
 
+// Transient sources never enter the editor, saved configuration or player RPC.
+const fireByMap=new Map();
+function withFire(config,extra){
+  const lights=extra.map(({radiusPixels,...light})=>({...light,range:radiusPixels/config.pixelsPerMeter}));
+  return {...config,lights:[...config.lights,...lights]};
+}
+function paintCampaign(state){
+  if(!state?.view?.renderer||!state.data?.config)return;
+  const fire=fireByMap.get(state.map.id);
+  const extra=fire?.battle??fire?.exploration??[];
+  const config=state.data.config;
+  state.view.renderer.update(withFire(config,extra),state.areas,state.data.positions,state.manager&&!state.areas.length);
+}
+function setFire(map,battle,lights){
+  const fire=fireByMap.get(map)||{};
+  const before=JSON.stringify(fire.battle??fire.exploration??[]);
+  fire[battle?'battle':'exploration']=lights;
+  if(fire.battle==null&&!fire.exploration?.length)fireByMap.delete(map);
+  else fireByMap.set(map,fire);
+  if(current?.map.id===map&&before!==JSON.stringify(fire.battle??fire.exploration??[]))paintCampaign(current);
+}
+
 async function syncCampaign(map, areas, refresh = false) {
   const host = document.getElementById('mapViewport');
   if (!map?.image_url || document.getElementById('mapPage')?.classList.contains('hidden')) {
@@ -95,8 +117,8 @@ async function syncCampaign(map, areas, refresh = false) {
       return;
     }
     state.view ??= mount(host, map, adventureCameraFrame);
-    const renderer = await state.view.ready;
-    if (current === state && state.request === request) renderer?.update(state.data.config, state.areas, state.data.positions, state.manager && !state.areas.length);
+    await state.view.ready;
+    if (current === state && state.request === request) paintCampaign(state);
   } catch (error) {
     if (current !== state || state.request !== request) return;
     state.loading = null;
@@ -1519,4 +1541,36 @@ async function openEditor(map, areas, imageUrl, roomData) {
 function openObjects(mapId){
   if(editor?.objects?.map.id===mapId)return editor.openObjects?.();
 }
-window.aleaKartakademin = { openEditor, openObjects, closeEditor, syncCampaign, clearCampaign, syncCamera: () => current?.view?.renderer?.syncCamera(), getEditMode: () => editor?.mode ?? null, getTool: () => editor?.tool ?? null, isLayerVisible: name => editor?.layers?.[name] ?? true, setLayer: (name, visible) => editor?.setLayer?.(name, visible), updateEditorAreas: areas => editor?.updateAreas?.(areas), hasPendingChanges: () => Boolean(editor?.dirty || editor?.saving || editor?.studio?.pending), isSaving: () => Boolean(editor?.saving || editor?.studio?.busy) };
+window.aleaKartakademin = { setFire, openEditor, openObjects, closeEditor, syncCampaign, clearCampaign, syncCamera: () => current?.view?.renderer?.syncCamera(), getEditMode: () => editor?.mode ?? null, getTool: () => editor?.tool ?? null, isLayerVisible: name => editor?.layers?.[name] ?? true, setLayer: (name, visible) => editor?.setLayer?.(name, visible), updateEditorAreas: areas => editor?.updateAreas?.(areas), hasPendingChanges: () => Boolean(editor?.dirty || editor?.saving || editor?.studio?.pending), isSaving: () => Boolean(editor?.saving || editor?.studio?.busy) };
+
+// A separate battle has its own fully released raster and SVG camera.
+// Keep the canvas in map coordinates below terrain, indicators and controls.
+window.aleaKartakademin.battleLighting=function(map,gm){
+  const layer=document.createElementNS(svgNS,'foreignObject');
+  layer.setAttribute('width',map.width);
+  layer.setAttribute('height',map.height);
+  layer.style.pointerEvents='none';
+  const host=document.createElement('div');
+  host.style.cssText='position:relative;width:100%;height:100%';
+  layer.append(host);
+  let view,data,closed=false,lights=[],previous='';
+  function draw(){
+    const image=document.querySelector('.combat-map-svg .combat-map-background');
+    if(!view?.renderer||!image||closed)return;
+    image.after(layer);
+    const key=JSON.stringify(lights);
+    if(key===previous)return;
+    const config=data.config;
+    view.renderer.update(withFire(config,lights),[],data.positions,true);
+    previous=key;
+  }
+  load(map,gm).then(async result=>{
+    if(closed||!result.config?.freeSight)return;
+    data=result;
+    view=mount(host,map);
+    await view.ready;
+    draw();
+  }).catch(error=>{layer.remove();console.warn('Stridskartans ljus kunde inte visas',error);});
+  window.addEventListener('pagehide',()=>{closed=true;dispose(view);},{once:true});
+  return sources=>{lights=sources;queueMicrotask(draw);};
+};

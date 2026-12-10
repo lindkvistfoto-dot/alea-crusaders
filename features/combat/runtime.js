@@ -3525,6 +3525,17 @@ function combatFootprintCanStand(actor,q,r,facing=combatFootprintFacing(actor),t
  if(!actor)return false;
  terrain=terrain||new Map(combatRuntimeHexCells().map(cell=>[cell.key,cell]));
  const footprint=combatFootprintCells(actor,q,r,facing);
+ // A wall between occupied cells can leave every individual centre passable.
+ // Only the GM has the complete edge geometry. Player travel uses authorised edges.
+ const ground=globalThis.aleaAdventureCombatTerrain;
+ if(actor.state?.summon_template_key==='eldsalamander_frammanad'&&ground&&combatCanManage()){
+  if(ground.unavailable)return false;
+  for(const a of footprint)for(const b of footprint){
+   const dx=b.q-a.q,dy=b.r-a.r;
+   if((dx>0||(!dx&&dy>0))&&Math.max(Math.abs(dx),Math.abs(dy),Math.abs(dx+dy))===1&&
+      !ground.step(a.q,a.r,b.q,b.r))return false;
+  }
+ }
  return footprint.length>0&&footprint.every(cell=>{
   const found=terrain.get(combatFootprintKey(cell));
   return found&&!found.adventure_movement_blocked&&!combatTerrainIsWall(found)&&(found.movement_mode!=='blocked'||(transit&&combatAirCorridor(found)))
@@ -5594,6 +5605,7 @@ function renderCombatMap(){
   const centroid=points.length?{x:points.reduce((n,p)=>n+p.x,0)/points.length,y:points.reduce((n,p)=>n+p.y,0)/points.length}:cell;
   return{c,isPlanning,cell:centroid,footprint,points}
  }).sort((a,b)=>a.cell.y-b.cell.y);
+ globalThis.aleaEncounterLights?.(tokenRows,g.xPitch);
  const tokens=tokenRows.map(({c,isPlanning,cell,footprint,points})=>{
   const side=c.side==='heroes'?'hero':c.side==='enemies'?'enemy':'neutral',selected=combatSelectedTargetId===c.id?' selected':'',turn=combatIsActiveTurn(c)?' active-turn':'';
   const attack=attackTargets.get(String(c.id)),targetClass=attack?' attack-target':'',planningClass=isPlanning?' movement-planning':'',defeated=c.status==='dead';
@@ -5611,6 +5623,9 @@ function renderCombatMap(){
    visual=window.aleaCombatPaperDollMap.render(visual,c,cell,g,selected+turn+targetClass+planningClass);
   else if(typeof window!=='undefined'&&window.aleaAstridPaperDoll)
    visual=window.aleaAstridPaperDoll.render(visual,c,cell,g,selected+turn+targetClass+planningClass);
+  if(readability&&c.state?.summon_template_key==='eldsalamander_frammanad'){
+   visual=points.map(p=>'<polygon fill="transparent" points="'+combatHexPoints(p.x,p.y,g.size*.96)+'"/>').join('')+visual;
+  }
   const footprintVisual=readability?readability.outline(c,points.map(p=>combatHexPoints(p.x,p.y,g.size*.97)),Boolean(turn)):footprint.length>1?points.map(p=>'<polygon class="combat-footprint-hex" points="'+combatHexPoints(p.x,p.y,g.size*.94)+'" fill="'+(side==='hero'?'#4fa86d':side==='enemy'?'#cb5e52':'#739ec0')+'" fill-opacity="'+(isPlanning?'.4':'.24')+'" stroke="'+(attack?'#f5cb69':side==='hero'?'#79d9a0':side==='enemy'?'#ff9a86':'#9bc9e3')+'" stroke-width="'+(selected||turn?'3':'1.8')+'"/>').join(''):'';
   // Turmarkeringen ligger UTANFÖR lagfärgad porträttram och fungerar även
   // för generiska cirkeltokens. Alltid förankrad i karthexens centrum.
@@ -8036,6 +8051,9 @@ async function combatCreateElementalFromSpell(actionId,{skipReload=false,silent=
    state:{in_reserve:true,smi:stats.smi,sty:stats.sty,sto:stats.sto,race_name:stats.race_name,gender:stats.gender,
     attributes:stats.attributes,attack_profile:stats.attack_profile,
     portrait_image_path:stats.portrait_image_path||null,combat_icon_path:stats.combat_icon_path||null,
+    ...(def.element==='eld'?{footprint:{
+     shape:Number(action.result.effect_grade)>=4?'diamond4':Number(action.result.effect_grade)>=3?'triangle3':'single',facing:0
+    }}:{}),
     summon_template_key:def.key,summon_element:def.element,summoning_action_id:action.id,
     summoner_id:caster.id,summoner_name:caster.name_snapshot,summon_controller:'summoner',
     summon_instance_index:instanceIndex,effect_multiplier:multiplier,

@@ -1,3 +1,4 @@
+import {runInNewContext} from 'node:vm';
 import {PGlite} from '@electric-sql/pglite';
 import {readFileSync} from 'node:fs';
 import {beforeAll,afterAll,beforeEach,it,expect} from 'vitest';
@@ -56,6 +57,17 @@ beforeAll(async()=>{
  begin if (select count(*) from jsonb_object_keys($2))<>2 then raise exception 'missing initiative';end if;end $$;
  `);
  await db.exec(sql('20261209051612_adventure_player_turns'));
+ // Load the actual footprint and placement routines touched by the light migration.
+ const baseline=sql('20261030091654_development_schema_baseline');
+ const places=sql('20261209224500_place_map_setups');
+ const routine=(source,start,end)=>{const i=source.indexOf(start);return source.slice(i,source.indexOf(end,i)+end.length)};
+ await db.exec(`alter table adventure_map_figures add footprint jsonb;
+   alter function private.adventure_check_path(campaign_maps,adventure_map_figures,jsonb) rename to place_check_ground;
+   create table private.place_maps(map_id uuid,enabled boolean,published jsonb);
+ `+['cells','shape'].map(n=>routine(baseline,'CREATE OR REPLACE FUNCTION "public"."alea_footprint_'+n+'"','$$;')).join('\n')+
+ routine(places,'create function private.place_cells','$fn$;')+
+ ['or replace function private.adventure_check_path','function private.place_position_guard','function private.place_errors'].map(n=>routine(places,'create '+n+'(','$fn$;')).join('\n'));
+ await db.exec(sql('20261210224000_salamander_light'));
 },30000);
 afterAll(()=>db.close());
 beforeEach(async()=>db.exec(`truncate private.adventure_turn_mail,combat_actions,private.adventure_summons,adventure_map_figures,adventure_hex_state,combat_log;
@@ -192,4 +204,28 @@ it('keeps simultaneous instances of one template separate and never revives a di
  await expect(companions(gm,'place',{id:pet,q:4,r:4})).rejects.toThrow();
  await companions(gm,'advance',{rounds:3});
  expect(await companions(player)).toEqual([]);
+});
+
+it('matches all six footprint rotations in SQL and the client',async()=>{
+ const env={};runInNewContext(readFileSync(new URL('../features/combat/footprint.js',import.meta.url),'utf8'),env);
+ for(const shape of ['triangle3','diamond4'])for(let facing=0;facing<6;facing++){
+  const actor={q:1,r:2,state:{footprint:{shape,facing}}};
+  const cells=env.combatFootprintCells(actor);
+  expect(cells).toHaveLength(shape==='triangle3'?3:4);
+  expect(new Set(cells.map(c=>c.r)).size).toBeGreaterThan(1);
+  expect((await db.query("select * from alea_footprint_cells(1,2,alea_footprint_shape($1,''),$2)",[JSON.stringify(actor.state),facing])).rows).toEqual(cells);
+ }
+});
+it('carries fire grade and facing into exploration under the existing visibility and lifetime rules',async()=>{
+ await cast();
+ await db.exec(`update campaign_npcs set npc_key='eldsalamander_frammanad';
+ update combatants set state=state||'{"effect_grade":4,"summon_template_key":"eldsalamander_frammanad","footprint":{"shape":"diamond4","facing":2}}' where id='${pet}';
+ update combat_instances set status='completed';`);
+ expect(await companions(player)).toMatchObject([{grade:4,owned:true,template:'eldsalamander_frammanad'}]);
+ expect((await db.query('select footprint from adventure_map_figures where id=$1',[pet])).rows[0].footprint).toEqual({shape:'diamond4',facing:2});
+ await db.exec(`update adventure_map_figures set player_visible=false where id='${pet}'`);
+ expect(await companions(player)).toEqual([]);
+ expect(await companions(gm)).toMatchObject([{grade:4}]);
+ await companions(gm,'advance',{rounds:4});
+ expect(await companions(gm)).toEqual([]);
 });

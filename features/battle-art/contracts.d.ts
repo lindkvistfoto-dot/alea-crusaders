@@ -4,7 +4,7 @@ declare namespace AleaBattleArt {
  type Owner = {[K in OwnerField]: Record<K,string> & Partial<Record<Exclude<OwnerField,K>,never>>}[OwnerField];
  type Facing = 0|1|2|3|4|5;
  type View = 'front'|'right'|'left';
- type Shape = 'single'|'line2'|'triangle3'|'line3'|'giant7';
+ type Shape = 'single'|'line2'|'triangle3'|'diamond4'|'line3'|'giant7';
  type Posture = 'standing'|'mounted';
  type Category = 'melee'|'projectile'|'thrown';
  type Grip = 'one_hand'|'two_hands';

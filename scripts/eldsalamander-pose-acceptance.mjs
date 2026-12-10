@@ -22,9 +22,13 @@ const hidden=makeActor('Dold skelettvakt','monster',3);
 hidden.visible_to_players=false;hidden.side='enemies';
 summon.status='removed';fight.active_actor_id=hero.id;
 const actors=[hero,summon,hidden];
+const film=process.argv[4];
+let demo;
+if(film)demo=await import('./salamander-preview.mjs').then(m=>m.fixture({actors,hero,fight,map,path,origin,makeActor,film}));
 const token='[data-token-id="'+summon.id+'"]';
 async function open(gm,viewport){
- const context=await browser.newContext({viewport});
+ const recordVideo=demo&&!gm&&process.env.RECORD?{dir:film,size:viewport}:undefined;
+ const context=await browser.newContext({viewport,recordVideo});
  let cutoutRequests=0;
  await context.route('**/*',route=>{
   const u=new URL(route.request().url());
@@ -34,6 +38,8 @@ async function open(gm,viewport){
  });
  await context.exposeFunction('fixtureTransport',(query,options={})=>{
   const [table,q]=query.split('?'),params=new URLSearchParams(q);
+  const response=demo?.request(table,params,options,gm);
+  if(response!==undefined)return response;
   if(table==='combat_instances'){
    assert.equal(params.get('id'),'eq.'+fight.id);
    return [{...fight,updated_at:'2026-12-07T10:00:00Z'}];
@@ -54,19 +60,30 @@ async function open(gm,viewport){
   return [];
  });
  const page=await context.newPage();
+ if(demo){
+  const png=await page.evaluate(async svg=>{
+   const img=new Image();img.src='data:image/svg+xml,'+encodeURIComponent(svg);await img.decode();
+   const c=document.createElement('canvas');c.width=img.width;c.height=img.height;
+   c.getContext('2d').drawImage(img,0,0);return c.toDataURL().split(',')[1];
+  },demo.floor);
+  await page.route('**/floor.png',r=>r.fulfill({contentType:'image/png',body:Buffer.from(png,'base64')}));
+  page.on('pageerror',e=>console.warn(e.message));
+  page.on('console',m=>{if(/ljus|elementar/.test(m.text()))console.warn(m.text())});
+  page.on('dialog',async d=>{console.log(d.message());await d.accept()});
+ }
  await page.goto(origin);
  async function mount(){
   await page.waitForFunction(()=>window.aleaEnterEmbeddedEncounter);
-  await page.evaluate(({map,fight,hero,gm})=>{
+  await page.evaluate(({map,fight,hero,gm,extra})=>{
    const iframe=document.createElement('iframe');
    iframe.id='pose-fixture';iframe.style='position:fixed;inset:0;width:100vw;height:100vh;z-index:9999';
    window.aleaAdventureEncounterContext=child=>child===iframe.contentWindow?{
-    id:fight.id,gm,map,active:true,scope:'campaign_id=eq.'+fight.campaign_id+'&session_id=eq.'+fight.session_id+'&map_id=eq.'+map.id,
-    visibleFigures:()=>[hero.source_instance_key],
-    drawFigure:()=>'',finishing:()=>{},refresh:()=>{}
+    id:fight.id,gm,map,active:true,separateBattle:Boolean(extra),scope:'campaign_id=eq.'+fight.campaign_id+'&session_id=eq.'+fight.session_id+'&map_id=eq.'+map.id,
+    visibleFigures:()=>[hero.source_instance_key,...extra||[]],
+    height:()=>{},drawFigure:()=>'',finishing:()=>{},refresh:()=>{}
    }:null;
    document.body.append(iframe);iframe.src='?view=adventure-encounter';
-  },{map,fight,hero,gm});
+  },{map,fight,hero,gm,extra:demo?.extra});
   const locator=page.frameLocator('#pose-fixture');
   await locator.locator('#loginScreen').waitFor({state:'visible'});
   const frame=page.frames().find(f=>f.url().endsWith('?view=adventure-encounter'));
@@ -107,6 +124,7 @@ async function art(frame){
  await figure.waitFor({state:'visible',timeout:5000});
 }
 try{
+ if(demo)await demo.run(open);else{
  const sl=await open(true,{width:1366,height:850}),player=await open(false,{width:390,height:844});
  const [s,p]=await Promise.all([sl.mount(),player.mount()]);
  for(const f of [s,p])assert.equal(await f.locator(token).count(),0);
@@ -177,4 +195,4 @@ try{
  assert.equal(await p2.locator(token).count(),0);
  await art(s2);
  console.log('SL desktop / spelare mobil: reserv dold, placering synlig, samma cutout i runda 2 och efter omladdning, Dölj respekteras.');
-}finally{await browser.close();}
+}}finally{await browser.close();}
