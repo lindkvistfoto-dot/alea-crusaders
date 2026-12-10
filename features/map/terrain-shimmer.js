@@ -36,7 +36,7 @@ export function terrainLoops(cells){
 
 export function terrainKind(cell,wall,ignoreTerrain=false){
  if(wall||cell.adventure_movement_blocked)return 'blocked';
- if(ignoreTerrain)return '';
+ if(ignoreTerrain&&cell.movement_mode==='difficult')return '';
  return ['blocked','difficult'].includes(cell.movement_mode)?cell.movement_mode:'';
 }
 
@@ -81,7 +81,8 @@ const percent=(value,fallback)=>Number.isFinite(value)?Math.min(100,Math.max(0,v
 // Share the animation clock across board redraws. A turn update or zoom must
 // never restart a flash. No timers, extra requests or per-cell animation loops.
 export function terrainOverlay(fields,g,{planning=false,motion,glow,now=performance.now()}={}){
- if(!fields.blocked.length&&!fields.difficult.length)return '';
+ const passages=planning?(fields.passage||[]).map(c=>'<text x="'+num(c.x)+'" y="'+num(c.y-g.size*.29)+'" text-anchor="middle" fill="#bef5ff" stroke="#092535" stroke-width="'+num(g.size*.1)+'" paint-order="stroke" font-size="'+num(g.size*.68)+'">↝</text>').join(''):'';
+ if(!fields.blocked.length&&!fields.difficult.length&&!passages)return '';
  const intensity=percent(glow,.65),speed=percent(motion,.8);
  if(!planning&&!intensity)return '';
  const mode=planning?'planning':speed?'ambient':'still';
@@ -89,5 +90,5 @@ export function terrainOverlay(fields,g,{planning=false,motion,glow,now=performa
  const style='--terrain-level:'+intensity+';--terrain-period:'+period+'s;--terrain-phase:-'+
   num((now/1000)%period)+'s;--terrain-lag:'+num(period*.09)+'s';
  return '<g class="terrain-fields terrain-'+mode+'" style="'+style+'" pointer-events="none" aria-hidden="true">'+
-  region('difficult',fields.difficult,g,planning)+region('blocked',fields.blocked,g,planning)+'</g>';
+  region('difficult',fields.difficult,g,planning)+region('blocked',fields.blocked,g,planning)+passages+'</g>';
 }

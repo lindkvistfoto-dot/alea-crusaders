@@ -507,6 +507,7 @@ function renderEventCombatMapEditor(){
     '<button class="smallbtn terrain-choice '+((st.terrainMovement||'free')==='difficult'?'active':'')+'" type="button" data-terrain-kind="movement" data-terrain-value="difficult" aria-pressed="'+((st.terrainMovement||'free')==='difficult'?'true':'false')+'" onclick="setEventCombatTerrainChoice(\'movement\',\'difficult\')">Svår</button>'+
     '<button class="smallbtn terrain-choice '+((st.terrainMovement||'free')==='blocked'?'active':'')+'" type="button" data-terrain-kind="movement" data-terrain-value="blocked" aria-pressed="'+((st.terrainMovement||'free')==='blocked'?'true':'false')+'" onclick="setEventCombatTerrainChoice(\'movement\',\'blocked\')">Ogenomtr.</button>'+
     '<span class="event-combat-terrain-divider"></span>'+
+     ['air-floor','air-roof'].map(k=>'<button class="smallbtn terrain-choice" type="button" data-terrain-kind="air" data-terrain-value="'+k+'" aria-pressed="'+(st.air===k)+'" onclick="setEventCombatTerrainChoice(this.dataset.terrainKind,this.dataset.terrainValue)" title="Fri höjd för passage, ingen landning">'+(k==='air-floor'?'Golvhinder med fri höjd':'Fritt över tak')+'</button>').join('')+
      '<button class="smallbtn terrain-choice '+(st.terrainWall?'active':'')+'" type="button" data-terrain-kind="wall" data-terrain-value="wall" aria-pressed="'+(st.terrainWall?'true':'false')+'" onclick="setEventCombatTerrainChoice(\'wall\',\'wall\')" title="Vägg eller mur blockerar alltid rörelse och sikt, även vid flygning">▥ Vägg / mur</button>'+
      '<span class="event-combat-terrain-divider"></span>'+
     '<span class="event-combat-mini-label">Sikt</span>'+
@@ -590,6 +591,8 @@ function eventCombatHexPolygon(x,y,size){
 }
 function eventCombatTerrainTitle(h){
  let move=h?.movement_mode==='difficult'?'Svår terräng':h?.movement_mode==='blocked'?'Blockerad rörelse':'Fri rörelse';
+ if(h?.notes==='air-floor')move='Golvhinder med fri höjd';
+ if(h?.notes==='air-roof')move='Fritt över tak';
  let sight=h?.sight_mode==='obscuring'?'Skymmande sikt':h?.sight_mode==='blocked'?'Siktblockerande':'Fri sikt';
  return (/(?:^|[\s,;|])(?:wall|vägg|mur)(?:$|[\s,;|])/i.test(String(h?.notes||''))?'Vägg / mur · ':'')+move+' · '+sight
 }
@@ -660,11 +663,14 @@ function eventCombatSyncSelectionDom(keys){
 }
 function eventCombatCurrentTerrain(){
  let st=eventCombatEditorState,movement=st?.terrainMovement||'free',sight=st?.terrainSight||'clear';
- return{movement,sight,movementCost:movement==='difficult'?2:1,notes:st?.terrainWall===true?'wall':''}
+ return{movement,sight,movementCost:movement==='difficult'?2:1,notes:st?.terrainWall===true?'wall':st?.air||''}
 }
 function setEventCombatTerrainChoice(kind,value){
  let st=eventCombatEditorState;if(!st)return;
- if(kind==='wall'){
+ if(kind!=='sight')st.air='';
+ if(kind==='air'&&['air-floor','air-roof'].includes(value)){
+  st.air=value;st.terrainWall=false;st.terrainMovement='blocked'
+ }else if(kind==='wall'){
   if(value!=='wall')return;
   st.terrainWall=!st.terrainWall;
   if(st.terrainWall){st.terrainMovement='blocked';st.terrainSight='blocked'}
@@ -676,7 +682,7 @@ function setEventCombatTerrainChoice(kind,value){
   st.terrainSight=value;st.terrainWall=false
  }else return;
  document.querySelectorAll('#adminEditorBody [data-terrain-kind]').forEach(btn=>{
-  let type=btn.dataset.terrainKind,active=type==='wall'?st.terrainWall:
+  let type=btn.dataset.terrainKind,active=type==='air'?st.air===btn.dataset.terrainValue:type==='wall'?st.terrainWall:
    type==='movement'?btn.dataset.terrainValue===st.terrainMovement:
    btn.dataset.terrainValue===st.terrainSight;
   btn.classList.toggle('active',active);btn.setAttribute('aria-pressed',active?'true':'false')
@@ -688,7 +694,7 @@ function eventCombatSetTerrainForKeys(keys,movement,sight){
  (keys||[]).forEach(key=>{
   let [q,r]=String(key).split(',').map(Number);
   if(movement==='free'&&sight==='clear')st.hexes.delete(key);
-  else st.hexes.set(key,{q,r,movement_mode:movement,sight_mode:sight,movement_cost:cost,notes:st.terrainWall?'wall':''})
+  else st.hexes.set(key,{q,r,movement_mode:movement,sight_mode:sight,movement_cost:cost,notes:eventCombatCurrentTerrain().notes})
  });
  st.dirty=true
 }

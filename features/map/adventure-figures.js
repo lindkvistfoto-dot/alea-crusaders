@@ -1,3 +1,4 @@
+import './icarus.js';
 import {withSceneFootprints,battleDraftRows,toBattleDraft,battleStartBlock,createBattleMapPicker} from './adventure-battle-setup.js';
 import {createCampaignFigureSources} from './campaign-figure-sources.js';
 import {currentEncounter,startEncounter,startPreparedEncounter,separateEncounterBoard,displayEncounter,finishPausedEncounter,syncEncounterCamera,transitionMessage} from './adventure-encounter.js';

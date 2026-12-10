@@ -18,7 +18,7 @@ function harness({assetPath=path,decode=true}={}){
   setTimeout,clearTimeout,escAttr:String,combatSelectedTargetId:'',combatIsActiveTurn:()=>false,
   combatCurrentAttackTargets:()=>new Set(),combatMovementBudget:()=>3,combatMovementMaximum:()=>6,
   combatNumber:(v,f)=>v??f,combatChosenAction:()=>null,combatMentalStatusLabel:()=>'',combatIsMovementPlanning:()=>false,
-  combatActiveEffects:[],combatIsFlying:()=>false,combatRowPortraitHtml:()=>'',combatPublicVitals:()=>false,
+  combatActiveEffects:[],combatIsFlying:()=>false,combatFlightCapabilities:()=>({flying:false}),combatPreparing:()=>false,combatRowPortraitHtml:()=>'',combatPublicVitals:()=>false,
   combatCanManage:()=>false};
  runInNewContext(range('const COMBAT_DEFEATED_ART_KEY=', '// Stridsdeltagare bär')+
   range('function combatantCard(', '/* Kombatantdetaljer'),ctx);

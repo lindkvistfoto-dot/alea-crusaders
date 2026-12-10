@@ -28,7 +28,7 @@ function harness({cells=paths(),effects=[],defs=[flight],character=actor}={}){
  const moveStart=combat.indexOf('function combatReachableHexes('),moveEnd=combat.indexOf('async function combatRecordFullMoveAction(',moveStart);
  if(start<0||stop<start||moveStart<0||moveEnd<moveStart)throw Error('Missing ÖRN runtime slice');
  runInNewContext(footprint+'\n'+placement+'\n'+combat.slice(start,stop)+'\n'+combat.slice(moveStart,moveEnd)+
-  '\nthis.rules={combatIsFlying,combatFlightCapabilities,combatTerrainIsWall,combatHasLineOfSight,combatReachableHexes,combatIgnoresSightObstacle};',context);
+  '\nthis.rules={combatMovementHexPath,combatIsFlying,combatFlightCapabilities,combatTerrainIsWall,combatHasLineOfSight,combatReachableHexes,combatIgnoresSightObstacle};',context);
  return context.rules
 }
 describe('ÖRN flight movement, visibility and solid walls',()=>{
@@ -68,21 +68,34 @@ describe('ÖRN flight movement, visibility and solid walls',()=>{
  });
  test('innate flight handles terrain without persisted spell effect',()=>{
   const flying={...actor,flying:true};
-  const r=harness({character:flying,cells:paths(hex(1,0,'blocked','obscuring'))});
+  const r=harness({character:flying,cells:paths(hex(1,0,'blocked','obscuring','air-roof'))});
   expect(r.combatHasLineOfSight(flying,target)).toBe(true);
   expect(r.combatReachableHexes(flying).has('2,0')).toBe(true)
  });
  test('flight effect can independently forbid terrain bypass while remaining airborne',()=>{
   const altered={...flight,modifiers:{type:'flight',ignore_terrain:false,ignore_obscuring_intermediate:true}};
-  const r=harness({effects:[versionedEffect],defs:[altered],cells:paths(hex(1,0,'blocked','obscuring'))});
+  const r=harness({effects:[versionedEffect],defs:[altered],cells:paths(hex(1,0,'blocked','obscuring','air-roof'))});
   expect(r.combatIsFlying(actor)).toBe(true);
   expect(r.combatHasLineOfSight(actor,target)).toBe(true);
   expect(r.combatReachableHexes(actor).has('2,0')).toBe(false)
  });
  test('ground cannot move through blocked terrain, flight can',()=>{
-  const cells=paths(hex(1,0,'blocked'));
+  const cells=paths(hex(1,0,'blocked','clear','air-floor'));
   expect(harness({cells}).combatReachableHexes(actor).has('2,0')).toBe(false);
   expect(harness({cells,effects:[versionedEffect]}).combatReachableHexes(actor).get('2,0')).toBe(2);
+ });
+ test.each(['air-floor','air-roof'])('only transit through %s, no change to sight or melee',notes=>{
+  const cells=paths(hex(1,0,'blocked','blocked',notes));
+  const defs=[{...flight,modifiers:{type:'air_passage'}}];
+  const r=harness({cells,effects:[versionedEffect],defs});
+  expect(r.combatIsFlying(actor)).toBe(false); // legacy melee flag
+  expect(r.combatHasLineOfSight(actor,target)).toBe(false);
+  expect(r.combatMovementHexPath(actor,1,0)).toBeNull();
+  expect(r.combatMovementHexPath(actor,2,0)).toEqual({cost:2,path:[{q:1,r:0},{q:2,r:0}]});
+  expect(harness({cells}).combatMovementHexPath(actor,2,0)).toBeNull();
+  for(const hard of [{notes:''},{notes:'wall air-floor'},{air_obstructed:true},{adventure_movement_blocked:true},{object:{}}]){
+   expect(harness({cells:paths({...cells[1],...hard}),effects:[versionedEffect],defs}).combatMovementHexPath(actor,2,0)).toBeNull();
+  }
  });
  test('wall blocks flight movement even if movement mode is free',()=>{
   const cells=paths(hex(1,0,'free','clear','wall'));
@@ -110,7 +123,7 @@ describe('ÖRN flight movement, visibility and solid walls',()=>{
  });
  test('editor offers a permanent wall marker and persists it as notes',()=>{
   expect(admin).toContain('▥ Vägg / mur');
-  expect(admin).toContain("notes:st.terrainWall?'wall':''");
+  expect(admin).toContain("notes:eventCombatCurrentTerrain().notes");
   expect(admin).toContain("notes:t.notes");
   expect(admin).toContain("h.sight_mode!=='clear'||h.notes");
   expect(combat).toContain("if(combatTerrainIsWall(cell))return false");

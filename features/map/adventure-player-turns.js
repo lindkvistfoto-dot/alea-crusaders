@@ -8,6 +8,18 @@ const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 function playerHandlers(send){
   const selected=()=>combatants.find(a=>a.id===combatSelectedTargetId)?.id||null;
   const current=id=>combatChosenAction(combatants.find(a=>a.id===id));
+  // Ask the owner before sending anything. The GM verifies the same pending
+  // action and slot, so a delayed answer cannot cancel a different spell.
+  async function interrupt(id,command){
+    const interrupted=()=>{
+      if(command.kind==='parry'&&!combatPendingParryOpportunity()?.options.some(o=>o.key===command.key&&o.slot==='primary'))return null;
+      return current(id);
+    };
+    const action=interrupted(),consent=combatBreakKey(action);
+    if(consent&&!await combatConfirmBreak(action,command.kind))return;
+    if(combatBreakKey(interrupted())!==consent)return;
+    return send(id,{...command,consent});
+  }
   const select=(id,key)=>send(id,{kind:'select',key,note:key==='other'?document.getElementById('turnOtherNote')?.value||'':undefined});
   return {
     chooseCombatPrimaryAction:select,
@@ -16,8 +28,8 @@ function playerHandlers(send){
       const plan=combatMovementPlan,actor=combatMovementPlanningActor();
       if(!plan||!actor||plan.cost<=0)return;
       const {q,r,cost}=plan,route=combatMovementHexPath(actor,q,r);
-      if(!route||route.cost!==cost)return;
-      if(await send(actor.id,{kind:'move',q,r,cost,path:route.path.map(h=>[h.q,h.r])})){
+      if(!route||route.cost!==cost||plan.overflight!==combatFlightCapabilities(actor,true).ignore_terrain)return;
+      if(await send(actor.id,{kind:'move',q,r,cost,overflight:plan.overflight,path:route.path.map(h=>[h.q,h.r])})){
         combatMovementPlan=null;renderCombat();
       }
     },
@@ -39,7 +51,7 @@ function playerHandlers(send){
       return send(id,{kind:'cast',target:targeted?selected():null});
     },
     chooseCombatPreparedSpell:(id,key)=>send(id,{kind:'spell',key}),
-    combatCancelPreparedSpell:id=>send(id,{kind:'cancelSpell'}),
+    combatCancelPreparedSpell:id=>interrupt(id,{kind:'cancelSpell'}),
     stepCombatSpellEffect:(id,delta)=>send(id,{kind:'grade',delta}),
     combatSetMagicAreaRadius:(id,delta)=>send(id,{kind:'radius',delta}),
     combatSetMagicDuration:(id,delta)=>send(id,{kind:'duration',delta}),
@@ -47,7 +59,7 @@ function playerHandlers(send){
     combatSetMagicAreaCenter:(id,q,r)=>send(id,{kind:'center',q,r}),
     combatAddMagicTarget:(id,target)=>send(id,{kind:'add',target}),
     combatRemoveMagicTarget:(id,target)=>send(id,{kind:'remove',target}),
-    chooseCombatParry:(id,action,key)=>send(id,{kind:'parry',action,key}),
+    chooseCombatParry:(id,action,key)=>interrupt(id,{kind:'parry',action,key}),
     declineCombatParry:(id,action)=>send(id,{kind:'pass',action}),
     combatResolveAntimagic(action,id,target,grade){
       if(id)return send(id,{kind:'counter',action,target,grade});

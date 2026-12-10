@@ -1215,11 +1215,12 @@ function combatRuntimeHexCells(){
    const areaTerrain=combatAreaTerrainForHex(q,r);
    const baseMovement=placedObject?(placedObject.properties?.movement_mode||'blocked'):terrain?.movement_mode||'free',baseSight=placedObject?(placedObject.properties?.sight_mode||'blocked'):terrain?.sight_mode||'clear';
    const adventure_movement_blocked=adventureTerrain?.stand(q,r)===false;
-   const movement_mode=adventure_movement_blocked||baseMovement==='blocked'||areaTerrain.movement==='blocked'?'blocked':
-    baseMovement==='difficult'||areaTerrain.movement==='difficult'?'difficult':'free';
+   const movement_mode=adventure_movement_blocked||terrain?.movement_mode==='blocked'||baseMovement==='blocked'||areaTerrain.movement==='blocked'?'blocked':
+    terrain?.movement_mode==='difficult'||baseMovement==='difficult'||areaTerrain.movement==='difficult'?'difficult':'free';
    const sight_mode=baseSight==='blocked'||areaTerrain.sight==='blocked'?'blocked':
     baseSight==='obscuring'||areaTerrain.sight==='obscuring'?'obscuring':'clear';
    cells.push({q,r,x,y,key,movement_mode,sight_mode,adventure_movement_blocked,
+    air_obstructed:areaTerrain.movement==='blocked'||!!placedObject,
     movement_cost:movement_mode==='difficult'?2:Number(terrain?.movement_cost)||1,notes:terrain?.notes||'',object:placedObject})
   }
  }
@@ -1235,6 +1236,9 @@ const COMBAT_PRIMARY_ACTIONS=[
 ];
 function combatIsActiveTurn(combatant){
  return combatIsOnBattlefield(combatant)&&String(activeCombat?.active_actor_id||'')===String(combatant.id)
+}
+function combatPreparing(action){
+ return action?.status==='planned'&&action.source_data?.casting_spell===true&&action.source_data?.magic_casting?.quick!==true
 }
 function combatChosenAction(combatant){
  if(!combatant||!activeCombat)return null;
@@ -1555,7 +1559,24 @@ function combatChooseAntimagic(mageId,actionId,targetId){
 function combatDeclineAntimagic(actionId){return combatResolveAntimagic(actionId)}
 
 let combatParryConfirmBusy=false;
-async function chooseCombatParry(defenderId,attackActionId,parryKey=''){
+function combatBreakKey(action){
+ return action?.status==='planned'&&action.source_data?.casting_spell===true?
+  JSON.stringify([action.id,action.updated_at,action.source_data.spell_key,action.source_data.preparation_round]):null
+}
+async function combatConfirmBreak(action,kind){
+ const key=combatBreakKey(action);
+ if(!key)return true;
+ if(combatParryConfirmBusy)return false;
+ combatParryConfirmBusy=true;
+ const name=action.source_data.spell_name||'besvärjelsen';
+ const parry=kind==='parry';
+ try{
+  return await askConfirm(parry?'Parera och avbryta förberedelsen av '+name+'?':'Avbryta '+name+'?',
+   parry?'Om du parerar avbryts den förberedda besvärjelsen.':'Förberedelsen går förlorad. Fortsätta?',
+   parry?'Parera och avbryt förberedelsen':'Ja, avbryt besvärjelsen')
+ }finally{combatParryConfirmBusy=false}
+}
+async function chooseCombatParry(defenderId,attackActionId,parryKey='',consent){
  const opportunity=combatPendingParryOpportunity();
  if(!opportunity||String(opportunity.defender.id)!==String(defenderId)||String(opportunity.attack.id)!==String(attackActionId))return;
  const defender=opportunity.defender,attack=opportunity.attack,attacker=opportunity.attacker;
@@ -1564,15 +1585,12 @@ async function chooseCombatParry(defenderId,attackActionId,parryKey=''){
   opportunity.options.length===1?opportunity.options[0]:null;
  if(!option)return;
  const existing=option.slot==='primary'?combatChosenAction(defender):null;
- if(existing?.status==='planned'&&existing.source_data?.spell_prepared){
-  combatParryConfirmBusy=true;
-  const name=existing.source_data.spell_name||'besvärjelsen';
-  let confirmed;
-  try{confirmed=await askConfirm('Parera och avbryta förberedelsen av '+name+'?',
-   'Om du parerar avbryts den förberedda besvärjelsen.','Parera och avbryt förberedelsen')}
-  finally{combatParryConfirmBusy=false}
+ const key=combatBreakKey(existing);
+ if(consent!==undefined&&consent!==key)throw Error('Förberedelsen har ändrats.');
+ if(key&&consent===undefined){
+  if(!await combatConfirmBreak(existing,'parry'))return;
   const current=combatPendingParryOpportunity();
-  if(!confirmed||current?.attack.id!==attack.id||combatChosenAction(defender)?.id!==existing.id||
+  if(current?.attack.id!==attack.id||combatBreakKey(combatChosenAction(defender))!==key||
     !current.options.some(row=>row.key===option.key&&row.slot===option.slot))return;
  }
  const parryId=existing?.id||crypto.randomUUID();
@@ -2501,6 +2519,8 @@ function combatMagicCastPreflight(combatant,spell,effectGrade){
 // Casting mechanics are independent of effect automation. Unknown effects are resolved by SL.
 function combatMagicBinding(spell){
  const name=String(spell?.name||'').toUpperCase().replace(/\s*\([^)]*\)/g,'').trim();
+ // The spell registry binds a successful cast. Movement only reads active effects.
+ if(spell?.spell_key==='luftvag'||name==='LUFTVÄG')return {kind:'status',code:'spell_luftvag',supported:true,requires_resistance:false};
  const effects={'FLYGA':'spell_flyga','FÖRROLLAD SÖMN':'condition_sleep',
  'PARALYSERING':'condition_paralysis','FÖRVIRRA':'condition_confusion',
  'PANIK':'condition_panic','RÄDSLA':'condition_fear','KONTROLLERA VARELSE':'condition_control'};
@@ -3235,9 +3255,14 @@ async function loadActiveCombat(combatId=null,{preserveSelectedTarget=false}={})
    }else await combatLoadEffects();
    await combatLoadAmmoSpends();
    await combatExpireElapsedEffects();
-   const selectedTargetStillExists=selectedTargetBeforeLoad==null||combatants.some(row=>String(row.id)===String(selectedTargetBeforeLoad));
+   // A live refresh can finish after the player selects (or clears) a spell
+   // target. Keep the latest choice on this turn, subject to visibility.
+   const sameTurn=retain&&previous.activeCombat.active_actor_id===activeCombat.active_actor_id&&
+    previous.activeCombat.round_number===activeCombat.round_number;
+   const selectedTarget=sameTurn?combatSelectedTargetId:selectedTargetBeforeLoad;
+   const selectedTargetStillExists=selectedTarget==null||combatants.some(row=>String(row.id)===String(selectedTarget));
    if(combatGmPlacementId&&!combatants.some(row=>String(row.id)===String(combatGmPlacementId)&&!row.state?.summon_dismissed))combatGmPlacementId=null;
-   combatSelectedTargetId=preserveSelectedTarget&&selectedTargetStillExists?selectedTargetBeforeLoad:(activeCombat.active_actor_id||null);
+   combatSelectedTargetId=preserveSelectedTarget&&selectedTargetStillExists?selectedTarget:(activeCombat.active_actor_id||null);
    if(combatMovementPlan&&String(combatMovementPlan.combatantId)!==String(activeCombat.active_actor_id||''))combatMovementPlan=null;
    if(combatActionMenuId&&String(combatActionMenuId)!==String(activeCombat.active_actor_id||''))combatCloseRowActionMenu();
    await loadCombatRuntimeBackground()
@@ -3491,14 +3516,18 @@ function combatMovementOccupied(combatant,q,r,facing=combatFootprintFacing(comba
  const proposal={...combatant,q,r,state:{...(combatant?.state||{}),footprint:{shape:combatFootprintShape(combatant),facing}}};
  return combatants.some(row=>row.status!=='removed'&&String(row.id)!==String(combatant?.id||'')&&combatFootprintOverlaps(proposal,row))
 }
-function combatFootprintCanStand(actor,q,r,facing=combatFootprintFacing(actor),terrain=null){
+function combatAirCorridor(cell){
+ // A positive declaration covers just this terrain layer. Unknown notes,
+ // overlapping objects, walls, masks and blocking spell areas stay solid.
+ return !cell.air_obstructed&&!cell.object&&['air-floor','air-roof'].includes(cell.notes)
+}
+function combatFootprintCanStand(actor,q,r,facing=combatFootprintFacing(actor),terrain=null,transit=false){
  if(!actor)return false;
  terrain=terrain||new Map(combatRuntimeHexCells().map(cell=>[cell.key,cell]));
- const flight=combatFlightCapabilities(actor);
  const footprint=combatFootprintCells(actor,q,r,facing);
  return footprint.length>0&&footprint.every(cell=>{
   const found=terrain.get(combatFootprintKey(cell));
-  return found&&!found.adventure_movement_blocked&&!combatTerrainIsWall(found)&&(found.movement_mode!=='blocked'||flight.ignore_terrain)
+  return found&&!found.adventure_movement_blocked&&!combatTerrainIsWall(found)&&(found.movement_mode!=='blocked'||(transit&&combatAirCorridor(found)))
  })&&!combatMovementOccupied(actor,q,r,facing)
 }
 function combatSetMovementPreview(q,r,{render=true}={}){
@@ -3506,7 +3535,7 @@ function combatSetMovementPreview(q,r,{render=true}={}){
  q=Number(q);r=Number(r);
  const key=q+','+r,reachable=combatReachableHexes(actor),cost=reachable.get(key);
  if(cost==null||!combatFootprintCanStand(actor,q,r))return false;
- combatMovementPlan={...combatMovementPlan,q,r,cost:Number(cost)||0};
+ combatMovementPlan={...combatMovementPlan,q,r,cost:Number(cost)||0,overflight:combatFlightCapabilities(actor,true).ignore_terrain};
  if(render)renderCombat();
  return true
 }
@@ -3538,6 +3567,7 @@ function combatMovementButton(event,combatantId){
    q:Number(actor.q)||0,r:Number(actor.r)||0,cost:0
   };
   combatSelectedTargetId=actor.id;
+  globalThis.aleaPrepareMovement?.(actor);
   renderCombat();
   return
  }
@@ -3640,13 +3670,19 @@ function combatHexLine(a,b){
  }
  return out
 }
-function combatFlightCapabilities(combatant){
+// Preserve ÖRN's melee and vision semantics. A movement-only effect never
+// grants those capabilities, even while sharing the flight presentation.
+function combatFlightCapabilities(combatant,movement=false){
  const state={flying:combatant?.flying===true,ignore_terrain:combatant?.flying===true,ignore_obscuring_intermediate:combatant?.flying===true};
  if(!combatant)return state;
  for(const effect of combatActiveEffects){
   if(String(effect.combatant_id)!==String(combatant.id)||!combatEffectIsActive(effect))continue;
   const def=combatEffectDefinition(effect);
-  if(!def?.active||def.modifiers?.type!=='flight')continue;
+  if(!def?.active)continue;
+  if(movement&&def.modifiers?.type==='air_passage'){
+   state.flying=true;state.ignore_terrain=true;continue
+  }
+  if(def.modifiers?.type!=='flight')continue;
   state.flying=true;
   state.ignore_terrain ||= def.modifiers.ignore_terrain===true;
   state.ignore_obscuring_intermediate ||= def.modifiers.ignore_obscuring_intermediate===true
@@ -4559,7 +4595,8 @@ function combatMagicTargetChooserHtml(actor,action){
  const manualDuration=Number(action.source_data?.effect_duration_rounds)||0;
  const ruleDuration=combatSpellRuleDurationRounds(action);
  const duration=manualDuration||ruleDuration||0;
- const durationLabel=manualDuration?'SL: '+duration+' SR':ruleDuration?'Expert: '+duration+' SR':'SL avgör – avslutas manuellt';
+ const airDuration=['spell_luftvag','spell_flyga'].includes(action.source_data.magic_binding?.code)&&action.source_data.duration_text;
+ const durationLabel=manualDuration?'SL: '+duration+' SR':ruleDuration?'Expert: '+duration+' SR':airDuration?escAttr(airDuration)+' · SL avslutar effekten':'SL avgör – avslutas manuellt';
  const durationHtml='<div class="combat-spell-effect"><span>Varaktighet: '+durationLabel+'</span>'+
   '<button type="button" onclick="combatSetMagicDuration(\''+actor.id+'\',-1)">−</button>'+
   '<button type="button" onclick="combatSetMagicDuration(\''+actor.id+'\',1)">+</button></div>';
@@ -4973,7 +5010,9 @@ function combatReachableHexes(combatant){
  out.predecessors=predecessors;
  if(!combatant||combatCannotMove(combatant)||activeCombat?.phase!=='movement')return out;
  const startQ=Number(combatant.q)||0,startR=Number(combatant.r)||0,startKey=startQ+','+startR;
- const budget=combatMovementAllowance(combatant),flight=combatFlightCapabilities(combatant);
+ const budget=combatMovementAllowance(combatant),flight=combatFlightCapabilities(combatant,true);
+ // Keep transit nodes in the search tree, but never offer them as destinations.
+ const distances=new Map([[startKey,0]]);
  if(!cellByKey.has(startKey))return out;
  const frontier=[{key:startKey,cost:0}];
  out.set(startKey,0);
@@ -4981,11 +5020,11 @@ function combatReachableHexes(combatant){
  while(frontier.length){
   frontier.sort((a,b)=>a.cost-b.cost);
   const current=frontier.shift();
-  if(current.cost!==out.get(current.key))continue;
+  if(current.cost!==distances.get(current.key))continue;
   const [q,r]=current.key.split(',').map(Number);
   for(const [nq,nr] of combatHexNeighbors(q,r)){
    const key=nq+','+nr,cell=cellByKey.get(key);
-   if(!cell||!combatFootprintCanStand(combatant,nq,nr,undefined,cellByKey))continue;
+   if(!cell||!combatFootprintCanStand(combatant,nq,nr,undefined,cellByKey,flight.ignore_terrain))continue;
    const footprint=combatFootprintCells(combatant,nq,nr);
    // Each occupied hex crosses an edge, including the ones away from the anchor.
    if(adventureTerrain&&footprint.some(c=>adventureTerrain.step(c.q+q-nq,c.r+r-nr,c.q,c.r)===false))continue;
@@ -4993,9 +5032,10 @@ function combatReachableHexes(combatant){
    const stepCost=flight.ignore_terrain?1:footprint.some(c=>cellByKey.get(combatFootprintKey(c))?.movement_mode==='difficult')?2:1;
    const nextCost=current.cost+stepCost;
    if(nextCost>budget)continue;
-   const known=out.get(key);
+   const known=distances.get(key);
    if(known==null||nextCost<known){
-    out.set(key,nextCost);
+    distances.set(key,nextCost);
+    if(!footprint.some(c=>cellByKey.get(combatFootprintKey(c)).movement_mode==='blocked'))out.set(key,nextCost);
     predecessors.set(key,current.key);
     frontier.push({key,cost:nextCost})
    }
@@ -5086,7 +5126,9 @@ async function commitCombatMovementPlan(){
  const q=Number(plan.q),r=Number(plan.r),cost=Number(plan.cost)||0;
  if(cost<=0||!combatFootprintCanStand(actor,q,r))return;
  const route=combatMovementHexPath(actor,q,r);
- if(!route||route.cost!==cost)throw new Error('Förflyttningens väg stämmer inte längre. Försök igen.');
+ if(!route||route.cost!==cost||plan.overflight!==combatFlightCapabilities(actor,true).ignore_terrain){
+  alert('Förflyttningen har ändrats. Välj målet igen.');return false
+ }
  const fromQ=Number(actor.q)||0,fromR=Number(actor.r)||0;
  combatMovementCommitting=true;
  try{
@@ -5094,7 +5136,8 @@ async function commitCombatMovementPlan(){
   const moved=await dbJson('rpc/alea_move_multhex',{
    method:'POST',headers:{'Prefer':'return=representation'},
    body:JSON.stringify({p_combatant_id:actor.id,p_from_q:fromQ,p_from_r:fromR,
-    p_expected_remaining:combatMovementBudget(actor),p_path:route.path})
+    p_expected_remaining:combatMovementBudget(actor),
+    p_path:route.path.map((h,i)=>i===0?{...h,overflight:plan.overflight,expected_cost:cost}:h)})
   });
   if(!moved||String(moved.id)!==String(actor.id))
    throw new Error('Kombatanten har redan flyttats eller fått ändrad förflyttning. Ladda om striden.');
@@ -5103,9 +5146,11 @@ async function commitCombatMovementPlan(){
   if(actor.status!=='dead'&&combatMovementHasUsedMoreThanHalf(actor))await combatRecordFullMoveAction(actor);
   combatMovementAnimation={combatantId:String(actor.id),fromQ,fromR,toQ:actor.q,toR:actor.r};
   combatMovementPlan=null;
+  if(moved.interrupted)route.path=route.path.slice(0,route.path.findIndex(h=>h.q===actor.q&&h.r===actor.r)+1);
   await combatTriggerHexEvents(actor,route.path,fromQ,fromR);
   await loadActiveCombat();
-  if(moved.interrupted)alert('Förflyttningen avbröts eftersom kombatanten nedkämpades i ett effektområde.')
+  if(moved.interrupted)alert('Förflyttningen avbröts eftersom kombatanten nedkämpades i ett effektområde.');
+  return true
  }catch(error){
   console.error('Kunde inte låsa förflyttning',error);
   alert('Kunde inte låsa förflyttningen: '+(error?.message||error))
@@ -5462,13 +5507,14 @@ function renderCombatMap(){
    {center_q:currentMagic.source_data.area_center.q,center_r:currentMagic.source_data.area_center.r,
     effect_id:combatEffectRegistry.find(d=>d.code==='area_beskyddare'&&d.active)?.id,
     parameters:combatBeskyddareAreaParameters(currentMagic.source_data,currentMagic.id)}:null;
- const fields={blocked:[],difficult:[]};
- const overfly=!!(readability&&planningActor&&combatFlightCapabilities(planningActor).ignore_terrain);
+ const fields={blocked:[],difficult:[],passage:[]};
+ const overfly=!!(readability&&planningActor&&combatFlightCapabilities(planningActor,true).ignore_terrain);
  const hexes=cells.map(cell=>{
   const cls=['combat-hex'];
   const moveCost=reachable.get(cell.key);
   const wall=combatTerrainIsWall(cell);
-  const kind=readability?readability.terrainKind(cell,wall,overfly):cell.movement_mode;
+  const kind=overfly&&!wall&&!cell.adventure_movement_blocked&&cell.movement_mode==='blocked'&&combatAirCorridor(cell)?
+   'passage':readability?readability.terrainKind(cell,wall,overfly):cell.movement_mode;
   if(kind==='difficult')cls.push('difficult');
   if(kind==='blocked')cls.push('move-blocked');
   if(wall)cls.push('wall');
@@ -5577,13 +5623,11 @@ function renderCombatMap(){
     '<rect x="-18" y="-10" width="36" height="18" rx="6"/><text x="0" y="0" text-anchor="middle">TUR</text></g>'
    :'';
   const status=combatIndicatorStatusMarkup(c,cell,g.size,{gm,turn:Boolean(turn),defeated,snapshot:indicator});
-  // ICARUS V1: presentation-only placeholder for existing flight capability.
-  // Uses the same effect/innate-flight resolver as movement rules.
-  const flightBadge=!defeated&&combatIsFlying(c)
-   ?'<g class="combat-flight-status" transform="translate('+(cell.x+g.size*.57)+' '+(cell.y-g.size*.35)+') scale('+(g.size/42).toFixed(3)+')" pointer-events="none" aria-label="Flygande">'+
-    '<circle r="12"/><path d="M -8 5 Q -2 -11 9 -7 Q 6 2 -5 7 M -5 7 L 5 -4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>'+ 
-    '<title>Flygande</title></g>':'';
-  return '<g class="combat-token-group'+(turn?' active-turn':'')+planningClass+(defeated?' defeated':'')+'" data-token-id="'+escAttr(c.id)+'" onclick="combatTokenClick(event,\''+c.id+'\')" '+(isPlanning&&!defeated?'onpointerdown="combatMovementDragStart(event,\''+c.id+'\')"':'')+'>'+footprintVisual+turnHalo+visual+turnBadge+flightBadge+status+'<title>'+escAttr(c.name_snapshot)+(turn?' · på tur':'')+' · '+footprint.length+' hex'+targetTitle+(defeated?' · nedkämpad':'')+(isPlanning?' · dra för att planera förflyttning':'')+'</title></g>'
+  const cast=combatChosenAction(c);
+  const airborne=!defeated&&combatFlightCapabilities(c,true).flying;
+  const preparing=!defeated&&combatPreparing(cast)&&(gm||cast.player_visible!==false);
+  visual='<g data-icarus="'+(airborne?'air':'ground')+'" data-preparing="'+Number(preparing)+'" data-x="'+cell.x+'" data-y="'+cell.y+'" data-size="'+g.size+'">'+visual+'</g>';
+  return '<g class="combat-token-group'+(turn?' active-turn':'')+planningClass+(defeated?' defeated':'')+'" data-token-id="'+escAttr(c.id)+'" onclick="combatTokenClick(event,\''+c.id+'\')" '+(isPlanning&&!defeated?'onpointerdown="combatMovementDragStart(event,\''+c.id+'\')"':'')+'>'+footprintVisual+turnHalo+visual+turnBadge+status+'<title>'+escAttr(c.name_snapshot)+(airborne?' · Luftburen':'')+(preparing?' · Förbereder magi':'')+(turn?' · på tur':'')+' · '+footprint.length+' hex'+targetTitle+(defeated?' · nedkämpad':'')+(isPlanning?' · dra för att planera förflyttning':'')+'</title></g>'
  }).join('');
  // Cues are rendered once, not repeated by map-layout or portrait refreshes.
  indicator?.floats.clear();
@@ -5908,7 +5952,7 @@ function combatantCard(c,index=0){
   combatRowPortraitHtml(c,roleClass)+
   '<div class="combatant-card-copy">'+
    '<div class="name"><span class="combatant-name-text">'+escAttr(c.name_snapshot)+'</span>'+(turn?'<span class="combat-turn-now-label">PÅ TUR</span>':'')+'</div>'+
-   '<div class="meta">'+roleLabel+(spellNote?' · '+escAttr(spellNote):'')+(c.state?.summoner_id?' · Styrs av '+escAttr(combatSummonerName(c)):'')+' · Förfl. '+remaining+'/'+maximum+(combatIsFlying(c)?' · Flyger':'')+(mental?' · '+escAttr(mental):'')+(effectCount?' · '+effectCount+' effekter':'')+(defeated?' · Nedkämpad':'')+'</div>'+
+   '<div class="meta">'+roleLabel+(spellNote?' · '+escAttr(spellNote):'')+(c.state?.summoner_id?' · Styrs av '+escAttr(combatSummonerName(c)):'')+' · Förfl. '+remaining+'/'+maximum+(combatFlightCapabilities(c,true).flying?' · Flyger':'')+(mental?' · '+escAttr(mental):'')+(effectCount?' · '+effectCount+' effekter':'')+(defeated?' · Nedkämpad':'')+'</div>'+
    ((combatPublicVitals(c)||(typeof combatCanManage==='function'&&combatCanManage()))?'<div class="combat-row-inline-vitals"><span>KP <b>'+kp+'</b></span><i></i><span>PSY <b>'+psy+'</b></span></div>':'')+
   '</div>'+
   (defeated?combatDefeatedInitiativeHtml():'<div class="combat-row-init"><b>'+(total!=null?total:'—')+'</b>'+(smi!=null&&die!=null?'<small>SMI '+smi+' + '+die+'</small>':'<small>'+initiativeLabel+'</small>')+'</div>')+
@@ -6113,7 +6157,7 @@ function combatantDetailsPopupHtml(){
    '<header class="combat-detail-header">'+combatRowPortraitHtml(c,roleClass)+
     '<div class="combat-detail-identity"><small>'+escAttr(role)+' · '+escAttr(combatSideLabel(c.side))+'</small>'+
      '<h2 id="combatantDetailsTitle">'+escAttr(c.name_snapshot)+'</h2>'+
-     '<span>'+(c.status==='dead'?'Nedkämpad':c.status==='removed'?'Borttagen':'Aktiv')+(combatIsFlying(c)?' · Flyger':'')+'</span></div>'+
+     '<span>'+(c.status==='dead'?'Nedkämpad':c.status==='removed'?'Borttagen':'Aktiv')+(combatFlightCapabilities(c,true).flying?' · Flyger':'')+'</span></div>'+
     '<button id="combatantDetailsClose" type="button" class="combat-detail-close" aria-label="Stäng kombatantdetaljer" onclick="combatCloseCombatantDetails(event)">×</button>'+
    '</header>'+
    '<div class="combat-detail-content">'+combatNpcQuickEditorHtml(c)+
@@ -6748,7 +6792,7 @@ function combatMovementPanelHtml(){
  return '<section class="combat-mini-attack combat-action-placeholder combat-movement-panel" aria-label="Förflyttning">'+
   '<div class="combat-action-placeholder-label"><span aria-hidden="true">➜</span><b>Förflyttning</b></div>'+
   '<p class="combat-action-placeholder-copy">'+escAttr(destination)+' · kvar '+escAttr(remaining)+'</p>'+
-  (globalThis.aleaAdventureTacticalReadability?.terrainKey(combatFlightCapabilities(actor).ignore_terrain)||'')+
+  (globalThis.aleaAdventureTacticalReadability?.terrainKey(combatFlightCapabilities(actor,true).ignore_terrain)||'')+
   '<div class="combat-action-confirm">'+
    '<button type="button" class="btn combat-confirm-movement" onclick="combatMovementButton(event,\''+escAttr(actor.id)+'\')"'+
    (!cost?' disabled':'')+'>Bekräfta förflyttning</button>'+
@@ -8092,6 +8136,7 @@ function renderCombat(){
   if(nextSpellList)nextSpellList.scrollTop=magicScrollTop;
  }
  window.aleaLiveBoardRendered?.(combatants);
+ globalThis.aleaIcarus?.sync(body,activeCombat.id,combatActiveEffects,()=>renderCombat(),globalThis.aleaAdventureTacticalReadability?.still);
  renderCombatGmControls();
  requestAnimationFrame(()=>requestAnimationFrame(()=>{combatMapApplyView();combatPositionDiceLayer();combatAnimateCommittedMovement()}))
  void window.aleaRoundGallery?.activate?.(activeCombat,combatActiveActor());
