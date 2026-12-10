@@ -1,0 +1,55 @@
+/* The discovery clip, camera transform and map hit targets are shared with
+   the existing combat board. Only two fields animate regardless of map size. */
+.terrain-fields,.terrain-fields * { pointer-events:none }
+.terrain-blocked { color:#ff785e; --terrain-mark:#ffad98; --terrain-delay:var(--terrain-phase) }
+.terrain-difficult { color:#f6bf55; --terrain-mark:#ffe09a; --terrain-delay:calc(var(--terrain-phase) + var(--terrain-lag) - var(--terrain-period)) }
+.terrain-fields :is(.terrain-rim,.terrain-bloom,.terrain-spark) {
+  fill:none; stroke:currentColor; stroke-linejoin:round; stroke-linecap:round;
+  vector-effect:non-scaling-stroke;
+}
+.terrain-rim { stroke-width:1.55 }
+.terrain-difficult .terrain-rim { stroke-dasharray:5 4 }
+.terrain-bloom { stroke-width:5; opacity:.19 }
+.terrain-fields .terrain-spark { stroke:#fff3ce; stroke-width:1.9; stroke-dasharray:7 89 }
+.terrain-sheen { transform-box:fill-box }
+.terrain-ambient {opacity:calc(.26 + .74 * var(--terrain-level))}
+.terrain-ambient .terrain-field,.terrain-ambient .terrain-spark,.terrain-ambient .terrain-sheen {
+  animation-duration:var(--terrain-period); animation-delay:var(--terrain-delay);
+  animation-iteration-count:infinite; animation-timing-function:linear;
+}
+.terrain-ambient .terrain-field { animation-name:terrain-glimpse }
+.terrain-ambient .terrain-spark { animation-name:terrain-trace }
+.terrain-ambient .terrain-sheen { animation-name:terrain-sweep }
+@keyframes terrain-glimpse {
+  0%,24%,100% {opacity:0}
+  5%,15% {opacity:1}
+}
+@keyframes terrain-trace { 0% {stroke-dashoffset:0} 24%,100% {stroke-dashoffset:-96} }
+@keyframes terrain-sweep { 0% {transform:translateX(-84%)} 24%,100% {transform:translateX(84%)} }
+.terrain-still .terrain-field {opacity:calc(.48 * var(--terrain-level))}
+.terrain-still :is(.terrain-spark,.terrain-sheen,.terrain-bloom) {display:none}
+@media (prefers-reduced-motion:reduce) {
+  .terrain-ambient .terrain-field {animation:none;opacity:.48}
+  .terrain-ambient :is(.terrain-spark,.terrain-sheen,.terrain-bloom) {display:none;animation:none}
+}
+.terrain-planning .terrain-rim {stroke-width:2.4}
+.terrain-bed {fill:currentColor;fill-opacity:.09;stroke:#1c110b;stroke-width:4;stroke-linejoin:round;vector-effect:non-scaling-stroke}
+.terrain-blocked .terrain-bed {fill-opacity:.15}
+.terrain-marks {
+  fill:var(--terrain-mark);stroke:#21140f;stroke-linejoin:round;paint-order:stroke fill;
+  font-family:system-ui,sans-serif;font-weight:800;text-anchor:middle;dominant-baseline:central;
+}
+.terrain-key {display:flex;flex-wrap:wrap;justify-content:center;gap:.2em 1em;margin:.32rem 0;font-size:.85rem}
+.terrain-key b {font-size:1.15em;margin-right:.16em}
+.terrain-key .blocked {color:#ffad98}
+.terrain-key .difficult {color:#ffe09a}
+
+/* Clear the old full-cell paint also on separate battle maps. Leave the existing
+   green reach, movement path, placement and spell previews in control. */
+.combat-map-svg .combat-hex.terrain-rest:not(.move-origin,.move-preview,.yellow-brick-road,.hex-trigger-selected,.gm-placement-hex,.battlefield-placement-hex) {
+  fill:transparent;
+}
+.combat-map-svg .combat-hex.terrain-rest.move-blocked:not(.move-reachable) {cursor:inherit}
+.combat-map-svg .combat-hex.adventure-show-blocked:not(.move-origin,.move-preview,.yellow-brick-road,.hex-trigger-selected,.gm-placement-hex) {
+  fill:transparent;stroke:#ff9076;stroke-opacity:.72;stroke-width:1.2;stroke-dasharray:4 4;
+}

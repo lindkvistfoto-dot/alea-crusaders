@@ -110,19 +110,54 @@ try{
  const sl=await open(true,{width:1366,height:850}),player=await open(false,{width:390,height:844});
  const [s,p]=await Promise.all([sl.mount(),player.mount()]);
  for(const f of [s,p])assert.equal(await f.locator(token).count(),0);
- const blocked=await s.evaluate(()=>{
-  combatHexes=[{q:4,r:2,movement_mode:'blocked',sight_mode:'clear'}];
-  const actor=combatActiveActor();
-  combatMovementPlan={combatantId:actor.id,startQ:actor.q,startR:actor.r,q:actor.q,r:actor.r,cost:0};
-  renderCombat();
-  const hex=document.querySelector('.combat-map-svg .adventure-show-blocked[data-q="4"][data-r="2"]');
-  return {fill:hex&&getComputedStyle(hex).fill,line:hex&&getComputedStyle(hex).strokeDasharray,
-   reachable:combatReachableHexes(actor).has('4,2'),hatches:document.querySelectorAll('.combat-map-svg [fill*="terrain-blocked"]').length};
- });
- assert.equal(blocked.fill,'rgba(0, 0, 0, 0)');
- assert.notEqual(blocked.line,'none');
- assert.equal(blocked.hatches,0);
- assert.equal(blocked.reachable,false);
+ // Exercise both embedded layouts with exactly the same disclosed terrain.
+ for(const frame of [s,p]){
+  const result=await frame.evaluate(()=>{
+   combatHexes=[{q:4,r:2,movement_mode:'blocked',sight_mode:'clear'},
+    {q:4,r:3,movement_mode:'blocked',sight_mode:'clear'},
+    {q:2,r:2,movement_mode:'difficult',sight_mode:'clear'}];
+   const actor=combatActiveActor();
+   renderCombat();
+   const surface=()=>document.querySelector('.combat-map-svg .terrain-fields');
+   const ambient=surface().classList.contains('terrain-ambient');
+   const sheen=surface().querySelector('.terrain-sheen');
+   const animated=getComputedStyle(sheen).animationName;
+   const idleFill=getComputedStyle(document.querySelector('.combat-hex.difficult')).fill;
+   const noMarks=!surface().querySelector('.terrain-marks');
+   if(combatCanManage())document.querySelector('.combat-row-move').click();
+   else {
+    // The viewer fixture has no account ownership. Exercise the same projection
+    // with an existing plan without granting it permission to commit a move.
+    combatMovementPlan={combatantId:actor.id,startQ:actor.q,startR:actor.r,q:actor.q,r:actor.r,cost:0};
+    renderCombat();
+   }
+   const hex=document.querySelector('.combat-map-svg .adventure-show-blocked[data-q="4"][data-r="2"]');
+   const marks=surface().querySelector('.terrain-marks');
+   const plan={fill:getComputedStyle(hex).fill,line:getComputedStyle(hex).strokeDasharray,
+    reachable:combatReachableHexes(actor).has('4,2'),cost:combatReachableHexes(actor).get('2,2'),
+    labels:[...surface().querySelectorAll('tspan')].map(n=>n.textContent).sort().join(''),
+    passive:getComputedStyle(marks).pointerEvents,still:!surface().querySelector('.terrain-sheen'),
+    key:!!document.querySelector('.terrain-key')};
+   if(combatCanManage())document.querySelector('.combat-action-cancel').click();
+   else combatCancelMovementPanel();
+   return {ambient,animated,idleFill,noMarks,...plan,restored:surface().classList.contains('terrain-ambient')};
+  });
+  if(frame===s)assert.equal(result.key,true);
+  assert.equal(result.ambient,true);
+  assert.equal(result.animated,'terrain-sweep');
+  assert.equal(result.idleFill,'rgba(0, 0, 0, 0)');
+  assert.equal(result.noMarks,true);
+  assert.equal(result.fill,'rgba(0, 0, 0, 0)');
+  assert.notEqual(result.line,'none');
+  assert.equal(result.reachable,false);
+  assert.equal(result.cost,2);
+  assert.match(result.labels,/^2×{2,}$/);
+  if(frame===p)assert.equal(result.labels,'2××');
+  assert.equal(result.passive,'none');
+  assert.equal(result.still,true);
+  assert.equal(result.restored,true);
+ }
+ console.log('Terräng på dator och mobil. Skimmer, tydliga hinder, dubbel kostnad och återgång efter Avbryt.');
 
  summon.status='active';summon.state.in_reserve=false;
  await Promise.all([s.evaluate(id=>loadActiveCombat(id),fight.id),pollPlayer(p)]);

@@ -361,6 +361,7 @@ window.aleaAdventureEncounterContext=child=>{
     },
     height(height){if(mounted===entry && !frame.hidden)work.style.setProperty('--encounter-height',height+'px');},
     attach(api){Object.assign(entry,api);},ready:entry.ready,fail:entry.fail,
+    get glow(){return view.hex?.prefs?.glow;},
     get motion(){return view.hex?.prefs?.motion;},drawFigure(combatant,width){
     const row=battleRows().find(row=>row.id===combatant.source_instance_key);
     if(!row)return '';
