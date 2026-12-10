@@ -3255,9 +3255,14 @@ async function loadActiveCombat(combatId=null,{preserveSelectedTarget=false}={})
    }else await combatLoadEffects();
    await combatLoadAmmoSpends();
    await combatExpireElapsedEffects();
-   const selectedTargetStillExists=selectedTargetBeforeLoad==null||combatants.some(row=>String(row.id)===String(selectedTargetBeforeLoad));
+   // A live refresh can finish after the player selects (or clears) a spell
+   // target. Keep the latest choice on this turn, subject to visibility.
+   const sameTurn=retain&&previous.activeCombat.active_actor_id===activeCombat.active_actor_id&&
+    previous.activeCombat.round_number===activeCombat.round_number;
+   const selectedTarget=sameTurn?combatSelectedTargetId:selectedTargetBeforeLoad;
+   const selectedTargetStillExists=selectedTarget==null||combatants.some(row=>String(row.id)===String(selectedTarget));
    if(combatGmPlacementId&&!combatants.some(row=>String(row.id)===String(combatGmPlacementId)&&!row.state?.summon_dismissed))combatGmPlacementId=null;
-   combatSelectedTargetId=preserveSelectedTarget&&selectedTargetStillExists?selectedTargetBeforeLoad:(activeCombat.active_actor_id||null);
+   combatSelectedTargetId=preserveSelectedTarget&&selectedTargetStillExists?selectedTarget:(activeCombat.active_actor_id||null);
    if(combatMovementPlan&&String(combatMovementPlan.combatantId)!==String(activeCombat.active_actor_id||''))combatMovementPlan=null;
    if(combatActionMenuId&&String(combatActionMenuId)!==String(activeCombat.active_actor_id||''))combatCloseRowActionMenu();
    await loadCombatRuntimeBackground()

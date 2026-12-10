@@ -99,7 +99,15 @@ module.exports=async({tables,spell,id})=>{
     tables.combat_instances[0].round_number=2;await sync();
 
     await record('lift');
-    await p.evaluate(()=>combatChooseMagicTarget(combatActiveActor().id));
+    // Select during an in-flight board read. The response must not
+    // restore an older empty selection and disable the confirm button.
+    assert.equal(await p.evaluate(async()=>{
+     combatSelectedTargetId=null;
+     const reading=loadActiveCombat(activeCombat.id,{preserveSelectedTarget:true});
+     combatChooseMagicTarget(combatActiveActor().id);
+     await reading;
+     return combatSelectedTargetId;
+    }),a);
     await click('.combat-confirm-magic');await done('cast');
     await wait(3000);await stop('lift');await shot('air');
     assert.equal(tables.combatant_effects[0].effect_id,tables.rule_effects.find(d=>d.code==='spell_luftvag').id);
