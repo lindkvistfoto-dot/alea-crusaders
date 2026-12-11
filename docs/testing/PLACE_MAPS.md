@@ -4,7 +4,7 @@
 
 Öppna **Platser → Värdshusets sal → Kartor → Den spruckna lyktan → Figurer och ingångar**. Det går att granska uppställningen under ett pågående spelmöte utan att påverka gruppen.
 
-Exemplet använder Kandras egna figurer. Fyra portvakter delar mall och har egna identiteter. Skymningsskytten är dold och upptar tre hexar i en triangel. Välj **Förhandsvisa som spelare**. På den vanliga startkartan ska bara de fyra vakterna synas. Gränsen mellan synligt och dolt följer kampanjens aktuella utforskning. Den andra ingången går via Stadsvaktens skrivkammare. Utforska den sidan innan gruppen flyttas dit.
+Exemplet använder Kandras egna figurer. Fyra portvakter delar mall och har egna identiteter. Skymningsskytten är dold och upptar tre hexar i en triangel. Välj **Granska planerad synlighet** på en privat karta. På delad karta väljer du **Förhandsvisa som spelare**. På den vanliga startkartan ska bara de fyra vakterna synas. Gränsen mellan synligt och dolt följer kampanjens aktuella utforskning. Den andra ingången går via Stadsvaktens skrivkammare. Utforska den sidan innan gruppen flyttas dit.
 
 ## Förbered utan spelmöte
 
@@ -16,7 +16,7 @@ Exemplet använder Kandras egna figurer. Fyra portvakter delar mall och har egna
 
 ## Spela och återvänd
 
-- **Öppna i äventyret** visar kartan för SL. **Spelarvy i spelet** visar det sparade läget. Förhandsvisningen inne i redigeraren visar utkastets starthexar ovanpå spelarbilden.
+- **Öppna i äventyret** visar kartan för SL. **Spelarvy i spelet** visar det sparade läget. Före delning kan SL granska planerade synliga startfigurer på ett neutralt hexnät. Efter delning visar redigeraren utkastets starthexar med spelarens kartbild och utforskade yta.
 - Under ett spelmöte kan SL välja **Ta hit gruppen via …** i SL Control Board medan gruppens ursprungskarta är aktuell. Detta tar kartan i bruk, flyttar gruppen, gör kartan aktuell och sparar vägen tillbaka. Hela flytten avbryts om någon saknar plats. Avsluta pågående strid före kartbyte.
 - Vid manuell placering väljer SL **Öppna eller återuppta kartan** och sedan **Gör aktuell**. När kartan tas i bruk kan spelarna se synliga figurer på utforskad yta.
 - Välj **Play** när striden börjar. Avsluta striden och fortsätt utforska. **Återvänd med gruppen** använder sparade positioner efter ett ingångsbyte.

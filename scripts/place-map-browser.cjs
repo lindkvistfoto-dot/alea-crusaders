@@ -29,7 +29,7 @@ async function run(browser,width){
    if(path!=='rpc/place_map_editor')return [];
    const {p_action:op,p_data:d}=JSON.parse(opt.body),b=window.sample;
    if(op==='list')return b.revision?[{map:m,revision:b.revision,enabled:b.enabled,draft:b.draft.links,live:b.draft.links}]:[];
-   if(op==='preview')return [d.figures[0].id];
+   if(op==='preview')throw Error('Private diagrams must not rely on the player projection');
    if(op==='save'){b.draft=d.draft;b.revision++;}
    if(op==='enable'){b.enabled=true;b.revision++;}
    return structuredClone(b);
@@ -55,6 +55,8 @@ async function run(browser,width){
  assert.doesNotMatch(await page.locator('.place-large [role=status]').innerText(),/upptagen/);
  await pick('shape','triangle3');await op('rotate').click();
  await page.locator('.place-large [data-key=name]').fill('Dold gäst');
+ await op('pick').click();
+ await page.locator('.place-large [data-key=visible]').check();
  await op('preview').click();
  const preview=page.locator('dialog[open]').last();
  await preview.locator('#pm-private-preview').waitFor({state:'attached'});
@@ -63,6 +65,7 @@ async function run(browser,width){
  assert.doesNotMatch(await preview.innerText(),/Dold gäst/);
  assert.equal(await page.evaluate(()=>sample.revision),0);
  await op('close').click();
+ await page.locator('.place-large [data-key=visible]').uncheck();
  await op('save').click();await op('enable').click();
  assert.ok(await page.evaluate(()=>sample.enabled));
  await op('close').click();

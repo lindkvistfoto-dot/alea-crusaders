@@ -93,26 +93,34 @@ function hex(grid,q,r,cls,number){
 }
 function gridPattern(grid,id){
  const w=grid.width,h=grid.pitch*2,t=grid.size;
- return '<defs><pattern id="'+id+'" patternUnits="userSpaceOnUse" width="'+w+'" height="'+h+'"><path d="M0 '+t+' L'+w/2+' '+t/2+' V'+(2.5*t)+' L0 '+(2*t)+' V'+t+' M'+w/2+' '+t/2+' L'+w+' '+t+' V'+(2*t)+' L'+w/2+' '+(2.5*t)+'" fill="none" stroke="#fff9" stroke-width="'+t*.02+'"/></pattern></defs>'+
-    '<rect width="100%" height="100%" fill="url(#'+id+')"/>';
+ const path='M0 '+t+' L'+w/2+' '+t/2+' L'+w+' '+t+' V'+2*t+' L'+w/2+' '+2.5*t+' L0 '+2*t+' Z M'+w/2+' 0 V'+t/2+' M'+w/2+' '+2.5*t+' V'+h;
+ return '<defs><pattern id="'+id+'" patternUnits="userSpaceOnUse" width="'+w+'" height="'+h+'">'+
+  '<path d="'+path+'" fill="none" stroke="#fff9" stroke-width="'+t*.02+'"/></pattern></defs>'+
+  '<rect width="100%" height="100%" fill="url(#'+id+')"/>';
 }
 async function previewDraft(c,map,draft,grid){
- const ids=await rpc(c,map.id,'preview',{figures:draft.figures});
- // The player image endpoint correctly refuses an unshared map. Show only
- // server-approved pieces on a neutral grid until the GM shares it.
+ // This dialog is SL-only. Until sharing, the discovery RPC correctly returns
+ // no IDs. A private diagram can describe intent but must never be sent as a
+ // player projection. Once shared both the IDs and raster come from the server.
  if(!allowed(c))return;
- const raster=map.player_visible?await readAdventureRaster(map):null;
+ const shared=map.player_visible===true;
+ const figures=structuredClone(draft.figures);
+ const ids=shared?await rpc(c,map.id,'preview',{figures}):[];
+ if(!allowed(c))return;
+ const raster=shared?await readAdventureRaster(map):null;
  if(!allowed(c)){if(raster)URL.revokeObjectURL(raster.url);return;}
  const el=dialog('Förhandsvisa grundfigurer');
  if(raster)el.addEventListener('close',()=>URL.revokeObjectURL(raster.url),{once:true});
- const visible=draft.figures.filter(a=>ids.includes(a.id));
- el.innerHTML='<header><h2>Grundfigurer i spelarvyn</h2>'+btn('close','Stäng')+'</header>'+
+ const visible=figures.filter(a=>shared?ids.includes(a.id):
+  a.player_visible===true&&Number.isInteger(a.q)&&Number.isInteger(a.r));
+ el.innerHTML='<header><h2>'+(shared?'Grundfigurer i spelarvyn':'Privat uppställning för SL')+'</h2>'+btn('close','Stäng')+'</header>'+
   (raster?'<p>Spelarens kartbild med synliga startfigurer på upptäckt yta. Numren visar placering före spel. Kontrollera ljus, poser och pågående spel i Äventyrsvyn.</p>':
-   '<p>Kartan är privat. Här visas starthexarna för figurer som får synas på utforskad yta. Kartbilden visas först efter delning.</p>')+
+   '<p>Här visas de startfigurer du markerat som synliga. Gruppen ser ingenting ännu. Efter delning tar spelarvyn även hänsyn till utforskad yta.</p>')+
   '<div class="pm-stage">'+(raster?'<img alt="Spelarens kartbild">':'')+'<svg viewBox="0 0 '+map.width+' '+map.height+'">'+
   (raster?'':gridPattern(grid,'pm-private-preview'))+
   visible.map((a,i)=>combatFootprintCells(a).map(p=>hex(grid,p.q,p.r,a.side,String(i+1))).join('')).join('')+
-  '</svg></div><ol>'+visible.map(a=>'<li>'+esc(a.name)+'</li>').join('')+'</ol>';
+  '</svg></div>'+(visible.length?'<ol>'+visible.map(a=>'<li>'+esc(a.name)+'</li>').join('')+'</ol>':
+   '<p>Inga synliga startfigurer.</p>');
  if(raster)el.querySelector('img').src=raster.url;
  else el.querySelector('.pm-stage').style.aspectRatio=Number(map.width)+' / '+Number(map.height);
  el.querySelector('button').onclick=()=>el.close();
@@ -143,7 +151,7 @@ async function editor(id,location=null,knownPlaces=null){
   const canLeave=()=>!busy&&(!dirty||confirm('Stäng och lämna osparade ändringar?'));
   el.oncancel=e=>{if(!canLeave())e.preventDefault();};
   el.innerHTML='<header><h2>'+esc(map.name)+' · Figurer och ingångar</h2>'+btn('close','Stäng')+'</header>'+
-   '<div class="pm-work"><div class="pm-left"><div class="pm-tools">'+btn('out','−')+btn('fit','Hela kartan')+btn('in','+')+btn('preview','Förhandsvisa som spelare')+
+   '<div class="pm-work"><div class="pm-left"><div class="pm-tools">'+btn('out','−')+btn('fit','Hela kartan')+btn('in','+')+btn('preview',map.player_visible?'Förhandsvisa som spelare':'Granska planerad synlighet')+
    '<span data-help></span></div><div class="pm-scroll"><div class="pm-stage"><img alt="Kartbild"><svg viewBox="0 0 '+map.width+' '+map.height+'" aria-label="Välj hex på kartan"></svg></div></div></div>'+
    '<aside></aside></div><footer><div role="status"></div>'+btn('save','Spara utkast')+btn('enable','Aktivera grund')+'</footer>';
   const get=s=>el.querySelector(s),svg=get('svg'),panel=get('aside');
