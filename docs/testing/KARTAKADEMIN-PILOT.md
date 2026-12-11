@@ -1,6 +1,6 @@
 # Bystrid från en plats i DEV
 
-**Beslut 11 december 2026 — avvakta DEV-merge.** Två strider och två gemensamma rapporter fungerar på samma karta. Ett turbyte misslyckades när databasen slutade svara i tid. En full omkörning på slutversionen återstår. Behåll den gamla vägen tills också platsval och spelbar terräng är granskade.
+**Beslut 11 december 2026 — avvakta DEV-merge.** Två strider och två gemensamma rapporter fungerar på samma karta. Ett turbyte misslyckades när databasen slutade svara i tid. Omprovet beskrivs nedan. Behåll den gamla vägen tills också platsval och spelbar terräng är granskade.
 
 ## Vad SL gör
 
@@ -39,6 +39,15 @@ Jämförelsen utgår från genomförandeplanen för Platser och Kartakademin den
 | Ändrad dörr, ny upptäckt, dold ljusbärare, omspel av hela kedjan på slutversionen | Ej provat | Behöver egen kontrollerad testuppställning och slutprov. Inga sådana resultat härleds ur en oförändrad karta. |
 
 **Tid.** Ett prov från klick på Lås förflyttning till första positionsändringen över 3 px gav 1 623 ms för spelaren och 2 224 ms för SL. Samtidig skärminspelning, regelhantering, nät, synk och rendering ingår. Ingen slutsats om ren nätfördröjning, p95 eller separat tid till skademarkör. Inspelningen i leveransen har kortats och är inte ett tidmätningsunderlag.
+
+## Omprov och kompletterande kontroller
+
+En ny fristående DEV-kampanj med samma utsnitt, mask och sju startfigurer användes för omprov. Använd profiler som bara är med i rätt testkampanj. Ordinarie klientval kan annars öppna den första kampanjen. Parametern för att välja Kandra gäller just Kandra.
+
+- Ett nytt klickprov gav 1 258 ms till rörelse på spelarskärmen och 1 864 ms hos SL. Båda såg (0, 5). Spelaren slog 7 mot FV 4, missade och avslutade sin tur. Båda fick Mira på tur efter ett nätavbrott och efter omladdning. Försök att avsluta Miras tur som annan ägare nekades med 403. SL pausade och återupptog samma strid.
+- SL:s utkast gick att granska privat. Knappen för spelarens förhandsvy fick först 403 på en odelad karta. Den visar nu en neutral hexvy med endast de figurer servern godkänt för visning. Den använder spelarbilden efter delning. Chromium-proven på båda bredderna testar att förhandsvisning före delning varken hämtar kartbild, tar med dold figur eller sparar utkastet.
+- I en isolerad PostgreSQL 17-kopia med hela migrationskedjan bevarades en ny upptäckt efter avslut och rapport. Sparande under aktiv respektive pausad strid behöll positionerna. Servern nekade aktivering under paus. Ett privat statiskt ljus uteblev i spelarprojektionen medan ett publikt ljus syntes. Båda uteblev på okänd mark. Utomhus är effektivt grundmörker noll.
+- I den helt utforskade rektangeln tog lokal läsning av den klippta masken cirka 1,09 s för 865 425 punkter. Resultatet var identiskt med källans 2 297 intervall. Detta motiverar ett separat försök med förenklad beräkning för helt kända kartor utan skymmande geometri. Det fastställer ingen generell orsak till tidsgränserna i DEV.
 
 ## Återanvänd provet
 

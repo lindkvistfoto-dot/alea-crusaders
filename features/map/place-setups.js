@@ -91,19 +91,31 @@ function hex(grid,q,r,cls,number){
  const pts=Array.from({length:6},(_,i)=>{const a=Math.PI*(i/3+.5);return [x+radius*Math.cos(a),y+radius*Math.sin(a)].join(',');});
  return '<polygon class="'+cls+'" points="'+pts.join(' ')+'"/>'+(number?'<text x="'+x+'" y="'+y+'" font-size="'+grid.size*.54+'">'+number+'</text>':'');
 }
+function gridPattern(grid,id){
+ const w=grid.width,h=grid.pitch*2,t=grid.size;
+ return '<defs><pattern id="'+id+'" patternUnits="userSpaceOnUse" width="'+w+'" height="'+h+'"><path d="M0 '+t+' L'+w/2+' '+t/2+' V'+(2.5*t)+' L0 '+(2*t)+' V'+t+' M'+w/2+' '+t/2+' L'+w+' '+t+' V'+(2*t)+' L'+w/2+' '+(2.5*t)+'" fill="none" stroke="#fff9" stroke-width="'+t*.02+'"/></pattern></defs>'+
+    '<rect width="100%" height="100%" fill="url(#'+id+')"/>';
+}
 async function previewDraft(c,map,draft,grid){
  const ids=await rpc(c,map.id,'preview',{figures:draft.figures});
- const raster=await readAdventureRaster(map);
- if(!allowed(c)){URL.revokeObjectURL(raster.url);return;}
+ // The player image endpoint correctly refuses an unshared map. Show only
+ // server-approved pieces on a neutral grid until the GM shares it.
+ if(!allowed(c))return;
+ const raster=map.player_visible?await readAdventureRaster(map):null;
+ if(!allowed(c)){if(raster)URL.revokeObjectURL(raster.url);return;}
  const el=dialog('Förhandsvisa grundfigurer');
- el.addEventListener('close',()=>URL.revokeObjectURL(raster.url),{once:true});
+ if(raster)el.addEventListener('close',()=>URL.revokeObjectURL(raster.url),{once:true});
  const visible=draft.figures.filter(a=>ids.includes(a.id));
  el.innerHTML='<header><h2>Grundfigurer i spelarvyn</h2>'+btn('close','Stäng')+'</header>'+
-  '<p>Spelarens kartbild med synliga startfigurer på upptäckt yta. Numren visar placering före spel. Kontrollera ljus, poser och pågående spel i Äventyrsvyn.</p>'+
-  '<div class="pm-stage"><img alt="Spelarens kartbild"><svg viewBox="0 0 '+map.width+' '+map.height+'">'+
+  (raster?'<p>Spelarens kartbild med synliga startfigurer på upptäckt yta. Numren visar placering före spel. Kontrollera ljus, poser och pågående spel i Äventyrsvyn.</p>':
+   '<p>Kartan är privat. Här visas starthexarna för figurer som får synas på utforskad yta. Kartbilden visas först efter delning.</p>')+
+  '<div class="pm-stage">'+(raster?'<img alt="Spelarens kartbild">':'')+'<svg viewBox="0 0 '+map.width+' '+map.height+'">'+
+  (raster?'':gridPattern(grid,'pm-private-preview'))+
   visible.map((a,i)=>combatFootprintCells(a).map(p=>hex(grid,p.q,p.r,a.side,String(i+1))).join('')).join('')+
   '</svg></div><ol>'+visible.map(a=>'<li>'+esc(a.name)+'</li>').join('')+'</ol>';
- el.querySelector('img').src=raster.url;el.querySelector('button').onclick=()=>el.close();
+ if(raster)el.querySelector('img').src=raster.url;
+ else el.querySelector('.pm-stage').style.aspectRatio=Number(map.width)+' / '+Number(map.height);
+ el.querySelector('button').onclick=()=>el.close();
 }
 async function placementGround(id){
  const [academy,objects,maps]=await Promise.all([
@@ -137,10 +149,8 @@ async function editor(id,location=null,knownPlaces=null){
   const get=s=>el.querySelector(s),svg=get('svg'),panel=get('aside');
   get('img').src=url;
   function paint(){
-   const w=grid.width,h=grid.pitch*2,t=grid.size;
    const overlay=(config.geometry||[]).filter(g=>g.movement).map(g=>'<'+(g.closed?'polygon':'polyline')+' class="pm-wall" points="'+g.points.map(p=>p.map(Number).join(',')).join(' ')+'"/>').join('');
-   svg.innerHTML='<defs><pattern id="pm-grid" patternUnits="userSpaceOnUse" width="'+w+'" height="'+h+'"><path d="M0 '+t+' L'+w/2+' '+t/2+' V'+(2.5*t)+' L0 '+(2*t)+' V'+t+' M'+w/2+' '+t/2+' L'+w+' '+t+' V'+(2*t)+' L'+w/2+' '+(2.5*t)+'" fill="none" stroke="#fff9" stroke-width="'+t*.02+'"/></pattern></defs>'+
-    '<rect width="100%" height="100%" fill="url(#pm-grid)"/>'+overlay+
+   svg.innerHTML=gridPattern(grid,'pm-grid')+overlay+
     (draft.terrain||[]).filter(a=>a.movement_mode==='blocked').map(a=>hex(grid,a.q,a.r,'pm-wall',({'air-floor':'F','air-roof':'T'})[a.notes])).join('')+
     (entrance()?.cells||[]).map(([q,r],i)=>hex(grid,q,r,'pm-entry','I'+(i+1))).join('')+
     draft.figures.map((a,i)=>a.q==null||a.r==null?'':combatFootprintCells(a).map(p=>hex(grid,p.q,p.r,(a.id===selected?'pm-selected ':a.side+' ')+(a.player_visible?'':'pm-hidden'),String(i+1)+(a.player_visible?'':' ?'))).join('')).join('');
