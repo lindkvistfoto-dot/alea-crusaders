@@ -294,7 +294,7 @@
 }
 .chronicle-card.chronicle-spell-card img[hidden] {display:none}
 
-/* Cool grimoire: the square illustration remains intact within the frame. */
+/* Cool grimoire: the WIDE illustration remains intact within the frame. */
 #arcaneChronicleDialog.chronicle-spell-reader {
   border:1px solid #97774980; border-radius:10px;
   background:radial-gradient(ellipse at 50% 12%,#242c30,#17191c 60%,#191715);
@@ -309,7 +309,7 @@
   opacity:.46; mask-image:linear-gradient(#000 35%,transparent 100%);
 }
 .chronicle-spell-reader .chronicle-plate {
-  display:block; width:min(100%,410px); height:auto; aspect-ratio:1;
+  display:block; width:100%; height:auto;
   margin:auto; object-fit:contain;
   border:1px solid #c5a5738c; box-shadow:0 8px 26px #05080cd9;
 }
@@ -351,7 +351,7 @@
   opacity:.46; mask-image:linear-gradient(#000 35%,transparent 100%);
 }
 .chronicle-skill-reader .chronicle-plate {
-  display:block; width:min(100%,410px); height:auto; aspect-ratio:1;
+  display:block; width:100%; height:auto;
   margin:auto; object-fit:contain; border:1px solid #c5a5738c;
   box-shadow:0 8px 26px #050403d9;
 }
@@ -647,3 +647,5 @@
     }
   }
 }
+
+:is(.chronicle-skill-reader,.chronicle-spell-reader) .chronicle-text p {white-space:pre-line}

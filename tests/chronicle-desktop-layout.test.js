@@ -1,6 +1,6 @@
 import { expect, test, vi } from 'vitest';
 import { newsEdition, stockholmNewsDay, leadBackground, squareKeys } from '../features/home/chronicle-selection.js';
-import { stories } from '../features/home/chronicle-issue.js';
+import { stories, skills, spells } from './fixtures/chronicle-rules.js';
 import { weaponStories } from '../features/home/chronicle-weapons.js';
 
 test('square art is stable, generic, and all three masters are used', () => {
@@ -39,6 +39,11 @@ test('mobile and desktop reuse the lead article and its square master', async ()
     [{ asset_key: key, asset_path: 'hermes/system-asset/' + key + '/' + 'a'.repeat(64) + '.webp' }] : []);
   vi.stubGlobal('ALEA_SUPABASE_CONFIG', { url: 'https://dev.example' });
   const matchMedia = vi.fn(() => ({ matches: false }));
+  vi.stubGlobal('activeUser', () => ({id:'reader'}));
+  vi.stubGlobal('ruleSkillsLoaded', true);
+  vi.stubGlobal('ruleSkills', skills);
+  vi.stubGlobal('ruleSpellsLoaded', true);
+  vi.stubGlobal('ruleSpells', spells);
   vi.stubGlobal('window', { dbJson, matchMedia });
   vi.stubGlobal('document', { getElementById: id => nodes[id], createElement: makeNode, addEventListener() {} });
   vi.stubGlobal('MutationObserver', class { observe() {} });

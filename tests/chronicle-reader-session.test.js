@@ -1,3 +1,4 @@
+import { skills, spells } from './fixtures/chronicle-rules.js';
 import { expect, test, vi } from 'vitest';
 
 test('news ignores game sessions, keeps the reader open on refresh and closes it on sign-out', async () => {
@@ -106,6 +107,10 @@ test.each([
     setAttribute(){}, addEventListener(){}, removeAttribute(){delete this.src;}
   });
   const artFor=vi.fn((_row,kind)=>({path:kind}));
+  vi.stubGlobal('ruleSkillsLoaded',true);
+  vi.stubGlobal('ruleSkills',skills);
+  vi.stubGlobal('ruleSpellsLoaded',true);
+  vi.stubGlobal('ruleSpells',spells);
   vi.stubGlobal('centralCampaignId',campaign);
   vi.stubGlobal('activeUser',()=>({id:'player'}));
   vi.stubGlobal('centralReady',true);
@@ -114,14 +119,14 @@ test.each([
   vi.stubGlobal('Image',class {decode(){return decoded;}});
   vi.stubGlobal('document',{getElementById:id=>nodes[id],createElement:makeNode,addEventListener(){}});
   vi.stubGlobal('window',{
-    dbJson:async query=>query.startsWith('rule_spells?')?[{spell_key:key}]:[],
+    dbJson:async ()=>[],
     aleaSpellArt:{artFor,resolveUrl:async kind=>'https://dev.example/'+kind+'.webp'}
   });
   try {
     await import('../features/home/chronicle.js');
     expect(grid.cards[0].dataset.newsLead).toBe(key);
     const image=grid.cards[0].children[0];
-    await vi.waitFor(()=>expect(artFor).toHaveBeenCalledWith({spell_key:key},'cutout'));
+    await vi.waitFor(()=>expect(artFor).toHaveBeenCalledWith(spells.find(s => s.spell_key === key),'cutout'));
     expect(image.hidden).toBe(true);
     expect(image.src).toBeUndefined();
     finishDecode();

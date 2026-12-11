@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { activeNewsDesks, newsEdition, stockholmNewsDay } from '../features/home/chronicle-selection.js';
-import { stories } from '../features/home/chronicle-issue.js';
+import { stories } from './fixtures/chronicle-rules.js';
 
 const weapons = [{ id: 'weapon-1', category: 'Vapen' }, { id: 'weapon-2', category: 'Vapen' }];
 
@@ -44,9 +44,4 @@ describe('current ARCANE NEWS desks', () => {
     expect(cards.map(s => s.category).sort()).toEqual(['Besvärjelser', 'Färdigheter', 'Personer', 'Vapen']);
   });
 
-  it('uses the corrected Antimagi copy in ordinary editions', () => {
-    const story = [20787, 20788].flatMap(day => newsEdition(stories, weapons, null, day)).find(card => card.id === 'antimagi');
-    expect(story.deck).toBe('Antimagi upphäver annan magi.');
-    expect(story.body.join(' ')).toContain('skickas inte tillbaka');
-  });
 });

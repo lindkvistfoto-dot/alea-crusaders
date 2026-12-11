@@ -1,5 +1,5 @@
 import { stories } from './chronicle-issue.js';
-import { storiesWithSkillRegistry } from './chronicle-skills.js';
+import { ruleStories, ruleFacts } from './chronicle-rules.js';
 import { newsEdition, stockholmNewsDay, leadBackground, squareKeys } from './chronicle-selection.js';
 import { personArt, personNews } from './chronicle-person-art.js';
 import { weaponStories, weaponImageUrl, weaponRuleId, weaponStatColumns, weaponStats } from './chronicle-weapons.js';
@@ -8,7 +8,7 @@ import { verifiedHonorImageUrl } from '../honors/honors-image-resolver.js';
 const grid = document.getElementById('chronicleGrid');
 const dialog = document.getElementById('arcaneChronicleDialog');
 const login = document.getElementById('loginScreen');
-let issueDay, issueCampaign, issueAccount, issueRequiredStories, issueSkillRows, readerPerson;
+let issueDay, issueCampaign, issueAccount, issueRequiredStories, issueSkillRows, issueSpellRows, readerPerson;
 const portraitCards = new Map();
 const newsKeys = {
   'Personer':'personer', 'Rollpersoner':'personer', 'Ereb Altor':'spelvarlden', 'Platser':'spelvarlden',
@@ -16,32 +16,8 @@ const newsKeys = {
   'Utmärkelser':'utmarkelser', 'Vapen':'vapen'
 };
 const newsAssets = new Map();
-// Editorial details for the stories in the current spell catalogue.
-const spellArticles = {
-  antimagi: {
-    title: 'När magin slocknar', leadTitle: 'Antimagi', bannerTitle: 'Antimagi', bannerDeck: 'Förbannelsen bröts.',
-    deck: 'Antimagi upphäver annan magi.',
-    body: ['När Antimagi upphäver en besvärjelse upphör dess verkan. Magin skickas inte tillbaka till den som kastade den.'],
-    legend: 'Lyktan vid södra porten',
-    tale: 'När budbäraren nådde södra porten i Kandra väntade Serenya Eldslöja vid bron. Hon upphävde förbannelsen. Lyktan fladdrade till, men budbäraren kom över bron.'
-  },
-  morkervag: {
-    title: 'I utkanten av ljuskäglan', leadTitle: 'Mörkerväg', bannerTitle: 'Mörkerväg', bannerDeck: 'I skuggan gick de fria.',
-    legend: 'Vakten som såg åt fel håll',
-    tale: 'På natten då valven under Kandra spärrades av lade Odran Stjärnfall Mörkerväg över sin följeslagare. Han väntade i en nisch tills vaktens lykta gled förbi. Först när muren åter låg i mörker tog han de sista stegen mot trappan.'
-  }
-};
-const trackingArticle = {
-  title: 'Spåra',
-  deck: 'Det sista spåret berättade en annan historia.',
-  bannerDeck: 'Avtrycket gav svaret.',
-  description: 'Spåra hjälper dig att upptäcka och följa spår efter människor och djur. Underlag, väder och spårens ålder avgör hur lätta de är att läsa.',
-  legend: 'Fotspåret vid färjeläget',
-  tale: 'Sällskapet trodde att kuriren hade tagit färjan från Kandra. Men under bryggan hittade Caelion Dimmspår ett avtryck av den lagade stöveln, med tån vänd uppströms. Han följde strandkanten i stället. Kuriren satt ännu under alarna med brevet innanför rocken.'
-};
-const skillKeys = { 'Spåra': 'spara', 'Grottorientering': 'grottorientering' };
 async function loadSkillImage(image, row, kind, isCurrent) {
-  const path = row[kind === 'icon' ? 'icon_path' : 'illustration_path'];
+  const path = row[kind + '_path'];
   if (!window.aleaSkillArt?.validPath?.(path, row.id, kind) || typeof mapStorageFetch !== 'function') return;
   const bucket = kind === 'icon' && path.startsWith('hermes/skill/') ? 'alea-hermes-public' : 'alea-skill-art';
   let url;
@@ -64,39 +40,8 @@ async function loadSkillImage(image, row, kind, isCurrent) {
     if (url) URL.revokeObjectURL(url);
   }
 }
-function readSkill(story, image, text, serial) {
-  const row = story.registrySkill;
-  if (story.skillNews === 'spara') {
-    const technique = node('section', '');
-    technique.append(node('h3', 'Att läsa ett spår'), node('p', row?.description ?? trackingArticle.description));
-    const lore = node('section', '');
-    lore.className = 'chronicle-ereb-story';
-    lore.append(node('small', 'Berättelse från Ereb Altor'), node('h3', trackingArticle.legend), node('p', trackingArticle.tale));
-    text.replaceChildren(node('strong', trackingArticle.deck), technique, lore);
-  } else if (row) {
-    text.replaceChildren(node('p', row.description), ...story.body.map(p => node('p', p)));
-  } else {
-    text.replaceChildren(node('strong', story.deck), ...story.body.map(p => node('p', p)));
-  }
-  if (row) void loadSkillImage(image, row, 'illustration', () => openedArticle === serial && dialog.open);
-}
-const spellRows = new Map();
-function spellRow(key) {
-  if (!spellRows.has(key)) {
-    const pending = Promise.resolve().then(() => window.dbJson(
-      'rule_spells?select=spell_key,illustration_path,cutout_path,range_text,duration_text,psy_cost_text&spell_key=eq.' + encodeURIComponent(key) + '&limit=1'
-    )).then(rows => {
-      if (rows?.[0]?.spell_key !== key) throw Error('Besvärjelsen saknas');
-      return rows[0];
-    });
-    spellRows.set(key, pending);
-    pending.catch(() => spellRows.delete(key));
-  }
-  return spellRows.get(key);
-}
-async function loadSpellImage(image, key, kind, isCurrent) {
+async function loadSpellImage(image, row, kind, isCurrent) {
   try {
-    const row = await spellRow(key);
     const art = window.aleaSpellArt;
     const {path} = art.artFor(row, kind);
     const url = await art.resolveUrl(path);
@@ -113,40 +58,32 @@ async function loadSpellImage(image, key, kind, isCurrent) {
   }
 }
 let openedArticle = 0;
-function readSpell(story, image, text, serial) {
-  const article = spellArticles[story.id];
+function readRule(story, image, text, serial) {
+  const row = story.rule;
   const facts = node('section', '');
   facts.className = 'chronicle-weapon-facts';
-  const values = node('div', 'Hämtar grundvärden …');
-  values.setAttribute('aria-live', 'polite');
-  facts.append(node('h3', 'Grundvärden i spelet'), values);
-  const lore = node('section', '');
-  lore.className = 'chronicle-ereb-story';
-  lore.append(node('small', 'Berättelse från Ereb Altor'), node('h3', article.legend), node('p', article.tale));
-  text.replaceChildren(node('strong', story.deck), ...story.body.map(p => node('p', p)), facts, lore);
-  void spellRow(story.id).then(row => {
-    if (openedArticle !== serial) return;
-    const list = node('dl', '');
-    for (const [label, value] of [['Räckvidd', row.range_text], ['Varaktighet', row.duration_text], ['Kostnad', row.psy_cost_text]]) {
-      if (!value) continue;
-      const pair = node('div', '');
-      pair.append(node('dt', label), node('dd', value));
-      list.append(pair);
-    }
-    values.replaceChildren(list);
-  }).catch(() => { if (openedArticle === serial) values.textContent = 'Grundvärdena kunde inte hämtas.'; });
-  void loadSpellImage(image, story.id, 'illustration', () => openedArticle === serial && dialog.open);
-}
-function presentStory(story) {
-  if (story.category === 'Besvärjelser' && Object.hasOwn(spellArticles, story.id)) {
-    return {...story, ...spellArticles[story.id], spellNews: true};
+  const list = node('dl', '');
+  const schools = typeof ruleMagicSchools === 'undefined' ? [] : ruleMagicSchools;
+  for (const [label, value] of ruleFacts(story, schools)) {
+    if (value == null || value === '') continue;
+    const pair = node('div', '');
+    pair.append(node('dt', label), node('dd', value));
+    list.append(pair);
   }
-  if (story.registrySkill) return {...story, skillNews: story.registrySkill.id};
-  if (story.category === 'Färdigheter' && Object.hasOwn(skillKeys, story.id)) {
-    const copy = story.id === 'Spåra' ? trackingArticle : {};
-    return {...story, ...copy, skillNews: skillKeys[story.id]};
+  facts.append(node('h3', 'Grundvärden i spelet'), list);
+  text.replaceChildren();
+  if (story.deck) text.append(node('strong', story.deck));
+  text.append(facts);
+  for (const [heading, value] of [
+    ['Beskrivning', row.description || 'Ingen beskrivning är inlagd.'],
+    ['Effekt per effektgrad', row.effect_per_eg],
+    ['Motstånd / särskilda regler', row.resistance_text],
+  ]) {
+    if (value) text.append(node('h3', heading), node('p', value));
   }
-  return story;
+  const isCurrent = () => openedArticle === serial && dialog.open;
+  if (story.spellNews) void loadSpellImage(image, row, 'wide', isCurrent);
+  else void loadSkillImage(image, row, 'illustration_wide', isCurrent);
 }
 function loadNewsAssets(square) {
   if (!newsAssets.has(square)) {
@@ -240,13 +177,11 @@ function read(story, src, news) {
     stage.append(illustration);
   }
   setArticleImage(illustration, story, src);
-  if (story.spellNews) illustration.alt = 'Illustration: ' + story.leadTitle;
-  if (story.skillNews) illustration.alt = 'Illustration: ' + story.title;
+  if (story.rule) illustration.alt = 'Illustration: ' + story.title;
   dialog.querySelector('small').textContent = isWeapon ? 'Arcane News · Vapen' : (story.spellNews || story.skillNews) ? 'Arcane News · ' + story.category : story.category;
   dialog.querySelector('h2').textContent = story.title;
   const text = dialog.querySelector('.chronicle-text');
-  if (story.spellNews) readSpell(story, illustration, text, serial);
-  else if (story.skillNews) readSkill(story, illustration, text, serial);
+  if (story.rule) readRule(story, illustration, text, serial);
   else if (isWeapon) {
     text.replaceChildren(node('strong', story.deck), weaponFacts(story));
     for (const [kind, heading, content] of [
@@ -273,13 +208,14 @@ function read(story, src, news) {
   } else text.replaceChildren(node('strong', story.deck), ...story.body.map(p => node('p', p)));
   dialog.showModal();
 }
-function render(campaign, day, reviewedCharacterIds, skillRows) {
+function render(campaign, day, reviewedCharacterIds, skillRows, spellRows) {
+  issueSpellRows = spellRows;
   issueSkillRows = skillRows;
   issueDay = day;
   issueCampaign = campaign;
   portraitCards.clear();
-  const edition = newsEdition(storiesWithSkillRegistry(stories, skillRows), weaponStories, campaign, day, reviewedCharacterIds);
-  const cards = edition.map(presentStory).map((story, index) => {
+  const edition = newsEdition([...stories, ...ruleStories(skillRows, spellRows)], weaponStories, campaign, day, reviewedCharacterIds);
+  const cards = edition.map((story, index) => {
     const button = document.createElement('button');
     button.type = 'button';
     const isWeapon = Boolean(story.weapon_image_path);
@@ -299,7 +235,7 @@ function render(campaign, day, reviewedCharacterIds, skillRows) {
     button.setAttribute('aria-haspopup', 'dialog');
     // Keep the desk background while the correctly framed spell art decodes.
     // Use the cutout on the cover and keep the full illustration in the reader.
-    const src = isWeapon ? weaponImageUrl(story) : (isPerson || story.spellNews) ? null : verifiedHonorImageUrl(story);
+    const src = isWeapon ? weaponImageUrl(story) : (isPerson || story.rule) ? null : verifiedHonorImageUrl(story);
     const image = document.createElement('img');
     setArticleImage(image, story, src);
     image.alt = '';
@@ -307,8 +243,8 @@ function render(campaign, day, reviewedCharacterIds, skillRows) {
     copy.className = 'chronicle-copy';
     const teaser = index > 0 ? (story.bannerDeck ?? story.deck) : story.deck;
     copy.append(node('small', story.category), node('strong', (index > 0 ? story.bannerTitle : story.leadTitle) ?? story.title), node('span', teaser));
-    if (story.spellNews) void loadSpellImage(image, story.id, 'cutout', () => button.isConnected);
-    if (story.registrySkill) void loadSkillImage(image, story.registrySkill, index ? 'icon' : 'illustration', () => button.isConnected);
+    if (story.spellNews) void loadSpellImage(image, story.rule, 'cutout', () => button.isConnected);
+    if (story.skillNews) void loadSkillImage(image, story.rule, index ? 'icon' : 'illustration', () => button.isConnected);
     // Only the narrow banner needs a separate crop. The lead follows its square frame.
     if (story.spellNews && index > 0) {
       const art = node('span', '');
@@ -349,7 +285,7 @@ function resetReader() {
   readerPerson = null;
 }
 function clearIssue() {
-  issueDay = issueCampaign = issueAccount = issueRequiredStories = issueSkillRows = undefined;
+  issueDay = issueCampaign = issueAccount = issueRequiredStories = issueSkillRows = issueSpellRows = undefined;
   portraitCards.clear();
   grid.replaceChildren();
 }
@@ -383,12 +319,14 @@ function refresh() {
     typeof chars !== 'undefined' ? chars : [];
   const reviewedCharacterIds=new Set(stories.filter(story=>story.requiresCharacterNews&&personNews(story.id,campaign,roster)).map(story=>story.id));
   const requiredStories=[...reviewedCharacterIds].join(',');
-  // Reuse the same authenticated snapshot as Admin → Färdigheter.
+  // Render only rule records available in the authenticated admin registries.
   const skillRows = account && typeof ruleSkillsLoaded !== 'undefined' && ruleSkillsLoaded &&
     typeof ruleSkills !== 'undefined' ? ruleSkills : undefined;
-  if (issueDay !== day || issueRequiredStories !== requiredStories || issueSkillRows !== skillRows) {
+  const spellRows = account && typeof ruleSpellsLoaded !== 'undefined' && ruleSpellsLoaded &&
+    typeof ruleSpells !== 'undefined' ? ruleSpells : undefined;
+  if (issueDay !== day || issueRequiredStories !== requiredStories || issueSkillRows !== skillRows || issueSpellRows !== spellRows) {
     issueAccount = account;issueRequiredStories=requiredStories;
-    render(campaign, day, reviewedCharacterIds, skillRows);
+    render(campaign, day, reviewedCharacterIds, skillRows, spellRows);
   }
   for (const [id, portrait] of portraitCards) {
     portrait.news = personNews(id,campaign,roster);
