@@ -20,10 +20,11 @@ async function run(browser,width){
   centralCampaignId=c;centralCampaignRole='gm';
   supabaseSession={user:{id:c},access_token:'fixture'};
   campaignMaps=[{id:m,campaign_id:c,name:'Valvet',width:1000,height:800,pixels_per_meter:40}];
-  campaignLocations=[{id:l,campaign_id:c,name:'Testplats'}];
+  campaignLocations=[];
   getMapImageUrl=async()=>'data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="800"><rect width="100%" height="100%" fill="#564b34"/></svg>');
   window.sample={revision:0,enabled:false,draft:{figures:[],links:[],terrain:[]},scenes:[],errors:[],previous:[],current:[],preparations:[]};
   dbJson=async(path,opt={})=>{
+   if(path.startsWith('campaign_locations?'))return [{id:l,campaign_id:c,name:'Testplats'}];
    if(path.startsWith('campaign_monsters?'))return [{id:src,campaign_id:c,active:true,name:'Vakt'}];
    if(path!=='rpc/place_map_editor')return [];
    const {p_action:op,p_data:d}=JSON.parse(opt.body),b=window.sample;
@@ -41,9 +42,16 @@ async function run(browser,width){
   const box=await svg.boundingBox();
   await svg.click({position:{x:box.width*Math.sqrt(3)*40*(q+r/2)/1000,y:box.height*60*r/800}});
  }
+ assert.equal(await page.locator('dialog[open] h2').innerText(),'Testplats');
  await op('setup').click();
  await op('entry').click();await hex(1,2);await hex(2,2);
  await op('add').click();for(let i=1;i<=5;i++)await hex(i,5);
+ await op('move').click();await hex(4,5);
+ assert.match(await page.locator('.place-large [role=status]').innerText(),/Starthex .*upptagen/);
+ assert.equal(await op('enable').isDisabled(),true);
+ await page.locator('.place-large [role=status] button').click();
+ await hex(5,5);
+ assert.doesNotMatch(await page.locator('.place-large [role=status]').innerText(),/upptagen/);
  await pick('shape','triangle3');await op('rotate').click();
  await page.locator('.place-large [data-key=name]').fill('Dold gäst');
  await op('save').click();await op('enable').click();
@@ -63,7 +71,36 @@ async function run(browser,width){
  console.log('PASS',width,'place links, entrances, five individuals, rotation, visibility and reload');
  await page.close();
 }
+async function defenseHitTest(browser){
+ const page=await browser.newPage({viewport:{width:1380,height:940}});
+ page.setDefaultTimeout(4000);
+ const files=['adventure-encounter-camera','adventure-tactical-readability','terrain-shimmer'];
+ await page.route('**/*',route=>{
+  const u=new URL(route.request().url());
+  const name=u.pathname.split('/').pop().replace(/\.js$/,'');
+  if(u.origin!==origin)return route.abort();
+  if(files.includes(name))return route.fulfill({path:'features/map/'+name+'.js',contentType:'text/javascript'});
+  if(name==='host')return route.fulfill({contentType:'text/html',body:'<link rel="stylesheet" href="/adventure-figures.css"><main id="mapPage"><div class="mapworkarea encounter-active" style="height:800px"><div class="mapmain"><div id="mapViewport" style="height:500px"></div><div class="adventure-camera-dock"><button id="camera" style="width:900px;height:90px">Kamera</button></div></div><iframe class="adventure-encounter-frame"></iframe></div></main>'});
+  if(name==='adventure-figures.css')return route.fulfill({path:'features/map/adventure-figures.css',contentType:'text/css'});
+  return route.abort();
+ });
+ await page.goto(origin+'/host');
+ const f=page.frames().find(x=>x!==page.mainFrame());
+ await f.evaluate(async origin=>{
+  const {connectEncounterCamera}=await import(origin+'/adventure-encounter-camera.js');
+  for(const name of ['combatRuntimeGeometry','combatMapPointerMove','combatMapPointerEnd','combatMapApplyView'])window[name]=()=>{};
+  document.body.innerHTML='<section id="combatBody"></section>';
+  connectEncounterCamera({gm:true,viewport:parent.document.querySelector('#mapViewport'),height(){}});
+  document.querySelector('section').innerHTML='<aside class="combat-defense-drawer"><button style="position:absolute;left:400px;top:500px;height:110px;width:120px" onclick="this.closest(\'section\').replaceChildren()">Parera</button></aside>';
+ },origin);
+ await page.locator('iframe[data-defense]').waitFor();
+ assert.equal(await page.locator('#camera').isVisible(),false);
+ await f.getByRole('button',{name:'Parera'}).click();
+ await page.locator('#camera').click();
+ console.log('PASS defense control wins hit testing and the camera becomes usable again');
+ await page.close();
+}
 (async()=>{
  const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH,args:['--no-sandbox','--disable-gpu']});
- try{for(const width of [412,1440])await run(browser,width);}finally{await browser.close();}
+ try{for(const width of [412,1440])await run(browser,width);await defenseHitTest(browser);}finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

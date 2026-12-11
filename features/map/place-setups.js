@@ -43,13 +43,18 @@ async function viewMap(id,preview){
  if(activeCampaignMap?.id===id)await window.aleaAdventureFigures?.refresh?.();
  if(preview&&activeCampaignMap?.id===id&&!adventurePlayerPreview)await toggleAdventurePreview();
 }
+// A direct return to the adventure does not first open the location register.
+async function placeLabels(c){
+ const known=campaignLocations.filter(l=>l.campaign_id===c);
+ return known.length?known:dbJson('campaign_locations?campaign_id=eq.'+c+'&select=id,campaign_id,location_key,name&order=sort_order');
+}
 async function cards(location){
  const c=centralCampaignId;
  if(!allowed(c))return;
  const el=dialog('Platsens kartor');
  el.textContent='Läser kartor …';
  try{
-  const list=await rpc(c,null,'list');
+  const [list,locations]=await Promise.all([rpc(c,null,'list'),placeLabels(c)]);
   if(!el.open||!allowed(c)){el.close();return;}
   const maps=campaignMaps.filter(m=>m.campaign_id===c);
   const items=maps.flatMap(m=>{
@@ -57,10 +62,10 @@ async function cards(location){
    if(!link&&!live)return [];
    const tag=live?'Kartakademin · aktiv'+(b.changed?' · nytt utkast':''):'Utkast';
    return ['<article data-map="'+m.id+'"><img alt=""><div><b>'+esc(m.name)+'</b><p>'+tag+' · version '+b.revision+
-    ' · '+(live||link).cells.length+' ingångshexar</p><small>'+esc((live?b.live:b.draft).map(l=>placeName(campaignLocations.find(p=>p.id===l.location))).join(' / '))+'</small></div><footer>'+
+    ' · '+(live||link).cells.length+' ingångshexar</p><small>'+esc((live?b.live:b.draft).map(l=>placeName(locations.find(p=>p.id===l.location))).join(' / '))+'</small></div><footer>'+
     btn('edit','Redigera karta')+btn('setup','Figurer och ingångar')+btn('view','Öppna i äventyret')+btn('preview','Spelarvy i spelet')+'</footer></article>'];
   });
-  el.innerHTML='<header><h2>'+esc(placeName(campaignLocations.find(l=>l.id===location)))+'</h2>'+btn('close','Stäng')+
+  el.innerHTML='<header><h2>'+esc(placeName(locations.find(l=>l.id===location)))+'</h2>'+btn('close','Stäng')+
    '</header><p>En plats kan ha flera kartor eller enbart berättelse. Flera platser kan dela karta med var sin ingång.</p>'+
    (items.join('')||'<p>Ingen karta kopplad ännu.</p>')+
    '<label>Välj befintlig karta<select>'+maps.map(m=>opt(m.id,m.name)).join('')+'</select></label>'+
@@ -73,7 +78,7 @@ async function cards(location){
    if(!action)return;
    if(action==='close'||!allowed(c)){el.close();return;}
    const id=e.target.closest('article')?.dataset.map||el.querySelector('select').value;
-   if(action==='setup'){await editor(id,location);if(el.open){el.close();void cards(location);}return;}
+   if(action==='setup'){await editor(id,location,locations);if(el.open){el.close();void cards(location);}return;}
    el.close();
    if(action==='edit')return openMapAreaEditor(id);
    try{await viewMap(id,action==='preview');}catch(error){alert(error.message);}
@@ -107,18 +112,18 @@ async function placementGround(id){
    dbJson('campaign_maps?id=eq.'+id+'&select=objects_initialized_at')]);
  return {config:academy[0]?.configuration||{},objects,initialized:maps[0]?.objects_initialized_at};
 }
-async function editor(id,location=null){
+async function editor(id,location=null,knownPlaces=null){
  const c=centralCampaignId,map=campaignMaps.find(m=>m.id===id&&m.campaign_id===c);
  if(!allowed(c)||!map)return;
  if(window.aleaKartakademin?.hasPendingChanges()){alert('Spara kartans ändringar innan du öppnar grunduppställningen.');return;}
  const el=dialog('Figurer och ingångar',true);
  try{
   el.textContent='Läser kartans grund …';
-  const [data,roster,url,{config,objects,initialized}]=await Promise.all([rpc(c,id,'read'),sources(c),getMapImageUrl(map),
-   placementGround(id)]);
+  const [data,roster,url,{config,objects,initialized},locations]=await Promise.all([rpc(c,id,'read'),sources(c),getMapImageUrl(map),
+   placementGround(id),knownPlaces||placeLabels(c)]);
   if(!el.open||!allowed(c)){el.close();return;}
   const grid=adventureGrid(map,config);
-  const available=Object.values(roster).flat(),locations=campaignLocations.filter(l=>l.campaign_id===c);
+  const available=Object.values(roster).flat();
   let result=data,draft=structuredClone(data.draft),selected=draft.figures[0]?.id,mode='select',choice=0,zoom=100,dirty=false,busy=false,msg='';
   let linked=location||draft.links[0]?.location||locations[0]?.id;
   if(location&&!draft.links.some(l=>l.location===location)){draft.links.push({location,cells:[]});dirty=true;msg='Spara utkast för att koppla platsen.';}
@@ -291,7 +296,7 @@ function controls(v){
   (b.ready?'Sparade positioner används. Play startar med figurerna på kartan.':
    'Öppna grunden för att placera figurerna. Gör sedan kartan aktuell och välj Samla spelarna före Play.')+'</p>'+
   links+(b.ready?'':btn('open','Öppna eller återuppta kartan'))+
-  (campaignActiveMapId&&campaignActiveMapId!==v.map.id?b.links.filter(l=>l.cells.length).map(l=>btn('enter','Ta hit gruppen via '+placeName(campaignLocations.find(p=>p.id===l.location)),'data-location="'+esc(l.location)+'"')).join(''):'')+
+  (campaignActiveMapId&&campaignActiveMapId!==v.map.id?b.links.filter(l=>l.cells.length).map(l=>btn('enter','Ta hit gruppen via '+(placeName(campaignLocations.find(p=>p.id===l.location))||'ingång '+(b.links.indexOf(l)+1)),'data-location="'+esc(l.location)+'"')).join(''):'')+
   (b.canReturn&&campaignActiveMapId===v.map.id?btn('return','Återvänd med gruppen'):'')+'</section>';
 }
 async function travel(v,target){
@@ -303,17 +308,18 @@ async function travel(v,target){
   const link=v.place.links.find(x=>x.location===target.dataset.location);
   if(!link)throw Error('Läs in platsens ingång på nytt.');
   const origin=campaignActiveMapId;
-  const [party,ground,board]=await Promise.all([
+  // Read only live map data in play. Opening the editor here would query the
+  // legacy import catalogue. The server checks private terrain under lock.
+  const [party,ground,locations]=await Promise.all([
    dbJson('adventure_map_figures?campaign_id=eq.'+v.campaign+'&session_id=eq.'+v.session+
     '&map_id=eq.'+origin+'&character_id=not.is.null&select=id,name&order=id'),
-   placementGround(v.map.id),rpc(v.campaign,v.map.id,'read')]);
+   placementGround(v.map.id),placeLabels(v.campaign)]);
   if(!allowed(v.campaign))return;
-  if(origin!==campaignActiveMapId||board.revision!==v.place.revision)throw Error('Kartan har ändrats. Öppna ingången igen.');
-  const figures=v.place.ready?v.rows.map(f=>({...f,source_id:f.character_id||f.npc_character_id||f.monster_id||f.npc_id})):
-   board.published.figures.filter(f=>f.kind!=='character');
+  if(origin!==campaignActiveMapId)throw Error('Kartan har ändrats. Öppna ingången igen.');
+  const figures=v.rows.map(f=>({...f,source_id:f.character_id||f.npc_character_id||f.monster_id||f.npc_id}));
   const [issue]=placePreflight({map:{...v.map,objects_initialized_at:ground.initialized},config:ground.config,
-   objects:ground.objects,locations:campaignLocations,cells:combatFootprintCells,party,
-   draft:{figures,links:[link],terrain:board.published.terrain}});
+   objects:ground.objects,locations,cells:combatFootprintCells,party,
+   draft:{figures,links:[link],terrain:[]}});
   if(issue)throw Error(issue.message);
  }
  const result=await rpc(v.campaign,v.map.id,action,{revision:v.place.revision,session:v.session,location:target.dataset.location});
