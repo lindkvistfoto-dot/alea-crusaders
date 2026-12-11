@@ -85,6 +85,11 @@ it('keeps independent living figures across meetings and fights with the old sce
    movement_max:6,state:{}}));
   const first=await actors(s);expect(first).toHaveLength(3);
   const fight=await play(s,2,first);
+  expect(await play(s,2,await actors(s))).toBe(fight);
+  await db.exec("update combat_instances set status='paused'");
+  expect(await play(s,2,await actors(s))).toBe(fight);
+  expect(await one('select count(*)::int from combat_instances')).toBe(1);
+  await db.exec("update combat_instances set status='active'");
   await expect(query('update adventure_map_figures set q=6,r=4 where id=$1',[figures[0].id])).rejects.toThrow(/blockerad/);
   await db.exec(`update combatants set current_kp=6,visible_to_players=true where id='${first[2].id}';
    update combatants set current_kp=0,status='dead' where id='${first[1].id}';
@@ -126,10 +131,12 @@ it('starts directly from the live figures without scene requests and leaves byst
   const {startEncounter}=await import('../features/map/adventure-encounter.js');
   const monster={id:uid(),monster_id:uid(),q:2,r:3,name:'Vakt',player_visible:true,footprint:{shape:'triangle3',facing:1}};
   await startEncounter({gm:true,place:{ready:true,revision:4},map:{id:uid()},campaign:uid(),session:uid(),
-   rows:[monster,{...monster,id:uid(),place_participates:false}]});
+   rows:[{...monster,id:uid(),player_visible:false},monster,{...monster,id:uid(),place_participates:false}]});
   expect(db.mock.calls.map(([p])=>p.split('?')[0])).toEqual(['campaign_monsters','rpc/play_place_encounter']);
   const payload=JSON.parse(db.mock.calls[1][1].body);
-  expect(payload.p_actors).toHaveLength(1);
+  expect(payload.p_actors).toHaveLength(2);
+  expect(payload.p_actors.map(a=>a.sort_order)).toEqual([0,1]);
+  expect(JSON.stringify(payload.p_actors)).not.toMatch(/scene_/);
   expect(payload.p_actors[0].figure_id).toBe(monster.id);
   expect(payload.p_actors[0].state.footprint).toEqual(monster.footprint);
  }finally{vi.unstubAllGlobals();}
