@@ -97,8 +97,9 @@ async function startPlaceEncounter(v,available){
   }
   const [sources,pool]=await Promise.all([readEncounterSources(v.campaign,rows),window.aleaRoundGallery?.getActivePool?.()||[]]);
   if(!available()||v.place?.revision!==revision)return;
-  const figures=rows.map(f=>({...f,scene_actor:{state:{footprint:f.footprint,side:f.place_side}}}));
-  const actors=encounterActors(figures,sources,pool);
+  // A private actor must not leave a gap in the public sort order.
+  const figures=[...rows.filter(f=>f.player_visible),...rows.filter(f=>!f.player_visible)];
+  const actors=encounterActors(figures,sources,pool,true);
   const initiative=combatBuildInitiative(actors);
   if(!initiative.order.length)throw Error('Minst en synlig deltagare krävs.');
   return dbJson('rpc/play_place_encounter',{method:'POST',headers,body:JSON.stringify({
@@ -165,22 +166,24 @@ export async function startEncounter(v, available=()=>true){
   })});
 }
 
-function encounterActors(figures,sources,pool){
+function encounterActors(figures,sources,pool,fromPlace=false){
   return figures.map((figure,index)=>{
     const type=figure.monster_id?'monster':figure.npc_id?'npc':'character';
     const source=figure.monster_id||figure.npc_id||figure.character_id||figure.npc_character_id;
-    const identity={source_type:type,source_id:source,state:figure.scene_actor?.state||{}};
+    const identity={source_type:type,source_id:source,state:fromPlace?
+      {side:figure.place_side,footprint:figure.footprint}:figure.scene_actor?.state||{}};
     const stats=combatSourceStats(identity,sources);
     const art=stats.round_background_path||!pool?.length?null:pool[Math.floor(Math.random()*pool.length)];
     const sourceState=identity.state;
-    return {...identity,id:crypto.randomUUID(),figure_id:figure.id,scene_actor_id:figure.scene_actor?.id,name_snapshot:figure.name,
+    return {...identity,id:crypto.randomUUID(),figure_id:figure.id,name_snapshot:figure.name,
+      ...(fromPlace?{}:{scene_actor_id:figure.scene_actor?.id}),
       q:figure.q,r:figure.r,status:'active',visible_to_players:figure.player_visible,
       side:sourceState.side||(figure.monster_id?'enemies':figure.character_id?'heroes':'neutral'),sort_order:index,
       current_kp:stats.current_kp,max_kp:stats.max_kp,current_psy:stats.current_psy,max_psy:stats.max_psy,
       movement_max:stats.movement_max,movement_remaining:stats.movement_max,
       flying:stats.flying,controller_user_id:stats.controller_user_id,
       state:{...sourceState,smi:stats.smi,sty:stats.sty,attributes:stats.attributes,attack_profile:stats.attack_profile,
-        scene_actor_id:figure.scene_actor?.id,scene_combatant_id:figure.scene_actor?.id,scene_start_q:figure.q,scene_start_r:figure.r,
+        ...(fromPlace?{}:{scene_actor_id:figure.scene_actor?.id,scene_combatant_id:figure.scene_actor?.id,scene_start_q:figure.q,scene_start_r:figure.r}),
         race_name:stats.race_name,gender:stats.gender,portrait_image_path:stats.portrait_image_path,combat_icon_path:stats.combat_icon_path,
         round_background_source:stats.round_background_path?'character':'library',round_background_focus:stats.round_background_focus,
         round_background_path:stats.round_background_path||art?.image_path||'assets/combat/round-hero-battle-pilot.avif',
