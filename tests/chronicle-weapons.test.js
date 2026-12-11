@@ -1,5 +1,5 @@
 import {expect, test} from 'vitest';
-import {stories} from '../features/home/chronicle-issue.js';
+import {stories} from './fixtures/chronicle-rules.js';
 import {newsEdition} from '../features/home/chronicle-selection.js';
 import {weaponStories, weaponImageUrl, weaponRuleId, weaponStats} from '../features/home/chronicle-weapons.js';
 

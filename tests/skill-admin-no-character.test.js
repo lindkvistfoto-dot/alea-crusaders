@@ -15,7 +15,7 @@ if(handlers.some(line=>!line))throw Error('Could not find skill admin handlers')
 function harness(character=null){
   const requests=[],alerts=[],calls={closed:0,list:0,adminRender:0,characterRender:0};
   const ruleSkills=[{id:'spara',name:'Spåra',icon_path:'skill/spara/icon/test.png',illustration_path:'skill/spara/illustration/test.png'}];
-  const inputs={rsName:'Spåra',rsType:'UPF',rsGrund:'INT',rsExpertCategory:'A',rsCost:'2',rsBc:'0',rsDesc:'Beskrivning'};
+  const inputs={rsName:'Spåra',rsType:'UPF',rsGrund:'INT',rsExpertCategory:'A',rsCost:'2',rsBc:'0',rsNewsIngress:'Kort nyhetstext',rsDesc:'Beskrivning'};
   const ctx={
     activeUser:()=>({admin:true}),
     document:{getElementById:id=>({value:inputs[id]})},
@@ -40,6 +40,7 @@ describe('Master skill admin save/delete without an active character',()=>{
     expect(requests).toHaveLength(1);
     expect(requests[0].url).toBe('rule_skills?id=eq.spara');
     expect(requests[0].options.method).toBe('PATCH');
+    expect(JSON.parse(requests[0].options.body)).toMatchObject({news_ingress:'Kort nyhetstext', description:'Beskrivning'});
     expect(JSON.parse(requests[0].options.body)).not.toHaveProperty('icon_path');
     expect(JSON.parse(requests[0].options.body)).not.toHaveProperty('illustration_path');
     expect(calls).toEqual({closed:1,list:1,adminRender:1,characterRender:0});
