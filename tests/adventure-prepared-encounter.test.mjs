@@ -1,6 +1,7 @@
 import {readFileSync} from 'node:fs';
 import {PGlite} from '@electric-sql/pglite';
 import {expect, it} from 'vitest';
+import {freshTestEnemies,battleDraftRows,toBattleDraft} from '../features/map/adventure-battle-setup.js';
 
 const migration=name=>readFileSync(new URL('../supabase/migrations/'+name,import.meta.url),'utf8');
 
@@ -165,5 +166,34 @@ it('starts, moves, pauses, resumes and ends a prepared battle without changing e
     await db.exec('reset role');
     expect(await query('select actor_id from combat_log where combat_id=$1',[played])).toEqual([{actor_id:playActors[0].id}]);
     expect(await query('select map_id,q,r from adventure_map_figures')).toEqual([{map_id:overview,q:8,r:6}]);
+
+    // A previous attempt left a visible monster at 0 KP. Reuse the production
+    // figure-vitals binder and prove that the old slot fails but a fresh slot works.
+    const vitals=migration('20261209211500_shared_character_vitals.sql');
+    await db.exec(vitals.slice(vitals.indexOf('create table private.figure_vital_owner'),
+      vitals.indexOf('-- Kandra restores the original sheet values')));
+    await db.exec(`update combat_instances set status='completed' where id='${played}';
+      update combatants set current_kp=0,status='dead' where id='${playActors[1].id}';
+      set role authenticated;`);
+    const saveLineup=(revision,lineup)=>query('select save_adventure_battle_preparation_for_map($1,$2,$3,$4,$5)',
+      [campaign,session,detail,revision,JSON.stringify(lineup)]);
+    const oldLineup=[figure,{...foe,player_visible:true}];
+    await saveLineup(1,oldLineup);
+    const replay=(revision,lineup)=>{
+      const next=actors.map((row,index)=>({...row,id:id(),figure_id:lineup[index].id}));
+      const smi=Object.fromEntries(next.map(row=>[row.id,12]));
+      return query('select play_prepared_adventure_encounter($1,$2,$3,$4,null,$5,$6) as id',
+        [campaign,session,detail,revision,JSON.stringify(next),JSON.stringify(smi)]).then(rows=>rows[0].id);
+    };
+    await expect(replay(2,oldLineup)).rejects.toThrow(/Deltagarna/);
+    const renewed=toBattleDraft(freshTestEnemies(battleDraftRows({figures:oldLineup})));
+    await saveLineup(2,renewed);
+    await expect(saveLineup(2,renewed)).rejects.toThrow(/uppställning|förberedelsen/i);
+    const rematch=await replay(3,renewed);
+    await db.exec('reset role');
+    expect(await query("select current_kp,status,q,r from combatants where combat_id=$1 and source_type='monster'",[rematch]))
+      .toEqual([{current_kp:9,status:'active',q:foe.q,r:foe.r}]);
+    expect(await query('select current_kp,status from combatants where id=$1',[playActors[1].id]))
+      .toEqual([{current_kp:0,status:'dead'}]);
   }finally{await db.close();}
 },15000);

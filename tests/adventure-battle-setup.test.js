@@ -1,5 +1,5 @@
 import {expect,it} from 'vitest';
-import {battleDraftRows,toBattleDraft,battleStartBlock} from '../features/map/adventure-battle-setup.js';
+import {battleDraftRows,toBattleDraft,battleStartBlock,canResetBystridTest,freshTestEnemies} from '../features/map/adventure-battle-setup.js';
 
 const figures=[
   {id:'hero-slot',kind:'character',source_id:'astrid',q:3,r:4,player_visible:true},
@@ -33,4 +33,28 @@ it('puts current-map before Play on both kinds without disclosing a private line
   }
   expect(battleStartBlock({current:true,separate:true,rows:[],rosterLoaded:true})).toContain('synlig rollperson');
   expect(battleStartBlock({current:true,separate:true,rows,rosterLoaded:true,draftError:true})).toContain('Läs om kartan');
+});
+
+it('only enables restoring the prepared Bystrid test board in DEV for SL between fights',()=>{
+  const project='https://wkiuyklzzroavclnsxna.supabase.co';
+  const base={map:{id:'c1c82cce-073d-4c3f-8f0c-b7244c759521'},gm:true,ready:true,session:'session',
+    grid:{},draftMode:true,draft:{revision:5},rows:battleDraftRows({figures},roster)};
+  expect(canResetBystridTest(base,project)).toBe(true);
+  for(const partial of [{map:{id:'other'}},{gm:false},{ready:false},{session:null},{draftMode:false},
+    {draft:null},{draftError:true},{encounter:'active'},{pausedEncounter:'paused'},{busy:true},
+    {rows:[base.rows[0]]},{rows:base.rows.map(r=>({...r,unavailable:true}))}]){
+    expect(canResetBystridTest({...base,...partial},project)).toBeFalsy();
+  }
+  expect(canResetBystridTest(base,'https://wbmosmkirsitkonejzpg.supabase.co')).toBe(false);
+});
+
+it('renews only enemy slot IDs, preserving visibility, source and position for same-template monsters',()=>{
+  const rows=battleDraftRows({figures},roster);
+  let id=0;
+  const after=freshTestEnemies(rows,()=> 'new-foe-'+(++id));
+  expect(after[0]).toBe(rows[0]);
+  expect(toBattleDraft(after)).toEqual([
+    figures[0],{...figures[1],id:'new-foe-1'},{...figures[2],id:'new-foe-2'}
+  ]);
+  expect(toBattleDraft(rows)).toEqual(figures);
 });

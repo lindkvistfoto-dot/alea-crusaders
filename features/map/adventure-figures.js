@@ -1,6 +1,6 @@
 import {throughWalls} from './wall-passages.js';
 import './icarus.js';
-import {withSceneFootprints,battleDraftRows,toBattleDraft,battleStartBlock,createBattleMapPicker} from './adventure-battle-setup.js';
+import {withSceneFootprints,battleDraftRows,toBattleDraft,battleStartBlock,createBattleMapPicker,canResetBystridTest,freshTestEnemies} from './adventure-battle-setup.js';
 import {createCampaignFigureSources} from './campaign-figure-sources.js';
 import {currentEncounter,startEncounter,startPreparedEncounter,separateEncounterBoard,displayEncounter,finishPausedEncounter,syncEncounterCamera,transitionMessage} from './adventure-encounter.js';
 import {readPanelTurn,renderAdventurePanels} from './adventure-panels.js';
@@ -334,9 +334,11 @@ function renderBoard(v) {
     ?'<p role="status">Dolda fiender slår inte initiativ. Visa dem före Play om de ska agera i första rundan.</p>'+
       (v.draftMode?'<button class="btn" type="button" data-action="reveal-draft-enemies" '+(v.busy?'disabled':'')+'>Visa dolda fiender ('+hiddenEnemyCount+')</button>':'')
     :'';
+  const resetTestButton=canResetBystridTest(v,window.ALEA_SUPABASE_CONFIG?.url)?
+    '<button class="btn" type="button" data-action="reset-bystrid-test">Återställ teststrid</button>':'';
   const fightButton=v?.gm && v.ready && v.session && !v.encounter && !v.pausedEncounter && v.grid ?
     selectScene+hiddenNotice+(blocked?'<p role="status">'+escAttr(blocked)+'</p>':'')+
-    '<button class="btn primary" type="button" data-action="start-encounter" '+(v.busy||blocked?'disabled':'')+'>▶ Play · Starta strid</button>':'';
+    '<button class="btn primary" type="button" data-action="start-encounter" '+(v.busy||blocked?'disabled':'')+'>▶ Play · Starta strid</button>'+resetTestButton:'';
   const finishButton=v?.gm&&v.pausedEncounter?'<button class="btn" type="button" data-action="finish-paused-encounter" '+(v.busy?'disabled':'')+'>Avsluta pausad strid</button>':'';
   const setupButton=adventureCanManage()&&!v?.place?'<button class="btn" type="button" data-action="prepare-battle-map">Öppna stridskarta</button>':'';
   const content='<div data-map-controls></div>'+(v?.place&&v.gm?window.aleaPlaces.controls(v):'')+fightButton+finishButton+setupButton+companionPanel(v)+(v?.gm?'<section class="slcb-module"><button class="btn" type="button" data-objects-toggle aria-expanded="'+Boolean(v.objects?.active)+'">'+(v.objects?.active?'Avsluta objektredigering':'Objekt')+'</button><div data-object-panel></div></section><section class="slcb-module"><h3>Figurer</h3>'+toolPanel(v)+'</section>'+(v.session&&v.hexLoaded?hexPanel(v.hex):''):'');
@@ -902,6 +904,21 @@ board.addEventListener('click',async e=>{
     return;
   }
   if(v.encounter||v.pausedEncounter)return;
+  if(action==='reset-bystrid-test'){
+    if(!canResetBystridTest(v,window.ALEA_SUPABASE_CONFIG?.url))return;
+    const session=v.session,revision=v.draft.revision;
+    const confirmed=await askConfirm('Återställ teststriden?',
+      'Fienderna blir nya figurer på samma starthexar. Rollpersonernas värden och tidigare strider ändras inte.',
+      'Återställ teststrid');
+    if(!confirmed||view!==v||v.session!==session||v.draft?.revision!==revision||
+      !ready(v)||!canResetBystridTest(v,window.ALEA_SUPABASE_CONFIG?.url))return;
+    await change(v,async()=>{
+      const saved=await saveDraft(v,freshTestEnemies(v.rows));
+      if(view===v&&v.session===session)transitionMessage();
+      return saved;
+    });
+    return;
+  }
   if(action==='reveal-draft-enemies'&&v.draftMode&&v.rows.some(hiddenDraftEnemy)){
     await change(v,()=>saveDraft(v,v.rows.map(row=>hiddenDraftEnemy(row)?{...row,player_visible:true}:row)));
     return;
