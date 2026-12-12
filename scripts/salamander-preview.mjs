@@ -34,7 +34,7 @@ export function fixture({actors,hero,fight,map,path,origin,makeActor,film}){
    Object.assign(a,JSON.parse(options.body));return [a];
   }
  }
- async function run(open){
+ async function run(open,checkFire){
   const viewport={width:1440,height:960};
   const sl=await open(true,viewport),player=await open(false,viewport);
   console.log("mount");
@@ -80,6 +80,7 @@ export function fixture({actors,hero,fight,map,path,origin,makeActor,film}){
    assert.deepEqual([a.q,a.r],[q,r]);
   }
   for(const [grade,q] of [[1,-1],[2,2],[3,5],[4,8]])await cast(hero,grade,1,[[q,7]]);
+  await checkFire(s,4);
   await snap(s,'grades');
   assert.equal(await s.evaluate(()=>{
    const cells=combatRuntimeHexCells();
@@ -90,6 +91,7 @@ export function fixture({actors,hero,fight,map,path,origin,makeActor,film}){
     combatFootprintCanStand(a,2,9,0,lane(2)));
   }),true);
   actors.splice(2);await refresh();
+  await checkFire(p,0);
   await snap(p,'00');
   const [big]=await cast(hero,2,1,[[5,3]]);
   fight.active_actor_id=big.id;
@@ -104,6 +106,7 @@ export function fixture({actors,hero,fight,map,path,origin,makeActor,film}){
   fight.active_actor_id=astrid.id;await refresh();
   const small=await cast(astrid,1,4,[[1,4],[2,4],[1,5],[2,5]]);
   assert.equal(new Set(small.map(a=>a.source_instance_key)).size,4);
+  await checkFire(p,5);
   await snap(p,'11');await snap(s,'gm');
   fight.active_actor_id=hero.id;fight.round_number=2;await refresh();
   await Promise.all([sl.page.reload(),player.page.reload()]);
@@ -113,9 +116,11 @@ export function fixture({actors,hero,fight,map,path,origin,makeActor,film}){
   small[0].visible_to_players=false;await refresh();
   assert.equal(await p.locator('[data-summon-pose]').count(),4);
   assert.equal(await s.locator('[data-summon-pose]').count(),5);
+  await Promise.all([checkFire(s,5),checkFire(p,4)]);
   await snap(p,'13');await snap(s,'hidden-gm');
   await s.evaluate(id=>combatDismissElemental(id),big.id);
   await refresh();assert.equal(await p.locator('[data-summon-pose]').count(),3);
+  await checkFire(p,3);
   await snap(p,'14');
   const near=(a,b)=>Math.abs(a-b)<5;
   assert.ok(near(pixels['00'][0],pixels['01'][0]),'opposite side of wall remains dark');

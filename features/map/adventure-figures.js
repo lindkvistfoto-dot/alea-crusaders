@@ -12,6 +12,7 @@ import {defaults,hexPanel,landFigure,livingHexLayer} from './living-hex.js';
 import { adventureCell, adventureGrid, hexCenter, nearestHex, adventureRoute } from './adventure-hex.js';
 import { mapPointer, mapScreenScale } from './polygon-edit-geometry.js';
 
+import {syncFire} from './salamander-fire.js';
 import {fireGrade,firePose,fireLight} from './salamander.js';
 const table = 'adventure_map_figures';
 // The exploration table contains only public piece fields. Older installations
@@ -176,7 +177,7 @@ function renderPieces(v, landingId) {
   const rows=pieces.map(row=>v.draftMode||row.footprint?{...row,cells:combatFootprintCells(row)}:row);
   v.hexLayer.actors(rows,v.selected,v.hex.dispositions);
   const grid=figureGrid(v);
-  if (!grid) { window.aleaKartakademin?.setFire?.(v.map.id,false,[]);v.pieces.replaceChildren();return; }
+  if (!grid) { syncFire(null,[]);window.aleaKartakademin?.setFire?.(v.map.id,false,[]);v.pieces.replaceChildren();return; }
   const fire=[];
   const remaining=new Map([...v.pieces.children].map(el=>[el.dataset.pieceKey,el]));
   let previous=null;
@@ -220,6 +221,7 @@ function renderPieces(v, landingId) {
   }
   window.aleaKartakademin?.setFire?.(v.map.id,false,fire);
   for(const el of remaining.values())el.remove();
+  syncFire(v.pieces,v.encounter?[]:fire,v.hex.prefs.motion);
 }
 function toolPanel(v) {
   if (v.session===undefined) return '<p>Läser spelmötet…</p>';
@@ -386,6 +388,7 @@ function zoomTo(mode){
 }
 document.getElementById('adventureZoomPreset').addEventListener('change',e=>{zoomTo(e.target.value);e.target.value='';});
 function close(resetSetup=true) {
+  syncFire(null,[]);
   if(view)window.aleaKartakademin?.setFire?.(view.map.id,false,[]);
   if(resetSetup){battleSetup.close();separateMaps.clear();}
   cancel();
