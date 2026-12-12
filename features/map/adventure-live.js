@@ -67,15 +67,27 @@ export function liveTravel({now=()=>performance.now(),reduced=()=>false,motion,a
   };
 }
 
+// Only an ordered read can cover a later row notification. A reconnect,
+// an incomplete hint or a safety tick always requests an unconditional read.
+function mergeHint(pending,hint){
+  if(pending===true||!Number.isSafeInteger(hint?.revision)||hint.revision<0||
+     !Number.isSafeInteger(hint?.state)||hint.state<0)return true;
+  return pending?{revision:Math.max(pending.revision,hint.revision),state:Math.max(pending.state,hint.state)}:hint;
+}
+
 // Private cues can paint immediately. The ordered reader reconciles missed
 // events and board state and skips history when first joining a fight.
 export function liveReader({read,deliver,reload,available,wake,ready=()=>true}){
   const gate=cueGate(deliver),markers=new Set();
   let latestTurn=-Infinity;
   let generation=0,cursor=null,state=null,busy=false,again=false,started=false;
-  async function refresh(){
+  const covered=hint=>hint!==true&&Number.isSafeInteger(cursor)&&Number.isSafeInteger(state)&&
+    cursor>=hint.revision&&state>=hint.state;
+  async function refresh(hint){
     if(!started||!available())return;
-    if(busy){again=true;return;}
+    const request=mergeHint(false,hint);
+    if(covered(request))return;
+    if(busy){again=mergeHint(again,request);return;}
     const current=generation;
     busy=true;
     try{
@@ -89,7 +101,7 @@ export function liveReader({read,deliver,reload,available,wake,ready=()=>true}){
           if(state!==batch.state)reload(batch);
         }
         cursor=batch.revision;state=batch.state;gate.commit(cursor);
-      }while(again);
+      }while(again&&!covered(again));
     }catch(error){console.warn('Stridens direktsynk försöker igen',error);}
     finally{if(current===generation)busy=false;}
   }
@@ -116,21 +128,26 @@ export function liveReader({read,deliver,reload,available,wake,ready=()=>true}){
 export function encounterStream({id,read,deliver,reload,available,token,url,key,user,status,ready,turn,decision,round}){
   // The push, log trigger and row signal often describe one transaction.
   // Never delay painting. Collapse only the subsequent authoritative reads.
-  let pending,timer,close,running=false;
+  let pending,timer,close,running=false,hint=false;
   // A signal read also serves as the safety read. Never postpone the next
   // check by more than five seconds, even after errors or a hidden tab.
   function schedule(){
     clearTimeout(timer);
     if(running)timer=setTimeout(()=>{schedule();wake();},5000);
   }
-  function wake(){
-    if(!pending)pending=setTimeout(()=>{pending=null;void reader.refresh();},220);
+  function wake(signal){
+    hint=mergeHint(hint,signal);
+    if(!pending)pending=setTimeout(()=>{
+      pending=null;
+      const request=hint;hint=false;
+      void reader.refresh(request);
+    },220);
   }
   const reader=liveReader({read:cursor=>{schedule();return read(cursor);},deliver,reload,available,ready,wake});
   const socket=createMapRealtime({
     getCampaign:()=>id,getToken:token,isAuthenticated:()=>Boolean(token()),
     supabaseUrl:url,publishableKey:key,signalTable:'adventure_live_signals',scopeColumn:'encounter_id',
-    onRefresh:wake
+    onRefresh:wake,onRevision:round?wake:undefined
   });
   return {
     async start(){
@@ -143,7 +160,7 @@ export function encounterStream({id,read,deliver,reload,available,token,url,key,
       await reader.start();
     },
     refresh:reader.refresh,
-    stop(){running=false;clearTimeout(pending);pending=null;clearTimeout(timer);close?.();close=null;socket.stop();reader.stop();}
+    stop(){running=false;clearTimeout(pending);pending=null;hint=false;clearTimeout(timer);close?.();close=null;socket.stop();reader.stop();}
   };
 }
 

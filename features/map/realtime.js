@@ -16,7 +16,7 @@ export function mapSignalConfig(campaign){
 export function createMapRealtime({
  getCampaign,getToken,isAuthenticated,supabaseUrl,publishableKey,
  signalTable=MAP_SIGNAL_TABLE,scopeColumn="campaign_id",
- onRefresh=()=>{},onStatus=()=>{},makeSocket=url=>new WebSocket(url),
+ onRefresh=()=>{},onRevision,onStatus=()=>{},makeSocket=url=>new WebSocket(url),
  clock=()=>Date.now(),timers={setInterval:(...args)=>globalThis.setInterval(...args),clearInterval:id=>globalThis.clearInterval(id)}
 }){
  const state={started:false,connected:false,connecting:false,scope:'',socket:null,
@@ -30,10 +30,10 @@ export function createMapRealtime({
   state.status=label;
   try{onStatus(label,state.connected)}catch(_){}
  }
- function requestRefresh(){
+ function requestRefresh(signal){
   if(!authorized())return;
   state.lastReconcile=clock();
-  try{const result=onRefresh();if(result?.catch)result.catch(error=>console.warn('Kartsynk misslyckades',error))}
+  try{const result=onRevision&&signal ? onRevision(signal) : onRefresh();if(result?.catch)result.catch(error=>console.warn('Kartsynk misslyckades',error))}
   catch(error){console.warn('Kartsynk misslyckades',error)}
  }
  function send(name,event,payload={},joinRef=null){
@@ -72,7 +72,7 @@ export function createMapRealtime({
   if(!Number.isSafeInteger(rev)||rev<0)return false;
   if(rev>state.revision){
    state.revision=rev;
-   requestRefresh();
+   requestRefresh({revision:rev,state:row.state_revision});
   }
   return true;
  }

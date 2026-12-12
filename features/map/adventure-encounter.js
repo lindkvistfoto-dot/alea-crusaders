@@ -681,7 +681,9 @@ export async function enterEmbeddedEncounter(){
   const playerReads=rounds&&!context.gm?roundBoardReads(()=>turns.revision):null;
   const turns=installPlayerTurns(context,rpc,{
     waitingForBoard:playerReads?.waiting,stateSignal:recovery?.signal,
-    warm:nearby?()=>requestAnimationFrame(warmNearby):null,
+    // In the round trial a stationary turn need not compute movement
+    // edges. Hover/focus still prefetches, and a direct tap reads on demand.
+    warm:nearby&&!rounds?()=>requestAnimationFrame(warmNearby):null,
     syncRound(round){
       clearTimeout(decisionTimer);decisionTimer=null;
       decisionGeneration++;
@@ -1352,7 +1354,7 @@ export async function enterEmbeddedEncounter(){
     if(!fight || (context.finishingPaused ? fight.status!=='paused' :
       fight.status!=='active' || !document.querySelector('.combat-board .combat-map-svg')))throw Error('Stridsdata saknas.');
     await readRestartedResources(fight);
-    if(context.active===false)suspend();else {combatStartPlayerSync();readyForLive=true;void stream?.refresh();if(nearby)requestAnimationFrame(warmNearby);}
+    if(context.active===false)suspend();else {combatStartPlayerSync();readyForLive=true;void stream?.refresh();if(nearby&&!rounds)requestAnimationFrame(warmNearby);}
   };
   context.attach?.({layout,applyCamera:window.combatMapApplyView,mask:window.aleaUpdateTacticalDiscovery,resume,suspend,presentOpening});
   try {
