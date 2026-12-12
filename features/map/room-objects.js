@@ -1,3 +1,4 @@
+import {secretEye} from './secret-door.js';
 import {areaPoints,hitPolygons} from './polygon-edit-geometry.js';
 
 export function roomInstances(area,rows,areas=[area]){
@@ -93,7 +94,14 @@ export function renderRoomObjects(host,rows,definition,change,{loaded,pending,er
     const n=(seen.get(name)||0)+1;seen.set(name,n);
     const group=document.createElement('fieldset'),legend=document.createElement('legend');
     group.dataset.roomObject=row.id;legend.textContent=name+(counts.get(name)>1?' · '+n:'');group.append(legend);
+    if(row.secret_door){
+      legend.textContent+=' · Lönndörr · '+(row.player_visible?'avslöjad':'dold');
+      const reveal=secretEye(row,()=>change(row.id,'player_visible',!row.player_visible));
+      reveal.disabled=pending;
+      group.append(reveal);
+    }
     for(const [field,label] of [['player_visible','Synlig för spelare'],['movement_blocking','Solid'],['earth_blocked','Stoppar Jordväg']]){
+      if(row.secret_door&&field==='player_visible')continue;
       const control=document.createElement('label'),input=document.createElement('input');
       input.type='checkbox';input.checked=row[field]===true;input.dataset.roomFlag=field;input.disabled=pending;
       input.onchange=()=>change(row.id,field,input.checked);

@@ -68,3 +68,26 @@
 .living-door-controls input { grid-column:1/-1; margin:0; accent-color:#e4b575; min-height:2rem }
 .living-door-controls output { color:#efcf91 }
 .living-editing [data-handle=hinge] { fill:#c28639; stroke:#fff1b1 }
+.living-door-picker[open] {
+  grid-template-rows:auto auto auto auto minmax(0,1fr) auto;
+  width:clamp(22rem,35vw,35rem); height:min(86dvh,52rem); inset-block-start:5dvh;
+}
+.living-objects label.living-secret:not([hidden]) {
+  display:grid; grid-template-columns:auto 1fr; align-items:center;
+  gap:.15rem .5rem; padding:.55rem .65rem; background:#33291b; border:1px solid #85673e;
+  color:#f3d9a8; border-radius:.4rem; cursor:pointer;
+}
+.living-secret input { grid-row:1/3; accent-color:#e4b575; width:1.15rem; height:1.15rem; margin:0 }
+.living-secret small { grid-column:2; color:#d5c8b3 }
+.living-picker .living-card [data-definition] > svg { grid-row:1; width:100%; height:4.5rem; background:#19150f; border-radius:.2rem }
+.living-door-picker .living-card [data-definition] { grid-template-rows:3.6rem auto; gap:.3rem }
+.living-door-picker .living-card [data-definition] > :is(img,svg) { height:3.6rem }
+.living-door-picker .living-card strong { line-height:1.22 }
+@media(max-width:760px){
+  .living-door-picker[open] { inset:0; width:100%; height:100dvh }
+}
+.living-secret-row { display:flex; align-items:center; gap:.3rem }
+.living-secret-row label { flex:1 }
+[data-secret-eye] { cursor:pointer; touch-action:manipulation }
+button[data-secret-eye] { display:grid; place-items:center; padding:0; width:42px; height:42px; border:0; border-radius:50%; background:transparent }
+[data-secret-eye]:is(:focus-visible,:hover) g > circle:first-child { stroke:white; fill:#694722 }

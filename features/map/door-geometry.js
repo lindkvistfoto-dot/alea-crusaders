@@ -25,3 +25,31 @@ export function doorLeaf(row){
   const [,center]=doorEnds({x:hinge[0],y:hinge[1],rotation},row.width);
   return {...row,x:center[0],y:center[1],rotation};
 }
+
+// Style is stored on the template, never inferred from a translated campaign name.
+// The two older CORE oak templates predate this attribute.
+export function doorStyle(d){
+  const style=d?.door_style??d?.footprint?.door_style;
+  if(/^(wood|stone|iron)(-double)?$/.test(style))return style;
+  if(/^enkel trädörr$/i.test(d?.name))return 'wood';
+  if(/^förstärkt trädörr$/i.test(d?.name))return 'reinforced';
+  return null;
+}
+export const doubleDoor=d=>doorStyle(d)?.endsWith('-double')===true;
+
+// Local pivots are in frame coordinates, including when the frame is rotated.
+export function doorPanels(width,double){
+  const w=double?width/2:width;
+  return (double?[1,-1]:[1]).map(sign=>({
+    sign,width:w,hinge:-sign*width/2,center:sign*(w-width)/2
+  }));
+}
+export function doorLeaves(row){
+  if(!doubleDoor(row))return [doorLeaf(row)];
+  return doorEnds(row,row.width).map(([x,y],i)=>{
+    const rotation=bearing(Number(row.rotation)+(i?180:0)+(i?-1:1)*doorAngle(row));
+    const width=row.width/2;
+    const [,center]=doorEnds({x,y,rotation},width);
+    return {...row,x:center[0],y:center[1],width,rotation};
+  });
+}
