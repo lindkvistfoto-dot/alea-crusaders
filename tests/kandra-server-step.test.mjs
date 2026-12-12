@@ -56,10 +56,77 @@ beforeAll(async()=>{
     create table public.adventure_live_signals(encounter_id uuid,revision bigint);
     insert into public.adventure_live_signals values ('${fight}',7);
     ${sql('ops/kandra/server-step/routes.sql')}
+    ${sql('ops/kandra/server-step/handoff.sql')}
     insert into private.kandra_step_trials(fight,campaign,expires) values ('${fight}','${fight}',now()+interval '1 hour');
   `);
 },30000);
 afterAll(()=>db.close());
+it('hands a same-round turn to the next visible actor once and preserves both undo positions',async()=>{
+  const uid=id(20),hidden=id(21);
+  const setup=`
+    alter table combat_instances add initiative jsonb;
+    alter table combatants add current_psy int,add sort_order int,add action_plan jsonb;
+    alter table combat_actions add action_type text,add result jsonb,add sequence int;
+    alter table combat_log add id bigserial,add campaign_id uuid,add phase text,add actor_id uuid,
+      add target_id uuid,add round_number int,add message text,add player_visible bool;
+    create table combat_area_events(id bigint,combat_id uuid);
+    update combatants set state='{"initiative_rank":1}';
+    insert into combatants(id,combat_id,campaign_id,q,r,status,visible_to_players,name_snapshot,state,source_type)
+     values ('${hidden}','${fight}','${fight}',8,5,'active',false,'Secret','{"initiative_rank":2}','monster'),
+            ('${uid}','${fight}','${fight}',6,5,'active',true,'Vakt','{"initiative_rank":3}','monster');
+    update combat_instances set settings=settings||'{"position_scope":"battle","turn_undo_current":
+      {"turn_start":true,"actor_id":"${player}","combat_id":"${fight}","round_number":2}}',
+      initiative='{"status":"resolved","order":["${player}","${hidden}","${uid}"]}';
+  `;
+  const call=async(version,actor=player)=> (await row('select public.kandra_end_turn($1,$2,$3,$4) as response',[fight,actor,id(30),version])).response;
+  for(const clause of [
+    "update combat_instances set initiative=jsonb_set(initiative,'{order}','[\""+player+"\"]')",
+    "insert into combat_area_effects(combat_id) values ('"+fight+"')",
+    "insert into combat_actions(combat_id,status,action_type,result) values ('"+fight+"','resolved','attack','{\"hit_resolved\":false}')",
+    "update combat_instances set settings=settings-'turn_undo_current'"
+  ]){
+    await db.exec('begin;'+setup+clause);
+    try{
+      expect(await call(await state())).toEqual({id:id(30),fallback:true});
+      expect(await row('select count(*)::int as n from combat_log')).toEqual({n:0});
+    }finally{await db.exec('rollback');}
+  }
+  for(const clause of ["update characters set owner_id=null","update private.kandra_step_trials set expires=now()",
+      "update combat_instances set status='paused'","update combat_instances set active_actor_id='"+uid+"'"]){
+    await db.exec('begin;'+setup);
+    try{
+      const version=await state();
+      await db.exec(clause);
+      await expect(call(version),clause).rejects.toThrow('Turbytet');
+    }finally{await db.exec('rollback');}
+  }
+  await db.exec('begin;'+setup);
+  try{
+    const v=await state();
+    await db.exec('savepoint before_attempt');
+    await expect(call('0'.repeat(32))).rejects.toThrow('Turbytet');
+    await db.exec('rollback to before_attempt');
+    // Simulate a failure after writing the log and actor, before the receipt.
+    await db.exec("alter table private.kandra_step_trials add check(receipts='{}'::jsonb);savepoint guarded");
+    await expect(call(v)).rejects.toThrow('Turbytet');
+    await db.exec('rollback to guarded');
+    expect(await row('select count(*)::int as n from combat_log')).toEqual({n:0});
+    expect(await row('select active_actor_id from combat_instances')).toEqual({active_actor_id:player});
+    expect(await state()).toBe(v);
+  }finally{await db.exec('rollback');}
+  await db.exec('begin;'+setup);
+  try{
+    const v=await state();
+    await db.exec('set role authenticated');
+    const sent=await call(v);
+    expect(sent.turn.active).toBe(uid);
+    expect(JSON.stringify(sent)).not.toContain(hidden);
+    expect(await call(v)).toEqual({id:id(30),repeated:true});
+    await db.exec('reset role');
+    expect(await row("select settings->'turn_undo_current'->>'actor_id' as current,settings->'turn_undo_last'->>'actor_id' as last from combat_instances")).toEqual({current:uid,last:player});
+    expect(await row("select count(*)::int as n from combat_log where event_type='turn_end'")).toEqual({n:1});
+  }finally{await db.exec('rollback');}
+});
 it('rejects invalid input and stale versions before disclosing a hidden cause',async()=>{
   for(const args of [{nonce:null},{version:'0'.repeat(32)},{actor:other},{x:2},{nx:6},{ny:null},{cost:2}]){
     await expect(run(args)).rejects.toThrow('Steget kunde inte bekräftas');

@@ -67,7 +67,7 @@ export async function readGmStepBoard(read,context,fight){
 // The GM is only a viewer of this movement. An authorised push can start
 // travel; the subsequent read repairs a missed push, including on reconnect.
 export function gmStepViewer({travel,available,load,changed,geometry,deciding=()=>false}){
-  let pending,reading=false,revision=0,applying=null;
+  let pending,reading=false,revision=0,applying=null,handoff=false;
   function schedule(){
     if(!pending)pending=setTimeout(()=>{
       pending=null;
@@ -78,13 +78,15 @@ export function gmStepViewer({travel,available,load,changed,geometry,deciding=()
     if(pending||reading||!available()||deciding())return;
     reading=true;
     try{
-      if(await changed()&&available()&&!deciding()){
+      const immediate=handoff;
+      handoff=false;
+      if((immediate||await changed())&&available()&&!deciding()){
         applying=Promise.resolve(load());
         await applying;
       }
     }
     catch{ /* next regular GM tick reconciles again */ }
-    finally{reading=false;applying=null;}
+    finally{reading=false;applying=null;if(handoff)void check();}
   }
   return {
     render(rows){
@@ -101,7 +103,12 @@ export function gmStepViewer({travel,available,load,changed,geometry,deciding=()
     // A follow-up decision must not replace the board in the middle of
     // applying a previous movement. A queued check is safe to skip.
     waitForRender(){return applying?.catch(()=>{});},
-    stop(){clearTimeout(pending);pending=null;travel.clear();}
+    handoff(){
+      if(!available()||deciding())return;
+      clearTimeout(pending);pending=null;handoff=true;
+      void check();
+    },
+    stop(){handoff=false;clearTimeout(pending);pending=null;travel.clear();}
   };
 }
 

@@ -1,3 +1,4 @@
+import {tempoTrial} from './kandra-tempo.js';
 import {gmStepViewer,readGmStepBoard,stepTrial,routeTrial,nearbyEdges,nearbyPreview} from './kandra-step.js';
 import {frameReports,healthMonitor,mergeIndicators} from './encounter-health.js';
 import {installPlayerTurns} from './adventure-player-turns.js';
@@ -453,6 +454,9 @@ export async function enterEmbeddedEncounter(){
   const serverStep=stepTrial(context.id);
   const shortRoutes=routeTrial(context.id);
   if(shortRoutes)window.aleaRouteFrame=true;
+  const tempo=tempoTrial(context.id,shortRoutes);
+  if(tempo)window.aleaTempoFrame=true;
+  if(tempo&&context.gm)window.aleaTempoIdentities=new Map();
   let confirmedRevision=0,lastMotion=0;
   // The host already owns the campaign map and gathering subscriptions.
   if(serverStep)window.aleaStepFrame=true;
@@ -468,7 +472,7 @@ export async function enterEmbeddedEncounter(){
   resources.observe({type:'resource',buffered:true});
   const rpc=(name,body)=>{
     return original('rpc/'+name,{method:'POST',headers,body:JSON.stringify(body),
-      ...(name.startsWith('encounter_')||name==='kandra_step'?{signal:AbortSignal.timeout(6000)}:{})});
+      ...(name.startsWith('encounter_')||name.startsWith('kandra_')?{signal:AbortSignal.timeout(6000)}:{})});
   };
   function publishHealth(clear=false){
     if(!context.gm)return;
@@ -478,6 +482,7 @@ export async function enterEmbeddedEncounter(){
   }
   function stopHealth(){
     viewer?.stop();nearby?.clear();edgeRequest++;
+    window.aleaTempoIdentities?.clear();
     generation++;reports.board(false);clearInterval(healthTimer);clearTimeout(retryTimer);reports.fail();
     monitor.clear();publishHealth(true);
   }
@@ -497,6 +502,31 @@ export async function enterEmbeddedEncounter(){
     return null;
   }
   if(shortRoutes&&context.gm)window.aleaReadRouteBoard=readRouteBoard;
+  function showTurnMarker(token,x,y,g,until){
+      const svg=token.ownerSVGElement;
+      const prior=svg.querySelector('[data-direct-turn]');
+      prior?.remove();
+      // Moving back to the underlying turn restores its hidden badge.
+      if(token.querySelector('.combat-active-turn-badge'))return Boolean(prior);
+      const marker=document.createElementNS(svg.namespaceURI,'g');
+      marker.dataset.directTurn='';marker.setAttribute('pointer-events','none');
+      marker.setAttribute('transform','translate('+x+' '+(y-g.size*.76)+') scale('+g.size/42+')');
+      marker.innerHTML='<g class="combat-active-turn-badge"><rect x="-18" y="-10" width="36" height="18" rx="6"/><text x="0" y="0" text-anchor="middle">TUR</text></g>';
+      token.append(marker);
+      const remaining=until-performance.now();
+      setTimeout(()=>marker.remove(),Math.max(0,remaining));
+      return true;
+  }
+  function showGmHandoff(e){
+    // Reuse the authorised marker, never enable controls on a broadcast.
+    if(!tempo||!context.gm||e.kind!=='turn'||e.fight!==context.id||!canReadStep()||
+       e.data!==activeCombat.round_number||turns.deciding||e.actor===activeCombat.active_actor_id)return;
+    const a=combatants.find(row=>row.id===e.actor&&row.visible_to_players&&!row.state?.in_reserve);
+    const token=a&&document.querySelector('[data-token-id="'+CSS.escape(a.id)+'"]');
+    const g=token&&combatRuntimeGeometry();
+    if(g)showTurnMarker(token,g.xPitch*(a.q+a.r/2)+g.offsetX,g.rowPitch*a.r+g.offsetY,g,performance.now()+1500);
+    viewer?.handoff();
+  }
   const viewer=serverStep&&context.gm?gmStepViewer({
     travel,geometry:()=>combatRuntimeGeometry(),
     available:canReadStep,deciding:()=>shortRoutes&&turns.deciding,
@@ -525,7 +555,7 @@ export async function enterEmbeddedEncounter(){
   }
   const turns=installPlayerTurns(context,rpc,{
     warm:nearby?()=>requestAnimationFrame(warmNearby):null,
-    serverStep,shortRoutes,checkStep:viewer?.check,waitForRender:shortRoutes?viewer?.waitForRender:null,
+    serverStep,shortRoutes,tempo,checkStep:viewer?.check,waitForRender:shortRoutes?viewer?.waitForRender:null,
     confirmRoute(result,actor,command){
       if(!shortRoutes||context.gm||!context.presented||!readyForLive||document.hidden||
          result.revision<lastMotion||result.revision<=confirmedRevision)return false;
@@ -534,7 +564,7 @@ export async function enterEmbeddedEncounter(){
       confirmedRevision=result.revision;
       return true;
     },
-    receive:e=>{monitor.cue(e);viewer?.cue(e);},receipt:monitor.receipt,status:monitor.status,healthy:()=>reports.healthy,reload:()=>refreshBoard(),
+    receive:e=>{monitor.cue(e);viewer?.cue(e);showGmHandoff(e);},receipt:monitor.receipt,status:monitor.status,healthy:()=>reports.healthy,reload:()=>refreshBoard(),
     url:SUPABASE_URL,key:SUPABASE_KEY,token:()=>supabaseSession?.access_token||'',user:()=>supabaseSession?.user?.id
   });
   if(context.gm){
@@ -648,19 +678,7 @@ export async function enterEmbeddedEncounter(){
       }
       // A transient cue only. Turn ownership and controls remain authoritative.
       if(event.kind!=='turn'||event.data<displayRound)return false;
-      const svg=token.ownerSVGElement;
-      const prior=svg.querySelector('[data-direct-turn]');
-      prior?.remove();
-      // Moving back to the underlying turn restores its hidden badge.
-      if(token.querySelector('.combat-active-turn-badge'))return Boolean(prior);
-      const marker=document.createElementNS(svg.namespaceURI,'g');
-      marker.dataset.directTurn='';marker.setAttribute('pointer-events','none');
-      marker.setAttribute('transform','translate('+x+' '+(y-g.size*.76)+') scale('+g.size/42+')');
-      marker.innerHTML='<g class="combat-active-turn-badge"><rect x="-18" y="-10" width="36" height="18" rx="6"/><text x="0" y="0" text-anchor="middle">TUR</text></g>';
-      token.append(marker);
-      const remaining=pendingTurn.until-performance.now();
-      setTimeout(()=>marker.remove(),Math.max(0,remaining));
-      return true;
+      return showTurnMarker(token,x,y,g,pendingTurn.until);
     }
     window.aleaLiveBoardRendered=rows=>{
       roster=new Map(rows.filter(r=>r.visible_to_players&&!r.state?.in_reserve&&r.status!=='removed').map(r=>[r.id,r]));

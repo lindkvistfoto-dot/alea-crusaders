@@ -70,3 +70,16 @@ Ange även `sessionStorage.setItem('alea:kandra-route', fightId)` i båda profil
 Terrängkanterna hämtas inför valet och får återanvändas en gång inom fyra sekunder för samma position, figur och turversion. Spelaren skickar bara den valda vägen. Servern prövar rörelsen på nytt vid låsning. Endast ett matchande nytt kvitto kan frigöra reglagen direkt. SL läser även inför och efter spelarbeslut med samma kontrollerade samläsning som efter rörelse. Attack och försvar går fortfarande genom SL. Mät alltid första synliga respons, reglage redo efter sista bildrutan och tid för nästa verkliga kommando var för sig.
 
 Stäng provet, ta bort båda sessionsnycklarna och öppna striden igen i båda profilerna. Låt kvitton och spelhistorik ligga kvar. Ingen dataåterställning eller nedmigration behövs för att gå tillbaka.
+
+## Målval, försvar och turbyte i samma rond
+
+Valfri utökning för samma tidsprov. Efter isolerat prov och med alla tidsprov avstängda installerades `handoff.sql` i DEV som `20261212095607_kandra_dev_turn_handoff`. Skriptet kräver `routes.sql`. Det skapar en intern funktion och en publik RPC med begränsad exekveringsrätt. Det ändrar inga spelrader och ingår inte i ordinarie migreringar.
+
+Lägg till `sessionStorage.setItem('alea:kandra-tempo', fightId)` i båda profilerna före öppning. Behåll de två andra nycklarna för samma prov. Kontrollera att realtidskanalen är ansluten på båda sidor.
+
+- Ett entydigt närstridsval kan öppnas och avbrytas lokalt. Vid bekräftelse prövar SL-klienten på nytt ägare, mål, räckvidd och val i ordinarie beslutskö. Regelslag och försvar ligger kvar där. Turen ska vara låst tills försvaret är avgjort.
+- Vid ett enkelt turbyte mitt i ronden väljer servern nästa synliga figur och sparar logg, ångraläge och kvitto tillsammans. Endast ett uttryckligt besked om att inget skrevs får skicka valet vidare till SL. Vid okänd utgång läses läget om. Rondbyte, pågående effekter och kartor med platsversion ligger utanför provet.
+- Markören får visas på den privata signalen. Den ger ingen rätt att agera. Mät även när den nya figurens reglage fungerar. SL-ramen får under en minut återanvända ras och kön för äldre figurer utan sparad identitet. En sparad uppgift har företräde. Kontrollera samma sekvens utan den utökningen vid jämförelse.
+- Mät från verkligt klick till första synliga respons hos varje behörig roll, från sista bildrutan till användbara reglage och från nästa klick till godkänt kommando. Ange största värde, antal över 300 ms och skillnad mellan skärmarna. Redovisa avbrott, människors betänketid och avsiktlig animation separat.
+
+Stäng tidsprovet enligt ovan. Rensa alla tre sessionsnycklarna och öppna stridsvyn igen i båda profilerna. Låt historik och kvitton ligga kvar. Ingen ändring i LIVE eller ordinarie kampanjer ingår.

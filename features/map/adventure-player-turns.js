@@ -1,3 +1,4 @@
+import {attackDraft,defenseInProgress,submitHandoff} from './kandra-tempo.js';
 import {adjacentPlan,submitStep,previewRoute,submitRoute,matchesRoute} from './kandra-step.js';
 import {directChannel} from './adventure-direct.js';
 import {playDecision,recordOther} from './adventure-turn-rules.js';
@@ -6,7 +7,7 @@ const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 
 // Selection, panning, targeting and previews stay in this document. Only
 // explicit decisions leave the browser. Ordinary SL commands keep their handlers.
-function playerHandlers(send,serverStep=false,shortRoutes=false){
+function playerHandlers(send,serverStep=false,shortRoutes=false,draft=null){
   const selected=()=>combatants.find(a=>a.id===combatSelectedTargetId)?.id||null;
   const current=id=>combatChosenAction(combatants.find(a=>a.id===id));
   // Ask the owner before sending anything. The GM verifies the same pending
@@ -37,11 +38,17 @@ function playerHandlers(send,serverStep=false,shortRoutes=false){
     },
     combatAttackButton(_,id){
       combatMovementPlan=null;
-      if(current(id)?.action_type!=='attack')return select(id,'attack');
+      const actor=combatants.find(row=>row.id===id);
+      if(draft?.get(actor))return draft.confirm(actor,selected());
+      if(current(id)?.action_type!=='attack')return draft?.open(actor)||select(id,'attack');
       const target=selected();
       return send(id,target&&target!==id?{kind:'attack',target}:{kind:'cancelAttack'});
     },
-    rollCombatAttack:(id,target)=>send(id,{kind:'attack',target}),
+    rollCombatAttack(id,target){
+      const actor=combatants.find(row=>row.id===id);
+      if(draft?.get(actor))return draft.confirm(actor,target);
+      return send(id,{kind:'attack',target});
+    },
     chooseCombatAttackWeapon:(id,key)=>send(id,{kind:'weapon',key}),
     combatMagicButton(_,id){
       combatMovementPlan=null;
@@ -89,7 +96,10 @@ export function installPlayerTurns(context,rpc,socket){
   const enabled=()=>started&&context.active;
   const owns=actor=>Boolean(enabled()&&actor&&state?.owned.includes(actor.id)&&
     activeCombat?.id===id&&Number(activeCombat.round_number)===state.round);
-  const can=actor=>owns(actor)&&actor.id===state.active&&!state.busy&&!working&&!checkingTurn;
+  const tempo=Boolean(socket.tempo&&socket.shortRoutes&&socket.serverStep);
+  const resolvingDefense=()=>tempo&&activeCombat?.id===id&&defenseInProgress(combatActions,activeCombat.round_number);
+  const can=actor=>owns(actor)&&!resolvingDefense()&&actor.id===state.active&&!state.busy&&!working&&!checkingTurn;
+  const draft=tempo&&!gm?attackDraft({version:()=>state?.version,allowed:can,send}):null;
   const busy=()=>working||checkingTurn>0||state?.busy;
   function paint(){
     const panel=document.querySelector('.combat-turn-panel');
@@ -103,6 +113,7 @@ export function installPlayerTurns(context,rpc,socket){
       panel.querySelector('.combat-turn-head')?.after(label);
     }
     const turn=reacting?'Din reaktion':parry||counter?'Inväntar försvar':
+      resolvingDefense()?'Försvar avgörs …':
       owns(actor)&&actor.id===state.active?'Din tur · '+actor.name_snapshot:'';
     label.textContent=message||(gm?(working?'Genomför spelarens handling …':''):
       !state?'Spelarstyrning saknar kontakt. SL kan fortfarande spela.':
@@ -249,10 +260,33 @@ export function installPlayerTurns(context,rpc,socket){
     if(command.kind==='select'&&command.key==='other'&&/[<>]/.test(command.note)){
       message='Skriv handlingen utan vinkelparenteser.';paint();return false;
     }
+    if(tempo&&command.kind==='end'&&!combatCanEndTurn(who))return false;
+    draft?.clear();
     const action=combatChosenAction(who)?.id??null;
     const generation=epoch,version=state.version;
     working=true;message='';paint();
     try{
+      if(tempo&&command.kind==='end'&&who.source_type==='character'){
+        message='Avslutar turen …';paint();
+        const reply=await submitHandoff(rpc,id,actor,version);
+        if(!enabled()||generation!==epoch)return false;
+        message='';
+        if(reply){
+          if(!reply.repeated&&state?.version===version&&reply.turn.round===activeCombat?.round_number&&
+             activeCombat?.id===id&&activeCombat.active_actor_id===actor&&
+             combatants.some(a=>a.id===reply.turn.active&&a.visible_to_players!==false)){
+            receiptEpoch++;
+            state=reply.turn;
+            activeCombat.active_actor_id=state.active;
+            combatSelectedTargetId=null;combatCloseRowActionMenu();
+            socket.reload();
+            return true;
+          }
+          await refresh();
+          return false;
+        }
+        if(state?.version!==version)return false;
+      }
       if(socket.serverStep&&command.kind==='move'){
         message='Servern kontrollerar steget …';paint();
         if(shortRoutes){
@@ -315,7 +349,7 @@ export function installPlayerTurns(context,rpc,socket){
     }
   }
   if(!gm){
-    const handlers=playerHandlers(send,socket.serverStep,shortRoutes);
+    const handlers=playerHandlers(send,socket.serverStep,shortRoutes,draft);
     // These are classic-script globals in the dedicated encounter iframe.
     Object.assign(window,handlers);
     window.chooseCombatPrimaryAction=async(actor,key)=>{
@@ -346,10 +380,10 @@ export function installPlayerTurns(context,rpc,socket){
     }
   }
   function stop(){
-    wakeDecision?.();epoch++;checkingTurn=0;started=false;state=null;loadedBoard=null;reading=null;again=false;
+    draft?.clear();wakeDecision?.();epoch++;checkingTurn=0;started=false;state=null;loadedBoard=null;reading=null;again=false;
     clearInterval(timer);close?.();close=null;
   }
-  const api={can,owns,paint,refresh,stop,keepOrigin:!gm&&socket.serverStep,adjacentOnly:!gm&&socket.serverStep&&!shortRoutes,shortRoutes,
+  const api={can,owns,paint,refresh,stop,resolvingDefense,draftFor:draft?.get,discardDraft:draft?.clear,keepOrigin:!gm&&socket.serverStep,adjacentOnly:!gm&&socket.serverStep&&!shortRoutes,shortRoutes,
     get deciding(){return working||localBusy>0;},
     accept:next=>read(epoch,false,next),get version(){return state?.version;},get summons(){return state?.summons||[];},
     async other(actor){

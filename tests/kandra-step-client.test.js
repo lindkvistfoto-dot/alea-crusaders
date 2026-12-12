@@ -1,3 +1,5 @@
+import {attackDraft,defenseInProgress,submitHandoff,tempoTrial} from '../features/map/kandra-tempo.js';
+import {routeTrial} from '../features/map/kandra-step.js';
 import {it,expect,vi} from 'vitest';
 import {adjacentPlan,submitStep,stepTrial,gmStepViewer,readGmStepBoard} from '../features/map/kandra-step.js';
 import {installPlayerTurns} from '../features/map/adventure-player-turns.js';
@@ -262,4 +264,94 @@ it('finishes a GM render before the next decision and skips a competing backgrou
   deciding=true;
   await racing;
   expect(load).toHaveBeenCalledOnce();
+});
+
+it('requires all three per-fight opt-ins in a DEV build',()=>{
+  const flags=new Map(),config={name:'development'};
+  vi.stubGlobal('window',{ALEA_SUPABASE_CONFIG:config,sessionStorage:{getItem:key=>flags.get(key)}});
+  const enabled=()=>tempoTrial('f',routeTrial('f'));
+  try{
+    for(const key of ['tempo','route','step']){
+      expect(enabled()).toBe(false);
+      flags.set('alea:kandra-'+key,'f');
+    }
+    expect(enabled()).toBe(true);
+    flags.set('alea:kandra-tempo','other');
+    expect(enabled()).toBe(false);
+    flags.set('alea:kandra-tempo','f');config.name='production';
+    expect(enabled()).toBe(false);
+  }finally{vi.unstubAllGlobals();}
+});
+
+it('keeps the target picker local, invalidates stale drafts and sends only one decision',()=>{
+  const who={...actor,source_type:'character'},send=vi.fn(()=>true);
+  let version='v1';
+  const api=attackDraft({version:()=>version,allowed:()=>true,send});
+  const weapons=[{}];
+  const globals={activeCombat:{id:'f',round_number:1,active_actor_id:'a',status:'active'},
+    combatChosenAction:()=>api.get(who),combatShieldReactionUsed:()=>false,combatCanUseActionMenu:()=>true,
+    combatPendingParryOpportunity:()=>false,combatPendingAntimagic:()=>false,combatWeaponSwitchIsOpen:()=>false,
+    COMBAT_PRIMARY_ACTIONS:[{key:'attack',mode:'auto'}],combatAttackWeaponOptions:()=>weapons,
+    combatWeaponCategory:()=>'melee',combatPrimarySource:()=>({weapon_key:'k',privateStat:21}),
+    combatMovementPlan:null,combatSelectedTargetId:null,combatCloseRowActionMenu:vi.fn(),renderCombat:vi.fn(),
+    combatCurrentAttackTargets:()=>new Map([['b',{mode:'melee'}]])};
+  for(const [key,value] of Object.entries(globals))vi.stubGlobal(key,value);
+  try{
+    expect(api.open(who)).toBe(true);
+    expect(api.get(who)).toMatchObject({status:'planned',action_type:'attack'});
+    expect(api.confirm(who,null)).toBe(false);
+    expect(api.get(who)).toBeNull();
+    api.open(who);version='v2';
+    expect(api.confirm(who,'b')).toBe(false);
+    api.open(who);
+    expect(api.confirm(who,'invisible')).toBe(false);
+    expect(send).not.toHaveBeenCalled();
+    api.open(who);
+    expect(api.confirm(who,'b')).toBe(true);
+    expect(api.confirm(who,'b')).toBe(false);
+    expect(send.mock.calls).toEqual([['a',{kind:'attack',draft:true,key:'k',target:'b'}]]);
+    weapons.push({});
+    expect(api.open(who)).toBe(false);
+  }finally{vi.unstubAllGlobals();}
+});
+
+it('keeps the actor locked through defence even if the drawer disappeared',()=>{
+  const attack={round_number:1,action_type:'attack',status:'resolved',result:{awaiting_parry:true}};
+  const parry={round_number:1,action_type:'parry',status:'resolving'};
+  expect(defenseInProgress([attack],1)).toBe(true);
+  expect(defenseInProgress([attack,parry],2)).toBe(false);
+  attack.result.hit_resolved=true;
+  expect(defenseInProgress([attack,parry],1)).toBe(true);
+  parry.status='resolved';
+  expect(defenseInProgress([attack,parry],1)).toBe(false);
+});
+
+it('only falls back on a matching explicit refusal and never replays an ambiguous turn',async()=>{
+  const call=reply=>submitHandoff(async(name,{request_id})=>{
+    expect(name).toBe('kandra_end_turn');
+    return {id:request_id,...reply};
+  },'f','a','v');
+  expect(await call({fallback:true})).toBeNull();
+  expect(await call({repeated:true})).toEqual({repeated:true});
+  for(const reply of [{},{id:'other',fallback:true},{repeated:false},{fallback:true,turn:{}},
+    {repeated:false,turn:{version:'v2',board:'b',active:'a',owned:[],summons:[],busy:false}}]){
+    await expect(call(reply)).rejects.toThrow();
+  }
+  const turn={active:'b',version:'v2',board:'b',owned:['a'],summons:[],busy:false};
+  expect(await call({repeated:false,turn})).toMatchObject({turn});
+});
+
+it('reloads a handed-off turn immediately even with a movement check scheduled',async()=>{
+  vi.useFakeTimers();
+  try{
+    const load=vi.fn(async()=>{}),changed=vi.fn(async()=>true);
+    const viewer=gmStepViewer({available:()=>true,travel:{move:vi.fn(),clear:vi.fn()},load,changed});
+    viewer.cue({kind:'move',actor:'a',revision:2});
+    viewer.handoff();
+    expect(load).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(changed).not.toHaveBeenCalled();
+    viewer.stop();
+  }finally{vi.useRealTimers();}
 });

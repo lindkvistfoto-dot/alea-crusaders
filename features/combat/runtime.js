@@ -550,24 +550,40 @@ async function combatHydrateFigureIdentity(){
  if(!combatCanManage()||!combatants.some(c=>!c.state?.race_name))return;
  try{
   const cid=encodeURIComponent(centralCampaignId);
+  // Only for the isolated GM frame. Reuse two display fields between
+  // snapshots, never a source record, game stats or actor permissions.
+  const cache=globalThis.aleaTempoIdentities;
+  const key=c=>[cid,activeCombat.id,c.id,c.source_type,c.source_id].join('/');
+  const now=Date.now();
+  const missing=combatants.filter(c=>{
+   if(c.state?.race_name)return false;
+   const hit=cache?.get(key(c));
+   if(!hit||hit.until<=now)return true;
+   c.state={...(c.state||{}),...hit.fields};
+   return false;
+  });
+  if(!missing.length)return;
+  const needs=type=>!cache||missing.some(c=>c.source_type===type);
   const [players,npcs,monsters]=await Promise.all([
-   dbJson('characters?campaign_id=eq.'+cid+'&select=id,data'),
-   dbJson('campaign_npcs?campaign_id=eq.'+cid+'&select=id,race,gender'),
-   dbJson('campaign_monsters?campaign_id=eq.'+cid+'&select=id,race,gender')
+   needs('character')?dbJson('characters?campaign_id=eq.'+cid+'&select=id,data'):[],
+   needs('npc')?dbJson('campaign_npcs?campaign_id=eq.'+cid+'&select=id,race,gender'):[],
+   needs('monster')?dbJson('campaign_monsters?campaign_id=eq.'+cid+'&select=id,race,gender'):[]
   ]);
   const lookups={
    character:new Map((players||[]).map(x=>[String(x.id),x])),
    npc:new Map((npcs||[]).map(x=>[String(x.id),x])),
    monster:new Map((monsters||[]).map(x=>[String(x.id),x]))
   };
-  for(const c of combatants){
+  for(const c of missing){
    if(c.state?.race_name)continue;
    const source=lookups[c.source_type]?.get(String(c.source_id));
    if(!source)continue;
    const identity=source.data?.identity||{};
-   c.state={...(c.state||{}),
+   const fields={
     race_name:String(source.race||identity.ras||'Människa'),
     gender:String(source.gender||identity.kon||'Man')};
+   c.state={...(c.state||{}),...fields};
+   cache?.set(key(c),{until:now+60000,fields});
   }
  }catch(error){console.warn('Ras/kön kunde inte läsas från äldre strid.',error)}
 }
@@ -1255,7 +1271,7 @@ function combatChosenAction(combatant){
   String(action.combatant_id)===String(combatant.id)&&
   Number(action.round_number)===round&&
   action.slot_key==='primary'&&action.status!=='cancelled'
- )||null
+ )||globalThis.aleaPlayerTurns?.draftFor?.(combatant)||null
 }
 // A cast may execute several rounds after its preparation row was created.
 function combatSpellAttemptThisRound(combatant){
@@ -1272,18 +1288,10 @@ function combatActionDefinition(action){
   COMBAT_PRIMARY_ACTIONS.find(item=>item.type===action.action_type)||null
 }
 function combatCanChoosePrimaryAction(combatant){
+ if(globalThis.aleaPlayerTurns?.resolvingDefense?.())return false;
  return (combatCanManage()||globalThis.aleaPlayerTurns?.can(combatant))&&combatIsActiveTurn(combatant)&&!combatCannotAct(combatant)&&activeCombat?.status==='active'
 }
-async function chooseCombatPrimaryAction(combatantId,actionKey,{remote=false}={}){
- const combatant=combatants.find(row=>String(row.id)===String(combatantId));
- const def=COMBAT_PRIMARY_ACTIONS.find(item=>item.key===actionKey);
- if(!combatant||!def||def.automatic||def.reactive||!combatCanChoosePrimaryAction(combatant)||window.combatWeaponSwitchIsOpen?.())return;
- if(combatMovementHasUsedMoreThanHalf(combatant)||combatSpellAttemptThisRound(combatant)||
-   (combatShieldReactionUsed(combatant)&&(def.type!=='attack'||!combatAvailableWeapons(combatant,'melee').length)))return;
- await window.combatUndoBeforeActorAction?.();
- const round=Number(activeCombat.round_number)||1;
- const existing=combatChosenAction(combatant);
- if(existing?.source_data?.casting_spell&&existing.status==='planned'){alert('Avsluta först den förberedda besvärjelsen.');return}
+function combatPrimarySource(combatant,def){
  const weaponOptions=def.type==='attack'?combatAttackWeaponOptions(combatant,def.mode):[];
  const autoWeapon=weaponOptions.length===1?weaponOptions[0]:null;
  const sourceData={action_key:def.key,label:def.label,mode:def.mode};
@@ -1294,6 +1302,19 @@ async function chooseCombatPrimaryAction(combatantId,actionKey,{remote=false}={}
  }else if(def.type==='attack'&&def.mode!=='ranged'&&!weaponOptions.length){
   sourceData.weapon_key='unarmed';sourceData.weapon_name='Obeväpnad'
  }
+ return sourceData
+}
+async function chooseCombatPrimaryAction(combatantId,actionKey,{remote=false,confirmDraft=false}={}){
+ const combatant=combatants.find(row=>String(row.id)===String(combatantId));
+ const def=COMBAT_PRIMARY_ACTIONS.find(item=>item.key===actionKey);
+ if(!combatant||!def||def.automatic||def.reactive||!combatCanChoosePrimaryAction(combatant)||window.combatWeaponSwitchIsOpen?.())return;
+ if(combatMovementHasUsedMoreThanHalf(combatant)||combatSpellAttemptThisRound(combatant)||
+   (combatShieldReactionUsed(combatant)&&(def.type!=='attack'||!combatAvailableWeapons(combatant,'melee').length)))return;
+ await window.combatUndoBeforeActorAction?.();
+ const round=Number(activeCombat.round_number)||1;
+ const existing=combatChosenAction(combatant);
+ if(existing?.source_data?.casting_spell&&existing.status==='planned'){alert('Avsluta först den förberedda besvärjelsen.');return}
+ const sourceData=combatPrimarySource(combatant,def);
  const body={
   combat_id:activeCombat.id,campaign_id:centralCampaignId,combatant_id:combatant.id,
   round_number:round,phase:activeCombat.phase||'movement',action_type:def.type,slot_key:'primary',
@@ -1303,6 +1324,17 @@ async function chooseCombatPrimaryAction(combatantId,actionKey,{remote=false}={}
   result:{},player_visible:true,created_by:activeUser()?.id||null
  };
  try{
+  if(confirmDraft&&remote&&window.aleaTempoFrame&&def.key==='attack'&&!existing){
+   // The GM has just checked the target. Use the actual inserted row and
+   // keep the normal attack resolver, including dice, defence and history.
+   const [created]=await dbJson('combat_actions',{method:'POST',headers:{Prefer:'return=representation'},body:JSON.stringify(body)});
+   if(!created?.id||created.combat_id!==activeCombat?.id||created.campaign_id!==centralCampaignId||
+      created.combatant_id!==combatant.id||created.round_number!==activeCombat.round_number||
+      created.status!=='planned'||created.action_type!=='attack'||!combatIsActiveTurn(combatant))
+    throw Error('Attacken behöver kontrolleras.');
+   combatActions.push(created);
+   return created;
+  }
   if(existing){
    await dbJson('combat_actions?id=eq.'+encodeURIComponent(existing.id),{
     method:'PATCH',headers:{'Prefer':'return=minimal'},
@@ -1321,6 +1353,7 @@ async function chooseCombatPrimaryAction(combatantId,actionKey,{remote=false}={}
    if(!refreshed||!reserved||reserved.source_data?.action_key!=='weapon_switch'||!await window.aleaBeginCombatWeaponSwitch?.(refreshed,reserved))throw new Error('Utrustningspanelen kunde inte öppnas för den aktiva rollpersonen.')
   }
  }catch(error){
+  if(confirmDraft)throw error;
   console.error('Kunde inte välja action',error);
   alert('Kunde inte välja action: '+(error?.message||error))
  }
@@ -3133,6 +3166,7 @@ function combatTurnOrderIds(){
   .map(row=>String(row.id))
 }
 function combatCanEndTurn(combatant){
+ if(globalThis.aleaPlayerTurns?.resolvingDefense?.())return false;
  return !!combatant&&(combatCanManage()||globalThis.aleaPlayerTurns?.can(combatant))&&combatIsActiveTurn(combatant)&&activeCombat?.status==='active'&&(!combatIsMovementPlanning(combatant)||combatCannotMove(combatant))&&!combatPendingParryOpportunity()&&!combatPendingAntimagic()
 }
 let combatRoundClosePrompt=false;
@@ -3527,6 +3561,7 @@ function combatIsMovementPlanning(combatant){
  return !!combatant&&String(combatMovementPlan?.combatantId||'')===String(combatant.id)
 }
 function combatCanPlanMovement(combatant){
+ if(globalThis.aleaPlayerTurns?.resolvingDefense?.())return false;
  return !!combatant&&(combatCanManage()||globalThis.aleaPlayerTurns?.can(combatant))&&combatIsActiveTurn(combatant)&&activeCombat?.status==='active'&&activeCombat?.phase==='movement'&&!combatCannotMove(combatant)&&combatMovementBudget(combatant)>0
 }
 function combatMovementOccupied(combatant,q,r,facing=combatFootprintFacing(combatant)){
@@ -3584,6 +3619,7 @@ function combatMovementButton(event,combatantId){
  const actor=combatActiveActor();
  if(!actor||String(actor.id)!==String(combatantId)||!combatCanPlanMovement(actor))return;
  if(!combatIsMovementPlanning(actor)){
+  globalThis.aleaPlayerTurns?.discardDraft?.();
   combatMovementPlan={
    combatantId:String(actor.id),
    startQ:Number(actor.q)||0,startR:Number(actor.r)||0,
