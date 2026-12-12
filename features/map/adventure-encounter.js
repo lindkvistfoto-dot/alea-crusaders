@@ -2,6 +2,7 @@ import {frameReports,healthMonitor,mergeIndicators} from './encounter-health.js'
 import {installPlayerTurns} from './adventure-player-turns.js';
 import {frameTrace} from './adventure-direct.js';
 import {encounterStream,liveTravel,liveDice} from './adventure-live.js';
+import {syncFire} from './salamander-fire.js';
 import {fireGrade,firePose,encounterLights} from './salamander.js';
 import {connectEncounterCamera} from './adventure-encounter-camera.js';
 import {adventureTacticalReadability} from './adventure-tactical-readability.js';
@@ -405,10 +406,12 @@ export async function enterEmbeddedEncounter(){
   attachedEncounter=context.id;
   const art=window.aleaCombatPaperDollMap;
   let committedRoute,summonPoses=new Map(),summonPoseRequest;
-  let separateLighting;
+  let separateLighting,fire=[];
+  window.aleaEncounterFire=body=>syncFire(body,context.active?fire:[],context.motion);
   window.aleaEncounterLights=(rows,width)=>{
     if(!context.active)return;
     const lights=encounterLights(rows,width,summonPoses,context.gm,activeCombat?.round_number);
+    fire=lights;
     if(context.separateBattle){
       separateLighting??=window.aleaKartakademin?.battleLighting(context.map,context.gm);
       separateLighting?.(lights);
@@ -1034,7 +1037,7 @@ export async function enterEmbeddedEncounter(){
     resize.observe(document.getElementById('combatBody'));
     window.addEventListener('pagehide',()=>resize.disconnect(),{once:true});
   }
-  const suspend=()=>{stopHealth();turns.stop();readyForLive=false;stream?.stop();clearTimeout(refreshTimer);refreshTimer=null;travel.clear();dice.clear();combatStopPlayerSync();combatHideInitiativeLegend();combatClearDiceTag();combatFadeInitiativeDice();document.getElementById('combatPage').classList.add('hidden');};
+  const suspend=()=>{syncFire(null,[]);stopHealth();turns.stop();readyForLive=false;stream?.stop();clearTimeout(refreshTimer);refreshTimer=null;travel.clear();dice.clear();combatStopPlayerSync();combatHideInitiativeLegend();combatClearDiceTag();combatFadeInitiativeDice();document.getElementById('combatPage').classList.add('hidden');};
   async function readRestartedResources(fight){
     if(fight.settings?.kandra_retry!==true || typeof chars==='undefined')return;
     const ids=new Set(combatants.filter(a=>a.source_type==='character').map(a=>a.source_id));

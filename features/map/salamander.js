@@ -14,7 +14,7 @@ export function firePose(render,path,width,grade) {
   const image=render?.(path,width*grade.scale);
   if(!image)return '';
   // Keep the flame over its base and let the existing token receive clicks.
-  return '<g pointer-events="none" transform="translate(0 '+width*grade.scale*.29+') scale('+grade.breadth+' 1)" style="filter:drop-shadow(0 0 '+width*.067+'px #ff831bcc)">'+image+'</g>';
+  return '<g data-fire-size="'+(width*grade.scale)+'" pointer-events="none" transform="translate(0 '+width*grade.scale*.29+') scale('+grade.breadth+' 1)" style="filter:drop-shadow(0 0 '+width*.067+'px #ff831bcc)">'+image+'</g>';
 }
 export function fireLight(id,position,width,grade) {
   return {id:'summon:'+id,position,radiusPixels:width*grade.radius,type:'eldande',

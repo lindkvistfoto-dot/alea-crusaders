@@ -17,7 +17,7 @@ const makeActor=(name,type,q,state={})=>({id:randomUUID(),combat_id:fight.id,cam
  source_instance_key:type==='npc'?'summon:'+randomUUID():randomUUID(),name_snapshot:name,side:'heroes',source_type:type,
  visible_to_players:true,status:'active',q,r:2,current_kp:7,max_kp:7,current_psy:4,max_psy:4,movement_max:8,movement_remaining:8,
  state:{smi:10,initiative_rank:q,...state},sort_order:q});
-const hero=makeActor('Lyra Gråväv','character',1),summon=makeActor('Eldsalamander','npc',2,{in_reserve:true});
+const hero=makeActor('Lyra Gråväv','character',1),summon=makeActor('Eldsalamander','npc',2,{in_reserve:true,summon_template_key:'eldsalamander_frammanad',effect_grade:2});
 const hidden=makeActor('Dold skelettvakt','monster',3);
 hidden.visible_to_players=false;hidden.side='enemies';
 summon.status='removed';fight.active_actor_id=hero.id;
@@ -29,6 +29,7 @@ const token='[data-token-id="'+summon.id+'"]';
 async function open(gm,viewport){
  const recordVideo=demo&&!gm&&process.env.RECORD?{dir:film,size:viewport}:undefined;
  const context=await browser.newContext({viewport,recordVideo});
+ await context.routeWebSocket('**/*',socket=>socket.close());
  let cutoutRequests=0;
  await context.route('**/*',route=>{
   const u=new URL(route.request().url());
@@ -40,6 +41,7 @@ async function open(gm,viewport){
   const [table,q]=query.split('?'),params=new URLSearchParams(q);
   const response=demo?.request(table,params,options,gm);
   if(response!==undefined)return response;
+  if(table==='rpc/read_adventure_live')return {revision:0,state:'fixture',events:[]};
   if(table==='combat_instances'){
    assert.equal(params.get('id'),'eq.'+fight.id);
    return [{...fight,updated_at:'2026-12-07T10:00:00Z'}];
@@ -123,8 +125,32 @@ async function art(frame){
  await frame.waitForFunction(src=>performance.getEntriesByName(src).some(e=>e.responseEnd>0),src);
  await figure.waitFor({state:'visible',timeout:5000});
 }
+// Sample both the rendered token and its atlas. A ticking but empty shader
+// or a nested SVG stretched to the whole combat board must fail this check.
+async function checkFire(frame,count){
+ await frame.waitForFunction(n=>document.querySelectorAll('[data-living-fire]').length===n,count,{timeout:10000});
+ if(!count)return;
+ const first=await frame.evaluate(async()=>{
+  const layers=[...document.querySelectorAll('[data-living-fire]')];
+  const atlas=new Image();atlas.src=layers[0].querySelector('image').getAttribute('href');
+  await atlas.decode();
+  const c=document.createElement('canvas');c.width=128;c.height=144;
+  const ctx=c.getContext('2d');ctx.drawImage(atlas,0,0,c.width,c.height);
+  const lit=ctx.getImageData(0,0,c.width,c.height).data.some((x,i)=>i%4===3&&x>60);
+  const aligned=layers.every(layer=>{
+   const pose=layer.parentNode.querySelector('[data-summon-pose] image').getBoundingClientRect();
+   const matrix=layer.getScreenCTM(),{x,y}=layer.viewBox.baseVal;
+   const start=new DOMPoint(x,y).matrixTransform(matrix),end=new DOMPoint(x+1,y+1).matrixTransform(matrix);
+   return Math.abs(start.x-pose.x)<1&&Math.abs(end.x-pose.right)<1&&Math.abs((end.y-start.y)/pose.height-1.6*.84/1.06)<.01&&
+     getComputedStyle(layer).pointerEvents==='none'&&layer.querySelector('image').getAttribute('href')===atlas.src;
+  });
+  return {lit,aligned,frame:layers[0].getAttribute('viewBox')};
+ });
+ assert.ok(first.lit&&first.aligned,'visible, aligned Pixi flames with a shared atlas');
+ await frame.waitForFunction(prev=>{const box=document.querySelector('[data-living-fire]')?.getAttribute('viewBox');return box&&box!==prev;},first.frame);
+}
 try{
- if(demo)await demo.run(open);else{
+ if(demo)await demo.run(open,checkFire);else{
  const sl=await open(true,{width:1366,height:850}),player=await open(false,{width:390,height:844});
  const [s,p]=await Promise.all([sl.mount(),player.mount()]);
  for(const f of [s,p])assert.equal(await f.locator(token).count(),0);
@@ -181,6 +207,11 @@ try{
  await Promise.all([s.evaluate(id=>loadActiveCombat(id),fight.id),pollPlayer(p)]);
  await Promise.all([art(s),art(p)]);
  assert.ok(sl.cutoutRequests()&&player.cutoutRequests());
+ await Promise.all([checkFire(s,1),checkFire(p,1)]);
+ await player.page.emulateMedia({reducedMotion:'reduce'});
+ await checkFire(p,0);await art(p);
+ await player.page.emulateMedia({reducedMotion:'no-preference'});
+ await checkFire(p,1);
  assert.equal(await p.locator('[data-token-id="'+hidden.id+'"]').count(),0);
  fight.round_number=2;fight.active_actor_id=summon.id;
  await Promise.all([s,p].map(f=>f.evaluate(id=>loadActiveCombat(id),fight.id)));
@@ -194,5 +225,32 @@ try{
  await pollPlayer(p2);
  assert.equal(await p2.locator(token).count(),0);
  await art(s2);
+ await Promise.all([checkFire(s2,1),checkFire(p2,0)]);
  console.log('SL desktop / spelare mobil: reserv dold, placering synlig, samma cutout i runda 2 och efter omladdning, Dölj respekteras.');
+ // Mount the exploration projection with the same cutout after leaving combat.
+ await player.page.evaluate(async({map,session,campaign,path,id})=>{
+  document.getElementById('pose-fixture').remove();
+  document.querySelector('#loginScreen').classList.add('hidden');
+  document.querySelector('main').classList.remove('hidden');
+  document.querySelectorAll('main > section').forEach(el=>el.classList.toggle('hidden',el.id!=='mapPage'));
+  centralCampaignId=campaign;centralCampaignRole='player';
+  window.aleaReadAdventureSession=async()=>({status:'active',id:session});
+  window.fixtureMotion=80;
+  window.dbJson=async query=>{
+   if(query==='rpc/adventure_companions')return [{id,here:true,pose:path,grade:2,template:'eldsalamander_frammanad'}];
+   if(query==='rpc/read_adventure_player_figures')return [{id,q:3,r:4,name:'Eldsalamander',player_visible:true}];
+   if(query==='rpc/read_adventure_hex')return {epoch:1,prefs:{motion:window.fixtureMotion},gridPixelsPerMeter:46};
+   return [];
+  };
+  map.image_url='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="840"/>');
+  activeCampaignMap=map;
+  mapView.scale=1;mapView.fitted=false;mapView.x=-380;mapView.y=-275;
+  window.aleaAdventureFigures.sync(map);
+ },{map,campaign,session,path,id:summon.id});
+ await checkFire(player.page,1);
+ await player.page.evaluate(async()=>{window.fixtureMotion=0;await window.aleaAdventureFigures.refresh()});
+ await checkFire(player.page,0);
+ assert.equal(await player.page.locator('[data-summon-pose]').count(),1);
+ await player.page.evaluate(()=>window.aleaAdventureFigures.close());
+ console.log('Utforskning: följeslagarens eld visad, stilla pose vid noll rörelse.');
 }}finally{await browser.close();}
