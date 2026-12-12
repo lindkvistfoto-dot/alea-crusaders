@@ -31,13 +31,15 @@ export async function compareCombatPanels(browser,origin,output){
       const hero=actors[0];
       fight.active_actor_id=hero.id;
       const actions=[],moves=[],log=[];
-      let grouped=0;
+      let grouped=0,fallbackRosters=0;
       const reads=[];
       await ctx.exposeFunction('encounterTransport',(key,opts={})=>{
         const [table,query]=key.split('?'),params=new URLSearchParams(query);
         const payload=opts.body?JSON.parse(opts.body):{};
         const byId=rows=>rows.find(row=>'eq.'+row.id===params.get('id'));
-        if(moves.length===1)reads.push(table);
+        // The GM independently polls turn ownership every 3.5 s. A tick
+        // inside this window is not a read caused by the confirmed step.
+        if(separate&&moves.length===1&&table!=='rpc/adventure_player_turn')reads.push(table);
         if(table==='combat_instances'){
           if(embedded){
             assert.ok(params.getAll('id').includes('eq.'+fight.id));
@@ -47,8 +49,12 @@ export async function compareCombatPanels(browser,origin,output){
           if(params.get('select')?.includes('actors:combatants!')){
             assert.ok(separate);
             grouped++;
-            return [{...fight,actors,actions,log:log.slice().reverse(),triggers:[],indicators:log.filter(r=>r.event_type==='turn_end'),
-              objects:[],areas:[],effects:[],hexes:[],ammo:[]}];
+            const board={...fight,actors,actions,log:log.slice().reverse(),triggers:[],indicators:log.filter(r=>r.event_type==='turn_end'),
+              objects:[],areas:[],effects:[],hexes:[],ammo:[]};
+            // Simulate a partial response just as movement passes half
+            // budget. The fallback must read the one saved full action.
+            if(grouped===2)delete board.ammo;
+            return [board];
           }
           return [fight];
         }
@@ -60,6 +66,7 @@ export async function compareCombatPanels(browser,origin,output){
           return {spent:0,recovered:0};
         }
         if(table==='combatants'){
+          if(separate&&moves.length===2&&!opts.method)fallbackRosters++;
           if(opts.method==='PATCH')Object.assign(byId(actors),payload);
           if(!gm && embedded){
             assert.equal(params.get('visible_to_players'),'eq.true');
@@ -188,6 +195,7 @@ export async function compareCombatPanels(browser,origin,output){
         await page.screenshot({path:path.join(output,label+'-'+spent+'-av-18.png')});
       }
       assert.deepEqual(moves,[[0,6],[1,6]]);
+      if(separate)assert.equal(fallbackRosters,1,'incomplete second snapshot requires exactly one full roster read');
       for(let spent=11;spent<=18;spent++){
         await frame.evaluate(q=>moveActiveCombatantToHex(q,6),spent%2?0:1);
         assert.equal(hero.movement_remaining,18-spent);
