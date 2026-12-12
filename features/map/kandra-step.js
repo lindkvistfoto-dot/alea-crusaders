@@ -34,10 +34,13 @@ export async function readGmStepBoard(read,context,fight,boundary=null){
      !Number.isSafeInteger(fight.round_number)||fight.round_number<1)return null;
   // Only a completed GM write may request a specific transition. Ordinary
   // subscriptions still reject every round change or completed combat.
-  if(boundary!==null&&boundary!=='initiative'&&boundary!=='completed')return null;
+  if(boundary!==null&&boundary!=='initiative'&&boundary!=='completed'&&boundary!=='resolved')return null;
   const starting=boundary==='initiative';
-  const round=fight.round_number+(starting?1:0);
+  const round=fight.round_number+(starting||boundary==='resolved'?1:0);
   const expectedStatus=boundary==='completed'?'completed':'active';
+  // Match combatReadIndicatorRows. A full indicator page needs its
+  // paginated reader, even if the visible log only has 60 entries.
+  const indicatorPage=500;
   const children={actors:'combatants',hexes:'combat_hexes',objects:'combat_battlefield_objects',
     actions:'combat_actions',log:'combat_log',triggers:'combat_log',indicators:'combat_log',
     effects:'combatant_effects',areas:'combat_area_effects',ammo:'combat_ammunition_spends'};
@@ -53,19 +56,24 @@ export async function readGmStepBoard(read,context,fight,boundary=null){
     '&actions.order=round_number.desc,sequence.asc,created_at.asc'+
     '&log.or=(event_type.neq.gm_event_pending,details->>queue_status.eq.pending)&log.order=created_at.desc,id.desc&log.limit=60'+
     '&triggers.event_type=eq.gm_hex_trigger&triggers.order=created_at.desc,id.desc'+
-    '&indicators.or=(phase.eq.damage,event_type.in.(turn_end,turn_undo))&indicators.id=gt.0&indicators.order=id.asc'+
+    '&indicators.or=(phase.eq.damage,event_type.in.(turn_end,turn_undo))&indicators.id=gt.0&indicators.order=id.asc&indicators.limit='+indicatorPage+
     '&effects.order=created_at.asc&areas.order=created_at.asc&ammo.order=created_at.asc';
   const [row]=await read(path);
   if(row?.id!==fight.id||row.campaign_id!==fight.campaign_id||row.map_id!==fight.map_id||
      row.session_id!==fight.session_id||row.status!==expectedStatus||row.round_number!==round)return null;
   if(starting&&(row.phase!=='initiative'||row.initiative?.status!=='pending'||
      row.active_actor_id!==null||row.active_responder_id!==null))return null;
+  if(boundary==='resolved'&&(row.phase!=='movement'||row.initiative?.status!=='resolved'||
+     row.active_actor_id!==row.initiative.order?.[0]||row.active_responder_id!=null||
+     row.settings?.turn_undo_current?.actor_id!==row.active_actor_id||
+     row.settings.turn_undo_current.round_number!==round))return null;
   const snapshot={fight:{...row}};
   for(const key of Object.keys(children)){
     // The full loader also requests exactly the 60 newest log entries.
     // Indicators (including older damage and undo) are fetched separately.
     // A full log window is complete, unlike a capped roster or action list.
-    if(!Array.isArray(row[key])||(key==='log'?row[key].length>60:row[key].length>=60))return null;
+    const limit=key==='indicators'?indicatorPage:60;
+    if(!Array.isArray(row[key])||(key==='log'?row[key].length>60:row[key].length>=limit))return null;
     snapshot[key]=row[key];
     delete snapshot.fight[key];
   }

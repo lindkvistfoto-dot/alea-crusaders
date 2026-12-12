@@ -1,3 +1,4 @@
+import {roundTrial} from './kandra-round.js';
 import {duelTrial} from './kandra-duel.js';
 import {rollBoards,rollTrial,sharedRoll} from './kandra-roll.js';
 import {tempoTrial} from './kandra-tempo.js';
@@ -490,6 +491,7 @@ export async function enterEmbeddedEncounter(){
   const tempo=tempoTrial(context.id,shortRoutes);
   const serverRolls=rollTrial(context.id,tempo);
   const duel=duelTrial(context.id,serverRolls);
+  const rounds=roundTrial(context.id,duel);
   if(duel)window.aleaDuelFrame=true;
   if(tempo)window.aleaTempoFrame=true;
   if(tempo&&context.gm)window.aleaTempoIdentities=new Map();
@@ -605,7 +607,15 @@ export async function enterEmbeddedEncounter(){
       else refreshBoard();
       return;
     }
-    if(context.gm)afterGuard();
+    if(context.gm){
+      // A pending defence already has its exact action and version.
+      // Keep the regular reconciliation, but avoid starting a second
+      // read under the GM's parry button.
+      if(change.next==='defend'){
+        decisionGeneration++;
+        recoverGmBoard(1800);
+      }else afterGuard();
+    }
   }
   const receipts=serverRolls&&!context.gm?rollBoards():null;
   let rollView,readRoll;
@@ -650,6 +660,17 @@ export async function enterEmbeddedEncounter(){
   }
   const turns=installPlayerTurns(context,rpc,{
     warm:nearby?()=>requestAnimationFrame(warmNearby):null,
+    rounds,round:rounds?change=>turns.receiveRound(change):null,
+    revealInitiative(round,results){
+      if(round<=presentedRound||!context.active||!context.presented||document.hidden)return;
+      // Very short rounds can overtake the previous dice transfer.
+      combatHideInitiativeLegend();
+      const colors=combatInitiativeColors(results);
+      const entries=results.map(r=>({...r,color:colors.get(r.combatant_id)}));
+      if(!combatPresentRecordedInitiative(entries,results))return;
+      presentedRound=round;
+      try{sessionStorage.setItem(openingKey+':'+round,'1');}catch{}
+    },
     duel,afterGuard,decision:duel?receiveDecision:null,
     rollView:()=>rollView?.(),readRoll:(reply,view)=>readRoll(reply,view),
     serverStep,shortRoutes,tempo,serverRolls,showRoll,checkStep:viewer?.check,waitForRender:shortRoutes?viewer?.waitForRender:null,
@@ -840,6 +861,7 @@ export async function enterEmbeddedEncounter(){
       }
     };
     stream=encounterStream({
+      round:rounds?turns.receiveRound:null,
       decision:duel?receiveDecision:null,
       id:context.id,url:SUPABASE_URL,key:SUPABASE_KEY,token:()=>supabaseSession?.access_token||'',
       user:()=>supabaseSession?.user?.id,status:s=>{trace.status(s);reports.status(s);},turn:turns.refresh,ready:()=>readyForLive,
@@ -1226,6 +1248,7 @@ export async function enterEmbeddedEncounter(){
     try {
       await finish();
       if(activeCombat?.status==='completed' && String(activeCombat.id)===String(context.id)){
+        if(duel){turns.stop();stopHealth();readyForLive=false;}
         // The parent survives disposal of this encounter frame.
         if(activeCombat.session_id && window.parent.aleaGroupEndings){
           window.parent.aleaGroupEndings.refresh();

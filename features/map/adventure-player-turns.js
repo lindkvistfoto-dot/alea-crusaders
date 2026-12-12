@@ -1,3 +1,4 @@
+import {nextRound,roundResult} from './kandra-round.js';
 import {guardRoll,projectDecision} from './kandra-duel.js';
 import {submitRoll} from './kandra-roll.js';
 import {attackDraft,defenseInProgress,submitHandoff} from './kandra-tempo.js';
@@ -143,7 +144,90 @@ export function installPlayerTurns(context,rpc,socket){
     const row=panel.querySelector('.combat-turn-actions');
     if(row)row.inert=Boolean(busy()||parry||counter||!can(actor));
   }
-  let lastDecision=null;
+  let lastDecision=null,handed=null,ending=false;
+  async function receiveRound(change){
+    if(!socket.rounds||!enabled()||!context.presented||document.hidden||!change||
+       activeCombat?.id!==id||change?.fight!==id)return;
+    if(gm){
+      // A lookup hint only. The GM's own board must still match. PostgreSQL
+      // checks the actor and version again under the fight lock.
+      if(change.dice===null&&change.round===activeCombat.round_number&&change.version)
+        handed=change;
+      return;
+    }
+    if(change.round<activeCombat.round_number)return;
+    if(change.version===state?.version&&activeCombat.round_number===change.round)return;
+    // A previous board fetch may be leaving the old actor on screen.
+    // Wait only for that reader, not another state + board + state chain.
+    if(combatPlayerSyncBusy&&!window.aleaRouteProbe){
+      const generation=epoch;
+      try{await waitForBoard(generation);}catch{return;}
+      if(generation!==epoch||!enabled()||!context.presented||document.hidden||activeCombat?.id!==id||
+         change.round<=activeCombat.round_number)return;
+    }
+    const initiative=roundResult(change,activeCombat,combatants,state?.version);
+    if(!initiative||working||checkingTurn||state.busy||!state.owned.includes(change.active)||
+       state.active!==change.previous||combatMovementPlan||combatMovementCommitting||
+       (combatPlayerSyncBusy&&!window.aleaRouteProbe)||resolvingDefense()){
+      socket.reload();void refresh();return;
+    }
+    receiptEpoch++;
+    state={...state,active:change.active,round:change.round,board:change.board,version:change.version};
+    loadedBoard=state.board+'/'+state.summons.join(',');
+    activeCombat={...activeCombat,round_number:change.round,active_actor_id:change.active,initiative};
+    for(const result of initiative.results){
+      const a=combatants.find(row=>row.id===result.combatant_id);
+      a.sort_order=result.rank-1;
+      a.movement_remaining=a.movement_max;
+      a.state={...a.state,initiative_rank:result.rank,initiative_total:result.total,initiative_roll:result.die};
+    }
+    if(combatIndicatorSnapshot?.id===id){
+      combatIndicatorSnapshot.round=change.round;
+      combatIndicatorSnapshot.finished.clear();
+      combatIndicatorSnapshot.floats.clear();
+    }
+    lastDecision=null;draft?.clear();combatSelectedTargetId=null;combatCloseRowActionMenu();
+    message='';
+    socket.revealInitiative(change.round,initiative.results);
+    renderCombat();paint();socket.warm?.();
+    // The durable reader still fetches the changed log and art on its signal.
+  }
+  async function endRound(actor,original,args){
+    if(ending||localBusy!==1||working||!combatCanEndTurn(actor))return;
+    const generation=epoch,round=activeCombat.round_number;
+    const current=()=>enabled()&&epoch===generation&&activeCombat?.id===id;
+    ending=true;
+    try{
+      const cached=handed?.round===round&&handed.active===actor.id&&handed.previous===activeCombat.initiative?.order?.[0];
+      const version=cached?handed.version:(await call('state')).version;
+      handed=null;
+      if(!current()||!context.presented||!version||activeCombat.round_number!==round||combatActiveActor()?.id!==actor.id)return;
+      const change=await nextRound(rpc,id,actor.id,version);
+      if(!current()||activeCombat.round_number!==round||combatActiveActor()?.id!==actor.id)return;
+      // Only a definitive refusal before any write may use the old path.
+      if(!change){
+        await socket.waitForRender?.();
+        if(current()&&activeCombat.round_number===round&&combatActiveActor()?.id===actor.id)return await original(...args);
+        return;
+      }
+      const initiative=roundResult(change,activeCombat,combatants,version);
+      if(initiative)socket.revealInitiative(change.round,initiative.results);
+      // The new undo checkpoint belongs only to the GM. Read it under the
+      // GM's own policy, independently of the player's private receipt.
+      const expected=round+1;
+      // A server decision may overtake an older authorised read. Fetch
+      // concurrently, but never let two loaders reset the GM roster.
+      const [board]=await Promise.all([window.aleaReadRouteBoard(activeCombat,'resolved'),socket.waitForRender?.()]);
+      if(!current()||activeCombat.round_number>expected)return;
+      await loadActiveCombat(id,{gmStepBoard:board?.fight?.round_number===expected?board:null});
+    }catch{
+      if(!current())return;
+      await socket.waitForRender?.();
+      if(!current())return;
+      message='Kontrollera rondbytet i loggen. Inget slag skickas om.';
+      try{await loadActiveCombat(id,{gmStepBoard:null});}finally{paint();}
+    }finally{ending=false;}
+  }
   // A committed duel decision without damage changes only the controls.
   // Leave the map and its animations in place until the log reconciles.
   function renderDecision(){
@@ -194,10 +278,13 @@ export function installPlayerTurns(context,rpc,socket){
       if(!enabled()||generation!==epoch||activeCombat?.id!==id||!version||
           combatPendingParryOpportunity()?.attack.id!==opportunity.attack.id)return;
       const change=await guardRoll(rpc,id,opportunity,version);
+      await socket.waitForRender?.();
       if(!enabled()||generation!==epoch||activeCombat?.id!==id)return;
       if(!applyDecision(change,true))await loadActiveCombat(id,{preserveSelectedTarget:true});
       else socket.afterGuard();
     }catch{
+      if(!enabled()||generation!==epoch||activeCombat?.id!==id)return;
+      await socket.waitForRender?.();
       if(!enabled()||generation!==epoch||activeCombat?.id!==id)return;
       message='Kontrollera försvaret i loggen. Inget slag skickas om.';
       try{await loadActiveCombat(id,{preserveSelectedTarget:true});}finally{paint();}
@@ -246,6 +333,11 @@ export function installPlayerTurns(context,rpc,socket){
   }
   async function read(generation,initial=false,supplied){
     const beforeReceipt=receiptEpoch;
+    // The test host can outlive a closed encounter. Do not query a turn
+    // after its board disappears, or while the GM is saving the report.
+    // The initial player read deliberately runs before the first board.
+    if(socket.duel&&!initial&&!supplied&&(activeCombat?.id!==id||activeCombat.status!=='active'||
+       (gm&&typeof combatStopBusy!=='undefined'&&combatStopBusy)))return;
     try{
       if(gm){
         if(!context.presented||working||localBusy)return;
@@ -379,7 +471,9 @@ export function installPlayerTurns(context,rpc,socket){
             state=reply.turn;
             activeCombat.active_actor_id=state.active;
             combatSelectedTargetId=null;combatCloseRowActionMenu();
-            socket.reload();
+            // The durable reader already follows this write. A second
+            // immediate read would race the private next-round receipt.
+            if(!socket.rounds)socket.reload();
             return true;
           }
           await refresh();
@@ -474,9 +568,21 @@ export function installPlayerTurns(context,rpc,socket){
       window[name]=async(...args)=>{
         localBusy++;
         try{
-          if(socket.waitForRender){
-            await socket.waitForRender();
-            if(!enabled()||!context.presented)return;
+          // An already versioned round or defence request can overtake
+          // a background read. Only the server may accept it under lock.
+          const roundEnd=socket.rounds&&name==='endCombatTurn'&&handed&&handed.active===args[1]&&
+            handed.round===activeCombat?.round_number&&combatActiveActor()?.id===args[1]&&
+            combatActiveActor()?.source_type==='monster'&&activeCombat.initiative?.order?.length===2&&
+            activeCombat.initiative.order[1]===args[1]&&!combatAllEnemiesDefeated(combatants);
+          const priorityGuard=socket.duel&&name==='chooseCombatParry'&&args[2]==='weapon:npc-weapon-0'&&
+            lastDecision?.next==='defend'&&lastDecision.cue.trialRoll===args[1]&&lastDecision.target===args[0];
+          if(socket.waitForRender&&!roundEnd&&!priorityGuard)await socket.waitForRender();
+          if(socket.waitForRender&&(!enabled()||!context.presented))return;
+          if(socket.rounds&&name==='endCombatTurn'){
+            const actor=combatActiveActor();
+            if(actor?.id===args[1]&&actor.source_type==='monster'&&activeCombat.initiative?.order?.length===2&&
+               activeCombat.initiative.order[1]===actor.id&&!combatAllEnemiesDefeated(combatants))
+              return await endRound(actor,original,args);
           }
           if(socket.duel&&name==='chooseCombatParry'&&args[2]==='weapon:npc-weapon-0'){
             const pending=combatPendingParryOpportunity();
@@ -487,16 +593,19 @@ export function installPlayerTurns(context,rpc,socket){
               return;
             }
           }
+          // Never send a bypassed choice through an unversioned path if
+          // the pending opportunity disappeared during reconciliation.
+          if(priorityGuard||roundEnd)return;
           return await original(...args);
         }finally{localBusy--;}
       };
     }
   }
   function stop(){
-    lastDecision=null;draft?.clear();wakeDecision?.();epoch++;checkingTurn=0;started=false;state=null;loadedBoard=null;reading=null;again=false;
+    handed=null;lastDecision=null;draft?.clear();wakeDecision?.();epoch++;checkingTurn=0;started=false;state=null;loadedBoard=null;reading=null;again=false;
     clearInterval(timer);close?.();close=null;
   }
-  const api={can,owns,paint,refresh,stop,
+  const api={can,owns,paint,refresh,stop,receiveRound,
     decision:change=>applyDecision(change),get revision(){return receiptEpoch;},resolvingDefense,draftFor:draft?.get,discardDraft:draft?.clear,keepOrigin:!gm&&socket.serverStep,adjacentOnly:!gm&&socket.serverStep&&!shortRoutes,shortRoutes,
     get deciding(){return working||localBusy>0;},
     accept:next=>read(epoch,false,next),get version(){return state?.version;},get summons(){return state?.summons||[];},

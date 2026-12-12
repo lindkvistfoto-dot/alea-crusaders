@@ -103,3 +103,33 @@ Avgränsningarna är avsiktliga. SL:s egna beslut, andra val och komplexa regler
 `receipt.sql` krävs också för klientens fjärde provnyckel. Installerad i DEV som `20261212104303_kandra_dev_player_board_receipt` efter isolerat prov och återställd transaktion. Funktionen `kandra_decide_board` körs med spelarens egna behörigheter och anropar samma regelkontroll och den befintliga filtrerade läsaren. Saknas det bekräftade slaget i den behöriga vyn återställs hela valet. Kvittot omfattar inga SL-data. Återanvändning av begärans id ger enbart bekräftelse på att handlingen redan sparats.
 
 Kontrollera att samma spelplansversion visas en gång. Vid byte av strid, ändrad figurlista, pågående hämtning eller nyare signal behövs en aktuell separat hämtning. Ta aldrig en utebliven nätverksbekräftelse som tillstånd att slå om.
+
+## SL:s försvar och två deltagare i nästa rond
+
+Detta är en senare, separat utökning av tidsprovet. I DEV ersatte `20261212121248_kandra_dev_guard_decision` beslutsfunktionen i `decision.sql`. Därefter ersatte `20261212125344_kandra_dev_two_actor_round` enbart `private.kandra_end_turn(uuid,uuid,uuid,text)` i `handoff.sql`. De publika ingångarna finns redan. Filerna i grenen visar samlad kod för en ny isolerad installation. Kör inte om dem på befintlig DEV.
+
+1. Använd en tidsbegränsad kopia, separat test-SL och testmagikern. Låt två synliga deltagare stå intill varandra på ett tomt, helt visat golv. Provhjälten har SMI 18 och vakten SMI 5. Skillnaden gör att turordningen aldrig blir oavgjord. En dold åskådare får varken delta i initiativet eller visas för spelaren.
+2. Sätt alla sex nycklar för samma strids-id i båda profilerna före öppning. De heter `alea:kandra-step`, `alea:kandra-route`, `alea:kandra-tempo`, `alea:kandra-roll`, `alea:kandra-duel` och `alea:kandra-round`.
+3. Låt spelaren bekräfta ett närstridsval. SL kan välja vaktens enkla parering. Servern sparar försvar, eventuell träff, skada och KP i samma transaktion. Vid fummel stannar provet för SL:s bedömning. Mät från verkligt klick till första bildrutan med rullande slag i varje vy.
+4. Avsluta spelarens drag. Mät tills SL kan agera för vakten. Kör sedan `await Promise.all([player,gm].map(armRound))` från `scripts/kandra/round-timing.mjs` i två synliga Playwright-ramar på samma dator. Klicka en gång på Avsluta drag som SL. Läs `await readRound(player,gm)` när båda visar nästa initiativ och spelaren har reglagen. Sparat initiativ, poäng, logg och ångralägen kommer från samma transaktion. En vanlig turmarkör kan aldrig ge spelaren kontroll. Kravet gäller den långsammaste vyn och reglagen för varje klick. Verktyget jämför också tärningarna och rapporterar skillnaden mellan vyerna.
+5. Kontrollera att ett omskick med samma id bara ger kvitto. Avsluta striden och kontrollera rapport, antal turer och att beslutskön är tom. Stäng tidsprovet med `enable=false`, rensa alla sex nycklar och ladda om. Historik och kvitton ska bevaras.
+
+### Kontrollerade mätningar den 12 december 2026
+
+Lokalt DEV-bygge med två Chromium-profiler på samma värd mot riktig DEV-databas och Realtime. Första bildruta avser synlig initiativlista eller tärningskort under slaget. Mätningen säger inget om en fysisk bildskärms fördröjning. Den avsiktliga sluttiden för animationen räknas separat.
+
+| Från klick till mätpunkt | Antal | Inom 300 ms | Min–max i ms |
+| --- | ---: | ---: | ---: |
+| Före samlat rondbyte, spelaren kan agera | 3 | 0 | 1 929–2 552 |
+| Rond 34–48, båda ser initiativ och spelaren kan agera | 15 | 9 | 185–507 |
+| Spelaren avslutar sitt drag, SL kan avsluta vaktens drag | 15 | 0 | 401–946 |
+| Spelaren bekräftar attack, båda visar slaget | 4 | 0 | 331–455 |
+| SL väljer försvar, båda visar slaget | 4 | 1 | 242–474 |
+
+Median till spelarens reglage gick från 2 494 till 259 ms. Båda fick samma tärningar i alla 15 rondbyten. Skillnaden mellan vyerna var 6–68 ms. De första sex bytena hade längre pauser mellan besluten, fyra följde på attack och försvar och fem kontrollerades även med mätverktyget. Den långsammaste pareringen hade 421 ms hos API:ts ursprungstjänst, varav 315 ms i bakomliggande tjänst. De tiderna överlappar. Enstaka snabbare körningar uppfyller inte kravet för hela striden.
+
+SL:s vy fick tidigare en tom figurlista vid omläsning över 60 indikatorrader. Samläsningen använder nu samma 60 loggrader och 500 indikatorrader per sida som den ordinarie läsaren. En full indikatorsida kräver sidindelad läsning. Inget sådant bortfall sågs under de sista 15 bytena. Provstriden avslutades i rond 48 med 96 initiativslag, 94 avslutade drag och tom beslutskö. SL såg rapporten. Den fristående ramen frågade efter turstatus efter avslut och fick 403. Skyddet mot fortsatta frågor har separat klienttest. Återgång till utforskning i ordinarie värdsida, ljud, ERF, full fummelkedja och prov på två fysiska enheter återstår.
+
+### Kontroll av DEV-historik
+
+`check-history.sql` läser endast versionsnummer, namn och kontrollsummor för de åtta registrerade operatörsstegen. Alla åtta matchade i DEV vid avstängning. De ligger utanför `supabase/migrations`. Skillnaden kan stoppa automatisk migrering till DEV även när klientens kontroller är gröna. Kontrollskriptet ändrar ingen historik och löser inte den skillnaden. Ingen operatörsfil ska köras i LIVE.

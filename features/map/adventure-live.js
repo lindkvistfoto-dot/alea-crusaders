@@ -113,7 +113,7 @@ export function liveReader({read,deliver,reload,available,wake,ready=()=>true}){
     stop(){gate.reset();markers.clear();latestTurn=-Infinity;generation++;started=busy=again=false;cursor=state=null;}};
 }
 
-export function encounterStream({id,read,deliver,reload,available,token,url,key,user,status,ready,turn,decision}){
+export function encounterStream({id,read,deliver,reload,available,token,url,key,user,status,ready,turn,decision,round}){
   // The push, log trigger and row signal often describe one transaction.
   // Never delay painting. Collapse only the subsequent authoritative reads.
   let pending,timer,close,running=false;
@@ -137,7 +137,7 @@ export function encounterStream({id,read,deliver,reload,available,token,url,key,
       running=true;schedule();
       close?.();
       if(user?.()&&token())try{
-        close=directChannel({url,key,token,user,id,status,turn,decision,receive:reader.push,reconcile:reader.refresh});
+        close=directChannel({url,key,token,user,id,status,turn,decision,round,receive:reader.push,reconcile:reader.refresh});
       }catch{status?.('FALLBACK');}
       socket.start();
       await reader.start();

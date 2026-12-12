@@ -148,7 +148,7 @@ it('keeps GM-only data in a scoped GM read and preserves the split between log, 
 });
 it('requests a full reload for changes of scope, incomplete or potentially truncated results',async()=>{
   for(const change of [{map_id:'x'},{session_id:'x'},{campaign_id:'x'},{id:'x'},{status:'paused'},
-    {round_number:4},{actors:[]},{log:Array(61).fill({})},{indicators:Array(60).fill({})},{actions:Array(60).fill({})},{triggers:null},{ammo:undefined},{effects:[{}]},{areas:[{}]}]){
+    {round_number:4},{actors:[]},{log:Array(61).fill({})},{indicators:Array(500).fill({})},{actions:Array(60).fill({})},{triggers:null},{ammo:undefined},{effects:[{}]},{areas:[{}]}]){
     expect(await readGmStepBoard(async()=>[{...board,...change}],gm,fight)).toBeNull();
   }
   expect(await readGmStepBoard(async()=>[],gm,fight)).toBeNull();
@@ -481,7 +481,7 @@ it('uses only one scoped decision snapshot and fetches again on a newer signal, 
 
 it('keeps the normal 60-line log window through an entire encounter, without truncating older damage',async()=>{
   const log=Array.from({length:60},(_,i)=>({id:119-i}));
-  const indicators=[{id:2,phase:'damage'}];
+  const indicators=[{id:2,phase:'damage'},...Array.from({length:498},(_,i)=>({id:i+3,event_type:'turn_end'}))];
   for(const boundary of [null,'initiative','completed']){
     const row={...board,indicators,log};
     if(boundary==='completed')row.status='completed';
@@ -489,10 +489,104 @@ it('keeps the normal 60-line log window through an entire encounter, without tru
       initiative:{status:'pending'},phase:'initiative'});
     const result=await readGmStepBoard(async path=>{
       expect(path).toContain('log.order=created_at.desc,id.desc&log.limit=60');
-      expect(path).toContain('indicators.id=gt.0&indicators.order=id.asc');
+      expect(path).toContain('indicators.id=gt.0&indicators.order=id.asc&indicators.limit=500');
       return [row];
     },gm,fight,boundary);
     expect(result.log).toEqual(log);
     expect(result.indicators).toEqual(indicators);
   }
+});
+
+it('accepts a round only for the same visible actors, source version, initiative values and active turn',async()=>{
+  const {roundTrial,roundResult,nextRound}=await import('../features/map/kandra-round.js');
+  const g={id:'g',source_type:'monster',state:{smi:5},status:'active',visible_to_players:true};
+  const p={id:'a',source_type:'character',state:{smi:18},status:'active',visible_to_players:true};
+  const live={...fight,active_actor_id:'g',phase:'movement'};
+  const change={fight:'f',previous:'g',active:'a',round:4,before:'v1',version:'v2',board:'fresh',dice:[
+    {combatant_id:'a',smi:18,die:1,total:19,rank:1},{combatant_id:'g',smi:5,die:10,total:15,rank:2}]};
+  const result=(mod={},actors=[g,p],v='v1')=>roundResult({...change,...mod},live,actors,v);
+  expect(result().order).toEqual(['a','g']);
+  for(const mod of [{active:'g'},{previous:'a'},{round:3},{version:'v1'},{fight:'other'},{before:'wrong'},
+    {dice:[change.dice[0],change.dice[0]]},{dice:[{...change.dice[0],die:11,total:29},change.dice[1]]},
+    {dice:[{...change.dice[0],total:42},change.dice[1]]}])expect(result(mod)).toBeUndefined();
+  expect(result({},[p,{...g,visible_to_players:false}])).toBeUndefined();
+  expect(result({},[p,g],'v2')).toBeUndefined();
+  const turn={active:'a',round:4,version:'v2',board:'fresh',busy:false};
+  const rpc=vi.fn(async(_,{request_id})=>({id:request_id,change,turn,repeated:false}));
+  expect(await nextRound(rpc,'f','g','v1')).toEqual(change);
+  expect(rpc.mock.calls[0][1]).toEqual({f:'f',actor:'g',version:'v1',request_id:expect.any(String)});
+  rpc.mockImplementationOnce(async(_,{request_id})=>({id:request_id,fallback:true}));
+  expect(await nextRound(rpc,'f','g','v1')).toBeNull();
+  rpc.mockImplementationOnce(async(_,{request_id})=>({id:request_id,repeated:true}));
+  await expect(nextRound(rpc,'f','g','v1')).rejects.toThrow();
+  expect(rpc).toHaveBeenCalledTimes(3);
+  vi.stubGlobal('window',{sessionStorage:{getItem:k=>k==='alea:kandra-round'?'f':null}});
+  try{
+    expect(roundTrial('f',true)).toBe(true);
+    expect(roundTrial('other',true)).toBe(false);
+    expect(roundTrial('f',false)).toBe(false);
+  }finally{vi.unstubAllGlobals();}
+});
+it('requires a committed checkpoint on the first authorised GM reload of a new round',async()=>{
+  const written={...board,round_number:4,phase:'movement',initiative:{status:'resolved',order:['a']},
+    settings:{turn_undo_current:{actor_id:'a',round_number:4}}};
+  const read=async()=>[written];
+  expect(await readGmStepBoard(read,gm,fight)).toBeNull();
+  expect((await readGmStepBoard(read,gm,fight,'resolved')).fight.round_number).toBe(4);
+  written.settings.turn_undo_current.round_number=3;
+  expect(await readGmStepBoard(read,gm,fight,'resolved')).toBeNull();
+});
+
+it('measures the slower view and the first usable control without accepting partial or mismatched rolls',async()=>{
+  const {roundTiming}=await import('../scripts/kandra/round-timing.mjs');
+  const g={gm:true,fight:'f',round:8,click:1000,first:1299,dice:[['a',1],['b',10]]};
+  const p={...g,gm:false,click:null,first:1220,ready:1300};
+  expect(roundTiming(p,g)).toEqual({round:9,gmMs:299,playerMs:220,readyMs:300,skewMs:79,pass:true});
+  expect(roundTiming({...p,ready:1300.1},g).pass).toBe(false);
+  expect(roundTiming(p,{...g,first:1301}).pass).toBe(false);
+  for(const mod of [{invalid:true},{round:9},{fight:'other'},{first:999},{ready:null},{dice:[['b',10],['a',1]]}]){
+    expect(()=>roundTiming({...p,...mod},g)).toThrow();
+  }
+});
+
+it('applies a confirmed failed guard once and only against the matching visible, owned attack',async()=>{
+  const {projectDecision}=await import('../features/map/kandra-duel.js');
+  const hero={...actor,status:'active',visible_to_players:true,source_type:'character'};
+  const guard={id:'g',q:4,r:4,current_kp:3,status:'active',visible_to_players:true,source_type:'monster'};
+  const attack={id:'attack-1',round_number:3,status:'resolved',action_type:'attack',combatant_id:'a',
+    target_combatant_id:'g',result:{awaiting_parry:true,hit_resolved:false}};
+  const opt={fight:{...fight,phase:'movement'},actors:[hero,guard],actions:[attack],gm:false,version:'v1',owned:['a']};
+  const event={fight:'f',round:3,active:'a',actor:'g',target:'a',reaction:'attack-1',sequence:1,before:'v1',
+    version:'v2',board:'state',source:{},lossId:8,next:'resume',q:4,r:4,x:3,y:4,
+    cue:{trialRoll:'parry-1',kind:'parry',faces:[[20,19]],stage:'result',outcome:'fail',bodyFace:9,damageFace:4},
+    result:{roll:19,outcome:'fail',success:false,reaction_to_action_id:'attack-1'}};
+  const result=projectDecision(event,opt);
+  expect(result).toMatchObject({unit:guard,loss:3,hp:0});
+  expect(result.actions[1].result).toMatchObject({hit_resolved:true,awaiting_parry:false,parry_decision:'failed'});
+  expect(guard.current_kp).toBe(3);
+  expect(attack.result.hit_resolved).toBe(false);
+  for(const mod of [{version:'v2'},{owned:[]},{actions:result.actions},{actors:[hero,{...guard,visible_to_players:false}]}])
+    expect(projectDecision(event,{...opt,...mod})).toBeUndefined();
+  for(const mod of [{x:5},{lossId:null},{reaction:'another'},{round:4},{cue:{...event.cue,damageFace:5}}])
+    expect(projectDecision({...event,...mod},opt)).toBeUndefined();
+});
+
+it('allows the initial trial read but stops turn polling after the board closes',async()=>{
+  vi.stubGlobal('window',{addEventListener:vi.fn()});
+  vi.stubGlobal('document',{querySelector:()=>null});
+  vi.stubGlobal('activeCombat',null);
+  const rpc=vi.fn(async()=>({owned:['a'],active:'a',summons:[],round:1,version:'v',board:'state'}));
+  const turns=installPlayerTurns({id:'f',active:true,gm:false},rpc,{duel:true});
+  try{
+    await turns.start();
+    expect(rpc).toHaveBeenCalledOnce();
+    vi.stubGlobal('activeCombat',{...fight,status:'active'});
+    await turns.refresh();
+    expect(rpc).toHaveBeenCalledTimes(2);
+    vi.stubGlobal('activeCombat',{...fight,status:'completed'});
+    await turns.refresh();
+    vi.stubGlobal('activeCombat',null);
+    await turns.refresh();
+    expect(rpc).toHaveBeenCalledTimes(2);
+  }finally{turns.stop();vi.unstubAllGlobals();}
 });

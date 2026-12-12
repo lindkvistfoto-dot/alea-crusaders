@@ -829,7 +829,13 @@ function combatPresentRecordedInitiative(entries,results){
  }
  const play=window.aleaPlayRecordedInitiative;
  if(reduced||typeof play!=='function')fallback();
- else Promise.resolve().then(()=>play(stage,results.map(result=>result.die),entries.map(entry=>entry.color))).then(showResults).catch(fallback);
+ else{
+  // Give the committed turn, legend and controls a frame before starting
+  // a new WebGL context. Never revive a superseded roll.
+  const start=()=>{if(stage.isConnected)Promise.resolve().then(()=>play(stage,results.map(result=>result.die),entries.map(entry=>entry.color))).then(showResults).catch(fallback);};
+  if(window.aleaDuelFrame)requestAnimationFrame(()=>setTimeout(start,0));
+  else start();
+ }
  return true
 }
 function combatHideInitiativeLegend(){
@@ -3276,7 +3282,8 @@ async function loadActiveCombat(combatId=null,{preserveSelectedTarget=false,gmSt
   if(current===activeCombat&&board){gmStepBoard=board;combatId=current.id;}
  }
  const selectedTargetBeforeLoad=combatSelectedTargetId;
- const retain=window.aleaReadEncounterBoard&&combatId&&activeCombat?.id===combatId&&activeCombat.campaign_id===centralCampaignId;
+ const retain=(window.aleaReadEncounterBoard||(window.aleaDuelFrame&&window.aleaReadRouteBoard))&&
+   combatId&&activeCombat?.id===combatId&&activeCombat.campaign_id===centralCampaignId;
  const previous=retain?{activeCombat,combatants,combatHexes,combatBattlefieldObjects,combatHexTriggers,combatActions,combatLogRows,combatActiveEffects,combatAreaEffects,combatSelectedTargetId,combatRuntimeMapUrl,combatRuntimeMapMeta,combatRuntimeMapError,combatIndicatorSnapshot}:null;
  const reset=()=>{activeCombat=null;combatants=[];combatHexes=[];combatBattlefieldObjects=[];combatHexTriggers=[];combatActions=[];combatLogRows=[];combatActiveEffects=[];combatAreaEffects=[];combatSelectedTargetId=null;combatRuntimeMapUrl='';combatRuntimeMapMeta=null;combatRuntimeMapError='';};
  if(!retain)reset();

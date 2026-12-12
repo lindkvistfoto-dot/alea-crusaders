@@ -511,3 +511,68 @@ it('uses authenticated grants, updates the shared figure and emits only once acr
   expect((await db.query('select * from cues')).rows).toEqual([{actor:player,kind:'move',path:[[3,5],[4,5]]}]);
   expect(await state()).not.toBe(version);
 });
+
+it('ends only the test guard turn, commits initiative once, and never sends the hidden spectator or undo state',async()=>{
+  await decisionSetup();
+  try{
+    await db.exec(`
+      insert into campaign_members values ('${fight}','${sl}','gm');
+      create schema if not exists realtime;
+      create table deliveries(payload jsonb,kind text,channel text);
+      create function realtime.send(jsonb,text,text,boolean) returns void language sql
+        as $$insert into public.deliveries values ($1,$2,$3)$$;
+      alter table combat_instances add initiative jsonb;
+      alter table combatants add current_psy int,add sort_order int,add action_plan jsonb;
+      create table combat_area_events(id bigint,combat_id uuid);
+      update combatants set state=state||jsonb_build_object('smi',case when id='${player}' then 18 else 5 end),movement_remaining=2;
+      insert into combatants(id,combat_id,campaign_id,q,r,status,current_kp,name_snapshot,state,visible_to_players,source_type)
+        values('${other}','${fight}','${fight}',8,5,'active',10,'Dold','{}',false,'monster');
+      update combat_instances set initiative='{"status":"resolved","order":["${player}","${guard}"]}';
+    `);
+    const call=async(v,n=id(64),actor=guard)=>(await row('select public.kandra_end_turn($1,$2,$3,$4) as reply',[fight,actor,n,v])).reply;
+    const first=await call(await state(),id(63),player);
+    expect(first.turn.active).toBe(guard);
+    const v=first.turn.version;
+    async function deny(stmt,version=v){
+      await db.exec('savepoint wrong;'+stmt);
+      await expect(call(version)).rejects.toThrow('Turbytet');
+      await db.exec('rollback to wrong');
+    }
+    await deny('set role authenticated');
+    await db.exec(`set fixture.uid='${sl}'`);
+    await deny("delete from campaign_members where role='gm'");
+    await deny("update characters set owner_id=null");
+    await deny('set role authenticated','0'.repeat(32));
+    await deny("alter table private.kandra_step_trials add check(not receipts ? '"+id(64)+"')");
+    expect((await row('select count(*)::int as n from combat_log')).n).toBe(1);
+    expect((await row('select count(*)::int as n from deliveries')).n).toBe(1);
+    await db.exec("savepoint effects;insert into combat_area_effects(combat_id) values ('"+fight+"')");
+    expect((await call(v)).fallback).toBe(true);
+    await db.exec('rollback to effects;set role authenticated');
+    const advanced=await call(v);
+    expect(advanced.turn.round).toBe(3);
+    expect(advanced.change).toMatchObject({before:v,active:player,round:3,previous:guard,version:advanced.turn.version});
+    expect(await call(v)).toEqual({id:id(64),repeated:true});
+    await db.exec('reset role');
+    const {settings,initiative}=await row('select settings,initiative from combat_instances');
+    expect(settings.turn_undo_last.actor_id).toBe(guard);
+    expect(settings.turn_undo_current).toMatchObject({actor_id:player,round_number:3,initiative});
+    expect(initiative.order).toEqual([player,guard]);
+    const changes=(await db.query('select * from deliveries')).rows;
+    expect(changes).toHaveLength(2);
+    const delivery=changes.find(r=>r.channel.endsWith(':'+player));
+    expect(delivery.kind).toBe('kandra-round');
+    expect(delivery.payload).toEqual(advanced.change);
+    for(const secret of [other,'Dold','undo','name','owned','current_kp'])expect(JSON.stringify(changes)).not.toContain(secret);
+    const logs=(await db.query("select * from combat_log where event_type='initiative' order by id")).rows;
+    expect(logs).toHaveLength(2);
+    for(const [j,d] of advanced.change.dice.entries()){
+      expect(logs[j].details.die).toBe(d.die);
+      expect(d.total).toBe(d.die+d.smi);
+      expect(d.die).toBeGreaterThanOrEqual(1);
+      expect(d.die).toBeLessThanOrEqual(10);
+      expect(initiative.results[j]).toMatchObject(d);
+    }
+    expect((await row("select count(*)::int as n from combatants where visible_to_players and movement_remaining=movement_max")).n).toBe(2);
+  }finally{await db.exec('rollback');}
+});
