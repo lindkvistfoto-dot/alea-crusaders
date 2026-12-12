@@ -1,3 +1,4 @@
+import {rollBoards,sharedRoll,submitRoll,rollTrial} from '../features/map/kandra-roll.js';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 import {attackDraft,defenseInProgress,submitHandoff,tempoTrial} from '../features/map/kandra-tempo.js';
@@ -404,4 +405,76 @@ it('stages both checkpoints for the first owner without exposing a half-written 
   expect(stage()).toBeNull();
   globals.activeCombat={...current};
   expect(()=>finish([{id:12}],[])).toThrow();
+});
+
+const cue={trialRoll:'id1',stage:'result',kind:'melee',faces:[[20,2]],checkFace:8,outcome:'special'};
+it('requires a separate decision opt-in and accepts a matching server receipt without sending dice',async()=>{
+  vi.stubGlobal('window',{sessionStorage:{getItem:k=>k==='alea:kandra-roll'?'fight':null}});
+  try{
+    expect(rollTrial('fight',false)).toBe(false);
+    expect(rollTrial('other',true)).toBe(false);
+    expect(rollTrial('fight',true)).toBe(true);
+    const turn={board:'b',version:'fresh',owned:['player'],summons:[],busy:false};
+    const rpc=vi.fn(async(_,{request_id})=>({id:request_id,actor:'player',target:'npc',repeated:false,cue,turn}));
+    const choice={kind:'attack',draft:true,key:'test',fv:99,roll:1,damage:16};
+    const send=()=>submitRoll(rpc,'fight','player','npc','old',choice);
+    expect((await send()).turn).toEqual(turn);
+    expect(rpc.mock.calls[0]).toEqual(['kandra_decide',{actor:'player',opponent:'npc',choice:'attack',
+      f:'fight',item:'test',reaction:null,version:'old',request_id:expect.any(String)}]);
+    rpc.mockResolvedValueOnce({id:'stale',turn});
+    await expect(send()).rejects.toThrow('Slagkvittot');
+    expect(rpc).toHaveBeenCalledTimes(2);
+    await expect(submitRoll(rpc,'fight','player','npc','old',{kind:'parry',key:'test'})).rejects.toThrow();
+    expect(rpc).toHaveBeenCalledTimes(2);
+  }finally{vi.unstubAllGlobals();}
+});
+it('shows one real attack with confirmation despite HTTP, push and replay and never exposes a hidden actor',()=>{
+  vi.useFakeTimers();
+  try{
+    const rows=new Map([['a',{}],['b',{}]]),show=vi.fn(()=>true);
+    const presentation=sharedRoll({show,roster:()=>rows,reduced:()=>false});
+    const event={actor:'a',target:'b',data:cue};
+    expect(presentation.play({...event,target:'hidden'})).toBe(false);
+    expect(presentation.play(event)).toBe(true);
+    expect(presentation.play(event)).toBe(false);
+    expect(show.mock.calls[0][0].data.stage).toBe('rolling');
+    vi.advanceTimersByTime(280);
+    expect(show.mock.calls.map(([r])=>r.data.stage)).toEqual(['rolling','result','result','outcome']);
+    expect(show.mock.calls[2][0].data.faces).toEqual([[20,8]]);
+    expect(presentation.play(event)).toBe(false);
+    presentation.play({...event,data:{...cue,trialRoll:'next'}});
+    rows.delete('a');
+    vi.advanceTimersByTime(300);
+    expect(show).toHaveBeenCalledTimes(5);
+  }finally{vi.useRealTimers();}
+});
+it('presents a failed defence with the attacker as the source of damage and honours reduced motion',()=>{
+  const show=vi.fn(()=>true);
+  const p=sharedRoll({show,reduced:()=>true,roster:()=>new Map([['a',{}],['b',{}]])});
+  const data={...cue,kind:'parry',outcome:'fail',checkFace:null,faces:[[20,19]],bodyFace:7,bodyKey:'left_arm',damageFace:3};
+  expect(p.play({actor:'a',target:'b',data:{...data,damageFace:5}})).toBe(false);
+  expect(p.play({actor:'a',target:'b',data})).toBe(true);
+  expect(show.mock.calls.at(-1)[0]).toMatchObject({actor:'b',target:'a',data:{kind:'damage',faces:[[4,3]]}});
+});
+
+it('uses only one scoped decision snapshot and fetches again on a newer signal, new figures or busy reader',async()=>{
+  const boards=rollBoards();
+  const view={id:'f',key:'one',revision:4,figures:['b','c']};
+  const turn={active:'a',round:2,version:'v',owned:['a'],summons:[],busy:false,board:'state'};
+  const snapshot={fight:{id:'f',active_actor_id:'a',round_number:2,status:'active'},actions:[{id:cue.trialRoll}]};
+  const rpc=vi.fn(async(_,{request_id})=>({id:request_id,actor:'a',target:'b',repeated:false,
+    turn,cue,snapshot,stateRevision:5}));
+  const reply=await submitRoll(rpc,'f','a','b','old',{kind:'attack',draft:true,key:'test'},view);
+  expect(rpc.mock.calls[0]).toEqual(['kandra_decide_board',expect.objectContaining({figures:['b','c']})]);
+  expect(boards.apply(reply,view,view,boards.consume)).toBe(snapshot);
+  expect(boards.covers({state:5,turns:turn})).toBe(true);
+  expect(boards.covers({state:6,turns:turn})).toBe(false);
+  expect(boards.covers({state:5,turns:{version:'v2'}})).toBe(false);
+  expect(boards.consume()).toBeUndefined();
+  for(const diff of [{busy:true},{key:'new'},{revision:6},{id:'other'}]){
+    expect(boards.apply(reply,view,{...view,...diff},boards.consume)).toBeUndefined();
+  }
+  boards.apply(reply,view,view,()=>null);
+  expect(boards.consume()).toBeUndefined();
+  boards.clear();
 });

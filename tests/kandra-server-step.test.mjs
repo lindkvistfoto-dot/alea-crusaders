@@ -57,10 +57,165 @@ beforeAll(async()=>{
     insert into public.adventure_live_signals values ('${fight}',7);
     ${sql('ops/kandra/server-step/routes.sql')}
     ${sql('ops/kandra/server-step/handoff.sql')}
+    ${sql('ops/kandra/server-step/decision.sql')}
+    alter table adventure_live_signals add state_revision bigint default 8;
+    grant select on public.combat_instances, public.adventure_live_signals, public.combat_actions to authenticated;
+    -- Test the transaction boundary. The deployed player projection is tested separately in DEV.
+    create function public.encounter_board(uuid,uuid,uuid,uuid,text[],jsonb)
+      returns jsonb language sql stable security invoker as $$
+        select jsonb_build_object('reader',current_user,'fight',jsonb_build_object('id',$1),'actions',
+          array(select jsonb_build_object('id',id) from public.combat_actions where combat_id=$1 and 'npc'=any($5)))
+      $$;
+    ${sql('ops/kandra/server-step/receipt.sql')}
     insert into private.kandra_step_trials(fight,campaign,expires) values ('${fight}','${fight}',now()+interval '1 hour');
   `);
 },30000);
 afterAll(()=>db.close());
+const guard=id(27),decisionId=id(28),attackId=id(29);
+async function decisionSetup(defense=false,guardQ=4){
+  const active=defense?guard:player;
+  await db.exec(`begin;
+    alter table combatants add side text default 'heroes';
+    alter table combat_actions add campaign_id uuid,add combatant_id uuid,add phase text,add action_type text,
+      add slot_key text,add source_data jsonb,add target_combatant_id uuid,add sequence integer,add result jsonb,
+      add player_visible boolean,add created_by uuid,add updated_at timestamptz;
+    alter table combat_log add id bigserial,add campaign_id uuid,add round_number int,add phase text,add actor_id uuid,
+      add target_id uuid,add message text,add player_visible boolean;
+    update combatants set state='{"initiative_rank":1,"attack_profile":{"weapons":[{"fv":18,"damage":"1T4","name":"Hjältens slag"}]}}';
+    insert into combatants(id,combat_id,campaign_id,q,r,status,current_kp,movement_max,movement_remaining,
+      state,name_snapshot,side,source_type,source_id) values ('${guard}','${fight}','${fight}',${guardQ},5,'active',14,8,8,
+      '{"initiative_rank":2,"attack_profile":{"weapons":[{"fv":18,"damage":"1T4","name":"Vaktens slag"}]}}',
+      'Vakt','enemies','monster','${guard}');
+    update combat_instances set active_actor_id='${active}',settings=settings||
+      '{"position_scope":"battle","turn_undo_current":{"turn_start":true,"actor_id":"${active}","combat_id":"${fight}","round_number":2}}';
+  `);
+  if(defense)await db.exec(`insert into combat_actions(id,campaign_id,combat_id,combatant_id,target_combatant_id,
+    action_type,round_number,slot_key,status,player_visible,result) values
+    ('${attackId}','${fight}','${fight}','${guard}','${player}','attack',2,'primary','resolved',true,
+     '{"weapon_name":"Vaktens slag","weapon_key":"npc-weapon-0","attack_mode":"melee","success":true,"awaiting_parry":true,"hit_resolved":false,"outcome":"success"}')`);
+}
+async function decide(v,defense=false,nonce=decisionId,key){
+  return (await row('select public.kandra_decide($1,$2,$3,$4,$5,$6,$7,$8) as reply',
+    [fight,player,guard,nonce,v,defense?'parry':'attack',key??(defense?'weapon:':'')+'Hjältens slag',defense?attackId:null])).reply;
+}
+
+it('matches every first and confirmation die against the existing Expert rules for FV 1–19',async()=>{
+  const legacy=sql('legacy/app.js');
+  const code=legacy.slice(legacy.indexOf('function expertSkillSpecialMax('),legacy.indexOf('function skillSpecialMax('));
+  const resolve=new Function(code+`
+    return (fv,roll,extra)=>{
+      const ctx={target:fv,baseTarget:fv};
+      const first=expertSkillInitialResolution(ctx,roll);
+      const outcome=first.outcome||expertSkillConfirmationResolution({...ctx,skillConfirmKind:first.confirm},extra);
+      return [outcome,first.confirm?extra:null,['success','perfect','special'].includes(outcome)];
+    };`)();
+  const rolls=(await db.query('select fv,d,e,private.kandra_expert(fv,d,e) as r from generate_series(1,19) fv,generate_series(1,20) d,generate_series(1,20) e')).rows;
+  expect(rolls).toHaveLength(7600);
+  expect(rolls.filter(({fv,d,e,r})=>JSON.stringify([r.outcome,r.confirmation_roll,r.success])!==JSON.stringify(resolve(fv,d,e)))).toEqual([]);
+  expect(await row("select has_function_privilege('anon','public.kandra_decide(uuid,uuid,uuid,uuid,text,text,text,uuid)','EXECUTE') as allowed")).toEqual({allowed:false});
+  expect(await row("select has_function_privilege('authenticated','private.kandra_expert(int,int,int)','EXECUTE') as allowed")).toEqual({allowed:false});
+});
+
+it('projects a fresh board as the player in the same transaction, or rolls back the entire choice',async()=>{
+  await decisionSetup();
+  try{
+    const v=await state();
+    const send=async names=>(await row("select public.kandra_decide_board($1,$2,$3,$4,$5,'attack','Hjältens slag',null,$6) as result",
+      [fight,player,guard,decisionId,v,names])).result;
+    await db.exec('set role authenticated;savepoint empty_board');
+    await expect(send(['player','hidden'])).rejects.toThrow('synliga');
+    await db.exec('rollback to empty_board');
+    expect((await row('select count(*)::int as n from public.combat_actions')).n).toBe(0);
+    const result=await send(['player','npc']);
+    expect(result.snapshot.reader).toBe('authenticated');
+    expect(result.stateRevision).toBe(8);
+    expect(result.snapshot.actions).toEqual([{id:result.cue.trialRoll}]);
+    expect(await send(['player','npc'])).toEqual({id:decisionId,repeated:true});
+  }finally{await db.exec('rollback');}
+});
+
+it('commits one server roll and one private cue without a GM inbox or second roll',async()=>{
+  await decisionSetup();
+  try{
+    const v=await state();
+    await db.exec('set role authenticated');
+    const reply=await decide(v);
+    expect(reply.turn.version).not.toBe(v);
+    expect(reply.cue.kind).toBe('melee');
+    expect(await decide(v)).toEqual({id:decisionId,repeated:true});
+    await db.exec('reset role');
+    const {result}=await row("select result from combat_actions where action_type='attack'");
+    expect(result.roll).toBe(reply.cue.faces[0][1]);
+    expect(result.awaiting_parry).toBe(result.success);
+    expect(await row('select count(*)::int as n from combat_log')).toEqual({n:1});
+    expect(await row('select count(*)::int as n from cues')).toEqual({n:1});
+    expect(await row('select count(*)::int as n from private.adventure_turn_mail')).toEqual({n:0});
+    await expect(decide(await state(),false,id(74))).rejects.toThrow('Slaget');
+  }finally{await db.exec('rollback');}
+});
+
+it('rejects hidden, wrong, out-of-range, stale, over-budget and unsupported actions with no disclosure',async()=>{
+  for(const clause of [
+    "update combatants set visible_to_players=false where side='enemies'",
+    "far",
+    "update characters set owner_id=null",
+    "update private.kandra_step_trials set expires=now()",
+    "update combatants set movement_remaining=3 where side='heroes'",
+    "update combatants set flying=true",
+    "update combat_instances set status='paused'",
+    "update campaign_maps set fully_revealed=false",
+    "update combatants set state=jsonb_set(state,'{attack_profile,armor}','[1]')",
+    "insert into combat_area_effects(combat_id) values ('"+fight+"')",
+    "insert into combat_hexes values ('"+fight+"',4,5,'blocked','wall')",
+    "set fixture.uid='"+sl+"'","stale","item","reaction"]){
+    await decisionSetup(false,clause==='far'?7:4);
+    try{
+      if(!['item','stale','reaction','far'].includes(clause))await db.exec(clause);
+      const v=clause==='stale'||clause.startsWith('set fixture')||clause.includes('paused')||clause.includes('fully_revealed')?'0'.repeat(32):await state();
+      await db.exec('savepoint before_roll');
+      await expect(decide(v,clause==='reaction',decisionId,clause==='item'?'annat':undefined),clause).rejects.toThrow('Slaget');
+      await db.exec('rollback to before_roll');
+      expect(await row('select count(*)::int as n from combat_actions')).toEqual({n:0});
+      expect(await row('select count(*)::int as n from cues')).toEqual({n:0});
+    }finally{await db.exec('rollback');}
+  }
+});
+
+it('persists a parry once, including table B damage on failure, and rolls back a late error',async()=>{
+  // Force the internal die stream in the isolated database only. No test
+  // face or expected outcome is accepted in the public SQL signature.
+  for(const die of [8,19,20]){
+    await decisionSetup(true);
+    try{
+      await db.exec(`create or replace function private.kandra_expert(fv int,die int,extra int) returns jsonb
+        language sql as $$select '{"roll":${die},"fv":18,"outcome":"${die===8?'success':'fail'}","success":${die===8},"confirmation_roll":null}'::jsonb$$`);
+      const v=await state();
+      if(die===20){
+        await db.exec("alter table private.kandra_step_trials add check(receipts='{}'::jsonb);savepoint guarded");
+        await expect(decide(v,true)).rejects.toThrow('Slaget');
+        await db.exec('rollback to guarded');
+        expect(await state()).toBe(v);
+        expect(await row('select count(*)::int as n from combat_log')).toEqual({n:0});
+        expect(await row('select count(*)::int as n from cues')).toEqual({n:0});
+        expect(await row("select current_kp from combatants where side='heroes'")).toEqual({current_kp:12});
+        continue;
+      }
+      const reply=await decide(v,true);
+      expect(reply.cue.kind).toBe('parry');
+      expect(await decide(v,true)).toEqual({id:decisionId,repeated:true});
+      const {result}=await row("select result from combat_actions where action_type='attack'");
+      expect(result.hit_resolved).toBe(true);
+      expect(result.parry_decision).toBe(die===8?'parried':'failed');
+      if(die===19){
+        expect(result.hit_location.table).toBe('B');
+        expect(result.damage.net_damage).toBe(reply.cue.damageFace);
+        expect(await row("select current_kp from combatants where side='heroes'")).toEqual({current_kp:12-result.damage.net_damage});
+      }
+      expect(await row("select count(*)::int as n from combat_actions where action_type='parry'")).toEqual({n:1});
+    }finally{await db.exec('rollback');}
+  }
+});
+
 it('hands a same-round turn to the next visible actor once and preserves both undo positions',async()=>{
   const uid=id(20),hidden=id(21);
   const setup=`

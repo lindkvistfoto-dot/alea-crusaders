@@ -1,3 +1,4 @@
+import {rollBoards,rollTrial,sharedRoll} from './kandra-roll.js';
 import {tempoTrial} from './kandra-tempo.js';
 import {gmStepViewer,readGmStepBoard,stepTrial,routeTrial,nearbyEdges,nearbyPreview} from './kandra-step.js';
 import {frameReports,healthMonitor,mergeIndicators} from './encounter-health.js';
@@ -455,6 +456,7 @@ export async function enterEmbeddedEncounter(){
   const shortRoutes=routeTrial(context.id);
   if(shortRoutes)window.aleaRouteFrame=true;
   const tempo=tempoTrial(context.id,shortRoutes);
+  const serverRolls=rollTrial(context.id,tempo);
   if(tempo)window.aleaTempoFrame=true;
   if(tempo&&context.gm)window.aleaTempoIdentities=new Map();
   let confirmedRevision=0,lastMotion=0;
@@ -463,6 +465,17 @@ export async function enterEmbeddedEncounter(){
   const travel=liveTravel({reduced,motion:()=>context.motion,alignToCue:serverStep});
   const dice=liveDice(document.getElementById('combatDiceLayer'),reduced);
   let roster=new Map(),stream,refreshTimer,readyForLive=false;
+  const rollRoster=()=>context.gm?new Map(combatants.filter(a=>a.visible_to_players&&!a.state?.in_reserve&&
+    a.status!=='removed').map(a=>[a.id,a])):roster;
+  const presentation=serverRolls?sharedRoll({reduced,roster:rollRoster,show(event,rows){
+    combatPositionDiceLayer();
+    return dice.show(event,rows,combatDicePresentation);
+  }}):null;
+  function showRoll(event){
+    if(!presentation||event.fight!==context.id||!context.active||!context.presented||!readyForLive||
+       activeCombat?.id!==context.id||activeCombat.status!=='active'||document.hidden)return false;
+    return presentation.play(event);
+  }
   const reports=frameReports(),monitor=healthMonitor();
   let healthTimer,retryTimer,retries=0,refreshBoard=()=>{},generation=0,legacyUntil=0,lastCheck=0;
   // Count actual REST requests made by this frame, including retries.
@@ -482,7 +495,7 @@ export async function enterEmbeddedEncounter(){
   }
   function stopHealth(){
     viewer?.stop();nearby?.clear();edgeRequest++;
-    window.aleaTempoIdentities?.clear();
+    window.aleaTempoIdentities?.clear();presentation?.cancel();receipts?.clear();
     generation++;reports.board(false);clearInterval(healthTimer);clearTimeout(retryTimer);reports.fail();
     monitor.clear();publishHealth(true);
   }
@@ -528,18 +541,34 @@ export async function enterEmbeddedEncounter(){
     if(g)showTurnMarker(token,g.xPitch*(a.q+a.r/2)+g.offsetX,g.rowPitch*a.r+g.offsetY,g,performance.now()+1500);
     viewer?.handoff();
   }
+  let lastStateRevision,pendingRevision;
+  const receipts=serverRolls&&!context.gm?rollBoards():null;
+  let rollView,readRoll;
   const viewer=serverStep&&context.gm?gmStepViewer({
     travel,geometry:()=>combatRuntimeGeometry(),
     available:canReadStep,deciding:()=>shortRoutes&&turns.deciding,
     async changed(){
+      if(serverRolls){
+        // Decision writes change actions even if the encounter row did
+        // not change. Recover a dropped cue from the existing watermark.
+        const [signal]=await original('adventure_live_signals?encounter_id=eq.'+context.id+'&select=state_revision',{headers});
+        if(signal&&signal.state_revision!==lastStateRevision){
+          pendingRevision=signal.state_revision;
+          return true;
+        }
+      }
       const [fight]=await original('combat_instances?id=eq.'+context.id+'&select=updated_at',{headers});
       return fight&&fight.updated_at!==activeCombat?.updated_at;
     },
     async load(){
       const current=activeCombat;
       const gmStepBoard=await readRouteBoard(current);
-      if(canReadStep()&&current===activeCombat&&(!shortRoutes||!turns.deciding))
-        await loadActiveCombat(context.id,{preserveSelectedTarget:true,gmStepBoard});
+      if(canReadStep()&&current===activeCombat&&(!shortRoutes||!turns.deciding)){
+        const loaded=await loadActiveCombat(context.id,{preserveSelectedTarget:true,gmStepBoard});
+        if(loaded?.id===context.id&&loaded!==current&&pendingRevision!=null){
+          lastStateRevision=pendingRevision;pendingRevision=null;
+        }
+      }
     }
   }):null;
   if(viewer)window.aleaLiveBoardRendered=viewer.render;
@@ -556,7 +585,8 @@ export async function enterEmbeddedEncounter(){
   }
   const turns=installPlayerTurns(context,rpc,{
     warm:nearby?()=>requestAnimationFrame(warmNearby):null,
-    serverStep,shortRoutes,tempo,checkStep:viewer?.check,waitForRender:shortRoutes?viewer?.waitForRender:null,
+    rollView:()=>rollView?.(),readRoll:(reply,view)=>readRoll(reply,view),
+    serverStep,shortRoutes,tempo,serverRolls,showRoll,checkStep:viewer?.check,waitForRender:shortRoutes?viewer?.waitForRender:null,
     confirmRoute(result,actor,command){
       if(!shortRoutes||context.gm||!context.presented||!readyForLive||document.hidden||
          result.revision<lastMotion||result.revision<=confirmedRevision)return false;
@@ -565,7 +595,10 @@ export async function enterEmbeddedEncounter(){
       confirmedRevision=result.revision;
       return true;
     },
-    receive:e=>{monitor.cue(e);viewer?.cue(e);showGmHandoff(e);},receipt:monitor.receipt,status:monitor.status,healthy:()=>reports.healthy,reload:()=>refreshBoard(),
+    receive:e=>{
+      monitor.cue(e);viewer?.cue(e);showGmHandoff(e);
+      if(e.kind==='dice'&&e.data?.trialRoll&&showRoll(e))viewer?.handoff();
+    },receipt:monitor.receipt,status:monitor.status,healthy:()=>reports.healthy,reload:()=>refreshBoard(),
     url:SUPABASE_URL,key:SUPABASE_KEY,token:()=>supabaseSession?.access_token||'',user:()=>supabaseSession?.user?.id
   });
   if(context.gm){
@@ -594,12 +627,21 @@ export async function enterEmbeddedEncounter(){
       reports.board(false);reports.fail();clearTimeout(retryTimer);
       retryTimer=setTimeout(()=>{if(readyForLive&&context.active)refreshBoard();},Math.min(8000,500*2**Math.min(4,retries++)));
     };
+    let observedRevision;
+    if(receipts){
+      rollView=()=>{
+        const keys=figures();
+        return {id:context.id,figures:keys,key:JSON.stringify([generation,boardRead,keys]),
+          revision:observedRevision,busy:combatPlayerSyncBusy};
+      };
+      readRoll=(reply,view)=>receipts.apply(reply,view,rollView(),()=>combatPollPlayerView(true));
+    }
     window.aleaReadEncounterBoard=async id=>{
       if(id!==context.id||Date.now()<legacyUntil||!context.active)return null;
       const epoch=generation,serial=++boardRead,keys=figures(),oldRows=indicators;
       let board;
       try{
-        board=await rpc('encounter_board',{f:id,campaign:field('campaign_id'),game:field('session_id'),
+        board=receipts?.consume()??await rpc('encounter_board',{f:id,campaign:field('campaign_id'),game:field('session_id'),
           board_map:field('map_id'),figures:keys,known:tags});
       }catch(e){if(!fallback(e))throw e;legacyUntil=Date.now()+60000;return null;}
       if(serial!==boardRead)throw new DOMException('Nyare läsning pågår','AbortError');
@@ -629,6 +671,7 @@ export async function enterEmbeddedEncounter(){
           const batch=await rpc('encounter_sync',{f:context.id,after_revision:after,report:sent.report});
           if(epoch!==generation||!context.active)return null;
           if(batch?.turns){
+            observedRevision=batch.state;
             sent.finish(batch);
             if(readyForLive){
               if(!shortRoutes||beforeReceipt===confirmedRevision&&batch.revision>=confirmedRevision)
@@ -732,7 +775,13 @@ export async function enterEmbeddedEncounter(){
         }
         if(event.kind==='turn'&&event.data>=displayRound)pendingTurn={event,until:performance.now()+1500};
         if(event.kind==='loss'||event.kind==='turn')painted=directMarker(event);
+        if(event.kind==='dice'&&event.data?.trialRoll&&serverRolls){
+          // A receipt may already have presented this same roll.
+          if(showRoll({...event,fight:context.id}))trace.record(event,source,at);
+          return true;
+        }
         if(event.kind==='dice'){
+          presentation?.cancel();
           combatPositionDiceLayer();
           const d=event.data,actor=roster.get(event.actor),target=roster.get(event.target);
           if(['melee','ranged'].includes(d.kind)){
@@ -749,7 +798,10 @@ export async function enterEmbeddedEncounter(){
         if(painted)trace.record(event,source,at);
         return painted;
       },
-      reload(){if(!reports.healthy)void turns.refresh();refreshBoard();}
+      reload(batch){
+        if(!reports.healthy)void turns.refresh();
+        if(!receipts?.covers(batch))refreshBoard();
+      }
     });
     refreshBoard=()=>{
       if(refreshTimer)return;

@@ -86,7 +86,7 @@ export function liveReader({read,deliver,reload,available,wake,ready=()=>true}){
         if(cursor!==null&&!ready())return;
         if(cursor!==null){
           for(const event of batch.events)gate.accept(event,'read');
-          if(state!==batch.state)reload();
+          if(state!==batch.state)reload(batch);
         }
         cursor=batch.revision;state=batch.state;gate.commit(cursor);
       }while(again);

@@ -1,3 +1,4 @@
+import {submitRoll} from './kandra-roll.js';
 import {attackDraft,defenseInProgress,submitHandoff} from './kandra-tempo.js';
 import {adjacentPlan,submitStep,previewRoute,submitRoute,matchesRoute} from './kandra-step.js';
 import {directChannel} from './adventure-direct.js';
@@ -97,7 +98,10 @@ export function installPlayerTurns(context,rpc,socket){
   const owns=actor=>Boolean(enabled()&&actor&&state?.owned.includes(actor.id)&&
     activeCombat?.id===id&&Number(activeCombat.round_number)===state.round);
   const tempo=Boolean(socket.tempo&&socket.shortRoutes&&socket.serverStep);
-  const resolvingDefense=()=>tempo&&activeCombat?.id===id&&defenseInProgress(combatActions,activeCombat.round_number);
+  const serverRolls=Boolean(tempo&&socket.serverRolls);
+  const pendingFumble=()=>serverRolls&&activeCombat?.id===id&&combatActions.some(a=>a.round_number===activeCombat.round_number&&
+    a.action_type==='attack'&&a.status==='resolved'&&a.result?.trial_fumble_pending===true);
+  const resolvingDefense=()=>tempo&&activeCombat?.id===id&&(pendingFumble()||defenseInProgress(combatActions,activeCombat.round_number));
   const can=actor=>owns(actor)&&!resolvingDefense()&&actor.id===state.active&&!state.busy&&!working&&!checkingTurn;
   const draft=tempo&&!gm?attackDraft({version:()=>state?.version,allowed:can,send}):null;
   const busy=()=>working||checkingTurn>0||state?.busy;
@@ -115,7 +119,7 @@ export function installPlayerTurns(context,rpc,socket){
     const turn=reacting?'Din reaktion':parry||counter?'Inväntar försvar':
       resolvingDefense()?'Försvar avgörs …':
       owns(actor)&&actor.id===state.active?'Din tur · '+actor.name_snapshot:'';
-    label.textContent=message||(gm?(working?'Genomför spelarens handling …':''):
+    label.textContent=pendingFumble()?'Fummel · pausa provet för SL:s fummeltabell.':message||(gm?(working?'Genomför spelarens handling …':''):
       !state?'Spelarstyrning saknar kontakt. SL kan fortfarande spela.':
       busy()?'Väntar på stridsvyn hos SL …':turn);
     label.hidden=!label.textContent;
@@ -266,6 +270,35 @@ export function installPlayerTurns(context,rpc,socket){
     const generation=epoch,version=state.version;
     working=true;message='';paint();
     try{
+      if(serverRolls&&who.source_type==='character'&&
+         (command.kind==='attack'&&command.draft===true||command.kind==='parry'&&command.consent==null&&command.key?.startsWith('weapon:'))){
+        const pending=command.kind==='parry'?combatPendingParryOpportunity():null;
+        const opponent=pending?.attacker.id??command.target;
+        if(command.kind==='parry'&&(pending?.defender.id!==actor||pending.attack.id!==command.action))return false;
+        message='Servern kontrollerar slaget …';paint();
+        const view=socket.rollView?.();
+        const reply=await submitRoll(rpc,id,actor,opponent,version,command,view);
+        if(!enabled()||epoch!==generation||activeCombat?.id!==id)return false;
+        message='';
+        if(!reply){await refresh();return false;}
+        if(reply.turn.round===activeCombat.round_number&&reply.turn.active===activeCombat.active_actor_id){
+          socket.showRoll({kind:'dice',fight:id,actor,target:opponent,data:reply.cue});
+        }
+        // A roll can change eligibility, health and pending reactions.
+        // Never unlock based on a presentation cue alone.
+        combatSelectedTargetId=null;combatCloseRowActionMenu();
+        if(state?.version===version){
+          receiptEpoch++;
+          state=reply.turn;
+          if(view)await socket.readRoll(reply,view);
+          else await combatPollPlayerView(true);
+          await waitForBoard(generation);
+          if(state===reply.turn&&combatActions.some(a=>a.id===reply.cue.trialRoll))
+            loadedBoard=state.board+'/'+state.summons.join(',');
+          else await refresh();
+        }else await refresh();
+        return enabled()&&epoch===generation;
+      }
       if(tempo&&command.kind==='end'&&who.source_type==='character'){
         message='Avslutar turen …';paint();
         const reply=await submitHandoff(rpc,id,actor,version);

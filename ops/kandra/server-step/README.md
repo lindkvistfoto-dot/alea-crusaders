@@ -87,3 +87,19 @@ Stäng tidsprovet enligt ovan. Rensa alla tre sessionsnycklarna och öppna strid
 Efter ett sparat rondbyte får SL hämta nästa ronds väntande initiativ i en samlad läsning. Endast nästa rond utan aktiv figur eller försvarare godtas. Efter bekräftat avslut kan SL hämta den avslutade striden parallellt med uppdateringen av rollpersonernas ammunition. Vid effekter, avkortat svar eller okänd status används full läsning. Den sparade rapporten bygger fortfarande på hela historiken. Separera tiden tills initiativet börjar visas från tiden tills första figurens reglage fungerar.
 
 I det enkla provet förbereder SL båda ångralägena innan första figuren i en ny rond aktiveras. Den sista uppdateringen av stridsraden sätter initiativ, figur och ångralägen tillsammans. Figuruppdateringar och logginlägg görs fortfarande separat. Avbryt vid fel, kontrollera sparat läge och skicka aldrig om ett okänt utfall automatiskt. Prova att öppna och stänga målvalet direkt när turen blir tillgänglig och sedan avsluta turen. Kontrollera versionsavslag, antal loggrader och båda ångralägena.
+
+## Spelarens beslut direkt på servern
+
+Valfri DEV-utökning efter `handoff.sql`. Operatörsskriptet `decision.sql` installerades som `20261212103324_kandra_dev_player_decision` efter isolerade tester och en återställd transaktion i DEV. Kör det aldrig i LIVE eller igen där det redan finns. Inga nya tabeller eller automatiska produktmigrationer ingår.
+
+Sätt också `sessionStorage.setItem('alea:kandra-roll', fightId)` för samma isolerade prov i båda profilerna. Servern medger bara testspelarens egen figur i ett tidsaktiverat prov, en synlig angränsande motståndare, ett entydigt närstridsval och försvar med samma sorts val. Testprofilen är en obepansrad humanoid utan effekter, med ett enkelt FV 1–19 och 1T4. Kartan ska vara helt visad utan särskilda hinder och hela rörelsen inom halvrörelse. Använd inga aktiva kampanjer.
+
+Ett bekräftat val ger en logg, ett kvitto och en privat slaghändelse i samma transaktion. Vid misslyckad parering gäller tabell B och skadan sparas tillsammans med utfallet. Testa ett återanvänt begärande-id, avstängd SL-hantering, dold motståndare, inaktuell version och ett sent fel. Jämför samma händelse i båda profilerna och mät även när försvarsvalet verkligen går att göra. Ingen aktivering av nästa val får bygga enbart på animationen.
+
+Avgränsningarna är avsiktliga. SL:s egna beslut, andra val och komplexa regler ligger kvar i ordinarie klient. Ett nekat eller osäkert serverbeslut får aldrig skickas automatiskt vidare. ERF delas inte ut i provet. Vid ett attackfummel sparas utfallet och turen spärras för manuell granskning av fummeltabellen. Fortsätt inte detta prov som om fummelkedjan vore avgjord. Avsluta tidsprovet enligt ovan och rensa den fjärde sessionsnyckeln tillsammans med övriga provnycklar.
+
+### Spelplan tillsammans med slagkvittot
+
+`receipt.sql` krävs också för klientens fjärde provnyckel. Installerad i DEV som `20261212104303_kandra_dev_player_board_receipt` efter isolerat prov och återställd transaktion. Funktionen `kandra_decide_board` körs med spelarens egna behörigheter och anropar samma regelkontroll och den befintliga filtrerade läsaren. Saknas det bekräftade slaget i den behöriga vyn återställs hela valet. Kvittot omfattar inga SL-data. Återanvändning av begärans id ger enbart bekräftelse på att handlingen redan sparats.
+
+Kontrollera att samma spelplansversion visas en gång. Vid byte av strid, ändrad figurlista, pågående hämtning eller nyare signal behövs en aktuell separat hämtning. Ta aldrig en utebliven nätverksbekräftelse som tillstånd att slå om.
