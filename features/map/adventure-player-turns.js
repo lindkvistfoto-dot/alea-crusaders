@@ -1,5 +1,5 @@
-import {nextRound,roundResult,guardHandoff,soloReceipts} from './kandra-round.js';
-import {guardRoll,projectDecision} from './kandra-duel.js';
+import {nextRound,roundResult,guardHandoff,roundReceipts} from './kandra-round.js';
+import {guardRoll,projectDecision,repaintDuel,guardOnBoard} from './kandra-duel.js';
 import {submitRoll} from './kandra-roll.js';
 import {attackDraft,defenseInProgress,submitHandoff} from './kandra-tempo.js';
 import {adjacentPlan,submitStep,previewRoute,submitRoute,matchesRoute} from './kandra-step.js';
@@ -109,7 +109,7 @@ export function installPlayerTurns(context,rpc,socket){
     activeCombat?.id===id&&Number(activeCombat.round_number)===state.round);
   const tempo=Boolean(socket.tempo&&socket.shortRoutes&&socket.serverStep);
   const serverRolls=Boolean(tempo&&socket.serverRolls);
-  const solo=socket.rounds&&!gm?soloReceipts():null;
+  const inbox=socket.rounds?roundReceipts(gm):null;
   const pendingFumble=()=>serverRolls&&activeCombat?.id===id&&combatActions.some(a=>a.round_number===activeCombat.round_number&&
     a.action_type==='attack'&&a.status==='resolved'&&a.result?.trial_fumble_pending===true);
   const resolvingDefense=()=>tempo&&activeCombat?.id===id&&(pendingFumble()||defenseInProgress(combatActions,activeCombat.round_number));
@@ -151,7 +151,7 @@ export function installPlayerTurns(context,rpc,socket){
     const row=panel.querySelector('.combat-turn-actions');
     if(row)row.inert=Boolean(busy()||parry||counter||!can(actor));
   }
-  let lastDecision=null,handed=null,ending=false,priorTurn=null,projectedTurn=null;
+  let pendingAttack=null,lastDecision=null,handed=null,ending=false,priorTurn=null,projectedTurn=null;
   const awaitingTurnBoard=()=>!!projectedTurn&&activeCombat===projectedTurn;
   const applyingBoard=()=>combatPlayerSyncBusy&&!window.aleaRouteProbe&&!socket.waitingForBoard?.();
   function projectTurn(fields){
@@ -186,7 +186,7 @@ export function installPlayerTurns(context,rpc,socket){
     if(!socket.rounds||!enabled()||!context.presented||document.hidden||!change||
        activeCombat?.id!==id||change?.fight!==id)return;
     if(change.request!=null){
-      solo?.receive(change,activeCombat,combatants);
+      inbox?.receive(change,activeCombat,combatants);
       return;
     }
     if(gm){
@@ -229,7 +229,7 @@ export function installPlayerTurns(context,rpc,socket){
       socket.reload();void refresh();return;
     }
     installRound(change,initiative);
-    renderCombat();paint();socket.warm?.();
+    renderDecision(true);paint();socket.warm?.();
   }
   function installRound(change,initiative){
     const fields={round_number:change.round,active_actor_id:change.active,initiative};
@@ -282,7 +282,7 @@ export function installPlayerTurns(context,rpc,socket){
       const version=cached?handed.version:(await call('state')).version;
       handed=null;
       if(!current()||!context.presented||!version||activeCombat.round_number!==round||combatActiveActor()?.id!==actor.id)return;
-      const change=await nextRound(rpc,id,actor.id,version);
+      const change=await nextRound((_,args)=>inbox.first(rpc,args),id,actor.id,version);
       if(!current()||activeCombat.round_number!==round||combatActiveActor()?.id!==actor.id)return;
       // Only a definitive refusal before any write may use the old path.
       if(!change){
@@ -319,18 +319,54 @@ export function installPlayerTurns(context,rpc,socket){
   }
   // A committed duel decision without damage changes only the controls.
   // Leave the map and its animations in place until the log reconciles.
-  function renderDecision(){
+  function renderDecision(updateActors=false){
     const left=document.querySelector('#combatBody .combat-shell-live .combat-left-column');
     if(!left||combatMovementPlan||combatActionMenuId||combatPendingAntimagic()||
-       activeCombat?.id!==id||activeCombat.status!=='active')return renderCombat();
+       activeCombat?.id!==id||activeCombat.status!=='active'||updateActors&&!repaintDuel())return renderCombat();
     left.innerHTML=combatTurnPanelHtml()+'<div id="combatActionPanel">'+combatAttackPanelHtml()+'</div>';
+    if(updateActors)void window.aleaRoundGallery?.activate?.(activeCombat,combatActiveActor());
     window.aleaRoundGallery?.apply?.();
     void window.aleaHitFigures?.hydrate?.(left);
+  }
+  function receiveDecision(change){
+    // A very fast GM can answer before the attack HTTP body arrives.
+    // Keep only a hint to re-read the turn. No cue grants control.
+    if(pendingAttack&&change?.next==='resume'&&change.fight===id&&change.round===pendingAttack.round&&
+       change.actor===pendingAttack.target&&change.target===pendingAttack.actor&&change.reaction){
+      pendingAttack.guard=change;
+      return true;
+    }
+    return applyDecision(change);
+  }
+  async function catchUpGuard(reply,generation){
+    const guard=pendingAttack?.guard,attack=reply.cue.trialRoll;
+    const matches=guard?.reaction===attack&&guard.before===reply.turn.version&&guard.cue?.trialRoll;
+    const applied=()=>combatActions.some(a=>a.id===guard.cue.trialRoll&&a.action_type==='parry'&&
+      a.status==='resolved'&&a.result?.reaction_to_action_id===attack);
+    const serial=++receiptEpoch;
+    if(matches){
+      // A newer filtered board may have landed during the HTTP request.
+      // Otherwise read it concurrently with the independent turn check.
+      const [next]=await Promise.all([call('state'),applied()?null:combatPollPlayerView(true)]);
+      await waitForBoard(generation);
+      if(!enabled()||generation!==epoch||activeCombat?.id!==id)return false;
+      if(serial===receiptEpoch&&next?.version&&next.version===guard.version&&next.board===guard.board&&
+         next.round===guard.round&&next.active===guard.target&&next.busy===false&&
+         activeCombat.round_number===next.round&&activeCombat.active_actor_id===next.active&&
+         Array.isArray(next.owned)&&next.owned.includes(next.active)&&Array.isArray(next.summons)&&applied()){
+        state=next;
+        loadedBoard=state.board+'/'+state.summons.join(',');
+        return true;
+      }
+    }
+    await refresh();
+    await waitForBoard(generation);
+    return false;
   }
   function applyDecision(change,local=false){
     if(!socket.duel||!enabled()||!context.presented||document.hidden||activeCombat?.id!==id||
        working||checkingTurn||(!local&&localBusy)||combatMovementCommitting||combatMovementPlan||
-       (!gm&&(state?.busy||combatPlayerSyncBusy&&!window.aleaRouteProbe)))return false;
+       (!gm&&(state?.busy||applyingBoard())))return false;
     const projected=projectDecision(change,{fight:activeCombat,actors:combatants,actions:combatActions,
       gm,version:state?.version,owned:state?.owned});
     if(!projected)return false;
@@ -355,8 +391,8 @@ export function installPlayerTurns(context,rpc,socket){
     }
     message='';
     socket.showRoll({kind:'dice',fight:id,actor:change.actor,target:change.target,data:change.cue});
-    if(loss)renderCombat();
-    else renderDecision();
+    if(loss&&!socket.rounds)renderCombat();
+    else renderDecision(Boolean(loss));
     paint();
     return true;
   }
@@ -513,7 +549,7 @@ export function installPlayerTurns(context,rpc,socket){
     draft?.clear();
     const action=combatChosenAction(who)?.id??null;
     const generation=epoch,version=state.version;
-    let renderedRoll=false;
+    let renderedRoll=false,updateActors=false;
     working=true;message='';paint();
     try{
       if(serverRolls&&who.source_type==='character'&&
@@ -523,6 +559,7 @@ export function installPlayerTurns(context,rpc,socket){
         if(command.kind==='parry'&&(pending?.defender.id!==actor||pending.attack.id!==command.action))return false;
         message='Servern kontrollerar slaget …';paint();
         const view=socket.rollView?.();
+        if(socket.rounds&&command.kind==='attack')pendingAttack={actor,target:opponent,round:state.round};
         const reply=await submitRoll(rpc,id,actor,opponent,version,command,view);
         if(!enabled()||epoch!==generation||activeCombat?.id!==id)return false;
         message='';
@@ -533,13 +570,18 @@ export function installPlayerTurns(context,rpc,socket){
         // A roll can change eligibility, health and pending reactions.
         // Never unlock based on a presentation cue alone.
         combatSelectedTargetId=null;combatCloseRowActionMenu();
-        if(state?.version===version){
+        const overtaken=()=>pendingAttack&&(pendingAttack.guard?.reaction===reply.cue.trialRoll||guardOnBoard(reply,combatActions));
+        if(overtaken()){
+          renderedRoll=await catchUpGuard(reply,generation);
+        }else if(state?.version===version){
           receiptEpoch++;
           state=reply.turn;
           if(view)await socket.readRoll(reply,view);
           else await combatPollPlayerView(true);
           await waitForBoard(generation);
-          if(state===reply.turn&&combatActions.some(a=>a.id===reply.cue.trialRoll)){
+          if(overtaken()){
+            renderedRoll=await catchUpGuard(reply,generation);
+          }else if(state===reply.turn&&combatActions.some(a=>a.id===reply.cue.trialRoll)){
             loadedBoard=state.board+'/'+state.summons.join(',');
             // The authorised loader already drew the entire board while
             // input was locked. Only the controls have to be unlocked.
@@ -550,8 +592,8 @@ export function installPlayerTurns(context,rpc,socket){
       }
       if(tempo&&command.kind==='end'&&who.source_type==='character'){
         message='Avslutar turen …';paint();
-        const submit=solo&&combatants.some(a=>a.visible_to_players===true&&a.side==='enemies'&&a.status==='dead')
-          ?(_,args)=>solo.first(rpc,args,state):rpc;
+        const submit=inbox&&combatants.some(a=>a.visible_to_players===true&&a.side==='enemies'&&a.status==='dead')
+          ?(_,args)=>inbox.first(rpc,args,state):rpc;
         const reply=await submitHandoff(submit,id,actor,version);
         if(!enabled()||generation!==epoch)return false;
         message='';
@@ -586,6 +628,10 @@ export function installPlayerTurns(context,rpc,socket){
             // The durable reader already follows this write. A second
             // immediate read would race the private next-round receipt.
             if(!socket.rounds)socket.reload();
+            else{
+              if(combatIndicatorSnapshot?.id===id)combatIndicatorSnapshot.finished.add(actor);
+              updateActors=true;
+            }
             return true;
           }
           await refresh();
@@ -650,9 +696,14 @@ export function installPlayerTurns(context,rpc,socket){
       message=error.message||'Handlingen kunde inte bekräftas.';
       return false;
     }finally{
+      if(generation===epoch&&pendingAttack){
+        const {reload}=pendingAttack;
+        pendingAttack=null;
+        if(reload&&enabled())socket.reload();
+      }
       working=false;
       if(enabled()){
-        if(renderedRoll)renderDecision();
+        if(renderedRoll||updateActors)renderDecision(updateActors);
         else renderCombat();
         paint();
       }
@@ -731,12 +782,18 @@ export function installPlayerTurns(context,rpc,socket){
     }catch{ /* The durable reader still works if no private version is available. */ }
   }
   function stop(){
-    solo?.clear();
+    inbox?.clear();pendingAttack=null;
     handed=null;priorTurn=null;projectedTurn=null;lastDecision=null;draft?.clear();wakeDecision?.();epoch++;checkingTurn=0;started=false;state=null;loadedBoard=null;reading=null;again=false;
     clearInterval(timer);close?.();close=null;
   }
-  const api={can,owns,paint,refresh,stop,receiveRound,awaitingTurnBoard,recoverRound:()=>primeRound(),
-    decision:change=>applyDecision(change),get revision(){return receiptEpoch;},resolvingDefense,draftFor:draft?.get,discardDraft:draft?.clear,keepOrigin:!gm&&socket.serverStep,adjacentOnly:!gm&&socket.serverStep&&!shortRoutes,shortRoutes,
+  const api={can,owns,paint,refresh,stop,receiveRound,
+    watchState:()=>close?.watchState?.(socket.stateSignal),
+    deferBoard(){
+      if(!pendingAttack)return false;
+      pendingAttack.reload=true;
+      return true;
+    },awaitingTurnBoard,recoverRound:()=>primeRound(),
+    decision:receiveDecision,get revision(){return receiptEpoch;},resolvingDefense,draftFor:draft?.get,discardDraft:draft?.clear,keepOrigin:!gm&&socket.serverStep,adjacentOnly:!gm&&socket.serverStep&&!shortRoutes,shortRoutes,
     get deciding(){return working||localBusy>0;},
     accept:next=>read(epoch,false,next),get version(){return state?.version;},get summons(){return state?.summons||[];},
     async other(actor){

@@ -38,8 +38,8 @@ export function boardChanged(current,revision,fresh){
 export async function readGmStepBoard(read,context,fight,boundary=null,revision=false){
   if(!context.gm||!context.active||context.id!==fight?.id||fight.status!=='active'||
      !Number.isSafeInteger(fight.round_number)||fight.round_number<1)return null;
-  // Only a completed GM write may request a specific transition. Ordinary
-  // subscriptions still reject every round change or completed combat.
+  // Round recovery and completed GM writes can ask for one specific
+  // transition. The result still requires a matching, complete snapshot.
   if(boundary!==null&&boundary!=='initiative'&&boundary!=='completed'&&boundary!=='resolved')return null;
   const starting=boundary==='initiative';
   const round=fight.round_number+(starting||boundary==='resolved'?1:0);
@@ -103,14 +103,14 @@ export function gmStepViewer({travel,available,load,changed,geometry,deciding=()
       void check();
     },275);
   }
-  async function check(){
+  async function check(recoverRound=false){
     if(pending||reading||!available()||deciding())return;
     reading=true;
     try{
       const immediate=handoff;
       handoff=false;
-      if((immediate||await changed())&&available()&&!deciding()){
-        applying=Promise.resolve(load());
+      if((immediate||recoverRound||await changed())&&available()&&!deciding()){
+        applying=Promise.resolve(recoverRound&&!immediate?load('resolved'):load());
         await applying;
       }
     }
@@ -129,6 +129,7 @@ export function gmStepViewer({travel,available,load,changed,geometry,deciding=()
       schedule();
     },
     check,
+    recoverRound:()=>check(true),
     // A follow-up decision must not replace the board in the middle of
     // applying a previous movement. A queued check is safe to skip.
     waitForRender(){return applying?.catch(()=>{});},

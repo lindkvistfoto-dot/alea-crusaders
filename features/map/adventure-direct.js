@@ -4,7 +4,7 @@ import {RealtimeClient} from '@supabase/realtime-js';
 // who may see the cue. A socket failure must never disable the durable reader.
 export function directChannel({url,key,token,user,id,receive,reconcile,receipt,decision,round,turn=()=>{},status=()=>{},Client=RealtimeClient}){
   const owner=user(),topic='alea-cues:'+id+':'+owner;
-  let closed=false,lastToken=token();
+  let closed=false,lastToken=token(),signal,watch;
   const socket=new Client(url.replace(/^https:/,'wss:')+'/realtime/v1',{
     params:{apikey:key},accessToken:async()=>user()===owner?token():null
   });
@@ -26,7 +26,8 @@ export function directChannel({url,key,token,user,id,receive,reconcile,receipt,d
   });
   // The SDK snapshots the JWT at subscribe time. An anonymous first join
   // would be rejected by the inbox policy even with a valid session.
-  void socket.setAuth(lastToken).then(()=>{
+  const authenticated=socket.setAuth(lastToken);
+  void authenticated.then(()=>{
     if(closed||user()!==owner)return;
     channel.subscribe(state=>{
       if(closed)return;
@@ -44,9 +45,26 @@ export function directChannel({url,key,token,user,id,receive,reconcile,receipt,d
   function close(){
     if(closed)return;
     closed=true;clearInterval(timer);
+    if(signal)void socket.removeChannel(signal).catch(()=>{});
     void socket.removeChannel(channel).catch(()=>{}).finally(()=>socket.disconnect());
     status('CLOSED');
   }
+  // The GM can opt into the same row-policy-filtered revision feed as
+  // the player on this socket. A revision only wakes the normal reader.
+  close.watchState=onChange=>{
+    if(closed||watch||!onChange)return;
+    watch=onChange;
+    void authenticated.then(()=>{
+      if(closed||user()!==owner||!token())return;
+      signal=socket.channel('encounter-state:'+id);
+      signal.on('postgres_changes',{event:'UPDATE',schema:'public',table:'adventure_live_signals',
+        filter:'encounter_id=eq.'+id},({new:row})=>{
+        if(!closed&&user()===owner&&token()&&row?.encounter_id===id&&Number.isSafeInteger(row.state_revision))
+          watch(row.state_revision);
+      });
+      signal.subscribe();
+    }).catch(()=>{ /* The regular check is independent of this subscription. */ });
+  };
   return close;
 }
 

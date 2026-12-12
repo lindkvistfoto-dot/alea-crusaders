@@ -5792,7 +5792,20 @@ function renderCombatMap(){
   return{c,isPlanning,cell:centroid,footprint,points}
  }).sort((a,b)=>a.cell.y-b.cell.y);
  globalThis.aleaEncounterLights?.(tokenRows,g.xPitch);
- const tokens=tokenRows.map(({c,isPlanning,cell,footprint,points})=>{
+ const tokens=tokenRows.map(row=>combatMapTokenHtml(row,g,gm,indicator,readability,attackTargets)).join('');
+ // Cues are rendered once, not repeated by map-layout or portrait refreshes.
+ indicator?.floats.clear();
+ // Invisible click layer ABOVE miniatures; ensures the preview cannot swallow
+ // the second click while planning a desktop double-click movement.
+ const movementHitTargets=planningActor&&!gmPlaceMode&&!spellAreaMode&&!areaMode
+  ?combatMovementHitTargetsHtml(cells,reachable,planningActor,originKey,g):'';
+ const image=combatRuntimeMapUrl
+  ?'<image class="combat-map-background" href="'+escAttr(combatRuntimeMapUrl)+'" x="0" y="0" width="'+g.width+'" height="'+g.height+'" preserveAspectRatio="none"/>'
+  :'';
+ return '<svg class="combat-map-svg'+(combatMapView.zoom>1.001?' zoomed':'')+'" viewBox="'+mapView.x+' '+mapView.y+' '+mapView.width+' '+mapView.height+'" preserveAspectRatio="xMidYMid meet" aria-label="Hexkarta med bakgrund" onwheel="combatMapWheel(event)" ontouchstart="combatMapTouchGate(event)" ontouchmove="combatMapTouchGate(event)" onpointerdown="combatMapPointerDown(event)" onpointermove="combatMapPointerMove(event)" onpointerup="combatMapPointerEnd(event)" onpointercancel="combatMapPointerEnd(event)" ondblclick="combatMapDoubleClick(event)">'+combatMiniatureDefs()+image+terrain+roadLine+areasOverlay+battlefieldObjectsOverlay+tokens+movementHitTargets+'</svg>'
+}
+
+function combatMapTokenHtml({c,isPlanning,cell,footprint,points},g,gm,indicator,readability,attackTargets){
   const side=c.side==='heroes'?'hero':c.side==='enemies'?'enemy':'neutral',selected=combatSelectedTargetId===c.id?' selected':'',turn=combatIsActiveTurn(c)?' active-turn':'';
   const attack=attackTargets.get(String(c.id)),targetClass=attack?' attack-target':'',planningClass=isPlanning?' movement-planning':'',defeated=c.status==='dead';
   const targetTitle=attack?' · möjligt mål · '+attack.distance+' hex':'';
@@ -5829,17 +5842,6 @@ function renderCombatMap(){
   const preparing=!defeated&&combatPreparing(cast)&&(gm||cast.player_visible!==false);
   visual='<g data-icarus="'+(airborne?'air':'ground')+'" data-preparing="'+Number(preparing)+'" data-x="'+cell.x+'" data-y="'+cell.y+'" data-size="'+g.size+'">'+visual+'</g>';
   return '<g class="combat-token-group'+(turn?' active-turn':'')+planningClass+(defeated?' defeated':'')+'" data-token-id="'+escAttr(c.id)+'" onclick="combatTokenClick(event,\''+c.id+'\')" '+(isPlanning&&!defeated?'onpointerdown="combatMovementDragStart(event,\''+c.id+'\')"':'')+'>'+footprintVisual+turnHalo+visual+turnBadge+status+'<title>'+escAttr(c.name_snapshot)+(airborne?' · Luftburen':'')+(preparing?' · Förbereder magi':'')+(turn?' · på tur':'')+' · '+footprint.length+' hex'+targetTitle+(defeated?' · nedkämpad':'')+(isPlanning?' · dra för att planera förflyttning':'')+'</title></g>'
- }).join('');
- // Cues are rendered once, not repeated by map-layout or portrait refreshes.
- indicator?.floats.clear();
- // Invisible click layer ABOVE miniatures; ensures the preview cannot swallow
- // the second click while planning a desktop double-click movement.
- const movementHitTargets=planningActor&&!gmPlaceMode&&!spellAreaMode&&!areaMode
-  ?combatMovementHitTargetsHtml(cells,reachable,planningActor,originKey,g):'';
- const image=combatRuntimeMapUrl
-  ?'<image class="combat-map-background" href="'+escAttr(combatRuntimeMapUrl)+'" x="0" y="0" width="'+g.width+'" height="'+g.height+'" preserveAspectRatio="none"/>'
-  :'';
- return '<svg class="combat-map-svg'+(combatMapView.zoom>1.001?' zoomed':'')+'" viewBox="'+mapView.x+' '+mapView.y+' '+mapView.width+' '+mapView.height+'" preserveAspectRatio="xMidYMid meet" aria-label="Hexkarta med bakgrund" onwheel="combatMapWheel(event)" ontouchstart="combatMapTouchGate(event)" ontouchmove="combatMapTouchGate(event)" onpointerdown="combatMapPointerDown(event)" onpointermove="combatMapPointerMove(event)" onpointerup="combatMapPointerEnd(event)" onpointercancel="combatMapPointerEnd(event)" ondblclick="combatMapDoubleClick(event)">'+combatMiniatureDefs()+image+terrain+roadLine+areasOverlay+battlefieldObjectsOverlay+tokens+movementHitTargets+'</svg>'
 }
 
 /* Presentation only. Saved damage and turn receipts are authoritative; do not

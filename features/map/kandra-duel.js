@@ -55,3 +55,48 @@ export async function guardRoll(rpc,f,opportunity,version){
      c.version!==reply.turn?.version||!validRoll(c.cue))throw Error('Läs in försvaret igen.');
   return c;
 }
+
+// A verified duel can change whose turn it is, the order and KP while
+// leaving the floor and both footprints unchanged. Reuse the full map's
+// token renderer. A changed roster, layout or mode needs the normal draw.
+export function repaintDuel(){
+  const shell=document.querySelector('#combatBody .combat-shell-live');
+  const list=shell?.querySelector('.combat-participant-list');
+  const map=shell?.querySelector('.combat-map-svg');
+  if(!map||!list||combatantDetailCombatantId||combatMovementPlan||
+     combatGmPlacementId||combatAreaPlacementActive||combatHexTriggerPlacement||
+     combatActiveEffects.length||combatAreaEffects.length||combatActionMenuId)return false;
+  const g=combatRuntimeGeometry(),gm=combatCanManage(),snap=combatIndicatorSnapshot;
+  if(!g||snap?.id!==activeCombat.id||snap.round!==activeCombat.round_number||snap.gm!==gm)return false;
+  const rows=combatants.filter(a=>combatIndicatorActorVisible(a,gm));
+  const pair=rows.filter(a=>a.visible_to_players===true);
+  if(pair.length!==2||combatSelectedTargetId&&!pair.some(a=>a.id===combatSelectedTargetId)||
+     pair.some(a=>a.status!=='active'||a.flying||a.state?.summoning_action_id)||
+     rows.length!==map.querySelectorAll('.combat-token-group').length)return false;
+  const changes=[],targets=combatCurrentAttackTargets();
+  for(const c of pair){
+    const token=map.querySelector('[data-token-id="'+CSS.escape(c.id)+'"]');
+    const old=token?.querySelector('[data-icarus]')?.dataset;
+    const footprint=combatFootprintCells(c,c.q,c.r);
+    const cell={x:g.xPitch*(c.q+c.r/2)+g.offsetX,y:g.rowPitch*c.r+g.offsetY};
+    if(!old||old.icarus!=='ground'||footprint.length!==1||Number(old.size)!==g.size||
+       Number(old.x)!==cell.x||Number(old.y)!==cell.y||token.classList.contains('movement-planning'))return false;
+    const row={c,isPlanning:false,cell,footprint,points:[cell]};
+    changes.push([token,combatMapTokenHtml(row,g,gm,snap,window.aleaAdventureTacticalReadability,targets)]);
+  }
+  const rank=c=>c.visible_to_players===false?Infinity:(c.state?.initiative_rank??Infinity);
+  list.innerHTML=rows.sort((a,b)=>rank(a)-rank(b)).map((c,i)=>combatantCard(c,i)).join('');
+  for(const [token,markup] of changes)token.outerHTML=markup;
+  for(const c of pair)snap.floats.delete(c.id);
+  window.aleaLiveBoardRendered?.(combatants);
+  return true;
+}
+
+// A filtered board can already include the GM's parry when the earlier
+// attack response arrives. Never pair that board with the attack version.
+export function guardOnBoard(reply,actions){
+  if(reply?.cue?.kind!=='melee')return false;
+  const attack=actions.find(a=>a.id===reply.cue.trialRoll);
+  return Boolean(attack?.result?.parry_decision||attack?.result?.parry_action_id||
+    actions.some(a=>a.action_type==='parry'&&a.result?.reaction_to_action_id===reply.cue.trialRoll));
+}

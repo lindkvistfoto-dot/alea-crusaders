@@ -5,10 +5,9 @@ export function roundTrial(id,duel){
   catch{return false;}
 }
 
-// A committed one-die round can arrive on two transports. The private
-// copy is useful only to the same click, actor, board and owned version.
-// Neither a timeout nor a late response ever submits another command.
-export function soloReceipts(){
+// Race two deliveries of one committed round. The initiator's private
+// copy must match the pending click. There is only one outgoing command.
+export function roundReceipts(gm=false){
   let accept;
   return {
     receive(change,fight,actors){accept?.(change,fight,actors);},
@@ -18,10 +17,21 @@ export function soloReceipts(){
       const pushed=new Promise(resolve=>{
         listener=(change,fight,actors)=>{
           if(!change||change.request!==args.request_id||change.fight!==args.f||
-             change.previous!==args.actor||change.active!==args.actor||change.before!==args.version||
-             turn?.active!==args.actor||turn.version!==args.version||turn.busy!==false||
-             !turn.owned?.includes(args.actor)||turn.summons?.length!==0||turn.round+1!==change.round||
-             change.board===turn.board||!roundResult(change,fight,actors,args.version))return;
+             change.previous!==args.actor||change.before!==args.version||
+             !roundResult(change,fight,actors,args.version))return;
+          if(gm){
+            const order=fight.initiative?.order;
+            if(change.active===args.actor||fight.initiative?.status!=='resolved'||order?.length!==2||
+               order[0]!==change.active||order[1]!==args.actor||
+               ![change.before,change.version,change.board].every(s=>typeof s==='string'&&/^[0-9a-f]{32}$/.test(s)))return;
+            // Presentation only. The GM's checkpoint and actions still
+            // come from the authorised board read, never from this echo.
+            resolve({id:args.request_id,repeated:false,change,
+              turn:{active:change.active,busy:false,round:change.round,board:change.board,version:change.version}});
+            return;
+          }
+          if(change.active!==args.actor||turn?.active!==args.actor||turn.version!==args.version||turn.busy!==false||
+             !turn.owned?.includes(args.actor)||turn.summons?.length!==0||turn.round+1!==change.round||change.board===turn.board)return;
           resolve({id:args.request_id,repeated:false,change,
             turn:{...turn,round:change.round,board:change.board,version:change.version}});
         };
@@ -113,5 +123,26 @@ export function roundBoardReads(revision){
       }
       throw new DOMException('Nyare tur bekräftad','AbortError');
     }
+  };
+}
+
+// A transaction may update the signal row several times. Let a matching
+// private receipt win, collapse the burst and ignore already loaded data.
+// No turn, die or access decision is inferred from this notification.
+export function roundRecovery({board,revision,check}){
+  let pending,highest=-1;
+  const uncovered=current=>current&&highest>(revision(current)??-1);
+  return {
+    signal(value){
+      if(!Number.isSafeInteger(value)||value<=highest)return;
+      highest=value;
+      const current=board();
+      if(pending||!uncovered(current))return;
+      pending=setTimeout(()=>{
+        pending=null;
+        if(uncovered(board()))void check();
+      },48);
+    },
+    stop(){clearTimeout(pending);pending=null;highest=-1;}
   };
 }

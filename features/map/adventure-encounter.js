@@ -1,4 +1,4 @@
-import {roundTrial,roundBoardReads} from './kandra-round.js';
+import {roundTrial,roundBoardReads,roundRecovery} from './kandra-round.js';
 import {duelTrial} from './kandra-duel.js';
 import {rollBoards,rollTrial,sharedRoll} from './kandra-roll.js';
 import {tempoTrial} from './kandra-tempo.js';
@@ -542,7 +542,7 @@ export async function enterEmbeddedEncounter(){
     window.parent.dispatchEvent(new window.parent.CustomEvent('alea-encounter-health',{detail}));
   }
   function stopHealth(){
-    clearTimeout(decisionTimer);viewer?.stop();nearby?.clear();edgeRequest++;
+    clearTimeout(decisionTimer);decisionTimer=null;recovery?.stop();viewer?.stop();nearby?.clear();edgeRequest++;
     window.aleaTempoIdentities?.clear();presentation?.cancel();receipts?.clear();
     generation++;reports.board(false);clearInterval(healthTimer);clearTimeout(retryTimer);reports.fail();
     monitor.clear();publishHealth(true);
@@ -604,7 +604,7 @@ export async function enterEmbeddedEncounter(){
   let decisionGeneration=0,decisionTimer,confirmedRound=0;
   function recoverGmBoard(delay){
     clearTimeout(decisionTimer);
-    decisionTimer=setTimeout(()=>{if(canReadStep())viewer?.handoff();},delay);
+    decisionTimer=setTimeout(()=>{decisionTimer=null;if(canReadStep())viewer?.handoff();},delay);
   }
   function afterGuard(){
     decisionGeneration++;
@@ -640,17 +640,33 @@ export async function enterEmbeddedEncounter(){
       if(rounds&&fight?.round_number===current.round_number+1)confirmedRound=fight.round_number;
       return serverRolls?boardChanged(current,revisions.get(current),fight):fight&&fight.updated_at!==current?.updated_at;
     },
-    async load(){
+    async load(recoveryBoundary){
       const current=activeCombat,serial=decisionGeneration;
-      const boundary=rounds&&confirmedRound===current.round_number+1?'resolved':null;
+      const boundary=recoveryBoundary??(rounds&&confirmedRound===current.round_number+1?'resolved':null);
       const gmStepBoard=await readRouteBoard(current,boundary);
+      // A revision is only a hint. An unrelated edit must not cause a
+      // second broad read. The usual periodic check still reconciles it.
+      if(recoveryBoundary&&!gmStepBoard)return;
       if(serial===decisionGeneration&&canReadStep()&&current===activeCombat&&(!shortRoutes||!turns.deciding)){
         await loadActiveCombat(context.id,{preserveSelectedTarget:true,gmStepBoard});
         if(rounds&&current.round_number!==activeCombat?.round_number)void turns.recoverRound();
       }
     }
   }):null;
-  if(viewer)window.aleaLiveBoardRendered=viewer.render;
+  // Same-actor rounds have no ordinary change-of-actor marker. Arm the
+  // backup only once the GM sees a lone hero and a defeated enemy.
+  const soloBoard=()=>activeCombat?.id===context.id&&activeCombat.status==='active'&&
+    combatants.some(a=>a.visible_to_players&&a.side==='enemies'&&a.status==='dead')&&
+    combatants.filter(a=>a.visible_to_players&&!a.state?.in_reserve&&a.status==='active').length===1&&
+    combatActiveActor()?.source_type==='character';
+  const recovery=rounds&&viewer?roundRecovery({
+    board:()=>canReadStep()&&soloBoard()&&!turns.awaitingTurnBoard()&&!turns.deciding?activeCombat:null,
+    revision:fight=>revisions.get(fight),check:viewer.recoverRound
+  }):null;
+  if(viewer)window.aleaLiveBoardRendered=rows=>{
+    viewer.render(rows);
+    if(recovery&&soloBoard())turns.watchState();
+  };
   const nearby=shortRoutes&&!context.gm?nearbyPreview(actor=>nearbyEdges(rpc,context.id,actor)):null;
   function warmNearby(){
     if(!nearby||!canReadStep()||activeCombat.phase!=='movement')return;
@@ -664,16 +680,16 @@ export async function enterEmbeddedEncounter(){
   }
   const playerReads=rounds&&!context.gm?roundBoardReads(()=>turns.revision):null;
   const turns=installPlayerTurns(context,rpc,{
-    waitingForBoard:playerReads?.waiting,
+    waitingForBoard:playerReads?.waiting,stateSignal:recovery?.signal,
     warm:nearby?()=>requestAnimationFrame(warmNearby):null,
     syncRound(round){
-      clearTimeout(decisionTimer);
+      clearTimeout(decisionTimer);decisionTimer=null;
       decisionGeneration++;
       confirmedRound=round;
       viewer?.handoff();
     },
     syncGuard(){
-      clearTimeout(decisionTimer);
+      clearTimeout(decisionTimer);decisionTimer=null;
       initiativeView.stop();
       viewer?.handoff();
     },
@@ -690,7 +706,9 @@ export async function enterEmbeddedEncounter(){
     },
     duel,afterGuard,decision:duel?receiveDecision:null,
     rollView:()=>rollView?.(),readRoll:(reply,view)=>readRoll(reply,view),
-    serverStep,shortRoutes,tempo,serverRolls,showRoll,checkStep:viewer?.check,waitForRender:shortRoutes?viewer?.waitForRender:null,
+    serverStep,shortRoutes,tempo,serverRolls,showRoll,
+    // A scheduled GM read already covers the just-received decision.
+    checkStep:()=>{if(!duel||!decisionTimer)return viewer?.check();},waitForRender:shortRoutes?viewer?.waitForRender:null,
     confirmRoute(result,actor,command){
       if(!shortRoutes||context.gm||!context.presented||!readyForLive||document.hidden||
          result.revision<lastMotion||result.revision<=confirmedRevision)return false;
@@ -935,7 +953,9 @@ export async function enterEmbeddedEncounter(){
       if(refreshTimer)return;
       refreshTimer=setTimeout(()=>{
         refreshTimer=null;
-        if(!readyForLive||!context.active)return;
+        // An attack brings its own board. Coalesce background refreshes
+        // until that receipt (or its confirmed parry) has been applied.
+        if(!readyForLive||!context.active||turns.deferBoard())return;
         lastReload=performance.now();
         void combatPollPlayerView(true);
       },Math.max(45,lastReload+400-performance.now()));

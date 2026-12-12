@@ -193,3 +193,31 @@ När provstriden öppnades igen missade SL ett privat besked medan anslutningen 
 | HTTP-svaret lämnas först efter nästa användbara knapp, rond 59–62 | 4/4 | 197 ms | 186–220 ms |
 
 Vid det borttagna beskedet kunde spelaren agera efter 251 ms. Nästa rond tog 224 ms för båda vyerna tillsammans. I normalserien skilde 5 ms i median mellan visningarna. Antalet REST-anrop fram till mätningen var tre i median. Den privata kanalen är separat. Båda vyernas 60 ensamma initiativslag i rond 3–62 matchade också serverloggen. Samtliga siffror avser två synliga Chromium-profiler på samma dator mot DEV. Full äventyrsvy och separata fysiska enheter återstår. En tappad signal kan fortfarande kräva väntan på nästa kontroll.
+
+### Parering och rond med två deltagare, 12 december 2026
+
+DEV-steget `20261212183902_kandra_dev_initiator_round_receipt` ersatte enbart `private.kandra_end_turn(uuid,uuid,uuid,text)`. Vid ny rond får den som avslutade föregående rond också sitt eget privata kvitto. SL kan visa de sparade slagen medan det ordinarie svaret är på väg. SL:s ångraläge och fullständiga reglage hämtas fortfarande med SL:s rättigheter. Den andra mottagaren får aldrig anropets id. Elva kontrollerade steg i `check-history.sql` matchade i DEV. Inga nya rättigheter.
+
+Två synliga Chromium-profiler på samma dator mot isolerad DEV, med en tåligare provvakt och samma synliga par under 67 rundor. Förmätningen avser rond 1–6. Slutmätningen avser handlingarna i rond 59–66 och initiativen 60–67. Nätet och serverbelastningen varierade. Enskilda mätningar över 300 ms räknas som missar även när medianen klarar målet.
+
+| Från klick till första användbara eller synliga resultat | Median före | Median efter | Inom 300 ms efter | Min–max efter |
+| --- | ---: | ---: | ---: | ---: |
+| Attack, rullning synlig i båda vyer | 295 ms | 294 ms | 4/8 | 235–468 ms |
+| Parering, rullning synlig i båda vyer | 381 ms | 271 ms | 5/8 | 247–394 ms |
+| Parering, spelaren kan avsluta draget | 404 ms | 289 ms | 5/8 | 248–395 ms |
+| Spelarens avslut till användbar avslutsknapp hos SL | 284 ms | 245 ms | 7/8 | 192–325 ms |
+| SL:s avslut till synligt initiativ hos båda och spelarens nästa handling | 309 ms | 261 ms | 6/8 | 207–372 ms |
+
+Från mottaget privat rondbesked till användbar spelarknapp sjönk medianen från 83 till 47 ms. I det enkla fallet använder stridskartan samma kod för figurernas utseende och uppdaterar markeringar, KP och turordning utan att bygga om hela hexnätet. Full omritning gäller exempelvis vid nederlag, ändrat fotavtryck eller pågående effekt. De 134 sparade T10-resultaten stämde med båda vyerna. 132 turavslut, 56 pareringar och inga dubbla handlingar för samma figur, typ och rond.
+
+**Separata felprov**
+
+- Håll tillbaka SL:s HTTP-svar efter serverbeslutet. I tre av tre försök syntes rätt initiativ före svaret. Blockera i stället SL:s privata kopia. Samtliga tre återhämtades via HTTP och hade rätt ångraläge. Det långsammaste av dessa sex rondbyten tog 326 ms.
+- Vänta med att lämna spelarens attacksvar till klienten tills den privata pareringen kommit fram. Före rättningen visades rätt KP men nästa turavslut nekades. Ett nyare försvar gör nu att klienten kontrollerar turversionen och spelplanen före nästa klick. Fyra av fyra turavslut accepterades i sista felprovet. Från att det fördröjda svaret släpptes tog det ytterligare 337–453 ms innan knappen fungerade.
+- I en mellanversion tog ett vanligt turbyte 4 730 ms, varav 35 ms från SL:s privata besked till reglaget. Ett rondbyte i ett belastat felprov tog 4 266 ms, med 4 194 ms rapporterat av gatewayen på serversidan. Ett första anfall under anslutning saknade också tid för SL:s första visning. En kort normalserie beskriver därmed inte de längsta väntetiderna.
+
+**Återhämtning när bara hjälten slår initiativ**
+
+När en synlig fiende faller och hjälten är ensam om initiativet lyssnar SL även på den befintliga revisionsraden för just den striden, via samma anslutning. Den kan väcka en behörighetskontrollerad läsning av den nya ronden. Den får inte ange ett slag eller ge spelkontroll. Flera ändringar i en transaktion samlas under 48 ms. Den privata kanalen och det normala säkerhetsintervallet fungerar oberoende av detta.
+
+I en ny provstrid tog första rondbytet efter vaktens fall 217 ms. Spärra därefter enbart SL:s privata `kandra-round` i vart fjärde avslut, med båda kanalerna anslutna. Kontrollera varje rond mot initiativloggen, SL:s ångraläge och en användbar knapp hos spelaren. I den första serien tog de tre avsiktliga bortfallen 756–1 145 ms och övriga nio rondbyten 182–281 ms. I den andra serien fick reservvägen läsa nästa kompletta rond direkt. Då tog tre bortfall 855–1 646 ms och övriga nio rondbyten 200–777 ms (6/9 inom 300 ms). I två av tre bortfall sparades en förfrågan, i det tredje hade den ordinarie kontrollen redan börjat. Tidsvinsten av den ändringen är inte säkerställd. Samtliga 27 initiativslag i de 26 rundorna matchade båda vyerna. Båda provstriderna avslutades och tidsproven stängdes av.

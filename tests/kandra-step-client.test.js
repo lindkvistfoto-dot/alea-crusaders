@@ -635,13 +635,13 @@ it('times a single visible hero from the player click, requiring both identical 
 });
 
 it('uses exactly one response to the pending click, handling HTTP first, private first or a stopped viewer',async()=>{
-  const {soloReceipts}=await import('../features/map/kandra-round.js');
+  const {roundReceipts}=await import('../features/map/kandra-round.js');
   const {prior,guard,hero,live,change}=turnPair();
   const actors=[hero,{...guard,status:'dead',current_kp:0}];
   const receipt={...change,request:'one',active:'a',round:10,dice:[{combatant_id:'a',smi:18,die:4,total:22,rank:1}]};
   const args={actor:'a',version:prior.version,request_id:'one',f:'f'};
   const turn={...prior,owned:['a'],summons:[]};
-  const inbox=soloReceipts();
+  const inbox=roundReceipts();
   let finish,fail;
   const rpc=vi.fn(()=>new Promise((resolve,reject)=>{finish=resolve;fail=reject;}));
   const pushed=inbox.first(rpc,args,turn);
@@ -820,4 +820,155 @@ it('rejects mixed or missing handoff observations and checks the unrounded deadl
   for(const delta of [{gm:false},{round:8},{previous:'b'},{fight:'other'},{invalid:true},{ready:null},{ready:1000}]){
     await expect(pair(delta)).rejects.toThrow();
   }
+});
+
+it('binds a two-die GM echo to the request, exact order and prior turn, and sends only once',async()=>{
+  const {roundReceipts,nextRound}=await import('../features/map/kandra-round.js');
+  const {hero,guard,live,change}=turnPair();
+  const fight={...live,active_actor_id:'g'};
+  const inbox=roundReceipts(true);
+  let fail,finish,args;
+  const rpc=vi.fn((_,a)=>new Promise((resolve,reject)=>{args=a;finish=resolve;fail=reject;}));
+  const send=()=>nextRound((_,a)=>inbox.first(rpc,a),'f','g',change.before);
+  const pending=send();
+  const receipt={...change,previous:'g',active:'a',round:10,request:args.request_id,
+    dice:[{combatant_id:'a',smi:18,die:3,total:21,rank:1},{combatant_id:'g',smi:5,die:8,total:13,rank:2}]};
+  const rows=[hero,guard];
+  for(const delta of [{request:'old'},{fight:'other'},{before:'wrong'},{board:'invalid'},{version:'v2'},
+    {active:'g'},{dice:[receipt.dice[0]]},{round:11}])inbox.receive({...receipt,...delta},fight,rows);
+  inbox.receive(receipt,fight,[hero,{...guard,visible_to_players:false}]);
+  inbox.receive(receipt,{...fight,initiative:{status:'resolved',order:['g','a']}},rows);
+  finish({id:args.request_id,fallback:true});
+  expect(await pending).toBeNull();
+  const other=send();
+  inbox.receive(receipt,fight,rows);
+  const matching={...receipt,request:args.request_id};
+  inbox.receive(matching,fight,rows);
+  expect(await other).toEqual(matching);
+  fail(Error('HTTP timeout'));
+  expect(rpc).toHaveBeenCalledTimes(2);
+});
+
+it('wakes the GM reader once for a missed change, skipping duplicate, covered and suspended revisions',async()=>{
+  const {roundRecovery}=await import('../features/map/kandra-round.js');
+  vi.useFakeTimers();
+  try{
+    let live={rev:12};
+    const check=vi.fn();
+    const recovery=roundRecovery({board:()=>live,revision:b=>b.rev,check});
+    for(const n of [null,12,11,13,14,14])recovery.signal(n);
+    live={rev:14};
+    await vi.advanceTimersByTimeAsync(80);
+    expect(check).not.toHaveBeenCalled();
+    for(const n of [14,15,16,15])recovery.signal(n);
+    await vi.advanceTimersByTimeAsync(80);
+    expect(check).toHaveBeenCalledOnce();
+    recovery.signal(17);live=null;
+    await vi.advanceTimersByTimeAsync(80);
+    live={rev:17};
+    recovery.signal(18);recovery.stop();
+    await vi.advanceTimersByTimeAsync(80);
+    expect(check).toHaveBeenCalledOnce();
+    recovery.signal(18);
+    await vi.advanceTimersByTimeAsync(80);
+    expect(check).toHaveBeenCalledTimes(2);
+    recovery.stop();
+  }finally{vi.useRealTimers();}
+});
+
+it.each(['private','board','parallel'])('keeps the parry version if the %s beats the older attack response',async source=>{
+  const win={addEventListener:vi.fn()};
+  const hero={...actor,source_type:'character'};
+  const before={active:'a',round:1,busy:false,owned:['a'],summons:[],version:'old',board:'before'};
+  const attack={...before,version:'v2',board:'attack'},guard={...before,version:'v3',board:'parry'};
+  const actions=[],readRoll=vi.fn(),reload=vi.fn();
+  const fake={window:win,document:{querySelector:()=>null},activeCombat:{id:'f',round_number:1,active_actor_id:'a',status:'active'},
+    combatants:[hero,{id:'g'}],combatActions:actions,combatChosenAction:()=>null,combatShieldReactionUsed:()=>false,
+    combatCanUseActionMenu:()=>true,combatPendingParryOpportunity:()=>false,combatPendingAntimagic:()=>false,
+    combatWeaponSwitchIsOpen:()=>false,COMBAT_PRIMARY_ACTIONS:[{key:'attack',mode:'auto'}],combatAttackWeaponOptions:()=>[{}],
+    combatWeaponCategory:()=>'melee',combatPrimarySource:()=>({weapon_key:'k'}),combatMovementPlan:null,
+    combatSelectedTargetId:null,combatCloseRowActionMenu:vi.fn(),renderCombat:vi.fn(),combatPlayerSyncBusy:false,
+    combatCurrentAttackTargets:()=>new Map([['g',{mode:'melee'}]]),combatPollPlayerView:vi.fn(async()=>{
+      if(source==='parallel')actions.push({id:'guard',status:'resolved',action_type:'parry',result:{reaction_to_action_id:cue.trialRoll}});
+    })};
+  for(const [key,value] of Object.entries(fake))vi.stubGlobal(key,value);
+  let release;
+  const rpc=vi.fn(async(name,p)=>{
+    if(name==='adventure_player_turn')return release?guard:before;
+    return new Promise(resolve=>{release=()=>resolve({id:p.request_id,actor:'a',target:'g',repeated:false,cue,turn:attack});});
+  });
+  const turns=installPlayerTurns({id:'f',active:true,presented:true,gm:false},rpc,{serverStep:true,shortRoutes:true,
+    tempo:true,serverRolls:true,duel:true,rounds:true,showRoll:vi.fn(),rollView:()=>({figures:[]}),readRoll,reload});
+  try{
+    await turns.start();
+    win.combatAttackButton(null,'a');
+    const pending=win.rollCombatAttack('a','g');
+    if(source!=='board')expect(turns.decision({next:'resume',fight:'f',round:1,actor:'g',target:'a',
+      reaction:cue.trialRoll,...(source==='parallel'?{cue:{trialRoll:'guard'},before:'v2',version:'v3',board:'parry'}:{version:'never-trusted'})})).toBe(true);
+    else actions.push({id:cue.trialRoll,result:{parry_decision:'failed'}});
+    expect(turns.can(hero)).toBe(false);
+    expect(turns.deferBoard()).toBe(true);
+    expect(turns.deferBoard()).toBe(true);
+    release();
+    await pending;
+    expect(turns.version).toBe('v3');
+    expect(turns.can(hero)).toBe(true);
+    expect(readRoll).not.toHaveBeenCalled();
+    expect(reload).toHaveBeenCalledOnce();
+    expect(turns.deferBoard()).toBe(false);
+    expect(rpc.mock.calls.map(c=>c[0])).toEqual(['adventure_player_turn','kandra_decide_board','adventure_player_turn']);
+  }finally{turns.stop();vi.unstubAllGlobals();}
+});
+
+it('refreshes two stationary tokens and their cards together and leaves changed geometry for the full map',async()=>{
+  const {repaintDuel}=await import('../features/map/kandra-duel.js');
+  const {hero,guard,live}=turnPair();
+  const a={...hero,q:0,r:0},g={...guard,q:1,r:0};
+  const token=x=>({outerHTML:'unchanged',classList:{contains:()=>false},
+    querySelector:()=>({dataset:{icarus:'ground',x:String(x),y:'0',size:'6'}})});
+  const first=token(0),last=token(10),list={innerHTML:'old order'};
+  const map={querySelector:s=>s.includes('"a"')?first:last,querySelectorAll:()=>[first,last]};
+  const shell={querySelector:s=>s.includes('participant')?list:map};
+  const snap={id:'f',round:9,gm:false,floats:new Map([['g',[3]]])};
+  const rendered=vi.fn();
+  const fake={window:{aleaLiveBoardRendered:rendered},CSS:{escape:x=>x},document:{querySelector:()=>shell},
+    activeCombat:live,combatants:[a,g,{id:'hidden',visible_to_players:false}],combatIndicatorSnapshot:snap,
+    combatantDetailCombatantId:null,combatMovementPlan:null,combatGmPlacementId:null,combatAreaPlacementActive:false,
+    combatHexTriggerPlacement:false,combatActiveEffects:[],combatAreaEffects:[],combatActionMenuId:null,combatSelectedTargetId:null,
+    combatRuntimeGeometry:()=>({size:6,xPitch:10,rowPitch:9,offsetX:0,offsetY:0}),
+    combatCanManage:()=>false,combatIndicatorActorVisible:c=>c.visible_to_players,
+    combatCurrentAttackTargets:()=>new Map(),combatFootprintCells:c=>[c],
+    combatMapTokenHtml:({c})=>'token '+c.id,combatantCard:c=>c.id};
+  for(const [key,value] of Object.entries(fake))vi.stubGlobal(key,value);
+  try{
+    g.q=2;
+    expect(repaintDuel()).toBe(false);
+    expect(first.outerHTML).toBe('unchanged');
+    expect(list.innerHTML).toBe('old order');
+    g.q=1;
+    g.status='dead';
+    expect(repaintDuel()).toBe(false);
+    expect(snap.floats.size).toBe(1);
+    g.status='active';
+    expect(repaintDuel()).toBe(true);
+    expect([first.outerHTML,last.outerHTML,list.innerHTML]).toEqual(['token a','token g','ag']);
+    expect(snap.floats.size).toBe(0);
+    expect(rendered).toHaveBeenCalledOnce();
+  }finally{vi.unstubAllGlobals();}
+});
+
+it('attempts only a verified next-round read on a backup signal and serializes ordinary checks behind it',async()=>{
+  let finish;
+  const changed=vi.fn(async()=>false),load=vi.fn(()=>new Promise(r=>{finish=r;}));
+  const viewer=gmStepViewer({available:()=>true,load,changed});
+  const pending=viewer.recoverRound();
+  await viewer.recoverRound();
+  await viewer.check();
+  expect(load.mock.calls).toEqual([['resolved']]);
+  expect(changed).not.toHaveBeenCalled();
+  finish();
+  await pending;
+  await viewer.check();
+  expect(changed).toHaveBeenCalledOnce();
+  expect(load).toHaveBeenCalledOnce();
 });

@@ -563,7 +563,10 @@ it('ends only the test guard turn, commits initiative once, and never sends the 
     expect(settings.turn_undo_current).toMatchObject({actor_id:player,round_number:3,initiative});
     expect(initiative.order).toEqual([player,guard]);
     const changes=(await db.query('select * from deliveries')).rows;
-    expect(changes).toHaveLength(2);
+    expect(changes).toHaveLength(3);
+    const echo=changes.find(r=>r.payload.request);
+    expect(echo).toEqual({channel:'alea-cues:'+fight+':'+sl,kind:'kandra-round',
+      payload:{...advanced.change,request:id(64)}});
     const delivery=changes.find(r=>r.channel.endsWith(':'+player));
     expect(delivery.kind).toBe('kandra-round');
     expect(delivery.payload).toEqual(advanced.change);
