@@ -1464,7 +1464,8 @@ async function combatFinalizeAntimagicSpell(caster,action){
    const original=combatants.find(c=>String(c.id)===String(allocation.target_id));if(!original)throw new Error('Magimålet saknas.');
    const victim=bounce&&String(original.id)===protectedId?caster:original;
    const formula=combatMagicDamageFormula(data,allocation.eg);if(!formula)throw new Error('Skadeformeln saknar regelstöd.');
-   combatPlaySpellAnimation(caster,victim,action);
+   if(!globalThis.aleaEld?.play(action,caster,original,victim===caster?'reflect':'hit',allocation.eg))
+    combatPlaySpellAnimation(caster,victim,action);
    const repetitions=combatItemMagicAutomatedCount(action);
    for(let index=1;index<=repetitions;index++){
     const damage=await combatResolveDamage(caster,victim,{name:data.spell_name,damage:formula,damage_kind:/^ELD/i.test(data.spell_name)?'fire':'magic',_spell_damage:true},result.full_damage===true,null,result.outcome==='perfect');
@@ -4905,6 +4906,7 @@ async function combatResolveTestFireball(actor,target,action){
  await combatPayForSpell(actor,result.psy_cost,action);
  const erf=await combatAwardSpellErf(actor,action,rolled.outcome);
  if(erf)result.erf=erf;
+ if(!success)globalThis.aleaEld?.play(action,actor,actor,'fail',eg);
  if(success){
   const allocations=combatMagicTargetAllocations(action);
   const targets=allocations.length?allocations:[{target_id:target.id,eg}];
@@ -4916,6 +4918,7 @@ async function combatResolveTestFireball(actor,target,action){
    if(gate.checks.length){
     (result.barrier_checks||(result.barrier_checks=[])).push({target_id:victim.id,...gate});
     if(gate.blocked){
+     globalThis.aleaEld?.play(action,actor,victim,'block',allocation.eg,gate.checks);
      result.blocked_target_ids.push(String(victim.id));
      result.target_results.push({target_id:victim.id,effect_grade:allocation.eg,blocked_by_beskyddare:true});
     }
@@ -4929,7 +4932,8 @@ async function combatResolveTestFireball(actor,target,action){
    if(!victim)throw new Error('Målet saknas vid kastet.');
    const formula=combatMagicDamageFormula(action.source_data,allocation.eg);
    if(!formula)throw new Error('Skadeformeln är inte verifierad för vald effektgrad.');
-   combatPlaySpellAnimation(actor,victim,action);
+   if(!globalThis.aleaEld?.play(action,actor,victim,'hit',allocation.eg))
+    combatPlaySpellAnimation(actor,victim,action);
    const pseudoWeapon={name:spellName,damage:formula,damage_kind:/^ELD/i.test(spellName)?'fire':'magic',_spell_damage:true};
    const repetitions=combatItemMagicAutomatedCount(action);
    for(let index=1;index<=repetitions;index++){
@@ -8107,11 +8111,13 @@ function renderCombat(){
  let body=$('combatBody'),sub=$('combatSubtitle');if(!body)return;
  const magicScrollTop=body.querySelector('.combat-spell-catalog')?.scrollTop||0;
  if(combatSceneSelectionIsPreview()){
+  globalThis.aleaEld?.clear();
   const scene=combatSceneFromId(combatSelectedSceneId);
   if(!combatScenePreviewLoading&&combatScenePreviewSceneId!==String(scene.id))void loadCombatScenePreview(scene);
   renderCombatScenePreview(scene);return
  }
  if(!activeCombat){
+  globalThis.aleaEld?.clear();
   if(sub)sub.textContent='Ingen aktiv strid';
   combatantDetailCombatantId=null;
   body.innerHTML='<div class="combat-shell combat-shell-idle"><aside class="combat-panel combat-participants"><h3>Turordning</h3><div class="combat-participant-list"><div class="combat-target-note">Ingen aktiv strid.</div></div><div id="combatGmControls" class="combat-gm-controls hidden"></div></aside><div class="combat-empty"><h3>Ingen aktiv strid</h3><div class="combat-foundation-note">Välj en stridsscen. Tryck <b>Förbered</b> för att justera positioner och reserver före <b>Play</b>, som sedan slår initiativ.</div><div class="combat-quick-note"><b>Reset</b> återställer den aktiva striden till stridsscenens sparade startpositioner, terräng och grundvärden.</div></div></div>';
@@ -8119,6 +8125,7 @@ function renderCombat(){
  }
  if(sub)sub.textContent=activeCombat.name||'Aktiv strid';
  if(activeCombat.status==='completed'){
+  globalThis.aleaEld?.clear();
   const returnToAdventure=typeof window.aleaCloseEncounterReport==='function';
   const closeLabel=returnToAdventure?'Tillbaka till utforskning':'Stäng stridsvyn';
   const closeAction=returnToAdventure?'aleaCloseEncounterReport()':'closeCombat()';
@@ -8156,6 +8163,7 @@ function renderCombat(){
  window.aleaLiveBoardRendered?.(combatants);
  globalThis.aleaEncounterFire?.(body);
  globalThis.aleaIcarus?.sync(body,activeCombat.id,combatActiveEffects,()=>renderCombat(),globalThis.aleaAdventureTacticalReadability?.still);
+ globalThis.aleaEld?.sync(body,activeCombat,combatants,combatLogRows,gm);
  renderCombatGmControls();
  requestAnimationFrame(()=>requestAnimationFrame(()=>{combatMapApplyView();combatPositionDiceLayer();combatAnimateCommittedMovement()}))
  void window.aleaRoundGallery?.activate?.(activeCombat,combatActiveActor());
