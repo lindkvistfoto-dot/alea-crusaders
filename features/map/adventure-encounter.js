@@ -2,6 +2,8 @@ import {frameReports,healthMonitor,mergeIndicators} from './encounter-health.js'
 import {installPlayerTurns} from './adventure-player-turns.js';
 import {frameTrace} from './adventure-direct.js';
 import {encounterStream,liveTravel,liveDice} from './adventure-live.js';
+import {syncFire} from './salamander-fire.js';
+import {fireGrade,firePose,encounterLights} from './salamander.js';
 import {connectEncounterCamera} from './adventure-encounter-camera.js';
 import {adventureTacticalReadability} from './adventure-tactical-readability.js';
 import {figureTravel,landFigure} from './living-hex.js';
@@ -213,6 +215,7 @@ export function transitionMessage(message,retry){
   if(retry)show();else feedbackTimer=setTimeout(show,160);
 }
 function conceal(entry){
+  if(!entry.view.separateBoard)window.aleaKartakademin?.setFire?.(entry.view.map.id,true,null);
   entry.frame.hidden=true;entry.frame.inert=true;
   work.classList.remove('encounter-active','encounter-on-separate-map','encounter-report');
   work.style.removeProperty('--encounter-height');
@@ -226,6 +229,7 @@ function dispose(){
 }
 function reveal(entry){
   if(mounted!==entry || !entry.view.encounter)return;
+  if(!entry.view.separateBoard)window.aleaKartakademin?.setFire?.(entry.view.map.id,true,entry.fire||[]);
   entry.frame.hidden=false;entry.frame.inert=false;
   work.classList.add('encounter-active');
   work.classList.toggle('encounter-on-separate-map',Boolean(entry.view.separateBoard));
@@ -324,6 +328,11 @@ window.aleaAdventureEncounterContext=child=>{
   const battleMap=()=>view.separateBoard?.map||view.map;
   return {id,viewport,observeEncounter:view.observeEncounter,reportOpening:view.reportOpening,
     get separateBattle(){return Boolean(view.separateBoard);},
+    fire(lights){
+      if(mounted!==entry||view.separateBoard)return;
+      entry.fire=lights;
+      if(!frame.hidden)window.aleaKartakademin?.setFire?.(view.map.id,true,lights);
+    },
     get presented(){return !frame.hidden&&!frame.inert;},
     async confirm(...args){
       const available=()=>mounted===entry &&
@@ -397,6 +406,17 @@ export async function enterEmbeddedEncounter(){
   attachedEncounter=context.id;
   const art=window.aleaCombatPaperDollMap;
   let committedRoute,summonPoses=new Map(),summonPoseRequest;
+  let separateLighting,fire=[];
+  window.aleaEncounterFire=body=>syncFire(body,context.active?fire:[],context.motion);
+  window.aleaEncounterLights=(rows,width)=>{
+    if(!context.active)return;
+    const lights=encounterLights(rows,width,summonPoses,context.gm,activeCombat?.round_number);
+    fire=lights;
+    if(context.separateBattle){
+      separateLighting??=window.aleaKartakademin?.battleLighting(context.map,context.gm);
+      separateLighting?.(lights);
+    }else context.fire?.(lights);
+  };
   let artRoster,sharedArt=new Map(),retryArtAt=0;
   function refreshArt(rows){
     if(!context.loadFigureArt)return;
@@ -422,7 +442,9 @@ export async function enterEmbeddedEncounter(){
     let figure;
     try {
       const pose=summonPoses.get(String(actor.id));
-      figure=(pose && art?.renderEncounterSummon?.(pose,w)) ||
+      figure=(pose && firePose(art?.renderEncounterSummon,pose,
+        actor.state?.summon_template_key==='eldsalamander_frammanad'?grid.xPitch:w,
+        fireGrade(actor.state?.summon_template_key,actor.state?.effect_grade))) ||
         (context.drawFigure?context.drawFigure(actor,w):art?.renderAdventureToken?.(actor,w));
       if(!pose&&actor.source_type==='npc'&&String(actor.source_instance_key||'').startsWith('summon:')&&
         (!figure||figure.includes('adventure-initials')))return classic;
@@ -1015,7 +1037,7 @@ export async function enterEmbeddedEncounter(){
     resize.observe(document.getElementById('combatBody'));
     window.addEventListener('pagehide',()=>resize.disconnect(),{once:true});
   }
-  const suspend=()=>{stopHealth();turns.stop();readyForLive=false;stream?.stop();clearTimeout(refreshTimer);refreshTimer=null;travel.clear();dice.clear();combatStopPlayerSync();combatHideInitiativeLegend();combatClearDiceTag();combatFadeInitiativeDice();document.getElementById('combatPage').classList.add('hidden');};
+  const suspend=()=>{syncFire(null,[]);stopHealth();turns.stop();readyForLive=false;stream?.stop();clearTimeout(refreshTimer);refreshTimer=null;travel.clear();dice.clear();combatStopPlayerSync();combatHideInitiativeLegend();combatClearDiceTag();combatFadeInitiativeDice();document.getElementById('combatPage').classList.add('hidden');};
   async function readRestartedResources(fight){
     if(fight.settings?.kandra_retry!==true || typeof chars==='undefined')return;
     const ids=new Set(combatants.filter(a=>a.source_type==='character').map(a=>a.source_id));

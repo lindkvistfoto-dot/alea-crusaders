@@ -5,7 +5,7 @@ import './place-setups.css';
 const esc=s=>String(s??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[ch]);
 const btn=(action,title,extra='')=>'<button type="button" class="btn" data-pm="'+action+'" '+extra+'>'+esc(title)+'</button>';
 const opt=(id,t,selected)=>'<option value="'+esc(id)+'" '+(id===selected?'selected':'')+'>'+esc(t)+'</option>';
-const shapes={single:'1 hex',line2:'2 i rad',triangle3:'3 i triangel',line3:'3 i rad',giant7:'7 hexar'};
+const shapes={single:'1 hex',line2:'2 i rad',triangle3:'3 i triangel',diamond4:'4 i romb',line3:'3 i rad',giant7:'7 hexar'};
 const sides={heroes:'Gruppen',enemies:'Fiender',neutral:'Neutral'};
 const placeName=l=>[l?.location_key,l?.name].filter(Boolean).join(' · ');
 const allowed=c=>centralCampaignId===c&&adventureCanManage();
