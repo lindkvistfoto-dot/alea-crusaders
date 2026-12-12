@@ -22,11 +22,28 @@ export async function verifyLiveEncounter(browser,origin,fixture){
     const results={};
     const kinds=['move','loss','turn'],only=process.env.ALEA_PROBE_KIND;
     if(only&&!kinds.includes(only))throw Error('Unknown board probe');
+    if(!only||only==='turn')await prepareTurns(players,ids.actor);
     const pause=Number(process.env.ALEA_PROBE_PAUSE_MS||2000);
     if(!Number.isSafeInteger(pause)||pause<0)throw Error('Invalid event spacing');
+    const slowTurn=process.env.ALEA_PROBE_SLOW_TURN==='1';
+    if(slowTurn){
+      if(only!=='turn'||pause<3500||dropCues)throw Error('Use turn, at least 3500 ms spacing and real cues');
+      await Promise.all(players.map(f=>f.evaluate(()=>{
+        const request=window.fetch;
+        window.heldBoards=0;
+        window.fetch=async(...args)=>{
+          const response=await request(...args);
+          if(new URL(response.url).pathname.endsWith('/rpc/encounter_board')){
+            window.heldBoards++;
+            await new Promise(resolve=>setTimeout(resolve,2000));
+          }
+          return response;
+        };
+      })));
+    }
     for(const kind of only?[only]:kinds){
       const times=[],skews=[],requests=[];
-      let viaPush=0;
+      let viaPush=0,unstable=0;
       for(let i=0;i<count;i++){
         const {start,logId,turn,requestMs}=await gm.evaluate(async({ids,kind})=>{
           const {fight,actor,target}=ids;
@@ -64,11 +81,24 @@ export async function verifyLiveEncounter(browser,origin,fixture){
         }else console.log('Missing',kind,i,timesForEvent);
         if(i===2&&!times.length)throw Error('Missing '+kind);
         await new Promise(r=>setTimeout(r,pause));
+        if(slowTurn){
+          const checks=await Promise.all(players.map(f=>f.evaluate(({start,turn})=>{
+            const count=window.aleaTurnProbe.samples.filter(s=>s.received>=start).length;
+            const settled=activeCombat?.active_actor_id===turn&&window.aleaTurnProbe.visible()?.actor===turn&&
+              !document.querySelector('[data-direct-turn]');
+            const held=window.heldBoards;
+            window.heldBoards=0;
+            return {count,settled,held};
+          },{start,turn})));
+          unstable+=checks.filter(c=>c.count!==1||!c.settled||!c.held).length;
+          console.log('Turn convergence',i,JSON.stringify(checks));
+        }
       }
-      results[kind]={attempted:count,viaPush,lastViewer:stats(times),skew:stats(skews),request:stats(requests)};
+      results[kind]={attempted:count,viaPush,unstable,lastViewer:stats(times),skew:stats(skews),request:stats(requests)};
       console.log(kind,JSON.stringify(results[kind]));
     }
     if(dropCues&&Object.values(results).some(r=>r.viaPush))throw Error('Private channel still delivered events');
+    if(Object.values(results).some(r=>r.unstable))throw Error('Unstable turn marker or missing delay');
     if(Object.values(results).some(r=>r.lastViewer.n!==count||r.lastViewer.p50>150||r.lastViewer.p95>300||r.skew.p95>100))throw Error('Board delivery target missed');
     return 'DEV board delivery passed';
   }});

@@ -586,8 +586,9 @@ export async function enterEmbeddedEncounter(){
       marker.setAttribute('transform','translate('+x+' '+(y-g.size*.76)+') scale('+g.size/42+')');
       marker.innerHTML='<g class="combat-active-turn-badge"><rect x="-18" y="-10" width="36" height="18" rx="6"/><text x="0" y="0" text-anchor="middle">TUR</text></g>';
       token.append(marker);
-      const remaining=until-performance.now();
-      setTimeout(()=>marker.remove(),Math.max(0,remaining));
+      // The Kandra player replaces the overlay with a confirmed board.
+      // Removing it on a timer would expose the previous actor underneath.
+      if(until!=null)setTimeout(()=>marker.remove(),Math.max(0,until-performance.now()));
       return true;
   }
   function showGmHandoff(e){
@@ -770,8 +771,15 @@ export async function enterEmbeddedEncounter(){
       const epoch=generation,serial=++boardRead,keys=figures(),oldRows=indicators;
       let board;
       try{
-        const read=()=>rpc('encounter_board',{f:id,campaign:field('campaign_id'),game:field('session_id'),
-          board_map:field('map_id'),figures:keys,known:tags});
+        const read=async()=>{
+          // A request already in flight when a cue arrived can still return
+          // the old actor. Only a later request can supersede that cue.
+          const cue=fastSignals&&pendingTurn;
+          const result=await rpc('encounter_board',{f:id,campaign:field('campaign_id'),game:field('session_id'),
+            board_map:field('map_id'),figures:keys,known:tags});
+          if(cue&&pendingTurn===cue)cue.confirmed=result?.fight;
+          return result;
+        };
         board=receipts?.consume()??await (playerReads?playerReads.read(read):read());
       }catch(e){
         if(playerReads&&e.name==='AbortError')refreshBoard();
@@ -881,7 +889,9 @@ export async function enterEmbeddedEncounter(){
       travel.render(tokens,displayGrid);
       if(pendingTurn){
         const {event,until}=pendingTurn;
-        if(performance.now()>=until||!roster.has(event.actor)||displayRound>event.data||
+        if((until!=null&&performance.now()>=until)||!roster.has(event.actor)||displayRound>event.data||
+           (fastSignals&&(generation!==pendingTurn.epoch||activeCombat?.status!=='active'||Date.now()<legacyUntil))||
+           (pendingTurn.confirmed&&activeCombat===pendingTurn.confirmed)||
            (activeCombat?.active_actor_id===event.actor&&displayRound===event.data))pendingTurn=null;
         else directMarker(event);
       }
@@ -924,7 +934,14 @@ export async function enterEmbeddedEncounter(){
           }
           painted=travel.move(event.actor,event.data);
         }
-        if(event.kind==='turn'&&event.data>=displayRound)pendingTurn={event,until:performance.now()+1500};
+        if(event.kind==='turn'&&event.data>=displayRound){
+          const cue={event,epoch:generation,until:fastSignals?null:performance.now()+1500};
+          pendingTurn=cue;
+          if(fastSignals)setTimeout(()=>{
+            if(pendingTurn===cue&&generation===cue.epoch&&readyForLive&&context.active&&
+               !document.hidden&&!combatPlayerSyncBusy)refreshBoard();
+          },1500);
+        }
         if(event.kind==='loss'||event.kind==='turn')painted=directMarker(event);
         if(event.kind==='dice'&&event.data?.trialRoll&&serverRolls){
           // A receipt may already have presented this same roll.
