@@ -46,11 +46,12 @@ export function renderRoomObjects(host,rows,definition,change,{loaded,pending,er
     const n=(seen.get(name)||0)+1;seen.set(name,n);
     const group=document.createElement('fieldset'),legend=document.createElement('legend');
     group.dataset.roomObject=row.id;legend.textContent=name+(counts.get(name)>1?' · '+n:'');group.append(legend);
-    for(const [field,label] of [['player_visible','Synlig för spelare'],['movement_blocking','Solid']]){
+    for(const [field,label] of [['player_visible','Synlig för spelare'],['movement_blocking','Solid'],['earth_blocked','Stoppar Jordväg']]){
       const control=document.createElement('label'),input=document.createElement('input');
       input.type='checkbox';input.checked=row[field]===true;input.dataset.roomFlag=field;input.disabled=pending;
       input.onchange=()=>change(row.id,field,input.checked);
       control.append(input,document.createTextNode(label));
+      if(field==='earth_blocked')control.title='Markera bara solida hinder av järn, bly eller magi';
       if(field==='movement_blocking')control.title='Blockerar figurplacering på objektets yta';
       group.append(control);
     }
