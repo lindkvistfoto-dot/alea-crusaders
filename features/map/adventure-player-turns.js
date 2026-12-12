@@ -29,9 +29,11 @@ function playerHandlers(send){
       if(!plan||!actor||plan.cost<=0)return;
       const {q,r,cost}=plan,route=combatMovementHexPath(actor,q,r);
       if(!route||route.cost!==cost||plan.overflight!==combatFlightCapabilities(actor,true).ignore_terrain)return;
-      if(await send(actor.id,{kind:'move',q,r,cost,overflight:plan.overflight,path:route.path.map(h=>[h.q,h.r])})){
+      const path=route.path.map(h=>[h.q,h.r]);
+      const cancel=route.earth>0?globalThis.aleaJordvag?.remember(actor,path):null;
+      if(await send(actor.id,{kind:'move',q,r,cost,overflight:plan.overflight,path})){
         combatMovementPlan=null;renderCombat();
-      }
+      }else cancel?.();
     },
     combatAttackButton(_,id){
       combatMovementPlan=null;

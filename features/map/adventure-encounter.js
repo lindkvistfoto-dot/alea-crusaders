@@ -11,6 +11,8 @@ import {figureTravel,landFigure} from './living-hex.js';
 import {encounterPartyPreflight} from './adventure-encounter-party.js';
 import {isGatheredBattle} from './adventure-mode-status.js';
 import {recordedOpening} from './adventure-opening-replay.js';
+import {earthRoutes,earthGraph} from './jordvag.js';
+import {earthVisuals} from './jordvag-fx.js';
 import {adventureCombatTerrain} from './adventure-combat-terrain.js';
 // Each embedded fight has its own document. Legacy event handlers, selected
 // targets and pending dice animations belong to that document for its lifetime.
@@ -479,6 +481,15 @@ export async function enterEmbeddedEncounter(){
   const original=dbJson;
   const reduced=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
   const travel=liveTravel({reduced,motion:()=>context.motion});
+  // A passage never sends a shared track. Only the player who submitted
+  // this path can replay it, once, after the server confirms the endpoint.
+  let pendingEarth=null;
+  function rememberEarth(actor,path){
+    const proposal={id:actor.id,cue:actor.state?.jordvag?.cue,round:activeCombat.round_number,
+      cells:[[actor.q,actor.r],...path]};
+    pendingEarth=proposal;
+    return ()=>{if(pendingEarth===proposal)pendingEarth=null;};
+  }
   const dice=liveDice(document.getElementById('combatDiceLayer'),reduced);
   let roster=new Map(),stream,refreshTimer,readyForLive=false;
   const reports=frameReports(),monitor=healthMonitor();
@@ -637,6 +648,13 @@ export async function enterEmbeddedEncounter(){
         token:document.querySelector('[data-token-id="'+CSS.escape(r.id)+'"]')}));
       displayGrid=combatRuntimeGeometry();
       displayRound=Number(activeCombat?.round_number)||1;
+      if(pendingEarth){
+        const {id,cue,round,cells}=pendingEarth,actor=roster.get(id);
+        const next=actor?.state?.jordvag?.cue;
+        const [q,r]=cells.at(-1);
+        if(actor&&next&&next!==cue&&round===displayRound&&actor.q===q&&actor.r===r&&!document.hidden)travel.move(id,cells);
+        if(!actor||cue!==next||round!==displayRound||actor.q!==cells[0][0]||actor.r!==cells[0][1])pendingEarth=null;
+      }
       travel.render(tokens,displayGrid);
       if(pendingTurn){
         const {event,until}=pendingTurn;
@@ -715,9 +733,29 @@ export async function enterEmbeddedEncounter(){
   }
   // Ask for passable, discovered edges only while the owner plans. Fail closed
   // during the read and discard replies from a previous turn or closed map.
-  let edgeRequest=0;
+  let edgeRequest=0,earth=null;
+  const visuals=earthVisuals(()=>context.motion===0||reduced());
+  window.aleaJordvag={
+    remember:rememberEarth,
+    enabled:actor=>Boolean(actor?.state?.jordvag?.inside||combatJordvag(actor)),
+    routes:(actor,...args)=>earthRoutes(actor,combatJordvag(actor)?earth:null,...args),
+    sync:(body,rows)=>visuals.sync(body,rows,combatJordvag)
+  };
   window.aleaPrepareMovement=async actor=>{
     const seq=++edgeRequest;
+    earth=null;
+    if(window.aleaJordvag.enabled(actor)){
+      if(!combatJordvag(actor))return;
+      try{
+        const data=await rpc('adventure_jordvag_edges',{p_actor:actor.id});
+        if(!context.active||seq!==edgeRequest)return;
+        earth=earthGraph(data);
+        if(combatMovementPlanningActor()?.id===actor.id)renderCombat();
+      }catch(error){
+        if(context.active&&seq===edgeRequest)alert('Jordväg kunde inte kontrolleras. Öppna förflyttning igen.');
+      }
+      return;
+    }
     if(context.gm){
       await loadMovementTerrain();
       if(context.active&&seq===edgeRequest)renderCombat();
@@ -1044,7 +1082,7 @@ export async function enterEmbeddedEncounter(){
     resize.observe(document.getElementById('combatBody'));
     window.addEventListener('pagehide',()=>resize.disconnect(),{once:true});
   }
-  const suspend=()=>{arrivals=trackArrivals();syncFire(null,[]);stopHealth();turns.stop();readyForLive=false;stream?.stop();clearTimeout(refreshTimer);refreshTimer=null;travel.clear();dice.clear();combatStopPlayerSync();combatHideInitiativeLegend();combatClearDiceTag();combatFadeInitiativeDice();document.getElementById('combatPage').classList.add('hidden');};
+  const suspend=()=>{visuals.clear();pendingEarth=null;earth=null;edgeRequest++;arrivals=trackArrivals();syncFire(null,[]);stopHealth();turns.stop();readyForLive=false;stream?.stop();clearTimeout(refreshTimer);refreshTimer=null;travel.clear();dice.clear();combatStopPlayerSync();combatHideInitiativeLegend();combatClearDiceTag();combatFadeInitiativeDice();document.getElementById('combatPage').classList.add('hidden');};
   async function readRestartedResources(fight){
     if(fight.settings?.kandra_retry!==true || typeof chars==='undefined')return;
     const ids=new Set(combatants.filter(a=>a.source_type==='character').map(a=>a.source_id));

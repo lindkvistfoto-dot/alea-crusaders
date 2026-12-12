@@ -179,7 +179,7 @@ export function createObjectEditor({map,parent,before,live,manager,getScale,area
       '</div>'+button('values','Spara värden')+'<div class="living-actions">'+
       (obj.locked?'':button('move','Flytta'))+[['back','Längst bak'],['backward','Bakåt'],['forward','Framåt'],['front','Längst fram'],['duplicate','Duplicera'],['lock',obj.locked?'Lås upp':'Lås position'],
        ['visibility',obj.player_visible?'Dölj för spelare':'Visa för spelare'],['remove','Ta bort från kartan']].map(([k,v])=>button(k,v)).join('')+'</div>'+
-      '<details><summary>Objektegenskaper</summary>'+[['movement_blocking','Blockerar rörelse'],['light_blocking','Blockerar ljus'],['shadow_casting','Kastar skugga']].map(([k,v])=>'<label><input type="checkbox" data-flag="'+k+'" '+(obj[k]?'checked':'')+'> '+v+'</label>').join('')+'</details></fieldset>';
+      '<details><summary>Objektegenskaper</summary>'+[['movement_blocking','Blockerar rörelse'],['earth_blocked','Stoppar Jordväg (järn, bly eller magi)'],['light_blocking','Blockerar ljus'],['shadow_casting','Kastar skugga']].map(([k,v])=>'<label><input type="checkbox" data-flag="'+k+'" '+(obj[k]?'checked':'')+'> '+v+'</label>').join('')+'</details></fieldset>';
   }
   const table='arcane_object_definitions';
   async function loadCatalog(){

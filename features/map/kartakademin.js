@@ -254,6 +254,7 @@ async function openEditor(map, areas, imageUrl, roomData) {
         <label><input name="light" type="checkbox" checked> Blockerar ljus</label>
         <label><input name="sight" type="checkbox" checked> Blockerar sikt</label>
         <label><input name="movement" type="checkbox" checked> Blockerar rörelse</label>
+        <label title="Vanlig sten och trä kan passeras. Markera bara undantag."><input name="earthBlocked" type="checkbox"> Stoppar Jordväg (järn, bly eller magi)</label>
         <button type="button" class="btn" data-undo>Ångra punkt</button>
         <button type="button" class="btn" data-finish>Slutför form</button>
       </div>
@@ -562,7 +563,7 @@ async function openEditor(map, areas, imageUrl, roomData) {
     else if (tool.value === 'surface') elements = state.config.geometry
       .filter(shape => shape.light && !shape.closed && shape.points.length === 2)
       .map((shape, i) => option(shape.id, (shape.face ? 'Väggyta ' : 'Ljusblockerande sträcka ') + (i + 1)));
-    else if (tool.value === 'geometry') elements = state.config.geometry.map((shape, i) => option(shape.id, 'Form ' + (i + 1)));
+    else if (tool.value === 'geometry') elements = state.config.geometry.map((shape, i) => option(shape.id, 'Form ' + (i + 1) + (shape.movement && shape.earthBlocked ? ' · stoppar Jordväg' : '')));
     else elements = roster.map(c => option(c._dbId, c.name || c.identity?.namn || c._dbId));
     menu.replaceChildren(option('', tool.value === 'position' ? 'Välj rollperson' : 'Ny'), ...elements);
     menu.value = state.selected;
@@ -643,7 +644,7 @@ async function openEditor(map, areas, imageUrl, roomData) {
     get('input[name=edgeSoftness]').value = light?.edgeSoftness ?? (light?.type === 'manljus' ? 45 : 25);
     get('select[name=beam]').value = light?.beam ?? '';
     const shape = state.config.geometry.find(item => item.id === state.selected);
-    for (const field of geoForm.querySelectorAll('input')) field.checked = shape?.[field.name] ?? true;
+    for (const field of geoForm.querySelectorAll('input')) field.checked = shape?.[field.name] ?? (field.name !== 'earthBlocked');
   }
 
   state.updateAreas = next => {
@@ -962,7 +963,7 @@ async function openEditor(map, areas, imageUrl, roomData) {
       if (input.name === 'name' || input.name === 'type' || input.name === 'on' || input.name === 'beam') refreshList();
     } else if (geoForm.contains(input)) {
       const shape = state.config.geometry.find(item => item.id === state.selected);
-      if (shape && input.name !== 'closed') { shape[input.name] = input.checked; markDirty(); }
+      if (shape && input.name !== 'closed') { shape[input.name] = input.checked; markDirty(); if (input.name === 'earthBlocked') refreshList(); }
     }
     draw();
   };
