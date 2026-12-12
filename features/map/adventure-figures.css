@@ -243,3 +243,24 @@ html.adventure-tactical-overlay {overflow:hidden;color-scheme:normal}
 #mapPage .mapworkarea.encounter-report,
 #mapPage .mapworkarea.encounter-report > .adventure-encounter-frame {min-height:0}
 .adventure-encounter-report #combatPage .combat-finished-shell {padding:.5rem}
+
+/* An ephemeral presentation over the actual board. All input passes through. */
+.arcane-initiative {
+  position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;
+  container-type:size;overflow:hidden;background:radial-gradient(ellipse,#0806089c,#0c09069c 55%,#09070680);
+  color:#fff1cf;font:600 clamp(13px,1.3vw,20px)/1.6 Georgia,serif;text-align:center;
+}
+.arcane-initiative canvas {
+  display:block;width:min(100cqw,100cqh,740px);height:auto;max-height:100%;aspect-ratio:1;
+}
+.arcane-initiative span {max-width:90%;max-height:94%;overflow:hidden}
+.arcane-initiative:not(.text-only) span {position:absolute;width:1px;height:1px;clip-path:inset(50%)}
+.arcane-initiative.settled {animation:arcane-round-out .3s .46s forwards}
+@keyframes arcane-round-out {to {opacity:0}}
+.arcane-initiative .arcane-initiative-dice {position:absolute;inset:0;margin:auto;pointer-events:none}
+@font-face {
+  font-family:ArcaneRound;
+  font-weight:700;
+  font-display:swap;
+  src:url('../combat/fonts/cormorant-garamond-bold.woff') format('woff');
+}
