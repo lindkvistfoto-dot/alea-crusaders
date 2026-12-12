@@ -11,11 +11,11 @@ vi.mock('../features/map/adventure-direct.js',async original=>({
 beforeEach(()=>vi.useFakeTimers());
 afterEach(()=>vi.useRealTimers());
 
-async function fixture(fastSignals=true){
+async function fixture(fastSignals=true,earlyMove){
   const read=vi.fn().mockResolvedValueOnce({state:2,revision:10,events:[]})
     .mockResolvedValue({state:3,revision:12,events:[]});
   const stream=encounterStream({read,deliver:()=>true,reload:vi.fn(),available:()=>true,
-    token:()=>1,user:()=>1,round:vi.fn(),fastSignals});
+    token:()=>1,user:()=>1,round:vi.fn(),fastSignals,earlyMove});
   await stream.start();
   return {read,stop:stream.stop};
 }
@@ -59,4 +59,17 @@ it('keeps the safety timer and reconnect even after skipping a painted die',asyn
     expect(read.mock.calls).toEqual([[null],[10]]);
     stop();
   }
+});
+
+it('starts the combined read after 48 ms and absorbs the later row change',async()=>{
+  const {read,stop}=await fixture(true,()=>true);
+  setup.push({kind:'move',revision:11,previous:10});
+  await vi.advanceTimersByTimeAsync(47);
+  expect(read).toHaveBeenCalledOnce();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(read.mock.calls).toEqual([[null],[10]]);
+  setup.signal({state:3,revision:12});
+  await vi.advanceTimersByTimeAsync(300);
+  expect(read).toHaveBeenCalledTimes(2);
+  stop();
 });

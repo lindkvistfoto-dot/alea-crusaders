@@ -25,6 +25,12 @@ export async function verifyLiveEncounter(browser,origin,fixture){
     if(!only||only==='turn')await prepareTurns(players,ids.actor);
     const pause=Number(process.env.ALEA_PROBE_PAUSE_MS||2000);
     if(!Number.isSafeInteger(pause)||pause<0)throw Error('Invalid event spacing');
+    const verifyMoves=process.env.ALEA_PROBE_VERIFY_MOVE==='1';
+    if(verifyMoves&&only!=='move')throw Error('Use move for the saved position check');
+    const compare=process.env.ALEA_PROBE_COMPARE_MOVE==='1';
+    if(compare&&(!verifyMoves||dropCues||count%2||process.env.ALEA_PROBE_FAST_SIGNALS!=='1')){
+      throw Error('Paired comparison requires verified moves, fast signals, push and an even count');
+    }
     const slowTurn=process.env.ALEA_PROBE_SLOW_TURN==='1';
     if(slowTurn){
       if(only!=='turn'||pause<3500||dropCues)throw Error('Use turn, at least 3500 ms spacing and real cues');
@@ -42,10 +48,20 @@ export async function verifyLiveEncounter(browser,origin,fixture){
       })));
     }
     for(const kind of only?[only]:kinds){
-      const times=[],skews=[],requests=[];
+      const times=[],skews=[],requests=[],confirmed=[];
+      const traffic={},baseline=[],combined=[];
+      let faster=0;
+      if(verifyMoves)for(const f of players)f.page().on('request',req=>{
+        const endpoint=new URL(req.url()).pathname.split('/rpc/')[1];
+        if(['encounter_board','encounter_sync','kandra_sync_board'].includes(endpoint)&&req.method()==='POST'){
+          traffic[endpoint]=(traffic[endpoint]||0)+1;
+        }
+      });
       let viaPush=0,unstable=0;
       for(let i=0;i<count;i++){
-        const {start,logId,turn,requestMs}=await gm.evaluate(async({ids,kind})=>{
+        const trial=j=>(i+j)%2===0;
+        if(compare)await Promise.all(players.map((f,j)=>f.evaluate(on=>{window.parent.probeMoveSync=on;},trial(j))));
+        const {start,logId,turn,requestMs,move}=await gm.evaluate(async({ids,kind})=>{
           const {fight,actor,target}=ids;
           let path,method='POST',data;
           if(kind==='move'){
@@ -65,7 +81,7 @@ export async function verifyLiveEncounter(browser,origin,fixture){
           }
           const at=Date.now();
           const result=await probeRequest(path,{method,headers:kind==='loss'?{Prefer:'return=representation'}:{},body:JSON.stringify(data)});
-          return {start:at,requestMs:Date.now()-at,turn:data.active_actor_id,logId:kind==='loss'?Number(result[0].id):null};
+          return {start:at,requestMs:Date.now()-at,move:kind==='move'?result:null,turn:data.active_actor_id,logId:kind==='loss'?Number(result[0].id):null};
         },{ids,kind});
         requests.push(requestMs);
         const timesForEvent=await Promise.all(players.map(async f=>{
@@ -80,7 +96,35 @@ export async function verifyLiveEncounter(browser,origin,fixture){
           times.push(Math.max(...timesForEvent));skews.push(Math.max(...timesForEvent)-Math.min(...timesForEvent));
         }else console.log('Missing',kind,i,timesForEvent);
         if(i===2&&!times.length)throw Error('Missing '+kind);
-        await new Promise(r=>setTimeout(r,pause));
+        const settle=new Promise(r=>setTimeout(r,pause));
+        if(verifyMoves){
+          const observed=await Promise.all(players.map(async f=>{
+            try{
+              const handle=await f.waitForFunction(({move,start})=>{
+                const a=combatants.find(row=>row.id===move.id);
+                if(a?.q===move.q&&a.r===move.r&&Number(a.movement_remaining)===Number(move.movement_remaining)&&
+                   document.querySelector('[data-token-id="'+move.id+'"]'))return Date.now()-start;
+              },{move,start},{timeout:5500});
+              const ms=await handle.jsonValue();await handle.dispose();return ms;
+            }catch{return null;}
+          }));
+          if(observed.every(ms=>ms!==null)){
+            confirmed.push(Math.max(...observed));
+            if(compare){
+              const a=observed.filter((_,j)=>!trial(j)),b=observed.filter((_,j)=>trial(j));
+              baseline.push(...a);combined.push(...b);
+              const mean=xs=>xs.reduce((sum,n)=>sum+n,0)/xs.length;
+              if(mean(b)<mean(a))faster++;
+            }
+          }
+          else console.log('Missing saved position',i,observed);
+        }
+        await settle;
+        if(verifyMoves){
+          const counts=await Promise.all(players.map(f=>f.evaluate(start=>window.aleaEncounterTiming.snapshot()
+            .samples.filter(e=>e.kind==='move'&&e.received>=start).length,start)));
+          unstable+=counts.filter(n=>n!==1).length;
+        }
         if(slowTurn){
           const checks=await Promise.all(players.map(f=>f.evaluate(({start,turn})=>{
             const count=window.aleaTurnProbe.samples.filter(s=>s.received>=start).length;
@@ -95,8 +139,11 @@ export async function verifyLiveEncounter(browser,origin,fixture){
         }
       }
       results[kind]={attempted:count,viaPush,unstable,lastViewer:stats(times),skew:stats(skews),request:stats(requests)};
+      if(verifyMoves)Object.assign(results[kind],{confirmed:stats(confirmed),traffic});
+      if(compare)results[kind].paired={baseline:stats(baseline),combined:stats(combined),faster};
       console.log(kind,JSON.stringify(results[kind]));
     }
+    if(verifyMoves&&(results.move.confirmed.n!==count||results.move.unstable))throw Error('Move convergence or frame count failed');
     if(dropCues&&Object.values(results).some(r=>r.viaPush))throw Error('Private channel still delivered events');
     if(Object.values(results).some(r=>r.unstable))throw Error('Unstable turn marker or missing delay');
     if(Object.values(results).some(r=>r.lastViewer.n!==count||r.lastViewer.p50>150||r.lastViewer.p95>300||r.skew.p95>100))throw Error('Board delivery target missed');

@@ -100,15 +100,16 @@ export async function verifyLiveEncounter(browser,origin,probe=null){
       page.on('close',()=>console.log('Encounter change notifications received',changes));
     }
     await page.goto(origin);await page.waitForFunction(()=>window.aleaEnterEmbeddedEncounter);
-    await page.evaluate(({gm,map,fight,actors,testArt,testFastSignals})=>{
+    await page.evaluate(({gm,map,fight,actors,testArt,testFastSignals,testMoveSync})=>{
       const frame=document.createElement('iframe');
       frame.style='position:fixed;inset:0;width:100vw;height:100vh;z-index:9999';
       window.aleaAdventureEncounterContext=()=>({id:fight.id,active:true,presented:true,height:()=>{},gm,map,testFastSignals,
+        get testMoveSync(){return window.probeMoveSync??testMoveSync;},
         scope:'campaign_id=eq.'+fight.campaign_id+'&session_id=eq.'+fight.session_id+'&map_id=eq.'+map.id,
         ...(testArt?{loadFigureArt:async()=>{},drawFigure:(actor,w)=>window.aleaCombatPaperDollMap.renderAdventureToken(actor,w)}:{}),
         visibleFigures:()=>actors.map(a=>a.source_instance_key),refresh:()=>{},fail:e=>{throw e;}});
       document.body.append(frame);frame.src='?view=adventure-encounter';
-    },{gm,map,fight,actors,testArt:!probe,testFastSignals:!!probe&&process.env.ALEA_PROBE_FAST_SIGNALS==='1'});
+    },{gm,map,fight,actors,testArt:!probe,testMoveSync:process.env.ALEA_PROBE_MOVE_SYNC!=='0',testFastSignals:!!probe&&process.env.ALEA_PROBE_FAST_SIGNALS==='1'});
     await page.waitForFunction(()=>document.querySelector('iframe[src="?view=adventure-encounter"]')?.contentWindow?.aleaEnterEmbeddedEncounter);
     const frame=page.frames().find(f=>f.url().endsWith('?view=adventure-encounter'));
     await frame.locator('#loginScreen').waitFor({state:'visible'});
@@ -123,7 +124,7 @@ export async function verifyLiveEncounter(browser,origin,probe=null){
         if(SUPABASE_URL!=='https://wkiuyklzzroavclnsxna.supabase.co')throw Error('DEV only');
         window.dbJson=async(path,options={})=>{
           if(!['rpc/share_adventure_roll','rpc/read_adventure_live','rpc/move_adventure_combatant',
-            'rpc/adventure_player_turn','rpc/read_adventure_eldsalamander_poses','rpc/encounter_sync','rpc/encounter_board','combatants','combat_instances','combat_log'].includes(path.split('?')[0]))return window.fixtureRead(path,options);
+            'rpc/adventure_player_turn','rpc/read_adventure_eldsalamander_poses','rpc/encounter_sync','rpc/kandra_sync_board','rpc/encounter_board','combatants','combat_instances','combat_log'].includes(path.split('?')[0]))return window.fixtureRead(path,options);
           const r=await fetch(SUPABASE_URL+'/rest/v1/'+path,{method:options.method||'GET',
             headers:{...options.headers,apikey:SUPABASE_KEY,'x-client-info':'alea-adventure-combat',
               Authorization:'Bearer '+supabaseSession.access_token,'Content-Type':'application/json'},body:options.body});

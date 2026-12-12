@@ -143,7 +143,7 @@ export function liveReader({read,deliver,reload,available,wake,ready=()=>true}){
     stop(){gate.reset();markers.clear();latestTurn=-Infinity;generation++;started=busy=again=false;cursor=state=null;}};
 }
 
-export function encounterStream({id,read,deliver,reload,available,token,url,key,user,status,ready,turn,decision,round,fastSignals=false}){
+export function encounterStream({id,read,deliver,reload,available,token,url,key,user,status,ready,turn,decision,round,fastSignals=false,earlyMove}){
   // The push, log trigger and row signal often describe one transaction.
   // Never delay painting. Collapse only the subsequent authoritative reads.
   let pending,timer,close,running=false,hint=false;
@@ -167,8 +167,8 @@ export function encounterStream({id,read,deliver,reload,available,token,url,key,
     }else if(!pending){
       // When a board change arrives first, a player may have missed the
       // private cue. Only wait a few frames for sibling row notifications.
-      // A cue that already painted keeps the longer background window.
-      pending=setTimeout(flush,fastSignals&&reader.boardAhead(signal)?48:220);
+      // A confirmed Kandra push can fetch its board in that same window.
+      pending=setTimeout(flush,fastSignals&&(reader.boardAhead(signal)||earlyMove?.())?48:220);
     }
   }
   const reader=liveReader({read:cursor=>{schedule();return read(cursor);},deliver,reload,available,ready,wake});

@@ -1,3 +1,4 @@
+import {moveSync} from './kandra-move-sync.js';
 import {roundTrial,roundBoardReads,roundRecovery} from './kandra-round.js';
 import {duelTrial} from './kandra-duel.js';
 import {rollBoards,rollTrial,sharedRoll} from './kandra-roll.js';
@@ -757,7 +758,15 @@ export async function enterEmbeddedEncounter(){
       reports.board(false);reports.fail();clearTimeout(retryTimer);
       retryTimer=setTimeout(()=>{if(readyForLive&&context.active)refreshBoard();},Math.min(8000,500*2**Math.min(4,retries++)));
     };
-    let observedRevision;
+    let observedRevision,signalCount=0;
+    const movement=fastSignals&&!serverStep?moveSync(rpc,()=>{
+      if(context.testMoveSync===false||!readyForLive||!context.active||!context.presented||document.hidden||pendingTurn||
+         combatPlayerSyncBusy||turns.deciding||activeCombat?.id!==context.id||!supabaseSession?.user?.id)return null;
+      const keys=figures();
+      if(!keys.length||keys.length>64)return null;
+      return {key:JSON.stringify([supabaseSession.user.id,generation,boardRead,signalCount,keys]),
+        params:{campaign:field('campaign_id'),game:field('session_id'),board_map:field('map_id'),figures:keys,known:tags}};
+    }):null;
     if(receipts){
       rollView=()=>{
         const keys=figures();
@@ -780,7 +789,7 @@ export async function enterEmbeddedEncounter(){
           if(cue&&pendingTurn===cue)cue.confirmed=result?.fight;
           return result;
         };
-        board=receipts?.consume()??await (playerReads?playerReads.read(read):read());
+        board=movement?.take(id)??receipts?.consume()??await (playerReads?playerReads.read(read):read());
       }catch(e){
         if(playerReads&&e.name==='AbortError')refreshBoard();
         if(!fallback(e))throw e;
@@ -810,7 +819,8 @@ export async function enterEmbeddedEncounter(){
         const sent=reports.prepare();
         try{
           const beforeReceipt=confirmedRevision,priorTurn=turns.revision;
-          const batch=await rpc('encounter_sync',{f:context.id,after_revision:after,report:sent.report});
+          const args={f:context.id,after_revision:after,report:sent.report};
+          const batch=await (movement?movement.read(args):rpc('encounter_sync',args));
           if(epoch!==generation||!context.active)return null;
           if(batch?.turns){
             observedRevision=batch.state;
@@ -916,7 +926,7 @@ export async function enterEmbeddedEncounter(){
     };
     stream=encounterStream({
       round:rounds?turns.receiveRound:null,
-      fastSignals,
+      fastSignals,earlyMove:()=>context.testMoveSync!==false&&movement?.pending(),
       decision:duel?receiveDecision:null,
       id:context.id,url:SUPABASE_URL,key:SUPABASE_KEY,token:()=>supabaseSession?.access_token||'',
       user:()=>supabaseSession?.user?.id,status:s=>{trace.status(s);reports.status(s);},turn:turns.refresh,ready:()=>readyForLive,
@@ -963,11 +973,18 @@ export async function enterEmbeddedEncounter(){
             painted=dice.show({...event,data:{...d,kind:'attack'}},roster,combatDicePresentation);
           }else painted=dice.show(event,roster,combatDicePresentation);
         }
+        if(movement){signalCount++;movement.observe(event,painted,source);}
         if(painted)trace.record(event,source,at);
         return painted;
       },
       reload(batch){
         if(!reports.healthy)void turns.refresh();
+        if(movement?.apply(batch,()=>combatPollPlayerView(true))){
+          // turns.accept can schedule the same board earlier in this tick.
+          clearTimeout(refreshTimer);refreshTimer=null;
+          lastReload=performance.now();
+          return;
+        }
         if(!receipts?.covers(batch))refreshBoard();
       }
     });
