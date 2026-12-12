@@ -29,11 +29,11 @@ async function bake(src){
   return ['air','cast','both'].map(kind=>{
    const layer=new Container();
    const cast=kind!=='air',wide=kind==='both'?7:0;
-   // Dilate actual alpha in concentric rings. The outer violet rim remains
+   // Dilate actual alpha in concentric rings. The outer ice-blue rim remains
    // visible when the narrower blue one is drawn over it.
-   const halo=cast?[[24+wide,.017,0x861aff]]:[];
-   for(const [radius,alpha,tint] of [...halo,[16+wide,.045,cast?0x973bff:0x1289ff],
-     [8+wide,.13,cast?0xc471ff:0x28caff],[3.6+wide,.76,cast?0xefbcff:0xbaf5ff]]){
+   const halo=cast?[[24+wide,.017,0x127bff]]:[];
+   for(const [radius,alpha,tint] of [...halo,[16+wide,.045,cast?0x229fff:0x1289ff],
+     [8+wide,.13,cast?0x64d9ff:0x28caff],[3.6+wide,.76,cast?0xddfaff:0xbaf5ff]]){
     for(let i=0;i<32;i++){
      const copy=new Sprite(texture);
      copy.position.set(radius*Math.cos(tau*i/32),radius*Math.sin(tau*i/32));
@@ -54,7 +54,7 @@ function outline(s){
  if(!src)return;
  const x=+img.getAttribute('x'),y=+img.getAttribute('y'),w=+img.getAttribute('width'),h=+img.getAttribute('height');
  if(!w||!h)return;
- const shadow=(s.air||s.from?' drop-shadow(0 0 1.4px #72dfff)':'')+(s.cast?' drop-shadow(0 0 2px #db92ff)':'');
+ const shadow=(s.air||s.from?' drop-shadow(0 0 1.4px #72dfff)':'')+(s.cast?' drop-shadow(0 0 2px #8de7ff)':'');
  img.style.filter=shadow;s.fallback=img;
  if(!cache.has(src)){
   if(cache.size>=20)cache.delete(cache.keys().next().value);
