@@ -18,7 +18,7 @@ beforeAll(async()=>{
     begin if c is distinct from kandra.campaign() then raise insufficient_privilege;end if;end$$;
     create table campaign_maps(id integer primary key,campaign_id uuid,name text);
     create table campaign_map_objects(id integer primary key,campaign_id uuid,rotation int);
-    insert into campaign_map_objects values(1,'${campaign}',25);
+    insert into campaign_map_objects values(1,'${campaign}',25),(2,'${campaign}',50);
     create table campaign_map_academy(map_id int primary key,campaign_id uuid,revision int,configuration jsonb);
     create table adventure_map_figures(id int primary key,campaign_id uuid,q int,r int,unique(campaign_id,q,r));
     create table adventure_hex_state(id int primary key,campaign_id uuid);
@@ -59,16 +59,19 @@ beforeAll(async()=>{
   }
   const register=readFileSync(new URL('../ops/kandra/fixture-keys.sql',import.meta.url),'utf8');
   await db.exec(register);
-  // An installed v3 reference predates both migrations. Live edits must
+  // An installed v3 reference predates the new columns. Live edits must
   // never become the new reset values.
-  await db.exec(`alter table campaign_map_objects add earth_blocked boolean not null default false,add opening jsonb;
+  await db.exec(`alter table campaign_map_objects add earth_blocked boolean not null default false,add opening jsonb,
+      add secret_door boolean not null default false,add passage_depth_m numeric check(passage_depth_m>0);
     alter table adventure_map_figures add place_participates boolean not null default true,
       add place_art text not null default 'auto';
-    update campaign_map_objects set earth_blocked=true;
+    update campaign_map_objects set earth_blocked=true,secret_door=true,passage_depth_m=3;
+    update kandra.baseline set snapshot=jsonb_set(snapshot,'{1}',(snapshot->1)||'{"secret_door":true,"passage_depth_m":1.5}'::jsonb)
+      where rel='campaign_map_objects'::regclass;
     update kandra.baseline set snapshot=jsonb_set(snapshot,'{0,place_art}','"label"')
       where rel='adventure_map_figures'::regclass;`);
   await db.exec(register);
-  expect((await db.query('select earth_blocked from campaign_map_objects')).rows[0].earth_blocked).toBe(true);
+  expect((await db.query('select count(*)::int as n from campaign_map_objects where earth_blocked and secret_door and passage_depth_m=3')).rows[0].n).toBe(2);
   await db.exec(register);
   await db.exec('begin isolation level serializable');
   await db.exec(call('all'));
@@ -77,7 +80,9 @@ beforeAll(async()=>{
 afterAll(()=>db.close());
 
 it('upgrades old object and figure defaults without overwriting an explicit value',async()=>{
-  expect((await db.query('select earth_blocked,opening from campaign_map_objects')).rows).toEqual([{earth_blocked:false,opening:null}]);
+  expect((await db.query('select earth_blocked,opening,secret_door,passage_depth_m::float8 as depth from campaign_map_objects order by id')).rows)
+    .toEqual([{earth_blocked:false,opening:null,secret_door:false,depth:null},
+      {earth_blocked:false,opening:null,secret_door:true,depth:1.5}]);
   expect((await db.query('select place_art,place_participates from adventure_map_figures order by id')).rows)
     .toEqual([{place_art:'label',place_participates:true},{place_art:'auto',place_participates:true}]);
 });

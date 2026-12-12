@@ -34,7 +34,7 @@ end $register$;
 -- Use only the original migration defaults for columns actually installed.
 -- Captured values (including explicit nulls) always take precedence.
 with additions(relname,defaults) as (values
- ('campaign_map_objects','{"earth_blocked":false,"opening":null,"door_swing":null}'::jsonb),
+ ('campaign_map_objects','{"earth_blocked":false,"opening":null,"door_swing":null,"secret_door":false,"passage_depth_m":null}'::jsonb),
  ('adventure_map_figures','{"footprint":null,"place_side":null,"place_participates":true,"place_art":"auto"}'::jsonb),
  ('honor_grants','{"award_tier":null,"ending_session_id":null,"ending_combat_id":null,"devastating_blow_combat_id":null}'::jsonb)
 ), installed as (
