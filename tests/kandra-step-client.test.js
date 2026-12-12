@@ -1,5 +1,6 @@
 import {it,expect,vi} from 'vitest';
-import {adjacentPlan,submitStep,stepTrial,gmStepViewer} from '../features/map/kandra-step.js';
+import {adjacentPlan,submitStep,stepTrial,gmStepViewer,readGmStepBoard} from '../features/map/kandra-step.js';
+import {installPlayerTurns} from '../features/map/adventure-player-turns.js';
 import {liveTravel} from '../features/map/adventure-live.js';
 const actor={id:'a',q:3,r:4},cmd={q:4,r:4,path:[[4,4]],cost:1,overflight:false};
 
@@ -84,4 +85,66 @@ it('reuses only a one-hex preview from the current origin',()=>{
   for(const change of [{startQ:2},{r:5},{q:5},{overflight:true},{q:3}]){
     expect(adjacentPlan(actor,{...plan,...change})).toBeNull();
   }
+});
+it('refreshes on receipt without a timer, with the player locked until the board returns',async()=>{
+  vi.useFakeTimers();
+  const win={addEventListener:vi.fn()};
+  let release,confirm,stepId;
+  const pending=new Promise(resolve=>{release=resolve;});
+  const reply=new Promise(resolve=>{confirm=resolve;});
+  const poll=vi.fn(()=>pending);
+  const globals={window:win,document:{querySelector:()=>null},activeCombat:{id:'f',round_number:1},
+    combatants:[actor],combatMovementPlan:{...cmd,startQ:3,startR:4},
+    combatMovementPlanningActor:()=>actor,combatFlightCapabilities:()=>({ignore_terrain:false}),
+    combatChosenAction:()=>null,combatPlayerSyncBusy:false,combatPollPlayerView:poll,renderCombat:vi.fn()};
+  for(const [name,value] of Object.entries(globals))vi.stubGlobal(name,value);
+  const rpc=vi.fn(async(name,p)=>{
+    if(name==='kandra_step'){stepId=p.request_id;return reply;}
+    if(p.operation!=='state')throw Error('unexpected command');
+    return {owned:['a'],active:'a',summons:[],round:1,version:'v',board:stepId?'new':'old'};
+  });
+  const turns=installPlayerTurns({id:'f',active:true,gm:false},rpc,{serverStep:true});
+  try{
+    await turns.start();
+    const sent=win.commitCombatMovementPlan();
+    await win.commitCombatMovementPlan();
+    expect(turns.can(actor)).toBe(false);
+    expect(poll).not.toHaveBeenCalled();
+    confirm({id:stepId});
+    await vi.advanceTimersByTimeAsync(0);
+    expect(rpc.mock.calls.map(([name])=>name)).toEqual(['adventure_player_turn','kandra_step','adventure_player_turn']);
+    expect(poll).toHaveBeenCalledWith(true);
+    expect(turns.can(actor)).toBe(false);
+    release();await sent;
+    expect(turns.can(actor)).toBe(true);
+    expect(globalThis.combatMovementPlan).toBeNull();
+  }finally{turns.stop();vi.unstubAllGlobals();vi.useRealTimers();}
+});
+const fight={id:'f',campaign_id:'c',map_id:'m',session_id:'s',active_actor_id:'a',round_number:3,status:'active'};
+const gm={gm:true,active:true,id:'f',scope:'campaign_id=eq.c&map_id=eq.m&session_id=eq.s'};
+const board={...fight,actors:[{id:'a'},{id:'hidden'}],hexes:[],objects:[],actions:[],log:[],triggers:[{id:2}],indicators:[],effects:[],areas:[],ammo:[]};
+it('keeps GM-only data in a scoped GM read and preserves the split between log, triggers and actors',async()=>{
+  const read=vi.fn(async()=>[board]);
+  for(const other of [{gm:false},{active:false},{id:'other'}]){
+    expect(await readGmStepBoard(read,{...gm,...other},fight)).toBeNull();
+  }
+  expect(read).not.toHaveBeenCalled();
+  const result=await readGmStepBoard(read,gm,fight);
+  expect(read).toHaveBeenCalledOnce();
+  const path=read.mock.calls[0][0];
+  expect(path).toContain('combat_instances?id=eq.f&'+gm.scope);
+  expect(path).toContain('triggers.event_type=eq.gm_hex_trigger');
+  expect(path).toContain('actions.and=(or(round_number.gte.2,result->>cast_round.eq.3');
+  expect(path).toContain('source_data->>casting_spell.eq.true');
+  expect(result.fight).toEqual(fight);
+  expect(result.actors).toHaveLength(2);
+  expect(result.triggers).toEqual([{id:2}]);
+  expect(result.log).toEqual([]);
+});
+it('requests a full reload for changes of scope, incomplete or potentially truncated results',async()=>{
+  for(const change of [{map_id:'x'},{session_id:'x'},{campaign_id:'x'},{id:'x'},{status:'paused'},
+    {round_number:4},{actors:[]},{log:Array(60).fill({})},{triggers:null},{ammo:undefined},{effects:[{}]},{areas:[{}]}]){
+    expect(await readGmStepBoard(async()=>[{...board,...change}],gm,fight)).toBeNull();
+  }
+  expect(await readGmStepBoard(async()=>[],gm,fight)).toBeNull();
 });

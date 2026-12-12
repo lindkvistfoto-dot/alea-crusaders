@@ -1,4 +1,4 @@
-import {gmStepViewer,stepTrial} from './kandra-step.js';
+import {gmStepViewer,readGmStepBoard,stepTrial} from './kandra-step.js';
 import {frameReports,healthMonitor,mergeIndicators} from './encounter-health.js';
 import {installPlayerTurns} from './adventure-player-turns.js';
 import {frameTrace} from './adventure-direct.js';
@@ -451,6 +451,8 @@ export async function enterEmbeddedEncounter(){
   const original=dbJson;
   const reduced=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
   const serverStep=stepTrial(context.id);
+  // The host already owns the campaign map and gathering subscriptions.
+  if(serverStep)window.aleaStepFrame=true;
   const travel=liveTravel({reduced,motion:()=>context.motion,alignToCue:serverStep});
   const dice=liveDice(document.getElementById('combatDiceLayer'),reduced);
   let roster=new Map(),stream,refreshTimer,readyForLive=false;
@@ -477,15 +479,29 @@ export async function enterEmbeddedEncounter(){
     monitor.clear();publishHealth(true);
   }
   window.addEventListener('pagehide',stopHealth);
+  const canReadStep=()=>readyForLive&&context.active&&context.presented&&!document.hidden&&
+    activeCombat?.id===context.id&&!combatMovementCommitting&&!combatDiceBusy&&!combatMovementPlan;
   const viewer=serverStep&&context.gm?gmStepViewer({
     travel,geometry:()=>combatRuntimeGeometry(),
-    available:()=>readyForLive&&context.active&&context.presented&&!document.hidden&&
-      activeCombat?.id===context.id&&!combatMovementCommitting&&!combatDiceBusy&&!combatMovementPlan,
+    available:canReadStep,
     async changed(){
       const [fight]=await original('combat_instances?id=eq.'+context.id+'&select=updated_at',{headers});
       return fight&&fight.updated_at!==activeCombat?.updated_at;
     },
-    load:()=>loadActiveCombat(context.id,{preserveSelectedTarget:true})
+    async load(){
+      const current=activeCombat;
+      let gmStepBoard=null;
+      try{
+        const [board,poses]=await Promise.all([
+          readGmStepBoard(path=>original(path,{headers,signal:AbortSignal.timeout(6000)}),context,current),
+          readSummonPoses()
+        ]);
+        if(!canReadStep()||current!==activeCombat)return;
+        if(board){gmStepBoard=board;summonPoses=poses;refreshArt(board.actors);}
+      }catch{ /* full authorised reload for unsupported relations */ }
+      if(canReadStep()&&current===activeCombat)
+        await loadActiveCombat(context.id,{preserveSelectedTarget:true,gmStepBoard});
+    }
   }):null;
   if(viewer)window.aleaLiveBoardRendered=viewer.render;
   const turns=installPlayerTurns(context,rpc,{

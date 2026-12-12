@@ -9,7 +9,7 @@ export function mountGaladriel({
  const el=id=>doc().getElementById(id);
  let mounted=false,refreshSequence=0;
  async function refreshPresentation(){
-  if(!isAuthenticated()||!getCampaign())return;
+  if(win().aleaStepFrame||!isAuthenticated()||!getCampaign())return;
   try{
    await frodoUi.frodo.refresh({autoOpen:true,silent:true});
    if(legolas.state.panelOpen)void legolas.loadPage();

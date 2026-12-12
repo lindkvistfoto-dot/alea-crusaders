@@ -208,9 +208,8 @@ export function installPlayerTurns(context,rpc,socket){
       if(socket.serverStep&&command.kind==='move'){
         message='Servern kontrollerar steget …';paint();
         await submitStep(rpc,id,who,version,command);
-        // No local prediction or retry via the GM. Allow the same cue to
-        // animate both clients before replacing their board SVGs.
-        await delay(275);
+        // The receipt confirms a committed step. Refresh while liveTravel
+        // keeps the same animation timeline across board replacements.
         if(!enabled()||generation!==epoch)return false;
         message='';await refresh();
         return enabled()&&generation===epoch;
@@ -268,7 +267,8 @@ export function installPlayerTurns(context,rpc,socket){
     epoch++;started=false;state=null;loadedBoard=null;reading=null;again=false;
     clearInterval(timer);close?.();close=null;
   }
-  const api={can,owns,paint,refresh,stop,keepOrigin:!gm&&socket.serverStep,accept:next=>read(epoch,false,next),get summons(){return state?.summons||[];},
+  const api={can,owns,paint,refresh,stop,keepOrigin:!gm&&socket.serverStep,adjacentOnly:!gm&&socket.serverStep,
+    accept:next=>read(epoch,false,next),get summons(){return state?.summons||[];},
     async other(actor){
       if(!gm)return window.chooseCombatPrimaryAction(actor,'other');
       const row=combatActiveActor();if(row?.id!==actor||working||localBusy)return;

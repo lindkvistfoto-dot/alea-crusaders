@@ -264,7 +264,8 @@ async function checkSession(){
   finally{switching=false}
  }
  sync.tick();
- if(!scope)return;
+ // Parent owns background listening. Keep the scope for outgoing cues.
+ if(!scope||window.aleaStepFrame)return;
  const now=Date.now(),interval=sync.connected()?25000:4000;
  if(now-store.lastPoll>=interval){
   store.lastPoll=now;

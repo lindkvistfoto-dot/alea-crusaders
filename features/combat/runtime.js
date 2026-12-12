@@ -3201,7 +3201,7 @@ async function endCombatTurn(event,combatantId){
   alert('Kunde inte avsluta draget: '+(error?.message||error))
  }
 }
-async function loadActiveCombat(combatId=null,{preserveSelectedTarget=false}={}){
+async function loadActiveCombat(combatId=null,{preserveSelectedTarget=false,gmStepBoard=null}={}){
  const selectedTargetBeforeLoad=combatSelectedTargetId;
  const retain=window.aleaReadEncounterBoard&&combatId&&activeCombat?.id===combatId&&activeCombat.campaign_id===centralCampaignId;
  const previous=retain?{activeCombat,combatants,combatHexes,combatBattlefieldObjects,combatHexTriggers,combatActions,combatLogRows,combatActiveEffects,combatAreaEffects,combatSelectedTargetId,combatRuntimeMapUrl,combatRuntimeMapMeta,combatRuntimeMapError,combatIndicatorSnapshot}:null;
@@ -3212,7 +3212,8 @@ async function loadActiveCombat(combatId=null,{preserveSelectedTarget=false}={})
   const instanceQuery=combatId
    ?'combat_instances?id=eq.'+encodeURIComponent(combatId)+'&campaign_id=eq.'+encodeURIComponent(centralCampaignId)+'&select=*&limit=1'
    :'combat_instances?campaign_id=eq.'+encodeURIComponent(centralCampaignId)+'&status=in.(setup,active,paused)&select=*&order=updated_at.desc&limit=1';
-  const snapshot=combatId&&await window.aleaReadEncounterBoard?.(combatId);
+  const gmRead=gmStepBoard&&window.aleaStepFrame&&combatCanManage()&&gmStepBoard.fight.id===combatId&&gmStepBoard.fight.campaign_id===centralCampaignId;
+  const snapshot=gmRead?gmStepBoard:combatId&&await window.aleaReadEncounterBoard?.(combatId);
   let rows=snapshot?[snapshot.fight]:await dbJson(instanceQuery);
   // Completed battles remain archived and the GM can reopen their report.
   if(!combatId&&(!Array.isArray(rows)||!rows.length)&&combatCanManage()){
@@ -3235,7 +3236,7 @@ async function loadActiveCombat(combatId=null,{preserveSelectedTarget=false}={})
     snapshot?snapshot.actions:dbJson('combat_actions?combat_id=eq.'+cid+'&and=(or(round_number.gte.'+Math.max(1,round-1)+',result->>cast_round.eq.'+round+',and(action_type.eq.parry,status.eq.resolved,result->shield_durability->>destroyed.eq.true),and(action_type.eq.spell,status.eq.planned,source_data->>casting_spell.eq.true)))&select=*&order=round_number.desc,sequence.asc,created_at.asc'),
     snapshot?snapshot.log:dbJson('combat_log?combat_id=eq.'+cid+'&or=(event_type.neq.gm_event_pending,details->>queue_status.eq.pending)&select=*&order=created_at.desc,id.desc&limit=60'),
     snapshot?snapshot.objects:dbJson('combat_battlefield_objects?combat_id=eq.'+cid+'&select=*&order=r.asc,q.asc').catch(error=>{console.warn('Kartobjektstabellen är inte tillgänglig ännu',error);return []}),
-    snapshot?[]:dbJson('combat_log?combat_id=eq.'+cid+'&event_type=eq.gm_hex_trigger&select=*&order=created_at.desc,id.desc').catch(error=>{console.warn('Hexutlösare kunde inte läsas in',error);return []}),
+    snapshot?(gmRead?snapshot.triggers:[]):dbJson('combat_log?combat_id=eq.'+cid+'&event_type=eq.gm_hex_trigger&select=*&order=created_at.desc,id.desc').catch(error=>{console.warn('Hexutlösare kunde inte läsas in',error);return []}),
     snapshot?snapshot.indicators:combatReadIndicatorRows(cid).catch(error=>{console.warn('Stridens sparade status kunde inte läsas',error);return null})
    ]);
    combatants=Array.isArray(data[0])?data[0]:[];
@@ -3253,7 +3254,8 @@ async function loadActiveCombat(combatId=null,{preserveSelectedTarget=false}={})
     if(!combatEffectRegistry?.length)combatEffectRegistry=await dbJson('rule_effects?select=*&order=name.asc');
     combatActiveEffects=snapshot.effects;combatAreaEffects=snapshot.areas;
    }else await combatLoadEffects();
-   await combatLoadAmmoSpends();
+   if(gmRead)combatAmmoSpends=snapshot.ammo;
+   else await combatLoadAmmoSpends();
    await combatExpireElapsedEffects();
    // A live refresh can finish after the player selects (or clears) a spell
    // target. Keep the latest choice on this turn, subject to visibility.
@@ -5011,6 +5013,7 @@ function combatReachableHexes(combatant){
  if(!combatant||combatCannotMove(combatant)||activeCombat?.phase!=='movement')return out;
  const startQ=Number(combatant.q)||0,startR=Number(combatant.r)||0,startKey=startQ+','+startR;
  const budget=combatMovementAllowance(combatant),flight=combatFlightCapabilities(combatant,true);
+ const adjacentOnly=globalThis.aleaPlayerTurns?.adjacentOnly;
  // Keep transit nodes in the search tree, but never offer them as destinations.
  const distances=new Map([[startKey,0]]);
  if(!cellByKey.has(startKey))return out;
@@ -5037,7 +5040,8 @@ function combatReachableHexes(combatant){
     distances.set(key,nextCost);
     if(!footprint.some(c=>cellByKey.get(combatFootprintKey(c)).movement_mode==='blocked'))out.set(key,nextCost);
     predecessors.set(key,current.key);
-    frontier.push({key,cost:nextCost})
+    // The one-step pilot can accept a costly edge, never a detour.
+    if(!adjacentOnly)frontier.push({key,cost:nextCost})
    }
   }
  }

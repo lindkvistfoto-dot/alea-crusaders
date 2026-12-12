@@ -48,3 +48,15 @@ Värdena i `durations_ms` är i ordning
 8. Total tid från funktionsstart till registrerad händelse.
 
 Det sista värdet omfattar de sju första. Registrering av kvitto, transaktionens slutförande, leverans och rendering ligger utanför denna mätning. Jämför därför varje vy med samma verkliga klick. Använd aldrig serverns klocka för att beräkna tidsskillnaden mellan klienterna.
+
+## Skilj på vägval, första rörelse och nästa val
+
+Kör samma par av grannhexar i båda riktningarna. Upprepa omedelbart efter första klicket och efter 30, 60 och 120 sekunder. Lägg pausen mellan vägval och låsning i den ena serien och före vägvalet i den andra. Håll zoom, kamera och animationsinställning fasta.
+
+- Mät från klick på förflyttning tills grannhexen kan väljas. Följ anropet till `adventure_movement_edges` separat. Servern skickar samma tillåtna kanter som tidigare. I enstegsprovet söker spelarens klient bara till närmaste hexar, med ordinarie kontroller av terräng, fotavtryck och kostnad.
+- Mät från låsning till första synliga förskjutning i respektive vy. Kravet gäller den långsammare vyn för varje klick. Redovisa också den absoluta tidsskillnaden.
+- Mät när sparad position och rörelsepoäng finns i båda vyerna. Kontrollera samtidigt när spelaren får styra igen. Klienten hämtar nu status direkt efter godkänt kvitto. Animationen fortsätter på samma tidslinje under omläsningen.
+- Räkna läsningar från stridsramarna separat från värdsidan. När DEV-provet är aktivt lämnar ramarna bakgrundskontroller för bland annat material, ljud och samling till värdsidan. Verifiera ljud och delning i en komplett äventyrsvy vid slutacceptans.
+- SL läser flera relationer tillsammans med befintliga radregler. Vyn återgår till en full hämtning vid ändrad rond eller kartkoppling, effekter, ofullständigt svar eller risk för avkortning. Spelaren använder fortfarande sin egen begränsade projektion.
+
+Inga nya databasobjekt behövs för dessa klientändringar. Avaktivera provet på servern, rensa sessionsnyckeln i båda profilerna och ladda om respektive stridsvy för att återgå till ordinarie klient.
