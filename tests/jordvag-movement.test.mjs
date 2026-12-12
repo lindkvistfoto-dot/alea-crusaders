@@ -135,10 +135,11 @@ it('one exception wins on overlapping outlines, objects, snapshot walls and mask
   await db.exec(`insert into combat_battlefield_objects values ('${f}',4,5,'{}',0,'[{"q":0,"r":0}]')`);
   await expect(move()).rejects.toThrow(/blockerad/);
   await db.exec("delete from combat_battlefield_objects");
-  await db.exec(`insert into rule_effects(code,active,modifiers) values ('test',true,'{"type":"area_terrain","movement_mode":"blocked"}');
-    insert into combat_area_effects select '${f}',id,'active',1,3,4,5,0 from rule_effects where code='test'`);
+  // The actual Stenvägg rule also applies on an otherwise traversable stone wall.
+  await db.exec(`${sql('20261212153000_stenvagg')}
+    insert into combat_area_effects select '${f}',id,'active',1,3,4,5,0 from rule_effects where code='area_stenvagg'`);
   await expect(move()).rejects.toThrow(/blockerad/);
-  await db.exec('delete from combat_area_effects');
+  await db.exec("update combat_area_effects set status='removed'");
   await db.exec(`insert into combatants (id,combat_id,q,r,state,status) values ('${id(8)}','${f}',4,5,'{}','active')`);
   await expect(move()).rejects.toThrow(/blockerad/);
   await db.exec(`delete from combatants where id='${id(8)}';
