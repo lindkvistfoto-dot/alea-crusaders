@@ -63,3 +63,8 @@
 .living-picker :is(input[type=search],select) { color:#f0e4cf; background:#171411; border:1px solid #7c6244; border-radius:.35rem; padding:.45rem }
 .living-picker .living-card [aria-pressed=true] { background:#49391e }
 @media(max-width:760px) { .living-picker :is(input[type=search],select) { min-height:2.7rem; font-size:1rem } }
+.living-door-controls { display:grid; gap:.3rem; margin-top:.5rem }
+.living-door-controls label { grid-template-columns:1fr auto; align-items:center }
+.living-door-controls input { grid-column:1/-1; margin:0; accent-color:#e4b575; min-height:2rem }
+.living-door-controls output { color:#efcf91 }
+.living-editing [data-handle=hinge] { fill:#c28639; stroke:#fff1b1 }

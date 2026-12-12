@@ -1,5 +1,6 @@
 // ÖPPNA. Generated wood, metal and rune textures from the approved Pixi preview.
 // The board keeps its own projection. Never render a full-screen demo over it.
+import {mountDoor} from '../map/door-view.js';
 import {WebGLRenderer,Sprite,Container,Texture} from 'pixi.js';
 
 const W=640,H=640;
@@ -113,15 +114,6 @@ function makeArt(){
   for(let y of [50,79,108])edge(c,18,y,w-18,y,'#0e0606',2);
   for(let x of [7,53,w-53,w-7])for(let y of [6,147])pin(c,x,y);
   bevel(c,w/2-14,h-34,28,30,3,brass);arc(c,w/2,h-22,5,'#301908',0);grit(c,w,h,1050)
- });
- a.panel=texture(266,112,(c,w,h)=>{
-  planks(c,w,h,10,6);rect(c,0,0,w,h,'#27140b66');
-  for(let x of [1,43,w-28]){bevel(c,x,0,26,h,3,iron);for(let y of [8,28,51,78,102])pin(c,x+13,y,3.9)}
-  for(let y of [4,81]){
-   bevel(c,5,y,w-9,24,3,iron);for(let x=14;x<w-10;x+=30)pin(c,x,y+12,3);
-  }
-  for(let x of [96,145])bevel(c,x,28,5,52,1,brass);
-  clasp(c,w-53,h/2);grit(c,w,h,1200)
  });
  return Object.fromEntries(Object.entries(a).map(([name,surface])=>[name,surface.toDataURL()]));
 }
@@ -329,15 +321,20 @@ function makeObject(row){
  const paint=(href,x,y,width,height)=>svg(node,'image',{href,x,y,width,height,preserveAspectRatio:'none'});
  const door=row.kind==='door';
  if(!door)paint(textures.hull,-132,-94,264,188);
- const leaf=door?paint(textures.panel,-132,-56,264,112):paint(textures.top,-132,0,264,154);
+ const leaf=door?svg(node,'g'):paint(textures.top,-132,0,264,154);
  const ring=svg(node,'circle',{fill:'none','stroke-width':2,'vector-effect':'non-scaling-stroke'});
  const button=svg(node,'circle',{fill:'transparent','pointer-events':'none'});
  const track={node,name,leaf,ring,button};
  track.place=q=>{
   const w=track.row.width,h=track.row.depth;
   if(door){
-   const depth=max(h,w*.18);
-   leaf.setAttribute('transform','rotate('+(90*q)+' '+(-w/2)+' 0) scale('+(w/264)+' '+(depth/112)+')');
+   const key=[w,h,track.row.name].join('/');
+   if(track.key!==key){
+    leaf.replaceChildren();
+    track.swing=mountDoor(leaf,track.row.name,w,h);
+    track.key=key;
+   }
+   track.swing((track.row.door_swing??90)*q);
   }else{
    const angle=q*2.06,projection=cos(angle)-.176*sin(angle);
    leaf.setAttribute('href',projection<0?textures.back:textures.top);
@@ -414,7 +411,7 @@ export function sync({layer,rows,choices,selected,select,g,effects}){
   const target=choices.includes(row),chosen=selected===row;
   const scale=row.kind==='door'?'':' scale('+(row.width/264)+' '+(row.depth/188)+')';
   node.setAttribute('transform','translate('+row.x+' '+row.y+') rotate('+row.rotation+')'+scale);
-  name.textContent=row.name.replace(/, stängd$/i,'')+' · '+(row.opened?'Öppen':row.sealed?'Förseglad':'Låst');
+  name.textContent=row.name.replace(/, stängd$/i,'')+' · '+(row.opened?(Math.abs(row.door_swing??90)<90?'På glänt':'Öppen'):row.unlocked?'Stängd':row.sealed?'Förseglad':'Låst');
   const radius=max(g.xPitch*.38,row.width*.57);
   const sy=row.kind==='door'?1:row.width*188/(264*row.depth);
   for(const circle of [ring,button]){

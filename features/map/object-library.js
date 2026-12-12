@@ -1,7 +1,9 @@
 import './object-library.css';
 import {objectCategories} from './object-categories.js';
 import {createObjectPicker} from './object-picker.js';
-import {lockControl,roomInstances,renderRoomObjects,containsObjectPoint,intersectsObjectStep} from './room-objects.js';
+import {fitDoor,doorEnds,doorAngle,bearing} from './door-geometry.js';
+import {mountDoor,swingDoor} from './door-view.js';
+import {lockControl,lockPatch,openingKind,roomInstances,renderRoomObjects,containsObjectPoint,intersectsObjectStep} from './room-objects.js';
 import {adventureCell, adventureGrid} from './adventure-hex.js';
 import {mapPointer} from './polygon-edit-geometry.js';
 import {objectImageUrls} from './object-images.js';
@@ -45,7 +47,7 @@ async function loadArt(d,url) {
   const bounds=measured?{canvasWidth:1254,canvasHeight:1254,...crop}:url?await imageBounds(url,url.split('?')[0]+'|'+(d.image_revision??'')).catch(()=>null):null;
   return {...d,url,bounds,artTime:Date.now()};
 }
-function objectArt(d,row,ppm) {
+function objectArt(d,row,ppm,previousAngle) {
   const size=geometry().pixelSize(d,ppm*Number(row.scale_factor ?? 1));
   const crop=d?.bounds;
   if(!size||!d.url||!crop?.canvasWidth||!crop?.canvasHeight)return null;
@@ -53,8 +55,13 @@ function objectArt(d,row,ppm) {
   const group=svg('g',{transform:'translate('+row.x+' '+row.y+') rotate('+row.rotation+')'});
   const art=svg('svg',{x:-w/2,y:-h/2,width:w,height:h,viewBox:[crop.x,crop.y,crop.width,crop.height].join(' '),preserveAspectRatio:'none',overflow:'hidden'});
   art.append(svg('image',{href:d.url,width:crop.canvasWidth,height:crop.canvasHeight,preserveAspectRatio:'none'}));
-  group.append(art);
-  return {group,w,h};
+  const door=row.door_swing!=null||row.opening?.kind==='door'||row.opening_kind==='door'||openingKind(d)==='door';
+  if(door){
+    const standard=/^(enkel|förstärkt) trädörr$/i.test(d.name);
+    const place=mountDoor(group,d.name,w,h,standard?null:art);
+    swingDoor(group,place,previousAngle,doorAngle(row));
+  }else group.append(art);
+  return {group,w,h,door};
 }
 
 export function createObjectEditor({map,parent,before,live,manager,getScale,areas=()=>[],onEnter=()=>{},onPick=()=>parent.closest('#mapViewport,#mapAreaCanvas')?.scrollIntoView({block:'nearest'})}) {
@@ -71,9 +78,11 @@ export function createObjectEditor({map,parent,before,live,manager,getScale,area
   parent.append(inputLayer);
   const panel=document.createElement('section');panel.className='living-objects';
   const categoryOptions=objectCategories.map(name=>'<option>'+name+'</option>').join('');
-  panel.innerHTML='<button type="button" class="btn" data-open-library disabled>Öppna objektbiblioteket</button><label class="living-snap"><input type="checkbox" data-snap> Fäst vid hexcentrum</label><label data-instances hidden>På kartan<select data-instance-picker></select></label><div data-inspector></div><p role="status" aria-live="polite"></p>';
+  panel.innerHTML='<button type="button" class="btn" data-open-library disabled>Öppna objektbiblioteket</button><button type="button" class="btn" data-place-door disabled>Placera dörr</button><label class="living-snap"><input type="checkbox" data-snap> Fäst vid hexcentrum</label><label data-instances hidden>På kartan<select data-instance-picker></select></label><div data-inspector></div><p role="status" aria-live="polite"></p>';
   const inspector=panel.querySelector('[data-inspector]'),instancePicker=panel.querySelector('[data-instance-picker]'),status=panel.querySelector('[role=status]');
   let definitions=new Map(),rows=[],selected=null,armed=null,moving=null,gesture=null,active=false,shown=true;
+  let jamb=null;
+  const previousAngles=new Map();
   let draggedDefinition=null,request=0,pending=false,disposed=false,loaded=false,templateId=null,lastScale;
   let roomHost=null,roomArea=null,roomError='',readError='';
   const events=new AbortController();
@@ -93,12 +102,22 @@ export function createObjectEditor({map,parent,before,live,manager,getScale,area
   }
   function entry(id) { return definitions.get(id); }
   function available(d) {return d?.url && d.bounds && [d.width_m,d.depth_m,d.height_m].every(n=>Number(n)>0) && getScale()>0;}
-  function cancel() {gesture=null;armed=null;moving=null;preview.replaceChildren();}
+  function fittingDoor(){
+    return armed&&(rowById(moving)?.door_swing!=null||openingKind(entry(armed))==='door');
+  }
+  function cancel() {
+    jamb=null;gesture=null;armed=null;moving=null;preview.replaceChildren();
+    notify('');
+  }
   function draw() {
     layer.style.display=shown?'':'none';
     inputLayer.style.display=active&&shown?'':'none';
     hitTargets.replaceChildren();
     pieces.replaceChildren();
+    if(previousAngles.size){
+      const ids=new Set(rows.map(o=>o.prepared_id||o.id));
+      for(const id of previousAngles.keys())if(!ids.has(id))previousAngles.delete(id);
+    }
     if(!manager){
       mask.innerHTML=areas().filter(a=>a.status==='explored').map(a=>mapShapeTag(a,'fill="white"')).join('')+
         areas().filter(a=>a.status!=='explored').map(a=>mapShapeTag(a,'fill="black"')).join('');
@@ -107,37 +126,50 @@ export function createObjectEditor({map,parent,before,live,manager,getScale,area
     let selectionOverlay=null;
     for(const saved of rows) {
       const row=gesture?.id===saved.id?{...saved,...gesture.patch}:saved;
-      const art=objectArt(entry(row.object_definition_id),row,getScale());
+      const key=row.prepared_id||row.id;
+      const art=objectArt(entry(row.object_definition_id),row,getScale(),gesture?undefined:previousAngles.get(key));
       if(!art)continue;
-      const {group,w,h}=art;
+      const {group,w,h,door}=art;
+      if(door)previousAngles.set(key,doorAngle(row));
       group.dataset.objectId=row.id;
-      const kind=row.opening?.kind||row.opening_kind;
+      const kind=door?'door':row.opening?.kind||row.opening_kind;
       if(kind){
         group.dataset.opening=kind;
-        if(row.opened||row.opening?.grade===-1){
-          if(kind==='door')group.firstElementChild.setAttribute('transform','rotate(90 '+(-w/2)+' 0)');
-          else {
+        if(!door&&(row.opened||row.opening?.grade===-1)){
             const lid=group.firstElementChild;
             lid.setAttribute('transform','translate(0 '+(-h*.73)+') scale(1 .5)');
             group.append(svg('rect',{x:-w/2,y:-h/2,width:w,height:h,fill:'#29150f',stroke:'#c89b5c','stroke-width':h*.08}));
-          }
         }
       }
       if(manager && !row.player_visible)group.setAttribute('opacity','.55');
       if(active){
         const target=svg('g',{transform:group.getAttribute('transform'),'data-object-hit':row.id});
         hitTargets.append(target);
-        const box=svg('rect',{x:-w/2,y:-h/2,width:w,height:h,fill:'transparent','pointer-events':'all'});
+        const hitHeight=door?Math.max(h,w*.19):h;
+        const box=svg('rect',{x:-w/2,y:-hitHeight/2,width:w,height:hitHeight,fill:'transparent','pointer-events':'all'});
         target.append(box);
+        if(door&&doorAngle(row)){
+          const swung=box.cloneNode();
+          swung.setAttribute('transform','rotate('+doorAngle(row)+' '+(-w/2)+' 0)');
+          target.append(swung);
+        }
         if(row.id===selected){
           selectionOverlay=svg('g',{transform:group.getAttribute('transform'),'data-object-hit':row.id});
           selectionOverlay.append(svg('rect',{x:-w/2,y:-h/2,width:w,height:h,class:'living-outline','pointer-events':'none'}));
           if(!row.locked){
             const screen=layer.getScreenCTM();
             const r=(matchMedia('(pointer:coarse)').matches?10:7)/(Math.hypot(screen?.a||1,screen?.b||0)||1);
-            selectionOverlay.append(svg('line',{x1:0,x2:0,y1:-h/2,y2:-h/2-2*r,class:'living-outline'}));
-            for(const [action,x,y] of [['rotate',0,-h/2-2*r],['scale',w/2,h/2]])
-              selectionOverlay.append(svg('circle',{cx:x,cy:y,r,'data-handle':action,class:'living-handle','pointer-events':'all'}));
+            if(door){
+              const side=Math.sign(row.door_swing??90);
+              selectionOverlay.append(svg('path',{d:'M '+w/2+' 0 A '+w+' '+w+' 0 0 '+(side>0?1:0)+' '+(-w/2)+' '+side*w,
+                class:'living-outline','stroke-dasharray':'5 5','pointer-events':'none'}));
+              for(const [action,x] of [['hinge',-w/2],['jamb',w/2]])
+                selectionOverlay.append(svg('circle',{cx:x,cy:0,r,'data-handle':action,class:'living-handle','pointer-events':'all'}));
+            }else{
+              selectionOverlay.append(svg('line',{x1:0,x2:0,y1:-h/2,y2:-h/2-2*r,class:'living-outline'}));
+              for(const [action,x,y] of [['rotate',0,-h/2-2*r],['scale',w/2,h/2]])
+                selectionOverlay.append(svg('circle',{cx:x,cy:y,r,'data-handle':action,class:'living-handle','pointer-events':'all'}));
+            }
           }
         }
       }
@@ -145,11 +177,24 @@ export function createObjectEditor({map,parent,before,live,manager,getScale,area
     }
     if(selectionOverlay)hitTargets.append(selectionOverlay);
   }
+  function showJamb(p){
+    const screen=layer.getScreenCTM(),r=7/(Math.hypot(screen?.a||1,screen?.b||0)||1);
+    preview.append(svg('circle',{cx:p[0],cy:p[1],r,class:'living-handle'}));
+  }
   function ghost(p) {
     preview.replaceChildren();
     p=destination(p);
+    if(jamb)showJamb(jamb);
     if(!armed||!p)return;
     const d=entry(armed),row=rowById(moving);
+    if(fittingDoor()){
+      const fit=fitDoor(jamb,p,d,getScale());
+      if(fit){
+        const art=objectArt(d,{...row,...fit},getScale());
+        if(art)preview.prepend(art.group);
+      }
+      showJamb(p);return;
+    }
     const art=objectArt(d,{x:p[0],y:p[1],rotation:row?.rotation??d.default_rotation??0,scale_factor:row?.scale_factor??1},getScale());
     if(art)preview.append(art.group);
   }
@@ -166,7 +211,7 @@ export function createObjectEditor({map,parent,before,live,manager,getScale,area
   }
   function updateRoom(){
     if(roomArea&&roomHost?.isConnected)renderRoomObjects(roomHost,roomInstances(roomArea,rows,areas()),entry,
-      (id,key,value)=>save('edit',id,{[key]:value},true),{loaded,pending,error:roomError||readError});
+      (id,key,value)=>save('edit',id,key==='opening_grade'?lockPatch(rowById(id),value):{[key]:value},true),{loaded,pending,error:roomError||readError});
   }
   function inspect(){
     instancePicker.value=selected||'';
@@ -192,7 +237,18 @@ export function createObjectEditor({map,parent,before,live,manager,getScale,area
       (obj.locked?'':button('move','Flytta'))+[['back','Längst bak'],['backward','Bakåt'],['forward','Framåt'],['front','Längst fram'],['duplicate','Duplicera'],['lock',obj.locked?'Lås upp position':'Lås position'],
        ['visibility',obj.player_visible?'Dölj för spelare':'Visa för spelare'],['remove','Ta bort från kartan']].map(([k,v])=>button(k,v)).join('')+'</div>'+
       '<details><summary>Objektegenskaper</summary>'+[['movement_blocking','Blockerar rörelse'],['earth_blocked','Stoppar Jordväg (järn, bly eller magi)'],['light_blocking','Blockerar ljus'],['shadow_casting','Kastar skugga']].map(([k,v])=>'<label><input type="checkbox" data-flag="'+k+'" '+(obj[k]?'checked':'')+'> '+v+'</label>').join('')+'</details></fieldset>';
-    lockControl(inspector.querySelector('fieldset'),obj,def,n=>save('edit',obj.id,{opening_grade:n}));
+    const box=inspector.querySelector('fieldset');
+    lockControl(box,obj,def,n=>save('edit',obj.id,lockPatch(obj,n)));
+    if(obj.door_swing!=null||obj.opening?.kind==='door'||openingKind(def)==='door'){
+      const controls=document.createElement('div');
+      controls.className='living-door-controls';
+      const angle=Math.abs(doorAngle(obj)),sealed=obj.opening?.grade>=0;
+      controls.innerHTML='<label>Öppningsvinkel <output>'+angle+'°</output><input type="range" min="0" max="90" value="'+angle+'" data-angle '+(sealed?'disabled':'')+'></label>'+
+        (sealed?'<small>Välj Stängd (olåst) innan du ändrar vinkeln.</small>':'')+
+        (obj.locked?'':'<div class="living-actions">'+button('hinge','Byt gångjärnssida')+button('direction','Byt öppningshåll')+'</div>')+
+        '<small>Den runda tappen visar gångjärnet. Den streckade bågen visar hur dörren öppnas.</small>';
+      box.append(controls);
+    }
   }
   const table='arcane_object_definitions';
   async function loadCatalog(){
@@ -242,7 +298,7 @@ export function createObjectEditor({map,parent,before,live,manager,getScale,area
   const picker=manager?createObjectPicker({map,opener:panel.querySelector('[data-open-library]'),canEdit:!live&&activeUser()?.admin,
     loadCatalog,prepare,available,pick,showMap:onPick,edit:editTemplate,
     drag(id,transfer){if(!active||pending||!available(entry(id)))return;cancel();draggedDefinition=id;armed=id;templateId=null;selected=null;transfer.setData('application/x-alea-map-object',id);transfer.effectAllowed='copy';draw();},
-    endDrag(){draggedDefinition=null;cancel();draw();list();inspect();}
+    endDrag(){draggedDefinition=null;if(!jamb)cancel();else picker.hide();draw();list();inspect();}
   }):null;
   async function refresh(reloadCatalog=false) {
     const version=++request,current=()=>!disposed&&request===version;
@@ -281,7 +337,7 @@ export function createObjectEditor({map,parent,before,live,manager,getScale,area
       const result=await rpc('edit_living_map_object',{p_map_id:map.id,p_live:live,p_action:action,p_id:id,p_values:values});
       if(disposed)return;
       if(!fromRoom)selected=action==='remove'?null:result;
-      if(action==='place')picker?.remember(values.definition);
+      if(action==='place'||action==='place_door')picker?.remember(values.definition);
       await refresh();
       inspect();notify('Sparat.');
       for(const other of editors)if(other!==api&&other.map.id===map.id)void other.refresh();
@@ -291,15 +347,29 @@ export function createObjectEditor({map,parent,before,live,manager,getScale,area
   function pick(id) {
     if(!active||pending||!available(entry(id)))return;
     cancel();selected=null;templateId=null;armed=id;list();inspect();draw();
-    notify('Placera '+entry(id).name+' på kartan.');onPick();
+    if(fittingDoor())picker.hide();
+    notify(fittingDoor()?'Markera gångjärnet först och därefter motsatt karm.':'Placera '+entry(id).name+' på kartan.');onPick();
   }
   function place(p) {
     p=destination(p);
     if(!armed||!p)return;
-    const definition=armed,id=moving;cancel();
+    const definition=armed,id=moving;
+    if(fittingDoor()){
+      if(!jamb){
+        jamb=p;ghost(null);inspect();list();notify('Markera motsatt karm. Första punkten är gångjärnet.');return;
+      }
+      const fit=fitDoor(jamb,p,entry(definition),getScale());
+      if(!fit){notify('Välj en annan punkt för den motsatta karmen.');return;}
+      cancel();
+      if(id)void save('edit',id,fit);
+      else void save('place_door',crypto.randomUUID(),{definition,...fit});
+      return;
+    }
+    cancel();
     if(id)void save('edit',id,{x:p[0],y:p[1]});
     else void save('place',crypto.randomUUID(),{definition,x:p[0],y:p[1]});
   }
+  on(panel.querySelector('[data-place-door]'),'click',()=>{if(active&&!pending)void picker.open({doors:true});});
   on(instancePicker,'change',()=>{
     cancel();selected=instancePicker.value||null;templateId=null;inspect();list();draw();notify('');
   });
@@ -338,8 +408,14 @@ export function createObjectEditor({map,parent,before,live,manager,getScale,area
       return;
     }
     const obj=rowById(selected);if(!obj)return;
+    if((action==='hinge'||action==='direction')&&!obj.locked){
+      const values={door_swing:-(obj.door_swing??90)};
+      if(action==='hinge')values.rotation=bearing(Number(obj.rotation)+180);
+      await save('edit',obj.id,values);return;
+    }
     if(action==='move'&&!obj.locked){
-      cancel();moving=obj.id;armed=obj.object_definition_id;inspect();notify('Välj objektets nya position på kartan.');onPick();return;
+      cancel();moving=obj.id;armed=obj.object_definition_id;inspect();
+      notify(fittingDoor()?'Markera gångjärnet och därefter motsatt karm.':'Välj objektets nya position på kartan.');onPick();return;
     }
     if(action==='values'){
       if('scale_factor' in values)values.scale_factor/=100;
@@ -349,7 +425,29 @@ export function createObjectEditor({map,parent,before,live,manager,getScale,area
     else if(action==='visibility')await save('edit',selected,{player_visible:!obj.player_visible});
     else await save(action,selected,action==='duplicate'?{new_id:crypto.randomUUID()}:{});
   });
-  on(panel,'change',e=>{if(e.target.dataset.flag)void save('edit',selected,{[e.target.dataset.flag]:e.target.checked});});
+  function anglePatch(obj,angle){
+    return {opening_grade:angle?-1:null,door_swing:Math.sign(obj.door_swing??90)*(angle||90)};
+  }
+  on(panel,'input',e=>{
+    if(!e.target.matches('[data-angle]'))return;
+    const obj=rowById(selected),angle=e.target.valueAsNumber;
+    if(!obj||obj.opening?.grade>=0)return;
+    e.target.parentNode.querySelector('output').value=angle+'°';
+    const pivot=pieces.querySelector('[data-object-id="'+CSS.escape(selected)+'"] [data-door-leaf]');
+    const w=geometry().pixelSize(entry(obj.object_definition_id),getScale()*obj.scale_factor)?.width;
+    if(pivot&&w){
+      const value=angle*Math.sign(obj.door_swing??90);
+      pivot.setAttribute('transform','rotate('+value+' '+(-w/2)+' 0)');
+      previousAngles.set(obj.prepared_id||obj.id,value);
+    }
+  });
+  on(panel,'change',e=>{
+    if(e.target.matches('[data-angle]')){
+      const obj=rowById(selected);
+      if(obj&&!(obj.opening?.grade>=0))void save('edit',obj.id,anglePatch(obj,e.target.valueAsNumber));
+    }
+    if(e.target.dataset.flag)void save('edit',selected,{[e.target.dataset.flag]:e.target.checked});
+  });
   function acceptDrag(e){
     if(!active||!draggedDefinition||!e.dataTransfer.types.includes('application/x-alea-map-object'))return;
     stop(e);e.dataTransfer.dropEffect='copy';armed=draggedDefinition;ghost(pos(e));
@@ -357,7 +455,7 @@ export function createObjectEditor({map,parent,before,live,manager,getScale,area
   on(inputLayer,'dragenter',acceptDrag);
   on(inputLayer,'dragover',acceptDrag);
   on(inputLayer,'drop',e=>{
-    if(!active||!draggedDefinition||e.dataTransfer.getData('application/x-alea-map-object')!==draggedDefinition)return;
+    if(!active||pending||!draggedDefinition||e.dataTransfer.getData('application/x-alea-map-object')!==draggedDefinition)return;
     stop(e);armed=draggedDefinition;place(pos(e));
   });
   on(inputLayer,'pointerdown',e=>{
@@ -378,7 +476,12 @@ export function createObjectEditor({map,parent,before,live,manager,getScale,area
     stop(e);
     const {mode,obj,start}=gesture;if(!obj||obj.locked||mode==='place')return;
     const dx=p[0]-obj.x,dy=p[1]-obj.y,ax=start[0]-obj.x,ay=start[1]-obj.y;
-    if(mode==='rotate')gesture.patch={rotation:Number(obj.rotation)+(Math.atan2(dy,dx)-Math.atan2(ay,ax))*180/Math.PI};
+    if(mode==='hinge'||mode==='jamb'){
+      const def=entry(obj.object_definition_id);
+      const ends=doorEnds(obj,Number(def.width_m)*obj.scale_factor*getScale());
+      ends[mode==='hinge'?0:1]=destination(p);
+      gesture.patch=fitDoor(...ends,def,getScale())||{};
+    }else if(mode==='rotate')gesture.patch={rotation:Number(obj.rotation)+(Math.atan2(dy,dx)-Math.atan2(ay,ax))*180/Math.PI};
     else if(mode==='scale')gesture.patch={scale_factor:Number(obj.scale_factor)*Math.max(.001,Math.hypot(dx,dy)/Math.max(.001,Math.hypot(ax,ay)))};
     else {
       const target=destination([Number(obj.x)+p[0]-start[0],Number(obj.y)+p[1]-start[1]]);
@@ -396,12 +499,14 @@ export function createObjectEditor({map,parent,before,live,manager,getScale,area
   });
   on(inputLayer,'pointercancel',e=>{if(gesture?.pointer===e.pointerId){cancel();draw();inspect();list();}});
   on(inputLayer,'lostpointercapture',e=>{if(gesture?.pointer===e.pointerId){gesture=null;draw();}});
-  on(inputLayer,'pointerleave',()=>preview.replaceChildren());
+  on(inputLayer,'pointerleave',()=>ghost(null));
   on(inputLayer,'click',e=>{if(active)stop(e);});
   on(window,'keydown',e=>{if(active&&e.key==='Escape'){picker?.hide();cancel();selected=null;inspect();draw();list();notify('');}});
   function editing(value){
     value=Boolean(manager&&value);if(active===value)return;
-    active=value;panel.querySelector('[data-open-library]').disabled=!active;cancel();selected=null;templateId=null;
+    active=value;
+    for(const btn of panel.querySelectorAll('[data-open-library],[data-place-door]'))btn.disabled=!active;
+    cancel();selected=null;templateId=null;
     if(active){parent.append(inputLayer);onEnter();}else picker?.hide();
     draw();list();inspect();
   }
