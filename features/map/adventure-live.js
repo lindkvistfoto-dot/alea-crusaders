@@ -106,6 +106,17 @@ export function liveReader({read,deliver,reload,available,wake,ready=()=>true}){
     finally{if(current===generation)busy=false;}
   }
   return {refresh,
+    boardAhead(signal){
+      return Number.isSafeInteger(cursor)&&Number.isSafeInteger(state)&&
+        Number.isSafeInteger(signal?.revision)&&signal.revision>cursor&&
+        Number.isSafeInteger(signal.state)&&signal.state>state;
+    },
+    // Only the very next revision can be accounted for without a read.
+    // Keep the durable cursor and the independent safety deadline intact.
+    alreadyShown(signal){
+      return Number.isSafeInteger(cursor)&&Number.isSafeInteger(state)&&signal?.state===state&&
+        signal.revision===cursor+1&&!gate.needsRead(signal.revision);
+    },
     // A newer event with an unchanged board can be a missed dice push.
     // Ask the ordered reader immediately. Never play from a revision alone.
     missingCue(signal){
@@ -148,12 +159,16 @@ export function encounterStream({id,read,deliver,reload,available,token,url,key,
     void reader.refresh(request);
   }
   function wake(signal){
+    if(fastSignals&&signal&&reader.alreadyShown(signal))return;
     hint=mergeHint(hint,signal);
     if(signal&&reader.missingCue(signal)){
       clearTimeout(pending);
       flush();
     }else if(!pending){
-      pending=setTimeout(flush,220);
+      // When a board change arrives first, a player may have missed the
+      // private cue. Only wait a few frames for sibling row notifications.
+      // A cue that already painted keeps the longer background window.
+      pending=setTimeout(flush,fastSignals&&reader.boardAhead(signal)?48:220);
     }
   }
   const reader=liveReader({read:cursor=>{schedule();return read(cursor);},deliver,reload,available,ready,wake});

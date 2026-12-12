@@ -51,3 +51,25 @@ it('releases the slot on failure and leaves other campaigns alone',async()=>{
   await expect(failed).rejects.toThrow('offline');
   expect(await next).toBe(7);
 });
+
+it('bounds login catalogues separately so rules, panels and combat cannot block each other',async()=>{
+  const read=kandraReads(()=>1),finish=stalled(read);
+  const backlog=vi.fn(async()=>2);
+  const panel=read('campaign_monsters?select=id',{},backlog);
+  const release=[];
+  const rules=['rule_magic_schools','rule_skills','rule_spells','rule_stands'].map(table=>
+    read(table+'?select=id',{},()=>new Promise(resolve=>release.push(resolve))));
+  expect(release).toHaveLength(3);
+  expect(backlog).not.toHaveBeenCalled();
+  for(const [path,method] of [['rule_skills','PATCH'],['campaign_npcs','POST'],['rpc/encounter_board','POST'],
+    ['campaign_members','GET'],['rpc/read_adventure_live','POST'],['combatants','GET']]){
+    expect(await read(path,{method},async()=>'ready')).toBe('ready');
+  }
+  await finish();
+  expect(await panel).toBe(2);
+  release[1]();
+  await rules[1];
+  expect(release).toHaveLength(4);
+  release.forEach(resolve=>resolve());
+  await Promise.all(rules);
+});

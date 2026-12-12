@@ -107,3 +107,31 @@ it('subscribes only on demand to the scoped signal row and ignores other users, 
     expect(removeChannel).toHaveBeenCalledTimes(2);
   }finally{close();}
 });
+
+it('defers only the next painted event while preserving the ordered cursor across missed events',async()=>{
+  const read=vi.fn().mockResolvedValueOnce({revision:2,state:1,events:[]})
+    .mockResolvedValueOnce({revision:5,state:1,events:[cue(3),cue(4),cue(5)]});
+  const deliver=vi.fn();
+  const reader=liveReader({read,deliver,reload:vi.fn(),available:()=>true});
+  await reader.start();
+  expect(reader.alreadyShown({revision:3,state:1})).toBe(false);
+  reader.push(cue(3,2));
+  expect(reader.alreadyShown({revision:3,state:1})).toBe(true);
+  expect(reader.alreadyShown({revision:3,state:2})).toBe(false);
+  expect(reader.alreadyShown({revision:3})).toBe(false);
+  expect(reader.alreadyShown({revision:5,state:1})).toBe(false);
+  reader.push(cue(5,4));
+  await Promise.resolve();
+  expect(read.mock.calls.map(args=>args[0])).toEqual([null,2]);
+  expect(deliver.mock.calls.map(([e])=>e.revision)).toEqual([3,4,5]);
+  reader.stop();
+});
+it('does not defer an event that could not be painted',async()=>{
+  const reader=liveReader({read:async()=>({revision:10,state:7,events:[]}),
+    deliver:()=>false,reload:vi.fn(),available:()=>true});
+  await reader.start();
+  reader.push(cue(11,10));
+  expect(reader.alreadyShown({revision:11,state:7})).toBe(false);
+  expect(reader.missingCue({revision:11,state:7})).toBe(true);
+  reader.stop();
+});

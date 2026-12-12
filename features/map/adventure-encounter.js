@@ -494,6 +494,8 @@ export async function enterEmbeddedEncounter(){
   const serverRolls=rollTrial(context.id,tempo);
   const duel=duelTrial(context.id,serverRolls);
   const rounds=roundTrial(context.id,duel);
+  const fastSignals=window.ALEA_SUPABASE_CONFIG?.name==='development'&&
+    (context.testFastSignals===true||window.aleaKandraActive?.()===true);
   if(duel)window.aleaDuelFrame=true;
   if(tempo)window.aleaTempoFrame=true;
   if(tempo&&context.gm)window.aleaTempoIdentities=new Map();
@@ -814,7 +816,7 @@ export async function enterEmbeddedEncounter(){
                 lastArtCheck=Date.now();
                 // The filtered board already contains images, log and KP.
                 // Do not queue a chain of legacy probes ahead of a decision.
-                if(duel)refreshBoard();
+                if(duel||fastSignals)refreshBoard();
                 else{lastCheck=0;void combatPollPlayerView().finally(()=>{lastCheck=Date.now();});}
               }
             }
@@ -904,7 +906,7 @@ export async function enterEmbeddedEncounter(){
     };
     stream=encounterStream({
       round:rounds?turns.receiveRound:null,
-      fastSignals:context.testFastSignals===true&&window.ALEA_SUPABASE_CONFIG?.name==='development',
+      fastSignals,
       decision:duel?receiveDecision:null,
       id:context.id,url:SUPABASE_URL,key:SUPABASE_KEY,token:()=>supabaseSession?.access_token||'',
       user:()=>supabaseSession?.user?.id,status:s=>{trace.status(s);reports.status(s);},turn:turns.refresh,ready:()=>readyForLive,

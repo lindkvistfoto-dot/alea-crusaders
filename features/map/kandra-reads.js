@@ -5,7 +5,9 @@ const tables=new Set([
   'campaign_journal_entries','campaign_material_presentations','campaign_material_presentation_history',
   'campaign_images','campaign_image_links','campaign_location_assets','campaign_location_clips',
   'adventure_companions','arcane_system_assets','arcane_object_definitions',
-  'character_rest_state','character_erf_awards'
+  'character_rest_state','character_erf_awards','campaign_events','campaign_sites',
+  'campaign_locations','campaign_location_event_links','campaign_npcs','campaign_monsters',
+  'campaign_presentation','campaign_admin_archive'
 ]);
 const reads=new Set([
   'rpc/messenger_overview','rpc/messenger_incoming','rpc/messenger_sections',
@@ -13,7 +15,9 @@ const reads=new Set([
   'rpc/read_adventure_battle_preparation_for_map','rpc/read_gather_session'
 ]);
 
-export function kandraReads(scope){
+// Keep the initial rules catalogue out of the panel queue. A gallery or
+// message arriving during login should not wait for all the rules.
+function limitReads(scope){
   const queue=[];
   let running=0;
   function drain(){
@@ -31,11 +35,7 @@ export function kandraReads(scope){
       })();
     }
   }
-  return (path,options,start)=>{
-    const owner=scope();
-    if(!owner)return start();
-    const endpoint=path.split('?',1)[0],method=options.method??'GET';
-    if(!(method==='GET'&&tables.has(endpoint)||method==='POST'&&reads.has(endpoint)))return start();
+  return (owner,options,start)=>{
     return new Promise((resolve,reject)=>{
       const {signal}=options;
       if(signal?.aborted){reject(signal.reason);return;}
@@ -48,5 +48,19 @@ export function kandraReads(scope){
       queue.push(item);
       drain();
     });
+  };
+}
+
+export function kandraReads(scope){
+  const catalogue=limitReads(scope),panels=limitReads(scope);
+  return (path,options,start)=>{
+    const owner=scope();
+    if(!owner)return start();
+    const endpoint=path.split('?',1)[0],method=options.method??'GET';
+    if(method==='GET'&&endpoint.startsWith('rule_'))return catalogue(owner,options,start);
+    if(method==='GET'&&tables.has(endpoint)||method==='POST'&&reads.has(endpoint)){
+      return panels(owner,options,start);
+    }
+    return start();
   };
 }
