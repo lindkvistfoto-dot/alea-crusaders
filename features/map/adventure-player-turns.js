@@ -1,11 +1,12 @@
+import {adjacentPlan,submitStep} from './kandra-step.js';
 import {directChannel} from './adventure-direct.js';
 import {playDecision,recordOther} from './adventure-turn-rules.js';
 
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 
 // Selection, panning, targeting and previews stay in this document. Only
-// explicit decisions go to the inbox. Ordinary SL commands keep their handlers.
-function playerHandlers(send){
+// explicit decisions leave the browser. Ordinary SL commands keep their handlers.
+function playerHandlers(send,serverStep=false){
   const selected=()=>combatants.find(a=>a.id===combatSelectedTargetId)?.id||null;
   const current=id=>combatChosenAction(combatants.find(a=>a.id===id));
   // Ask the owner before sending anything. The GM verifies the same pending
@@ -27,7 +28,8 @@ function playerHandlers(send){
     async commitCombatMovementPlan(){
       const plan=combatMovementPlan,actor=combatMovementPlanningActor();
       if(!plan||!actor||plan.cost<=0)return;
-      const {q,r,cost}=plan,route=combatMovementHexPath(actor,q,r);
+      const {q,r,cost}=plan,route=serverStep?adjacentPlan(actor,plan):combatMovementHexPath(actor,q,r);
+      if(serverStep&&!route){alert('DEV-provet gäller ett steg på marken från den sparade positionen.');return;}
       if(!route||route.cost!==cost||plan.overflight!==combatFlightCapabilities(actor,true).ignore_terrain)return;
       if(await send(actor.id,{kind:'move',q,r,cost,overflight:plan.overflight,path:route.path.map(h=>[h.q,h.r])})){
         combatMovementPlan=null;renderCombat();
@@ -152,7 +154,10 @@ export function installPlayerTurns(context,rpc,socket){
       if(gm){
         if(!context.presented||working||localBusy)return;
         const {ticket}=await call('watch');
-        if(enabled()&&generation===epoch&&ticket)await handle(ticket);
+        if(enabled()&&generation===epoch){
+          if(ticket)await handle(ticket);
+          else await socket.checkStep?.();
+        }
         return;
       }
       const next=supplied||await call('state');
@@ -200,6 +205,16 @@ export function installPlayerTurns(context,rpc,socket){
     const generation=epoch,version=state.version;
     working=true;message='';paint();
     try{
+      if(socket.serverStep&&command.kind==='move'){
+        message='Servern kontrollerar steget …';paint();
+        await submitStep(rpc,id,who,version,command);
+        // No local prediction or retry via the GM. Allow the same cue to
+        // animate both clients before replacing their board SVGs.
+        await delay(275);
+        if(!enabled()||generation!==epoch)return false;
+        message='';await refresh();
+        return enabled()&&generation===epoch;
+      }
       const {ticket}=await call('send',{actor,version,command:{action,...command}});
       const deadline=Date.now()+125000;
       do{
@@ -228,7 +243,7 @@ export function installPlayerTurns(context,rpc,socket){
     }
   }
   if(!gm){
-    const handlers=playerHandlers(send);
+    const handlers=playerHandlers(send,socket.serverStep);
     // These are classic-script globals in the dedicated encounter iframe.
     Object.assign(window,handlers);
     window.chooseCombatPrimaryAction=async(actor,key)=>{
@@ -253,7 +268,7 @@ export function installPlayerTurns(context,rpc,socket){
     epoch++;started=false;state=null;loadedBoard=null;reading=null;again=false;
     clearInterval(timer);close?.();close=null;
   }
-  const api={can,owns,paint,refresh,stop,accept:next=>read(epoch,false,next),get summons(){return state?.summons||[];},
+  const api={can,owns,paint,refresh,stop,keepOrigin:!gm&&socket.serverStep,accept:next=>read(epoch,false,next),get summons(){return state?.summons||[];},
     async other(actor){
       if(!gm)return window.chooseCombatPrimaryAction(actor,'other');
       const row=combatActiveActor();if(row?.id!==actor||working||localBusy)return;

@@ -1,3 +1,4 @@
+import {gmStepViewer,stepTrial} from './kandra-step.js';
 import {frameReports,healthMonitor,mergeIndicators} from './encounter-health.js';
 import {installPlayerTurns} from './adventure-player-turns.js';
 import {frameTrace} from './adventure-direct.js';
@@ -461,7 +462,7 @@ export async function enterEmbeddedEncounter(){
   resources.observe({type:'resource',buffered:true});
   const rpc=(name,body)=>{
     return original('rpc/'+name,{method:'POST',headers,body:JSON.stringify(body),
-      ...(name.startsWith('encounter_')?{signal:AbortSignal.timeout(6000)}:{})});
+      ...(name.startsWith('encounter_')||name==='kandra_step'?{signal:AbortSignal.timeout(6000)}:{})});
   };
   function publishHealth(clear=false){
     if(!context.gm)return;
@@ -474,8 +475,24 @@ export async function enterEmbeddedEncounter(){
     monitor.clear();publishHealth(true);
   }
   window.addEventListener('pagehide',stopHealth);
+  const serverStep=stepTrial(context.id);
+  const viewer=serverStep&&context.gm?gmStepViewer({
+    travel,geometry:()=>combatRuntimeGeometry(),
+    available:()=>readyForLive&&context.active&&context.presented&&!document.hidden&&
+      activeCombat?.id===context.id&&!combatMovementCommitting&&!combatDiceBusy&&!combatMovementPlan,
+    async changed(){
+      const [fight]=await original('combat_instances?id=eq.'+context.id+'&select=updated_at',{headers});
+      return fight&&fight.updated_at!==activeCombat?.updated_at;
+    },
+    load:()=>loadActiveCombat(context.id,{preserveSelectedTarget:true})
+  }):null;
+  if(viewer){
+    window.aleaLiveBoardRendered=viewer.render;
+    window.addEventListener('pagehide',viewer.stop);
+  }
   const turns=installPlayerTurns(context,rpc,{
-    receive:monitor.cue,receipt:monitor.receipt,status:monitor.status,healthy:()=>reports.healthy,reload:()=>refreshBoard(),
+    serverStep,checkStep:viewer?.check,
+    receive:e=>{monitor.cue(e);viewer?.cue(e);},receipt:monitor.receipt,status:monitor.status,healthy:()=>reports.healthy,reload:()=>refreshBoard(),
     url:SUPABASE_URL,key:SUPABASE_KEY,token:()=>supabaseSession?.access_token||'',user:()=>supabaseSession?.user?.id
   });
   if(context.gm){
@@ -707,7 +724,7 @@ export async function enterEmbeddedEncounter(){
     }
     if(context.active&&seq===edgeRequest&&combatMovementPlanningActor()?.id===actor.id)renderCombat();
   };
-  // Only SL can commit tactical movement. Do not fetch or expose unfiltered
+  // Only SL needs the complete movement layer. Do not expose unfiltered
   // floor layouts or solid objects to players sitting in the encounter.
   async function loadMovementTerrain(){
     if(!context.gm)return;
@@ -1015,7 +1032,7 @@ export async function enterEmbeddedEncounter(){
     resize.observe(document.getElementById('combatBody'));
     window.addEventListener('pagehide',()=>resize.disconnect(),{once:true});
   }
-  const suspend=()=>{stopHealth();turns.stop();readyForLive=false;stream?.stop();clearTimeout(refreshTimer);refreshTimer=null;travel.clear();dice.clear();combatStopPlayerSync();combatHideInitiativeLegend();combatClearDiceTag();combatFadeInitiativeDice();document.getElementById('combatPage').classList.add('hidden');};
+  const suspend=()=>{stopHealth();turns.stop();viewer?.stop();readyForLive=false;stream?.stop();clearTimeout(refreshTimer);refreshTimer=null;travel.clear();dice.clear();combatStopPlayerSync();combatHideInitiativeLegend();combatClearDiceTag();combatFadeInitiativeDice();document.getElementById('combatPage').classList.add('hidden');};
   async function readRestartedResources(fight){
     if(fight.settings?.kandra_retry!==true || typeof chars==='undefined')return;
     const ids=new Set(combatants.filter(a=>a.source_type==='character').map(a=>a.source_id));

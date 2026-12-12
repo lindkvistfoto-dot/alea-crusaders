@@ -5303,7 +5303,7 @@ function combatMapResetView(){
 function combatMapCombatantCenters(g=combatMapViewGeometry()){
  if(!g)return[];
  return (combatants||[]).filter(c=>c&&c.status!=='removed').map(c=>{
-  const isPlanning=combatIsMovementPlanning(c);
+  const isPlanning=combatIsMovementPlanning(c)&&!globalThis.aleaPlayerTurns?.keepOrigin;
   const q=isPlanning&&combatMovementPlan?Number(combatMovementPlan.q):Number(c.q);
   const r=isPlanning&&combatMovementPlan?Number(combatMovementPlan.r):Number(c.r);
   if(!Number.isFinite(q)||!Number.isFinite(r))return null;
@@ -5584,8 +5584,11 @@ function renderCombatMap(){
  }).join('');
  const tokenRows=mapActors.map(c=>{
   const isPlanning=combatIsMovementPlanning(c);
-  const displayQ=isPlanning&&combatMovementPlan?Number(combatMovementPlan.q):Number(c.q)||0;
-  const displayR=isPlanning&&combatMovementPlan?Number(combatMovementPlan.r):Number(c.r)||0;
+  // In the server trial only the road previews the destination. The token
+  // stays anchored at the saved hex until the authorised movement arrives.
+  const previewToken=isPlanning&&!globalThis.aleaPlayerTurns?.keepOrigin;
+  const displayQ=previewToken&&combatMovementPlan?Number(combatMovementPlan.q):Number(c.q)||0;
+  const displayR=previewToken&&combatMovementPlan?Number(combatMovementPlan.r):Number(c.r)||0;
   const key=displayQ+','+displayR;
   let cell=byCoord.get(key);
   if(!cell)cell={x:g.xPitch*(displayQ+displayR/2)+g.offsetX,y:g.rowPitch*displayR+g.offsetY};
