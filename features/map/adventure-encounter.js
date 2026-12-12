@@ -450,7 +450,8 @@ export async function enterEmbeddedEncounter(){
   };
   const original=dbJson;
   const reduced=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const travel=liveTravel({reduced,motion:()=>context.motion});
+  const serverStep=stepTrial(context.id);
+  const travel=liveTravel({reduced,motion:()=>context.motion,alignToCue:serverStep});
   const dice=liveDice(document.getElementById('combatDiceLayer'),reduced);
   let roster=new Map(),stream,refreshTimer,readyForLive=false;
   const reports=frameReports(),monitor=healthMonitor();
@@ -471,11 +472,11 @@ export async function enterEmbeddedEncounter(){
     window.parent.dispatchEvent(new window.parent.CustomEvent('alea-encounter-health',{detail}));
   }
   function stopHealth(){
+    viewer?.stop();
     generation++;reports.board(false);clearInterval(healthTimer);clearTimeout(retryTimer);reports.fail();
     monitor.clear();publishHealth(true);
   }
   window.addEventListener('pagehide',stopHealth);
-  const serverStep=stepTrial(context.id);
   const viewer=serverStep&&context.gm?gmStepViewer({
     travel,geometry:()=>combatRuntimeGeometry(),
     available:()=>readyForLive&&context.active&&context.presented&&!document.hidden&&
@@ -486,10 +487,7 @@ export async function enterEmbeddedEncounter(){
     },
     load:()=>loadActiveCombat(context.id,{preserveSelectedTarget:true})
   }):null;
-  if(viewer){
-    window.aleaLiveBoardRendered=viewer.render;
-    window.addEventListener('pagehide',viewer.stop);
-  }
+  if(viewer)window.aleaLiveBoardRendered=viewer.render;
   const turns=installPlayerTurns(context,rpc,{
     serverStep,checkStep:viewer?.check,
     receive:e=>{monitor.cue(e);viewer?.cue(e);},receipt:monitor.receipt,status:monitor.status,healthy:()=>reports.healthy,reload:()=>refreshBoard(),
@@ -1032,7 +1030,7 @@ export async function enterEmbeddedEncounter(){
     resize.observe(document.getElementById('combatBody'));
     window.addEventListener('pagehide',()=>resize.disconnect(),{once:true});
   }
-  const suspend=()=>{stopHealth();turns.stop();viewer?.stop();readyForLive=false;stream?.stop();clearTimeout(refreshTimer);refreshTimer=null;travel.clear();dice.clear();combatStopPlayerSync();combatHideInitiativeLegend();combatClearDiceTag();combatFadeInitiativeDice();document.getElementById('combatPage').classList.add('hidden');};
+  const suspend=()=>{stopHealth();turns.stop();readyForLive=false;stream?.stop();clearTimeout(refreshTimer);refreshTimer=null;travel.clear();dice.clear();combatStopPlayerSync();combatHideInitiativeLegend();combatClearDiceTag();combatFadeInitiativeDice();document.getElementById('combatPage').classList.add('hidden');};
   async function readRestartedResources(fight){
     if(fight.settings?.kandra_retry!==true || typeof chars==='undefined')return;
     const ids=new Set(combatants.filter(a=>a.source_type==='character').map(a=>a.source_id));

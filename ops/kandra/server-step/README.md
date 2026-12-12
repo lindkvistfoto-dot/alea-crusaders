@@ -1,6 +1,6 @@
 # Isolerat prov av ett serverkontrollerat steg
 
-DEV-operatörsprov utanför normala produktmigrationer. Ingen automatisk aktivering. Ingen ändring av befintliga funktioner eller användarroller. Kör aldrig operatörsfilerna i LIVE.
+DEV-operatörsprov utanför normala produktmigrationer. Ingen automatisk aktivering. Ordinarie spelfunktioner och användarroller påverkas inte. Kör aldrig operatörsfilerna i LIVE.
 
 ## Avgränsning
 
@@ -12,8 +12,39 @@ Aktiva effekter, väntande handlingar, flygning och aktiverade hexhändelser lig
 
 ## Körning
 
-1. Kontrollera först isolerat med `npx vitest run tests/kandra-server-step.test.mjs tests/kandra-step-client.test.js`. Använd endast en registrerad DEV-databas. Om provfunktionerna saknas, installera `install.sql` i en transaktion med operatörsanslutningen. Filen kontrollerar klustret och förutsätter befintlig Kandra-installation.
+1. Kontrollera först isolerat med `npx vitest run tests/kandra-server-step.test.mjs tests/kandra-step-client.test.js`. Använd endast en registrerad DEV-databas. Vid första installationen kör operatören `install.sql` följd av `profile.sql` i en transaktion med `psql -X -1 -v ON_ERROR_STOP=1 -f ops/kandra/server-step/install.sql -f ops/kandra/server-step/profile.sql`. Om första versionen redan finns, stäng först alla prov och kör endast `profile.sql` med samma flaggor. Båda filerna kontrollerar DEV-klustret. Uppgraderingen kontrollerar även föregående funktionsversion och ska bara köras en gång.
 2. Ange variablerna FIGHT och CAMPAIGN från den isolerade kopian. Kör `psql -X -v ON_ERROR_STOP=1 -v fight="$FIGHT" -v campaign="$CAMPAIGN" -v enable=true -f ops/kandra/server-step/trial.sql` på DEV-anslutningen. Aktiveringen varar i 30 minuter.
 3. Öppna två separata profiler under samma DEV-bygge. Sätt `sessionStorage.setItem('alea:kandra-step', fightId)` i respektive profil före öppning av stridsvyn. Sessionsnyckeln ger inga behörigheter.
-4. Välj samma zoom och en horisontell grannhex. Med stillastående kamera, anropa `armStep(frame, actorId)` från `scripts/kandra/step-timing.mjs` i båda Playwright-ramarna på samma dator. Kontrollerna ska visa samma starthex. Klicka på Lås förflyttning i spelarvyn och läs `readStep(playerFrame, gmFrame)` efter rörelsen. Mät första förskjutning över tre CSS-pixlar. Mät separat efter vila och vid omanslutning. Kontrollera kvitton, budget och sluthex. Varje vy måste hålla 300 ms för varje enskilt steg.
+4. Välj samma zoom och en horisontell grannhex. Med stillastående kamera, anropa `armStep(frame, actorId)` från `scripts/kandra/step-timing.mjs` i båda Playwright-ramarna på samma dator. Kontrollerna ska visa samma starthex. Klicka på Lås förflyttning i spelarvyn och läs `readStep(playerFrame, gmFrame)` efter rörelsen. Mät första förskjutning över tre CSS-pixlar. Kör två inledande steg. Vänta sedan 30, 60 respektive 120 sekunder efter att grannhexen valts. Följ varje sådant steg med ett steg utan extra väntan. Håll omanslutningsprov separat. Kontrollera kvitton, budget och sluthex. Varje vy måste hålla 300 ms för varje enskilt steg.
 5. Kör samma operatörsfil med `enable=false`, ta bort sessionsnyckeln och öppna om vyn. Det stänger provet och bevarar både speldata och kvitton.
+
+## Vad profilen mäter
+
+När provet aktiveras för en separat stridskarta utan rörelsehindrande objekt förbereder ICARUS den statiska geometrin. Vid klick jämför servern kartans ID, dimensioner, skala och hela konfiguration och kontrollerar om föremål blockerar rörelse. Om underlaget ändrats, om objekt kan blockera eller om figuren delar position med utforskningskartan används ordinarie vägkontroll. Beläggning, kostnad, tur, version och behörighet kontrolleras för varje nytt steg. Bara provfunktionen använder `force_generic_plan`.
+
+Den första animationen för ett godkänt enskilt steg börjar vid mottagen signal och bromsar in mot målhexen. Samma starttid gäller om kartans SVG ersätts. Rörelsens totala tid följer spelarens inställning.
+
+Operatören kan läsa de senaste 64 lyckade stegen under ett prov. Avstängning rensar kartunderlaget och behåller mätningarna tills provet öppnas på nytt. Spara resultaten privat före nästa aktivering.
+
+```sql
+select j->>'at' as started, j->>'connection' as connection_tag,
+       j->'cached' as reused, j->'ms' as durations_ms
+from private.kandra_step_trials t cross join lateral jsonb_array_elements(t.samples) j
+where t.fight=:'fight'::uuid and t.campaign=:'campaign'::uuid
+order by j->>'at';
+```
+
+Varje rad innehåller ett pseudonymt anslutningsmärke för striden. Ett nytt märke säger att en annan databasprocess användes. Det visar inte när anslutningen öppnades.
+
+Värdena i `durations_ms` är i ordning
+
+1. Lås, kontroll av spelmöte och ägarskap.
+2. Turstatus och kontroll av styrd figur.
+3. Version, regelvillkor och synlighet.
+4. Geometri.
+5. Beläggning och kostnad.
+6. Skrivning av spelstatus och ny synlighetskontroll.
+7. Registrering av händelsen.
+8. Total tid från funktionsstart till registrerad händelse.
+
+Det sista värdet omfattar de sju första. Registrering av kvitto, transaktionens slutförande, leverans och rendering ligger utanför denna mätning. Jämför därför varje vy med samma verkliga klick. Använd aldrig serverns klocka för att beräkna tidsskillnaden mellan klienterna.

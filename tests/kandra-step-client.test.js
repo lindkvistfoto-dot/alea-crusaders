@@ -1,6 +1,40 @@
 import {it,expect,vi} from 'vitest';
 import {adjacentPlan,submitStep,stepTrial,gmStepViewer} from '../features/map/kandra-step.js';
+import {liveTravel} from '../features/map/adventure-live.js';
 const actor={id:'a',q:3,r:4},cmd={q:4,r:4,path:[[4,4]],cost:1,overflight:false};
+
+it('starts at cue receipt, keeps the full step duration and survives SVG replacement',()=>{
+  let time=113;
+  const timeline={currentTime:100};
+  function token(){
+    return {ownerDocument:{timeline},animate:vi.fn(()=>({timeline,finished:new Promise(()=>{}),cancel:vi.fn()}))};
+  }
+  const a=token(),b=token(),grid={xPitch:20,rowPitch:16};
+  const travel=liveTravel({now:()=>time,motion:()=>80,alignToCue:true});
+  travel.render([{id:'a',cell:[3,4],token:a}],grid);
+  expect(a.animate).not.toHaveBeenCalled();
+  travel.move('a',[[3,4],[4,4]]);
+  time=156;
+  travel.render([{id:'a',cell:[4,4],token:b}],grid);
+  for(const t of [a,b]){
+    const [frames,options]=t.animate.mock.calls[0];
+    expect(t.animate.mock.results[0].value.startTime).toBe(113);
+    expect(frames[0].easing).toBe('ease-out');
+    expect(options.duration).toBe(240);
+  }
+  expect(b.animate.mock.calls[0][0][1].transform).toBe('translate(0px,0px)');
+});
+
+it('keeps the normal timeline outside the pilot and honours reduced motion',()=>{
+  for(const reduced of [true,false]){
+    const token={animate:vi.fn(()=>({finished:new Promise(()=>{})}))};
+    const travel=liveTravel({now:()=>100,motion:()=>80,alignToCue:reduced,reduced:()=>reduced});
+    travel.render([{id:'a',cell:[3,4],token}],{xPitch:20,rowPitch:16});
+    expect(travel.move('a',[[3,4],[4,4]])).toBe(!reduced);
+    if(reduced)expect(token.animate).not.toHaveBeenCalled();
+    else expect(token.animate.mock.calls[0][0][0].easing).toBeUndefined();
+  }
+});
 
 it('defaults to the ordinary route and needs both DEV and this exact fight',()=>{
   expect(stepTrial('f')).toBe(false);

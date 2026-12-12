@@ -52,6 +52,7 @@ beforeAll(async()=>{
     ${turns.slice(turns.indexOf('create table private.adventure_summons'),turns.indexOf('-- The casting round'))}
     grant usage on schema private to authenticated;
     ${sql('ops/kandra/server-step/install.sql')}
+    ${sql('ops/kandra/server-step/profile.sql')}
     insert into private.kandra_step_trials(fight,campaign,expires) values ('${fight}','${fight}',now()+interval '1 hour');
   `);
 },30000);
@@ -96,14 +97,55 @@ it('rolls back illegal changes even when input is well formed',async()=>{
     }finally{await db.exec('rollback');}
   }
 });
-it('disables and reenables only an enrolled test copy without changing movement',async()=>{
+async function change(enable){
   const trial=sql('ops/kandra/server-step/trial.sql')
     .replaceAll(":'campaign'", "'"+fight+"'").replaceAll(":'fight'", "'"+fight+"'");
-  const change=enable=>db.exec(trial.replaceAll(":'enable'", "'"+enable+"'"));
+  await db.exec(trial.replaceAll(":'enable'", "'"+enable+"'"));
+}
+it('disables and reenables only an enrolled test copy without changing movement',async()=>{
   await change(false);
   await expect(run()).rejects.toThrow('Steget kunde inte bekräftas');
   await change(true);
   expect(await row('select q,r,movement_remaining::int as remaining from combatants')).toEqual({q:3,r:5,remaining:7});
+});
+it('checks current walls, doors, masks and occupancy even with precompiled ground',async()=>{
+  await db.exec(`update combat_instances set settings=settings||'{"position_scope":"battle"}'`);
+  await change(true);
+  const wall=`update campaign_map_academy set configuration='{"geometry":[{"movement":true,"closed":false,"points":[[345,210],[345,290]]}]}'`;
+  try{
+    expect(await row('select ground_key is not null as cached from private.kandra_step_trials')).toEqual({cached:true});
+    for(const stmt of [
+      wall,
+      'update campaign_maps set width=360',
+      'update campaign_maps set pixels_per_meter=120',
+      `update campaign_map_academy set configuration='{"freeSight":{"width":90,"height":60,"runs":[[0,5]]}}'`,
+      `insert into arcane_object_definitions values ('${other}',1,1);
+        insert into campaign_map_objects values ('${fight}',345,250,0,1,'${other}',false,true)`,
+      `insert into combat_hexes values ('${fight}',4,5,'difficult','mud')`,
+      `insert into combatants(id,combat_id,campaign_id,q,r,status,visible_to_players) values ('${other}','${fight}','${fight}',4,5,'active',false)`
+    ]){
+      await db.exec('begin;'+stmt);
+      try{await expect(run({},true),stmt).rejects.toThrow('Steget kunde inte bekräftas');}
+      finally{await db.exec('rollback');}
+    }
+    await db.exec('begin');
+    try{
+      expect(await run({nonce:id(91)})).toEqual({id:id(91),repeated:false});
+      expect(await row("select samples->0->'cached' as hit from private.kandra_step_trials")).toEqual({hit:true});
+    }finally{await db.exec('rollback');}
+    await db.exec(wall);
+    await change(true);
+    await expect(run()).rejects.toThrow('Steget kunde inte bekräftas');
+    await db.exec("update campaign_map_academy set configuration='{}'");
+    await db.exec('begin');
+    try{
+      await run();
+      expect(await row("select samples->0->'cached' as hit from private.kandra_step_trials")).toEqual({hit:false});
+    }finally{await db.exec('rollback');}
+  }finally{
+    await db.exec(`update combat_instances set settings=settings-'position_scope';update campaign_map_academy set configuration='{}'`);
+    await change(true);
+  }
 });
 it('uses authenticated grants, updates the shared figure and emits only once across retries',async()=>{
   expect(await row("select has_table_privilege('authenticated','private.kandra_step_trials','SELECT') as allowed")).toEqual({allowed:false});
@@ -111,6 +153,7 @@ it('uses authenticated grants, updates the shared figure and emits only once acr
   const version=await state();
   expect(await run({version})).toEqual({id:id(8),repeated:false});
   expect(await run({version})).toEqual({id:id(8),repeated:true});
+  expect(await row('select jsonb_array_length(samples) as n from private.kandra_step_trials')).toEqual({n:1});
   await expect(run({version,ny:4})).rejects.toThrow();
   await expect(run({version,nonce:id(9)})).rejects.toThrow();
   expect(await row('select q,r,movement_remaining::int as remaining from combatants')).toEqual({q:4,r:5,remaining:6});

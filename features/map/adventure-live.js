@@ -6,7 +6,7 @@ const same=(a,b)=>a&&b&&a[0]===b[0]&&a[1]===b[1];
 
 // Keep the animation on the same timeline when the authoritative board
 // replaces its SVG halfway through a move. Never interpolate a missing leg.
-export function liveTravel({now=()=>performance.now(),reduced=()=>false,motion}){
+export function liveTravel({now=()=>performance.now(),reduced=()=>false,motion,alignToCue=false}){
   const tracks=new Map();
   let anchors=new Map(),grid;
   function paint(id){
@@ -20,8 +20,14 @@ export function liveTravel({now=()=>performance.now(),reduced=()=>false,motion})
     const settled=same(base.cell,track.cells.at(-1));
     if(elapsed>=track.duration&&settled){tracks.delete(id);return;}
     track.token=base.token;track.drawn=track.cells.length;
+    // The opted-in step starts on receipt of the authorised cue, including
+    // when it arrives between paints. Never backdate it to the input event.
+    if(track.quickStart)frames[0].easing='ease-out';
     const animation=base.token.animate(frames,{duration:track.duration,easing:'linear',fill:settled?'none':'forwards'});
-    track.animation=animation;animation.currentTime=Math.max(0,elapsed);
+    track.animation=animation;
+    if(track.quickStart&&animation.timeline===base.token.ownerDocument?.timeline&&
+       Number.isFinite(animation.timeline?.currentTime))animation.startTime=track.start;
+    else animation.currentTime=Math.max(0,elapsed);
     animation.finished.then(()=>{
       if(track.animation!==animation||tracks.get(id)!==track)return;
       const face=base.token.querySelector('[data-face]');
@@ -48,7 +54,7 @@ export function liveTravel({now=()=>performance.now(),reduced=()=>false,motion})
       if(!t&&!same(base.cell,cells[0]))return false;
       if(!t||now()>=t.start+t.duration){
         t?.animation?.cancel();
-        t={start:now(),duration:0,cells:[cells[0]],times:[0]};
+        t={start:now(),duration:0,cells:[cells[0]],times:[0],quickStart:alignToCue&&cells.length===2};
         tracks.set(id,t);
       }
       const {step}=figureTravel(cells,motion());
