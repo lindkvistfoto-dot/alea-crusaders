@@ -5,6 +5,7 @@ window.aleaVitals=installVitals();
 import "../features/ui/arcane-paper-doll-assets.js";
 import "./features/dice/dice3d.js?v=0.35.218";
 import "./features/dice/recorded-initiative.js";
+import "./styles/dice-picker.css";
 // Material panel is a separate HTML module entry: it must still start
 // if external dice rendering or other main-app dependencies fail.
 
