@@ -1,3 +1,4 @@
+import {openingKind} from './room-objects.js';
 import {objectCategories,filterObjectLibrary} from './object-categories.js';
 
 const pageSize=24;
@@ -19,7 +20,7 @@ export function createObjectPicker({map,opener,canEdit,loadCatalog,prepare,avail
   const search=get('[data-search]'),scope=get('[data-collection]'),category=get('[data-category]'),results=get('[data-results]');
   scope.append(option('Alla tillgängliga','all'),option('Gemensamma objekt','shared'),option('Aktuell kampanj','campaign'));
   category.append(option('Alla kategorier',''),...objectCategories.map(c=>option(c,c)));
-  let metadata=null,listing=null,page=0,version=0,disposed=false,dragging=false,armed=null,sectionItems=new Map();
+  let doorsOnly=false,metadata=null,listing=null,page=0,version=0,disposed=false,dragging=false,armed=null,sectionItems=new Map();
   const storageKey='alea-object-recent:'+map.campaign_id+':'+(supabaseSession?.user?.id||'');
   let recent=[];
   try{const saved=JSON.parse(localStorage.getItem(storageKey));if(Array.isArray(saved))recent=saved.filter(id=>typeof id==='string').slice(0,6);}catch{}
@@ -51,7 +52,8 @@ export function createObjectPicker({map,opener,canEdit,loadCatalog,prepare,avail
     const revision=++version;
     if(!metadata||!dialog.open)return;
     const top=resetScroll?0:results.scrollTop;
-    const matches=filterObjectLibrary(metadata,map.campaign_id,scope.value,category.value,search.value);
+    const visible=doorsOnly?metadata.filter(d=>openingKind(d)==='door'):metadata;
+    const matches=filterObjectLibrary(visible,map.campaign_id,scope.value,category.value,search.value);
     const prioritized=!search.value.trim()&&!category.value?recent.map(id=>matches.find(d=>d.id===id)).filter(Boolean):[];
     const recentIds=new Set(prioritized.map(d=>d.id));
     const ordered=[...prioritized,...matches.filter(d=>!recentIds.has(d.id))];
@@ -81,8 +83,13 @@ export function createObjectPicker({map,opener,canEdit,loadCatalog,prepare,avail
       else if(d.width_m&&d.depth_m&&d.height_m)btn.querySelector('small').textContent='Kalibrera kartan';
     },()=>revision===version&&!disposed).catch(()=>{if(revision===version)get('[data-count]').textContent='Kunde inte läsa objektbilder.';});
   }
-  async function open(){
+  async function open(options={}){
     if(disposed)return;
+    const doors=!!options.doors;
+    if(doors!==doorsOnly||doors){
+      doorsOnly=doors;scope.value='all';category.value='';search.value='';page=0;
+      get('h2').textContent=doorsOnly?'Välj dörr':'Objektbibliotek';
+    }
     if(!dialog.isConnected)document.body.append(dialog);
     if(!dialog.open){
       if(compact())dialog.showModal();
@@ -97,14 +104,14 @@ export function createObjectPicker({map,opener,canEdit,loadCatalog,prepare,avail
       if(listing!==current||disposed)return;
       metadata=rows;render();
     }catch{
-      if(listing===current&&!disposed){results.textContent='Biblioteket kunde inte hämtas.';const retry=document.createElement('button');retry.type='button';retry.className='btn';retry.textContent='Försök igen';retry.onclick=open;results.append(retry);}
+      if(listing===current&&!disposed){results.textContent='Biblioteket kunde inte hämtas.';const retry=document.createElement('button');retry.type='button';retry.className='btn';retry.textContent='Försök igen';retry.onclick=()=>open({doors:doorsOnly});results.append(retry);}
     }finally{if(listing===current)listing=null;}
   }
   function invalidate(){
     listing=null;metadata=null;version++;
-    if(dialog.open)void open();
+    if(dialog.open)void open({doors:doorsOnly});
   }
-  opener.onclick=open;opener.setAttribute('aria-haspopup','dialog');opener.setAttribute('aria-expanded','false');
+  opener.onclick=()=>open();opener.setAttribute('aria-haspopup','dialog');opener.setAttribute('aria-expanded','false');
   get('[data-close]').onclick=hide;
   dialog.addEventListener('close',()=>opener.setAttribute('aria-expanded','false'));
   dialog.addEventListener('keydown',e=>{if(e.key==='Escape'){e.stopPropagation();e.preventDefault();hide();opener.focus();}});

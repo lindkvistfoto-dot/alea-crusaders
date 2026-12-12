@@ -1,15 +1,16 @@
+import {doorLeaf} from './door-geometry.js';
 import {intersectsObjectStep} from './room-objects.js';
 
 const isOpening=a=>a?.source_data?.magic_binding?.code==='spell_oppna';
 const pos=(g,c)=>[g.offsetX+g.xPitch*(c.q+c.r/2),g.offsetY+g.rowPitch*c.r];
 export function touchable(rows,footprint){
- return rows.filter(o=>!o.opened&&footprint.some(c=>{
+ return rows.filter(o=>!o.opened&&!o.unlocked&&footprint.some(c=>{
   const q=c.q-o.q,r=c.r-o.r;
   return Math.max(Math.abs(q),Math.abs(r),Math.abs(q+r))<=1;
  }));
 }
 export function doorBetween(rows,a,b){
- return rows.some(o=>o.kind==='door'&&!o.opened&&intersectsObjectStep(o,o,a,b));
+ return rows.some(o=>o.kind==='door'&&(!o.opened||o.door_swing!=null)&&intersectsObjectStep(doorLeaf(o),o,a,b));
 }
 
 // The embedded player sends an object ID, never a roll, EG or an object patch.

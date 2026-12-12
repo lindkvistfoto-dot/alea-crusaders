@@ -38,30 +38,44 @@ export function openingKind(d){
   return null;
 }
 export function lockControl(host,row,d,save){
-  const kind=row.opening?.kind||openingKind(d);
+  const kind=row.door_swing!=null?'door':row.opening?.kind||openingKind(d);
   if(!kind)return;
   const label=document.createElement('label'),select=document.createElement('select');
   const grade=row.opening?.grade;
-  label.textContent=kind==='door'?'Dörrens lås':'Lockets lås';
-  for(const [name,value] of [['Inget spellås',''],['Låst','0'],['Förseglad','1'],['Öppen','-1']])
+  const door=kind==='door';
+  label.textContent=door?'Dörrens läge':'Lockets lås';
+  const standard=door&&(row.opening?row.door_swing!=null:row.movement_blocking&&row.light_blocking);
+  if(!standard)select.add(new Option(door?'Manuella egenskaper':'Inget spellås',''));
+  if(door)select.add(new Option('Stängd (olåst)','closed'));
+  for(const [name,value] of [['Låst','0'],['Förseglad','1'],['Öppen','-1']])
     select.add(new Option(name,value));
-  select.value=grade>0?'1':String(grade??'');
+  select.value=grade>0?'1':String(grade??(standard?'closed':''));
+  if(grade===-1&&Math.abs(row.door_swing??90)<90){
+    const ajar=new Option('På glänt ('+Math.abs(row.door_swing)+'°)','ajar');
+    ajar.disabled=true;select.add(ajar);select.value='ajar';
+  }
   label.append(select);host.append(label);
-  select.onchange=()=>save(select.value===''?null:Number(select.value));
+  select.onchange=()=>save(select.value==='closed'?'closed':select.value===''?null:Number(select.value));
   if(grade>0){
     const value=document.createElement('input'),eg=document.createElement('label');
     value.type='number';value.min=1;value.max=99;value.value=grade;
     value.onchange=()=>{if(value.value&&value.reportValidity())save(Number(value.value));else value.value=grade;};
     eg.textContent='Försegla · EG';eg.append(value);host.append(eg);
   }
-  if(row.opening?.kind==='door'){
+  if((row.door_swing!=null&&standard)||row.opening?.kind==='door'){
     for(const input of host.querySelectorAll('input[type="checkbox"]')){
       const field=input.dataset.flag||input.dataset.roomFlag;
       if(['movement_blocking','light_blocking','earth_blocked'].includes(field)){
-        input.disabled=true;input.title='Dörrens lås styr passage och sikt.';
+        input.disabled=true;input.title='Dörrens läge styr passage och sikt.';
       }
     }
   }
+}
+
+// The room panel and map editor send identical changes. NULL without a swing
+// still restores a legacy object's original blocking flags.
+export function lockPatch(row,value){
+  return value==='closed'?{opening_grade:null,door_swing:Math.sign(row.door_swing??90)*90}:{opening_grade:value};
 }
 
 export function renderRoomObjects(host,rows,definition,change,{loaded,pending,error}){
