@@ -128,6 +128,9 @@ it('projects a fresh board as the player in the same transaction, or rolls back 
     expect((await row('select count(*)::int as n from public.combat_actions')).n).toBe(0);
     const result=await send(['player','npc']);
     expect(result.snapshot.reader).toBe('authenticated');
+    expect(result.projectionMs).toEqual(expect.any(Number));
+    expect(Object.keys(result.timingMs).sort()).toEqual(['accessAndLocks','action','checks','delivery']);
+    expect(result.cue).not.toHaveProperty('timingMs');
     expect(result.stateRevision).toBe(8);
     expect(result.snapshot.actions).toEqual([{id:result.cue.trialRoll}]);
     expect(await send(['player','npc'])).toEqual({id:decisionId,repeated:true});
@@ -335,6 +338,8 @@ it('hands a same-round turn to the next visible actor once and preserves both un
     await db.exec('set role authenticated');
     const sent=await call(v);
     expect(sent.turn.active).toBe(uid);
+    expect(Object.keys(sent.timingMs).sort()).toEqual(['accessAndLocks','action','checks','delivery']);
+    expect(Object.values(sent.timingMs).every(t=>Number.isFinite(t)&&t>=0)).toBe(true);
     expect(JSON.stringify(sent)).not.toContain(hidden);
     expect(await call(v)).toEqual({id:id(30),repeated:true});
     await db.exec('reset role');
@@ -570,6 +575,7 @@ it('ends only the test guard turn, commits initiative once, and never sends the 
     const delivery=changes.find(r=>r.channel.endsWith(':'+player));
     expect(delivery.kind).toBe('kandra-round');
     expect(delivery.payload).toEqual(advanced.change);
+    expect(delivery.payload).not.toHaveProperty('timingMs');
     for(const secret of [other,'Dold','undo','name','owned','current_kp'])expect(JSON.stringify(changes)).not.toContain(secret);
     const logs=(await db.query("select * from combat_log where event_type='initiative' order by id")).rows;
     expect(logs).toHaveLength(2);
