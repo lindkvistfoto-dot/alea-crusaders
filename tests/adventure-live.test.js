@@ -57,6 +57,22 @@ it('keeps unconditional reconnect reads queued even when a row update is already
   reader.stop();
 });
 
+it('speeds up a missing dice notification without replaying a received face',async()=>{
+  const deliver=vi.fn();
+  const read=vi.fn().mockResolvedValueOnce({revision:2,state:1,events:[]})
+    .mockResolvedValueOnce({revision:4,state:1,events:[{revision:3,kind:'dice'},{revision:4,kind:'dice'}]});
+  const reader=liveReader({read,deliver,reload:vi.fn(),available:()=>true});
+  await reader.start();
+  reader.push({revision:3,kind:'dice',previous:2});
+  expect(reader.missingCue({revision:3,state:1})).toBe(false);
+  expect(reader.missingCue({revision:4,state:2})).toBe(false);
+  expect(reader.missingCue({revision:4,state:1})).toBe(true);
+  await reader.refresh({revision:4,state:1});
+  reader.push({revision:4,kind:'dice',previous:3});
+  expect(deliver.mock.calls.map(([e,source])=>[e.revision,source])).toEqual([[3,'push'],[4,'read']]);
+  reader.stop();
+});
+
 it('follows bends, chains rapid moves and resumes at the same time after SVG replacement',()=>{
   let t=0;
   const token=()=>({animate:vi.fn(()=>({cancel:vi.fn(),finished:new Promise(()=>{})}))});

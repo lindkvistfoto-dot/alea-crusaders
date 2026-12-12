@@ -100,15 +100,15 @@ export async function verifyLiveEncounter(browser,origin,probe=null){
       page.on('close',()=>console.log('Encounter change notifications received',changes));
     }
     await page.goto(origin);await page.waitForFunction(()=>window.aleaEnterEmbeddedEncounter);
-    await page.evaluate(({gm,map,fight,actors,testArt})=>{
+    await page.evaluate(({gm,map,fight,actors,testArt,testFastSignals})=>{
       const frame=document.createElement('iframe');
       frame.style='position:fixed;inset:0;width:100vw;height:100vh;z-index:9999';
-      window.aleaAdventureEncounterContext=()=>({id:fight.id,active:true,presented:true,height:()=>{},gm,map,
+      window.aleaAdventureEncounterContext=()=>({id:fight.id,active:true,presented:true,height:()=>{},gm,map,testFastSignals,
         scope:'campaign_id=eq.'+fight.campaign_id+'&session_id=eq.'+fight.session_id+'&map_id=eq.'+map.id,
         ...(testArt?{loadFigureArt:async()=>{},drawFigure:(actor,w)=>window.aleaCombatPaperDollMap.renderAdventureToken(actor,w)}:{}),
         visibleFigures:()=>actors.map(a=>a.source_instance_key),refresh:()=>{},fail:e=>{throw e;}});
       document.body.append(frame);frame.src='?view=adventure-encounter';
-    },{gm,map,fight,actors,testArt:!probe});
+    },{gm,map,fight,actors,testArt:!probe,testFastSignals:!!probe&&process.env.ALEA_PROBE_FAST_SIGNALS==='1'});
     await page.waitForFunction(()=>document.querySelector('iframe[src="?view=adventure-encounter"]')?.contentWindow?.aleaEnterEmbeddedEncounter);
     const frame=page.frames().find(f=>f.url().endsWith('?view=adventure-encounter'));
     await frame.locator('#loginScreen').waitFor({state:'visible'});

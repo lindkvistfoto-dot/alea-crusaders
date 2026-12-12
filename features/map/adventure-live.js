@@ -105,7 +105,14 @@ export function liveReader({read,deliver,reload,available,wake,ready=()=>true}){
     }catch(error){console.warn('Stridens direktsynk försöker igen',error);}
     finally{if(current===generation)busy=false;}
   }
-  return {refresh,push(event){
+  return {refresh,
+    // A newer event with an unchanged board can be a missed dice push.
+    // Ask the ordered reader immediately. Never play from a revision alone.
+    missingCue(signal){
+      return Number.isSafeInteger(state)&&signal?.state===state&&
+        Number.isSafeInteger(signal.revision)&&gate.needsRead(signal.revision);
+    },
+    push(event){
       if(!started||!available())return;
       if(event.kind==='dice'||event.kind==='move'){
         if(gate.needsRead(event.previous)){void refresh();return;}
@@ -125,7 +132,7 @@ export function liveReader({read,deliver,reload,available,wake,ready=()=>true}){
     stop(){gate.reset();markers.clear();latestTurn=-Infinity;generation++;started=busy=again=false;cursor=state=null;}};
 }
 
-export function encounterStream({id,read,deliver,reload,available,token,url,key,user,status,ready,turn,decision,round}){
+export function encounterStream({id,read,deliver,reload,available,token,url,key,user,status,ready,turn,decision,round,fastSignals=false}){
   // The push, log trigger and row signal often describe one transaction.
   // Never delay painting. Collapse only the subsequent authoritative reads.
   let pending,timer,close,running=false,hint=false;
@@ -135,19 +142,25 @@ export function encounterStream({id,read,deliver,reload,available,token,url,key,
     clearTimeout(timer);
     if(running)timer=setTimeout(()=>{schedule();wake();},5000);
   }
+  function flush(){
+    pending=null;
+    const request=hint;hint=false;
+    void reader.refresh(request);
+  }
   function wake(signal){
     hint=mergeHint(hint,signal);
-    if(!pending)pending=setTimeout(()=>{
-      pending=null;
-      const request=hint;hint=false;
-      void reader.refresh(request);
-    },220);
+    if(signal&&reader.missingCue(signal)){
+      clearTimeout(pending);
+      flush();
+    }else if(!pending){
+      pending=setTimeout(flush,220);
+    }
   }
   const reader=liveReader({read:cursor=>{schedule();return read(cursor);},deliver,reload,available,ready,wake});
   const socket=createMapRealtime({
     getCampaign:()=>id,getToken:token,isAuthenticated:()=>Boolean(token()),
     supabaseUrl:url,publishableKey:key,signalTable:'adventure_live_signals',scopeColumn:'encounter_id',
-    onRefresh:wake,onRevision:round?wake:undefined
+    onRefresh:wake,onRevision:round||fastSignals?wake:undefined
   });
   return {
     async start(){

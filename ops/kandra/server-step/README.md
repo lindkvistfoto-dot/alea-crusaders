@@ -221,3 +221,38 @@ Från mottaget privat rondbesked till användbar spelarknapp sjönk medianen fr�
 När en synlig fiende faller och hjälten är ensam om initiativet lyssnar SL även på den befintliga revisionsraden för just den striden, via samma anslutning. Den kan väcka en behörighetskontrollerad läsning av den nya ronden. Den får inte ange ett slag eller ge spelkontroll. Flera ändringar i en transaktion samlas under 48 ms. Den privata kanalen och det normala säkerhetsintervallet fungerar oberoende av detta.
 
 I en ny provstrid tog första rondbytet efter vaktens fall 217 ms. Spärra därefter enbart SL:s privata `kandra-round` i vart fjärde avslut, med båda kanalerna anslutna. Kontrollera varje rond mot initiativloggen, SL:s ångraläge och en användbar knapp hos spelaren. I den första serien tog de tre avsiktliga bortfallen 756–1 145 ms och övriga nio rondbyten 182–281 ms. I den andra serien fick reservvägen läsa nästa kompletta rond direkt. Då tog tre bortfall 855–1 646 ms och övriga nio rondbyten 200–777 ms (6/9 inom 300 ms). I två av tre bortfall sparades en förfrågan, i det tredje hade den ordinarie kontrollen redan börjat. Tidsvinsten av den ändringen är inte säkerställd. Samtliga 27 initiativslag i de 26 rundorna matchade båda vyerna. Båda provstriderna avslutades och tidsproven stängdes av.
+
+## Fas 2 efter #1244, 12 december 2026
+
+DEV-steget `20261212192608_kandra_dev_timed_combat_plans` ändrade `private.kandra_end_turn`, `private.kandra_decide` och `public.kandra_decide_board`. Samtliga tolv historikkontroller stämde. Provfunktionerna återanvänder frågeplaner och mäter delar av serverbeslutet separat. Tiderna i svaret gäller den anropande klienten. De omfattar inte hela resan till den andra skärmen. Behörigheterna är oförändrade.
+
+### Två konton i samma provstrid
+
+SL och spelare i separata Chromium-profiler på en dator mot DEV. Sex rondbyten på #1244, åtta med serverändringen och tio med även klientändringen. Tabellen jämför första och sista serien. Båda vyerna visade samma initiativ i alla 24 byten. Den stillastående spelarens anrop till `kandra_nearby` gick från sex på sex rundor till noll på tio. Anropet förbereds när spelaren närmar sig förflyttningsreglaget.
+
+| Från klick till resultat | Median före | Median efter | Inom 300 ms efter | Max efter |
+| --- | ---: | ---: | ---: | ---: |
+| Attack synlig hos båda | 281,5 ms | 222,5 ms | 8/10 | 627 ms |
+| Parering synlig hos båda | 286 ms | 258 ms | 6/9 | 811 ms |
+| Spelarens avslut tills SL kan avsluta vaktens drag | 252 ms | 184,5 ms | 10/10 | 253 ms |
+| SL:s avslut tills båda ser initiativ och spelaren kan agera | 228 ms | 216,5 ms | 9/10 | 312 ms |
+
+Vid den långsammaste pareringen tog själva beslutsfunktionen cirka 22 ms. Spelarens webbläsare fick det privata beskedet först efter cirka 798 ms. Den mätningen avgör inte var resten av fördröjningen uppstod. Provstriden avslutades i rond 25 med 50 initiativslag, 48 turavslut och inga dubbla handlingar för samma figur, typ och rond. Tidsprovet är avstängt.
+
+### SL och tre spelare under samtidig inläsning
+
+Använd den [tillfälliga mätkampanjen](../../../docs/testing/ENCOUNTER-LATENCY.md) enbart i DEV. Mät från SL:s begäran till första bildrutan hos den sista av tre spelare. Fyra separata inloggningar på samma dator använde riktiga kanaler och DEV-anrop i den inbäddade stridsvyn. Kartbild och vissa kringdata var testdata. Kör samtidigt `scripts/kandra/runner.cjs` i den ordinarie Kandra-kampanjen för att belasta tjänsten med äventyrsvyn. Den nya begränsningen till tre samtidiga bakgrundsläsningar gäller utvalda paneler och kataloger i Kandras huvudsida. Stridsanrop, sparningar och realtidsbesked passerar direkt.
+
+| Sista spelare, p50 | Före med belastning, 6 försök | Före utan belastning, 6 försök | Efter med belastning, 12 försök | Inom 300 ms efter |
+| --- | ---: | ---: | ---: | ---: |
+| Förflyttning | 1 043 ms | 210 ms | 182 ms | 12/12 |
+| Skademarkering | 493 ms | 196 ms | 163 ms | 12/12 |
+| Turmarkering | 190 ms | 172 ms | 187 ms, 11 kompletta | 10/12 |
+
+Längsta förflyttningen tog 5 741 ms i första serien och 272 ms i sista. Längsta skademarkeringen i sista serien tog 237 ms. Ett komplett turbyte tog 578 ms. Vid ytterligare ett saknades två mätvärden och den tredje vyn tog 1 445 ms. Provet kan inte avgöra om turen visades utan mätpunkt. Samtidigheten med andra anrop varierar mellan serierna. Upprepa under uthållig belastning innan en slutsats dras om de längsta stoppen. Skriptets strängare gränser är p50 högst 150 ms, p95 högst 300 ms och p95 för skillnaden mellan spelare högst 100 ms.
+
+Vid ett separat omprov utan samtidig inläsning med `ALEA_PROBE_KIND=turn`, `ALEA_PROBE_COUNT=12` och `ALEA_PROBE_FAST_SIGNALS=1` nådde alla tolv turmarkeringar samtliga tre spelare. P50 var 165 ms och max 188 ms. Skriptets mediankrav missades även här.
+
+### När den direkta tärningssignalen uteblir
+
+Sex vanliga tärningsslag nådde alla tre spelarna direkt, med p50 159 ms och max 187 ms för sista spelaren. Kör sedan `scripts/encounter-latency.mjs` med `ALEA_PROBE_DROP_CUES=1` först utan och sedan med `ALEA_PROBE_FAST_SIGNALS=1`. I båda fallen hämtades alla 18 visningar via behörighetskontrollerad läsning. Med en ny händelserevision och oförändrad spelplan kan läsningen starta direkt om motsvarande slag saknas. Själva revisionsnumret ger inget tärningsresultat. P50 för sista spelaren gick från 1 026 till 509 ms och max från 1 392 till 544 ms. Ingen av de sex återhämtningarna i sista serien klarade 300 ms.

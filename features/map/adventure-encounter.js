@@ -904,6 +904,7 @@ export async function enterEmbeddedEncounter(){
     };
     stream=encounterStream({
       round:rounds?turns.receiveRound:null,
+      fastSignals:context.testFastSignals===true&&window.ALEA_SUPABASE_CONFIG?.name==='development',
       decision:duel?receiveDecision:null,
       id:context.id,url:SUPABASE_URL,key:SUPABASE_KEY,token:()=>supabaseSession?.access_token||'',
       user:()=>supabaseSession?.user?.id,status:s=>{trace.status(s);reports.status(s);},turn:turns.refresh,ready:()=>readyForLive,
