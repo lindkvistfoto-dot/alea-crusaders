@@ -8,9 +8,11 @@ export async function compareCombatPanels(browser,origin,output){
   const starts=[['Astrid Eldhjärta',-1,6,18],['Lyra Gråväv',-2,8,16],['Evalin Hugger',0,7,15],
     ['Skelettvakt 1',5,1,6],['Skelettvakt 2',5,2,6],['Skelettvakt 3',6,4,6],['Skelettvakt 4',4,4,6]];
   const results=[];
-  for(const [embedded,gm] of [[false,true],[true,true],[false,false],[true,false]]){
+  for(const [embedded,gm,separate=false] of [[false,true],[true,true],[false,false],[true,false],[true,true,true]]){
+    const label=separate?'separat':embedded?'aventyr':'referens';
     const ctx=await browser.newContext({viewport:{width:1536,height:960}});
     try{
+      if(separate)await ctx.routeWebSocket('**/*',ws=>ws.close());
       await ctx.route('**/*',route=>{
         const url=new URL(route.request().url());
         if(url.pathname.includes('dice-box.es.min.js'))return route.fulfill({contentType:'text/javascript',body:'export default class DiceBox {}'});
@@ -19,6 +21,7 @@ export async function compareCombatPanels(browser,origin,output){
       const campaign=randomUUID(),session=randomUUID(),map={id:randomUUID(),name:'Skelettbyn · regelprov',width:embedded?1535:1254,height:embedded?1024:1254,image_url:''};
       const fight={id:randomUUID(),name:map.name,campaign_id:campaign,map_id:map.id,session_id:session,
         status:'active',phase:'movement',round_number:1,settings:{rows:embedded?30:10,origin:embedded?'adventure':'reference'}};
+      if(separate)fight.settings.position_scope='battle';
       const actors=starts.map(([name,q,r,maximum],i)=>({
         id:randomUUID(),combat_id:fight.id,source_id:randomUUID(),source_instance_key:randomUUID(),name_snapshot:name,
         source_type:i<3?'character':'monster',side:i<3?'heroes':'enemies',visible_to_players:true,status:'active',
@@ -28,16 +31,25 @@ export async function compareCombatPanels(browser,origin,output){
       const hero=actors[0];
       fight.active_actor_id=hero.id;
       const actions=[],moves=[],log=[];
+      let grouped=0;
+      const reads=[];
       await ctx.exposeFunction('encounterTransport',(key,opts={})=>{
         const [table,query]=key.split('?'),params=new URLSearchParams(query);
         const payload=opts.body?JSON.parse(opts.body):{};
         const byId=rows=>rows.find(row=>'eq.'+row.id===params.get('id'));
+        if(moves.length===1)reads.push(table);
         if(table==='combat_instances'){
           if(embedded){
             assert.ok(params.getAll('id').includes('eq.'+fight.id));
             assert.equal(opts.headers['x-client-info'],'alea-adventure-combat');
           }
           if(opts.method==='PATCH')Object.assign(fight,payload);
+          if(params.get('select')?.includes('actors:combatants!')){
+            assert.ok(separate);
+            grouped++;
+            return [{...fight,actors,actions,log:log.slice().reverse(),triggers:[],indicators:log.filter(r=>r.event_type==='turn_end'),
+              objects:[],areas:[],effects:[],hexes:[],ammo:[]}];
+          }
           return [fight];
         }
         if(table==='rpc/combat_finish_and_recover_with_reason'){
@@ -76,6 +88,11 @@ export async function compareCombatPanels(browser,origin,output){
           Object.assign(hero,args.p_path[0]);hero.movement_remaining--;
           moves.push([hero.q,hero.r]);return hero;
         }
+        if(separate){
+          if(table==='rule_effects')return [{name:'fixture'}];
+          if(table==='characters'||table==='campaign_monsters')return actors
+            .filter(a=>a.source_type===(table==='characters'?'character':'monster')).map(a=>({id:a.source_id,race:'Test'}));
+        }
         return [];
       });
       if(!gm)actors.at(-1).visible_to_players=false;
@@ -84,33 +101,56 @@ export async function compareCombatPanels(browser,origin,output){
       await page.waitForFunction(()=>window.aleaEnterEmbeddedEncounter);
       if(embedded){
         // The host provides the same map/session binding as displayEncounter.
-        await page.evaluate(({map,fight,actors,gm})=>{
+        await page.evaluate(({map,fight,actors,gm,separate})=>{
           const iframe=document.createElement('iframe');
           iframe.id='nativeEncounterFixture';iframe.style='position:fixed;inset:0;width:100vw;height:100vh;background:#15110c;z-index:9999';
           window.aleaAdventureEncounterContext=child=>child===iframe.contentWindow?{
-            id:fight.id,gm,map,scope:'campaign_id=eq.'+fight.campaign_id+'&session_id=eq.'+fight.session_id+'&map_id=eq.'+map.id,
-            visibleFigures:()=>actors.filter(a=>a.visible_to_players).map(a=>a.source_instance_key),finishing:()=>{},refresh:()=>{},holdReport:()=>true,closeReport:()=>iframe.remove()
+            id:fight.id,gm,map,height:()=>{},motion:80,
+            ...(separate?{active:true,presented:true,separateBattle:true}:{}),
+            scope:'campaign_id=eq.'+fight.campaign_id+'&session_id=eq.'+fight.session_id+'&map_id=eq.'+map.id,
+            visibleFigures:()=>actors.filter(a=>a.visible_to_players).map(a=>a.source_instance_key),finishing:()=>{},refresh:()=>{window.explorationReloaded=true;},holdReport:()=>true,closeReport:()=>iframe.remove()
           }:null;
           document.body.append(iframe);iframe.src='?view=adventure-encounter';
-        },{map,fight,actors,gm});
+        },{map,fight,actors,gm,separate});
         await page.waitForFunction(()=>document.querySelector('#nativeEncounterFixture')?.contentWindow?.aleaEnterEmbeddedEncounter);
       }
       const frame=embedded?page.frames().find(f=>f.url().endsWith('?view=adventure-encounter')):page.mainFrame();
       // Wait until unauthenticated startup finishes in this document. Otherwise
       // its late showLogin() can hide the fixture's already-mounted controls.
       await frame.locator('#loginScreen').waitFor({state:'visible'});
-      await frame.evaluate(async({fight,map,embedded,gm})=>{
+      await frame.evaluate(async({fight,map,embedded,gm,separate})=>{
         centralCampaignId=fight.campaign_id;centralCampaignRole=gm?'gm':'player';
         document.querySelector('#loginScreen').classList.add('hidden');
         document.querySelector('main').classList.remove('hidden');
         document.querySelectorAll('main > section').forEach(el=>el.classList.toggle('hidden',el.id!=='combatPage'));
         window.dbJson=window.encounterTransport;
+        if(separate){
+          supabaseSession={user:{id:'fixture-gm'},access_token:''};
+          // Hold the first authoritative read until the old SVG has travelled.
+          // Test displayed position independently of the mutated actor object.
+          const probe=window.movementProbe={};
+          const token=()=>document.querySelector('[data-token-id="'+fight.active_actor_id+'"]');
+          window.dbJson=async(path,options)=>{
+            if(path==='rpc/move_adventure_combatant'&&probe.start===undefined){
+              probe.start=token().getBoundingClientRect().x;
+              const result=await window.encounterTransport(path,options);
+              probe.beforeReply=token().getBoundingClientRect().x;
+              return result;
+            }
+            if(probe.beforeReply!==undefined&&probe.arrived===undefined&&path.startsWith('combat_instances?')&&!options?.method){
+              const travel=token().getAnimations().find(a=>a.effect.getKeyframes().some(k=>k.transform?.startsWith('translate(')));
+              if(travel)await travel.finished;
+              probe.arrived=token().getBoundingClientRect().x;
+            }
+            return window.encounterTransport(path,options);
+          };
+        }
         if(embedded)await window.aleaEnterEmbeddedEncounter();
         else {
           window.loadCombatRuntimeBackground=async()=>{combatRuntimeMapMeta=map;combatRuntimeMapUrl='';};
           await loadActiveCombat(fight.id);
         }
-      },{fight,map,embedded,gm});
+      },{fight,map,embedded,gm,separate});
       if(!gm){
         assert.equal(await frame.locator('.combatant-card').count(),6);
         assert.equal(await frame.locator('.combat-row-attack').isDisabled(),true);
@@ -126,6 +166,16 @@ export async function compareCombatPanels(browser,origin,output){
           await frame.getByRole('button',{name:'Bekräfta förflyttning'}).click();
           await frame.waitForFunction(spent=>combatMovementSpent(combatActiveActor())===spent && !combatMovementCommitting,spent);
         }
+        if(separate&&spent===9){
+          const probe=await frame.evaluate(()=>({...window.movementProbe,refresh:!!parent.explorationReloaded,
+            final:document.querySelector('[data-token-id="'+combatActiveActor().id+'"]').getBoundingClientRect().x}));
+          assert.equal(probe.start,probe.beforeReply);
+          assert.ok(probe.arrived>probe.start+1,'confirmed step must be visible while the board read is held');
+          assert.ok(Math.abs(probe.final-probe.arrived)<1,'redraw must keep the confirmed endpoint');
+          assert.equal(probe.refresh,false);
+          assert.deepEqual(reads,['combat_instances']);
+          assert.equal(grouped,1);
+        }
         const state=await frame.evaluate(()=>({
           spent:combatMovementSpent(combatActiveActor()),attack:!document.querySelector('.combat-row-attack').disabled,
           movement:!document.querySelector('.combat-row-move').disabled,
@@ -135,7 +185,7 @@ export async function compareCombatPanels(browser,origin,output){
         assert.equal(state.attack,spent<=9);assert.equal(state.movement,true);
         assert.equal(actions.filter(a=>a.source_data.action_key==='move_full').length,spent>9?1:0);
         steps.push(state);
-        await page.screenshot({path:path.join(output,(embedded?'aventyr':'referens')+'-'+spent+'-av-18.png')});
+        await page.screenshot({path:path.join(output,label+'-'+spent+'-av-18.png')});
       }
       assert.deepEqual(moves,[[0,6],[1,6]]);
       for(let spent=11;spent<=18;spent++){
@@ -151,6 +201,7 @@ export async function compareCombatPanels(browser,origin,output){
         await frame.evaluate(id=>endCombatTurn(null,id),currentId);
         if(turn<actors.length-1)assert.notEqual(fight.active_actor_id,currentId);
       }
+      if(separate)assert.equal(grouped,10+actors.length-1,'one grouped read per step and same-round handoff');
       assert.equal(fight.round_number,2);
       assert.equal(hero.movement_remaining,18);
       assert.equal(log.filter(row=>row.event_type==='turn_end').length,7);
@@ -172,7 +223,7 @@ export async function compareCombatPanels(browser,origin,output){
       const attack=actions.find(a=>a.action_type==='attack');
       assert.equal(attack?.result?.awaiting_parry,true);
       assert.equal(await frame.locator('.combat-defense-attack').isVisible(),true);
-      await page.screenshot({path:path.join(output,(embedded?'aventyr':'referens')+'-forsvar.png')});
+      await page.screenshot({path:path.join(output,label+'-forsvar.png')});
       await frame.evaluate(async()=>{
         const pending=combatPendingParryOpportunity();
         await chooseCombatParry(pending.defender.id,pending.attack.id,pending.options[0].key);
@@ -222,4 +273,5 @@ export async function compareCombatPanels(browser,origin,output){
     }finally{await ctx.close();}
   }
   assert.deepEqual(results[0],results[1]);
+  assert.deepEqual(results[0],results[2]);
 }

@@ -3291,7 +3291,10 @@ async function endCombatTurn(event,combatantId){
    method:'PATCH',headers:{'Prefer':'return=minimal'},
    body:JSON.stringify({active_actor_id:nextActorId,active_responder_id:null,round_number:round,phase:'movement',updated_at:new Date().toISOString()})
   });
-  await loadActiveCombat(combatId);
+  if(window.aleaGmBattle){
+   const fresh=await window.aleaGmBattle.reload(combatId,{actor:nextActorId});
+   if(fresh?.id!==combatId||fresh.round_number!==round||fresh.active_actor_id!==nextActorId)return;
+  }else await loadActiveCombat(combatId);
   try{await window.combatUndoAfterTurnAdvanced?.(undoSnapshot)}catch(undoError){console.warn('Kunde inte uppdatera ångra-checkpoint efter turbyte',undoError)}
  }catch(error){
   console.error('Kunde inte avsluta draget',error);
@@ -3318,7 +3321,7 @@ async function loadActiveCombat(combatId=null,{preserveSelectedTarget=false,gmSt
   const instanceQuery=combatId
    ?'combat_instances?id=eq.'+encodeURIComponent(combatId)+'&campaign_id=eq.'+encodeURIComponent(centralCampaignId)+'&select=*&limit=1'
    :'combat_instances?campaign_id=eq.'+encodeURIComponent(centralCampaignId)+'&status=in.(setup,active,paused)&select=*&order=updated_at.desc&limit=1';
-  const gmRead=gmStepBoard&&window.aleaStepFrame&&combatCanManage()&&gmStepBoard.fight.id===combatId&&gmStepBoard.fight.campaign_id===centralCampaignId;
+  const gmRead=gmStepBoard&&(window.aleaStepFrame||window.aleaGmBattle)&&combatCanManage()&&gmStepBoard.fight.id===combatId&&gmStepBoard.fight.campaign_id===centralCampaignId;
   const snapshot=gmRead?gmStepBoard:combatId&&await window.aleaReadEncounterBoard?.(combatId);
   let rows=snapshot?[snapshot.fight]:await dbJson(instanceQuery);
   // Completed battles remain archived and the GM can reopen their report.
@@ -5325,11 +5328,12 @@ async function commitCombatMovementPlan(){
   actor.q=Number(moved.q);actor.r=Number(moved.r);actor.movement_remaining=Number(moved.movement_remaining);
   actor.current_kp=moved.current_kp;actor.status=moved.status;
   if(actor.status!=='dead'&&combatMovementHasUsedMoreThanHalf(actor))await combatRecordFullMoveAction(actor);
-  combatMovementAnimation={combatantId:String(actor.id),fromQ,fromR,toQ:actor.q,toR:actor.r};
+  combatMovementAnimation=window.aleaGmBattle?.played(moved)?null:{combatantId:String(actor.id),fromQ,fromR,toQ:actor.q,toR:actor.r};
   combatMovementPlan=null;
   if(moved.interrupted)route.path=route.path.slice(0,route.path.findIndex(h=>h.q===actor.q&&h.r===actor.r)+1);
   await combatTriggerHexEvents(actor,route.path,fromQ,fromR);
-  await loadActiveCombat();
+  if(window.aleaGmBattle&&!moved.interrupted)await window.aleaGmBattle.reload(actor.combat_id,{actor:actor.id,move:moved});
+  else await loadActiveCombat();
   if(moved.interrupted)alert('Förflyttningen avbröts eftersom kombatanten nedkämpades i ett effektområde.');
   return true
  }catch(error){
@@ -5484,7 +5488,7 @@ function combatMapResetView(){
 function combatMapCombatantCenters(g=combatMapViewGeometry()){
  if(!g)return[];
  return (combatants||[]).filter(c=>c&&c.status!=='removed').map(c=>{
-  const isPlanning=combatIsMovementPlanning(c)&&!globalThis.aleaPlayerTurns?.keepOrigin;
+  const isPlanning=combatIsMovementPlanning(c)&&!globalThis.aleaPlayerTurns?.keepOrigin&&!globalThis.aleaGmBattle?.keepOrigin;
   const q=isPlanning&&combatMovementPlan?Number(combatMovementPlan.q):Number(c.q);
   const r=isPlanning&&combatMovementPlan?Number(combatMovementPlan.r):Number(c.r);
   if(!Number.isFinite(q)||!Number.isFinite(r))return null;
@@ -5778,9 +5782,9 @@ function renderCombatMap(){
  }).join('');
  const tokenRows=mapActors.map(c=>{
   const isPlanning=combatIsMovementPlanning(c);
-  // In the server trial only the road previews the destination. The token
-  // stays anchored at the saved hex until the authorised movement arrives.
-  const previewToken=isPlanning&&!globalThis.aleaPlayerTurns?.keepOrigin;
+  // When the current SVG will play a confirmed route, only the road
+  // previews its destination. Keep the token and camera at the saved hex.
+  const previewToken=isPlanning&&!globalThis.aleaPlayerTurns?.keepOrigin&&!globalThis.aleaGmBattle?.keepOrigin;
   const displayQ=previewToken&&combatMovementPlan?Number(combatMovementPlan.q):Number(c.q)||0;
   const displayR=previewToken&&combatMovementPlan?Number(combatMovementPlan.r):Number(c.r)||0;
   const key=displayQ+','+displayR;

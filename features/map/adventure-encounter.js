@@ -1,3 +1,4 @@
+import {gmBattle} from './gm-battle.js';
 import {moveSync} from './kandra-move-sync.js';
 import {roundTrial,roundBoardReads,roundRecovery} from './kandra-round.js';
 import {duelTrial} from './kandra-duel.js';
@@ -499,7 +500,6 @@ export async function enterEmbeddedEncounter(){
     (context.testFastSignals===true||window.aleaKandraActive?.()===true);
   if(duel)window.aleaDuelFrame=true;
   if(tempo)window.aleaTempoFrame=true;
-  if(tempo&&context.gm)window.aleaTempoIdentities=new Map();
   let confirmedRevision=0,lastMotion=0;
   // The host already owns the campaign map and gathering subscriptions.
   if(serverStep)window.aleaStepFrame=true;
@@ -561,7 +561,7 @@ export async function enterEmbeddedEncounter(){
     try{
       // Pose lookups are unnecessary for a complete board without summons.
       // If a summon entered since the last frame, resolve it before applying.
-      const defer=duel&&!combatants.some(a=>a.state?.summoning_action_id||a.source_instance_key?.startsWith('summon:'));
+      const defer=(duel||battle)&&!combatants.some(a=>a.state?.summoning_action_id||a.source_instance_key?.startsWith('summon:'));
       const [board,initialPoses]=await Promise.all([
         readGmStepBoard(path=>original(path,{headers,signal:AbortSignal.timeout(6000)}),context,current,boundary,serverRolls),
         defer?null:readSummonPoses()
@@ -576,6 +576,17 @@ export async function enterEmbeddedEncounter(){
     return null;
   }
   if(shortRoutes&&context.gm)window.aleaReadRouteBoard=readRouteBoard;
+  const battle=gmBattle({environment:window.ALEA_SUPABASE_CONFIG?.name,context,trial:serverStep,travel,
+    current:()=>activeCombat,owner:()=>readyForLive&&combatCanManage()&&supabaseSession?.user?.id,
+    simple:()=>!combatActiveEffects.length&&!combatAreaEffects.length&&!combatActiveActor()?.state?.jordvag?.inside,
+    read:readRouteBoard,
+    load:(id,options)=>loadActiveCombat(id,options)});
+  if((tempo||battle)&&context.gm)window.aleaTempoIdentities=new Map();
+  if(battle){
+    window.aleaGmBattle=battle;
+    window.aleaLiveBoardRendered=rows=>travel.render(rows.map(r=>({id:r.id,cell:[r.q,r.r],
+      token:document.querySelector('[data-token-id="'+CSS.escape(r.id)+'"]')})),combatRuntimeGeometry());
+  }
   function showTurnMarker(token,x,y,g,until){
       const svg=token.ownerSVGElement;
       const prior=svg.querySelector('[data-direct-turn]');
@@ -1113,6 +1124,8 @@ export async function enterEmbeddedEncounter(){
   }
   window.dbJson=async(path,options={})=>{
     if(path==='rpc/alea_move_multhex'){
+      const args=JSON.parse(options.body);
+      const confirmMove=battle?.prepare(args);
       let moved;
       try{moved=await original('rpc/move_adventure_combatant',{...options,headers:{...options.headers,...headers}});}
       catch(error){
@@ -1122,10 +1135,9 @@ export async function enterEmbeddedEncounter(){
         }
         throw error;
       }
-      const args=JSON.parse(options.body);
       const steps=args.p_path;
       committedRoute={id:args.p_combatant_id,path:moved?.interrupted?steps.slice(0,steps.findIndex(h=>h.q===moved.q&&h.r===moved.r)+1):steps};
-      void context.refresh();
+      if(!confirmMove?.(moved))void context.refresh();
       return moved;
     }
     if(path.split('?')[0]==='combat_instances'){
