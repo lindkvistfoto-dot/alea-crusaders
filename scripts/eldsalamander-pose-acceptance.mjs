@@ -17,7 +17,7 @@ const makeActor=(name,type,q,state={})=>({id:randomUUID(),combat_id:fight.id,cam
  source_instance_key:type==='npc'?'summon:'+randomUUID():randomUUID(),name_snapshot:name,side:'heroes',source_type:type,
  visible_to_players:true,status:'active',q,r:2,current_kp:7,max_kp:7,current_psy:4,max_psy:4,movement_max:8,movement_remaining:8,
  state:{smi:10,initiative_rank:q,...state},sort_order:q});
-const hero=makeActor('Lyra Gråväv','character',1),summon=makeActor('Eldsalamander','npc',2,{in_reserve:true,summon_template_key:'eldsalamander_frammanad',effect_grade:2});
+const hero=makeActor('Lyra Gråväv','character',1),summon=makeActor('Eldsalamander','npc',2,{in_reserve:true,summoning_action_id:randomUUID(),summon_template_key:'eldsalamander_frammanad',effect_grade:2});
 const hidden=makeActor('Dold skelettvakt','monster',3);
 hidden.visible_to_players=false;hidden.side='enemies';
 summon.status='removed';fight.active_actor_id=hero.id;
@@ -203,15 +203,31 @@ try{
  }
  console.log('Terräng på dator och mobil. Skimmer, tydliga hinder, dubbel kostnad och återgång efter Avbryt.');
 
+ // Record the transient ritual before the cold Pixi atlas finishes baking.
+ for(const frame of [s,p])await frame.evaluate(()=>{
+  window.sawArrival=false;
+  const observer=new MutationObserver(()=>{
+   const seal=document.querySelector('[data-summon-arrival]');
+   if(!seal)return;
+   const body=seal.parentNode.querySelector('[data-summon-pose]');
+   window.sawArrival=body.hasAttribute('mask')&&getComputedStyle(seal).pointerEvents==='none';
+   observer.disconnect();
+  });
+  observer.observe(document.querySelector('#combatBody'),{childList:true,subtree:true});
+ });
  summon.status='active';summon.state.in_reserve=false;
  await Promise.all([s.evaluate(id=>loadActiveCombat(id),fight.id),pollPlayer(p)]);
  await Promise.all([art(s),art(p)]);
  assert.ok(sl.cutoutRequests()&&player.cutoutRequests());
+ for(const frame of [s,p])assert.ok(await frame.evaluate(()=>window.sawArrival),'one-shot arrival mounted');
  await Promise.all([checkFire(s,1),checkFire(p,1)]);
  await player.page.emulateMedia({reducedMotion:'reduce'});
  await checkFire(p,0);await art(p);
+ assert.equal(await p.locator('[data-summon-arrival],[data-summon-pose][mask]').count(),0);
  await player.page.emulateMedia({reducedMotion:'no-preference'});
  await checkFire(p,1);
+ await s.waitForFunction(()=>!document.querySelector('[data-summon-arrival],[data-summon-pose][mask]'));
+ assert.equal(await p.locator('[data-summon-arrival]').count(),0);
  assert.equal(await p.locator('[data-token-id="'+hidden.id+'"]').count(),0);
  fight.round_number=2;fight.active_actor_id=summon.id;
  await Promise.all([s,p].map(f=>f.evaluate(id=>loadActiveCombat(id),fight.id)));
@@ -221,6 +237,8 @@ try{
  await Promise.all([sl.page.reload(),player.page.reload()]);
  const [s2,p2]=await Promise.all([sl.mount(),player.mount()]);
  await Promise.all([art(s2),art(p2)]);
+ for(const frame of [s2,p2])assert.equal(await frame.locator('[data-summon-arrival]').count(),0);
+ console.log('Framkallning på SL- och spelarkarta, avbrott vid minskad rörelse, ingen repris efter omladdning.');
  summon.visible_to_players=false;
  await pollPlayer(p2);
  assert.equal(await p2.locator(token).count(),0);

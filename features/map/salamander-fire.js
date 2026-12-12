@@ -3,6 +3,8 @@
 import {Mesh, MeshGeometry, Shader, Texture, Ticker, WebGLRenderer} from 'pixi.js';
 import fragment from './salamander-flame.glsl?raw';
 
+import {ignite} from './salamander-ritual.js';
+
 const columns=8, rows=6, frames=columns*rows;
 const vertex=`
 attribute vec2 aPosition;
@@ -70,27 +72,44 @@ let atlas, reduced, active=[];
 const ticker=new Ticker();
 ticker.maxFPS=24;
 function paint(){
-  const time=performance.now()/2000;
+  const now=performance.now(),time=now/2000;
+  let running=false;
   for(let i=active.length-1;i>=0;i--){
     const s=active[i];
     if(!s.pose.isConnected){active.splice(i,1);continue;}
+    if(s.ritual&&!s.ritual.draw(now,s.layer))s.ritual=null;
+    if(s.ritual)running=true;
+    if(!s.layer)continue;
+    running=true;
     const frame=Math.floor((time*s.speed+s.phase)*frames)%frames;
     if(s.frame===frame)continue;
     s.frame=frame;
     s.layer.setAttribute('viewBox',frame%columns+' '+Math.floor(frame/columns)+' 1 1');
   }
-  if(!active.length)ticker.stop();
+  if(!running)ticker.stop();
 }
 ticker.add(paint);
 
 function stop(){
   ticker.stop();
-  for(const s of active)s.layer?.remove();
+  for(const s of active){
+    s.ritual?.finish();s.ritual=null;
+    s.layer?.remove();s.layer=null;
+  }
 }
 
 async function play(){
   stop();
-  if(!active.length||reduced.matches||document.hidden)return;
+  if(!active.length||reduced.matches||document.hidden){
+    for(const s of active)if(s.cue)s.cue.cancelled=true;
+    return;
+  }
+  // Start the circle on placement, even on a cold WebGL/texture cache.
+  for(const s of active){
+    if(!s.cue||s.cue.cancelled)continue;
+    s.ritual=ignite(s.pose,s.cue.start,s.phase*100,s.opacity);
+  }
+  if(active.some(s=>s.ritual)){paint();ticker.start();}
   const batch=active, src=batch[0].src;
   if(atlas?.src!==src){
     atlas?.ready.then(url=>{if(url)URL.revokeObjectURL(url);});
@@ -108,7 +127,7 @@ async function play(){
   if(active.length)ticker.start();
 }
 
-export function syncFire(root,lights,motion=80){
+export function syncFire(root,lights,motion=80,cues){
   stop();
   active=[];
   if(!lights.length||!motion||!root)return;
@@ -127,7 +146,7 @@ export function syncFire(root,lights,motion=80){
     // Keep the cadence stable through redraws, independent between siblings.
     let seed=0;
     for(const ch of id)seed=(Math.imul(seed,31)+ch.charCodeAt(0))>>>0;
-    active.push({pose,src,phase:seed/4294967296,speed:(.93+.14*(seed%97)/97)*(.6+motion/200),
+    active.push({pose,src,cue:cues?.get(id),phase:seed/4294967296,speed:(.93+.14*(seed%97)/97)*(.6+motion/200),
       opacity:Math.min(1,motion/80)});
   }
   void play();
