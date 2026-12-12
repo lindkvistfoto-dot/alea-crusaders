@@ -30,11 +30,12 @@ export function doorLeaf(row){
 // The two older CORE oak templates predate this attribute.
 export function doorStyle(d){
   const style=d?.door_style??d?.footprint?.door_style;
-  if(/^(wood|stone|iron)(-double)?$/.test(style))return style;
+  if(/^(?:(?:wood|stone|iron)(?:-double)?|wicket|hatch)$/.test(style))return style;
   if(/^enkel trädörr$/i.test(d?.name))return 'wood';
   if(/^förstärkt trädörr$/i.test(d?.name))return 'reinforced';
   return null;
 }
+export const concealedTemplate=d=>['wicket','hatch'].includes(doorStyle(d));
 export const doubleDoor=d=>doorStyle(d)?.endsWith('-double')===true;
 
 // Local pivots are in frame coordinates, including when the frame is rotated.

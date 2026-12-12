@@ -1,4 +1,4 @@
-import {doorStyle} from './door-geometry.js';
+import {doorStyle,concealedTemplate} from './door-geometry.js';
 import {doorThumbnail} from './door-view.js';
 import {openingKind} from './room-objects.js';
 import {objectCategories,filterObjectLibrary} from './object-categories.js';
@@ -15,7 +15,7 @@ export function createObjectPicker({map,opener,canEdit,loadCatalog,prepare,avail
   dialog.innerHTML='<header><h2>Objektbibliotek</h2><button type="button" class="btn" data-close aria-label="Stäng objektbiblioteket">Stäng</button></header>'+
     '<label>Sök objekt<input type="search" data-search placeholder="Namn eller kategori"></label>'+
     '<div class="living-library-filters"><label>Samling<select data-collection></select></label><label>Kategori<select data-category></select></label></div>'+
-    '<label class="living-secret" hidden><input type="checkbox" data-secret-placement> Placera som lönndörr <small>Dold för spelarna tills SL avslöjar den.</small></label>'+
+    '<label class="living-secret" hidden><input type="checkbox" data-secret-placement> Placera vanlig dörr som lönndörr <small>Dold för spelarna tills SL avslöjar den.</small></label>'+
     '<div class="living-results" data-results></div><footer><button type="button" class="btn" data-prev>Föregående</button>'+
     '<span aria-live="polite" data-count></span><button type="button" class="btn" data-next>Nästa</button></footer>';
   const get=selector=>dialog.querySelector(selector);
@@ -59,7 +59,7 @@ export function createObjectPicker({map,opener,canEdit,loadCatalog,prepare,avail
     const top=resetScroll?0:results.scrollTop;
     const visible=doorsOnly?metadata.filter(d=>openingKind(d)==='door'):metadata;
     if(doorsOnly){
-      const order=['wood','wood-double','stone','stone-double','iron','iron-double','reinforced'];
+      const order=['wicket','hatch','wood','wood-double','stone','stone-double','iron','iron-double','reinforced'];
       const rank=d=>{const i=order.indexOf(doorStyle(d));return i===-1?order.length:i;};
       visible.sort((a,b)=>rank(a)-rank(b));
     }
@@ -76,7 +76,10 @@ export function createObjectPicker({map,opener,canEdit,loadCatalog,prepare,avail
       const grid=document.createElement('div');grid.className='living-catalog';grid.append(...items.map(card));results.append(grid);
     };
     if(page===0)group('Senast använda',prioritized);
-    group(page===0&&prioritized.length?'Fler objekt':'',items.filter(d=>!recentIds.has(d.id)));
+    if(doorsOnly){
+      group('Lönndörrar · placeras dolda',items.filter(concealedTemplate));
+      group('Övriga dörrar',items.filter(d=>!concealedTemplate(d)));
+    }else group(page===0&&prioritized.length?'Fler objekt':'',items.filter(d=>!recentIds.has(d.id)));
     if(!items.length)results.textContent='Inga objekt matchar urvalet.';
     get('[data-count]').textContent=items.length?(start+1)+'–'+(start+items.length)+' av '+ordered.length:'0 objekt';
     get('[data-prev]').disabled=page===0;get('[data-next]').disabled=start+items.length>=ordered.length;
