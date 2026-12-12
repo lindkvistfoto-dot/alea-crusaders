@@ -489,10 +489,11 @@ export async function enterEmbeddedEncounter(){
   window.addEventListener('pagehide',stopHealth);
   const canReadStep=()=>readyForLive&&context.active&&context.presented&&!document.hidden&&
     activeCombat?.id===context.id&&!combatMovementCommitting&&!combatDiceBusy&&!combatMovementPlan;
-  async function readRouteBoard(current){
+  async function readRouteBoard(current,boundary=null){
+    if(boundary&&!tempo)return null;
     try{
       const [board,poses]=await Promise.all([
-        readGmStepBoard(path=>original(path,{headers,signal:AbortSignal.timeout(6000)}),context,current),
+        readGmStepBoard(path=>original(path,{headers,signal:AbortSignal.timeout(6000)}),context,current,boundary),
         readSummonPoses()
       ]);
       if(board&&context.active&&context.presented&&current===activeCombat){

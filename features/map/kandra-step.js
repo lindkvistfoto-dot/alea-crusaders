@@ -29,10 +29,15 @@ export async function submitStep(rpc,f,actor,version,command){
 // Only the GM's DEV viewer calls this read. Let PostgREST apply the caller's
 // row policies to every relation in one statement. Keep the action and log
 // predicates in sync with loadActiveCombat. Fall back on any incomplete page.
-export async function readGmStepBoard(read,context,fight){
+export async function readGmStepBoard(read,context,fight,boundary=null){
   if(!context.gm||!context.active||context.id!==fight?.id||fight.status!=='active'||
      !Number.isSafeInteger(fight.round_number)||fight.round_number<1)return null;
-  const round=fight.round_number;
+  // Only a completed GM write may request a specific transition. Ordinary
+  // subscriptions still reject every round change or completed combat.
+  if(boundary!==null&&boundary!=='initiative'&&boundary!=='completed')return null;
+  const starting=boundary==='initiative';
+  const round=fight.round_number+(starting?1:0);
+  const expectedStatus=boundary==='completed'?'completed':'active';
   const children={actors:'combatants',hexes:'combat_hexes',objects:'combat_battlefield_objects',
     actions:'combat_actions',log:'combat_log',triggers:'combat_log',indicators:'combat_log',
     effects:'combatant_effects',areas:'combat_area_effects',ammo:'combat_ammunition_spends'};
@@ -52,7 +57,9 @@ export async function readGmStepBoard(read,context,fight){
     '&effects.order=created_at.asc&areas.order=created_at.asc&ammo.order=created_at.asc';
   const [row]=await read(path);
   if(row?.id!==fight.id||row.campaign_id!==fight.campaign_id||row.map_id!==fight.map_id||
-     row.session_id!==fight.session_id||row.status!=='active'||row.round_number!==round)return null;
+     row.session_id!==fight.session_id||row.status!==expectedStatus||row.round_number!==round)return null;
+  if(starting&&(row.phase!=='initiative'||row.initiative?.status!=='pending'||
+     row.active_actor_id!==null||row.active_responder_id!==null))return null;
   const snapshot={fight:{...row}};
   for(const key of Object.keys(children)){
     if(!Array.isArray(row[key])||row[key].length>=60)return null;
@@ -60,7 +67,8 @@ export async function readGmStepBoard(read,context,fight){
     delete snapshot.fight[key];
   }
   // Effect resolution needs a fresh registry. Leave it to the full loader.
-  if(snapshot.effects.length||snapshot.areas.length||!snapshot.actors.some(a=>a.id===row.active_actor_id))return null;
+  if(snapshot.effects.length||snapshot.areas.length||!snapshot.actors.length)return null;
+  if(!starting&&!snapshot.actors.some(a=>a.id===row.active_actor_id))return null;
   return snapshot;
 }
 

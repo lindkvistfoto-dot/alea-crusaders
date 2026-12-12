@@ -83,3 +83,5 @@ Lägg till `sessionStorage.setItem('alea:kandra-tempo', fightId)` i båda profil
 - Mät från verkligt klick till första synliga respons hos varje behörig roll, från sista bildrutan till användbara reglage och från nästa klick till godkänt kommando. Ange största värde, antal över 300 ms och skillnad mellan skärmarna. Redovisa avbrott, människors betänketid och avsiktlig animation separat.
 
 Stäng tidsprovet enligt ovan. Rensa alla tre sessionsnycklarna och öppna stridsvyn igen i båda profilerna. Låt historik och kvitton ligga kvar. Ingen ändring i LIVE eller ordinarie kampanjer ingår.
+
+Efter ett sparat rondbyte får SL hämta nästa ronds väntande initiativ i en samlad läsning. Endast nästa rond utan aktiv figur eller försvarare godtas. Efter bekräftat avslut kan SL hämta den avslutade striden parallellt med uppdateringen av rollpersonernas ammunition. Vid effekter, avkortat svar eller okänd status används full läsning. Den sparade rapporten bygger fortfarande på hela historiken. Separera tiden tills initiativet börjar visas från tiden tills första figurens reglage fungerar.

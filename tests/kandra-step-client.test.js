@@ -355,3 +355,25 @@ it('reloads a handed-off turn immediately even with a movement check scheduled',
     viewer.stop();
   }finally{vi.useRealTimers();}
 });
+
+it('accepts a pending initiative only after the explicit GM transition and for exactly the next round',async()=>{
+  const pending={...board,round_number:4,phase:'initiative',initiative:{status:'pending'},
+    active_actor_id:null,active_responder_id:null};
+  const read=vi.fn(async()=>[pending]);
+  expect(await readGmStepBoard(read,gm,fight)).toBeNull();
+  expect((await readGmStepBoard(read,gm,fight,'initiative')).fight.round_number).toBe(4);
+  expect(read.mock.calls[1][0]).toContain('actions.and=(or(round_number.gte.3,result->>cast_round.eq.4');
+  for(const change of [{initiative:{status:'resolved'}},{active_actor_id:'a'},{active_responder_id:'a'},
+    {round_number:3},{round_number:5},{effects:[{}]},{actors:[]},{session_id:'other'},{phase:'movement'}]){
+    expect(await readGmStepBoard(async()=>[{...pending,...change}],gm,fight,'initiative')).toBeNull();
+  }
+});
+
+it('bounds the post-finish read to one completed fight and keeps live subscriptions unchanged',async()=>{
+  const read=vi.fn(async()=>[{...board,status:'completed'}]);
+  expect(await readGmStepBoard(read,gm,fight)).toBeNull();
+  expect(await readGmStepBoard(read,{...gm,gm:false},fight,'completed')).toBeNull();
+  expect((await readGmStepBoard(read,gm,fight,'completed')).fight.status).toBe('completed');
+  expect(await readGmStepBoard(async()=>[board],gm,fight,'completed')).toBeNull();
+  expect(await readGmStepBoard(async()=>[{...board,status:'completed',log:Array(60).fill({})}],gm,fight,'completed')).toBeNull();
+});

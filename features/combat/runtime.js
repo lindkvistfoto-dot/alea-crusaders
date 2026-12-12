@@ -3218,7 +3218,12 @@ async function endCombatTurn(event,combatantId){
      initiative:pendingInitiative,updated_at:new Date().toISOString()
     })
    });
-   await loadActiveCombat(combatId,{gmStepBoard:null});
+   const gmStepBoard=window.aleaTempoFrame?await window.aleaReadRouteBoard?.(activeCombat,'initiative'):null;
+   await loadActiveCombat(combatId,{gmStepBoard:gmStepBoard??null});
+   if(window.aleaTempoFrame&&(activeCombat?.id!==combatId||activeCombat.status!=='active'||
+      activeCombat.round_number!==round||activeCombat.phase!=='initiative'||activeCombat.initiative?.status!=='pending'||
+      activeCombat.active_actor_id!==null||activeCombat.active_responder_id!==null))
+    throw Error('Ronden har ändrats. Kontrollera initiativet.');
    await combatRollAndApplyInitiative(combatId,{roundNumber:round});
    await loadActiveCombat(combatId);
    try{await window.combatUndoAfterTurnAdvanced?.(undoSnapshot)}catch(undoError){console.warn('Kunde inte uppdatera ångra-checkpoint efter turbyte',undoError)}
@@ -3979,6 +3984,10 @@ async function combatFinishAndRecover(){
   finished=true;
   window.aleaGroupEndings?.refresh();
   combatAmmoLastSummary=result;
+  // The committed final board and refreshed character ammunition are
+  // independent reads. The report still reads its full, unfiltered history.
+  const finalFight=activeCombat;
+  const finalBoard=window.aleaTempoFrame?window.aleaReadRouteBoard?.(finalFight,'completed'):null;
   const party=combatants.filter(c=>c.source_type==='character');
   const reload=async actor=>{
    try{await combatReloadAmmoCharacter(actor)}
@@ -3987,7 +3996,8 @@ async function combatFinishAndRecover(){
   if(window.aleaRouteFrame){
    for(let j=0;j<party.length;j+=4)await Promise.all(party.slice(j,j+4).map(reload));
   }else for(const actor of party)await reload(actor);
-  await loadActiveCombat(combatId,{gmStepBoard:null});
+  const saved=await finalBoard;
+  await loadActiveCombat(combatId,{gmStepBoard:activeCombat===finalFight&&saved?saved:null});
   await window.combatPersistFinishedSummary(combatId,result);
  }catch(error){
   console.error('Avsluta strid och sammanfatta',error);
