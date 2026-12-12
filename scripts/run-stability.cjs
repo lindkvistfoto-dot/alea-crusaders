@@ -1,4 +1,4 @@
-// Run against a trusted local production build only. Keep the seven test
+// Run against a trusted local production build only. Keep the test
 // passwords outside the checkout, in Kandra's standard operator format.
 const {chromium}=require('playwright');
 const {readFileSync}=require('node:fs');
@@ -12,7 +12,11 @@ async function run(){
   assert.equal(host,url);
   const credentials=JSON.parse(readFileSync(process.env.KANDRA_AUTH_FILE,'utf8'));
   const sessions={},refresh=new Map();
-  for(const role of ['sl','magiker','tjuv','anka','probe4','probe5','probe6']){
+  const players=process.env.ALEA_PROBE_CLIENTS||'6';
+  assert.ok(['3','6'].includes(players),'Expected 3 or 6 players');
+  const roles=['sl','magiker','tjuv','anka'];
+  if(players==='6')roles.push('probe4','probe5','probe6');
+  for(const role of roles){
     console.error("login",role);
     const response=await fetch(url+'/auth/v1/token?grant_type=password',{
       method:'POST',redirect:'error',signal:AbortSignal.timeout(30000),
@@ -36,7 +40,7 @@ async function run(){
     refresh.set(role,auth.refresh_token);
     return auth.access_token;
   }
-  assert.equal(new Set(Object.values(sessions).map(s=>s.uid)).size,7);
+  assert.equal(new Set(Object.values(sessions).map(s=>s.uid)).size,roles.length);
   const fixture={sessions,renew,fight:'c6204268-7835-4775-b539-1037a198482d',
     actor:'990d295d-a7d2-f19e-d391-6c48a46048f8',target:'bd38404f-a6a3-001c-a44a-47e4242c89d8'};
   const browser=await chromium.launch({executablePath:process.env.CHROME_BIN,

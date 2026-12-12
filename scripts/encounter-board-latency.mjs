@@ -1,13 +1,15 @@
 // Use only the disposable DEV fixture from docs/testing/ENCOUNTER-LATENCY.md.
 import {readFile} from 'node:fs/promises';
 import {verifyLiveEncounter as openBoard} from './adventure-live-acceptance.mjs';
+import {matchFrame,prepareTurns} from './encounter-turn-probe.mjs';
 import {stats} from './encounter-latency.mjs';
 
 export async function verifyLiveEncounter(browser,origin,fixture){
   const {sessions,...ids}=fixture??JSON.parse(await readFile(process.env.ALEA_PROBE_FILE,'utf8'));
   const count=Number(process.env.ALEA_PROBE_COUNT||30);
   if(!Number.isSafeInteger(count)||count<1)throw Error("Invalid sample count");
-  return openBoard(browser,origin,{...ids,async run(open){
+  const dropCues=process.env.ALEA_PROBE_DROP_CUES==='1';
+  return openBoard(browser,origin,{...ids,dropCues,async run(open){
     const gm=await open(true,sessions.sl),players=[];
     const roles=['magiker','tjuv','anka'];
     for(const role of process.env.ALEA_PROBE_CLIENTS==='6'?[...roles,...roles]:roles){
@@ -23,9 +25,10 @@ export async function verifyLiveEncounter(browser,origin,fixture){
     const pause=Number(process.env.ALEA_PROBE_PAUSE_MS||2000);
     if(!Number.isSafeInteger(pause)||pause<0)throw Error('Invalid event spacing');
     for(const kind of only?[only]:kinds){
-      const times=[],skews=[];
+      const times=[],skews=[],requests=[];
+      let viaPush=0;
       for(let i=0;i<count;i++){
-        const {start,logId}=await gm.evaluate(async({ids,kind})=>{
+        const {start,logId,turn,requestMs}=await gm.evaluate(async({ids,kind})=>{
           const {fight,actor,target}=ids;
           let path,method='POST',data;
           if(kind==='move'){
@@ -45,13 +48,15 @@ export async function verifyLiveEncounter(browser,origin,fixture){
           }
           const at=Date.now();
           const result=await probeRequest(path,{method,headers:kind==='loss'?{Prefer:'return=representation'}:{},body:JSON.stringify(data)});
-          return {start:at,logId:kind==='loss'?Number(result[0].id):null};
+          return {start:at,requestMs:Date.now()-at,turn:data.active_actor_id,logId:kind==='loss'?Number(result[0].id):null};
         },{ids,kind});
+        requests.push(requestMs);
         const timesForEvent=await Promise.all(players.map(async f=>{
           try{
-            const handle=await f.waitForFunction(({start,kind,logId})=>window.aleaEncounterTiming.snapshot().samples
-              .find(t=>t.kind===kind&&t.received>=start&&(kind!=='loss'||t.logId===logId))||false,{start,kind,logId},{timeout:5000});
-            const t=await handle.jsonValue();await handle.dispose();return t.frame-start;
+            const handle=await f.waitForFunction(matchFrame,{start,kind,logId,turn},{timeout:5000});
+            const t=await handle.jsonValue();await handle.dispose();
+            if(t.source==='push')viaPush++;
+            return t.frame-start;
           }catch{return null;}
         }));
         if(timesForEvent.every(x=>x!==null)){
@@ -60,9 +65,10 @@ export async function verifyLiveEncounter(browser,origin,fixture){
         if(i===2&&!times.length)throw Error('Missing '+kind);
         await new Promise(r=>setTimeout(r,pause));
       }
-      results[kind]={attempted:count,lastViewer:stats(times),skew:stats(skews)};
+      results[kind]={attempted:count,viaPush,lastViewer:stats(times),skew:stats(skews),request:stats(requests)};
       console.log(kind,JSON.stringify(results[kind]));
     }
+    if(dropCues&&Object.values(results).some(r=>r.viaPush))throw Error('Private channel still delivered events');
     if(Object.values(results).some(r=>r.lastViewer.n!==count||r.lastViewer.p50>150||r.lastViewer.p95>300||r.skew.p95>100))throw Error('Board delivery target missed');
     return 'DEV board delivery passed';
   }});

@@ -1,6 +1,7 @@
 // Use only the disposable DEV fixture from docs/testing/ENCOUNTER-LATENCY.md.
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,Math.max(0,ms)));
 import {verifyLiveEncounter as openBoard} from './adventure-live-acceptance.mjs';
+import {matchFrame,prepareTurns} from './encounter-turn-probe.mjs';
 import {stats} from './encounter-latency.mjs';
 
 export async function verifyLiveEncounter(browser,origin,fixture){
@@ -22,12 +23,14 @@ export async function verifyLiveEncounter(browser,origin,fixture){
     }
     await gm.evaluate(ids=>probeRequest('combat_instances?id=eq.'+ids.fight,{method:'PATCH',
       body:JSON.stringify({active_actor_id:ids.actor})}),ids);
+    await prepareTurns(players,ids.actor);
     await delay(2500);
     for(const k in traffic)delete traffic[k];
     const clients=[gm,...players],roles=Object.keys(sessions),samples=[],failures=[];
     const nextRefresh=clients.map((_,i)=>Date.now()+32*60000+i*30000);
     const fail=(i,why)=>{failures.push({i,why});console.log('FAIL',i,why);};
     const startTime=Date.now();
+    let groupStart=startTime;
     const kinds=['dice','move','loss','turn'];
     for(let i=0;i<count;i++){
         for(const [j,f] of clients.entries())if(Date.now()>=nextRefresh[j]){
@@ -56,12 +59,12 @@ export async function verifyLiveEncounter(browser,origin,fixture){
             injected=true;return route.fulfill({status:503,contentType:'application/json',body:'{}'});
           },{times:1});
         }
-        let start,logId;
-        try{({start,logId}=await gm.evaluate(async({ids,kind,actors,i})=>{
+        let start,logId,turn,requestMs;
+        try{({start,logId,turn,requestMs}=await gm.evaluate(async({ids,kind,actors,i})=>{
           if(kind==='dice'){
             const start=Date.now();
             window.aleaShareCombatRoll({kind:'attack',roller:actors[0],target:actors[1]},'result',[{sides:20,value:i%20+1}]);
-            return {start};
+            return {start,requestMs:null};
           }
           const {fight,actor,target}=ids;
           let path,method='POST',data;
@@ -82,13 +85,12 @@ export async function verifyLiveEncounter(browser,origin,fixture){
           }
           const at=Date.now();
           const result=await probeRequest(path,{method,headers:kind==='loss'?{Prefer:'return=representation'}:{},body:JSON.stringify(data)});
-          return {start:at,logId:kind==='loss'?Number(result[0].id):null};
+          return {start:at,requestMs:Date.now()-at,turn:data.active_actor_id,logId:kind==='loss'?Number(result[0].id):null};
         },{ids,kind,actors,i}));}
         catch(error){await recovered;fail(i,'write '+error.message.slice(0,80));await delay(startTime+(i+1)*spacing-Date.now());continue;}
         const delivery=await Promise.all(players.map(async f=>{
           try{
-            const handle=await f.waitForFunction(({start,kind,logId})=>window.aleaEncounterTiming.snapshot().samples
-              .find(t=>t.kind===kind&&t.received>=start&&(kind!=='loss'||t.logId===logId))||false,{start,kind,logId},{timeout:fault?12500:5500});
+            const handle=await f.waitForFunction(matchFrame,{start,kind,logId,turn},{timeout:fault?12500:5500});
             const t=await handle.jsonValue();await handle.dispose();return {ms:t.frame-start,source:t.source,
               serverToFrame:Number.isFinite(t.serverFrame)&&Number.isFinite(t.sentAt)?t.serverFrame-t.sentAt:null};
           }catch{return null;}
@@ -108,8 +110,9 @@ export async function verifyLiveEncounter(browser,origin,fixture){
           const expected=await readExpected().catch(async()=>{console.log('Retry verification read',i);await delay(600);return readExpected();});
           const inspect=()=>Promise.all(players.map(f=>f.evaluate(({expected,start,kind})=>({
             board:activeCombat?.active_actor_id===expected.active&&expected.rows.every(a=>
-              combatants.find(c=>c.id===a.id)?.q===a.q&&document.querySelector('[data-token-id="'+a.id+'"]')),
-            frames:window.aleaEncounterTiming.snapshot().samples.filter(t=>t.kind===kind&&t.received>=start).length
+              combatants.find(c=>c.id===a.id)?.q===a.q&&document.querySelector('[data-token-id="'+a.id+'"]'))&&
+              (kind!=='turn'||window.aleaTurnProbe.visible()?.actor===expected.active),
+            frames:(kind==='turn'?window.aleaTurnProbe.samples:window.aleaEncounterTiming.snapshot().samples).filter(t=>t.kind===kind&&t.received>=start).length
           }),{expected,start,kind})));
           let check=await inspect();
           if(check.some(c=>!c.board)){
@@ -120,11 +123,20 @@ export async function verifyLiveEncounter(browser,origin,fixture){
           }
           if(check.some(c=>!c.board||c.frames!==1))fail(i,'convergence '+JSON.stringify(check));
         }
+        if(kind==='turn'){
+          const counts=await Promise.all(players.map(f=>f.evaluate(since=>{
+            const samples=window.aleaEncounterTiming.snapshot().samples;
+            return ['dice','move','loss','turn'].map(k=>(k==='turn'?window.aleaTurnProbe.samples:samples)
+              .filter(t=>t.kind===k&&t.received>=since).length);
+          },groupStart)));
+          if(counts.some(row=>row.some(n=>n!==1)))fail(i,'frame counts '+JSON.stringify(counts));
+          groupStart=Date.now();
+        }
         samples.push({kind,fault,timesForEvent});
         const health=await gm.evaluate(()=>{const h=window.aleaEncounterHealth;
           return h&&[h.connected,h.players.map(p=>[p.ms,p.missing,p.problem,p.rejoins])];});
-        if(i>2&&(!health?.[0]||health[1].length!==6))fail(i,'missing GM telemetry');
-        console.log(JSON.stringify({i,kind,fault,timesForEvent,delivery,traffic,errors,health,elapsed:Date.now()-startTime}));
+        if(i>2&&(!health?.[0]||health[1].length!==players.length))fail(i,'missing GM telemetry');
+        console.log(JSON.stringify({i,kind,fault,requestMs,timesForEvent,delivery,traffic,errors,health,elapsed:Date.now()-startTime}));
         await delay(startTime+(i+1)*spacing-Date.now());
     }
     const results={};
@@ -133,7 +145,7 @@ export async function verifyLiveEncounter(browser,origin,fixture){
       const last=stats(rows.map(s=>Math.max(...s.timesForEvent)));
       const skew=stats(rows.map(s=>Math.max(...s.timesForEvent)-Math.min(...s.timesForEvent)));
       results[kind]={last,skew};
-      if(last.p95>300||skew.p95>100)fail(count,kind+' target missed');
+      if(!last.n||last.p50>150||last.p95>300||skew.p95>100)fail(count,kind+' target missed');
     }
     console.log(JSON.stringify({results,failures,traffic,errors,elapsed:Date.now()-startTime}));
     if(failures.length)throw Error('Stability acceptance failed');
