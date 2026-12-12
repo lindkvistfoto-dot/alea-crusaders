@@ -1,0 +1,12 @@
+# Perfektionisten – isolerad vertikal provkedja
+
+**Förhandsvisning:** `/preview/perfektionisten/` på en DEV-/PR-byggd version. Inga nätverksanrop till ALEA och inga sparade provdata. ”Ladda exempel” visar två kvalificerade möten och en guldplakett. ”Rätta senaste slaget” gör samma, enda plakett till silver; antalet kvalificerade möten är fortsatt två.
+
+- Provnivåer: 2 / 3 / 5 **perfekta, avslutade färdighetsslag** för samma rollperson i ett och samma registrerade spelmöte. Inte en totalsumma över möten och inte magi, fritt tärningsslag, fummel eller särskilt slag. Kontrollslaget är del av ursprungsslaget, inte ett eget faktum. Resultatkoden kommer från Experts befintliga upplösning, inklusive reglerna vid CL ≥ 20.
+- Den skrivskyddade GM/admin-funktionen använder effektiva Chronicle-fakta, stabilt karaktärs-ID och spelmötes-ID inom vald kampanj samt det befintliga Admin-objektets ID. Ger högst en rad med bästa valör och antalet kvalificerade möten; historik kan varken skrivas över eller återskapas från demo. Spelare får inte läsa GM:s förhandsberäkning. Offline-demon visar hur en spelare senare skulle kunna se plaketten.
+- Med en rättelse som pekar på ursprungsfaktum sjunker nivån eller försvinner; data läses om, inget grant hanteras. En befintlig manuell utdelning lämnas exakt som den är. SQL-funktionen påverkar inte verkliga rollpersoner, Troférum, historik eller kampanjval så länge den ligger i en omargad PR. Det finns ingen automatisk utdelning här.
+- Testet använder de exakta befintliga funktionerna för färdighetsslag och journalinlämning, riktig Chronicle-trigger och förhands-SQL i en tom PGlite-databas. Det är inte en autentiserad spelning i Kandra.
+
+## Innan automatisk utdelning
+
+Spelaren kan registrera sin egen journalhändelse. Nuvarande databastrigger kontrollerar identitet och omfattning men **tillhandahåller inte serverägt bevis för själva tärningsutfallet**. Automatisk och bestående utdelning ska därför inte kopplas direkt till nuvarande journal. Nästa beslut är en serverauktoritativ slagkedja som fastställer utfall och spelmöte vid start, bevarar en unik slagidentitet, loggar exakt en verifierad slutlig händelse, och tillåter en auktoriserad rättelse utan att skriva om originalet. Aktivera enbart i en godkänd kampanj efter separat prov, och bestäm explicit om äldre, verifierade slag ska räknas. Befintliga manuella utdelningar är separata och får inte sänkas av en automatisk beräkning.
