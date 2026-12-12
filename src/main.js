@@ -1,3 +1,4 @@
+import '../features/combat/stone-wall.js';
 import '../features/combat/eld.js';
 import '../features/chronicle/group-endings.js';
 import '../features/map/place-setups.js';

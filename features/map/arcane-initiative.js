@@ -1,0 +1,133 @@
+import {recordedOpening} from './adventure-opening-replay.js';
+
+const palette={
+  player:{label:'Spelare',base:'#0b3522',shine:'#69b68a',accent:'#286346'},
+  foe:{label:'Fiende',base:'#641b1d',shine:'#da7166',accent:'#91332c'},
+  npc:{label:'SLP',base:'#102e52',shine:'#7fadcf',accent:'#305584'}
+};
+
+function roleOf(row){
+  if(row.side==='enemies')return 'foe';
+  if(row.side==='heroes'&&row.source_type==='character'&&!row.state?.is_npc&&!row.is_npc)return 'player';
+  return 'npc';
+}
+
+// Only project the rows and rolls this particular viewer received. Never infer
+// missing combatants from ranks or reveal an empty slot for a hidden actor.
+export function initiativeEntries(fight,actors,logs,gm,now=Date.now()){
+  if(fight?.phase==='initiative'||!fight?.active_actor_id)return [];
+  // Joining or reloading mid-round should never interrupt a later turn.
+  if(logs.some(log=>log.event_type==='turn_end'&&Number(log.round_number)===Number(fight.round_number)&&
+    (!log.combat_id||log.combat_id===fight.id)&&(gm||log.player_visible===true)))return [];
+  const visible=actors.filter(a=>a.state?.in_reserve!==true&&!['dead','removed'].includes(a.status));
+  const results=recordedOpening(fight,visible,logs,gm,now);
+  if(!results)return [];
+  return arrangeInitiative(results,visible);
+}
+
+export function arrangeInitiative(results,visible){
+  const byId=new Map(visible.map(a=>[String(a.id),a]));
+  // Before the dice land, keep the grid independent of the result.
+  const entries=results.filter(result=>byId.has(result.combatant_id)).map((result,index)=>{
+    const role=roleOf(byId.get(result.combatant_id));
+    return {...result,rank:index+1,role,...palette[role]};
+  });
+  const group={player:0,foe:1,npc:2};
+  return entries.sort((a,b)=>group[a.role]-group[b.role]||
+    a.combatant_id.localeCompare(b.combatant_id));
+}
+
+export function roundPresentation(reduced){
+  let current=null;
+  // Load the art in the encounter frame, outside the Play / turn action.
+  const ready=import('../../src/features/dice/initiative/scene.js').then(scene=>{
+    scene.prepare(reduced());
+    return scene;
+  }).catch(()=>null);
+
+  function stop(){
+    if(!current)return;
+    const {events,stage,frame,timer}=current;
+    current=null;
+    events.abort();
+    cancelAnimationFrame(frame);
+    clearTimeout(timer);
+    stage.remove();
+  }
+  function reconcile(fight,actors,gm){
+    if(!current)return;
+    const visible=new Set(actors.filter(a=>(gm||a.visible_to_players===true)&&!a.state?.in_reserve&&!['dead','removed'].includes(a.status)).map(a=>String(a.id)));
+    if(fight?.status!=='active'||fight.round_number!==current.round||
+        fight.active_actor_id!==current.actor||current.ids.some(id=>!visible.has(id)))stop();
+  }
+  function play(fight,entries){
+    const layer=document.getElementById('combatDiceLayer');
+    if(!entries.length||!layer||combatDiceBusy)return false;
+    stop();
+    combatHideInitiativeLegend();
+    const stage=document.createElement('div');
+    stage.id='combatRecordedInitiativeDice';
+    stage.className='arcane-initiative';
+    stage.setAttribute('role','status');
+    stage.setAttribute('aria-live','polite');
+    layer.append(stage);
+    if(!combatPositionDiceLayer()){stage.remove();return false;}
+    const canvas=document.createElement('canvas');
+    const side=Math.min(1080,Math.ceil(Math.min(layer.clientWidth,layer.clientHeight)*Math.max(1.5,devicePixelRatio)));
+    canvas.width=canvas.height=side;
+    canvas.setAttribute('aria-hidden','true');
+    const round=fight.round_number;
+    stage.dataset.round=String(round);
+    const ordered=[...entries].sort((a,b)=>a.rank-b.rank);
+    const summary=document.createElement('span');
+    summary.textContent='Stridsrunda '+round+' · '+ordered.map(a=>
+      a.rank+'. '+a.name+' ('+a.label+') · SMI '+a.smi+' + T10 '+a.die+' = '+a.total).join(' · ');
+    stage.append(summary);
+    const events=new AbortController();
+    const state=current={stage,events,round,actor:fight.active_actor_id,ids:entries.map(e=>e.combatant_id)};
+    // Capture without consuming the event. The same click can select a target.
+    for(const type of ['pointerdown','keydown','pagehide','wheel','visibilitychange']){
+      window.addEventListener(type,stop,{capture:true,passive:true,signal:events.signal});
+    }
+    const still=reduced();
+    state.timer=setTimeout(stop,still?2100:5000);
+    function textOnly(){
+      stage.querySelectorAll('canvas').forEach(el=>el.remove());
+      stage.classList.add('text-only');
+    }
+    ready.then(scene=>{
+      if(current!==state||!stage.isConnected)return;
+      if(!scene)return textOnly();
+      stage.append(canvas);
+      const paint=scene.createScene(canvas,round,entries,still);
+      const start=performance.now();
+      let rolled=false,landed=false,last=-Infinity;
+      function frame(at){
+        if(current!==state)return;
+        if(!stage.isConnected)return stop();
+        const t=Math.max(0,at-start)/1000;
+        if(t>=4.5)return stop();
+        if(at-last>=1000/40){
+          last=at;
+          if(!still&&!rolled&&t>=1.05){rolled=true;window.aleaAudio?.play('dice.roll');}
+          if(!still&&!landed&&t>=1.83){landed=true;window.aleaAudio?.play('dice.land');}
+          try{paint(still?3.5:t);}
+          catch(error){textOnly();console.warn('Visar sparad turordning',error);return;}
+          stage.classList.add('painted');
+          // The order is static after the last glint. Let CSS handle the fade.
+          if(!still&&t>=3.74){
+            stage.classList.add('settled');
+            clearTimeout(state.timer);
+            state.timer=setTimeout(stop,Math.max(0,4500-1000*t));
+            return;
+          }
+        }
+        if(!still)state.frame=requestAnimationFrame(frame);
+      }
+      // Return control to the game before doing any drawing.
+      state.frame=requestAnimationFrame(frame);
+    }).catch(textOnly);
+    return true;
+  }
+  return {play,stop,reconcile};
+}

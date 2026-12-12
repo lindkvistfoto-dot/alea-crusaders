@@ -1,3 +1,4 @@
+import {install} from './fixtures/living-objects.mjs';
 import {it,expect} from 'vitest';
 import {readFileSync} from 'node:fs';
 import {icarusDB,id} from './fixtures/icarus-db.mjs';
@@ -5,33 +6,6 @@ import {icarusDB,id} from './fixtures/icarus-db.mjs';
 const sql=name=>readFileSync(new URL('../supabase/migrations/'+name+'.sql',import.meta.url),'utf8');
 const f=id(1),a=id(2);
 const wall=(l=340,r=474,extra={})=>({points:[[l,215],[r,215],[r,280],[l,280]],closed:true,movement:true,...extra});
-const figures=sql('20261122212206_adventure_map_figures');
-const ground=sql('20261124220311_adventure_living_hex');
-const place=sql('20261209224500_place_map_setups');
-const objects=sql('20261123233629_object_library_collections');
-async function install(db){
- await db.exec(`
-  alter table combatants add column visible_to_players boolean default true;
-  alter table adventure_map_figures add column character_id uuid,add column npc_character_id uuid,add column npc_id uuid,add column monster_id uuid;
-  create table characters(id uuid,campaign_id uuid,is_npc boolean);
-  create table game_sessions(id uuid,campaign_id uuid,status text);
-  insert into game_sessions values ('${f}','${f}','active');
-  alter table campaign_map_objects add column id uuid default gen_random_uuid() primary key,
-    add column campaign_id uuid, add column prepared_id uuid, add column layer_order int,
-    add column locked boolean, add column player_visible boolean, add column max_bep int,add column current_bep int,
-    add column light_blocking bool,add column shadow_casting bool,add column created_at timestamptz;
-  ${objects.slice(objects.indexOf('create or replace function public.edit_living_map_object'))}
-  ${figures.slice(figures.indexOf('create function private.validate_adventure_figure'),figures.indexOf('create trigger adventure_figure_add'))}
-  ${ground.slice(ground.indexOf('create function private.adventure_check_path'),ground.indexOf('-- V1 clients'))}
-  drop function private.place_cells(int,int,jsonb);
-  do $install$ begin
-  ${place.slice(place.indexOf('create function private.place_cells'),place.indexOf('-- Keep the existing, GM-only'))}
-  end $install$;
-  create table moves(data jsonb);
-  create or replace function private.adventure_emit(uuid,uuid,uuid,text,jsonb) returns void language sql as $$insert into public.moves values ($5)$$;
-  ${sql('20261212135000_jordvag')}
- `);
-}
 it('Jordväg uses the locked movement RPC, including split moves, visibility and expiry',async()=>{
  const db=await icarusDB();
  const rows=async(text,args=[])=>(await db.query(text,args)).rows;
@@ -135,10 +109,11 @@ it('one exception wins on overlapping outlines, objects, snapshot walls and mask
   await db.exec(`insert into combat_battlefield_objects values ('${f}',4,5,'{}',0,'[{"q":0,"r":0}]')`);
   await expect(move()).rejects.toThrow(/blockerad/);
   await db.exec("delete from combat_battlefield_objects");
-  await db.exec(`insert into rule_effects(code,active,modifiers) values ('test',true,'{"type":"area_terrain","movement_mode":"blocked"}');
-    insert into combat_area_effects select '${f}',id,'active',1,3,4,5,0 from rule_effects where code='test'`);
+  // The actual Stenvägg rule also applies on an otherwise traversable stone wall.
+  await db.exec(`${sql('20261212153000_stenvagg')}
+    insert into combat_area_effects select '${f}',id,'active',1,3,4,5,0 from rule_effects where code='area_stenvagg'`);
   await expect(move()).rejects.toThrow(/blockerad/);
-  await db.exec('delete from combat_area_effects');
+  await db.exec("update combat_area_effects set status='removed'");
   await db.exec(`insert into combatants (id,combat_id,q,r,state,status) values ('${id(8)}','${f}',4,5,'{}','active')`);
   await expect(move()).rejects.toThrow(/blockerad/);
   await db.exec(`delete from combatants where id='${id(8)}';

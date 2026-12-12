@@ -3,6 +3,7 @@ import {duelTrial} from './kandra-duel.js';
 import {rollBoards,rollTrial,sharedRoll} from './kandra-roll.js';
 import {tempoTrial} from './kandra-tempo.js';
 import {gmStepViewer,readGmStepBoard,stepTrial,routeTrial,nearbyEdges,nearbyPreview} from './kandra-step.js';
+import {installOpening} from './open-spell.js';
 import {frameReports,healthMonitor,mergeIndicators} from './encounter-health.js';
 import {installPlayerTurns} from './adventure-player-turns.js';
 import {frameTrace} from './adventure-direct.js';
@@ -15,7 +16,7 @@ import {adventureTacticalReadability} from './adventure-tactical-readability.js'
 import {figureTravel,landFigure} from './living-hex.js';
 import {encounterPartyPreflight} from './adventure-encounter-party.js';
 import {isGatheredBattle} from './adventure-mode-status.js';
-import {recordedOpening} from './adventure-opening-replay.js';
+import {initiativeEntries,arrangeInitiative,roundPresentation} from './arcane-initiative.js';
 import {earthRoutes,earthGraph} from './jordvag.js';
 import {earthVisuals} from './jordvag-fx.js';
 import {adventureCombatTerrain} from './adventure-combat-terrain.js';
@@ -485,6 +486,7 @@ export async function enterEmbeddedEncounter(){
   };
   const original=dbJson;
   const reduced=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const initiativeView=roundPresentation(reduced);
   const serverStep=stepTrial(context.id);
   const shortRoutes=routeTrial(context.id);
   if(shortRoutes)window.aleaRouteFrame=true;
@@ -532,6 +534,7 @@ export async function enterEmbeddedEncounter(){
     return original('rpc/'+name,{method:'POST',headers,body:JSON.stringify(body),
       ...(name.startsWith('encounter_')||name.startsWith('kandra_')?{signal:AbortSignal.timeout(6000)}:{})});
   };
+  window.aleaOpenSpell=installOpening(context,rpc,loadMovementTerrain);
   function publishHealth(clear=false){
     if(!context.gm)return;
     const detail=clear?null:{...monitor.snapshot(),campaign:centralCampaignId,user:supabaseSession?.user?.id};
@@ -663,11 +666,11 @@ export async function enterEmbeddedEncounter(){
     rounds,round:rounds?change=>turns.receiveRound(change):null,
     revealInitiative(round,results){
       if(round<=presentedRound||!context.active||!context.presented||document.hidden)return;
-      // Very short rounds can overtake the previous dice transfer.
-      combatHideInitiativeLegend();
-      const colors=combatInitiativeColors(results);
-      const entries=results.map(r=>({...r,color:colors.get(r.combatant_id)}));
-      if(!combatPresentRecordedInitiative(entries,results))return;
+      // The private receipt has already been checked by roundResult. Replay
+      // its faces immediately, even when the GM's board is still in flight.
+      const entries=arrangeInitiative(results,combatants.filter(a=>a.visible_to_players===true));
+      const fight={round_number:round,active_actor_id:results[0]?.combatant_id};
+      if(entries.length!==results.length||!initiativeView.play(fight,entries))return;
       presentedRound=round;
       try{sessionStorage.setItem(openingKey+':'+round,'1');}catch{}
     },
@@ -871,6 +874,7 @@ export async function enterEmbeddedEncounter(){
         if(!readyForLive||(event.actor&&!roster.has(event.actor))||(event.target&&!roster.has(event.target)))return false;
         const at=Date.now();
         let painted=false;
+        if(event.kind==='move'||event.kind==='dice')initiativeView.stop();
         if(event.kind==='move'){
           if(shortRoutes){
             if(event.revision<=confirmedRevision)return true;
@@ -1170,14 +1174,12 @@ export async function enterEmbeddedEncounter(){
   const openingKey='alea-adventure-opening:'+String(context.id)+':'+(context.gm?'gm':'player');
   function presentOpening(){
     const round=Number(activeCombat?.round_number);
-    if((context.gm&&round>1)||presentedRound===round||!context.active||!context.presented||activeCombat?.id!==context.id)return;
+    initiativeView.reconcile(activeCombat,combatants,context.gm);
+    if(presentedRound===round||!context.active||!context.presented||activeCombat?.id!==context.id)return;
     const key=round===1?openingKey:openingKey+':'+round;
     try{if(sessionStorage.getItem(key)){presentedRound=round;return}}catch(_){}
-    const results=recordedOpening(activeCombat,combatants,combatLogRows,context.gm);
-    if(!results)return;
-    const colors=combatInitiativeColors(results);
-    const entries=results.map(result=>({...result,color:colors.get(result.combatant_id)}));
-    if(!combatPresentRecordedInitiative(entries,results))return;
+    const entries=initiativeEntries(activeCombat,combatants,combatLogRows,context.gm);
+    if(!initiativeView.play(activeCombat,entries))return;
     presentedRound=round;
     try{sessionStorage.setItem(key,'1')}catch(_){}
   }
@@ -1282,7 +1284,7 @@ export async function enterEmbeddedEncounter(){
     resize.observe(document.getElementById('combatBody'));
     window.addEventListener('pagehide',()=>resize.disconnect(),{once:true});
   }
-  const suspend=()=>{visuals.clear();pendingEarth=null;earth=null;edgeRequest++;arrivals=trackArrivals();syncFire(null,[]);stopHealth();turns.stop();readyForLive=false;stream?.stop();clearTimeout(refreshTimer);refreshTimer=null;travel.clear();dice.clear();combatStopPlayerSync();combatHideInitiativeLegend();combatClearDiceTag();combatFadeInitiativeDice();document.getElementById('combatPage').classList.add('hidden');};
+  const suspend=()=>{initiativeView.stop();visuals.clear();pendingEarth=null;earth=null;edgeRequest++;arrivals=trackArrivals();syncFire(null,[]);stopHealth();turns.stop();readyForLive=false;stream?.stop();clearTimeout(refreshTimer);refreshTimer=null;travel.clear();dice.clear();combatStopPlayerSync();combatHideInitiativeLegend();combatClearDiceTag();combatFadeInitiativeDice();document.getElementById('combatPage').classList.add('hidden');};
   async function readRestartedResources(fight){
     if(fight.settings?.kandra_retry!==true || typeof chars==='undefined')return;
     const ids=new Set(combatants.filter(a=>a.source_type==='character').map(a=>a.source_id));
@@ -1306,7 +1308,7 @@ export async function enterEmbeddedEncounter(){
     document.getElementById('combatPage').classList.remove('hidden');
     const connect=stream&&Promise.race([stream.start(),new Promise(resolve=>setTimeout(resolve,1200))]);
     if(!shortRoutes)await connect;
-    await Promise.all([loadMovementTerrain(),turns.start()]);
+    await Promise.all([loadMovementTerrain(),turns.start(),window.aleaOpenSpell.refresh()]);
     const [fight]=await Promise.all([loadActiveCombat(context.id,{preserveSelectedTarget:true}),connect]);
     if(!fight || (context.finishingPaused ? fight.status!=='paused' :
       fight.status!=='active' || !document.querySelector('.combat-board .combat-map-svg')))throw Error('Stridsdata saknas.');

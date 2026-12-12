@@ -1,7 +1,7 @@
 import './object-library.css';
 import {objectCategories} from './object-categories.js';
 import {createObjectPicker} from './object-picker.js';
-import {roomInstances,renderRoomObjects,containsObjectPoint,intersectsObjectStep} from './room-objects.js';
+import {lockControl,roomInstances,renderRoomObjects,containsObjectPoint,intersectsObjectStep} from './room-objects.js';
 import {adventureCell, adventureGrid} from './adventure-hex.js';
 import {mapPointer} from './polygon-edit-geometry.js';
 import {objectImageUrls} from './object-images.js';
@@ -111,6 +111,18 @@ export function createObjectEditor({map,parent,before,live,manager,getScale,area
       if(!art)continue;
       const {group,w,h}=art;
       group.dataset.objectId=row.id;
+      const kind=row.opening?.kind||row.opening_kind;
+      if(kind){
+        group.dataset.opening=kind;
+        if(row.opened||row.opening?.grade===-1){
+          if(kind==='door')group.firstElementChild.setAttribute('transform','rotate(90 '+(-w/2)+' 0)');
+          else {
+            const lid=group.firstElementChild;
+            lid.setAttribute('transform','translate(0 '+(-h*.73)+') scale(1 .5)');
+            group.append(svg('rect',{x:-w/2,y:-h/2,width:w,height:h,fill:'#29150f',stroke:'#c89b5c','stroke-width':h*.08}));
+          }
+        }
+      }
       if(manager && !row.player_visible)group.setAttribute('opacity','.55');
       if(active){
         const target=svg('g',{transform:group.getAttribute('transform'),'data-object-hit':row.id});
@@ -177,9 +189,10 @@ export function createObjectEditor({map,parent,before,live,manager,getScale,area
       input('rotation','Rotation (°)',obj.rotation,'step="any"'+lock)+input('scale_factor','Skala (%)',Number((scale*100).toFixed(3)),'min=".001" step="any"'+lock)+
       input('max_bep','Max BEP',obj.max_bep,'min="0" step="1"')+input('current_bep','Aktuell BEP',obj.current_bep,'min="0" step="1"')+
       '</div>'+button('values','Spara värden')+'<div class="living-actions">'+
-      (obj.locked?'':button('move','Flytta'))+[['back','Längst bak'],['backward','Bakåt'],['forward','Framåt'],['front','Längst fram'],['duplicate','Duplicera'],['lock',obj.locked?'Lås upp':'Lås position'],
+      (obj.locked?'':button('move','Flytta'))+[['back','Längst bak'],['backward','Bakåt'],['forward','Framåt'],['front','Längst fram'],['duplicate','Duplicera'],['lock',obj.locked?'Lås upp position':'Lås position'],
        ['visibility',obj.player_visible?'Dölj för spelare':'Visa för spelare'],['remove','Ta bort från kartan']].map(([k,v])=>button(k,v)).join('')+'</div>'+
       '<details><summary>Objektegenskaper</summary>'+[['movement_blocking','Blockerar rörelse'],['earth_blocked','Stoppar Jordväg (järn, bly eller magi)'],['light_blocking','Blockerar ljus'],['shadow_casting','Kastar skugga']].map(([k,v])=>'<label><input type="checkbox" data-flag="'+k+'" '+(obj[k]?'checked':'')+'> '+v+'</label>').join('')+'</details></fieldset>';
+    lockControl(inspector.querySelector('fieldset'),obj,def,n=>save('edit',obj.id,{opening_grade:n}));
   }
   const table='arcane_object_definitions';
   async function loadCatalog(){
