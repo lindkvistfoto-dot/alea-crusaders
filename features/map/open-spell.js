@@ -1,4 +1,4 @@
-import {doorLeaf} from './door-geometry.js';
+import {doorLeaves} from './door-geometry.js';
 import {intersectsObjectStep} from './room-objects.js';
 
 const isOpening=a=>a?.source_data?.magic_binding?.code==='spell_oppna';
@@ -10,7 +10,7 @@ export function touchable(rows,footprint){
  }));
 }
 export function doorBetween(rows,a,b){
- return rows.some(o=>o.kind==='door'&&(!o.opened||o.door_swing!=null)&&intersectsObjectStep(doorLeaf(o),o,a,b));
+ return rows.some(o=>o.kind==='door'&&(!o.opened||o.door_swing!=null)&&doorLeaves(o).some(leaf=>intersectsObjectStep(leaf,leaf,a,b)));
 }
 
 // The embedded player sends an object ID, never a roll, EG or an object patch.
@@ -82,7 +82,7 @@ export function installOpening(context,rpc,reloadTerrain){
     }
    }
   }
-  if(changed)void refreshAfterCast();
+  if(changed)void refreshDoors();
   if(!rows.length&&!visuals)return;
   const layer=document.createElementNS(root.namespaceURI,'g');
   layer.setAttribute('data-open-layer','');layer.setAttribute('pointer-events','none');
@@ -97,7 +97,7 @@ export function installOpening(context,rpc,reloadTerrain){
   }).catch(e=>{loading=null;console.warn('Öppna · kartbilden kunde inte visas.',e)});
  }
  async function reload(){await refresh();if(context.active&&activeCombat?.id===context.id)renderCombat()}
- async function refreshAfterCast(){
+ async function refreshDoors(){
   await Promise.all([reloadTerrain(),refresh()]);
   if(context.active&&activeCombat?.id===context.id)renderCombat();
  }
@@ -108,5 +108,5 @@ export function installOpening(context,rpc,reloadTerrain){
  function obscures(a,b,g){
   return rows.length&&g&&doorBetween(rows,pos(g,a),pos(g,b));
  }
- return {sync,select,choose,selected,chooser,refresh,verify,reload,obscures};
+ return {sync,select,choose,selected,chooser,refresh,refreshDoors,verify,reload,obscures};
 }

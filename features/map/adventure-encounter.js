@@ -328,6 +328,11 @@ export async function finishPausedEncounter(view){
     if(mounted===entry&&entry.paused&&!entry.report)dispose();
   }
 }
+window.addEventListener?.('alea-map-doors-changed',event=>{
+  if(!mounted||mounted.paused)return;
+  const map=mounted.view.separateBoard?.map||mounted.view.map;
+  if(map?.id===event.detail)void mounted.frame.contentWindow?.aleaOpenSpell?.refreshDoors();
+});
 export function syncEncounterCamera(){mounted?.applyCamera?.();}
 // The child can only attach to the frame created for this map and session.
 window.aleaAdventureEncounterContext=child=>{

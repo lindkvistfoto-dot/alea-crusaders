@@ -328,10 +328,10 @@ function makeObject(row){
  track.place=q=>{
   const w=track.row.width,h=track.row.depth;
   if(door){
-   const key=[w,h,track.row.name].join('/');
+   const key=[w,h,track.row.name,track.row.door_style].join('/');
    if(track.key!==key){
     leaf.replaceChildren();
-    track.swing=mountDoor(leaf,track.row.name,w,h);
+    track.swing=mountDoor(leaf,track.row,w,h);
     track.key=key;
    }
    track.swing((track.row.door_swing??90)*q);

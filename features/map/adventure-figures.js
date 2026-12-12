@@ -440,6 +440,7 @@ function syncCamera() {
   if (!width || !height) return;
   view.layer.setAttribute('viewBox', [-x/scale,-y/scale,width/scale,height/scale].join(' '));
   if(updateOverviewMarker(view,scale))renderPieces(view);
+  view.objects?.syncEyes();
   syncEncounterCamera();
   updatePointer();
 }
@@ -967,6 +968,7 @@ document.addEventListener('pointerdown',e=>{
   if(e.button!==0)return;
   if(!e.isPrimary){if(drag||press){cancel();swallowClick=true;e.preventDefault();e.stopPropagation();}return;}
   swallowClick=false;
+  if(e.target.closest('[data-secret-eye]'))return;
   const v=view;
   if(!v?.ready || (v.objects?.active&&viewport.contains(e.target)))return;
   const point={clientX:e.clientX,clientY:e.clientY};
