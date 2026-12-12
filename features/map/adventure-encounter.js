@@ -10,7 +10,7 @@ import {adventureTacticalReadability} from './adventure-tactical-readability.js'
 import {figureTravel,landFigure} from './living-hex.js';
 import {encounterPartyPreflight} from './adventure-encounter-party.js';
 import {isGatheredBattle} from './adventure-mode-status.js';
-import {recordedOpening} from './adventure-opening-replay.js';
+import {initiativeEntries,roundPresentation} from './arcane-initiative.js';
 import {earthRoutes,earthGraph} from './jordvag.js';
 import {earthVisuals} from './jordvag-fx.js';
 import {adventureCombatTerrain} from './adventure-combat-terrain.js';
@@ -480,6 +480,7 @@ export async function enterEmbeddedEncounter(){
   };
   const original=dbJson;
   const reduced=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const initiativeView=roundPresentation(reduced);
   const travel=liveTravel({reduced,motion:()=>context.motion});
   // A passage never sends a shared track. Only the player who submitted
   // this path can replay it, once, after the server confirms the endpoint.
@@ -690,6 +691,7 @@ export async function enterEmbeddedEncounter(){
         if(!readyForLive||(event.actor&&!roster.has(event.actor))||(event.target&&!roster.has(event.target)))return false;
         const at=Date.now();
         let painted=false;
+        if(event.kind==='move'||event.kind==='dice')initiativeView.stop();
         if(event.kind==='move')painted=travel.move(event.actor,event.data);
         if(event.kind==='turn'&&event.data>=displayRound)pendingTurn={event,until:performance.now()+1500};
         if(event.kind==='loss'||event.kind==='turn')painted=directMarker(event);
@@ -971,14 +973,12 @@ export async function enterEmbeddedEncounter(){
   const openingKey='alea-adventure-opening:'+String(context.id)+':'+(context.gm?'gm':'player');
   function presentOpening(){
     const round=Number(activeCombat?.round_number);
-    if((context.gm&&round>1)||presentedRound===round||!context.active||!context.presented||activeCombat?.id!==context.id)return;
+    initiativeView.reconcile(activeCombat,combatants,context.gm);
+    if(presentedRound===round||!context.active||!context.presented||activeCombat?.id!==context.id)return;
     const key=round===1?openingKey:openingKey+':'+round;
     try{if(sessionStorage.getItem(key)){presentedRound=round;return}}catch(_){}
-    const results=recordedOpening(activeCombat,combatants,combatLogRows,context.gm);
-    if(!results)return;
-    const colors=combatInitiativeColors(results);
-    const entries=results.map(result=>({...result,color:colors.get(result.combatant_id)}));
-    if(!combatPresentRecordedInitiative(entries,results))return;
+    const entries=initiativeEntries(activeCombat,combatants,combatLogRows,context.gm);
+    if(!initiativeView.play(activeCombat,entries))return;
     presentedRound=round;
     try{sessionStorage.setItem(key,'1')}catch(_){}
   }
@@ -1082,7 +1082,7 @@ export async function enterEmbeddedEncounter(){
     resize.observe(document.getElementById('combatBody'));
     window.addEventListener('pagehide',()=>resize.disconnect(),{once:true});
   }
-  const suspend=()=>{visuals.clear();pendingEarth=null;earth=null;edgeRequest++;arrivals=trackArrivals();syncFire(null,[]);stopHealth();turns.stop();readyForLive=false;stream?.stop();clearTimeout(refreshTimer);refreshTimer=null;travel.clear();dice.clear();combatStopPlayerSync();combatHideInitiativeLegend();combatClearDiceTag();combatFadeInitiativeDice();document.getElementById('combatPage').classList.add('hidden');};
+  const suspend=()=>{initiativeView.stop();visuals.clear();pendingEarth=null;earth=null;edgeRequest++;arrivals=trackArrivals();syncFire(null,[]);stopHealth();turns.stop();readyForLive=false;stream?.stop();clearTimeout(refreshTimer);refreshTimer=null;travel.clear();dice.clear();combatStopPlayerSync();combatHideInitiativeLegend();combatClearDiceTag();combatFadeInitiativeDice();document.getElementById('combatPage').classList.add('hidden');};
   async function readRestartedResources(fight){
     if(fight.settings?.kandra_retry!==true || typeof chars==='undefined')return;
     const ids=new Set(combatants.filter(a=>a.source_type==='character').map(a=>a.source_id));

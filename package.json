@@ -13,12 +13,14 @@
   "devDependencies": {
     "@electric-sql/pglite": "0.5.11",
     "@imagemagick/magick-wasm": "0.0.45",
+    "cannon-es": "0.20.0",
     "vite": "8.0.0",
     "vitest": "4.1.0"
   },
   "dependencies": {
     "@3d-dice/dice-box-threejs": "0.0.12",
     "@supabase/realtime-js": "2.101.0",
-    "pixi.js": "8.15.0"
+    "pixi.js": "8.15.0",
+    "three": "0.143.0"
   }
 }

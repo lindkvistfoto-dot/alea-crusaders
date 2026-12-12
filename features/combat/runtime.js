@@ -821,17 +821,7 @@ function combatHideInitiativeLegend(){
  combatCancelInitiativeTransfer();
  const host=$('combatInitiativeLegend');if(host){host.classList.remove('show','resolved','transferring');host.querySelectorAll('.combat-initiative-chip').forEach(chip=>chip.style.visibility='')}
 }
-async function combatRollAndApplyInitiative(instanceId,{roundNumber=null}={}){
- const initiativeRound=Math.max(1,Number(roundNumber??activeCombat?.round_number)||1);
- const entries=combatInitiativeEntries(combatants);
- if(!entries.length){
-  await dbJson('combat_instances?id=eq.'+encodeURIComponent(instanceId),{
-   method:'PATCH',headers:{'Prefer':'return=minimal'},
-   body:JSON.stringify({initiative:{formula:'SMI+1T10',status:'resolved',rolled_at:new Date().toISOString(),order:[],results:[]},active_actor_id:null,phase:'movement'})
-  });
-  return
- }
- combatInitiativeVisuals=new Map(entries.map(entry=>[entry.combatant_id,entry]));
+async function combatRollLegacyInitiative(entries){
  combatShowInitiativeLegend(entries);
  combatShowDiceHost();
  combatPositionDiceLayer();
@@ -855,6 +845,23 @@ async function combatRollAndApplyInitiative(instanceId,{roundNumber=null}={}){
   entries.forEach(entry=>dieMap.set(entry.combatant_id,combatRollD10()))
  }
  await combatWaitForInitiativeDiceToSettle(initiativeRollStartedAt,used3d);
+ return dieMap
+}
+async function combatRollAndApplyInitiative(instanceId,{roundNumber=null}={}){
+ const initiativeRound=Math.max(1,Number(roundNumber??activeCombat?.round_number)||1);
+ const entries=combatInitiativeEntries(combatants);
+ if(!entries.length){
+  await dbJson('combat_instances?id=eq.'+encodeURIComponent(instanceId),{
+   method:'PATCH',headers:{'Prefer':'return=minimal'},
+   body:JSON.stringify({initiative:{formula:'SMI+1T10',status:'resolved',rolled_at:new Date().toISOString(),order:[],results:[]},active_actor_id:null,phase:'movement'})
+  });
+  return
+ }
+ combatInitiativeVisuals=new Map(entries.map(entry=>[entry.combatant_id,entry]));
+ // In the adventure frame both viewers replay the saved log. Use the
+ // existing T10 generator once and never wait for the presentation to land.
+ const replay=document.documentElement.classList.contains('adventure-encounter-document');
+ const dieMap=replay?new Map():await combatRollLegacyInitiative(entries);
  const colors=new Map(entries.map(entry=>[entry.combatant_id,entry.color]));
  const initiative=combatBuildInitiative(combatants,dieMap,colors);
  const firstActorId=initiative.order[0]||null;
@@ -876,7 +883,7 @@ async function combatRollAndApplyInitiative(instanceId,{roundNumber=null}={}){
   player_visible:true
  }));
  if(logRows.length)await dbJson('combat_log',{method:'POST',headers:{'Prefer':'return=minimal'},body:JSON.stringify(logRows)});
- combatShowInitiativeLegend(entries,initiative)
+ if(!replay)combatShowInitiativeLegend(entries,initiative)
 }
 function combatCaptureInitiativeForReset(){
  const previous=activeCombat?.initiative&&typeof activeCombat.initiative==='object'?activeCombat.initiative:{};
