@@ -67,6 +67,28 @@ function clearCampaign() {
   }
 }
 
+// Transient sources never enter the editor, saved configuration or player RPC.
+const fireByMap=new Map();
+function withFire(config,extra){
+  const lights=extra.map(({radiusPixels,...light})=>({...light,range:radiusPixels/config.pixelsPerMeter}));
+  return {...config,lights:[...config.lights,...lights]};
+}
+function paintCampaign(state){
+  if(!state?.view?.renderer||!state.data?.config)return;
+  const fire=fireByMap.get(state.map.id);
+  const extra=fire?.battle??fire?.exploration??[];
+  const config=state.data.config;
+  state.view.renderer.update(withFire(config,extra),state.areas,state.data.positions,state.manager&&!state.areas.length);
+}
+function setFire(map,battle,lights){
+  const fire=fireByMap.get(map)||{};
+  const before=JSON.stringify(fire.battle??fire.exploration??[]);
+  fire[battle?'battle':'exploration']=lights;
+  if(fire.battle==null&&!fire.exploration?.length)fireByMap.delete(map);
+  else fireByMap.set(map,fire);
+  if(current?.map.id===map&&before!==JSON.stringify(fire.battle??fire.exploration??[]))paintCampaign(current);
+}
+
 async function syncCampaign(map, areas, refresh = false) {
   const host = document.getElementById('mapViewport');
   if (!map?.image_url || document.getElementById('mapPage')?.classList.contains('hidden')) {
@@ -95,8 +117,8 @@ async function syncCampaign(map, areas, refresh = false) {
       return;
     }
     state.view ??= mount(host, map, adventureCameraFrame);
-    const renderer = await state.view.ready;
-    if (current === state && state.request === request) renderer?.update(state.data.config, state.areas, state.data.positions, state.manager && !state.areas.length);
+    await state.view.ready;
+    if (current === state && state.request === request) paintCampaign(state);
   } catch (error) {
     if (current !== state || state.request !== request) return;
     state.loading = null;
@@ -232,6 +254,7 @@ async function openEditor(map, areas, imageUrl, roomData) {
         <label><input name="light" type="checkbox" checked> Blockerar ljus</label>
         <label><input name="sight" type="checkbox" checked> Blockerar sikt</label>
         <label><input name="movement" type="checkbox" checked> Blockerar rörelse</label>
+        <label title="Vanlig sten och trä kan passeras. Markera bara undantag."><input name="earthBlocked" type="checkbox"> Stoppar Jordväg (järn, bly eller magi)</label>
         <button type="button" class="btn" data-undo>Ångra punkt</button>
         <button type="button" class="btn" data-finish>Slutför form</button>
       </div>
@@ -540,7 +563,7 @@ async function openEditor(map, areas, imageUrl, roomData) {
     else if (tool.value === 'surface') elements = state.config.geometry
       .filter(shape => shape.light && !shape.closed && shape.points.length === 2)
       .map((shape, i) => option(shape.id, (shape.face ? 'Väggyta ' : 'Ljusblockerande sträcka ') + (i + 1)));
-    else if (tool.value === 'geometry') elements = state.config.geometry.map((shape, i) => option(shape.id, 'Form ' + (i + 1)));
+    else if (tool.value === 'geometry') elements = state.config.geometry.map((shape, i) => option(shape.id, 'Form ' + (i + 1) + (shape.movement && shape.earthBlocked ? ' · stoppar Jordväg' : '')));
     else elements = roster.map(c => option(c._dbId, c.name || c.identity?.namn || c._dbId));
     menu.replaceChildren(option('', tool.value === 'position' ? 'Välj rollperson' : 'Ny'), ...elements);
     menu.value = state.selected;
@@ -621,7 +644,7 @@ async function openEditor(map, areas, imageUrl, roomData) {
     get('input[name=edgeSoftness]').value = light?.edgeSoftness ?? (light?.type === 'manljus' ? 45 : 25);
     get('select[name=beam]').value = light?.beam ?? '';
     const shape = state.config.geometry.find(item => item.id === state.selected);
-    for (const field of geoForm.querySelectorAll('input')) field.checked = shape?.[field.name] ?? true;
+    for (const field of geoForm.querySelectorAll('input')) field.checked = shape?.[field.name] ?? (field.name !== 'earthBlocked');
   }
 
   state.updateAreas = next => {
@@ -940,7 +963,7 @@ async function openEditor(map, areas, imageUrl, roomData) {
       if (input.name === 'name' || input.name === 'type' || input.name === 'on' || input.name === 'beam') refreshList();
     } else if (geoForm.contains(input)) {
       const shape = state.config.geometry.find(item => item.id === state.selected);
-      if (shape && input.name !== 'closed') { shape[input.name] = input.checked; markDirty(); }
+      if (shape && input.name !== 'closed') { shape[input.name] = input.checked; markDirty(); if (input.name === 'earthBlocked') refreshList(); }
     }
     draw();
   };
@@ -1519,4 +1542,36 @@ async function openEditor(map, areas, imageUrl, roomData) {
 function openObjects(mapId){
   if(editor?.objects?.map.id===mapId)return editor.openObjects?.();
 }
-window.aleaKartakademin = { openEditor, openObjects, closeEditor, syncCampaign, clearCampaign, syncCamera: () => current?.view?.renderer?.syncCamera(), getEditMode: () => editor?.mode ?? null, getTool: () => editor?.tool ?? null, isLayerVisible: name => editor?.layers?.[name] ?? true, setLayer: (name, visible) => editor?.setLayer?.(name, visible), updateEditorAreas: areas => editor?.updateAreas?.(areas), hasPendingChanges: () => Boolean(editor?.dirty || editor?.saving || editor?.studio?.pending), isSaving: () => Boolean(editor?.saving || editor?.studio?.busy) };
+window.aleaKartakademin = { setFire, openEditor, openObjects, closeEditor, syncCampaign, clearCampaign, syncCamera: () => current?.view?.renderer?.syncCamera(), getEditMode: () => editor?.mode ?? null, getTool: () => editor?.tool ?? null, isLayerVisible: name => editor?.layers?.[name] ?? true, setLayer: (name, visible) => editor?.setLayer?.(name, visible), updateEditorAreas: areas => editor?.updateAreas?.(areas), hasPendingChanges: () => Boolean(editor?.dirty || editor?.saving || editor?.studio?.pending), isSaving: () => Boolean(editor?.saving || editor?.studio?.busy) };
+
+// A separate battle has its own fully released raster and SVG camera.
+// Keep the canvas in map coordinates below terrain, indicators and controls.
+window.aleaKartakademin.battleLighting=function(map,gm){
+  const layer=document.createElementNS(svgNS,'foreignObject');
+  layer.setAttribute('width',map.width);
+  layer.setAttribute('height',map.height);
+  layer.style.pointerEvents='none';
+  const host=document.createElement('div');
+  host.style.cssText='position:relative;width:100%;height:100%';
+  layer.append(host);
+  let view,data,closed=false,lights=[],previous='';
+  function draw(){
+    const image=document.querySelector('.combat-map-svg .combat-map-background');
+    if(!view?.renderer||!image||closed)return;
+    image.after(layer);
+    const key=JSON.stringify(lights);
+    if(key===previous)return;
+    const config=data.config;
+    view.renderer.update(withFire(config,lights),[],data.positions,true);
+    previous=key;
+  }
+  load(map,gm).then(async result=>{
+    if(closed||!result.config?.freeSight)return;
+    data=result;
+    view=mount(host,map);
+    await view.ready;
+    draw();
+  }).catch(error=>{layer.remove();console.warn('Stridskartans ljus kunde inte visas',error);});
+  window.addEventListener('pagehide',()=>{closed=true;dispose(view);},{once:true});
+  return sources=>{lights=sources;queueMicrotask(draw);};
+};

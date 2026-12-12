@@ -1,0 +1,153 @@
+// The same Pixi atlas drives every visible instance of the Standard pose.
+// Keep it under the token's SVG so travel, occlusion and hit testing stay local.
+import {Mesh, MeshGeometry, Shader, Texture, Ticker, WebGLRenderer} from 'pixi.js';
+import fragment from './salamander-flame.glsl?raw';
+
+import {ignite} from './salamander-ritual.js';
+
+const columns=8, rows=6, frames=columns*rows;
+const vertex=`
+attribute vec2 aPosition;
+attribute vec2 aUV;
+varying vec2 vUV;
+void main(){
+    vUV=aUV;
+    gl_Position=vec4(aPosition.x*2.-1.,1.-aPosition.y*2.,0.,1.);
+}`;
+
+async function bake(src){
+  const image=new Image();
+  image.crossOrigin='anonymous';
+  image.src=src;
+  await image.decode();
+  const gpu=new WebGLRenderer();
+  await gpu.init({width:columns*200,height:rows*320,backgroundAlpha:0});
+  let texture,shader,geometry,mesh;
+  try{
+    texture=Texture.from(image,true);
+    shader=Shader.from({gl:{vertex,fragment},resources:{
+      uPose:texture.source,atlas:{uTiles:{value:[columns,rows],type:'vec2<f32>'}}
+    }});
+    geometry=new MeshGeometry();
+    mesh=new Mesh({geometry,shader});
+    gpu.render(mesh);
+    // One asynchronous readback. No WebGL context, map repaint or network
+    // request per animation frame, even for four simultaneous summons.
+    const blob=await new Promise(resolve=>gpu.canvas.toBlob(resolve));
+    if(!blob)throw Error('Flamtexturen kunde inte skapas.');
+    return URL.createObjectURL(blob);
+  }finally{
+    mesh?.destroy();
+    geometry?.destroy();
+    shader?.destroy();
+    texture?.destroy(true);
+    // Passing true also releases global resources in use by Kartakademin.
+    gpu.destroy();
+  }
+}
+
+function createLayer(pose,url,opacity){
+  const size=Number(pose.parentNode.dataset.fireSize);
+  const layer=document.createElementNS(pose.namespaceURI,'svg');
+  const sheet=document.createElementNS(pose.namespaceURI,'image');
+  // renderEncounterSummon fits the square pose in a .84 × 1.06 box.
+  for(const [name,value] of Object.entries({
+    x:-size*.42,y:-size*(.985+.51*.84),
+    preserveAspectRatio:'none',overflow:'hidden',opacity,'pointer-events':'none','aria-hidden':'true','data-living-fire':''
+  }))layer.setAttribute(name,value);
+  // The combat board normally stretches all nested SVGs to map size.
+  layer.style.cssText='min-width:0;min-height:0;width:'+size*.84+'px;height:'+size*.84*1.6+'px';
+  sheet.setAttribute('width',columns);
+  sheet.setAttribute('height',rows);
+  sheet.setAttribute('preserveAspectRatio','none');
+  sheet.setAttribute('href',url);
+  layer.append(sheet);
+  pose.after(layer);
+  return layer;
+}
+
+// There is one projected Standard pose and one board per document. A battle
+// runs in its own iframe. Only retain the current pose's texture sheet.
+let atlas, reduced, active=[];
+const ticker=new Ticker();
+ticker.maxFPS=24;
+function paint(){
+  const now=performance.now(),time=now/2000;
+  let running=false;
+  for(let i=active.length-1;i>=0;i--){
+    const s=active[i];
+    if(!s.pose.isConnected){active.splice(i,1);continue;}
+    if(s.ritual&&!s.ritual.draw(now,s.layer))s.ritual=null;
+    if(s.ritual)running=true;
+    if(!s.layer)continue;
+    running=true;
+    const frame=Math.floor((time*s.speed+s.phase)*frames)%frames;
+    if(s.frame===frame)continue;
+    s.frame=frame;
+    s.layer.setAttribute('viewBox',frame%columns+' '+Math.floor(frame/columns)+' 1 1');
+  }
+  if(!running)ticker.stop();
+}
+ticker.add(paint);
+
+function stop(){
+  ticker.stop();
+  for(const s of active){
+    s.ritual?.finish();s.ritual=null;
+    s.layer?.remove();s.layer=null;
+  }
+}
+
+async function play(){
+  stop();
+  if(!active.length||reduced.matches||document.hidden){
+    for(const s of active)if(s.cue)s.cue.cancelled=true;
+    return;
+  }
+  // Start the circle on placement, even on a cold WebGL/texture cache.
+  for(const s of active){
+    if(!s.cue||s.cue.cancelled)continue;
+    s.ritual=ignite(s.pose,s.cue.start,s.phase*100,s.opacity);
+  }
+  if(active.some(s=>s.ritual)){paint();ticker.start();}
+  const batch=active, src=batch[0].src;
+  if(atlas?.src!==src){
+    atlas?.ready.then(url=>{if(url)URL.revokeObjectURL(url);});
+    // A blocked image or unavailable WebGL leaves the static pose and light.
+    atlas={src,ready:bake(src).catch(()=>null)};
+  }
+  const url=await atlas.ready;
+  if(!url||batch!==active||reduced.matches||document.hidden)return;
+  for(const s of batch){
+    if(!s.pose.isConnected||s.layer?.isConnected)continue;
+    s.layer=createLayer(s.pose,url,s.opacity);
+    s.frame=-1;
+  }
+  paint();
+  if(active.length)ticker.start();
+}
+
+export function syncFire(root,lights,motion=80,cues){
+  stop();
+  active=[];
+  if(!lights.length||!motion||!root)return;
+  if(!reduced){
+    reduced=matchMedia('(prefers-reduced-motion: reduce)');
+    reduced.addEventListener('change',play);
+    document.addEventListener('visibilitychange',play);
+  }
+  const visible=new Set(lights.map(l=>l.id));
+  for(const pose of root.querySelectorAll('[data-fire-size] > [data-summon-pose]')){
+    const token=pose.closest('[data-token-id],[data-figure-id]');
+    const id=token?.dataset.tokenId||token?.dataset.figureId;
+    if(!id||!visible.has('summon:'+id))continue;
+    const src=pose.querySelector('image')?.getAttribute('href');
+    if(!src||(active.length&&active[0].src!==src))continue;
+    // Keep the cadence stable through redraws, independent between siblings.
+    let seed=0;
+    for(const ch of id)seed=(Math.imul(seed,31)+ch.charCodeAt(0))>>>0;
+    active.push({pose,src,cue:cues?.get(id),phase:seed/4294967296,speed:(.93+.14*(seed%97)/97)*(.6+motion/200),
+      opacity:Math.min(1,motion/80)});
+  }
+  void play();
+}

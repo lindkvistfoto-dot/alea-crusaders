@@ -181,6 +181,66 @@ it('rejects hidden, wrong, out-of-range, stale, over-budget and unsupported acti
   }
 });
 
+it('limits GM defence to a live, owned, pending attack and delivers a single versioned response to its player',async()=>{
+  for(const die of [8,19]){
+    await decisionSetup();
+    try{
+      await db.exec(`insert into campaign_members values ('${fight}','${sl}','gm');
+        create schema if not exists realtime;
+        create table deliveries(payload jsonb,kind text,channel text);
+        create or replace function realtime.send(jsonb,text,text,boolean) returns void language sql
+          as $$insert into public.deliveries values ($1,$2,$3)$$;
+        create or replace function private.kandra_expert(fv int,die int,extra int) returns jsonb language sql
+          as $$select '{"roll":6,"fv":18,"outcome":"success","success":true,"confirmation_roll":null}'::jsonb$$`);
+      const before=await state();
+      const first=await decide(before);
+      const v=first.turn.version,action=first.cue.trialRoll;
+      const guardRoll=async(version=v,react=action,nonce=id(95))=>(await row(
+        "select public.kandra_decide($1,$2,$3,$4,$5,'guard','weapon:npc-weapon-0',$6) as result",
+        [fight,guard,player,nonce,version,react])).result;
+      const deny=async(stmt,...inputs)=>{
+        await db.exec('savepoint bad_guard;'+stmt);
+        await expect(guardRoll(...inputs)).rejects.toThrow('Slaget');
+        await db.exec('rollback to bad_guard');
+      };
+      await deny('set role authenticated');
+      await db.exec(`set fixture.uid='${sl}';
+        create or replace function private.kandra_expert(fv int,die int,extra int) returns jsonb language sql
+          as $$select '{"roll":${die},"fv":18,"outcome":"${die===8?'success':'fail'}","success":${die===8},"confirmation_roll":null}'::jsonb$$`);
+      await deny("delete from campaign_members where role='gm'");
+      await deny("update combatants set visible_to_players=false where side='enemies'");
+      await deny("update combat_actions set result=result-'resolution_id'");
+      await deny("set role authenticated",before);
+      await deny("set role authenticated",v,id(94));
+      await deny("alter table private.kandra_step_trials add check(not receipts ? '"+id(95)+"')");
+      expect((await row("select current_kp from combatants where side='enemies'")).current_kp).toBe(14);
+      expect((await row("select count(*)::int as n from deliveries")).n).toBe(1);
+      await db.exec('set role authenticated');
+      const defense=await guardRoll();
+      expect(await guardRoll()).toEqual({id:id(95),repeated:true});
+      await db.exec('reset role');
+      await deny("set role authenticated",defense.turn.version,action,id(97));
+      const sent=(await db.query('select * from deliveries order by channel')).rows;
+      expect(sent).toHaveLength(2);
+      const playerReply=sent.find(x=>x.channel==='alea-cues:'+fight+':'+player);
+      expect(playerReply.kind).toBe('kandra-decision');
+      expect(playerReply.payload).toEqual(defense.change);
+      expect(defense.change).toMatchObject({next:'resume',before:v,reaction:action,version:defense.turn.version});
+      expect(JSON.stringify(defense.change)).not.toMatch(/kp_before|kp_after|turn_undo|owned|created_by/);
+      expect((await row("select count(*)::int as n from combat_actions where action_type='parry'")).n).toBe(1);
+      const attack=(await row("select result from combat_actions where action_type='attack'")).result;
+      expect(attack.hit_resolved).toBe(true);
+      expect(attack.parry_decision).toBe(die===8?'parried':'failed');
+      if(die!==8){
+        expect(attack.hit_location.table).toBe('B');
+        expect(defense.change.lossId).toBeGreaterThan(0);
+        expect(attack.damage.net_damage).toBe(defense.cue.damageFace);
+        expect((await row("select current_kp from combatants where side='enemies'")).current_kp).toBe(14-defense.cue.damageFace);
+      }
+    }finally{await db.exec('rollback');}
+  }
+});
+
 it('persists a parry once, including table B damage on failure, and rolls back a late error',async()=>{
   // Force the internal die stream in the isolated database only. No test
   // face or expected outcome is accepted in the public SQL signature.

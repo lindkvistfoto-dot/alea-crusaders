@@ -1,3 +1,4 @@
+import {guardRoll,projectDecision} from './kandra-duel.js';
 import {submitRoll} from './kandra-roll.js';
 import {attackDraft,defenseInProgress,submitHandoff} from './kandra-tempo.js';
 import {adjacentPlan,submitStep,previewRoute,submitRoute,matchesRoute} from './kandra-step.js';
@@ -33,9 +34,11 @@ function playerHandlers(send,serverStep=false,shortRoutes=false,draft=null){
       const {q,r,cost}=plan,route=shortRoutes?previewRoute(actor,plan):serverStep?adjacentPlan(actor,plan):combatMovementHexPath(actor,q,r);
       if(serverStep&&!route){alert(shortRoutes?'Välj en sammanhängande väg på ett eller två steg.':'DEV-provet gäller ett steg på marken från den sparade positionen.');return;}
       if(!route||route.cost!==cost||plan.overflight!==combatFlightCapabilities(actor,true).ignore_terrain)return;
-      if(await send(actor.id,{kind:'move',q,r,cost,overflight:plan.overflight,path:route.path.map(h=>[h.q,h.r])})){
+      const path=route.path.map(h=>[h.q,h.r]);
+      const cancel=route.earth>0?globalThis.aleaJordvag?.remember(actor,path):null;
+      if(await send(actor.id,{kind:'move',q,r,cost,overflight:plan.overflight,path})){
         if(combatMovementPlan){combatMovementPlan=null;renderCombat();}
-      }
+      }else cancel?.();
     },
     combatAttackButton(_,id){
       combatMovementPlan=null;
@@ -139,6 +142,66 @@ export function installPlayerTurns(context,rpc,socket){
     }
     const row=panel.querySelector('.combat-turn-actions');
     if(row)row.inert=Boolean(busy()||parry||counter||!can(actor));
+  }
+  let lastDecision=null;
+  // A committed duel decision without damage changes only the controls.
+  // Leave the map and its animations in place until the log reconciles.
+  function renderDecision(){
+    const left=document.querySelector('#combatBody .combat-shell-live .combat-left-column');
+    if(!left||combatMovementPlan||combatActionMenuId||combatPendingAntimagic()||
+       activeCombat?.id!==id||activeCombat.status!=='active')return renderCombat();
+    left.innerHTML=combatTurnPanelHtml()+'<div id="combatActionPanel">'+combatAttackPanelHtml()+'</div>';
+    window.aleaRoundGallery?.apply?.();
+    void window.aleaHitFigures?.hydrate?.(left);
+  }
+  function applyDecision(change,local=false){
+    if(!socket.duel||!enabled()||!context.presented||document.hidden||activeCombat?.id!==id||
+       working||checkingTurn||(!local&&localBusy)||combatMovementCommitting||combatMovementPlan||
+       (!gm&&(state?.busy||combatPlayerSyncBusy&&!window.aleaRouteProbe)))return false;
+    const projected=projectDecision(change,{fight:activeCombat,actors:combatants,actions:combatActions,
+      gm,version:state?.version,owned:state?.owned});
+    if(!projected)return false;
+    const {actions,unit,loss,hp}=projected;
+    combatActions=actions;
+    if(loss){
+      unit.current_kp=hp;
+      if(!hp)unit.status='dead';
+      const snap=combatIndicatorSnapshot;
+      if(snap?.id===id&&!snap.seen.has(change.lossId)){
+        snap.seen.add(change.lossId);
+        snap.damage.set(unit.id,(snap.damage.get(unit.id)||0)+loss);
+        if(!snap.previewed.delete(change.lossId))snap.floats.set(unit.id,[loss]);
+      }
+    }
+    lastDecision=change;
+    if(!gm){
+      receiptEpoch++;
+      state={...state,version:change.version,board:change.board};
+      loadedBoard=state.board+'/'+state.summons.join(',');
+    }
+    message='';
+    socket.showRoll({kind:'dice',fight:id,actor:change.actor,target:change.target,data:change.cue});
+    if(loss)renderCombat();
+    else renderDecision();
+    paint();
+    return true;
+  }
+  async function guard(opportunity){
+    const generation=epoch;
+    try{
+      const cached=lastDecision?.cue.trialRoll===opportunity.attack.id?lastDecision.version:null;
+      const version=cached||(await call('state')).version;
+      if(!enabled()||generation!==epoch||activeCombat?.id!==id||!version||
+          combatPendingParryOpportunity()?.attack.id!==opportunity.attack.id)return;
+      const change=await guardRoll(rpc,id,opportunity,version);
+      if(!enabled()||generation!==epoch||activeCombat?.id!==id)return;
+      if(!applyDecision(change,true))await loadActiveCombat(id,{preserveSelectedTarget:true});
+      else socket.afterGuard();
+    }catch{
+      if(!enabled()||generation!==epoch||activeCombat?.id!==id)return;
+      message='Kontrollera försvaret i loggen. Inget slag skickas om.';
+      try{await loadActiveCombat(id,{preserveSelectedTarget:true});}finally{paint();}
+    }
   }
   async function handle(ticket){
     if(working||localBusy||combatDiceBusy||combatMovementCommitting||combatRoundClosePrompt||
@@ -268,6 +331,7 @@ export function installPlayerTurns(context,rpc,socket){
     draft?.clear();
     const action=combatChosenAction(who)?.id??null;
     const generation=epoch,version=state.version;
+    let renderedRoll=false;
     working=true;message='';paint();
     try{
       if(serverRolls&&who.source_type==='character'&&
@@ -293,9 +357,12 @@ export function installPlayerTurns(context,rpc,socket){
           if(view)await socket.readRoll(reply,view);
           else await combatPollPlayerView(true);
           await waitForBoard(generation);
-          if(state===reply.turn&&combatActions.some(a=>a.id===reply.cue.trialRoll))
+          if(state===reply.turn&&combatActions.some(a=>a.id===reply.cue.trialRoll)){
             loadedBoard=state.board+'/'+state.summons.join(',');
-          else await refresh();
+            // The authorised loader already drew the entire board while
+            // input was locked. Only the controls have to be unlocked.
+            renderedRoll=socket.duel;
+          }else await refresh();
         }else await refresh();
         return enabled()&&epoch===generation;
       }
@@ -378,7 +445,11 @@ export function installPlayerTurns(context,rpc,socket){
       return false;
     }finally{
       working=false;
-      if(enabled()){renderCombat();paint();}
+      if(enabled()){
+        if(renderedRoll)renderDecision();
+        else renderCombat();
+        paint();
+      }
     }
   }
   if(!gm){
@@ -407,16 +478,26 @@ export function installPlayerTurns(context,rpc,socket){
             await socket.waitForRender();
             if(!enabled()||!context.presented)return;
           }
+          if(socket.duel&&name==='chooseCombatParry'&&args[2]==='weapon:npc-weapon-0'){
+            const pending=combatPendingParryOpportunity();
+            if(pending?.defender.id===args[0]&&pending.attack.id===args[1]&&
+               pending.attack.result?.resolution_id===args[1]&&pending.attacker.source_type==='character'&&
+               pending.defender.source_type==='monster'&&pending.options.length===1&&pending.options[0].key===args[2]){
+              if(localBusy===1&&!working)return await guard(pending);
+              return;
+            }
+          }
           return await original(...args);
         }finally{localBusy--;}
       };
     }
   }
   function stop(){
-    draft?.clear();wakeDecision?.();epoch++;checkingTurn=0;started=false;state=null;loadedBoard=null;reading=null;again=false;
+    lastDecision=null;draft?.clear();wakeDecision?.();epoch++;checkingTurn=0;started=false;state=null;loadedBoard=null;reading=null;again=false;
     clearInterval(timer);close?.();close=null;
   }
-  const api={can,owns,paint,refresh,stop,resolvingDefense,draftFor:draft?.get,discardDraft:draft?.clear,keepOrigin:!gm&&socket.serverStep,adjacentOnly:!gm&&socket.serverStep&&!shortRoutes,shortRoutes,
+  const api={can,owns,paint,refresh,stop,
+    decision:change=>applyDecision(change),get revision(){return receiptEpoch;},resolvingDefense,draftFor:draft?.get,discardDraft:draft?.clear,keepOrigin:!gm&&socket.serverStep,adjacentOnly:!gm&&socket.serverStep&&!shortRoutes,shortRoutes,
     get deciding(){return working||localBusy>0;},
     accept:next=>read(epoch,false,next),get version(){return state?.version;},get summons(){return state?.summons||[];},
     async other(actor){

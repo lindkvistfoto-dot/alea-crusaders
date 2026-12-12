@@ -4,7 +4,8 @@ const {chromium}=require('playwright');
 const assert=require('node:assert/strict');
 const origin=process.argv[2]||'http://127.0.0.1:5187';
 assert.equal(new URL(origin).hostname,'127.0.0.1');
-const air=process.argv.includes('--icarus');
+const eld=process.argv.includes('--eld');
+const air=eld||process.argv.includes('--icarus');
 const errors=[];
 const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
 (async()=>{
@@ -14,7 +15,7 @@ const f=id(1),a=id(2),b=id(3),c=id(4),spell={id:id(8),name:'FRAMMANA/SKICKA BORT
 const tables={combat_instances:[{id:f,campaign_id:f,active_actor_id:a,status:'active',round_number:1,phase:'movement',map_id:f,session_id:f,rows:12,settings:{origin:'adventure',rows:12},initiative:{order:[a,b,c],status:'resolved'}}],combatants:[a,b,c].map((id,i)=>({id,combat_id:f,campaign_id:f,name_snapshot:['Magikern','Sylfen','Fienden'][i],source_type:i?'npc':'character',source_id:id,source_instance_key:i===1?'summon:existing':id,side:i===2?'enemies':'heroes',status:'active',visible_to_players:true,q:[3,5,6][i],r:3,current_kp:12,max_kp:12,current_psy:14,max_psy:14,movement_max:8,movement_remaining:8,state:{initiative_rank:i+1,smi:10,attack_profile:{spells:[spell],weapons:i===1?[{name:'Vind',fv:12,damage:'1T4'}]:[]},...(i===1?{summoner_id:a,summoner_name:'Magikern'}:{})}})),campaign_npcs:[{id:id(70),npc_key:'sylf_frammanad',active:true,name:'Sylf',attributes:{KP:10,SMI:12,PSY:7,STO:9,FYS:10,FORFLYTTNING:8}}],
 combat_actions:[],combat_log:[]};
 let mail={},rev=0,num=100,gm;
-const airTest=air?await require('./icarus-playtest.cjs')({tables,spell,id}):null;
+const airTest=eld?require('./eld-playtest.cjs')({tables,spell,id}):air?await require('./icarus-playtest.cjs')({tables,spell,id}):null;
 
 function db(path,opt={}){
  const [table,query]=path.split('?'),params=new URLSearchParams(query),body=opt.body&&JSON.parse(opt.body),rows=tables[table]||[];
@@ -37,7 +38,7 @@ function db(path,opt={}){
 async function page(role){
  const page=await browser.newPage(airTest?.options(role)||{viewport:{width:412,height:850},reducedMotion:'reduce'});
  page.on('pageerror',e=>{errors.push(role+' '+e.message);console.error(e.message)});
- page.on('console',m=>{if(/Spelarens|Kunde inte|Error:/.test(m.text()))console.log('console',role,m.text().slice(0,250));});
+ page.on('console',m=>{if(/Eldeffekten|Spelarens|Kunde inte|Error:/.test(m.text()))console.log('console',role,m.text().slice(0,250));});
  page.on('dialog',async d=>{console.log('dialog',d.message());await d.dismiss();});
  await page.route('**/*',r=>{
    const url=r.request().url();

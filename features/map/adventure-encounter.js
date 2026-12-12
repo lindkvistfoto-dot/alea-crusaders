@@ -1,3 +1,4 @@
+import {duelTrial} from './kandra-duel.js';
 import {rollBoards,rollTrial,sharedRoll} from './kandra-roll.js';
 import {tempoTrial} from './kandra-tempo.js';
 import {gmStepViewer,readGmStepBoard,stepTrial,routeTrial,nearbyEdges,nearbyPreview} from './kandra-step.js';
@@ -5,12 +6,17 @@ import {frameReports,healthMonitor,mergeIndicators} from './encounter-health.js'
 import {installPlayerTurns} from './adventure-player-turns.js';
 import {frameTrace} from './adventure-direct.js';
 import {encounterStream,liveTravel,liveDice} from './adventure-live.js';
+import {syncFire} from './salamander-fire.js';
+import {trackArrivals} from './salamander-arrival.js';
+import {fireGrade,firePose,encounterLights} from './salamander.js';
 import {connectEncounterCamera} from './adventure-encounter-camera.js';
 import {adventureTacticalReadability} from './adventure-tactical-readability.js';
 import {figureTravel,landFigure} from './living-hex.js';
 import {encounterPartyPreflight} from './adventure-encounter-party.js';
 import {isGatheredBattle} from './adventure-mode-status.js';
 import {recordedOpening} from './adventure-opening-replay.js';
+import {earthRoutes,earthGraph} from './jordvag.js';
+import {earthVisuals} from './jordvag-fx.js';
 import {adventureCombatTerrain} from './adventure-combat-terrain.js';
 // Each embedded fight has its own document. Legacy event handlers, selected
 // targets and pending dice animations belong to that document for its lifetime.
@@ -216,6 +222,7 @@ export function transitionMessage(message,retry){
   if(retry)show();else feedbackTimer=setTimeout(show,160);
 }
 function conceal(entry){
+  if(!entry.view.separateBoard)window.aleaKartakademin?.setFire?.(entry.view.map.id,true,null);
   entry.frame.hidden=true;entry.frame.inert=true;
   work.classList.remove('encounter-active','encounter-on-separate-map','encounter-report');
   work.style.removeProperty('--encounter-height');
@@ -229,6 +236,7 @@ function dispose(){
 }
 function reveal(entry){
   if(mounted!==entry || !entry.view.encounter)return;
+  if(!entry.view.separateBoard)window.aleaKartakademin?.setFire?.(entry.view.map.id,true,entry.fire||[]);
   entry.frame.hidden=false;entry.frame.inert=false;
   work.classList.add('encounter-active');
   work.classList.toggle('encounter-on-separate-map',Boolean(entry.view.separateBoard));
@@ -327,6 +335,11 @@ window.aleaAdventureEncounterContext=child=>{
   const battleMap=()=>view.separateBoard?.map||view.map;
   return {id,viewport,observeEncounter:view.observeEncounter,reportOpening:view.reportOpening,
     get separateBattle(){return Boolean(view.separateBoard);},
+    fire(lights){
+      if(mounted!==entry||view.separateBoard)return;
+      entry.fire=lights;
+      if(!frame.hidden)window.aleaKartakademin?.setFire?.(view.map.id,true,lights);
+    },
     get presented(){return !frame.hidden&&!frame.inert;},
     async confirm(...args){
       const available=()=>mounted===entry &&
@@ -400,6 +413,23 @@ export async function enterEmbeddedEncounter(){
   attachedEncounter=context.id;
   const art=window.aleaCombatPaperDollMap;
   let committedRoute,summonPoses=new Map(),summonPoseRequest;
+  let separateLighting,fire=[];
+  let arrivals=trackArrivals();
+  window.aleaEncounterFire=body=>{
+    const visible=context.active?fire:[];
+    const cues=arrivals(combatants,visible,performance.now(),
+      context.active&&activeCombat?.status==='active'&&context.motion!==0&&!document.hidden);
+    syncFire(body,visible,context.motion,cues);
+  };
+  window.aleaEncounterLights=(rows,width)=>{
+    if(!context.active)return;
+    const lights=encounterLights(rows,width,summonPoses,context.gm,activeCombat?.round_number);
+    fire=lights;
+    if(context.separateBattle){
+      separateLighting??=window.aleaKartakademin?.battleLighting(context.map,context.gm);
+      separateLighting?.(lights);
+    }else context.fire?.(lights);
+  };
   let artRoster,sharedArt=new Map(),retryArtAt=0;
   function refreshArt(rows){
     if(!context.loadFigureArt)return;
@@ -425,7 +455,9 @@ export async function enterEmbeddedEncounter(){
     let figure;
     try {
       const pose=summonPoses.get(String(actor.id));
-      figure=(pose && art?.renderEncounterSummon?.(pose,w)) ||
+      figure=(pose && firePose(art?.renderEncounterSummon,pose,
+        actor.state?.summon_template_key==='eldsalamander_frammanad'?grid.xPitch:w,
+        fireGrade(actor.state?.summon_template_key,actor.state?.effect_grade))) ||
         (context.drawFigure?context.drawFigure(actor,w):art?.renderAdventureToken?.(actor,w));
       if(!pose&&actor.source_type==='npc'&&String(actor.source_instance_key||'').startsWith('summon:')&&
         (!figure||figure.includes('adventure-initials')))return classic;
@@ -457,12 +489,23 @@ export async function enterEmbeddedEncounter(){
   if(shortRoutes)window.aleaRouteFrame=true;
   const tempo=tempoTrial(context.id,shortRoutes);
   const serverRolls=rollTrial(context.id,tempo);
+  const duel=duelTrial(context.id,serverRolls);
+  if(duel)window.aleaDuelFrame=true;
   if(tempo)window.aleaTempoFrame=true;
   if(tempo&&context.gm)window.aleaTempoIdentities=new Map();
   let confirmedRevision=0,lastMotion=0;
   // The host already owns the campaign map and gathering subscriptions.
   if(serverStep)window.aleaStepFrame=true;
   const travel=liveTravel({reduced,motion:()=>context.motion,alignToCue:serverStep});
+  // A passage never sends a shared track. Only the player who submitted
+  // this path can replay it, once, after the server confirms the endpoint.
+  let pendingEarth=null;
+  function rememberEarth(actor,path){
+    const proposal={id:actor.id,cue:actor.state?.jordvag?.cue,round:activeCombat.round_number,
+      cells:[[actor.q,actor.r],...path]};
+    pendingEarth=proposal;
+    return ()=>{if(pendingEarth===proposal)pendingEarth=null;};
+  }
   const dice=liveDice(document.getElementById('combatDiceLayer'),reduced);
   let roster=new Map(),stream,refreshTimer,readyForLive=false;
   const rollRoster=()=>context.gm?new Map(combatants.filter(a=>a.visible_to_players&&!a.state?.in_reserve&&
@@ -494,7 +537,7 @@ export async function enterEmbeddedEncounter(){
     window.parent.dispatchEvent(new window.parent.CustomEvent('alea-encounter-health',{detail}));
   }
   function stopHealth(){
-    viewer?.stop();nearby?.clear();edgeRequest++;
+    clearTimeout(decisionTimer);viewer?.stop();nearby?.clear();edgeRequest++;
     window.aleaTempoIdentities?.clear();presentation?.cancel();receipts?.clear();
     generation++;reports.board(false);clearInterval(healthTimer);clearTimeout(retryTimer);reports.fail();
     monitor.clear();publishHealth(true);
@@ -505,10 +548,15 @@ export async function enterEmbeddedEncounter(){
   async function readRouteBoard(current,boundary=null){
     if(boundary&&!tempo)return null;
     try{
-      const [board,poses]=await Promise.all([
+      // Pose lookups are unnecessary for a complete board without summons.
+      // If a summon entered since the last frame, resolve it before applying.
+      const defer=duel&&!combatants.some(a=>a.state?.summoning_action_id||a.source_instance_key?.startsWith('summon:'));
+      const [board,initialPoses]=await Promise.all([
         readGmStepBoard(path=>original(path,{headers,signal:AbortSignal.timeout(6000)}),context,current,boundary),
-        readSummonPoses()
+        defer?null:readSummonPoses()
       ]);
+      const poses=initialPoses??(board?.actors.some(a=>a.state?.summoning_action_id||a.source_instance_key?.startsWith('summon:'))
+        ?await readSummonPoses():new Map());
       if(board&&context.active&&context.presented&&current===activeCombat){
         summonPoses=poses;refreshArt(board.actors);return board;
       }
@@ -541,7 +589,24 @@ export async function enterEmbeddedEncounter(){
     if(g)showTurnMarker(token,g.xPitch*(a.q+a.r/2)+g.offsetX,g.rowPitch*a.r+g.offsetY,g,performance.now()+1500);
     viewer?.handoff();
   }
-  let lastStateRevision,pendingRevision;
+  let lastStateRevision,pendingRevision,decisionGeneration=0,decisionTimer;
+  function recoverGmBoard(delay){
+    clearTimeout(decisionTimer);
+    decisionTimer=setTimeout(()=>{if(canReadStep())viewer?.handoff();},delay);
+  }
+  function afterGuard(){
+    decisionGeneration++;
+    recoverGmBoard(650);
+  }
+  function receiveDecision(change){
+    if(!duel||!canReadStep())return;
+    if(!turns.decision(change)){
+      if(context.gm)viewer?.handoff();
+      else refreshBoard();
+      return;
+    }
+    if(context.gm)afterGuard();
+  }
   const receipts=serverRolls&&!context.gm?rollBoards():null;
   let rollView,readRoll;
   const viewer=serverStep&&context.gm?gmStepViewer({
@@ -561,9 +626,9 @@ export async function enterEmbeddedEncounter(){
       return fight&&fight.updated_at!==activeCombat?.updated_at;
     },
     async load(){
-      const current=activeCombat;
+      const current=activeCombat,serial=decisionGeneration;
       const gmStepBoard=await readRouteBoard(current);
-      if(canReadStep()&&current===activeCombat&&(!shortRoutes||!turns.deciding)){
+      if(serial===decisionGeneration&&canReadStep()&&current===activeCombat&&(!shortRoutes||!turns.deciding)){
         const loaded=await loadActiveCombat(context.id,{preserveSelectedTarget:true,gmStepBoard});
         if(loaded?.id===context.id&&loaded!==current&&pendingRevision!=null){
           lastStateRevision=pendingRevision;pendingRevision=null;
@@ -585,6 +650,7 @@ export async function enterEmbeddedEncounter(){
   }
   const turns=installPlayerTurns(context,rpc,{
     warm:nearby?()=>requestAnimationFrame(warmNearby):null,
+    duel,afterGuard,decision:duel?receiveDecision:null,
     rollView:()=>rollView?.(),readRoll:(reply,view)=>readRoll(reply,view),
     serverStep,shortRoutes,tempo,serverRolls,showRoll,checkStep:viewer?.check,waitForRender:shortRoutes?viewer?.waitForRender:null,
     confirmRoute(result,actor,command){
@@ -597,7 +663,10 @@ export async function enterEmbeddedEncounter(){
     },
     receive:e=>{
       monitor.cue(e);viewer?.cue(e);showGmHandoff(e);
-      if(e.kind==='dice'&&e.data?.trialRoll&&showRoll(e))viewer?.handoff();
+      if(e.kind==='dice'&&e.data?.trialRoll&&showRoll(e)){
+        if(duel)recoverGmBoard(130);
+        else viewer?.handoff();
+      }
     },receipt:monitor.receipt,status:monitor.status,healthy:()=>reports.healthy,reload:()=>refreshBoard(),
     url:SUPABASE_URL,key:SUPABASE_KEY,token:()=>supabaseSession?.access_token||'',user:()=>supabaseSession?.user?.id
   });
@@ -667,18 +736,24 @@ export async function enterEmbeddedEncounter(){
       if(Date.now()>=legacyUntil){
         const sent=reports.prepare();
         try{
-          const beforeReceipt=confirmedRevision;
+          const beforeReceipt=confirmedRevision,priorTurn=turns.revision;
           const batch=await rpc('encounter_sync',{f:context.id,after_revision:after,report:sent.report});
           if(epoch!==generation||!context.active)return null;
           if(batch?.turns){
             observedRevision=batch.state;
             sent.finish(batch);
             if(readyForLive){
-              if(!shortRoutes||beforeReceipt===confirmedRevision&&batch.revision>=confirmedRevision)
+              if(!shortRoutes||beforeReceipt===confirmedRevision&&batch.revision>=confirmedRevision&&(!duel||priorTurn===turns.revision))
                 void turns.accept(batch.turns);
               if(lastFigures!==JSON.stringify(figures()))refreshBoard();
               // Periodically check art and encounter closure even without signals.
-              if(Date.now()-lastArtCheck>25000){lastArtCheck=Date.now();lastCheck=0;void combatPollPlayerView().finally(()=>{lastCheck=Date.now();});}
+              if(Date.now()-lastArtCheck>25000){
+                lastArtCheck=Date.now();
+                // The filtered board already contains images, log and KP.
+                // Do not queue a chain of legacy probes ahead of a decision.
+                if(duel)refreshBoard();
+                else{lastCheck=0;void combatPollPlayerView().finally(()=>{lastCheck=Date.now();});}
+              }
             }
             return batch;
           }
@@ -731,6 +806,13 @@ export async function enterEmbeddedEncounter(){
         token:document.querySelector('[data-token-id="'+CSS.escape(r.id)+'"]')}));
       displayGrid=combatRuntimeGeometry();
       displayRound=Number(activeCombat?.round_number)||1;
+      if(pendingEarth){
+        const {id,cue,round,cells}=pendingEarth,actor=roster.get(id);
+        const next=actor?.state?.jordvag?.cue;
+        const [q,r]=cells.at(-1);
+        if(actor&&next&&next!==cue&&round===displayRound&&actor.q===q&&actor.r===r&&!document.hidden)travel.move(id,cells);
+        if(!actor||cue!==next||round!==displayRound||actor.q!==cells[0][0]||actor.r!==cells[0][1])pendingEarth=null;
+      }
       travel.render(tokens,displayGrid);
       if(pendingTurn){
         const {event,until}=pendingTurn;
@@ -758,6 +840,7 @@ export async function enterEmbeddedEncounter(){
       }
     };
     stream=encounterStream({
+      decision:duel?receiveDecision:null,
       id:context.id,url:SUPABASE_URL,key:SUPABASE_KEY,token:()=>supabaseSession?.access_token||'',
       user:()=>supabaseSession?.user?.id,status:s=>{trace.status(s);reports.status(s);},turn:turns.refresh,ready:()=>readyForLive,
       available:()=>context.active&&!document.hidden,
@@ -824,9 +907,29 @@ export async function enterEmbeddedEncounter(){
   }
   // Ask for passable, discovered edges only while the owner plans. Fail closed
   // during the read and discard replies from a previous turn or closed map.
-  let edgeRequest=0;
+  let edgeRequest=0,earth=null;
+  const visuals=earthVisuals(()=>context.motion===0||reduced());
+  window.aleaJordvag={
+    remember:rememberEarth,
+    enabled:actor=>Boolean(actor?.state?.jordvag?.inside||combatJordvag(actor)),
+    routes:(actor,...args)=>earthRoutes(actor,combatJordvag(actor)?earth:null,...args),
+    sync:(body,rows)=>visuals.sync(body,rows,combatJordvag)
+  };
   window.aleaPrepareMovement=async actor=>{
     const seq=++edgeRequest;
+    earth=null;
+    if(window.aleaJordvag.enabled(actor)){
+      if(!combatJordvag(actor))return;
+      try{
+        const data=await rpc('adventure_jordvag_edges',{p_actor:actor.id});
+        if(!context.active||seq!==edgeRequest)return;
+        earth=earthGraph(data);
+        if(combatMovementPlanningActor()?.id===actor.id)renderCombat();
+      }catch(error){
+        if(context.active&&seq===edgeRequest)alert('Jordväg kunde inte kontrolleras. Öppna förflyttning igen.');
+      }
+      return;
+    }
     if(context.gm){
       await loadMovementTerrain();
       if(context.active&&seq===edgeRequest)renderCombat();
@@ -1156,7 +1259,7 @@ export async function enterEmbeddedEncounter(){
     resize.observe(document.getElementById('combatBody'));
     window.addEventListener('pagehide',()=>resize.disconnect(),{once:true});
   }
-  const suspend=()=>{stopHealth();turns.stop();readyForLive=false;stream?.stop();clearTimeout(refreshTimer);refreshTimer=null;travel.clear();dice.clear();combatStopPlayerSync();combatHideInitiativeLegend();combatClearDiceTag();combatFadeInitiativeDice();document.getElementById('combatPage').classList.add('hidden');};
+  const suspend=()=>{visuals.clear();pendingEarth=null;earth=null;edgeRequest++;arrivals=trackArrivals();syncFire(null,[]);stopHealth();turns.stop();readyForLive=false;stream?.stop();clearTimeout(refreshTimer);refreshTimer=null;travel.clear();dice.clear();combatStopPlayerSync();combatHideInitiativeLegend();combatClearDiceTag();combatFadeInitiativeDice();document.getElementById('combatPage').classList.add('hidden');};
   async function readRestartedResources(fight){
     if(fight.settings?.kandra_retry!==true || typeof chars==='undefined')return;
     const ids=new Set(combatants.filter(a=>a.source_type==='character').map(a=>a.source_id));

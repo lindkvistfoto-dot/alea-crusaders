@@ -2,11 +2,12 @@
 const COMBAT_FOOTPRINT_OFFSETS={
  single:[[0,0]],
  line2:[[0,0],[1,0]],
+ diamond4:[[0,0],[1,0],[0,1],[1,1]],
  triangle3:[[0,0],[1,0],[0,1]],
  line3:[[0,0],[1,0],[2,0]],
  giant7:[[0,0],[1,0],[0,1],[-1,1],[-1,0],[0,-1],[1,-1]]
 };
-const COMBAT_FOOTPRINT_LABELS={single:'1 hex',line2:'2 hex · avlång',triangle3:'3 hex · triangel',line3:'3 hex · avlång',giant7:'7 hex · stor'};
+const COMBAT_FOOTPRINT_LABELS={single:'1 hex',line2:'2 hex · avlång',diamond4:'4 hex · romb',triangle3:'3 hex · triangel',line3:'3 hex · avlång',giant7:'7 hex · stor'};
 function combatFootprintDefaultShape(name){
  const text=String(name||'').toLocaleLowerCase('sv-SE');
  if(/rese|jätterese/.test(text))return 'triangle3';

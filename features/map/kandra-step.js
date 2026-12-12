@@ -62,7 +62,10 @@ export async function readGmStepBoard(read,context,fight,boundary=null){
      row.active_actor_id!==null||row.active_responder_id!==null))return null;
   const snapshot={fight:{...row}};
   for(const key of Object.keys(children)){
-    if(!Array.isArray(row[key])||row[key].length>=60)return null;
+    // The full loader also requests exactly the 60 newest log entries.
+    // Indicators (including older damage and undo) are fetched separately.
+    // A full log window is complete, unlike a capped roster or action list.
+    if(!Array.isArray(row[key])||(key==='log'?row[key].length>60:row[key].length>=60))return null;
     snapshot[key]=row[key];
     delete snapshot.fight[key];
   }

@@ -17,14 +17,19 @@ const makeActor=(name,type,q,state={})=>({id:randomUUID(),combat_id:fight.id,cam
  source_instance_key:type==='npc'?'summon:'+randomUUID():randomUUID(),name_snapshot:name,side:'heroes',source_type:type,
  visible_to_players:true,status:'active',q,r:2,current_kp:7,max_kp:7,current_psy:4,max_psy:4,movement_max:8,movement_remaining:8,
  state:{smi:10,initiative_rank:q,...state},sort_order:q});
-const hero=makeActor('Lyra Gråväv','character',1),summon=makeActor('Eldsalamander','npc',2,{in_reserve:true});
+const hero=makeActor('Lyra Gråväv','character',1),summon=makeActor('Eldsalamander','npc',2,{in_reserve:true,summoning_action_id:randomUUID(),summon_template_key:'eldsalamander_frammanad',effect_grade:2});
 const hidden=makeActor('Dold skelettvakt','monster',3);
 hidden.visible_to_players=false;hidden.side='enemies';
 summon.status='removed';fight.active_actor_id=hero.id;
 const actors=[hero,summon,hidden];
+const film=process.argv[4];
+let demo;
+if(film)demo=await import('./salamander-preview.mjs').then(m=>m.fixture({actors,hero,fight,map,path,origin,makeActor,film}));
 const token='[data-token-id="'+summon.id+'"]';
 async function open(gm,viewport){
- const context=await browser.newContext({viewport});
+ const recordVideo=demo&&!gm&&process.env.RECORD?{dir:film,size:viewport}:undefined;
+ const context=await browser.newContext({viewport,recordVideo});
+ await context.routeWebSocket('**/*',socket=>socket.close());
  let cutoutRequests=0;
  await context.route('**/*',route=>{
   const u=new URL(route.request().url());
@@ -34,6 +39,9 @@ async function open(gm,viewport){
  });
  await context.exposeFunction('fixtureTransport',(query,options={})=>{
   const [table,q]=query.split('?'),params=new URLSearchParams(q);
+  const response=demo?.request(table,params,options,gm);
+  if(response!==undefined)return response;
+  if(table==='rpc/read_adventure_live')return {revision:0,state:'fixture',events:[]};
   if(table==='combat_instances'){
    assert.equal(params.get('id'),'eq.'+fight.id);
    return [{...fight,updated_at:'2026-12-07T10:00:00Z'}];
@@ -54,19 +62,30 @@ async function open(gm,viewport){
   return [];
  });
  const page=await context.newPage();
+ if(demo){
+  const png=await page.evaluate(async svg=>{
+   const img=new Image();img.src='data:image/svg+xml,'+encodeURIComponent(svg);await img.decode();
+   const c=document.createElement('canvas');c.width=img.width;c.height=img.height;
+   c.getContext('2d').drawImage(img,0,0);return c.toDataURL().split(',')[1];
+  },demo.floor);
+  await page.route('**/floor.png',r=>r.fulfill({contentType:'image/png',body:Buffer.from(png,'base64')}));
+  page.on('pageerror',e=>console.warn(e.message));
+  page.on('console',m=>{if(/ljus|elementar/.test(m.text()))console.warn(m.text())});
+  page.on('dialog',async d=>{console.log(d.message());await d.accept()});
+ }
  await page.goto(origin);
  async function mount(){
   await page.waitForFunction(()=>window.aleaEnterEmbeddedEncounter);
-  await page.evaluate(({map,fight,hero,gm})=>{
+  await page.evaluate(({map,fight,hero,gm,extra})=>{
    const iframe=document.createElement('iframe');
    iframe.id='pose-fixture';iframe.style='position:fixed;inset:0;width:100vw;height:100vh;z-index:9999';
    window.aleaAdventureEncounterContext=child=>child===iframe.contentWindow?{
-    id:fight.id,gm,map,active:true,scope:'campaign_id=eq.'+fight.campaign_id+'&session_id=eq.'+fight.session_id+'&map_id=eq.'+map.id,
-    visibleFigures:()=>[hero.source_instance_key],
-    drawFigure:()=>'',finishing:()=>{},refresh:()=>{}
+    id:fight.id,gm,map,active:true,separateBattle:Boolean(extra),scope:'campaign_id=eq.'+fight.campaign_id+'&session_id=eq.'+fight.session_id+'&map_id=eq.'+map.id,
+    visibleFigures:()=>[hero.source_instance_key,...extra||[]],
+    height:()=>{},drawFigure:()=>'',finishing:()=>{},refresh:()=>{}
    }:null;
    document.body.append(iframe);iframe.src='?view=adventure-encounter';
-  },{map,fight,hero,gm});
+  },{map,fight,hero,gm,extra:demo?.extra});
   const locator=page.frameLocator('#pose-fixture');
   await locator.locator('#loginScreen').waitFor({state:'visible'});
   const frame=page.frames().find(f=>f.url().endsWith('?view=adventure-encounter'));
@@ -106,7 +125,32 @@ async function art(frame){
  await frame.waitForFunction(src=>performance.getEntriesByName(src).some(e=>e.responseEnd>0),src);
  await figure.waitFor({state:'visible',timeout:5000});
 }
+// Sample both the rendered token and its atlas. A ticking but empty shader
+// or a nested SVG stretched to the whole combat board must fail this check.
+async function checkFire(frame,count){
+ await frame.waitForFunction(n=>document.querySelectorAll('[data-living-fire]').length===n,count,{timeout:10000});
+ if(!count)return;
+ const first=await frame.evaluate(async()=>{
+  const layers=[...document.querySelectorAll('[data-living-fire]')];
+  const atlas=new Image();atlas.src=layers[0].querySelector('image').getAttribute('href');
+  await atlas.decode();
+  const c=document.createElement('canvas');c.width=128;c.height=144;
+  const ctx=c.getContext('2d');ctx.drawImage(atlas,0,0,c.width,c.height);
+  const lit=ctx.getImageData(0,0,c.width,c.height).data.some((x,i)=>i%4===3&&x>60);
+  const aligned=layers.every(layer=>{
+   const pose=layer.parentNode.querySelector('[data-summon-pose] image').getBoundingClientRect();
+   const matrix=layer.getScreenCTM(),{x,y}=layer.viewBox.baseVal;
+   const start=new DOMPoint(x,y).matrixTransform(matrix),end=new DOMPoint(x+1,y+1).matrixTransform(matrix);
+   return Math.abs(start.x-pose.x)<1&&Math.abs(end.x-pose.right)<1&&Math.abs((end.y-start.y)/pose.height-1.6*.84/1.06)<.01&&
+     getComputedStyle(layer).pointerEvents==='none'&&layer.querySelector('image').getAttribute('href')===atlas.src;
+  });
+  return {lit,aligned,frame:layers[0].getAttribute('viewBox')};
+ });
+ assert.ok(first.lit&&first.aligned,'visible, aligned Pixi flames with a shared atlas');
+ await frame.waitForFunction(prev=>{const box=document.querySelector('[data-living-fire]')?.getAttribute('viewBox');return box&&box!==prev;},first.frame);
+}
 try{
+ if(demo)await demo.run(open,checkFire);else{
  const sl=await open(true,{width:1366,height:850}),player=await open(false,{width:390,height:844});
  const [s,p]=await Promise.all([sl.mount(),player.mount()]);
  for(const f of [s,p])assert.equal(await f.locator(token).count(),0);
@@ -159,10 +203,31 @@ try{
  }
  console.log('Terräng på dator och mobil. Skimmer, tydliga hinder, dubbel kostnad och återgång efter Avbryt.');
 
+ // Record the transient ritual before the cold Pixi atlas finishes baking.
+ for(const frame of [s,p])await frame.evaluate(()=>{
+  window.sawArrival=false;
+  const observer=new MutationObserver(()=>{
+   const seal=document.querySelector('[data-summon-arrival]');
+   if(!seal)return;
+   const body=seal.parentNode.querySelector('[data-summon-pose]');
+   window.sawArrival=body.hasAttribute('mask')&&getComputedStyle(seal).pointerEvents==='none';
+   observer.disconnect();
+  });
+  observer.observe(document.querySelector('#combatBody'),{childList:true,subtree:true});
+ });
  summon.status='active';summon.state.in_reserve=false;
  await Promise.all([s.evaluate(id=>loadActiveCombat(id),fight.id),pollPlayer(p)]);
  await Promise.all([art(s),art(p)]);
  assert.ok(sl.cutoutRequests()&&player.cutoutRequests());
+ for(const frame of [s,p])assert.ok(await frame.evaluate(()=>window.sawArrival),'one-shot arrival mounted');
+ await Promise.all([checkFire(s,1),checkFire(p,1)]);
+ await player.page.emulateMedia({reducedMotion:'reduce'});
+ await checkFire(p,0);await art(p);
+ assert.equal(await p.locator('[data-summon-arrival],[data-summon-pose][mask]').count(),0);
+ await player.page.emulateMedia({reducedMotion:'no-preference'});
+ await checkFire(p,1);
+ await s.waitForFunction(()=>!document.querySelector('[data-summon-arrival],[data-summon-pose][mask]'));
+ assert.equal(await p.locator('[data-summon-arrival]').count(),0);
  assert.equal(await p.locator('[data-token-id="'+hidden.id+'"]').count(),0);
  fight.round_number=2;fight.active_actor_id=summon.id;
  await Promise.all([s,p].map(f=>f.evaluate(id=>loadActiveCombat(id),fight.id)));
@@ -172,9 +237,38 @@ try{
  await Promise.all([sl.page.reload(),player.page.reload()]);
  const [s2,p2]=await Promise.all([sl.mount(),player.mount()]);
  await Promise.all([art(s2),art(p2)]);
+ for(const frame of [s2,p2])assert.equal(await frame.locator('[data-summon-arrival]').count(),0);
+ console.log('Framkallning på SL- och spelarkarta, avbrott vid minskad rörelse, ingen repris efter omladdning.');
  summon.visible_to_players=false;
  await pollPlayer(p2);
  assert.equal(await p2.locator(token).count(),0);
  await art(s2);
+ await Promise.all([checkFire(s2,1),checkFire(p2,0)]);
  console.log('SL desktop / spelare mobil: reserv dold, placering synlig, samma cutout i runda 2 och efter omladdning, Dölj respekteras.');
-}finally{await browser.close();}
+ // Mount the exploration projection with the same cutout after leaving combat.
+ await player.page.evaluate(async({map,session,campaign,path,id})=>{
+  document.getElementById('pose-fixture').remove();
+  document.querySelector('#loginScreen').classList.add('hidden');
+  document.querySelector('main').classList.remove('hidden');
+  document.querySelectorAll('main > section').forEach(el=>el.classList.toggle('hidden',el.id!=='mapPage'));
+  centralCampaignId=campaign;centralCampaignRole='player';
+  window.aleaReadAdventureSession=async()=>({status:'active',id:session});
+  window.fixtureMotion=80;
+  window.dbJson=async query=>{
+   if(query==='rpc/adventure_companions')return [{id,here:true,pose:path,grade:2,template:'eldsalamander_frammanad'}];
+   if(query==='rpc/read_adventure_player_figures')return [{id,q:3,r:4,name:'Eldsalamander',player_visible:true}];
+   if(query==='rpc/read_adventure_hex')return {epoch:1,prefs:{motion:window.fixtureMotion},gridPixelsPerMeter:46};
+   return [];
+  };
+  map.image_url='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="840"/>');
+  activeCampaignMap=map;
+  mapView.scale=1;mapView.fitted=false;mapView.x=-380;mapView.y=-275;
+  window.aleaAdventureFigures.sync(map);
+ },{map,campaign,session,path,id:summon.id});
+ await checkFire(player.page,1);
+ await player.page.evaluate(async()=>{window.fixtureMotion=0;await window.aleaAdventureFigures.refresh()});
+ await checkFire(player.page,0);
+ assert.equal(await player.page.locator('[data-summon-pose]').count(),1);
+ await player.page.evaluate(()=>window.aleaAdventureFigures.close());
+ console.log('Utforskning: följeslagarens eld visad, stilla pose vid noll rörelse.');
+}}finally{await browser.close();}

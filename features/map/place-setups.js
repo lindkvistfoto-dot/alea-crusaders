@@ -5,7 +5,7 @@ import './place-setups.css';
 const esc=s=>String(s??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[ch]);
 const btn=(action,title,extra='')=>'<button type="button" class="btn" data-pm="'+action+'" '+extra+'>'+esc(title)+'</button>';
 const opt=(id,t,selected)=>'<option value="'+esc(id)+'" '+(id===selected?'selected':'')+'>'+esc(t)+'</option>';
-const shapes={single:'1 hex',line2:'2 i rad',triangle3:'3 i triangel',line3:'3 i rad',giant7:'7 hexar'};
+const shapes={single:'1 hex',line2:'2 i rad',triangle3:'3 i triangel',diamond4:'4 i romb',line3:'3 i rad',giant7:'7 hexar'};
 const sides={heroes:'Gruppen',enemies:'Fiender',neutral:'Neutral'};
 const placeName=l=>[l?.location_key,l?.name].filter(Boolean).join(' · ');
 const allowed=c=>centralCampaignId===c&&adventureCanManage();
@@ -127,11 +127,11 @@ async function editor(id,location=null){
    const overlay=(config.geometry||[]).filter(g=>g.movement).map(g=>'<'+(g.closed?'polygon':'polyline')+' class="pm-wall" points="'+g.points.map(p=>p.map(Number).join(',')).join(' ')+'"/>').join('');
    svg.innerHTML='<defs><pattern id="pm-grid" patternUnits="userSpaceOnUse" width="'+w+'" height="'+h+'"><path d="M0 '+t+' L'+w/2+' '+t/2+' V'+(2.5*t)+' L0 '+(2*t)+' V'+t+' M'+w/2+' '+t/2+' L'+w+' '+t+' V'+(2*t)+' L'+w/2+' '+(2.5*t)+'" fill="none" stroke="#fff9" stroke-width="'+t*.02+'"/></pattern></defs>'+
     '<rect width="100%" height="100%" fill="url(#pm-grid)"/>'+overlay+
-    (draft.terrain||[]).filter(a=>a.movement_mode==='blocked').map(a=>hex(grid,a.q,a.r,'pm-wall',({'air-floor':'F','air-roof':'T'})[a.notes])).join('')+
+    (draft.terrain||[]).filter(a=>a.movement_mode==='blocked').map(a=>hex(grid,a.q,a.r,'pm-wall',({'air-floor':'F','air-roof':'T',mur:'M'})[a.notes])).join('')+
     (entrance()?.cells||[]).map(([q,r],i)=>hex(grid,q,r,'pm-entry','I'+(i+1))).join('')+
     draft.figures.map((a,i)=>a.q==null||a.r==null?'':combatFootprintCells(a).map(p=>hex(grid,p.q,p.r,(a.id===selected?'pm-selected ':a.side+' ')+(a.player_visible?'':'pm-hidden'),String(i+1)+(a.player_visible?'':' ?'))).join('')).join('');
    get('.pm-stage').style.width=zoom+'%';
-   get('[data-help]').textContent=({'air-floor':'Markera golvhinder med fri höjd.', 'air-roof':'Markera tak med fri luftväg utomhus.', 'air-clear':'Ta bort markerat lufthinder.',select:'Välj en figur på kartan.',add:'Tryck på en starthex för varje nytt exemplar.',move:'Välj ny starthex.',entry:'Tryck för att lägga till eller ta bort en ingångshex.'})[mode];
+   get('[data-help]').textContent=({'air-floor':'Markera golvhinder med fri höjd.', 'air-roof':'Markera tak med fri luftväg utomhus.', mur:'Markera en vanlig mur. Den stoppar rörelse och sikt. Jordväg kan passera.', 'air-clear':'Ta bort markerat hinder (F, T eller M).',select:'Välj en figur på kartan.',add:'Tryck på en starthex för varje nytt exemplar.',move:'Välj ny starthex.',entry:'Tryck för att lägga till eller ta bort en ingångshex.'})[mode];
   }
   function draw(){
    paint();const a=piece(),l=entrance();
@@ -157,10 +157,10 @@ async function editor(id,location=null){
      (old.length?'<label>Tidigare individ'+select('prior',{'':'Ny individ',...Object.fromEntries(old.filter(p=>p.source===a.source_id).map(p=>[p.actor,p.name+' ('+p.q+', '+p.r+') · '+p.status+' · '+p.actor.slice(0,8)]))},a.prior||'')+'</label>':'')+
      btn('move','Flytta')+btn('copy','Duplicera')+btn('remove','Ta bort')+'</fieldset>':'')+
     '<p>Frågetecken markerar dold figur för SL. Röda ytor visar rörelsehinder. Spara för att kontrollera hela ytan, även objekt och fri golvyta.</p>'+
-    '<h3>Luftpassager i strid</h3>'+
+    '<h3>Hinder i strid</h3>'+
     (draft.scene?'<p>Märk importerad terräng i stridsscenen och läs in den på nytt.</p>':
-     btn('air-floor','F · Golvhinder')+btn('air-roof','T · Tak utomhus')+btn('air-clear','Ta bort F/T')+
-     '<p>Markera bara där luften är fri. Passage kräver flygning och hexen får aldrig vara slutmål. Väggar, solida objekt och golvmasken blockerar fortfarande.</p>')+
+     btn('air-floor','F · Golvhinder')+btn('air-roof','T · Tak utomhus')+btn('mur','M · Mur')+btn('air-clear','Ta bort F/T/M')+
+     '<p>Vanliga väggar i Kartakademin behöver ingen ny markering. Använd M för en mur ritad direkt i hexnätet. Använd F och T där luften är fri. Dessa hexar får bara passeras i luften och får aldrig vara slutmål.</p>')+
     '<h3>Övergång från Stridsscener</h3>'+
     (result.scenes||[]).map(s=>btn('import','Läs in '+s.name,'data-id="'+esc(s.id)+'"')).join('')+
     '<p>'+draft.terrain.length+' terränghexar i utkastet. Ursprungliga scener och stridsrapporter ligger kvar.</p>'+
@@ -175,13 +175,13 @@ async function editor(id,location=null){
    if(busy)return;
    const point=new DOMPoint(e.clientX,e.clientY).matrixTransform(svg.getScreenCTM().inverse());
    const {q,r}=nearestHex(grid,[point.x,point.y]);
-   if(mode.startsWith('air-')&&!draft.scene){
+   if((mode.startsWith('air-')||mode==='mur')&&!draft.scene){
     const tiles=draft.terrain,index=tiles.findIndex(h=>h.q===q&&h.r===r);
-    if(index>=0&&!['air-floor','air-roof'].includes(tiles[index].notes)){
+    if(index>=0&&!['air-floor','air-roof','mur'].includes(tiles[index].notes)){
      msg='Här finns redan annan terräng. Den ligger kvar.';draw();return;
     }
     if(index>=0)tiles.splice(index,1);
-    if(mode!=='air-clear')tiles.push({q,r,movement_mode:'blocked',movement_cost:1,sight_mode:'clear',notes:mode});
+    if(mode!=='air-clear')tiles.push({q,r,movement_mode:'blocked',movement_cost:1,sight_mode:mode==='mur'?'blocked':'clear',notes:mode});
    }else if(mode==='entry'&&entrance()){
     const cells=entrance().cells,i=cells.findIndex(p=>p[0]===q&&p[1]===r);
     if(i<0)cells.push([q,r]);else cells.splice(i,1);
@@ -224,7 +224,7 @@ async function editor(id,location=null){
     return;
    }
    if(['in','out','fit'].includes(op)){zoom=op==='fit'?100:Math.min(600,Math.max(100,zoom+(op==='in'?50:-50)));paint();return;}
-   if(['select','add','move','entry','air-floor','air-roof','air-clear'].includes(op)){mode=op;paint();return;}
+   if(['select','add','move','entry','air-floor','air-roof','mur','air-clear'].includes(op)){mode=op;paint();return;}
    if(op==='pick'){selected=draft.figures[Number(target.dataset.i)].id;mode='select';draw();return;}
    if(['save','enable','disable','import'].includes(op)){
     busy=true;panel.inert=true;

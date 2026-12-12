@@ -1,0 +1,50 @@
+/* Still renders of the bowl's DiceBox models. T3 rolls on the T6 mesh. */
+:is(#diceTypes, #dragDieGhost) .poly-die.d4 { --dice-picker-art: url("../../assets/dice-picker/d4.webp?no-inline"); }
+:is(#diceTypes, #dragDieGhost) .poly-die:is(.d3, .d6) { --dice-picker-art: url("../../assets/dice-picker/d6.webp?no-inline"); }
+:is(#diceTypes, #dragDieGhost) .poly-die.d8 { --dice-picker-art: url("../../assets/dice-picker/d8.webp?no-inline"); }
+:is(#diceTypes, #dragDieGhost) .poly-die.d10 { --dice-picker-art: url("../../assets/dice-picker/d10.webp?no-inline"); }
+:is(#diceTypes, #dragDieGhost) .poly-die.d20 { --dice-picker-art: url("../../assets/dice-picker/d20.webp?no-inline"); }
+:is(#diceTypes, #dragDieGhost) .poly-die.d100 { --dice-picker-art: url("../../assets/dice-picker/d100.webp?no-inline"); }
+
+#diceTypes .die-icon { height: 49px; }
+
+#diceTypes .poly-die,
+#dragDieGhost .poly-die {
+  display: grid;
+  width: 100%;
+  height: 100%;
+  grid-template-rows: minmax(0, 1fr) auto;
+  place-items: center;
+  background: none;
+  border: 0;
+  clip-path: none;
+  padding-bottom: 1px;
+  color: #f5e4bb;
+  font: 800 12px/1 Georgia, serif;
+  filter: none;
+}
+
+#diceTypes .poly-die::before,
+#dragDieGhost .poly-die::before {
+  content: "";
+  position: static;
+  width: 100%;
+  height: 100%;
+  z-index: auto;
+  background: var(--dice-picker-art) center / contain no-repeat;
+  border: 0;
+  clip-path: none;
+  filter: drop-shadow(0 2px 2px #0009);
+}
+
+#diceTypes .poly-die::after,
+#dragDieGhost .poly-die::after { content: none; }
+
+/* Supersedes the older drag ghost's !important sketch styles. */
+#dragDieGhost .poly-die {
+  width: 68px !important;
+  height: 68px !important;
+  background: none !important;
+  border: 0 !important;
+  font: 800 14px/1 Georgia, serif !important;
+}

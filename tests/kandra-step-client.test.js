@@ -148,7 +148,7 @@ it('keeps GM-only data in a scoped GM read and preserves the split between log, 
 });
 it('requests a full reload for changes of scope, incomplete or potentially truncated results',async()=>{
   for(const change of [{map_id:'x'},{session_id:'x'},{campaign_id:'x'},{id:'x'},{status:'paused'},
-    {round_number:4},{actors:[]},{log:Array(60).fill({})},{triggers:null},{ammo:undefined},{effects:[{}]},{areas:[{}]}]){
+    {round_number:4},{actors:[]},{log:Array(61).fill({})},{indicators:Array(60).fill({})},{actions:Array(60).fill({})},{triggers:null},{ammo:undefined},{effects:[{}]},{areas:[{}]}]){
     expect(await readGmStepBoard(async()=>[{...board,...change}],gm,fight)).toBeNull();
   }
   expect(await readGmStepBoard(async()=>[],gm,fight)).toBeNull();
@@ -378,7 +378,7 @@ it('bounds the post-finish read to one completed fight and keeps live subscripti
   expect(await readGmStepBoard(read,{...gm,gm:false},fight,'completed')).toBeNull();
   expect((await readGmStepBoard(read,gm,fight,'completed')).fight.status).toBe('completed');
   expect(await readGmStepBoard(async()=>[board],gm,fight,'completed')).toBeNull();
-  expect(await readGmStepBoard(async()=>[{...board,status:'completed',log:Array(60).fill({})}],gm,fight,'completed')).toBeNull();
+  expect(await readGmStepBoard(async()=>[{...board,status:'completed',log:Array(61).fill({})}],gm,fight,'completed')).toBeNull();
 });
 
 it('stages both checkpoints for the first owner without exposing a half-written round',()=>{
@@ -477,4 +477,22 @@ it('uses only one scoped decision snapshot and fetches again on a newer signal, 
   boards.apply(reply,view,view,()=>null);
   expect(boards.consume()).toBeUndefined();
   boards.clear();
+});
+
+it('keeps the normal 60-line log window through an entire encounter, without truncating older damage',async()=>{
+  const log=Array.from({length:60},(_,i)=>({id:119-i}));
+  const indicators=[{id:2,phase:'damage'}];
+  for(const boundary of [null,'initiative','completed']){
+    const row={...board,indicators,log};
+    if(boundary==='completed')row.status='completed';
+    if(boundary==='initiative')Object.assign(row,{round_number:4,active_actor_id:null,active_responder_id:null,
+      initiative:{status:'pending'},phase:'initiative'});
+    const result=await readGmStepBoard(async path=>{
+      expect(path).toContain('log.order=created_at.desc,id.desc&log.limit=60');
+      expect(path).toContain('indicators.id=gt.0&indicators.order=id.asc');
+      return [row];
+    },gm,fight,boundary);
+    expect(result.log).toEqual(log);
+    expect(result.indicators).toEqual(indicators);
+  }
 });

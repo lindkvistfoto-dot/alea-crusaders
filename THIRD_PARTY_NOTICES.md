@@ -70,3 +70,13 @@ animation is used. It is not the random roller for attacks and defense.
 
 Project: https://github.com/3d-dice/dice-box-threejs
 License: MIT, distributed with the package.
+
+## 3D Dice — tärningsskålens kombinationsbyggare
+
+The still previews in `assets/dice-picker/` render the default DiceBox meshes
+and numeral atlas already used in the bowl. The lighting and framing are
+adapted for small static previews. T3 shares the T6 mesh, as in the bowl.
+
+Project: https://github.com/3d-dice/dice-box
+Default theme author: Frank Ali. Copyright (c) 2021 3Ddice.
+License: [MIT](https://opensource.org/license/mit), distributed with DiceBox.
