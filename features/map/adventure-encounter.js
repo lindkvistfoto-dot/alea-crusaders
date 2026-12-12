@@ -1,3 +1,4 @@
+import {installOpening} from './open-spell.js';
 import {frameReports,healthMonitor,mergeIndicators} from './encounter-health.js';
 import {installPlayerTurns} from './adventure-player-turns.js';
 import {frameTrace} from './adventure-direct.js';
@@ -504,6 +505,7 @@ export async function enterEmbeddedEncounter(){
     return original('rpc/'+name,{method:'POST',headers,body:JSON.stringify(body),
       ...(name.startsWith('encounter_')?{signal:AbortSignal.timeout(6000)}:{})});
   };
+  window.aleaOpenSpell=installOpening(context,rpc,loadMovementTerrain);
   function publishHealth(clear=false){
     if(!context.gm)return;
     const detail=clear?null:{...monitor.snapshot(),campaign:centralCampaignId,user:supabaseSession?.user?.id};
@@ -1105,7 +1107,7 @@ export async function enterEmbeddedEncounter(){
     if(context.gm){clearInterval(healthTimer);healthTimer=setInterval(()=>publishHealth(!context.active),1000);}
     document.getElementById('combatPage').classList.remove('hidden');
     if(stream)await Promise.race([stream.start(),new Promise(resolve=>setTimeout(resolve,1200))]);
-    await Promise.all([loadMovementTerrain(),turns.start()]);
+    await Promise.all([loadMovementTerrain(),turns.start(),window.aleaOpenSpell.refresh()]);
     const fight=await loadActiveCombat(context.id,{preserveSelectedTarget:true});
     if(!fight || (context.finishingPaused ? fight.status!=='paused' :
       fight.status!=='active' || !document.querySelector('.combat-board .combat-map-svg')))throw Error('Stridsdata saknas.');

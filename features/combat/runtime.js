@@ -2531,6 +2531,7 @@ function combatMagicCastPreflight(combatant,spell,effectGrade){
 function combatMagicBinding(spell){
  const name=String(spell?.name||'').toUpperCase().replace(/\s*\([^)]*\)/g,'').trim();
  // The spell registry binds a successful cast. Movement only reads active effects.
+ if(spell?.spell_key==='oppna'||name==='ÖPPNA')return {kind:'object',code:'spell_oppna',supported:true,requires_resistance:false};
  if(spell?.spell_key==='jordvag'||name==='JORDVÄG')return {kind:'status',code:'spell_jordvag',supported:true,requires_resistance:false};
  if(spell?.spell_key==='luftvag'||name==='LUFTVÄG')return {kind:'status',code:'spell_luftvag',supported:true,requires_resistance:false};
  const effects={'FLYGA':'spell_flyga','FÖRROLLAD SÖMN':'condition_sleep',
@@ -2860,6 +2861,9 @@ async function combatMagicButton(event,combatantId){
    }
    if((Number(activeCombat?.round_number)||1)<(Number(data.ready_round)||1)){alert('Besvärjelsen förbereds. Klar i SR '+data.ready_round+'.');return}
    const targetId=String(combatSelectedTargetId||''),statusSpell=combatSupportedStatusSpell(action);
+   if(data.magic_binding?.code==='spell_oppna'){
+     await combatCastOpening(combatant,action);return
+    }
    if(data.magic_binding?.kind==='manual'||data.magic_binding?.kind==='heal'){
     const healing=data.magic_binding?.kind==='heal';
     const target=healing?combatHealingTarget(combatant,action,targetId):null;
@@ -2958,6 +2962,11 @@ async function chooseCombatPreparedSpell(combatantId,spellKey){
   spell_image_focus_x:combatSpellArtNumber(spell.effect_focus_x??spell.image_focus_x,50),
   spell_image_focus_y:combatSpellArtNumber(spell.effect_focus_y??spell.image_focus_y,50),
   damage_text:spell.damage_text||'',range_text:spell.range_text||'',duration_text:spell.duration_text||'',attack_magic:spell.attack_magic===true,combat_effect:preflight.rule,effect_grade:grade,item_magic:item?{group:item.group,item_id:item.item_id,power_id:item.power_id,psy_source:item.psy_source,effect_multiplier:item.effect_multiplier,recharge_rule:item.recharge_rule,item_name:item.item_name,battery:item.battery===true,battery_spell_id:item.battery_spell_id}:null,spell_prepared:true,casting_spell:false,test_fireball:false,magic_binding:combatMagicBinding(spell)};
+ if(sourceData.magic_binding.code==='spell_oppna'){
+  Object.assign(sourceData,{range_text:'Beröring',duration_text:'Omedelbar'});
+  // Legacy scenes without adventure objects keep their manual resolution.
+  if(!globalThis.aleaOpenSpell)sourceData.magic_binding={kind:'manual',supported:true};
+ }
  if(sourceData.magic_binding.code==='area_stenvagg'){
   const school=Number(spell.school_fv??spell.school_skill_value);
   Object.assign(sourceData,{wall_axis:0,wall_s:Number.isInteger(school)&&school>0&&school<=99?school:16,
@@ -3757,6 +3766,7 @@ function combatHasLineOfSight(actor,target){
  const terrain=new Map(combatRuntimeHexCells().map(cell=>[cell.key,cell]));
  const flight=combatFlightCapabilities(actor);
  return combatFootprintCells(actor).some(a=>combatFootprintCells(target).some(b=>{
+  if(globalThis.aleaOpenSpell?.obscures(a,b,combatRuntimeGeometry()))return false;
   const line=combatHexLine(a,b);
   for(let i=1;i<line.length-1;i++){
    const cell=terrain.get(line[i].q+','+line[i].r);
@@ -4620,6 +4630,7 @@ function combatMagicTargetChooserHtml(actor,action){
  if(!action?.source_data?.casting_spell)return '';
  if((Number((typeof activeCombat!=='undefined'?activeCombat:null)?.round_number)||Number(action.source_data.ready_round)||1)<(Number(action.source_data.ready_round)||1))
   return '<div class="combat-spell-choice"><b>Förbereder besvärjelse</b><small>Klar att kasta i SR '+escAttr(action.source_data.ready_round)+'.</small></div>';
+ if(action.source_data.magic_binding?.code==='spell_oppna')return globalThis.aleaOpenSpell?.chooser(actor,action)||'';
  if(action.source_data.magic_binding?.kind==='heal'){
   const targets=combatSpellEffectTargets(actor,action);
   const alone=!targets.some(row=>String(row.id)!==String(actor.id));
@@ -6388,7 +6399,8 @@ function combatSpellResultHtml(action){
  const artZoom=combatSpellArtNumber(data.spell_effect_zoom,100,100,300);
  const success=result.success===true,kind=data.magic_binding?.kind||'manual';
  let note;
- if(result.awaiting_antimagic)note='Kastet lyckades. Målet kan fortfarande reagera med Antimagi.';
+ if(result.opening)note=result.opening.message+(result.opening.die?' · Motståndsslag T20 '+result.opening.die:'');
+ else if(result.awaiting_antimagic)note='Kastet lyckades. Målet kan fortfarande reagera med Antimagi.';
  else if(result.antimagic?.reflected)note='Antimagi har reflekterat besvärjelsen. SL avgör eventuell återverkan.';
  else if(result.blocked_by_beskyddare)note='Beskyddares kub stoppade magin vid gränsen. Besvärjelsen trängde inte igenom.';
  else if(result.blocked_target_ids?.length)note='Beskyddare stoppade magin mot vissa mål. Övriga mål påverkas normalt.';
@@ -6462,7 +6474,7 @@ function combatMagicFactsHtml(data,action){
 function combatMagicHeaderHtml(actor,target,data,canChooseTarget=false,artwork=null,preparing=false,cutout=null){
  const kind=data.magic_binding?.kind||'manual';
  const area=kind==='area',needsTarget=['damage','status','heal'].includes(kind);
- const placeholder=area?(data.area_center?'Område valt':'Välj område'):
+ const placeholder=kind==='object'?'Kartföremål':area?(data.area_center?'Område valt':'Välj område'):
    needsTarget?'Välj mål':kind==='manual'?'Inget särskilt mål':'Själv / omgivning';
  const description=area?'Områdesbesvärjelse':kind==='heal'?'Läkning':
    kind==='status'?'Magisk effekt':kind==='damage'?'Besvärjelsens mål':'';
@@ -6492,13 +6504,13 @@ function combatMagicHeaderHtml(actor,target,data,canChooseTarget=false,artwork=n
  const emptyPortrait=mobileChoice?
   '<button type="button" class="combat-duelist-portrait combat-portrait-target-button" onclick="combatToggleMagicTargetPicker()" aria-expanded="'+((typeof combatMobileMagicTargetPickerOpen!=='undefined'&&combatMobileMagicTargetPickerOpen)?'true':'false')+'" aria-controls="combatMagicTargetMenu" aria-label="Välj besvärjelsens mål"><span class="combat-magic-target-glyph">✧</span><span class="combat-portrait-pick-label">Välj mål</span></button>':
   '<div class="combat-duelist-portrait" aria-hidden="true"><span class="combat-magic-target-glyph">✧</span></div>';
- const targetCard=preparing?preparationCard:!area&&target?
+ const targetCard=preparing?preparationCard:kind!=='object'&&!area&&target?
   combatMiniParticipantHtml('MÅL',target,description,canChooseTarget):
   '<div class="combat-mini-side combat-duelist-card defender magic-empty-target">'+
     emptyPortrait+
     '<div class="combat-duelist-copy"><span class="combat-duelist-role">'+escAttr(area?'OMRÅDE':needsTarget?'MÅL':'EFFEKT')+'</span>'+
       '<b class="combat-duelist-name">'+escAttr(placeholder)+'</b>'+
-      '<small class="combat-duelist-meta">'+escAttr(area?'Markera centrum på kartan':needsTarget?(mobileChoice?'Tryck på porträttet för att välja mål':'Välj kombattant'):'Inget individuellt mål')+'</small>'+
+      '<small class="combat-duelist-meta">'+escAttr(kind==='object'?'Beröring':area?'Markera centrum på kartan':needsTarget?(mobileChoice?'Tryck på porträttet för att välja mål':'Välj kombattant'):'Inget individuellt mål')+'</small>'+
     '</div></div>';
  return '<div class="combat-mini-title combat-magic-heading">'+
   '<span class="combat-magic-eyebrow">MAGI'+(data.item_magic?' · FÖREMÅL':'')+' · '+escAttr(data.spell_name||'Besvärjelse')+'</span></div>'+
@@ -6587,7 +6599,8 @@ function combatMagicConfirmHtml(actor,action,casting,readyRound,currentRound){
  const area=kind==='area'&&!!data.area_center&&
   (data.magic_binding.code!=='area_stenvagg'||!combatStonePlan(actor,data).reason)&&
   (!data.magic_binding?.cube||data.beskyddare_ritual_confirmed===true);
- const ready=!waiting&&(!casting||kind==='manual'||area||healing||
+ const opening=kind==='object'&&!!globalThis.aleaOpenSpell?.selected(actor,action);
+ const ready=!waiting&&(!casting||kind==='manual'||area||healing||opening||
   (['damage','status'].includes(kind)&&validTarget));
  const caption=!casting?(data.magic_casting?.quick?'Starta kvick besvärjelse':'Förbered besvärjelse'):
   waiting?'Klar i SR '+readyRound:'✦ Bekräfta kast';
@@ -6638,7 +6651,7 @@ function combatSpellCastPanelHtml(){
   (kind==='status'&&data.magic_binding?.requires_resistance&&!!target&&
    (data.resistance_target_id!==String(target.id)||
     !['resisted','affected'].includes(data.resistance_decision)))||
-  data.magic_binding?.code==='area_stenvagg'||
+  kind==='object'||data.magic_binding?.code==='area_stenvagg'||
   (kind==='area'&&data.magic_binding?.cube&&data.beskyddare_ritual_confirmed!==true)||
   (typeof combatActionMenuKind!=='undefined'&&combatActionMenuKind==='magic'&&
    typeof combatActionMenuId!=='undefined'&&String(combatActionMenuId||'')===String(actor.id)));
@@ -6658,6 +6671,10 @@ function combatSpellCastPanelHtml(){
  }else if(currentRound<readyRound){
   label='Förbereder besvärjelse';detail='Klar i SR '+readyRound;state='preparing';
   instruction='Vänta till SR '+readyRound+' innan du kastar.';
+ }else if(kind==='object'){
+  const obj=globalThis.aleaOpenSpell?.selected(actor,action);
+  label=obj?'Klar att kasta':'Välj lås';detail=obj?.name||'Beröring';state=obj?'ready':'target';
+  instruction=obj?'Tryck ✦ för att kasta på valt föremål.':'Välj en låst dörr, kista eller låda inom räckhåll.';
  }else if(kind==='area'&&data.magic_binding?.cube&&!data.beskyddare_ritual_confirmed){
   label='Väntar på SL';detail='Ritualen måste bekräftas';state='preparing';
   instruction='SL bekräftar ritualen innan besvärjelsen kastas.';
@@ -8322,6 +8339,7 @@ function renderCombat(){
  window.aleaLiveBoardRendered?.(combatants);
  globalThis.aleaEncounterFire?.(body);
  globalThis.aleaJordvag?.sync(body,combatants);
+ globalThis.aleaOpenSpell?.sync(body,activeCombat,combatActions,combatRuntimeGeometry());
  globalThis.aleaStoneWall?.sync(body,activeCombat.id,combatAreaEffects.filter(row=>combatAreaActive(row)),combatRuntimeGeometry());
  globalThis.aleaIcarus?.sync(body,activeCombat.id,combatActiveEffects,()=>renderCombat(),globalThis.aleaAdventureTacticalReadability?.still);
  globalThis.aleaEld?.sync(body,activeCombat,combatants,combatLogRows,gm);
@@ -8354,3 +8372,53 @@ window.addEventListener('scroll',repositionVisibleCombatDice,{passive:true});
 
 /* v0.33.82 — never allow the active combatant to be an attack target */
 
+
+// A player requests a specific map object. As with other actions, only the GM
+// document claims the action, runs the dice engine and writes the receipt.
+async function combatCastOpening(actor,action){
+ if(!combatCanManage()||!globalThis.aleaOpenSpell||combatCannotAct(actor))return;
+ const fight=activeCombat.id,data=action.source_data,eg=Number(data.effect_grade);
+ const fv=Math.max(1,(Number(data.spell_fv)||10)-2*(eg-1)),spell=data.spell_name;
+ const path='combat_actions?id=eq.'+encodeURIComponent(action.id)+'&combat_id=eq.'+encodeURIComponent(fight);
+ const patch=(from,to)=>dbJson(path+'&status=eq.'+from+'&select=id',{
+  method:'PATCH',headers:{Prefer:'return=representation'},body:JSON.stringify({status:to,updated_at:new Date().toISOString()})
+ });
+ let claimed=false,paying=false;
+ try{
+  const object=await globalThis.aleaOpenSpell.verify(actor,action);
+  if(!object||activeCombat?.id!==fight||!combatIsActiveTurn(actor))throw Error('Välj ett synligt lås inom beröringsavstånd.');
+  if((await patch('planned','resolving'))?.length!==1)throw Error('Handlingen hanteras redan.');
+  claimed=true;action.status='resolving';
+  window.aleaAudio?.play('magic.cast');
+  const attempt=await combatExpertRoll(spell+' · '+actor.name_snapshot,fv,{kind:'magic',roller:actor});
+  const result={...attempt,fv,spell_name:spell,psy_cost:combatSpellActualPsyCost(action,attempt.outcome,eg)};
+  let die=null;
+  if(attempt.success){
+   result.barrier=await combatResolveBeskyddarePassage(actor,object,eg);
+   result.blocked_by_beskyddare=result.barrier.blocked;
+   if(object.sealed&&!result.barrier.blocked){
+    const roll=await combatRollDice([{qty:1,sides:20}],'Öppna mot Försegla',{kind:'resist',roller:actor});
+    die=Number(roll?.rolls?.[0]?.value);
+    if(!Number.isInteger(die)||die<1||die>20)throw Error('Ogiltigt motståndsslag.');
+   }
+  }
+  if(actor.current_psy!=null&&Number(actor.current_psy)<result.psy_cost)throw Error('Otillräcklig PSY för kastet.');
+  paying=true;
+  await combatPayForSpell(actor,result.psy_cost,action);
+  const erf=await combatAwardSpellErf(actor,action,attempt.outcome);
+  if(erf)result.erf=erf;
+  const receipt=()=>dbJson('rpc/resolve_open_spell',{method:'POST',body:JSON.stringify({
+   p_action:action.id,p_object:object.id,p_version:object.version,p_result:result,p_die:die
+  })});
+  // The RPC recognises the original action on retry. Never reroll or charge twice.
+  const resolved=await receipt().catch(()=>receipt());
+  action.status='resolved';action.result=resolved;
+  if(!attempt.success||result.blocked_by_beskyddare)window.aleaAudio?.spellResult(spell,attempt.outcome);
+  renderCombat();
+ }catch(e){
+  if(claimed&&!paying)await patch('resolving','planned').catch(()=>{});
+  alert('Öppna · '+e.message+(paying?' Kontrollera PSY och stridsloggen innan du fortsätter.':''));
+ }finally{
+  if(activeCombat?.id===fight)await loadActiveCombat(fight,{preserveSelectedTarget:true});
+ }
+}

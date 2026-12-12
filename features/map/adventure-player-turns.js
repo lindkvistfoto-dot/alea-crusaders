@@ -49,6 +49,12 @@ function playerHandlers(send){
       if(data?.action_key!=='spell_cast')return select(id,'spell_cast');
       if(!data.spell_prepared){combatActionMenuId=id;combatActionMenuKind='magic';renderCombat();return;}
       if(!data.casting_spell)return send(id,{kind:'prepare'});
+      if(data.magic_binding?.code==='spell_oppna'){
+        const action=current(id),actor=combatants.find(a=>a.id===id);
+        const object=globalThis.aleaOpenSpell?.selected(actor,action);
+        if(!object)return;
+        return send(id,{kind:'cast',action:action.id,object:object.id});
+      }
       const targeted=['status','damage','heal'].includes(data.magic_binding?.kind);
       return send(id,{kind:'cast',target:targeted?selected():null});
     },

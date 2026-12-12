@@ -272,7 +272,7 @@ function spellResult(name,outcome){
  window.aleaSoundboard?.broadcastCue?.(cue);
  return played
 }
-function play(cueKey,{volume=1}={}){
+function play(cueKey,{volume=1,generate}={}){
  const cue=cues.get(cueKey);
  if(cue?.category==='ambience'&&cueKey.startsWith('ambience.')&&
     !['ambience.thunder','ambience.door','ambience.ghost','ambience.battle'].includes(cueKey))return previewAmbience(cueKey);
@@ -281,6 +281,17 @@ function play(cueKey,{volume=1}={}){
  if(gain<=0)return false;
  unlock();
  const url=safeAssetUrl(cue.asset_path);
+ // The same mixer, mute and stop controls apply to procedural spell cues.
+ if(!url&&generate&&context?.state==='running'){
+  const samples=generate(),buffer=context.createBuffer(1,samples.length,24000);
+  buffer.copyToChannel(samples,0);
+  const node=context.createBufferSource(),amp=context.createGain();
+  const voice={pause:()=>node.stop()};
+  currentlyPlaying.add(voice);node.buffer=buffer;amp.gain.value=gain;
+  node.connect(amp);amp.connect(output);
+  node.onended=()=>{currentlyPlaying.delete(voice);node.disconnect();amp.disconnect()};
+  node.start();return true
+ }
  if(url){
   const sound=new Audio(url);
   sound.volume=clamp(gain);

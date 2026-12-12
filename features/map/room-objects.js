@@ -31,6 +31,39 @@ export function intersectsObjectStep(row,size,from,to){
   return enter<=leave;
 }
 
+// A position lock only protects editor transforms. Spell locks are opt-in.
+export function openingKind(d){
+  if(d?.object_type==='door'||/(dörr|port|lucka)(,| |$)/i.test(d?.name))return 'door';
+  if(['chest','box'].includes(d?.object_type)||/(kista|låda|skrin)(,| |$)/i.test(d?.name))return 'chest';
+  return null;
+}
+export function lockControl(host,row,d,save){
+  const kind=row.opening?.kind||openingKind(d);
+  if(!kind)return;
+  const label=document.createElement('label'),select=document.createElement('select');
+  const grade=row.opening?.grade;
+  label.textContent=kind==='door'?'Dörrens lås':'Lockets lås';
+  for(const [name,value] of [['Inget spellås',''],['Låst','0'],['Förseglad','1'],['Öppen','-1']])
+    select.add(new Option(name,value));
+  select.value=grade>0?'1':String(grade??'');
+  label.append(select);host.append(label);
+  select.onchange=()=>save(select.value===''?null:Number(select.value));
+  if(grade>0){
+    const value=document.createElement('input'),eg=document.createElement('label');
+    value.type='number';value.min=1;value.max=99;value.value=grade;
+    value.onchange=()=>{if(value.value&&value.reportValidity())save(Number(value.value));else value.value=grade;};
+    eg.textContent='Försegla · EG';eg.append(value);host.append(eg);
+  }
+  if(row.opening?.kind==='door'){
+    for(const input of host.querySelectorAll('input[type="checkbox"]')){
+      const field=input.dataset.flag||input.dataset.roomFlag;
+      if(['movement_blocking','light_blocking','earth_blocked'].includes(field)){
+        input.disabled=true;input.title='Dörrens lås styr passage och sikt.';
+      }
+    }
+  }
+}
+
 export function renderRoomObjects(host,rows,definition,change,{loaded,pending,error}){
   if(!host?.isConnected)return;
   const heading=document.createElement('h4');heading.textContent='Objekt i rummet';
@@ -55,6 +88,7 @@ export function renderRoomObjects(host,rows,definition,change,{loaded,pending,er
       if(field==='movement_blocking')control.title='Blockerar figurplacering på objektets yta';
       group.append(control);
     }
+    lockControl(group,row,definition(row.object_definition_id),n=>change(row.id,'opening_grade',n));
     content.append(group);
   }
   if(error||!rows.length){
