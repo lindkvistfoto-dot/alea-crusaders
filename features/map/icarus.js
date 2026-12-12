@@ -1,6 +1,7 @@
 // Keep the artwork inside the visible token. This preserves discovery clipping,
 // hit order, zoom and travel. Pixi bakes the two rims once per cutout and drives
 // their intensity. No per-frame texture downloads or independent map overlay.
+import {createSigil,sigilFrame} from './casting-sigil.js';
 import {autoDetectRenderer, Container, Rectangle, Sprite, Texture, Ticker} from 'pixi.js';
 
 const ns='http://www.w3.org/2000/svg',cache=new Map(),ticker=new Ticker();
@@ -23,15 +24,16 @@ async function bake(src){
  ctx.drawImage(img,0,0,w,h);
  ctx.globalCompositeOperation='source-in';ctx.fillStyle='white';ctx.fillRect(0,0,w,h);
  renderer??=autoDetectRenderer({preference:'webgl',backgroundAlpha:0,width:1,height:1});
- const gpu=await renderer,texture=Texture.from(canvas,true),pad=24;
+ const gpu=await renderer,texture=Texture.from(canvas,true),pad=32;
  try{
   return ['air','cast','both'].map(kind=>{
    const layer=new Container();
    const cast=kind!=='air',wide=kind==='both'?7:0;
-   // Dilate actual alpha in concentric rings. The outer violet rim remains
+   // Dilate actual alpha in concentric rings. The outer ice-blue rim remains
    // visible when the narrower blue one is drawn over it.
-   for(const [radius,alpha,tint] of [[16+wide,.045,cast?0x973bff:0x1289ff],
-     [8+wide,.13,cast?0xc471ff:0x28caff],[3.6+wide,.76,cast?0xefbcff:0xbaf5ff]]){
+   const halo=cast?[[24+wide,.017,0x127bff]]:[];
+   for(const [radius,alpha,tint] of [...halo,[16+wide,.045,cast?0x229fff:0x1289ff],
+     [8+wide,.13,cast?0x64d9ff:0x28caff],[3.6+wide,.76,cast?0xddfaff:0xbaf5ff]]){
     for(let i=0;i<32;i++){
      const copy=new Sprite(texture);
      copy.position.set(radius*Math.cos(tau*i/32),radius*Math.sin(tau*i/32));
@@ -52,15 +54,15 @@ function outline(s){
  if(!src)return;
  const x=+img.getAttribute('x'),y=+img.getAttribute('y'),w=+img.getAttribute('width'),h=+img.getAttribute('height');
  if(!w||!h)return;
- const shadow=(s.air||s.from?' drop-shadow(0 0 1.4px #72dfff)':'')+(s.cast?' drop-shadow(0 0 2px #db92ff)':'');
- img.style.filter=shadow;
+ const shadow=(s.air||s.from?' drop-shadow(0 0 1.4px #72dfff)':'')+(s.cast?' drop-shadow(0 0 2px #8de7ff)':'');
+ img.style.filter=shadow;s.fallback=img;
  if(!cache.has(src)){
   if(cache.size>=20)cache.delete(cache.keys().next().value);
   cache.set(src,bake(src).catch(()=>null));
  }
  cache.get(src).then(rims=>{
   if(!rims||!img.isConnected)return;
-  img.style.filter='';
+  img.style.filter='';s.fallback=null;
   for(const kind of ['cast','air']){
    if(kind==='cast'&&!s.cast)continue;
    if(kind==='air'&&!s.air&&!s.from)continue;
@@ -102,11 +104,7 @@ function mount(s,root){
   line:node('path',s.wind,{stroke:i%2?'#ffffff':'#abedff','stroke-width':1.05}),
   dust:node('circle',s.wind,{r:i%3===0 ? 1.25 : .85,fill:'#e5ffff'})
  }));
- if(s.cast){
-  const rune=node('g',s.fx,{transform:'translate(39 -34)','data-casting-rune':''});
-  rune.innerHTML='<path d="M0 -20 16 0 0 20 -16 0Z" fill="#221332" stroke="#e1aeff" stroke-width="2"/>'+
-   '<path d="M0 12V-12L8 -4 0 2 -8 -4 -3 -9M-6 7 0 4 6 7" fill="none" stroke="#fff1ff" stroke-width="2.5"/>';
- }
+ if(s.cast)s.paintSigil=createSigil(s.art,s.fx,s.fx.getAttribute('transform'),node);
  s.airRim=s.castRim=null;
  outline(s);
 }
@@ -122,7 +120,24 @@ function paint(s,now){
  s.art.setAttribute('transform','translate('+dx*s.size/50+' '+dy*s.size/50+')');
  s.fx.setAttribute('transform','translate('+(s.x+dx*s.size/50)+' '+(s.y+dy*s.size/50)+') scale('+s.size/50+')');
  if(s.airRim)s.airRim.style.opacity=lift*(still ? .94 : .69+.31*Math.cos(t*2.6));
- if(s.castRim)s.castRim.style.opacity=still ? .94 : .43+.57*Math.pow(.5+.5*Math.cos(t*4),2);
+ if(s.cast){
+  // A local claim can change the action before the next board refresh.
+  // Never wait for this short release to finish before rolling the spell.
+  if(s.pending&&s.pending.status!=='planned'){
+   s.released??=now;
+   if(s.pending.status==='cancelled')s.released=now-320;
+  }
+  const elapsed=s.released==null?0:now-s.released;
+  if(elapsed>=320||(still&&s.released!=null)){
+   s.cast=false;s.paintSigil(null);s.castRim?.remove();
+   if(s.fallback)s.fallback.style.filter=s.air?'drop-shadow(0 0 1.4px #72dfff)':'';
+  }else{
+   const frame=sigilFrame((now-s.started)/1000,s.ready==null?null:(now-s.ready)/1000,still,elapsed/1000);
+   s.paintSigil(frame);
+   if(s.castRim)s.castRim.style.opacity=frame.pulse;
+  }
+  if(!s.air&&!s.from)return s.cast&&!still;
+ }
  const end=still?1:clamp((age-.72)/.66);
  if(!s.air&&s.from&&end===1){
   s.from=0;s.anchor.remove();s.airRim?.remove();
@@ -162,7 +177,7 @@ function tick(){
 }
 ticker.add(tick);
 reduced.addEventListener('change',()=>{tick();ticker.start();});
-export function sync(body,id,effects,redraw,still=false){
+export function sync(body,id,effects,redraw,still=false,actions=[]){
  clearTimeout(expiry);
  const now=Date.now(),next=Math.min(...effects.filter(e=>e.status==='active').map(e=>Date.parse(e.expires_at)).filter(t=>t>now));
  if(Number.isFinite(next))expiry=setTimeout(redraw,Math.min(2147483647,next-now+15));
@@ -172,13 +187,31 @@ export function sync(body,id,effects,redraw,still=false){
   const old=fight===id?states.get(key):null,air=root.dataset.icarus==='air',cast=root.dataset.preparing==='1';
   const changed=old&&old.air!==air;
   const s={air,cast,still,last:changed?time:old?.last??time,elapsed:changed?0:old?.elapsed??5000,from:changed?old.lift:old?.from??Number(air)};
+  // The token is rebuilt on every board update. Keep a single timeline per
+  // action so neither a pan, a new SR nor a different active actor restarts it.
+  if(cast){
+   s.action=root.dataset.castingId;
+   const previous=old?.cast&&old.action===s.action?old:null;
+   s.started=previous?.started??time;
+   if(root.dataset.castingReady==='1')s.ready=previous?.ready??time;
+   s.pending=actions.find(a=>a.id===s.action);
+  }else if(old?.cast&&!still&&!reduced.matches){
+   const receipt=actions.find(a=>a.id===old.action);
+   if(receipt&&['resolving','resolved','pending'].includes(receipt.status)&&
+      (old.released==null||time-old.released<320)){
+    Object.assign(s,{cast:true,action:old.action,started:old.started,ready:old.ready,released:old.released??time});
+   }
+  }
   s.lift=Number(air);
-  if(!token.classList.contains('defeated')&&(air||cast||(!air&&s.from&&s.elapsed<1400))){
+  if(!token.classList.contains('defeated')&&(air||s.cast||(!air&&s.from&&s.elapsed<1400))){
    mount(s,root);paint(s,time);
   }
   visible.set(key,s);
  }
- states=visible;fight=id;tick();
+ states=visible;fight=id;
+ // Cap quiet preparation loops, preserving the original flight cadence.
+ ticker.maxFPS=[...visible.values()].some(s=>s.air||s.from)?0:30;
+ tick();
  if([...states.values()].some(s=>s.art))ticker.start();
 }
 window.aleaIcarus={sync};

@@ -95,8 +95,30 @@ module.exports=async({tables,spell,id})=>{
     await preview(false);await rejected();
     await zoom();await shot('ground');
     assert.equal(await gm.locator('[data-hero-class="lyra"]').count(),1);
+    const sigil=lyra+' [data-casting-rune]';
+    const wheel=view=>view.locator(sigil+' image').first().getAttribute('transform');
+    const pulse=view=>view.locator(lyra+' [data-rim="cast"]').evaluate(node=>node.style.opacity);
+    assert.equal(await gm.locator(sigil).count(),0);
     await cast();
+    await sync();
+    for(const view of [gm,p]){
+     await view.locator(lyra+' [data-rim="cast"]').waitFor({state:'attached',timeout:5000});
+     assert.equal(await view.locator(sigil).count(),1);
+     assert.equal(await view.locator(sigil).getAttribute('pointer-events'),'none');
+     assert.equal(await view.locator(lyra+' [data-casting-ready]').getAttribute('data-casting-ready'),'0');
+    }
+    const a1=await wheel(gm),mobile=await wheel(p),mobilePulse=await pulse(p);
+    await wait(420);
+    assert.notEqual(await wheel(gm),a1);
+    assert.equal(await wheel(p),mobile);
+    assert.equal(await pulse(p),mobilePulse);
+    await shot('preparing');
     tables.combat_instances[0].round_number=2;await sync();
+    for(const view of [gm,p]){
+     assert.equal(await view.locator(lyra+' [data-casting-ready]').getAttribute('data-casting-ready'),'1');
+     assert.equal(await view.locator(sigil).count(),1);
+    }
+    await wait(620);await shot('ready');
 
     await record('lift');
     // Select during an in-flight board read. The response must not
@@ -110,6 +132,10 @@ module.exports=async({tables,spell,id})=>{
     }),a);
     await click('.combat-confirm-magic');await done('cast');
     await wait(3000);await stop('lift');await shot('air');
+    for(const view of [gm,p]){
+     assert.equal(await view.locator(sigil).count(),0);
+     assert.equal(await view.locator(lyra+' [data-rim="cast"]').count(),0);
+    }
     assert.equal(tables.combatant_effects[0].effect_id,tables.rule_effects.find(d=>d.code==='spell_luftvag').id);
     await preview(true);
     await query("insert into combatant_effects values ($1,$2,$3,'active',1,null,null,null)",[f,a,tables.combatant_effects[0].effect_id]);
@@ -141,6 +167,8 @@ module.exports=async({tables,spell,id})=>{
     await record('travel');await click('.combat-row-move');await done('move');await wait(2000);await stop('travel');
     assert.equal(hero.q,1);assert.equal(JSON.stringify(tables.combat_actions),before);
     await click('.combat-cancel-spell');await click('#appConfirmOk');await done('cancelSpell');
+    await sync();
+    for(const view of [gm,p])assert.equal(await view.locator(sigil).count(),0);
     await record('land');
     await gm.evaluate(()=>combatRemoveEffect(combatActiveEffects[0].id));
     await wait(3000);await stop('land');await shot('landed');

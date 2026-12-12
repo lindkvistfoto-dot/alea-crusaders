@@ -5720,7 +5720,9 @@ function renderCombatMap(){
   const cast=combatChosenAction(c);
   const airborne=!defeated&&combatFlightCapabilities(c,true).flying;
   const preparing=!defeated&&combatPreparing(cast)&&(gm||cast.player_visible!==false);
-  visual='<g data-icarus="'+(airborne?'air':'ground')+'" data-preparing="'+Number(preparing)+'" data-x="'+cell.x+'" data-y="'+cell.y+'" data-size="'+g.size+'">'+visual+'</g>';
+  const castingAttrs=preparing?' data-casting-id="'+escAttr(cast.id)+'" data-casting-ready="'+
+   Number(Number(activeCombat.round_number)>=Number(cast.source_data.ready_round||1))+'"':'';
+  visual='<g data-icarus="'+(airborne?'air':'ground')+'" data-preparing="'+Number(preparing)+'"'+castingAttrs+' data-x="'+cell.x+'" data-y="'+cell.y+'" data-size="'+g.size+'">'+visual+'</g>';
   return '<g class="combat-token-group'+(turn?' active-turn':'')+planningClass+(defeated?' defeated':'')+'" data-token-id="'+escAttr(c.id)+'" onclick="combatTokenClick(event,\''+c.id+'\')" '+(isPlanning&&!defeated?'onpointerdown="combatMovementDragStart(event,\''+c.id+'\')"':'')+'>'+footprintVisual+turnHalo+visual+turnBadge+status+'<title>'+escAttr(c.name_snapshot)+(airborne?' · Luftburen':'')+(preparing?' · Förbereder magi':'')+(turn?' · på tur':'')+' · '+footprint.length+' hex'+targetTitle+(defeated?' · nedkämpad':'')+(isPlanning?' · dra för att planera förflyttning':'')+'</title></g>'
  }).join('');
  // Cues are rendered once, not repeated by map-layout or portrait refreshes.
@@ -8341,7 +8343,7 @@ function renderCombat(){
  globalThis.aleaJordvag?.sync(body,combatants);
  globalThis.aleaOpenSpell?.sync(body,activeCombat,combatActions,combatRuntimeGeometry());
  globalThis.aleaStoneWall?.sync(body,activeCombat.id,combatAreaEffects.filter(row=>combatAreaActive(row)),combatRuntimeGeometry());
- globalThis.aleaIcarus?.sync(body,activeCombat.id,combatActiveEffects,()=>renderCombat(),globalThis.aleaAdventureTacticalReadability?.still);
+ globalThis.aleaIcarus?.sync(body,activeCombat.id,combatActiveEffects,()=>renderCombat(),globalThis.aleaAdventureTacticalReadability?.still,combatActions);
  globalThis.aleaEld?.sync(body,activeCombat,combatants,combatLogRows,gm);
  renderCombatGmControls();
  requestAnimationFrame(()=>requestAnimationFrame(()=>{combatMapApplyView();combatPositionDiceLayer();combatAnimateCommittedMovement()}))
