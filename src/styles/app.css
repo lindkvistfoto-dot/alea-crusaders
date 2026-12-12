@@ -7475,6 +7475,13 @@ body:has(#home:not(.hidden)) #aleaSoundboard{display:none!important}
  stroke:#ffe39a;
  stroke-width:3;
 }
+/* Leave the turn badge and a gold edge around the caster, clear of the seal. */
+.combat-map-svg .combat-token-group:has([data-casting-rune]) .combat-active-turn-aura{
+ animation:none;opacity:.3;stroke-width:3;
+}
+.combat-map-svg .combat-token-group:has([data-casting-rune]) .combat-active-turn-outline{
+ stroke-width:1.35;stroke-opacity:.8;
+}
 .combat-map-svg .combat-active-turn-badge{
  pointer-events:none;
  filter:drop-shadow(0 2px 3px rgba(0,0,0,.9));
