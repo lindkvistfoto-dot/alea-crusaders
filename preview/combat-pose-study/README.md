@@ -1,0 +1,11 @@
+# ARCANE combat pose study
+
+Open `/preview/combat-pose-study/` in this branch's DEV preview. Choose a state, use number keys 1–5, or play the short comparison. Both sides use the same DEV sample, center points, ordinary base and saved equipment poses. This is a fixed synthetic scene, not a loaded encounter. Figure and effect layers are noninteractive and decorative. No production code, rules, database, actual character equipment or tactical grid was changed.
+
+## Asset audit and recommendation
+
+- DEV read-only audit found six active published actor-pose registry rows for four owners: four Standard, one one-handed sword, one sword-and-shield. Both weapon variants had the same image bytes as the same owner's Standard entry. No inspected active published race-variant rows for human, duck, orch, skeleton. Neither registry expresses live action stages such as swing, block, or spell release. Do not equate an equipment pose with an action pose.
+- Demo uses two approved/public HERMES DEV images and active high-angle base; individually verified fetched bytes and format (853 × 1280 WebP cutouts each, base 1280 × 1170). Stand-ins are clearly labeled, and failures show a silhouette/field marker. No private art is exported or copied into the repo.
+- Priority one: a real three-frame sword/shield sequence (ready, strike commitment, guard high), using one approved character reference, equipment signature and 80° camera; establish fixed foot anchor, hand placement and facing first. Staff/magic gets separate ready/gather/release. Frequent misses and enemy recoil can remain light visual signals before more new assets.
+- Integration recommendation: keep current owner → equipment pose → approved inherited race pose → standard behavior authoritative, and let presentation consume its resolved sprite. If adding distinct frame assets later, gate by same actor/equipment and anchor profile; abort late results on actor/turn changes. Never lift or slide the tactical base to imply movement. Keep 1-hex and unsupported footprints separate.
+- Current demo is DOM/CSS and independent of the Pixi hex study. They can share a semantic event contract, e.g. ready, turn-start, resolved attack, resolved parry, begin spell prep, without duplicate drawing, timers or interaction handlers. Pause on hiding and honor reduced-motion preferences.

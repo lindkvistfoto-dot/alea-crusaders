@@ -1,0 +1,71 @@
+:root{color-scheme:dark;--text:#f4e5cf;--muted:#c8b598;--brass:#d4a967;--lime:#c0d8a4;--panel:#1b1916;--line:#6b563b}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse at 42% 0%,#30271e,#141719 55%,#111315);color:var(--text);font:16px/1.5 system-ui,sans-serif}
+main{width:min(1120px,100%);margin:auto;padding:clamp(16px,4vw,36px)}
+header{border-bottom:1px solid var(--line);padding-bottom:18px;margin-bottom:16px}
+h1,h2{font-family:Georgia,serif;line-height:1.04;margin:0}
+h1{font-size:clamp(36px,6.6vw,66px);font-weight:500;letter-spacing:-.03em}
+h2{font-size:clamp(18px,2.4vw,26px);font-weight:600}
+p{margin:8px 0;color:var(--muted)}
+.eyebrow{letter-spacing:.18em;color:#e0b777;font-size:.73rem;font-weight:750;margin:0 0 7px}
+.toolbar{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:14px}
+#actions,.utility{display:flex;gap:6px;flex-wrap:wrap}
+.utility{align-items:center}.utility label{font-size:.875rem;display:flex;align-items:center;gap:5px;padding:0 6px;min-height:44px}
+button{color:var(--text);border:1px solid #816240;border-radius:6px;background:#28221c;padding:8px 11px;font:650 .83rem/1.15 system-ui;min-height:44px;cursor:pointer}
+button:hover,button[aria-pressed=true]{background:#4f3923;border-color:var(--brass)}
+button:focus-visible,input:focus-visible{outline:2px solid #f6d79d;outline-offset:3px}
+.comparison,.facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.pane{background:#1b1916;border:1px solid var(--line);border-radius:11px;overflow:hidden;padding:13px 12px 0}
+.pane.live{border-color:#a17b48}.pane h2,.pane p{margin-left:2px}
+.pane p{font-size:.87rem;margin-top:3px;margin-bottom:7px}
+.board{position:relative;isolation:isolate;width:100%;aspect-ratio:400/260;min-height:146px;overflow:hidden;container-type:inline-size;border-radius:7px;background:radial-gradient(ellipse at 50% 55%,#3b372d,#232722 68%,#14191a);border:1px solid #524735}
+.board::after{content:'';position:absolute;inset:0;pointer-events:none;z-index:3;box-shadow:inset 0 0 16px #0e1114bd}
+.field{position:absolute;width:100%;height:100%;inset:0;z-index:-1}
+.hex{fill:#4c493621;stroke:#8b7b575c;stroke-width:1.15}
+.footprint{fill:#66543345;stroke:#a6804c8f;stroke-width:1.4}
+.slot{position:absolute;width:15%;height:38%;transform:translateX(-50%);bottom:28%;z-index:2;display:grid;align-items:end;justify-items:center;pointer-events:none}
+.slot.foe{bottom:42%;z-index:1}
+.base,.sprite,.signal,.spark,.silhouette{grid-area:1/1;display:block;position:absolute;pointer-events:none}
+.base{width:100%;left:0;bottom:-6%;aspect-ratio:1;object-fit:contain;filter:drop-shadow(0 3px 4px #0b0c0b)}
+.sprite,.silhouette{width:100%;height:100%;bottom:4%;object-fit:contain;object-position:center bottom;transform-origin:50% 91%;filter:drop-shadow(0 2px 3px #0c0b08);}
+.sprite{z-index:2}.silhouette{z-index:1}.slot.has-sprite .silhouette{display:none}
+.signal{width:94%;aspect-ratio:1.34;bottom:5%;left:3%;border:1px solid transparent;border-radius:50%;z-index:1}
+.spark{position:absolute;bottom:39%;left:65%;width:26%;height:16%;border-radius:50%;opacity:0;z-index:3}
+.board[data-state=selected] .hero .signal{border-color:#f0c482;box-shadow:0 0 9px #f4ba6b88}
+.board[data-state=attack] .hero .signal{border-color:#f3be78;box-shadow:0 0 6px #ecaa62a8}
+.board[data-state=attack] .foe .signal{border-color:#f09f87;box-shadow:0 0 9px #e7836894}
+.board[data-state=parry] .hero .signal{border-color:#a7d6fa;box-shadow:0 0 9px #aad9f88a}
+.board[data-state=spell] .hero .signal{border-color:#d6b9ff;box-shadow:0 0 10px #be91f9b9}
+.board[data-state=parry] .hero .sprite,.board[data-state=parry] .hero .silhouette{filter:drop-shadow(0 0 3px #82c5f8)}
+.board[data-state=spell] .hero .sprite,.board[data-state=spell] .hero .silhouette{filter:drop-shadow(0 0 4px #c79cff)}
+.board.animate[data-state=selected] .hero :is(.sprite,.silhouette){animation:ready 560ms ease-out}
+.board.animate[data-state=attack] .hero :is(.sprite,.silhouette){animation:attack 430ms ease-out}
+.board.animate[data-state=attack] .foe :is(.sprite,.silhouette){animation:recoil 380ms 150ms ease-out}
+.board.animate[data-state=attack] .hero .spark{animation:impact 360ms 100ms ease-out}
+.board.animate[data-state=parry] .hero :is(.sprite,.silhouette){animation:guard 440ms ease-out}
+.board.animate[data-state=spell] .hero .signal{animation:channel 720ms ease-out}
+@keyframes ready{42%{transform:translateY(-3%) scaleY(1.025)}}
+@keyframes attack{25%{transform:translateX(-2%) rotate(-2deg)} 49%{transform:translateX(7%) rotate(5deg)} 100%{transform:none}}
+@keyframes recoil{27%{transform:translateX(5%) rotate(4deg)}}
+@keyframes guard{36%{transform:translateX(-3%) rotate(-3deg) scaleY(.96)}}
+@keyframes channel{35%{box-shadow:0 0 16px #c79cffcc}}
+@keyframes impact{40%{opacity:1;transform:translateX(10%);background:radial-gradient(ellipse,#f9df97,transparent 71%)}}
+aside{display:flex;gap:10px;align-items:baseline;margin:12px 0 16px;padding:9px 13px;border-radius:8px;border:1px solid #6f5637;background:#201b16}
+aside p{margin:0;font-size:.91rem}
+.chip{color:#f3ce8e;font-size:.78rem;white-space:nowrap;font-weight:750}
+.facts section{padding:10px 0}.facts h2{font-size:1.14rem}.facts p,.asset-status,footer{font-size:.84rem}
+.asset-status{color:var(--lime)}
+footer{color:#b4a58c;border-top:1px solid #5b4b37;padding-top:9px;margin-top:6px}
+@media(max-width:580px){.comparison{gap:7px}.pane{padding:7px 6px 0}.pane p{font-size:.72rem;min-height:2em}.board{aspect-ratio:10/9;min-height:124px}.field{width:130%;left:-15%}.slot{width:22%;bottom:29%;height:42%}.slot.foe{bottom:42%}.facts{grid-template-columns:1fr;gap:0}aside{align-items:flex-start}}
+@media(prefers-reduced-motion:reduce){.board *{animation:none!important}}
+
+/* Footprint center is a fixed map coordinate, not part of the animation. */
+.slot{top:69.6%;bottom:auto;transform:translate(-50%,-100%)}
+.slot.foe{top:51.9%;bottom:auto}
+.slot .base{bottom:0;transform:translateY(50%)}
+.slot :is(.sprite,.silhouette){bottom:0}
+.slot .signal{bottom:0;transform:translateY(50%)}
+@media(max-width:580px){.field{width:100%;left:0}}
+
+.slot .base,.slot .signal{width:80%;left:10%}
+@media(max-width:580px){.slot .base,.slot .signal{width:54%;left:23%}}
