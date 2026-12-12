@@ -47,7 +47,7 @@ function jRender(){
  jGet('journalConnection').textContent=online?'● Realtid ansluten':'↻ Synkroniserar';
 }
 async function jRefresh(){
- if(!jAuth())return;
+ if(!jAuth()||(window.aleaStepFrame&&!jState.visible))return;
  const id=jCampaign(),scope=jScope();
  if(scope!==jState.scope){
   // The same journal is reused between openings. Never carry private notes

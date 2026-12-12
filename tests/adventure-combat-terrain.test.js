@@ -54,6 +54,19 @@ it('applies the terrain check while selecting an alternate route rather than pai
   combatHexNeighbors:(q,r)=>[[q+1,r],[q-1,r],[q,r+1],[q,r-1],[q+1,r-1],[q-1,r+1]]};
  runInNewContext(source.slice(start,end),context);
  expect(context.combatMovementHexPath(actor,2,2)).toEqual({cost:2,path:[{q:1,r:3},{q:2,r:2}]});
+ // A detour cannot be submitted as a direct step through a wall.
+ context.aleaPlayerTurns={adjacentOnly:true};
+ expect(context.combatMovementHexPath(actor,2,2)).toBeNull();
+ cells[2].movement_mode='difficult';
+ expect(context.combatMovementHexPath(actor,1,3)).toEqual({cost:2,path:[{q:1,r:3}]});
+ context.aleaPlayerTurns={shortRoutes:true};
+ context.combatMovementAllowance=()=>10;
+ cells.push({key:'3,2'});
+ expect(context.combatMovementHexPath(actor,2,2)).toEqual({cost:3,path:[{q:1,r:3},{q:2,r:2}]});
+ expect(context.combatMovementHexPath(actor,3,2)).toBeNull();
+ delete context.aleaPlayerTurns;
+ delete cells[2].movement_mode;
+ expect(context.combatMovementHexPath(actor,2,2)?.cost).toBe(2);
  context.combatMovementAllowance=()=>1;
  expect(context.combatReachableHexes(actor).has('2,2')).toBe(false);
 });

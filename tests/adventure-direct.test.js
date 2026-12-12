@@ -73,3 +73,37 @@ it('ignores repeated damage IDs and delayed older turn markers',async()=>{
   reader.push({kind:'turn',cueId:'c',sentAt:100});
   expect(deliver.mock.calls.map(([e])=>e.cueId)).toEqual(['a','b']);
 });
+
+it('subscribes only on demand to the scoped signal row and ignores other users, fights and late revisions',async()=>{
+  const topics=[],removeChannel=vi.fn(async()=>{});
+  let user='a',token='jwt',receive;
+  class Client{
+    channel(topic){
+      topics.push(topic);
+      return {on:(type,opts,fn)=>{
+        if(type==='postgres_changes'){
+          expect(opts).toEqual({event:'UPDATE',schema:'public',table:'adventure_live_signals',filter:'encounter_id=eq.f'});
+          receive=fn;
+        }
+      },subscribe:()=>{}};
+    }
+    async setAuth(){}
+    removeChannel=removeChannel;
+    disconnect(){}
+  }
+  const cue=vi.fn(),signal=vi.fn();
+  const close=directChannel({url:'https://test',token:()=>token,user:()=>user,id:'f',receive:cue,Client});
+  try{
+    expect(topics).toEqual(['alea-cues:f:a']);
+    close.watchState(signal);close.watchState(signal);
+    await Promise.resolve();
+    expect(topics).toEqual(['alea-cues:f:a','encounter-state:f']);
+    const send=(n,id='f')=>receive({new:{encounter_id:id,state_revision:n}});
+    send('1');send(1,'other');send(2);
+    user='b';send(3);user='a';token='';send(4);token='jwt';
+    close();send(5);
+    expect(signal.mock.calls).toEqual([[2]]);
+    expect(cue).not.toHaveBeenCalled();
+    expect(removeChannel).toHaveBeenCalledTimes(2);
+  }finally{close();}
+});
