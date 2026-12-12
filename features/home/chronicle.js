@@ -290,6 +290,7 @@ function clearIssue() {
   grid.replaceChildren();
 }
 function refresh() {
+  if (window.aleaKandraCombatFrame) return;
   if (!login.classList.contains('hidden')) {
     resetReader();
     clearIssue();

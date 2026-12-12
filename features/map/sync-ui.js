@@ -3,10 +3,13 @@
  */
 import {createMapRealtime} from './realtime.js?v=0.34.95';
 import {kandraReads} from './kandra-reads.js';
+import {kandraLogin} from './kandra-login.js';
 
 if(window.parent===window&&window.ALEA_SUPABASE_CONFIG?.name==='development'){
- window.aleaKandraReads=kandraReads(()=>window.aleaKandraActive?.()&&supabaseSession?.user?.id
-  ? [centralRosterLoad,supabaseSession.user.id,centralCampaignRole].join('/') : null);
+ const scope=()=>window.aleaKandraActive?.()&&supabaseSession?.user?.id
+  ? [centralRosterLoad,supabaseSession.user.id,centralCampaignRole].join('/') : null;
+ window.aleaKandraReads=kandraReads(scope);
+ window.aleaKandraLogin=kandraLogin(scope,(...args)=>dbJson(...args));
 }
 
 let syncing=null,queued=false;
@@ -79,7 +82,7 @@ export async function reconcileCampaignMap(){
 const mapSync=createMapRealtime({
  getCampaign:()=>String(centralCampaignId||''),
  getToken:()=>String(supabaseSession?.access_token||''),
- isAuthenticated:()=>!window.aleaStepFrame&&Boolean(activeUser()&&supabaseSession?.access_token),
+ isAuthenticated:()=>!window.aleaKandraCombatFrame&&!window.aleaStepFrame&&Boolean(activeUser()&&supabaseSession?.access_token),
  supabaseUrl:SUPABASE_URL,
  publishableKey:SUPABASE_KEY,
  onRefresh:()=>{void window.aleaGather?.refresh();return reconcileCampaignMap();},

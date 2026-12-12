@@ -39,6 +39,23 @@ async function main() {
       const run = {role, metrics:{}, captures:[], assertions:[], errors:[]};
       report.runs.push(run);
       let apiCount=0,channels=0;
+      const checkStartup=process.env.ALEA_PROBE_STARTUP==='1';
+      const startup={host:0,embedded:0,loginRules:0,separateRules:0,extraReads:0};
+      if(checkStartup)page.on('request',req=>{
+        if(!req.url().startsWith(backend+'/rest/v1/'))return;
+        const endpoint=new URL(req.url()).pathname.slice('/rest/v1/'.length);
+        if(req.frame()===page.mainFrame()){
+          startup.host++;
+          if(endpoint==='rpc/kandra_login_rules')startup.loginRules++;
+          if(['rule_skills','rule_spells','rule_weapons','rule_combat_fumbles'].includes(endpoint))startup.separateRules++;
+        }else{
+          startup.embedded++;
+          if(endpoint==='rpc/read_gather_session'||(req.method()==='GET'&&[
+            'campaign_audio_state','campaign_audio_events','campaign_journal_entries','campaign_day_state',
+            'campaign_material_presentations','campaign_material_presentation_history','campaign_admin_archive'
+          ].includes(endpoint)))startup.extraReads++;
+        }
+      });
       page.on('request',r=>{if(r.url().startsWith(backend+'/rest/v1/'))apiCount++;});
       page.on('websocket',s=>{if(s.url().includes('/realtime/'))channels++;});
       page.on('requestfailed',req=>{const url=new URL(req.url());if(url.origin===backend&&run.errors.length<10&&req.failure()?.errorText!=='net::ERR_ABORTED')run.errors.push(url.pathname+' '+req.failure()?.errorText);});
@@ -125,6 +142,15 @@ async function main() {
           await capture(page,role+'-'+layout+'-strid',run);
         }
         run.assertions.push('prepared combat opened from the map picker');
+        if(checkStartup){
+          run.metrics.startup={...startup};
+          assert.equal(await frame.locator('body').evaluate(()=>window.aleaKandraCombatFrame),true);
+          assert.equal(startup.loginRules,1);
+          assert.equal(startup.separateRules,0);
+          assert.ok(startup.embedded>0);
+          assert.equal(startup.extraReads,0);
+          run.assertions.push('one rules request and host-owned campaign reads');
+        }
         // The combat layout hides the gallery picker. Leave the prepared encounter locally.
         await page.evaluate(()=>selectAdventureMap(campaignMaps.find(m=>m.name==='Barrikadgatan').id,{free:true}));
         await page.waitForFunction(()=>!document.querySelector('.adventure-encounter-frame')&&!adventureLoading);

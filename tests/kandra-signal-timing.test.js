@@ -134,3 +134,22 @@ it('never overlaps a slow sync or resumes after a stop during recovery',async()=
   await vi.advanceTimersByTimeAsync(6000);
   expect(read).toHaveBeenCalledTimes(2);
 });
+
+it.each([[true,20,48],[true,200,20],[false,20,200]])(
+  'keeps one unconditional read for a push during reconnect (fast=%s, elapsed=%i)',
+  async(fast,elapsed,remaining)=>{
+    let move=false;
+    const {read,stop}=await fixture(fast,()=>move);
+    setup.reconnect();
+    await vi.advanceTimersByTimeAsync(elapsed);
+    move=true;
+    setup.push({kind:'move',revision:11,previous:10});
+    await vi.advanceTimersByTimeAsync(remaining-1);
+    expect(read).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(read.mock.calls).toEqual([[null],[10]]);
+    await vi.advanceTimersByTimeAsync(240);
+    expect(read).toHaveBeenCalledTimes(2);
+    stop();
+  }
+);

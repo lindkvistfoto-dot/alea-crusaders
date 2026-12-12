@@ -112,7 +112,7 @@ async function recentEvents(){
  if(rows.length){const latest=Date.parse(rows[rows.length-1].created_at);if(Number.isFinite(latest))store.since=new Date(Math.max(Date.parse(store.since),latest-1000)).toISOString()}
 }
 const sync=createAudioRealtime({
- getCampaign:campaign,getToken:token,isAuthenticated:authenticated,
+ getCampaign:campaign,getToken:token,isAuthenticated:()=>!window.aleaKandraCombatFrame&&authenticated(),
  supabaseUrl:AUDIO_URL,publishableKey:AUDIO_KEY,
  onEvent:acceptEvent,onState:acceptState,
  onConnected:()=>{store.connected=true;snapshot();getState().catch(()=>{});recentEvents().catch(()=>{})},
@@ -259,13 +259,18 @@ async function checkSession(){
   store.locations=[];store.lastLocationLoad=0;store.seen.clear();
   store.since=new Date(Date.now()-2000).toISOString();store.lastPoll=0;store.connected=false;
   audio()?.setAmbience(null);snapshot();
-  try{if(scope){await audio()?.load();await getState()}}
+  try{
+   if(scope){
+    await audio()?.load();
+    if(!window.aleaKandraCombatFrame)await getState();
+   }
+  }
   catch(error){console.warn('Kunde inte läsa ljuddata',error)}
   finally{switching=false}
  }
  sync.tick();
  // Parent owns background listening. Keep the scope for outgoing cues.
- if(!scope||window.aleaStepFrame)return;
+ if(!scope||window.aleaKandraCombatFrame||window.aleaStepFrame)return;
  const now=Date.now(),interval=sync.connected()?25000:4000;
  if(now-store.lastPoll>=interval){
   store.lastPoll=now;

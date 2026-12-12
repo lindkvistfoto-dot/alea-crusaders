@@ -2,6 +2,7 @@
 import {readFile} from 'node:fs/promises';
 import {verifyLiveEncounter as openBoard} from './adventure-live-acceptance.mjs';
 import {matchFrame,prepareTurns} from './encounter-turn-probe.mjs';
+import {savedPosition} from './encounter-position-probe.mjs';
 import {stats} from './encounter-latency.mjs';
 
 export async function verifyLiveEncounter(browser,origin,fixture){
@@ -98,16 +99,12 @@ export async function verifyLiveEncounter(browser,origin,fixture){
         if(i===2&&!times.length)throw Error('Missing '+kind);
         const settle=new Promise(r=>setTimeout(r,pause));
         if(verifyMoves){
-          const observed=await Promise.all(players.map(async f=>{
-            try{
-              const handle=await f.waitForFunction(({move,start})=>{
-                const a=combatants.find(row=>row.id===move.id);
-                if(a?.q===move.q&&a.r===move.r&&Number(a.movement_remaining)===Number(move.movement_remaining)&&
-                   document.querySelector('[data-token-id="'+move.id+'"]'))return Date.now()-start;
-              },{move,start},{timeout:5500});
-              const ms=await handle.jsonValue();await handle.dispose();return ms;
-            }catch{return null;}
-          }));
+          const positions=await Promise.all(players.map(f=>savedPosition(f,move,start)));
+          const observed=positions.map(result=>result.confirmed);
+          if(timesForEvent.some(t=>t===null||t>300)||observed.includes(null)||process.env.ALEA_PROBE_TRACE==='1'){
+            console.log('Move timing',JSON.stringify({step:i+1,sent:new Date(start).toISOString(),
+              requestMs,frames:timesForEvent,positions}));
+          }
           if(observed.every(ms=>ms!==null)){
             confirmed.push(Math.max(...observed));
             if(compare){
@@ -117,7 +114,7 @@ export async function verifyLiveEncounter(browser,origin,fixture){
               if(mean(b)<mean(a))faster++;
             }
           }
-          else console.log('Missing saved position',i,observed);
+          else console.log('Saved position deadline missed at step',i+1,observed);
         }
         await settle;
         if(verifyMoves){

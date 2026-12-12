@@ -147,7 +147,7 @@ export function liveReader({read,deliver,reload,available,wake,ready=()=>true}){
 export function encounterStream({id,read,deliver,reload,available,token,url,key,user,status,ready,turn,decision,round,fastSignals=false,earlyMove}){
   // The push, log trigger and row signal often describe one transaction.
   // Never delay painting. Collapse only the subsequent authoritative reads.
-  let pending,timer,close,running=false,hint=false;
+  let pending,deadline,timer,close,running=false,hint=false;
   // A signal read also serves as the safety read. Never postpone the next
   // check by more than five seconds, even after errors or a hidden tab.
   function schedule(){
@@ -165,11 +165,21 @@ export function encounterStream({id,read,deliver,reload,available,token,url,key,
     if(signal&&reader.missingCue(signal)){
       clearTimeout(pending);
       flush();
-    }else if(!pending){
+    }else if(pending){
+      // A Kandra move can arrive inside the 220 ms safety/rejoin window.
+      // Keep the unconditional read, but never make it wait longer.
+      if(fastSignals&&earlyMove?.()&&deadline>performance.now()+48){
+        clearTimeout(pending);
+        deadline=performance.now()+48;
+        pending=setTimeout(flush,48);
+      }
+    }else{
       // When a board change arrives first, a player may have missed the
       // private cue. Only wait a few frames for sibling row notifications.
       // A confirmed Kandra push can fetch its board in that same window.
-      pending=setTimeout(flush,fastSignals&&(reader.boardAhead(signal)||earlyMove?.())?48:220);
+      const delay=fastSignals&&(reader.boardAhead(signal)||earlyMove?.())?48:220;
+      deadline=performance.now()+delay;
+      pending=setTimeout(flush,delay);
     }
   }
   const reader=liveReader({read:cursor=>{schedule();return read(cursor);},deliver,reload,available,ready,wake});

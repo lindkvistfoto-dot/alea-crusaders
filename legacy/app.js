@@ -112,9 +112,14 @@ async function enterApp(){
  window.aleaRefreshLocation?.restoreEarly?.();
  try{
   const bootstrap=encounterHost?.bootstrap?.(activeUser()?.id);
+  // The authenticated host owns campaign-wide listeners and the home page.
+  // An unverified frame must still load its own ordinary campaign context.
+  window.aleaKandraCombatFrame=Boolean(embeddedMap&&bootstrap?.campaign===KANDRA_CAMPAIGN&&
+    window.ALEA_SUPABASE_CONFIG?.name==='development');
   if(bootstrap)useAdventureEncounterBootstrap(bootstrap);else await loadCentralData();
   if(embeddedMap)campaignMaps=[embeddedMap];
-  await Promise.all([loadRuleSkills(),loadRuleMagicRegistry(),loadRuleEffects(),loadRuleProfessions(),loadRuleRaces(),loadRuleArmorRegistry(),loadRuleShields(),loadRuleWeapons(),loadRuleProjectileTypes(),loadRuleWeaponMaterials(),loadRuleCombatFumbles(),loadRuleSocialStands(),embeddedMap?null:loadCampaignMaps(false),window.aleaEquipmentCatalog?.load()]);
+  const start=()=>Promise.all([loadRuleSkills(),loadRuleMagicRegistry(),loadRuleEffects(),loadRuleProfessions(),loadRuleRaces(),loadRuleArmorRegistry(),loadRuleShields(),loadRuleWeapons(),loadRuleProjectileTypes(),loadRuleWeaponMaterials(),loadRuleCombatFumbles(),loadRuleSocialStands(),embeddedMap?null:loadCampaignMaps(false),window.aleaEquipmentCatalog?.load()]);
+  await (window.aleaKandraLogin?window.aleaKandraLogin.run(start):start());
   if(!embeddedMap)await loadCampaignDayState();
  }catch(e){
   console.error('Central data:',e);
@@ -224,6 +229,8 @@ async function submitGroupEnding(path,options){
  }
 }
 async function dbJson(path,options={}){
+ const rules=window.aleaKandraLogin?.read(path,options);
+ if(rules)return rules;
  const send=()=>authFetch('/rest/v1/'+path,{...options,headers:dbHeaders(options.headers||{})});
  const r=await (window.aleaKandraReads?window.aleaKandraReads(path,options,send):send());
  let text=await r.text(),data;
