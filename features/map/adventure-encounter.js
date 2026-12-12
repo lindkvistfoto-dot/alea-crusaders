@@ -499,7 +499,7 @@ export async function enterEmbeddedEncounter(){
   if(shortRoutes&&context.gm)window.aleaReadRouteBoard=readRouteBoard;
   const viewer=serverStep&&context.gm?gmStepViewer({
     travel,geometry:()=>combatRuntimeGeometry(),
-    available:canReadStep,
+    available:canReadStep,deciding:()=>shortRoutes&&turns.deciding,
     async changed(){
       const [fight]=await original('combat_instances?id=eq.'+context.id+'&select=updated_at',{headers});
       return fight&&fight.updated_at!==activeCombat?.updated_at;
@@ -507,7 +507,7 @@ export async function enterEmbeddedEncounter(){
     async load(){
       const current=activeCombat;
       const gmStepBoard=await readRouteBoard(current);
-      if(canReadStep()&&current===activeCombat)
+      if(canReadStep()&&current===activeCombat&&(!shortRoutes||!turns.deciding))
         await loadActiveCombat(context.id,{preserveSelectedTarget:true,gmStepBoard});
     }
   }):null;
@@ -525,7 +525,7 @@ export async function enterEmbeddedEncounter(){
   }
   const turns=installPlayerTurns(context,rpc,{
     warm:nearby?()=>requestAnimationFrame(warmNearby):null,
-    serverStep,shortRoutes,checkStep:viewer?.check,
+    serverStep,shortRoutes,checkStep:viewer?.check,waitForRender:shortRoutes?viewer?.waitForRender:null,
     confirmRoute(result,actor,command){
       if(!shortRoutes||context.gm||!context.presented||!readyForLive||document.hidden||
          result.revision<lastMotion||result.revision<=confirmedRevision)return false;

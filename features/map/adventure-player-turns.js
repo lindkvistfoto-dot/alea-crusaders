@@ -134,6 +134,10 @@ export function installPlayerTurns(context,rpc,socket){
     // Keep parent confirmation dialogs available while serialising local input.
     if(root)root.inert=true;
     try{
+      if(socket.waitForRender){
+        await socket.waitForRender();
+        if(!enabled()||!context.presented)return;
+      }
       await loadActiveCombat(id,{preserveSelectedTarget:true});
       if(!enabled()||activeCombat?.id!==id||localBusy)return;
       const decision=await call('claim',{ticket});
@@ -329,7 +333,16 @@ export function installPlayerTurns(context,rpc,socket){
     for(const name of Object.keys(playerHandlers(send))){
       const original=window[name];
       if(typeof original!=='function')continue;
-      window[name]=async(...args)=>{localBusy++;try{return await original(...args);}finally{localBusy--;}};
+      window[name]=async(...args)=>{
+        localBusy++;
+        try{
+          if(socket.waitForRender){
+            await socket.waitForRender();
+            if(!enabled()||!context.presented)return;
+          }
+          return await original(...args);
+        }finally{localBusy--;}
+      };
     }
   }
   function stop(){
@@ -337,6 +350,7 @@ export function installPlayerTurns(context,rpc,socket){
     clearInterval(timer);close?.();close=null;
   }
   const api={can,owns,paint,refresh,stop,keepOrigin:!gm&&socket.serverStep,adjacentOnly:!gm&&socket.serverStep&&!shortRoutes,shortRoutes,
+    get deciding(){return working||localBusy>0;},
     accept:next=>read(epoch,false,next),get version(){return state?.version;},get summons(){return state?.summons||[];},
     async other(actor){
       if(!gm)return window.chooseCombatPrimaryAction(actor,'other');

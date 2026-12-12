@@ -240,3 +240,26 @@ it('checks the saved checkpoint version before opening a new player turn',async(
     expect(poll).toHaveBeenCalledTimes(2);
   }finally{turns.stop();vi.unstubAllGlobals();}
 });
+
+it('finishes a GM render before the next decision and skips a competing background read',async()=>{
+  let done,deciding=false;
+  const load=vi.fn(()=>new Promise(resolve=>{done=resolve;}));
+  const viewer=gmStepViewer({available:()=>true,changed:async()=>true,deciding:()=>deciding,load});
+  const first=viewer.check();
+  await Promise.resolve();
+  deciding=true;
+  const choose=vi.fn();
+  const next=viewer.waitForRender().then(choose);
+  await viewer.check();
+  expect(choose).not.toHaveBeenCalled();
+  done();
+  await Promise.all([first,next]);
+  expect(choose).toHaveBeenCalledOnce();
+  await viewer.check();
+  expect(load).toHaveBeenCalledOnce();
+  deciding=false;
+  const racing=viewer.check();
+  deciding=true;
+  await racing;
+  expect(load).toHaveBeenCalledOnce();
+});
