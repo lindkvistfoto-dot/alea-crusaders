@@ -1,3 +1,5 @@
+import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
 import {attackDraft,defenseInProgress,submitHandoff,tempoTrial} from '../features/map/kandra-tempo.js';
 import {routeTrial} from '../features/map/kandra-step.js';
 import {it,expect,vi} from 'vitest';
@@ -376,4 +378,30 @@ it('bounds the post-finish read to one completed fight and keeps live subscripti
   expect((await readGmStepBoard(read,gm,fight,'completed')).fight.status).toBe('completed');
   expect(await readGmStepBoard(async()=>[board],gm,fight,'completed')).toBeNull();
   expect(await readGmStepBoard(async()=>[{...board,status:'completed',log:Array(60).fill({})}],gm,fight,'completed')).toBeNull();
+});
+
+it('stages both checkpoints for the first owner without exposing a half-written round',()=>{
+  const main=readFileSync(new URL('../src/main.js',import.meta.url),'utf8');
+  const current={...fight,round_number:4,settings:{position_scope:'battle',other:true},phase:'initiative',
+    initiative:{status:'pending'},active_actor_id:null,active_responder_id:null};
+  const globals={window:{aleaTempoFrame:true},combatCanManage:()=>true,activeCombat:current,combatLogRows:[{id:7}],
+    combatants:[{id:'a',visible_to_players:true,name_snapshot:'A',state:{initiative_rank:1}}]};
+  runInNewContext(main.slice(main.indexOf('const COMBAT_UNDO_CURRENT_KEY='),main.indexOf('async function combatUndoPersistSettings')),globals);
+  const previous={combat_id:'f',round_number:3,actor_id:'b',turn_start:true};
+  const initiative={order:['a'],results:[{rank:1}],status:'resolved'};
+  const stage=()=>globals.window.aleaStageRoundUndo(previous,initiative);
+  const finish=stage();
+  expect(finish([{id:12}],[{id:8}])).toMatchObject({
+    other:true,turn_undo_last:previous,turn_undo_current:{round_number:4,actor_id:'a',active_actor_id:'a',
+      phase:'movement',initiative,area_event_max_id:8,log_max_id:12}});
+  expect(globals.activeCombat.active_actor_id).toBeNull();
+  expect(finish([{id:11}],[]).turn_undo_current.area_event_max_id).toBe(0);
+  expect(()=>finish([],[])).toThrow();
+  globals.window.aleaTempoFrame=false;
+  expect(stage()).toBeNull();
+  globals.window.aleaTempoFrame=true;
+  current.settings.place_revision=1;
+  expect(stage()).toBeNull();
+  globals.activeCombat={...current};
+  expect(()=>finish([{id:12}],[])).toThrow();
 });

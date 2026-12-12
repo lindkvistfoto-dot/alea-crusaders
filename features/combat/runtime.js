@@ -837,7 +837,7 @@ function combatHideInitiativeLegend(){
  combatCancelInitiativeTransfer();
  const host=$('combatInitiativeLegend');if(host){host.classList.remove('show','resolved','transferring');host.querySelectorAll('.combat-initiative-chip').forEach(chip=>chip.style.visibility='')}
 }
-async function combatRollAndApplyInitiative(instanceId,{roundNumber=null}={}){
+async function combatRollAndApplyInitiative(instanceId,{roundNumber=null,previousTurn=null}={}){
  const initiativeRound=Math.max(1,Number(roundNumber??activeCombat?.round_number)||1);
  const entries=combatInitiativeEntries(combatants);
  if(!entries.length){
@@ -879,11 +879,6 @@ async function combatRollAndApplyInitiative(instanceId,{roundNumber=null}={}){
   method:'PATCH',headers:{'Prefer':'return=minimal'},
   body:JSON.stringify({sort_order:row.sort_order,state:row.state,updated_at:new Date().toISOString()})
  })));
- await dbJson('combat_instances?id=eq.'+encodeURIComponent(instanceId),{
-  method:'PATCH',headers:{'Prefer':'return=minimal'},
-  body:JSON.stringify({initiative,active_actor_id:firstActorId,phase:'movement',updated_at:new Date().toISOString()})
- });
-
  const logRows=initiative.results.map(result=>({
   combat_id:instanceId,campaign_id:centralCampaignId,round_number:initiativeRound,phase:'initiative',
   actor_id:result.combatant_id,target_id:null,event_type:'initiative',
@@ -891,6 +886,28 @@ async function combatRollAndApplyInitiative(instanceId,{roundNumber=null}={}){
   details:{rank:result.rank,smi:result.smi,die:result.die,total:result.total,color:result.color,formula:'SMI+1T10'},
   player_visible:true
  }));
+ const stage=previousTurn&&window.aleaTempoFrame&&window.aleaStageRoundUndo?.(previousTurn,initiative);
+ if(stage){
+  const [logs,areas]=await Promise.all([
+   dbJson('combat_log?select=id',{method:'POST',headers:{Prefer:'return=representation'},body:JSON.stringify(logRows)}),
+   dbJson('combat_area_events?combat_id=eq.'+encodeURIComponent(instanceId)+'&select=id&order=id.desc&limit=1')
+  ]);
+  const settings=stage(logs,areas);
+  const rows=await dbJson('combat_instances?id=eq.'+encodeURIComponent(instanceId)+
+   '&status=eq.active&phase=eq.initiative&round_number=eq.'+initiativeRound+
+   '&active_actor_id=is.null&active_responder_id=is.null&select=id',{
+    method:'PATCH',headers:{Prefer:'return=representation'},
+    body:JSON.stringify({initiative,active_actor_id:firstActorId,phase:'movement',settings,updated_at:new Date().toISOString()})
+   });
+  if(rows?.length!==1||rows[0].id!==instanceId)throw Error('Ronden har ändrats. Kontrollera initiativet.');
+  combatShowInitiativeLegend(entries,initiative);
+  return {checkpoint:true};
+ }
+ await dbJson('combat_instances?id=eq.'+encodeURIComponent(instanceId),{
+  method:'PATCH',headers:{'Prefer':'return=minimal'},
+  body:JSON.stringify({initiative,active_actor_id:firstActorId,phase:'movement',updated_at:new Date().toISOString()})
+ });
+
  if(logRows.length)await dbJson('combat_log',{method:'POST',headers:{'Prefer':'return=minimal'},body:JSON.stringify(logRows)});
  combatShowInitiativeLegend(entries,initiative)
 }
@@ -3224,8 +3241,11 @@ async function endCombatTurn(event,combatantId){
       activeCombat.round_number!==round||activeCombat.phase!=='initiative'||activeCombat.initiative?.status!=='pending'||
       activeCombat.active_actor_id!==null||activeCombat.active_responder_id!==null))
     throw Error('Ronden har ändrats. Kontrollera initiativet.');
-   await combatRollAndApplyInitiative(combatId,{roundNumber:round});
+   const advanced=gmStepBoard&&undoSnapshot
+    ?await combatRollAndApplyInitiative(combatId,{roundNumber:round,previousTurn:undoSnapshot})
+    :await combatRollAndApplyInitiative(combatId,{roundNumber:round});
    await loadActiveCombat(combatId);
+   if(advanced?.checkpoint)return;
    try{await window.combatUndoAfterTurnAdvanced?.(undoSnapshot)}catch(undoError){console.warn('Kunde inte uppdatera ångra-checkpoint efter turbyte',undoError)}
    return
   }
