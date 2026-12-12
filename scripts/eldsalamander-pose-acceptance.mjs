@@ -28,7 +28,8 @@ if(film)demo=await import('./salamander-preview.mjs').then(m=>m.fixture({actors,
 const token='[data-token-id="'+summon.id+'"]';
 async function open(gm,viewport){
  const recordVideo=demo&&!gm&&process.env.RECORD?{dir:film,size:viewport}:undefined;
- const context=await browser.newContext({viewport,recordVideo});
+ const mobile=viewport.width<600;
+ const context=await browser.newContext({viewport,recordVideo,isMobile:mobile,hasTouch:mobile,deviceScaleFactor:mobile?2.625:1});
  await context.routeWebSocket('**/*',socket=>socket.close());
  let cutoutRequests=0;
  await context.route('**/*',route=>{
@@ -141,7 +142,10 @@ async function checkFire(frame,count){
    const pose=layer.parentNode.querySelector('[data-summon-pose] image').getBoundingClientRect();
    const matrix=layer.getScreenCTM(),{x,y}=layer.viewBox.baseVal;
    const start=new DOMPoint(x,y).matrixTransform(matrix),end=new DOMPoint(x+1,y+1).matrixTransform(matrix);
+   // The atlas has .51 pose widths of headroom above the square cutout.
+   const centerY=start.y+(end.y-start.y)*(.51+.5)/1.6;
    return Math.abs(start.x-pose.x)<1&&Math.abs(end.x-pose.right)<1&&Math.abs((end.y-start.y)/pose.height-1.6*.84/1.06)<.01&&
+     Math.abs(centerY-(pose.y+pose.height/2))<1&&
      getComputedStyle(layer).pointerEvents==='none'&&layer.querySelector('image').getAttribute('href')===atlas.src;
   });
   return {lit,aligned,frame:layers[0].getAttribute('viewBox')};
@@ -228,6 +232,15 @@ try{
  await checkFire(p,1);
  await s.waitForFunction(()=>!document.querySelector('[data-summon-arrival],[data-summon-pose][mask]'));
  assert.equal(await p.locator('[data-summon-arrival]').count(),0);
+ // A nested SVG must retain its own viewport even without CSS dimensions.
+ await p.evaluate(()=>{
+  const fire=document.querySelector('[data-living-fire]');
+  for(const key of ['width','height','min-width','min-height'])fire.style.removeProperty(key);
+ });
+ for(const preset of ['large','near','medium','large']){
+  await p.evaluate(mode=>combatMapSetPreset(mode),preset);
+  await checkFire(p,1);
+ }
  assert.equal(await p.locator('[data-token-id="'+hidden.id+'"]').count(),0);
  fight.round_number=2;fight.active_actor_id=summon.id;
  await Promise.all([s,p].map(f=>f.evaluate(id=>loadActiveCombat(id),fight.id)));
