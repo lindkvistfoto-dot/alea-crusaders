@@ -174,7 +174,6 @@ it('starts, moves, pauses, resumes and ends a prepared battle without changing e
       vitals.indexOf('-- Kandra restores the original sheet values')));
     await db.exec(`update combat_instances set status='completed' where id='${played}';
       update combatants set current_kp=0,status='dead' where id='${playActors[1].id}';
-      insert into private.figure_vital_owner values ('${campaign}','${foe.id}','${playActors[1].id}');
       set role authenticated;`);
     const saveLineup=(revision,lineup)=>query('select save_adventure_battle_preparation_for_map($1,$2,$3,$4,$5)',
       [campaign,session,detail,revision,JSON.stringify(lineup)]);
