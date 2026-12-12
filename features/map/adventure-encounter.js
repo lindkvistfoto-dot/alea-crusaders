@@ -1001,7 +1001,8 @@ export async function enterEmbeddedEncounter(){
     };
     window.addEventListener('pagehide',()=>{refreshTimer=null;});
     const recover=()=>{if(readyForLive&&context.active){void stream.refresh();refreshBoard();}};
-    window.addEventListener('online',recover);
+    window.addEventListener('offline',()=>stream.offline());
+    window.addEventListener('online',()=>{stream.online();recover();});
     window.addEventListener('pageshow',e=>{if(e.persisted&&context.active)void resume();});
     document.addEventListener('visibilitychange',()=>{
       if(document.hidden){dice.clear();travel.clear();}

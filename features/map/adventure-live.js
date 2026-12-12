@@ -106,6 +106,7 @@ export function liveReader({read,deliver,reload,available,wake,ready=()=>true}){
     finally{if(current===generation)busy=false;}
   }
   return {refresh,
+    get reading(){return busy;},
     boardAhead(signal){
       return Number.isSafeInteger(cursor)&&Number.isSafeInteger(state)&&
         Number.isSafeInteger(signal?.revision)&&signal.revision>cursor&&
@@ -177,18 +178,49 @@ export function encounterStream({id,read,deliver,reload,available,token,url,key,
     supabaseUrl:url,publishableKey:key,signalTable:'adventure_live_signals',scopeColumn:'encounter_id',
     onRefresh:wake,onRevision:round||fastSignals?wake:undefined
   });
+  // HTTP often returns before the private inbox and row subscription.
+  // Bridge only an observed outage, without restarting either socket or
+  // replaying an action. Keep the ordinary cursor and frame deduplication.
+  let offline=false,owner,bridge,session=0,subscribed=false;
+  function cancelBridge(){
+    session++;
+    clearTimeout(bridge);
+  }
+  function channelStatus(value){
+    subscribed=value==='SUBSCRIBED';
+    if(subscribed)cancelBridge();
+    status?.(value);
+  }
   return {
+    offline(){
+      if(!running||!fastSignals)return;
+      cancelBridge();offline=true;subscribed=false;
+    },
+    online(){
+      if(!running||!offline)return;
+      offline=false;
+      const serial=session,until=Date.now()+5000;
+      let budget=12;
+      async function check(){
+        if(serial!==session||!running||subscribed||socket.connected()||!available()||
+           !owner||owner!==user?.()||!token()||Date.now()>=until)return;
+        if(!reader.reading&&!pending)await reader.refresh();
+        if(serial===session&&--budget>0)bridge=setTimeout(check,180);
+      }
+      bridge=setTimeout(check,350);
+    },
     async start(){
+      cancelBridge();offline=false;subscribed=false;owner=user?.();
       running=true;schedule();
       close?.();
-      if(user?.()&&token())try{
-        close=directChannel({url,key,token,user,id,status,turn,decision,round,receive:reader.push,reconcile:reader.refresh});
+      if(owner&&token())try{
+        close=directChannel({url,key,token,user,id,status:channelStatus,turn,decision,round,receive:reader.push,reconcile:reader.refresh});
       }catch{status?.('FALLBACK');}
       socket.start();
       await reader.start();
     },
     refresh:reader.refresh,
-    stop(){running=false;clearTimeout(pending);pending=null;hint=false;clearTimeout(timer);close?.();close=null;socket.stop();reader.stop();}
+    stop(){cancelBridge();running=false;clearTimeout(pending);pending=null;hint=false;clearTimeout(timer);close?.();close=null;socket.stop();reader.stop();}
   };
 }
 
