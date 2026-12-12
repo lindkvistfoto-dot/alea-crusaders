@@ -2,7 +2,7 @@ import {RealtimeClient} from '@supabase/realtime-js';
 
 // One private, receive-only inbox per account and encounter. PostgreSQL decides
 // who may see the cue. A socket failure must never disable the durable reader.
-export function directChannel({url,key,token,user,id,receive,reconcile,receipt,turn=()=>{},status=()=>{},Client=RealtimeClient}){
+export function directChannel({url,key,token,user,id,receive,reconcile,receipt,decision,round,turn=()=>{},status=()=>{},Client=RealtimeClient}){
   const owner=user(),topic='alea-cues:'+id+':'+owner;
   let closed=false,lastToken=token();
   const socket=new Client(url.replace(/^https:/,'wss:')+'/realtime/v1',{
@@ -14,6 +14,12 @@ export function directChannel({url,key,token,user,id,receive,reconcile,receipt,t
   });
   if(receipt)channel.on('broadcast',{event:'receipt'},({payload})=>{
     if(!closed&&user()===owner&&token()&&payload?.fight===id)receipt(payload);
+  });
+  if(round)channel.on('broadcast',{event:'kandra-round'},({payload})=>{
+    if(!closed&&user()===owner&&token()&&payload?.fight===id)round(payload);
+  });
+  if(decision)channel.on('broadcast',{event:'kandra-decision'},({payload})=>{
+    if(!closed&&user()===owner&&token()&&payload?.fight===id)decision(payload);
   });
   channel.on('broadcast',{event:'cue'},({payload})=>{
     if(!closed&&user()===owner&&token()&&payload?.fight===id)receive(payload);

@@ -51,6 +51,7 @@ export async function playDecision(fight,{actor:id,command:c,visible,owned}){
     return chooseCombatParry(id,c.action,c.key,c.consent??null);
   }
   requireChoice(combatIsActiveTurn(actor));
+  requireChoice(!globalThis.aleaPlayerTurns?.resolvingDefense?.());
   const action=combatChosenAction(actor),data=action?.source_data||{};
   requireChoice((action?.id??null)===c.action);
   if(c.kind==='end'){
@@ -68,6 +69,24 @@ export async function playDecision(fight,{actor:id,command:c,visible,owned}){
     requireChoice(await moveActiveCombatantToHex(c.q,c.r));return;
   }
   requireChoice(combatCanUseActionMenu(actor)&&(!action||!combatPrimaryActionIsSpent(action)));
+  if(c.kind==='attack'&&c.draft===true){
+    // Validate against the GM's own roster, even if a client supplies a
+    // forged key or a previously visible target. Never accept client stats.
+    requireChoice(window.aleaTempoFrame&&!action&&c.action===null&&actor.source_type==='character'&&
+      !combatShieldReactionUsed(actor)&&!combatDiceBusy&&visible.includes(c.target));
+    const target=combatants.find(row=>row.id===c.target);
+    const weapons=combatAttackWeaponOptions(actor,'auto');
+    requireChoice(target&&target!==actor&&target.visible_to_players===true&&weapons.length===1&&
+      combatWeaponCategory(weapons[0])==='melee'&&combatWeaponKey(weapons[0])===c.key&&
+      combatAttackTargetInfo(actor,target,weapons[0],'auto')?.mode==='melee');
+    const created=await chooseCombatPrimaryAction(id,'attack',{remote:true,confirmDraft:true});
+    requireChoice(created?.id&&combatChosenAction(actor)?.id===created.id&&combatCurrentAttackTargets().has(c.target));
+    combatSelectedTargetId=c.target;
+    await rollCombatAttack(id,c.target);
+    const resolved=combatChosenAction(actor);
+    requireChoice(resolved?.id===created.id&&resolved.status==='resolved'&&resolved.target_combatant_id===c.target);
+    return;
+  }
   if(c.kind==='select'){
     requireChoice(!data.casting_spell&&['attack','spell_cast','other','weapon_switch'].includes(c.key));
     requireChoice(c.key!=='weapon_switch'||actor.source_type==='character');

@@ -231,7 +231,7 @@ export function mountFrodo({
   render();return result;
  }
  function canWatch(){
-  return authenticated()&&doc().visibilityState!=='hidden'&&
+  return !win().aleaStepFrame&&authenticated()&&doc().visibilityState!=='hidden'&&
    el('loginScreen')?.classList?.contains('hidden');
  }
  function mount(){

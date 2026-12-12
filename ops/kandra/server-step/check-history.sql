@@ -1,0 +1,27 @@
+-- Read-only preflight for the isolated DEV operator history. These are
+-- fingerprints of the original applied statements, not product migrations.
+begin read only;
+select kandra.assert_dev(kandra.campaign());
+with expected(version,name,digest) as (
+  values
+    ('20261212071449','kandra_dev_isolated_step_trial','d77cdbcc324344ef0c65d1ec0f6fa31c'),
+    ('20261212080530','kandra_dev_step_profile','26226d48040b1ce751ab96a244758632'),
+    ('20261212090148','kandra_dev_short_routes','c0a9f83e59a348cfd8964dc39bd53e79'),
+    ('20261212095607','kandra_dev_turn_handoff','e149f6d7b499a7ac9849cc2fc5e46966'),
+    ('20261212103324','kandra_dev_player_decision','3e059d7413703d2b6b7810f957128d56'),
+    ('20261212104303','kandra_dev_player_board_receipt','461615b7a8e7b1fbd06d351e74c3bad3'),
+    ('20261212121248','kandra_dev_guard_decision','2b36083ce1e2ef1b2209ce7c3d107bc8'),
+    ('20261212125344','kandra_dev_two_actor_round','273263ebf025cde4349a062d9cb6a2e1')
+), installed as (
+  select version,name,md5(array_to_string(statements,E'\n')) digest
+    from supabase_migrations.schema_migrations
+    where left(name,11)='kandra_dev_' or version in (select version from expected)
+)
+select coalesce(e.version,i.version) as version,coalesce(e.name,i.name) as name,
+  case when e.version is null then 'unexpected'
+       when i.version is null then 'missing'
+       when (e.name,e.digest) is distinct from (i.name,i.digest) then 'changed'
+       else 'match' end as status
+from expected e full join installed i using(version)
+order by 1;
+rollback;

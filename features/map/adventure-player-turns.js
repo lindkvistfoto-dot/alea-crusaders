@@ -1,11 +1,16 @@
+import {nextRound,roundResult,guardHandoff} from './kandra-round.js';
+import {guardRoll,projectDecision} from './kandra-duel.js';
+import {submitRoll} from './kandra-roll.js';
+import {attackDraft,defenseInProgress,submitHandoff} from './kandra-tempo.js';
+import {adjacentPlan,submitStep,previewRoute,submitRoute,matchesRoute} from './kandra-step.js';
 import {directChannel} from './adventure-direct.js';
 import {playDecision,recordOther} from './adventure-turn-rules.js';
 
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 
 // Selection, panning, targeting and previews stay in this document. Only
-// explicit decisions go to the inbox. Ordinary SL commands keep their handlers.
-function playerHandlers(send){
+// explicit decisions leave the browser. Ordinary SL commands keep their handlers.
+function playerHandlers(send,serverStep=false,shortRoutes=false,draft=null){
   const selected=()=>combatants.find(a=>a.id===combatSelectedTargetId)?.id||null;
   const current=id=>combatChosenAction(combatants.find(a=>a.id===id));
   // Ask the owner before sending anything. The GM verifies the same pending
@@ -27,21 +32,28 @@ function playerHandlers(send){
     async commitCombatMovementPlan(){
       const plan=combatMovementPlan,actor=combatMovementPlanningActor();
       if(!plan||!actor||plan.cost<=0)return;
-      const {q,r,cost}=plan,route=combatMovementHexPath(actor,q,r);
+      const {q,r,cost}=plan,route=shortRoutes?previewRoute(actor,plan):serverStep?adjacentPlan(actor,plan):combatMovementHexPath(actor,q,r);
+      if(serverStep&&!route){alert(shortRoutes?'Välj en sammanhängande väg på ett eller två steg.':'DEV-provet gäller ett steg på marken från den sparade positionen.');return;}
       if(!route||route.cost!==cost||plan.overflight!==combatFlightCapabilities(actor,true).ignore_terrain)return;
       const path=route.path.map(h=>[h.q,h.r]);
       const cancel=route.earth>0?globalThis.aleaJordvag?.remember(actor,path):null;
       if(await send(actor.id,{kind:'move',q,r,cost,overflight:plan.overflight,path})){
-        combatMovementPlan=null;renderCombat();
+        if(combatMovementPlan){combatMovementPlan=null;renderCombat();}
       }else cancel?.();
     },
     combatAttackButton(_,id){
       combatMovementPlan=null;
-      if(current(id)?.action_type!=='attack')return select(id,'attack');
+      const actor=combatants.find(row=>row.id===id);
+      if(draft?.get(actor))return draft.confirm(actor,selected());
+      if(current(id)?.action_type!=='attack')return draft?.open(actor)||select(id,'attack');
       const target=selected();
       return send(id,target&&target!==id?{kind:'attack',target}:{kind:'cancelAttack'});
     },
-    rollCombatAttack:(id,target)=>send(id,{kind:'attack',target}),
+    rollCombatAttack(id,target){
+      const actor=combatants.find(row=>row.id===id);
+      if(draft?.get(actor))return draft.confirm(actor,target);
+      return send(id,{kind:'attack',target});
+    },
     chooseCombatAttackWeapon:(id,key)=>send(id,{kind:'weapon',key}),
     combatMagicButton(_,id){
       combatMovementPlan=null;
@@ -83,12 +95,26 @@ export function installPlayerTurns(context,rpc,socket){
   const {id,gm}=context;
   const call=(operation,args={})=>rpc('adventure_player_turn',{fight_id:id,operation,args});
   let state=null,started=false,timer,close,working=false,reading=null,again=false,message='',epoch=0;
-  let localBusy=0,loadedBoard=null;
+  let checkingTurn=0,localBusy=0,loadedBoard=null,wakeDecision=null,receiptEpoch=0;
+  const shortRoutes=Boolean(!gm&&socket.serverStep&&socket.shortRoutes);
+  function waitForDecision(){
+    return new Promise(resolve=>{
+      const done=()=>{clearTimeout(timer);wakeDecision=null;resolve();};
+      const timer=setTimeout(done,400);
+      wakeDecision=done;
+    });
+  }
   const enabled=()=>started&&context.active;
   const owns=actor=>Boolean(enabled()&&actor&&state?.owned.includes(actor.id)&&
     activeCombat?.id===id&&Number(activeCombat.round_number)===state.round);
-  const can=actor=>owns(actor)&&actor.id===state.active&&!state.busy&&!working;
-  const busy=()=>working||state?.busy;
+  const tempo=Boolean(socket.tempo&&socket.shortRoutes&&socket.serverStep);
+  const serverRolls=Boolean(tempo&&socket.serverRolls);
+  const pendingFumble=()=>serverRolls&&activeCombat?.id===id&&combatActions.some(a=>a.round_number===activeCombat.round_number&&
+    a.action_type==='attack'&&a.status==='resolved'&&a.result?.trial_fumble_pending===true);
+  const resolvingDefense=()=>tempo&&activeCombat?.id===id&&(pendingFumble()||defenseInProgress(combatActions,activeCombat.round_number));
+  const can=actor=>owns(actor)&&!resolvingDefense()&&actor.id===state.active&&!state.busy&&!working&&!checkingTurn;
+  const draft=tempo&&!gm?attackDraft({version:()=>state?.version,allowed:can,send}):null;
+  const busy=()=>working||checkingTurn>0||state?.busy;
   function paint(){
     const panel=document.querySelector('.combat-turn-panel');
     if(!panel)return;
@@ -101,8 +127,9 @@ export function installPlayerTurns(context,rpc,socket){
       panel.querySelector('.combat-turn-head')?.after(label);
     }
     const turn=reacting?'Din reaktion':parry||counter?'Inväntar försvar':
+      resolvingDefense()?'Försvar avgörs …':
       owns(actor)&&actor.id===state.active?'Din tur · '+actor.name_snapshot:'';
-    label.textContent=message||(gm?(working?'Genomför spelarens handling …':''):
+    label.textContent=pendingFumble()?'Fummel · pausa provet för SL:s fummeltabell.':message||(gm?(working?'Genomför spelarens handling …':''):
       !state?'Spelarstyrning saknar kontakt. SL kan fortfarande spela.':
       busy()?'Väntar på stridsvyn hos SL …':turn);
     label.hidden=!label.textContent;
@@ -123,6 +150,197 @@ export function installPlayerTurns(context,rpc,socket){
     const row=panel.querySelector('.combat-turn-actions');
     if(row)row.inert=Boolean(busy()||parry||counter||!can(actor));
   }
+  let lastDecision=null,handed=null,ending=false,priorTurn=null,projectedGuard=null;
+  const awaitingGuardBoard=()=>!!projectedGuard&&activeCombat===projectedGuard;
+  function showGuard(change){
+    if(working||localBusy||ending||combatMovementPlan||combatMovementCommitting||
+       combatDiceBusy||combatRoundClosePrompt||combatDefenseChoiceBusy||combatWeaponSwitchIsOpen()||
+       resolvingDefense()||combatPendingParryOpportunity()||combatPendingAntimagic()||
+       !guardHandoff(change,priorTurn,activeCombat,combatants))return false;
+    // The private turn receipt contains no undo data. Never copy the
+    // preceding actor's checkpoint to the new turn or invent a new one.
+    const settings={...activeCombat.settings};
+    delete settings.turn_undo_current;delete settings.turn_undo_last;
+    priorTurn=null;
+    handed=change;
+    activeCombat=projectedGuard={...activeCombat,settings,active_actor_id:change.active};
+    combatSelectedTargetId=null;combatCloseRowActionMenu();
+    message='';
+    renderDecision();paint();
+    // Only the RPC that rechecks this version under lock may run early.
+    // Replace the panel with all actions on the authorised board refresh.
+    const left=document.querySelector('#combatBody .combat-shell-live .combat-left-column');
+    if(left){
+      for(const button of left.querySelectorAll('button:not(.combat-row-end)'))button.disabled=true;
+      const end=left.querySelector('.combat-row-end');
+      if(end)end.dataset.gmReceipt='';
+    }
+    return true;
+  }
+  async function receiveRound(change){
+    if(!socket.rounds||!enabled()||!context.presented||document.hidden||!change||
+       activeCombat?.id!==id||change?.fight!==id)return;
+    if(gm){
+      if(change.round!==activeCombat.round_number||change.dice!==null||
+         (handed&&handed.version===change.version))return;
+      if(change.active===activeCombat.active_actor_id)return;
+      showGuard(change);
+      // A missing or mismatched receipt can only request a fresh GM read.
+      socket.syncGuard?.();
+      return;
+    }
+    if(change.round<activeCombat.round_number)return;
+    if(change.version===state?.version&&activeCombat.round_number===change.round)return;
+    // A pending network snapshot is fenced by receiptEpoch. An already
+    // applying board still needs to finish before the turn can advance.
+    const applying=()=>combatPlayerSyncBusy&&!window.aleaRouteProbe&&!socket.waitingForBoard?.();
+    if(applying()){
+      const generation=epoch;
+      try{await waitForBoard(generation);}catch{return;}
+      if(generation!==epoch||!enabled()||!context.presented||document.hidden||activeCombat?.id!==id||
+         change.round<=activeCombat.round_number)return;
+    }
+    const initiative=roundResult(change,activeCombat,combatants,state?.version);
+    if(!initiative||working||checkingTurn||state.busy||!state.owned.includes(change.active)||
+       state.active!==change.previous||combatMovementPlan||combatMovementCommitting||
+       applying()||resolvingDefense()){
+      socket.reload();void refresh();return;
+    }
+    receiptEpoch++;
+    state={...state,active:change.active,round:change.round,board:change.board,version:change.version};
+    loadedBoard=state.board+'/'+state.summons.join(',');
+    activeCombat={...activeCombat,round_number:change.round,active_actor_id:change.active,initiative};
+    for(const result of initiative.results){
+      const a=combatants.find(row=>row.id===result.combatant_id);
+      a.sort_order=result.rank-1;
+      a.movement_remaining=a.movement_max;
+      a.state={...a.state,initiative_rank:result.rank,initiative_total:result.total,initiative_roll:result.die};
+    }
+    if(combatIndicatorSnapshot?.id===id){
+      combatIndicatorSnapshot.round=change.round;
+      combatIndicatorSnapshot.finished.clear();
+      combatIndicatorSnapshot.floats.clear();
+    }
+    lastDecision=null;draft?.clear();combatSelectedTargetId=null;combatCloseRowActionMenu();
+    message='';
+    socket.revealInitiative(change.round,initiative.results);
+    renderCombat();paint();socket.warm?.();
+    // The durable reader still fetches the changed log and art on its signal.
+  }
+  async function endRound(actor,original,args){
+    if(ending||localBusy!==1||working||!combatCanEndTurn(actor))return;
+    const generation=epoch,round=activeCombat.round_number;
+    const current=()=>enabled()&&epoch===generation&&activeCombat?.id===id;
+    ending=true;
+    const button=args[0]?.currentTarget;
+    if(button?.matches?.('.combat-row-end')){
+      button.disabled=true;
+      button.setAttribute('aria-busy','true');
+    }
+    try{
+      const projected=awaitingGuardBoard();
+      const cached=handed?.round===round&&handed.active===actor.id&&handed.previous===activeCombat.initiative?.order?.[0];
+      const version=cached?handed.version:(await call('state')).version;
+      handed=null;
+      if(!current()||!context.presented||!version||activeCombat.round_number!==round||combatActiveActor()?.id!==actor.id)return;
+      const change=await nextRound(rpc,id,actor.id,version);
+      if(!current()||activeCombat.round_number!==round||combatActiveActor()?.id!==actor.id)return;
+      // Only a definitive refusal before any write may use the old path.
+      if(!change){
+        await socket.waitForRender?.();
+        if(projected&&current())await loadActiveCombat(id);
+        if(current()&&activeCombat.round_number===round&&combatActiveActor()?.id===actor.id&&
+           (!projected||activeCombat.settings?.turn_undo_current?.actor_id===actor.id))return await original(...args);
+        return;
+      }
+      const initiative=roundResult(change,activeCombat,combatants,version);
+      priorTurn=initiative?change:null;
+      if(initiative)socket.revealInitiative(change.round,initiative.results);
+      // The new undo checkpoint belongs only to the GM. Read it under the
+      // GM's own policy, independently of the player's private receipt.
+      const expected=round+1;
+      // A server decision may overtake an older authorised read. Fetch
+      // concurrently, but never let two loaders reset the GM roster.
+      const [board]=await Promise.all([window.aleaReadRouteBoard(activeCombat,'resolved'),socket.waitForRender?.()]);
+      if(!current()||activeCombat.round_number>expected)return;
+      await loadActiveCombat(id,{gmStepBoard:board?.fight?.round_number===expected?board:null});
+    }catch{
+      if(!current())return;
+      await socket.waitForRender?.();
+      if(!current())return;
+      message='Kontrollera rondbytet i loggen. Inget slag skickas om.';
+      try{await loadActiveCombat(id,{gmStepBoard:null});}finally{paint();}
+    }finally{
+      ending=false;
+      if(button?.isConnected&&button.getAttribute('aria-busy')==='true'){
+        button.removeAttribute('aria-busy');
+        button.disabled=!combatCanEndTurn(actor);
+      }
+    }
+  }
+  // A committed duel decision without damage changes only the controls.
+  // Leave the map and its animations in place until the log reconciles.
+  function renderDecision(){
+    const left=document.querySelector('#combatBody .combat-shell-live .combat-left-column');
+    if(!left||combatMovementPlan||combatActionMenuId||combatPendingAntimagic()||
+       activeCombat?.id!==id||activeCombat.status!=='active')return renderCombat();
+    left.innerHTML=combatTurnPanelHtml()+'<div id="combatActionPanel">'+combatAttackPanelHtml()+'</div>';
+    window.aleaRoundGallery?.apply?.();
+    void window.aleaHitFigures?.hydrate?.(left);
+  }
+  function applyDecision(change,local=false){
+    if(!socket.duel||!enabled()||!context.presented||document.hidden||activeCombat?.id!==id||
+       working||checkingTurn||(!local&&localBusy)||combatMovementCommitting||combatMovementPlan||
+       (!gm&&(state?.busy||combatPlayerSyncBusy&&!window.aleaRouteProbe)))return false;
+    const projected=projectDecision(change,{fight:activeCombat,actors:combatants,actions:combatActions,
+      gm,version:state?.version,owned:state?.owned});
+    if(!projected)return false;
+    const {actions,unit,loss,hp}=projected;
+    combatActions=actions;
+    if(loss){
+      unit.current_kp=hp;
+      if(!hp)unit.status='dead';
+      const snap=combatIndicatorSnapshot;
+      if(snap?.id===id&&!snap.seen.has(change.lossId)){
+        snap.seen.add(change.lossId);
+        snap.damage.set(unit.id,(snap.damage.get(unit.id)||0)+loss);
+        if(!snap.previewed.delete(change.lossId))snap.floats.set(unit.id,[loss]);
+      }
+    }
+    lastDecision=change;
+    if(gm&&socket.rounds)priorTurn=change;
+    if(!gm){
+      receiptEpoch++;
+      state={...state,version:change.version,board:change.board};
+      loadedBoard=state.board+'/'+state.summons.join(',');
+    }
+    message='';
+    socket.showRoll({kind:'dice',fight:id,actor:change.actor,target:change.target,data:change.cue});
+    if(loss)renderCombat();
+    else renderDecision();
+    paint();
+    return true;
+  }
+  async function guard(opportunity){
+    const generation=epoch;
+    try{
+      const cached=lastDecision?.cue.trialRoll===opportunity.attack.id?lastDecision.version:null;
+      const version=cached||(await call('state')).version;
+      if(!enabled()||generation!==epoch||activeCombat?.id!==id||!version||
+          combatPendingParryOpportunity()?.attack.id!==opportunity.attack.id)return;
+      const change=await guardRoll(rpc,id,opportunity,version);
+      await socket.waitForRender?.();
+      if(!enabled()||generation!==epoch||activeCombat?.id!==id)return;
+      if(!applyDecision(change,true))await loadActiveCombat(id,{preserveSelectedTarget:true});
+      else socket.afterGuard();
+    }catch{
+      if(!enabled()||generation!==epoch||activeCombat?.id!==id)return;
+      await socket.waitForRender?.();
+      if(!enabled()||generation!==epoch||activeCombat?.id!==id)return;
+      message='Kontrollera försvaret i loggen. Inget slag skickas om.';
+      try{await loadActiveCombat(id,{preserveSelectedTarget:true});}finally{paint();}
+    }
+  }
   async function handle(ticket){
     if(working||localBusy||combatDiceBusy||combatMovementCommitting||combatRoundClosePrompt||
        combatWeaponSwitchIsOpen()||combatDefenseChoiceBusy||!context.presented)return;
@@ -132,6 +350,10 @@ export function installPlayerTurns(context,rpc,socket){
     // Keep parent confirmation dialogs available while serialising local input.
     if(root)root.inert=true;
     try{
+      if(socket.waitForRender){
+        await socket.waitForRender();
+        if(!enabled()||!context.presented)return;
+      }
       await loadActiveCombat(id,{preserveSelectedTarget:true});
       if(!enabled()||activeCombat?.id!==id||localBusy)return;
       const decision=await call('claim',{ticket});
@@ -155,18 +377,41 @@ export function installPlayerTurns(context,rpc,socket){
       paint();
     }
   }
+  async function waitForBoard(generation){
+    const until=Date.now()+6500;
+    while(generation===epoch&&enabled()&&combatPlayerSyncBusy&&Date.now()<until)await delay(16);
+    if(generation!==epoch||!enabled()||combatPlayerSyncBusy)throw Error('Stridsvyn uppdateras fortfarande.');
+  }
   async function read(generation,initial=false,supplied){
+    const beforeReceipt=receiptEpoch;
+    // The test host can outlive a closed encounter. Do not query a turn
+    // after its board disappears, or while the GM is saving the report.
+    // The initial player read deliberately runs before the first board.
+    if(socket.duel&&!initial&&!supplied&&(activeCombat?.id!==id||activeCombat.status!=='active'||
+       (gm&&typeof combatStopBusy!=='undefined'&&combatStopBusy)))return;
     try{
       if(gm){
         if(!context.presented||working||localBusy)return;
         const {ticket}=await call('watch');
-        if(enabled()&&generation===epoch&&ticket)await handle(ticket);
+        if(enabled()&&generation===epoch){
+          if(ticket)await handle(ticket);
+          else await socket.checkStep?.();
+        }
         return;
       }
       const next=supplied||await call('state');
+      if(beforeReceipt!==receiptEpoch||checkingTurn)return;
       if(!next?.version||!Array.isArray(next.owned)||!Array.isArray(next.summons))throw Error('Stridsdata saknas.');
       if(!enabled()||generation!==epoch)return;
+      // A signal can wake a pending decision. Its board still needs to be
+      // read before the player can use a newly confirmed action.
+      if(supplied&&shortRoutes&&working){
+        if(!next.busy&&next.ticket===state?.ticket)wakeDecision?.();
+        return;
+      }
       const before=state;
+      const handoff=shortRoutes&&!initial&&!working&&!next.busy&&next.owned.includes(next.active)&&
+        (before?.active!==next.active||before?.round!==next.round);
       state=next;
       const key=next.board+'/'+next.summons.join(',');
       if(initial){loadedBoard=key;return;}
@@ -175,16 +420,37 @@ export function installPlayerTurns(context,rpc,socket){
         // Read a complete board once after the GM's last write. Never mark
         // intermediate states seen just because a dice or motion cue arrived.
         message='';
-        if(supplied){socket.reload();loadedBoard=key;}
+        if(handoff){
+          // The GM can still be saving the turn checkpoint after initiative.
+          // Recheck the version after the board, never replay a rejected choice.
+          checkingTurn++;paint();
+          try{
+            await combatPollPlayerView(true);
+            await waitForBoard(generation);
+            const fresh=await call('state');
+            if(!enabled()||generation!==epoch||state!==next)return;
+            if(!fresh?.version||!Array.isArray(fresh.owned)||!Array.isArray(fresh.summons))throw Error('Stridsdata saknas.');
+            state=fresh;
+            if(fresh.board!==next.board){
+              await combatPollPlayerView(true);
+              await waitForBoard(generation);
+            }
+            receiptEpoch++;
+            loadedBoard=fresh.board+'/'+fresh.summons.join(',');
+          }finally{if(generation===epoch)checkingTurn--;}
+        }else if(supplied){socket.reload();loadedBoard=key;}
         else await combatPollPlayerView(true);
-        if(!document.hidden&&activeCombat?.id===id&&!combatPlayerSyncBusy)loadedBoard=key;
+        if(!handoff&&!document.hidden&&activeCombat?.id===id&&!combatPlayerSyncBusy)loadedBoard=key;
       }
+      if(handoff)socket.warm?.();
       if(changed||before?.busy!==next.busy||String(before?.owned)!==String(next.owned))renderCombat();
       paint();
     }catch{
-      if(generation!==epoch)return;
+      if(generation!==epoch||beforeReceipt!==receiptEpoch)return;
       state=null;
       if(!gm&&!initial&&activeCombat?.id===id){renderCombat();paint();}
+    }finally{
+      if(generation===epoch&&wakeDecision&&state&&!state.busy)wakeDecision();
     }
   }
   function refresh(initial=false){
@@ -204,14 +470,104 @@ export function installPlayerTurns(context,rpc,socket){
     if(command.kind==='select'&&command.key==='other'&&/[<>]/.test(command.note)){
       message='Skriv handlingen utan vinkelparenteser.';paint();return false;
     }
+    if(tempo&&command.kind==='end'&&!combatCanEndTurn(who))return false;
+    draft?.clear();
     const action=combatChosenAction(who)?.id??null;
     const generation=epoch,version=state.version;
+    let renderedRoll=false;
     working=true;message='';paint();
     try{
+      if(serverRolls&&who.source_type==='character'&&
+         (command.kind==='attack'&&command.draft===true||command.kind==='parry'&&command.consent==null&&command.key?.startsWith('weapon:'))){
+        const pending=command.kind==='parry'?combatPendingParryOpportunity():null;
+        const opponent=pending?.attacker.id??command.target;
+        if(command.kind==='parry'&&(pending?.defender.id!==actor||pending.attack.id!==command.action))return false;
+        message='Servern kontrollerar slaget …';paint();
+        const view=socket.rollView?.();
+        const reply=await submitRoll(rpc,id,actor,opponent,version,command,view);
+        if(!enabled()||epoch!==generation||activeCombat?.id!==id)return false;
+        message='';
+        if(!reply){await refresh();return false;}
+        if(reply.turn.round===activeCombat.round_number&&reply.turn.active===activeCombat.active_actor_id){
+          socket.showRoll({kind:'dice',fight:id,actor,target:opponent,data:reply.cue});
+        }
+        // A roll can change eligibility, health and pending reactions.
+        // Never unlock based on a presentation cue alone.
+        combatSelectedTargetId=null;combatCloseRowActionMenu();
+        if(state?.version===version){
+          receiptEpoch++;
+          state=reply.turn;
+          if(view)await socket.readRoll(reply,view);
+          else await combatPollPlayerView(true);
+          await waitForBoard(generation);
+          if(state===reply.turn&&combatActions.some(a=>a.id===reply.cue.trialRoll)){
+            loadedBoard=state.board+'/'+state.summons.join(',');
+            // The authorised loader already drew the entire board while
+            // input was locked. Only the controls have to be unlocked.
+            renderedRoll=socket.duel;
+          }else await refresh();
+        }else await refresh();
+        return enabled()&&epoch===generation;
+      }
+      if(tempo&&command.kind==='end'&&who.source_type==='character'){
+        message='Avslutar turen …';paint();
+        const reply=await submitHandoff(rpc,id,actor,version);
+        if(!enabled()||generation!==epoch)return false;
+        message='';
+        if(reply){
+          if(!reply.repeated&&state?.version===version&&reply.turn.round===activeCombat?.round_number&&
+             activeCombat?.id===id&&activeCombat.active_actor_id===actor&&
+             combatants.some(a=>a.id===reply.turn.active&&a.visible_to_players!==false)){
+            receiptEpoch++;
+            state=reply.turn;
+            if(socket.rounds)loadedBoard=state.board+'/'+state.summons.join(',');
+            activeCombat.active_actor_id=state.active;
+            combatSelectedTargetId=null;combatCloseRowActionMenu();
+            // The durable reader already follows this write. A second
+            // immediate read would race the private next-round receipt.
+            if(!socket.rounds)socket.reload();
+            return true;
+          }
+          await refresh();
+          return false;
+        }
+        if(state?.version!==version)return false;
+      }
+      if(socket.serverStep&&command.kind==='move'){
+        message='Servern kontrollerar steget …';paint();
+        if(shortRoutes){
+          const result=await submitRoute(rpc,id,who,version,command);
+          if(!enabled()||generation!==epoch)return false;
+          if(state?.version===version&&activeCombat?.id===id&&combatActiveActor()===who&&
+             (!combatPlayerSyncBusy||window.aleaRouteProbe===true)&&
+             matchesRoute(result,who,command,activeCombat.round_number)&&socket.confirmRoute(result,who,command)){
+            receiptEpoch++;
+            state=result.turn;
+            loadedBoard=state.board+'/'+state.summons.join(',');
+            Object.assign(who,{q:result.q,r:result.r,movement_remaining:result.remaining});
+            combatMovementPlan=null;message='';socket.warm?.();
+            return true;
+          }
+        }else await submitStep(rpc,id,who,version,command);
+        // The receipt confirms a committed step. Refresh while liveTravel
+        // keeps the same animation timeline across board replacements.
+        if(!enabled()||generation!==epoch)return false;
+        message='';await refresh();
+        if(shortRoutes){
+          await waitForBoard(generation);
+          const current=combatActiveActor();
+          if(current?.id===actor&&(current.q!==command.q||current.r!==command.r)){
+            state=null;
+            throw Error('Steget behöver kontrolleras. Läs in striden igen.');
+          }
+        }
+        return enabled()&&generation===epoch;
+      }
       const {ticket}=await call('send',{actor,version,command:{action,...command}});
       const deadline=Date.now()+125000;
+      let poll=true;
       do{
-        await refresh();
+        if(poll)await refresh();
         if(!enabled()||generation!==epoch)return false;
         if(!state||state.ticket!==ticket)throw Error('Kontrollera stridsloggen innan du försöker igen.');
         if(state.result==='done'){
@@ -223,7 +579,10 @@ export function installPlayerTurns(context,rpc,socket){
         }
         if(state.result==='expired')throw Error('Tiden gick ut. Be SL öppna stridsvyn och kontrollera loggen.');
         if(state.result==='failed')throw Error('Handlingen kunde inte bekräftas. Kontrollera tur, mål och stridslogg.');
-        await delay(400);
+        if(shortRoutes){
+          await waitForDecision();
+          poll=state?.ticket!==ticket||state.busy||!['done','failed','expired'].includes(state.result);
+        }else await delay(400);
       }while(Date.now()<deadline);
       throw Error('Svar saknas. Kontrollera stridsloggen med SL.');
     }catch(error){
@@ -232,11 +591,15 @@ export function installPlayerTurns(context,rpc,socket){
       return false;
     }finally{
       working=false;
-      if(enabled()){renderCombat();paint();}
+      if(enabled()){
+        if(renderedRoll)renderDecision();
+        else renderCombat();
+        paint();
+      }
     }
   }
   if(!gm){
-    const handlers=playerHandlers(send);
+    const handlers=playerHandlers(send,socket.serverStep,shortRoutes,draft);
     // These are classic-script globals in the dedicated encounter iframe.
     Object.assign(window,handlers);
     window.chooseCombatPrimaryAction=async(actor,key)=>{
@@ -254,16 +617,54 @@ export function installPlayerTurns(context,rpc,socket){
     for(const name of Object.keys(playerHandlers(send))){
       const original=window[name];
       if(typeof original!=='function')continue;
-      window[name]=async(...args)=>{localBusy++;try{return await original(...args);}finally{localBusy--;}};
+      window[name]=async(...args)=>{
+        localBusy++;
+        try{
+          // An already versioned round or defence request can overtake
+          // a background read. Only the server may accept it under lock.
+          const roundEnd=socket.rounds&&name==='endCombatTurn'&&handed&&handed.active===args[1]&&
+            handed.round===activeCombat?.round_number&&combatActiveActor()?.id===args[1]&&
+            combatActiveActor()?.source_type==='monster'&&activeCombat.initiative?.order?.length===2&&
+            activeCombat.initiative.order[1]===args[1]&&!combatAllEnemiesDefeated(combatants);
+          const priorityGuard=socket.duel&&name==='chooseCombatParry'&&args[2]==='weapon:npc-weapon-0'&&
+            lastDecision?.next==='defend'&&lastDecision.cue.trialRoll===args[1]&&lastDecision.target===args[0];
+          if(socket.waitForRender&&!roundEnd&&!priorityGuard)await socket.waitForRender();
+          if(socket.waitForRender&&(!enabled()||!context.presented))return;
+          if(awaitingGuardBoard()&&!roundEnd)return;
+          if(socket.rounds&&name==='endCombatTurn'){
+            const actor=combatActiveActor();
+            if(actor?.id===args[1]&&actor.source_type==='monster'&&activeCombat.initiative?.order?.length===2&&
+               activeCombat.initiative.order[1]===actor.id&&!combatAllEnemiesDefeated(combatants))
+              return await endRound(actor,original,args);
+          }
+          if(socket.duel&&name==='chooseCombatParry'&&args[2]==='weapon:npc-weapon-0'){
+            const pending=combatPendingParryOpportunity();
+            if(pending?.defender.id===args[0]&&pending.attack.id===args[1]&&
+               pending.attack.result?.resolution_id===args[1]&&pending.attacker.source_type==='character'&&
+               pending.defender.source_type==='monster'&&pending.options.length===1&&pending.options[0].key===args[2]){
+              if(localBusy===1&&!working)return await guard(pending);
+              return;
+            }
+          }
+          // Never send a bypassed choice through an unversioned path if
+          // the pending opportunity disappeared during reconciliation.
+          if(priorityGuard||roundEnd)return;
+          return await original(...args);
+        }finally{localBusy--;}
+      };
     }
   }
   function stop(){
-    epoch++;started=false;state=null;loadedBoard=null;reading=null;again=false;
+    handed=null;priorTurn=null;projectedGuard=null;lastDecision=null;draft?.clear();wakeDecision?.();epoch++;checkingTurn=0;started=false;state=null;loadedBoard=null;reading=null;again=false;
     clearInterval(timer);close?.();close=null;
   }
-  const api={can,owns,paint,refresh,stop,accept:next=>read(epoch,false,next),get summons(){return state?.summons||[];},
+  const api={can,owns,paint,refresh,stop,receiveRound,awaitingGuardBoard,
+    decision:change=>applyDecision(change),get revision(){return receiptEpoch;},resolvingDefense,draftFor:draft?.get,discardDraft:draft?.clear,keepOrigin:!gm&&socket.serverStep,adjacentOnly:!gm&&socket.serverStep&&!shortRoutes,shortRoutes,
+    get deciding(){return working||localBusy>0;},
+    accept:next=>read(epoch,false,next),get version(){return state?.version;},get summons(){return state?.summons||[];},
     async other(actor){
       if(!gm)return window.chooseCombatPrimaryAction(actor,'other');
+      if(awaitingGuardBoard())return;
       const row=combatActiveActor();if(row?.id!==actor||working||localBusy)return;
       localBusy++;
       try{await recordOther(row,document.getElementById('turnOtherNote')?.value||'');}
@@ -275,6 +676,14 @@ export function installPlayerTurns(context,rpc,socket){
       if(gm)try{close=directChannel({...socket,id,receive:socket.receive||(()=>{}),reconcile:refresh,turn:refresh});}catch{/* polling */}
       timer=setInterval(()=>{if(gm||!socket.healthy?.())void refresh();},gm?3500:7000);
       if(!gm)await refresh(true);
+      else if(socket.rounds){
+        // Prime once on entry, in parallel with the initial board. Later
+        // anchors come from the already required round and decision RPCs.
+        const generation=epoch;
+        void call('state').then(turn=>{
+          if(enabled()&&generation===epoch&&!priorTurn&&!handed&&turn?.busy===false)priorTurn=turn;
+        }).catch(()=>{});
+      }
     }
   };
   window.aleaPlayerTurns=api;

@@ -550,24 +550,40 @@ async function combatHydrateFigureIdentity(){
  if(!combatCanManage()||!combatants.some(c=>!c.state?.race_name))return;
  try{
   const cid=encodeURIComponent(centralCampaignId);
+  // Only for the isolated GM frame. Reuse two display fields between
+  // snapshots, never a source record, game stats or actor permissions.
+  const cache=globalThis.aleaTempoIdentities;
+  const key=c=>[cid,activeCombat.id,c.id,c.source_type,c.source_id].join('/');
+  const now=Date.now();
+  const missing=combatants.filter(c=>{
+   if(c.state?.race_name)return false;
+   const hit=cache?.get(key(c));
+   if(!hit||hit.until<=now)return true;
+   c.state={...(c.state||{}),...hit.fields};
+   return false;
+  });
+  if(!missing.length)return;
+  const needs=type=>!cache||missing.some(c=>c.source_type===type);
   const [players,npcs,monsters]=await Promise.all([
-   dbJson('characters?campaign_id=eq.'+cid+'&select=id,data'),
-   dbJson('campaign_npcs?campaign_id=eq.'+cid+'&select=id,race,gender'),
-   dbJson('campaign_monsters?campaign_id=eq.'+cid+'&select=id,race,gender')
+   needs('character')?dbJson('characters?campaign_id=eq.'+cid+'&select=id,data'):[],
+   needs('npc')?dbJson('campaign_npcs?campaign_id=eq.'+cid+'&select=id,race,gender'):[],
+   needs('monster')?dbJson('campaign_monsters?campaign_id=eq.'+cid+'&select=id,race,gender'):[]
   ]);
   const lookups={
    character:new Map((players||[]).map(x=>[String(x.id),x])),
    npc:new Map((npcs||[]).map(x=>[String(x.id),x])),
    monster:new Map((monsters||[]).map(x=>[String(x.id),x]))
   };
-  for(const c of combatants){
+  for(const c of missing){
    if(c.state?.race_name)continue;
    const source=lookups[c.source_type]?.get(String(c.source_id));
    if(!source)continue;
    const identity=source.data?.identity||{};
-   c.state={...(c.state||{}),
+   const fields={
     race_name:String(source.race||identity.ras||'Människa'),
     gender:String(source.gender||identity.kon||'Man')};
+   c.state={...(c.state||{}),...fields};
+   cache?.set(key(c),{until:now+60000,fields});
   }
  }catch(error){console.warn('Ras/kön kunde inte läsas från äldre strid.',error)}
 }
@@ -813,7 +829,13 @@ function combatPresentRecordedInitiative(entries,results){
  }
  const play=window.aleaPlayRecordedInitiative;
  if(reduced||typeof play!=='function')fallback();
- else Promise.resolve().then(()=>play(stage,results.map(result=>result.die),entries.map(entry=>entry.color))).then(showResults).catch(fallback);
+ else{
+  // Give the committed turn, legend and controls a frame before starting
+  // a new WebGL context. Never revive a superseded roll.
+  const start=()=>{if(stage.isConnected)Promise.resolve().then(()=>play(stage,results.map(result=>result.die),entries.map(entry=>entry.color))).then(showResults).catch(fallback);};
+  if(window.aleaDuelFrame)requestAnimationFrame(()=>setTimeout(start,0));
+  else start();
+ }
  return true
 }
 function combatHideInitiativeLegend(){
@@ -847,7 +869,7 @@ async function combatRollLegacyInitiative(entries){
  await combatWaitForInitiativeDiceToSettle(initiativeRollStartedAt,used3d);
  return dieMap
 }
-async function combatRollAndApplyInitiative(instanceId,{roundNumber=null}={}){
+async function combatRollAndApplyInitiative(instanceId,{roundNumber=null,previousTurn=null}={}){
  const initiativeRound=Math.max(1,Number(roundNumber??activeCombat?.round_number)||1);
  const entries=combatInitiativeEntries(combatants);
  if(!entries.length){
@@ -870,11 +892,6 @@ async function combatRollAndApplyInitiative(instanceId,{roundNumber=null}={}){
   method:'PATCH',headers:{'Prefer':'return=minimal'},
   body:JSON.stringify({sort_order:row.sort_order,state:row.state,updated_at:new Date().toISOString()})
  })));
- await dbJson('combat_instances?id=eq.'+encodeURIComponent(instanceId),{
-  method:'PATCH',headers:{'Prefer':'return=minimal'},
-  body:JSON.stringify({initiative,active_actor_id:firstActorId,phase:'movement',updated_at:new Date().toISOString()})
- });
-
  const logRows=initiative.results.map(result=>({
   combat_id:instanceId,campaign_id:centralCampaignId,round_number:initiativeRound,phase:'initiative',
   actor_id:result.combatant_id,target_id:null,event_type:'initiative',
@@ -882,6 +899,28 @@ async function combatRollAndApplyInitiative(instanceId,{roundNumber=null}={}){
   details:{rank:result.rank,smi:result.smi,die:result.die,total:result.total,color:result.color,formula:'SMI+1T10'},
   player_visible:true
  }));
+ const stage=previousTurn&&window.aleaTempoFrame&&window.aleaStageRoundUndo?.(previousTurn,initiative);
+ if(stage){
+  const [logs,areas]=await Promise.all([
+   dbJson('combat_log?select=id',{method:'POST',headers:{Prefer:'return=representation'},body:JSON.stringify(logRows)}),
+   dbJson('combat_area_events?combat_id=eq.'+encodeURIComponent(instanceId)+'&select=id&order=id.desc&limit=1')
+  ]);
+  const settings=stage(logs,areas);
+  const rows=await dbJson('combat_instances?id=eq.'+encodeURIComponent(instanceId)+
+   '&status=eq.active&phase=eq.initiative&round_number=eq.'+initiativeRound+
+   '&active_actor_id=is.null&active_responder_id=is.null&select=id',{
+    method:'PATCH',headers:{Prefer:'return=representation'},
+    body:JSON.stringify({initiative,active_actor_id:firstActorId,phase:'movement',settings,updated_at:new Date().toISOString()})
+   });
+  if(rows?.length!==1||rows[0].id!==instanceId)throw Error('Ronden har ändrats. Kontrollera initiativet.');
+  if(!replay)combatShowInitiativeLegend(entries,initiative);
+  return {checkpoint:true};
+ }
+ await dbJson('combat_instances?id=eq.'+encodeURIComponent(instanceId),{
+  method:'PATCH',headers:{'Prefer':'return=minimal'},
+  body:JSON.stringify({initiative,active_actor_id:firstActorId,phase:'movement',updated_at:new Date().toISOString()})
+ });
+
  if(logRows.length)await dbJson('combat_log',{method:'POST',headers:{'Prefer':'return=minimal'},body:JSON.stringify(logRows)});
  if(!replay)combatShowInitiativeLegend(entries,initiative)
 }
@@ -1265,7 +1304,7 @@ function combatChosenAction(combatant){
   String(action.combatant_id)===String(combatant.id)&&
   Number(action.round_number)===round&&
   action.slot_key==='primary'&&action.status!=='cancelled'
- )||null
+ )||globalThis.aleaPlayerTurns?.draftFor?.(combatant)||null
 }
 // A cast may execute several rounds after its preparation row was created.
 function combatSpellAttemptThisRound(combatant){
@@ -1282,18 +1321,10 @@ function combatActionDefinition(action){
   COMBAT_PRIMARY_ACTIONS.find(item=>item.type===action.action_type)||null
 }
 function combatCanChoosePrimaryAction(combatant){
+ if(globalThis.aleaPlayerTurns?.resolvingDefense?.())return false;
  return (combatCanManage()||globalThis.aleaPlayerTurns?.can(combatant))&&combatIsActiveTurn(combatant)&&!combatCannotAct(combatant)&&activeCombat?.status==='active'
 }
-async function chooseCombatPrimaryAction(combatantId,actionKey,{remote=false}={}){
- const combatant=combatants.find(row=>String(row.id)===String(combatantId));
- const def=COMBAT_PRIMARY_ACTIONS.find(item=>item.key===actionKey);
- if(!combatant||!def||def.automatic||def.reactive||!combatCanChoosePrimaryAction(combatant)||window.combatWeaponSwitchIsOpen?.())return;
- if(combatMovementHasUsedMoreThanHalf(combatant)||combatSpellAttemptThisRound(combatant)||
-   (combatShieldReactionUsed(combatant)&&(def.type!=='attack'||!combatAvailableWeapons(combatant,'melee').length)))return;
- await window.combatUndoBeforeActorAction?.();
- const round=Number(activeCombat.round_number)||1;
- const existing=combatChosenAction(combatant);
- if(existing?.source_data?.casting_spell&&existing.status==='planned'){alert('Avsluta först den förberedda besvärjelsen.');return}
+function combatPrimarySource(combatant,def){
  const weaponOptions=def.type==='attack'?combatAttackWeaponOptions(combatant,def.mode):[];
  const autoWeapon=weaponOptions.length===1?weaponOptions[0]:null;
  const sourceData={action_key:def.key,label:def.label,mode:def.mode};
@@ -1304,6 +1335,19 @@ async function chooseCombatPrimaryAction(combatantId,actionKey,{remote=false}={}
  }else if(def.type==='attack'&&def.mode!=='ranged'&&!weaponOptions.length){
   sourceData.weapon_key='unarmed';sourceData.weapon_name='Obeväpnad'
  }
+ return sourceData
+}
+async function chooseCombatPrimaryAction(combatantId,actionKey,{remote=false,confirmDraft=false}={}){
+ const combatant=combatants.find(row=>String(row.id)===String(combatantId));
+ const def=COMBAT_PRIMARY_ACTIONS.find(item=>item.key===actionKey);
+ if(!combatant||!def||def.automatic||def.reactive||!combatCanChoosePrimaryAction(combatant)||window.combatWeaponSwitchIsOpen?.())return;
+ if(combatMovementHasUsedMoreThanHalf(combatant)||combatSpellAttemptThisRound(combatant)||
+   (combatShieldReactionUsed(combatant)&&(def.type!=='attack'||!combatAvailableWeapons(combatant,'melee').length)))return;
+ await window.combatUndoBeforeActorAction?.();
+ const round=Number(activeCombat.round_number)||1;
+ const existing=combatChosenAction(combatant);
+ if(existing?.source_data?.casting_spell&&existing.status==='planned'){alert('Avsluta först den förberedda besvärjelsen.');return}
+ const sourceData=combatPrimarySource(combatant,def);
  const body={
   combat_id:activeCombat.id,campaign_id:centralCampaignId,combatant_id:combatant.id,
   round_number:round,phase:activeCombat.phase||'movement',action_type:def.type,slot_key:'primary',
@@ -1313,6 +1357,17 @@ async function chooseCombatPrimaryAction(combatantId,actionKey,{remote=false}={}
   result:{},player_visible:true,created_by:activeUser()?.id||null
  };
  try{
+  if(confirmDraft&&remote&&window.aleaTempoFrame&&def.key==='attack'&&!existing){
+   // The GM has just checked the target. Use the actual inserted row and
+   // keep the normal attack resolver, including dice, defence and history.
+   const [created]=await dbJson('combat_actions',{method:'POST',headers:{Prefer:'return=representation'},body:JSON.stringify(body)});
+   if(!created?.id||created.combat_id!==activeCombat?.id||created.campaign_id!==centralCampaignId||
+      created.combatant_id!==combatant.id||created.round_number!==activeCombat.round_number||
+      created.status!=='planned'||created.action_type!=='attack'||!combatIsActiveTurn(combatant))
+    throw Error('Attacken behöver kontrolleras.');
+   combatActions.push(created);
+   return created;
+  }
   if(existing){
    await dbJson('combat_actions?id=eq.'+encodeURIComponent(existing.id),{
     method:'PATCH',headers:{'Prefer':'return=minimal'},
@@ -1331,6 +1386,7 @@ async function chooseCombatPrimaryAction(combatantId,actionKey,{remote=false}={}
    if(!refreshed||!reserved||reserved.source_data?.action_key!=='weapon_switch'||!await window.aleaBeginCombatWeaponSwitch?.(refreshed,reserved))throw new Error('Utrustningspanelen kunde inte öppnas för den aktiva rollpersonen.')
   }
  }catch(error){
+  if(confirmDraft)throw error;
   console.error('Kunde inte välja action',error);
   alert('Kunde inte välja action: '+(error?.message||error))
  }
@@ -3165,6 +3221,7 @@ function combatTurnOrderIds(){
   .map(row=>String(row.id))
 }
 function combatCanEndTurn(combatant){
+ if(globalThis.aleaPlayerTurns?.resolvingDefense?.())return false;
  return !!combatant&&(combatCanManage()||globalThis.aleaPlayerTurns?.can(combatant))&&combatIsActiveTurn(combatant)&&activeCombat?.status==='active'&&(!combatIsMovementPlanning(combatant)||combatCannotMove(combatant))&&!combatPendingParryOpportunity()&&!combatPendingAntimagic()
 }
 let combatRoundClosePrompt=false;
@@ -3216,9 +3273,17 @@ async function endCombatTurn(event,combatantId){
      initiative:pendingInitiative,updated_at:new Date().toISOString()
     })
    });
+   const gmStepBoard=window.aleaTempoFrame?await window.aleaReadRouteBoard?.(activeCombat,'initiative'):null;
+   await loadActiveCombat(combatId,{gmStepBoard:gmStepBoard??null});
+   if(window.aleaTempoFrame&&(activeCombat?.id!==combatId||activeCombat.status!=='active'||
+      activeCombat.round_number!==round||activeCombat.phase!=='initiative'||activeCombat.initiative?.status!=='pending'||
+      activeCombat.active_actor_id!==null||activeCombat.active_responder_id!==null))
+    throw Error('Ronden har ändrats. Kontrollera initiativet.');
+   const advanced=gmStepBoard&&undoSnapshot
+    ?await combatRollAndApplyInitiative(combatId,{roundNumber:round,previousTurn:undoSnapshot})
+    :await combatRollAndApplyInitiative(combatId,{roundNumber:round});
    await loadActiveCombat(combatId);
-   await combatRollAndApplyInitiative(combatId,{roundNumber:round});
-   await loadActiveCombat(combatId);
+   if(advanced?.checkpoint)return;
    try{await window.combatUndoAfterTurnAdvanced?.(undoSnapshot)}catch(undoError){console.warn('Kunde inte uppdatera ångra-checkpoint efter turbyte',undoError)}
    return
   }
@@ -3233,9 +3298,18 @@ async function endCombatTurn(event,combatantId){
   alert('Kunde inte avsluta draget: '+(error?.message||error))
  }
 }
-async function loadActiveCombat(combatId=null,{preserveSelectedTarget=false}={}){
+async function loadActiveCombat(combatId=null,{preserveSelectedTarget=false,gmStepBoard=undefined}={}){
+ // For the isolated DEV encounter only, read all GM relations together
+ // before and after a decision. Never reuse the pre-decision snapshot.
+ if(gmStepBoard===undefined&&window.aleaReadRouteBoard&&activeCombat?.status==='active'&&
+    (!combatId||combatId===activeCombat.id)&&activeCombat.campaign_id===centralCampaignId&&combatCanManage()){
+  const current=activeCombat;
+  const board=await window.aleaReadRouteBoard(current);
+  if(current===activeCombat&&board){gmStepBoard=board;combatId=current.id;}
+ }
  const selectedTargetBeforeLoad=combatSelectedTargetId;
- const retain=window.aleaReadEncounterBoard&&combatId&&activeCombat?.id===combatId&&activeCombat.campaign_id===centralCampaignId;
+ const retain=(window.aleaReadEncounterBoard||(window.aleaDuelFrame&&window.aleaReadRouteBoard))&&
+   combatId&&activeCombat?.id===combatId&&activeCombat.campaign_id===centralCampaignId;
  const previous=retain?{activeCombat,combatants,combatHexes,combatBattlefieldObjects,combatHexTriggers,combatActions,combatLogRows,combatActiveEffects,combatAreaEffects,combatSelectedTargetId,combatRuntimeMapUrl,combatRuntimeMapMeta,combatRuntimeMapError,combatIndicatorSnapshot}:null;
  const reset=()=>{activeCombat=null;combatants=[];combatHexes=[];combatBattlefieldObjects=[];combatHexTriggers=[];combatActions=[];combatLogRows=[];combatActiveEffects=[];combatAreaEffects=[];combatSelectedTargetId=null;combatRuntimeMapUrl='';combatRuntimeMapMeta=null;combatRuntimeMapError='';};
  if(!retain)reset();
@@ -3244,7 +3318,8 @@ async function loadActiveCombat(combatId=null,{preserveSelectedTarget=false}={})
   const instanceQuery=combatId
    ?'combat_instances?id=eq.'+encodeURIComponent(combatId)+'&campaign_id=eq.'+encodeURIComponent(centralCampaignId)+'&select=*&limit=1'
    :'combat_instances?campaign_id=eq.'+encodeURIComponent(centralCampaignId)+'&status=in.(setup,active,paused)&select=*&order=updated_at.desc&limit=1';
-  const snapshot=combatId&&await window.aleaReadEncounterBoard?.(combatId);
+  const gmRead=gmStepBoard&&window.aleaStepFrame&&combatCanManage()&&gmStepBoard.fight.id===combatId&&gmStepBoard.fight.campaign_id===centralCampaignId;
+  const snapshot=gmRead?gmStepBoard:combatId&&await window.aleaReadEncounterBoard?.(combatId);
   let rows=snapshot?[snapshot.fight]:await dbJson(instanceQuery);
   // Completed battles remain archived and the GM can reopen their report.
   if(!combatId&&(!Array.isArray(rows)||!rows.length)&&combatCanManage()){
@@ -3267,7 +3342,7 @@ async function loadActiveCombat(combatId=null,{preserveSelectedTarget=false}={})
     snapshot?snapshot.actions:dbJson('combat_actions?combat_id=eq.'+cid+'&and=(or(round_number.gte.'+Math.max(1,round-1)+',result->>cast_round.eq.'+round+',and(action_type.eq.parry,status.eq.resolved,result->shield_durability->>destroyed.eq.true),and(action_type.eq.spell,status.eq.planned,source_data->>casting_spell.eq.true)))&select=*&order=round_number.desc,sequence.asc,created_at.asc'),
     snapshot?snapshot.log:dbJson('combat_log?combat_id=eq.'+cid+'&or=(event_type.neq.gm_event_pending,details->>queue_status.eq.pending)&select=*&order=created_at.desc,id.desc&limit=60'),
     snapshot?snapshot.objects:dbJson('combat_battlefield_objects?combat_id=eq.'+cid+'&select=*&order=r.asc,q.asc').catch(error=>{console.warn('Kartobjektstabellen är inte tillgänglig ännu',error);return []}),
-    snapshot?[]:dbJson('combat_log?combat_id=eq.'+cid+'&event_type=eq.gm_hex_trigger&select=*&order=created_at.desc,id.desc').catch(error=>{console.warn('Hexutlösare kunde inte läsas in',error);return []}),
+    snapshot?(gmRead?snapshot.triggers:[]):dbJson('combat_log?combat_id=eq.'+cid+'&event_type=eq.gm_hex_trigger&select=*&order=created_at.desc,id.desc').catch(error=>{console.warn('Hexutlösare kunde inte läsas in',error);return []}),
     snapshot?snapshot.indicators:combatReadIndicatorRows(cid).catch(error=>{console.warn('Stridens sparade status kunde inte läsas',error);return null})
    ]);
    combatants=Array.isArray(data[0])?data[0]:[];
@@ -3285,7 +3360,8 @@ async function loadActiveCombat(combatId=null,{preserveSelectedTarget=false}={})
     if(!combatEffectRegistry?.length)combatEffectRegistry=await dbJson('rule_effects?select=*&order=name.asc');
     combatActiveEffects=snapshot.effects;combatAreaEffects=snapshot.areas;
    }else await combatLoadEffects();
-   await combatLoadAmmoSpends();
+   if(gmRead)combatAmmoSpends=snapshot.ammo;
+   else await combatLoadAmmoSpends();
    await combatExpireElapsedEffects();
    // A live refresh can finish after the player selects (or clears) a spell
    // target. Keep the latest choice on this turn, subject to visibility.
@@ -3323,9 +3399,16 @@ async function combatPollPlayerView(force=false){
     document.hidden||$('combatPage')?.classList.contains('hidden')||combatPlayerSyncBusy)return;
  combatPlayerSyncBusy=true;
  const reload=combatPlayerRefreshPending;combatPlayerRefreshPending=false;
+ // A background probe for art or log changes cannot replace the roster.
+ // If it needs a real board, switch to the exclusive path before reading.
+ if(window.aleaRouteFrame)window.aleaRouteProbe=!reload;
+ function loadBoard(...args){
+  if(window.aleaRouteFrame)window.aleaRouteProbe=false;
+  return loadActiveCombat(...args);
+ }
  try{
   if(reload&&window.aleaReadEncounterBoard&&activeCombat?.id){
-   await loadActiveCombat(activeCombat.id,{preserveSelectedTarget:true});return;
+   await loadBoard(activeCombat.id,{preserveSelectedTarget:true});return;
   }
   if(!reload&&window.aleaEncounterHealthy?.())return;
   const cid=encodeURIComponent(centralCampaignId);
@@ -3335,10 +3418,10 @@ async function combatPollPlayerView(force=false){
   if(reload||String(newest?.id||'')!==String(activeCombat?.id||'')||
      String(newest?.updated_at||'')!==String(activeCombat?.updated_at||'')||
      String(newest?.status||'')!==String(activeCombat?.status||'')){
-   await loadActiveCombat(newest?.id||null,{preserveSelectedTarget:true})
+   await loadBoard(newest?.id||null,{preserveSelectedTarget:true})
   }else if(newest?.status==='active'&&await window.aleaEmbeddedSummonArtChanged?.()){
    // Placement and pose publication can change without rewriting the encounter.
-   await loadActiveCombat(newest.id,{preserveSelectedTarget:true})
+   await loadBoard(newest.id,{preserveSelectedTarget:true})
   }else if(newest?.status==='active'&&combatIndicatorSnapshot?.id===String(newest.id)){
    // Damage can commit without touching combat_instances.updated_at.
    const query=combatIndicatorLogQuery(encodeURIComponent(newest.id),0);
@@ -3348,10 +3431,10 @@ async function combatPollPlayerView(force=false){
    if(Array.isArray(recent)&&recent.some(row=>{
     const id=combatIndicatorNumber(row?.id);
     return id!==null&&!combatIndicatorSnapshot?.seen.has(id)
-   }))await loadActiveCombat(newest.id,{preserveSelectedTarget:true})
+   }))await loadBoard(newest.id,{preserveSelectedTarget:true})
   }
  }catch(error){console.warn('Kunde inte uppdatera spelarens stridsvy',error)}
- finally{combatPlayerSyncBusy=false;if(combatPlayerRefreshPending)void combatPollPlayerView()}
+ finally{if(window.aleaRouteFrame)window.aleaRouteProbe=false;combatPlayerSyncBusy=false;if(combatPlayerRefreshPending)void combatPollPlayerView()}
 }
 function combatStartPlayerSync(){
  combatStopPlayerSync();
@@ -3542,6 +3625,7 @@ function combatIsMovementPlanning(combatant){
  return !!combatant&&String(combatMovementPlan?.combatantId||'')===String(combatant.id)
 }
 function combatCanPlanMovement(combatant){
+ if(globalThis.aleaPlayerTurns?.resolvingDefense?.())return false;
  return !!combatant&&(combatCanManage()||globalThis.aleaPlayerTurns?.can(combatant))&&combatIsActiveTurn(combatant)&&activeCombat?.status==='active'&&activeCombat?.phase==='movement'&&!combatCannotMove(combatant)&&combatMovementBudget(combatant)>0
 }
 function combatMovementOccupied(combatant,q,r,facing=combatFootprintFacing(combatant)){
@@ -3587,6 +3671,12 @@ function combatSetMovementPreview(q,r,{render=true}={}){
  const key=q+','+r,reachable=combatReachableHexes(actor),cost=reachable.get(key);
  if(cost==null||(!reachable.routes&&!combatFootprintCanStand(actor,q,r)))return false;
  combatMovementPlan={...combatMovementPlan,q,r,cost:Number(cost)||0,overflight:combatFlightCapabilities(actor,true).ignore_terrain};
+ if(globalThis.aleaPlayerTurns?.shortRoutes){
+  const parent=reachable.predecessors.get(key);
+  const start=actor.q+','+actor.r;
+  const [x,y]=(parent||'').split(',').map(Number);
+  combatMovementPlan.shortPath=parent===start?[{q,r}]:reachable.predecessors.get(parent)===start?[{q:x,r:y},{q,r}]:null;
+ }
  if(render)renderCombat();
  return true
 }
@@ -3612,6 +3702,7 @@ function combatMovementButton(event,combatantId){
  const actor=combatActiveActor();
  if(!actor||String(actor.id)!==String(combatantId)||!combatCanPlanMovement(actor))return;
  if(!combatIsMovementPlanning(actor)){
+  globalThis.aleaPlayerTurns?.discardDraft?.();
   combatMovementPlan={
    combatantId:String(actor.id),
    startQ:Number(actor.q)||0,startR:Number(actor.r)||0,
@@ -3974,11 +4065,20 @@ async function combatFinishAndRecover(){
   finished=true;
   window.aleaGroupEndings?.refresh();
   combatAmmoLastSummary=result;
-  for(const actor of combatants.filter(c=>c.source_type==='character')){
+  // The committed final board and refreshed character ammunition are
+  // independent reads. The report still reads its full, unfiltered history.
+  const finalFight=activeCombat;
+  const finalBoard=window.aleaTempoFrame?window.aleaReadRouteBoard?.(finalFight,'completed'):null;
+  const party=combatants.filter(c=>c.source_type==='character');
+  const reload=async actor=>{
    try{await combatReloadAmmoCharacter(actor)}
    catch(error){console.warn('Kunde inte uppdatera lokala projektiler',error)}
-  }
-  await loadActiveCombat(combatId);
+  };
+  if(window.aleaRouteFrame){
+   for(let j=0;j<party.length;j+=4)await Promise.all(party.slice(j,j+4).map(reload));
+  }else for(const actor of party)await reload(actor);
+  const saved=await finalBoard;
+  await loadActiveCombat(combatId,{gmStepBoard:activeCombat===finalFight&&saved?saved:null});
   await window.combatPersistFinishedSummary(combatId,result);
  }catch(error){
   console.error('Avsluta strid och sammanfatta',error);
@@ -5082,6 +5182,8 @@ function combatReachableHexes(combatant){
  if(!combatant||combatCannotMove(combatant)||activeCombat?.phase!=='movement')return out;
  const startQ=Number(combatant.q)||0,startR=Number(combatant.r)||0,startKey=startQ+','+startR;
  const budget=combatMovementAllowance(combatant),flight=combatFlightCapabilities(combatant,true);
+ const adjacentOnly=globalThis.aleaPlayerTurns?.adjacentOnly;
+ const shortRoutes=globalThis.aleaPlayerTurns?.shortRoutes;
  if(globalThis.aleaJordvag?.enabled(combatant)){
   return globalThis.aleaJordvag.routes(combatant,cellByKey,budget,flight.ignore_terrain,{
    round:activeCombat.round_number,remaining:combatJordvagRemaining(combatant),neighbors:combatHexNeighbors,
@@ -5114,7 +5216,8 @@ function combatReachableHexes(combatant){
     distances.set(key,nextCost);
     if(!footprint.some(c=>cellByKey.get(combatFootprintKey(c)).movement_mode==='blocked'))out.set(key,nextCost);
     predecessors.set(key,current.key);
-    frontier.push({key,cost:nextCost})
+    // Bound the pilot by legs, not cost. A difficult first step may cost two.
+    if(!adjacentOnly&&(!shortRoutes||current.key===startKey))frontier.push({key,cost:nextCost})
    }
   }
  }
@@ -5381,7 +5484,7 @@ function combatMapResetView(){
 function combatMapCombatantCenters(g=combatMapViewGeometry()){
  if(!g)return[];
  return (combatants||[]).filter(c=>c&&c.status!=='removed').map(c=>{
-  const isPlanning=combatIsMovementPlanning(c);
+  const isPlanning=combatIsMovementPlanning(c)&&!globalThis.aleaPlayerTurns?.keepOrigin;
   const q=isPlanning&&combatMovementPlan?Number(combatMovementPlan.q):Number(c.q);
   const r=isPlanning&&combatMovementPlan?Number(combatMovementPlan.r):Number(c.r);
   if(!Number.isFinite(q)||!Number.isFinite(r))return null;
@@ -5572,7 +5675,8 @@ function renderCombatMap(){
  const previewKey=planningActor&&combatMovementPlan?Number(combatMovementPlan.q)+','+Number(combatMovementPlan.r):'';
  // YELLOW BRICK ROAD: highlight the exact costed path used for movement commit.
  const previewRoute=planningActor&&combatMovementPlan&&previewKey!==originKey
-  ?combatMovementHexPath(planningActor,combatMovementPlan.q,combatMovementPlan.r):null;
+  ?(globalThis.aleaPlayerTurns?.shortRoutes?{path:combatMovementPlan.shortPath||[]}
+    :combatMovementHexPath(planningActor,combatMovementPlan.q,combatMovementPlan.r)):null;
  const roadKeys=new Set((previewRoute?.path||[]).map(step=>step.q+','+step.r));
  const attackTargets=combatCurrentAttackTargets();
  const areaMode=combatAreaPlacementActive&&combatCanManage();
@@ -5674,8 +5778,11 @@ function renderCombatMap(){
  }).join('');
  const tokenRows=mapActors.map(c=>{
   const isPlanning=combatIsMovementPlanning(c);
-  const displayQ=isPlanning&&combatMovementPlan?Number(combatMovementPlan.q):Number(c.q)||0;
-  const displayR=isPlanning&&combatMovementPlan?Number(combatMovementPlan.r):Number(c.r)||0;
+  // In the server trial only the road previews the destination. The token
+  // stays anchored at the saved hex until the authorised movement arrives.
+  const previewToken=isPlanning&&!globalThis.aleaPlayerTurns?.keepOrigin;
+  const displayQ=previewToken&&combatMovementPlan?Number(combatMovementPlan.q):Number(c.q)||0;
+  const displayR=previewToken&&combatMovementPlan?Number(combatMovementPlan.r):Number(c.r)||0;
   const key=displayQ+','+displayR;
   let cell=byCoord.get(key);
   if(!cell)cell={x:g.xPitch*(displayQ+displayR/2)+g.offsetX,y:g.rowPitch*displayR+g.offsetY};
@@ -6839,9 +6946,10 @@ function combatSubmitDefenseChoice(button,kind,defenderId,attackActionId,parryKe
   });
  }
  const reduced=typeof window!=='undefined'&&window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
- // Allow the panel to slide out of the map before dice and state updates begin.
+ // In the trial, use the drawer transition for the round trip. Keep the input lock.
  const delay=reduced?0:240;
- setTimeout(async()=>{
+ const sliding=delay&&typeof window!=='undefined'&&window.aleaRouteFrame?new Promise(r=>setTimeout(r,delay)):null;
+ const submit=async()=>{
   try{
    if(kind==='parry')await chooseCombatParry(defenderId,attackActionId,parryKey);
    else await declineCombatParry(defenderId,attackActionId);
@@ -6849,6 +6957,7 @@ function combatSubmitDefenseChoice(button,kind,defenderId,attackActionId,parryKe
    console.error('Kunde inte genomföra försvarsreaktionen',error);
    alert('Försvarsreaktionen misslyckades: '+(error?.message||error));
   }finally{
+   if(sliding)await sliding;
    combatDefenseChoiceBusy=false;
    // If the underlying roll failed the reaction remains pending; restore
    // this drawer so the GM can choose again without a forced page refresh.
@@ -6858,7 +6967,9 @@ function combatSubmitDefenseChoice(button,kind,defenderId,attackActionId,parryKe
     drawer.querySelectorAll('button').forEach(choice=>{choice.disabled=originalDisabled.get(choice)===true});
    }
   }
- },delay);
+ };
+ if(typeof window!=='undefined'&&window.aleaDuelFrame)void submit();
+ else setTimeout(submit,sliding?0:delay);
 }
 function combatTogglePortraitTargetPicker(){
  const actor=combatActiveActor(),action=combatChosenAction(actor);

@@ -1,0 +1,162 @@
+# Isolerat prov av ett serverkontrollerat steg
+
+DEV-operatörsprov utanför normala produktmigrationer. Ingen automatisk aktivering. Ordinarie spelfunktioner och användarroller påverkas inte. Kör aldrig operatörsfilerna i LIVE.
+
+## Avgränsning
+
+Prova med Kandra-testkontona på en fristående tidsprovskopia som skapats av test-SL. Den permanenta Kandra-kampanjen nekas. Använd en helt visad karta, testmagikerns synliga rollperson och en angränsande hex på marken. Steget måste rymmas inom halvrörelse. Använd en påbörjad tur eller en befintlig ångrabild vid full budget.
+
+Servern kontrollerar identitet, kampanj, version och ägarskap samt tillämpar ICARUS för geometri, beläggning och kostnad. Den sparar ett kvitto och sänder rörelsen på den befintliga privata kanalen i samma transaktion. En dublett med samma ID och parametrar ger bara kvitto. Ett avslag eller okänt utfall skickas aldrig automatiskt vidare till SL.
+
+Aktiva effekter, väntande handlingar, flygning och aktiverade hexhändelser ligger utanför provet. Ordinarie spelväg används när provläget är avstängt. Innan bredare användning behöver regler för bland annat ångra, helrörelse och hemliga händelser ingå i samma serverväg.
+
+## Körning
+
+1. Kontrollera först isolerat med `npx vitest run tests/kandra-server-step.test.mjs tests/kandra-step-client.test.js`. Använd endast en registrerad DEV-databas. Vid första installationen kör operatören `install.sql` följd av `profile.sql` i en transaktion med `psql -X -1 -v ON_ERROR_STOP=1 -f ops/kandra/server-step/install.sql -f ops/kandra/server-step/profile.sql`. Om första versionen redan finns, stäng först alla prov och kör endast `profile.sql` med samma flaggor. Båda filerna kontrollerar DEV-klustret. Uppgraderingen kontrollerar även föregående funktionsversion och ska bara köras en gång.
+2. Ange variablerna FIGHT och CAMPAIGN från den isolerade kopian. Kör `psql -X -v ON_ERROR_STOP=1 -v fight="$FIGHT" -v campaign="$CAMPAIGN" -v enable=true -f ops/kandra/server-step/trial.sql` på DEV-anslutningen. Aktiveringen varar i 30 minuter.
+3. Öppna två separata profiler under samma DEV-bygge. Sätt `sessionStorage.setItem('alea:kandra-step', fightId)` i respektive profil före öppning av stridsvyn. Sessionsnyckeln ger inga behörigheter.
+4. Välj samma zoom och en horisontell grannhex. Med stillastående kamera, anropa `armStep(frame, actorId)` från `scripts/kandra/step-timing.mjs` i båda Playwright-ramarna på samma dator. Kontrollerna ska visa samma starthex. Klicka på Lås förflyttning i spelarvyn och läs `readStep(playerFrame, gmFrame)` efter rörelsen. Mät första förskjutning över tre CSS-pixlar. Kör två inledande steg. Vänta sedan 30, 60 respektive 120 sekunder efter att grannhexen valts. Följ varje sådant steg med ett steg utan extra väntan. Håll omanslutningsprov separat. Kontrollera kvitton, budget och sluthex. Varje vy måste hålla 300 ms för varje enskilt steg.
+5. Kör samma operatörsfil med `enable=false`, ta bort sessionsnyckeln och öppna om vyn. Det stänger provet och bevarar både speldata och kvitton.
+
+## Vad profilen mäter
+
+När provet aktiveras för en separat stridskarta utan rörelsehindrande objekt förbereder ICARUS den statiska geometrin. Vid klick jämför servern kartans ID, dimensioner, skala och hela konfiguration och kontrollerar om föremål blockerar rörelse. Om underlaget ändrats, om objekt kan blockera eller om figuren delar position med utforskningskartan används ordinarie vägkontroll. Beläggning, kostnad, tur, version och behörighet kontrolleras för varje nytt steg. Bara provfunktionen använder `force_generic_plan`.
+
+Den första animationen för ett godkänt enskilt steg börjar vid mottagen signal och bromsar in mot målhexen. Samma starttid gäller om kartans SVG ersätts. Rörelsens totala tid följer spelarens inställning.
+
+Operatören kan läsa de senaste 64 lyckade stegen under ett prov. Avstängning rensar kartunderlaget och behåller mätningarna tills provet öppnas på nytt. Spara resultaten privat före nästa aktivering.
+
+```sql
+select j->>'at' as started, j->>'connection' as connection_tag,
+       j->'cached' as reused, j->'ms' as durations_ms
+from private.kandra_step_trials t cross join lateral jsonb_array_elements(t.samples) j
+where t.fight=:'fight'::uuid and t.campaign=:'campaign'::uuid
+order by j->>'at';
+```
+
+Varje rad innehåller ett pseudonymt anslutningsmärke för striden. Ett nytt märke säger att en annan databasprocess användes. Det visar inte när anslutningen öppnades.
+
+Värdena i `durations_ms` är i ordning
+
+1. Lås, kontroll av spelmöte och ägarskap.
+2. Turstatus och kontroll av styrd figur.
+3. Version, regelvillkor och synlighet.
+4. Geometri.
+5. Beläggning och kostnad.
+6. Skrivning av spelstatus och ny synlighetskontroll.
+7. Registrering av händelsen.
+8. Total tid från funktionsstart till registrerad händelse.
+
+Det sista värdet omfattar de sju första. Registrering av kvitto, transaktionens slutförande, leverans och rendering ligger utanför denna mätning. Jämför därför varje vy med samma verkliga klick. Använd aldrig serverns klocka för att beräkna tidsskillnaden mellan klienterna.
+
+## Skilj på vägval, första rörelse och nästa val
+
+Kör samma par av grannhexar i båda riktningarna. Upprepa omedelbart efter första klicket och efter 30, 60 och 120 sekunder. Lägg pausen mellan vägval och låsning i den ena serien och före vägvalet i den andra. Håll zoom, kamera och animationsinställning fasta.
+
+- Mät från klick på förflyttning tills grannhexen kan väljas. Följ anropet till `adventure_movement_edges` separat. Servern skickar samma tillåtna kanter som tidigare. I enstegsprovet söker spelarens klient bara till närmaste hexar, med ordinarie kontroller av terräng, fotavtryck och kostnad.
+- Mät från låsning till första synliga förskjutning i respektive vy. Kravet gäller den långsammare vyn för varje klick. Redovisa också den absoluta tidsskillnaden.
+- Mät när sparad position och rörelsepoäng finns i båda vyerna. Kontrollera samtidigt när spelaren får styra igen. Klienten hämtar nu status direkt efter godkänt kvitto. Animationen fortsätter på samma tidslinje under omläsningen.
+- Räkna läsningar från stridsramarna separat från värdsidan. När DEV-provet är aktivt lämnar ramarna bakgrundskontroller för bland annat material, ljud och samling till värdsidan. Verifiera ljud och delning i en komplett äventyrsvy vid slutacceptans.
+- SL läser flera relationer tillsammans med befintliga radregler. Vyn återgår till en full hämtning vid ändrad rond eller kartkoppling, effekter, ofullständigt svar eller risk för avkortning. Spelaren använder fortfarande sin egen begränsade projektion.
+
+Inga nya databasobjekt behövs för dessa klientändringar. Avaktivera provet på servern, rensa sessionsnyckeln i båda profilerna och ladda om respektive stridsvy för att återgå till ordinarie klient.
+
+## Separat prov av en eller två hexar
+
+Efter profileringen i `profile.sql` och med alla prov avstängda kan en DEV-operatör lägga till `routes.sql` i en transaktion. DEV-migrationen heter `20261212090148_kandra_dev_short_routes`. Den lägger till två interna funktioner och två RPC-ingångar, utan att ändra några spelrader. Kör aldrig skriptet i LIVE eller en andra gång i samma miljö.
+
+Ange även `sessionStorage.setItem('alea:kandra-route', fightId)` i båda profilerna före öppning av samma provstrid. Behåll nyckeln `alea:kandra-step` för samma id. Aktivera tidsprovet i den egna testkopian enligt ovan. Provet kräver helt upptäckt karta och en markgående figur på en hex. Det hanterar en eller två delsträckor. Längre färdvägar och kartor med dold terräng behöver den ordinarie lösningen.
+
+Terrängkanterna hämtas inför valet och får återanvändas en gång inom fyra sekunder för samma position, figur och turversion. Spelaren skickar bara den valda vägen. Servern prövar rörelsen på nytt vid låsning. Endast ett matchande nytt kvitto kan frigöra reglagen direkt. SL läser även inför och efter spelarbeslut med samma kontrollerade samläsning som efter rörelse. Attack och försvar går fortfarande genom SL. Mät alltid första synliga respons, reglage redo efter sista bildrutan och tid för nästa verkliga kommando var för sig.
+
+Stäng provet, ta bort båda sessionsnycklarna och öppna striden igen i båda profilerna. Låt kvitton och spelhistorik ligga kvar. Ingen dataåterställning eller nedmigration behövs för att gå tillbaka.
+
+## Målval, försvar och turbyte i samma rond
+
+Valfri utökning för samma tidsprov. Efter isolerat prov och med alla tidsprov avstängda installerades `handoff.sql` i DEV som `20261212095607_kandra_dev_turn_handoff`. Skriptet kräver `routes.sql`. Det skapar en intern funktion och en publik RPC med begränsad exekveringsrätt. Det ändrar inga spelrader och ingår inte i ordinarie migreringar.
+
+Lägg till `sessionStorage.setItem('alea:kandra-tempo', fightId)` i båda profilerna före öppning. Behåll de två andra nycklarna för samma prov. Kontrollera att realtidskanalen är ansluten på båda sidor.
+
+- Ett entydigt närstridsval kan öppnas och avbrytas lokalt. Vid bekräftelse prövar SL-klienten på nytt ägare, mål, räckvidd och val i ordinarie beslutskö. Regelslag och försvar ligger kvar där. Turen ska vara låst tills försvaret är avgjort.
+- Vid ett enkelt turbyte mitt i ronden väljer servern nästa synliga figur och sparar logg, ångraläge och kvitto tillsammans. Endast ett uttryckligt besked om att inget skrevs får skicka valet vidare till SL. Vid okänd utgång läses läget om. Rondbyte, pågående effekter och kartor med platsversion ligger utanför provet.
+- Markören får visas på den privata signalen. Den ger ingen rätt att agera. Mät även när den nya figurens reglage fungerar. SL-ramen får under en minut återanvända ras och kön för äldre figurer utan sparad identitet. En sparad uppgift har företräde. Kontrollera samma sekvens utan den utökningen vid jämförelse.
+- Mät från verkligt klick till första synliga respons hos varje behörig roll, från sista bildrutan till användbara reglage och från nästa klick till godkänt kommando. Ange största värde, antal över 300 ms och skillnad mellan skärmarna. Redovisa avbrott, människors betänketid och avsiktlig animation separat.
+
+Stäng tidsprovet enligt ovan. Rensa alla tre sessionsnycklarna och öppna stridsvyn igen i båda profilerna. Låt historik och kvitton ligga kvar. Ingen ändring i LIVE eller ordinarie kampanjer ingår.
+
+Efter ett sparat rondbyte får SL hämta nästa ronds väntande initiativ i en samlad läsning. Endast nästa rond utan aktiv figur eller försvarare godtas. Efter bekräftat avslut kan SL hämta den avslutade striden parallellt med uppdateringen av rollpersonernas ammunition. Vid effekter, avkortat svar eller okänd status används full läsning. Den sparade rapporten bygger fortfarande på hela historiken. Separera tiden tills initiativet börjar visas från tiden tills första figurens reglage fungerar.
+
+I det enkla provet förbereder SL båda ångralägena innan första figuren i en ny rond aktiveras. Den sista uppdateringen av stridsraden sätter initiativ, figur och ångralägen tillsammans. Figuruppdateringar och logginlägg görs fortfarande separat. Avbryt vid fel, kontrollera sparat läge och skicka aldrig om ett okänt utfall automatiskt. Prova att öppna och stänga målvalet direkt när turen blir tillgänglig och sedan avsluta turen. Kontrollera versionsavslag, antal loggrader och båda ångralägena.
+
+## Spelarens beslut direkt på servern
+
+Valfri DEV-utökning efter `handoff.sql`. Operatörsskriptet `decision.sql` installerades som `20261212103324_kandra_dev_player_decision` efter isolerade tester och en återställd transaktion i DEV. Kör det aldrig i LIVE eller igen där det redan finns. Inga nya tabeller eller automatiska produktmigrationer ingår.
+
+Sätt också `sessionStorage.setItem('alea:kandra-roll', fightId)` för samma isolerade prov i båda profilerna. Servern medger bara testspelarens egen figur i ett tidsaktiverat prov, en synlig angränsande motståndare, ett entydigt närstridsval och försvar med samma sorts val. Testprofilen är en obepansrad humanoid utan effekter, med ett enkelt FV 1–19 och 1T4. Kartan ska vara helt visad utan särskilda hinder och hela rörelsen inom halvrörelse. Använd inga aktiva kampanjer.
+
+Ett bekräftat val ger en logg, ett kvitto och en privat slaghändelse i samma transaktion. Vid misslyckad parering gäller tabell B och skadan sparas tillsammans med utfallet. Testa ett återanvänt begärande-id, avstängd SL-hantering, dold motståndare, inaktuell version och ett sent fel. Jämför samma händelse i båda profilerna och mät även när försvarsvalet verkligen går att göra. Ingen aktivering av nästa val får bygga enbart på animationen.
+
+Avgränsningarna är avsiktliga. SL:s egna beslut, andra val och komplexa regler ligger kvar i ordinarie klient. Ett nekat eller osäkert serverbeslut får aldrig skickas automatiskt vidare. ERF delas inte ut i provet. Vid ett attackfummel sparas utfallet och turen spärras för manuell granskning av fummeltabellen. Fortsätt inte detta prov som om fummelkedjan vore avgjord. Avsluta tidsprovet enligt ovan och rensa den fjärde sessionsnyckeln tillsammans med övriga provnycklar.
+
+### Spelplan tillsammans med slagkvittot
+
+`receipt.sql` krävs också för klientens fjärde provnyckel. Installerad i DEV som `20261212104303_kandra_dev_player_board_receipt` efter isolerat prov och återställd transaktion. Funktionen `kandra_decide_board` körs med spelarens egna behörigheter och anropar samma regelkontroll och den befintliga filtrerade läsaren. Saknas det bekräftade slaget i den behöriga vyn återställs hela valet. Kvittot omfattar inga SL-data. Återanvändning av begärans id ger enbart bekräftelse på att handlingen redan sparats.
+
+Kontrollera att samma spelplansversion visas en gång. Vid byte av strid, ändrad figurlista, pågående hämtning eller nyare signal behövs en aktuell separat hämtning. Ta aldrig en utebliven nätverksbekräftelse som tillstånd att slå om.
+
+## SL:s försvar och två deltagare i nästa rond
+
+Detta är en senare, separat utökning av tidsprovet. I DEV ersatte `20261212121248_kandra_dev_guard_decision` beslutsfunktionen i `decision.sql`. Därefter ersatte `20261212125344_kandra_dev_two_actor_round` enbart `private.kandra_end_turn(uuid,uuid,uuid,text)` i `handoff.sql`. De publika ingångarna finns redan. Filerna i grenen visar samlad kod för en ny isolerad installation. Kör inte om dem på befintlig DEV.
+
+1. Använd en tidsbegränsad kopia, separat test-SL och testmagikern. Låt två synliga deltagare stå intill varandra på ett tomt, helt visat golv. Provhjälten har SMI 18 och vakten SMI 5. Skillnaden gör att turordningen aldrig blir oavgjord. En dold åskådare får varken delta i initiativet eller visas för spelaren.
+2. Sätt alla sex nycklar för samma strids-id i båda profilerna före öppning. De heter `alea:kandra-step`, `alea:kandra-route`, `alea:kandra-tempo`, `alea:kandra-roll`, `alea:kandra-duel` och `alea:kandra-round`.
+3. Låt spelaren bekräfta ett närstridsval. SL kan välja vaktens enkla parering. Servern sparar försvar, eventuell träff, skada och KP i samma transaktion. Vid fummel stannar provet för SL:s bedömning. Mät från verkligt klick till första bildrutan med rullande slag i varje vy.
+4. Avsluta spelarens drag. Mät tills SL kan agera för vakten. Kör sedan `await Promise.all([player,gm].map(armRound))` från `scripts/kandra/round-timing.mjs` i två synliga Playwright-ramar på samma dator. Klicka en gång på Avsluta drag som SL. Läs `await readRound(player,gm)` när båda visar nästa initiativ och spelaren har reglagen. Sparat initiativ, poäng, logg och ångralägen kommer från samma transaktion. En vanlig turmarkör kan aldrig ge spelaren kontroll. Kravet gäller den långsammaste vyn och reglagen för varje klick. Verktyget jämför också tärningarna och rapporterar skillnaden mellan vyerna.
+5. Kontrollera att ett omskick med samma id bara ger kvitto. Avsluta striden och kontrollera rapport, antal turer och att beslutskön är tom. Stäng tidsprovet med `enable=false`, rensa alla sex nycklar och ladda om. Historik och kvitton ska bevaras.
+
+### Kontrollerade mätningar den 12 december 2026
+
+Lokalt DEV-bygge med två Chromium-profiler på samma värd mot riktig DEV-databas och Realtime. Första bildruta avser synlig initiativlista eller tärningskort under slaget. Mätningen säger inget om en fysisk bildskärms fördröjning. Den avsiktliga sluttiden för animationen räknas separat.
+
+| Från klick till mätpunkt | Antal | Inom 300 ms | Min–max i ms |
+| --- | ---: | ---: | ---: |
+| Före samlat rondbyte, spelaren kan agera | 3 | 0 | 1 929–2 552 |
+| Rond 34–48, båda ser initiativ och spelaren kan agera | 15 | 9 | 185–507 |
+| Spelaren avslutar sitt drag, SL kan avsluta vaktens drag | 15 | 0 | 401–946 |
+| Spelaren bekräftar attack, båda visar slaget | 4 | 0 | 331–455 |
+| SL väljer försvar, båda visar slaget | 4 | 1 | 242–474 |
+
+Median till spelarens reglage gick från 2 494 till 259 ms. Båda fick samma tärningar i alla 15 rondbyten. Skillnaden mellan vyerna var 6–68 ms. De första sex bytena hade längre pauser mellan besluten, fyra följde på attack och försvar och fem kontrollerades även med mätverktyget. Den långsammaste pareringen hade 421 ms hos API:ts ursprungstjänst, varav 315 ms i bakomliggande tjänst. De tiderna överlappar. Enstaka snabbare körningar uppfyller inte kravet för hela striden.
+
+SL:s vy fick tidigare en tom figurlista vid omläsning över 60 indikatorrader. Samläsningen använder nu samma 60 loggrader och 500 indikatorrader per sida som den ordinarie läsaren. En full indikatorsida kräver sidindelad läsning. Inget sådant bortfall sågs under de sista 15 bytena. Provstriden avslutades i rond 48 med 96 initiativslag, 94 avslutade drag och tom beslutskö. SL såg rapporten. Den fristående ramen frågade efter turstatus efter avslut och fick 403. Skyddet mot fortsatta frågor har separat klienttest. Återgång till utforskning i ordinarie värdsida, ljud, ERF, full fummelkedja och prov på två fysiska enheter återstår.
+
+### Kontroll av DEV-historik
+
+`check-history.sql` läser endast versionsnummer, namn och kontrollsummor för de åtta registrerade operatörsstegen. Alla åtta matchade i DEV vid avstängning. De ligger utanför `supabase/migrations`. Skillnaden kan stoppa automatisk migrering till DEV även när klientens kontroller är gröna. Kontrollskriptet ändrar ingen historik och löser inte den skillnaden. Ingen operatörsfil ska köras i LIVE.
+
+### Turbyte i tvåpersonersprovet, 12 december 2026
+
+Provet kräver fortfarande tidsaktivering och alla sex nycklar ovan. Ingen ny migration behövs. Vid öppning läser SL aktuell version en gång parallellt med spelplanen. Senare hämtas versionen från redan bekräftade rond- och stridsbeslut. Ett privat serverkvitto måste matcha föregående version, strid, synliga deltagare, rond och turordning. Då kan SL omedelbart välja **Avsluta drag** för vakten. Servern prövar kommandot under lås. Övriga val och ångraläge behöver SL:s egen inläsning. En vanlig turmarkör kan bara visa turen och starta en kontroll.
+
+Spelarens klient kasserar äldre svar som kommer efter en bekräftad ändring. En pågående uppdatering som redan börjat installera spelplanen måste slutföras. En stängd strid eller nekad åtkomst behandlas fortfarande som sådan. SL läser speltillståndets ändringsnummer tillsammans med spelplanen. En avbruten läsning kan därmed inte kvittera en senare version.
+
+Använd två synliga Chromium-profiler på samma dator mot DEV. Importera funktionerna från `scripts/kandra/round-timing.mjs`.
+
+1. Kör `await Promise.all([player,gm].map(armHandoff))` på spelarens tur. Avsluta draget i spelarvyn. Kör `await readHandoff(player,gm)` när SL har en användbar avslutsknapp. Fältet `receipt` anger om den privata bekräftelsen räckte för knappen.
+2. När båda visar vakten, kör `await Promise.all([player,gm].map(armRound))`. Avsluta vaktens drag. Kör `await readRound(player,gm)` när båda visar ronden och spelaren kan agera. Det högsta värdet för första målade ARCANE-bildrutan hos SL och spelaren samt användbar attackknapp avgör om målet nåtts. Kontrollera även att båda resultaten stämmer. Gränsen gäller före avrundning.
+3. Prova att hålla ett riktigt svar från `encounter_board` i webbläsaren tills ett nyare turkvitto tillämpats. Släpp svaret och kontrollera att aktiv figur och kontroller ligger kvar. Gör samma prov över ett rondbyte. Ingen ny skrivning ska behövas.
+4. Avsluta teststriden och stäng tidsprovet enligt ovan. Lämna permanenta Kandra orörd.
+
+| Händelse | Antal inom 300 ms | Median | Min–max |
+| --- | ---: | ---: | ---: |
+| Före, spelarens klick till SL:s avslutsknapp | 0/6 | 510 ms | 463–604 ms |
+| Efter, samma mätning i rond 40–54 | 14/15 | 183 ms | 168–302 ms |
+| Från mottaget turkvitto till SL:s avslutsknapp | 15/15 | 28 ms | 21–33 ms |
+| Ny rond 41–55, båda vyer och spelarreglage | 13/15 | 208 ms | 192–409 ms |
+| Spelarreglage vid ny rond 41–55 | 13/15 | 208 ms | 192–409 ms |
+
+Lokalt DEV-bygge, riktiga testinloggningar, serverbeslut och Realtime i en avskild stridsram. Förmätningen använde samma klient med ARCANE och äldre hantering av turbytet. Samma slag visades i 15/15 rondbyten. I en separat serie utan extra paus före SL-klicket klarade 6/6 turbyten och 6/6 rondbyten tidsgränsen. Tre fördröjda svar vid turbyte och tre vid rondbyte återställde aldrig tidigare tur efter rättningen.
+
+En tidigare belastad serie innehöll ett serveranrop på 2 871 ms och ett rondbyte på 4 209 ms. Den visade också problemet med sena svar. Skyddet mot gamla svar har testats separat. Variationen i server- och leveranstid kvarstår. I det avslutande stridsprovet syntes två attacker och två pareringar inom 282 ms hos båda. Rondbytet efter första försvaret tog 306 ms. När vakten därefter föll fanns ingen vakt att lämna över till. Det ordinarie flödet tog cirka fyra sekunder till spelarkontroll och provets väntan på en vakttur löpte ut. Ronden med en synlig deltagare ingår inte i tvåpersonersserien.
+
+Målet om högst 300 ms per klick är fortfarande inte uppnått. Separata fysiska enheter, omanslutning och hela äventyrsvyn återstår att pröva. Inga ändrade regler för vanliga kampanjer ingår i denna optimering.

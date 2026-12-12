@@ -22,9 +22,13 @@ export function initiativeEntries(fight,actors,logs,gm,now=Date.now()){
   const visible=actors.filter(a=>a.state?.in_reserve!==true&&!['dead','removed'].includes(a.status));
   const results=recordedOpening(fight,visible,logs,gm,now);
   if(!results)return [];
+  return arrangeInitiative(results,visible);
+}
+
+export function arrangeInitiative(results,visible){
   const byId=new Map(visible.map(a=>[String(a.id),a]));
   // Before the dice land, keep the grid independent of the result.
-  const entries=results.map((result,index)=>{
+  const entries=results.filter(result=>byId.has(result.combatant_id)).map((result,index)=>{
     const role=roleOf(byId.get(result.combatant_id));
     return {...result,rank:index+1,role,...palette[role]};
   });
@@ -73,7 +77,9 @@ export function roundPresentation(reduced){
     canvas.width=canvas.height=side;
     canvas.setAttribute('aria-hidden','true');
     const round=fight.round_number;
+    stage.dataset.round=String(round);
     const ordered=[...entries].sort((a,b)=>a.rank-b.rank);
+    if(window.aleaDuelFrame)stage.dataset.faces=JSON.stringify(ordered.map(a=>[a.combatant_id,a.die]));
     const summary=document.createElement('span');
     summary.textContent='Stridsrunda '+round+' · '+ordered.map(a=>
       a.rank+'. '+a.name+' ('+a.label+') · SMI '+a.smi+' + T10 '+a.die+' = '+a.total).join(' · ');
@@ -119,8 +125,10 @@ export function roundPresentation(reduced){
         }
         if(!still)state.frame=requestAnimationFrame(frame);
       }
-      // Return control to the game before doing any drawing.
-      state.frame=requestAnimationFrame(frame);
+      // A receipt can arrive just before paint. Draw only the opening
+      // glint in this microtask. The heavier WebGL work starts later.
+      if(window.aleaDuelFrame&&!still)frame(start);
+      else state.frame=requestAnimationFrame(frame);
     }).catch(textOnly);
     return true;
   }

@@ -5,6 +5,7 @@ import {createGather} from './gather.js';
 const byId=id=>document.getElementById(id);
 const rpc=(name,values)=>dbJson('rpc/'+name,{method:'POST',body:JSON.stringify(values)});
 function identity(){
+ if(window.aleaStepFrame)return null;
  const user=typeof supabaseSession!=='undefined'&&supabaseSession?.user?.id;
  return user&&centralCampaignId&&supabaseSession.access_token&&activeUser()
   ? {campaign:centralCampaignId,user,gm:!!(activeUser().admin||centralCampaignRole==='gm')} : null;

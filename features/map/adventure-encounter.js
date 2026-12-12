@@ -1,3 +1,8 @@
+import {roundTrial,roundBoardReads} from './kandra-round.js';
+import {duelTrial} from './kandra-duel.js';
+import {rollBoards,rollTrial,sharedRoll} from './kandra-roll.js';
+import {tempoTrial} from './kandra-tempo.js';
+import {gmStepViewer,readGmStepBoard,boardChanged,revisionSelect,stepTrial,routeTrial,nearbyEdges,nearbyPreview} from './kandra-step.js';
 import {installOpening} from './open-spell.js';
 import {frameReports,healthMonitor,mergeIndicators} from './encounter-health.js';
 import {installPlayerTurns} from './adventure-player-turns.js';
@@ -11,7 +16,7 @@ import {adventureTacticalReadability} from './adventure-tactical-readability.js'
 import {figureTravel,landFigure} from './living-hex.js';
 import {encounterPartyPreflight} from './adventure-encounter-party.js';
 import {isGatheredBattle} from './adventure-mode-status.js';
-import {initiativeEntries,roundPresentation} from './arcane-initiative.js';
+import {initiativeEntries,arrangeInitiative,roundPresentation} from './arcane-initiative.js';
 import {earthRoutes,earthGraph} from './jordvag.js';
 import {earthVisuals} from './jordvag-fx.js';
 import {adventureCombatTerrain} from './adventure-combat-terrain.js';
@@ -482,7 +487,20 @@ export async function enterEmbeddedEncounter(){
   const original=dbJson;
   const reduced=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
   const initiativeView=roundPresentation(reduced);
-  const travel=liveTravel({reduced,motion:()=>context.motion});
+  const serverStep=stepTrial(context.id);
+  const shortRoutes=routeTrial(context.id);
+  if(shortRoutes)window.aleaRouteFrame=true;
+  const tempo=tempoTrial(context.id,shortRoutes);
+  const serverRolls=rollTrial(context.id,tempo);
+  const duel=duelTrial(context.id,serverRolls);
+  const rounds=roundTrial(context.id,duel);
+  if(duel)window.aleaDuelFrame=true;
+  if(tempo)window.aleaTempoFrame=true;
+  if(tempo&&context.gm)window.aleaTempoIdentities=new Map();
+  let confirmedRevision=0,lastMotion=0;
+  // The host already owns the campaign map and gathering subscriptions.
+  if(serverStep)window.aleaStepFrame=true;
+  const travel=liveTravel({reduced,motion:()=>context.motion,alignToCue:serverStep});
   // A passage never sends a shared track. Only the player who submitted
   // this path can replay it, once, after the server confirms the endpoint.
   let pendingEarth=null;
@@ -494,6 +512,17 @@ export async function enterEmbeddedEncounter(){
   }
   const dice=liveDice(document.getElementById('combatDiceLayer'),reduced);
   let roster=new Map(),stream,refreshTimer,readyForLive=false;
+  const rollRoster=()=>context.gm?new Map(combatants.filter(a=>a.visible_to_players&&!a.state?.in_reserve&&
+    a.status!=='removed').map(a=>[a.id,a])):roster;
+  const presentation=serverRolls?sharedRoll({reduced,roster:rollRoster,show(event,rows){
+    combatPositionDiceLayer();
+    return dice.show(event,rows,combatDicePresentation);
+  }}):null;
+  function showRoll(event){
+    if(!presentation||event.fight!==context.id||!context.active||!context.presented||!readyForLive||
+       activeCombat?.id!==context.id||activeCombat.status!=='active'||document.hidden)return false;
+    return presentation.play(event);
+  }
   const reports=frameReports(),monitor=healthMonitor();
   let healthTimer,retryTimer,retries=0,refreshBoard=()=>{},generation=0,legacyUntil=0,lastCheck=0;
   // Count actual REST requests made by this frame, including retries.
@@ -503,7 +532,7 @@ export async function enterEmbeddedEncounter(){
   resources.observe({type:'resource',buffered:true});
   const rpc=(name,body)=>{
     return original('rpc/'+name,{method:'POST',headers,body:JSON.stringify(body),
-      ...(name.startsWith('encounter_')?{signal:AbortSignal.timeout(6000)}:{})});
+      ...(name.startsWith('encounter_')||name.startsWith('kandra_')?{signal:AbortSignal.timeout(6000)}:{})});
   };
   window.aleaOpenSpell=installOpening(context,rpc,loadMovementTerrain);
   function publishHealth(clear=false){
@@ -513,12 +542,161 @@ export async function enterEmbeddedEncounter(){
     window.parent.dispatchEvent(new window.parent.CustomEvent('alea-encounter-health',{detail}));
   }
   function stopHealth(){
+    clearTimeout(decisionTimer);viewer?.stop();nearby?.clear();edgeRequest++;
+    window.aleaTempoIdentities?.clear();presentation?.cancel();receipts?.clear();
     generation++;reports.board(false);clearInterval(healthTimer);clearTimeout(retryTimer);reports.fail();
     monitor.clear();publishHealth(true);
   }
   window.addEventListener('pagehide',stopHealth);
+  const canReadStep=()=>readyForLive&&context.active&&context.presented&&!document.hidden&&
+    activeCombat?.id===context.id&&!combatMovementCommitting&&!combatDiceBusy&&!combatMovementPlan;
+  // Associate a revision only with the very snapshot it was read with.
+  // Never advance the watermark for a discarded or superseded board.
+  const revisions=new WeakMap();
+  async function readRouteBoard(current,boundary=null){
+    if(boundary&&!tempo)return null;
+    try{
+      // Pose lookups are unnecessary for a complete board without summons.
+      // If a summon entered since the last frame, resolve it before applying.
+      const defer=duel&&!combatants.some(a=>a.state?.summoning_action_id||a.source_instance_key?.startsWith('summon:'));
+      const [board,initialPoses]=await Promise.all([
+        readGmStepBoard(path=>original(path,{headers,signal:AbortSignal.timeout(6000)}),context,current,boundary,serverRolls),
+        defer?null:readSummonPoses()
+      ]);
+      const poses=initialPoses??(board?.actors.some(a=>a.state?.summoning_action_id||a.source_instance_key?.startsWith('summon:'))
+        ?await readSummonPoses():new Map());
+      if(board&&context.active&&context.presented&&current===activeCombat){
+        if(serverRolls)revisions.set(board.fight,board.revision);
+        summonPoses=poses;refreshArt(board.actors);return board;
+      }
+    }catch{ /* full authorised reload for unsupported relations */ }
+    return null;
+  }
+  if(shortRoutes&&context.gm)window.aleaReadRouteBoard=readRouteBoard;
+  function showTurnMarker(token,x,y,g,until){
+      const svg=token.ownerSVGElement;
+      const prior=svg.querySelector('[data-direct-turn]');
+      prior?.remove();
+      // Moving back to the underlying turn restores its hidden badge.
+      if(token.querySelector('.combat-active-turn-badge'))return Boolean(prior);
+      const marker=document.createElementNS(svg.namespaceURI,'g');
+      marker.dataset.directTurn='';marker.setAttribute('pointer-events','none');
+      marker.setAttribute('transform','translate('+x+' '+(y-g.size*.76)+') scale('+g.size/42+')');
+      marker.innerHTML='<g class="combat-active-turn-badge"><rect x="-18" y="-10" width="36" height="18" rx="6"/><text x="0" y="0" text-anchor="middle">TUR</text></g>';
+      token.append(marker);
+      const remaining=until-performance.now();
+      setTimeout(()=>marker.remove(),Math.max(0,remaining));
+      return true;
+  }
+  function showGmHandoff(e){
+    // Reuse the authorised marker, never enable controls on a broadcast.
+    if(!tempo||!context.gm||e.kind!=='turn'||e.fight!==context.id||!canReadStep()||
+       e.data!==activeCombat.round_number||turns.deciding||e.actor===activeCombat.active_actor_id)return;
+    const a=combatants.find(row=>row.id===e.actor&&row.visible_to_players&&!row.state?.in_reserve);
+    const token=a&&document.querySelector('[data-token-id="'+CSS.escape(a.id)+'"]');
+    const g=token&&combatRuntimeGeometry();
+    if(g)showTurnMarker(token,g.xPitch*(a.q+a.r/2)+g.offsetX,g.rowPitch*a.r+g.offsetY,g,performance.now()+1500);
+    // The marker and the private receipt usually arrive in the same frame.
+    // Keep an independent read if the receipt was lost.
+    if(rounds)recoverGmBoard(32);
+    else viewer?.handoff();
+  }
+  let decisionGeneration=0,decisionTimer;
+  function recoverGmBoard(delay){
+    clearTimeout(decisionTimer);
+    decisionTimer=setTimeout(()=>{if(canReadStep())viewer?.handoff();},delay);
+  }
+  function afterGuard(){
+    decisionGeneration++;
+    recoverGmBoard(650);
+  }
+  function receiveDecision(change){
+    if(!duel||!canReadStep())return;
+    if(!turns.decision(change)){
+      if(context.gm)viewer?.handoff();
+      else refreshBoard();
+      return;
+    }
+    if(context.gm){
+      // A pending defence already has its exact action and version.
+      // Keep the regular reconciliation, but avoid starting a second
+      // read under the GM's parry button.
+      if(change.next==='defend'){
+        decisionGeneration++;
+        recoverGmBoard(1800);
+      }else afterGuard();
+    }
+  }
+  const receipts=serverRolls&&!context.gm?rollBoards():null;
+  let rollView,readRoll;
+  const viewer=serverStep&&context.gm?gmStepViewer({
+    travel,geometry:()=>combatRuntimeGeometry(),
+    available:canReadStep,deciding:()=>shortRoutes&&turns.deciding,
+    async changed(){
+      const current=activeCombat;
+      const fields='updated_at'+(serverRolls?','+revisionSelect:'');
+      const [fight]=await original('combat_instances?id=eq.'+context.id+'&select='+fields,{headers});
+      if(activeCombat!==current)return false;
+      return serverRolls?boardChanged(current,revisions.get(current),fight):fight&&fight.updated_at!==current?.updated_at;
+    },
+    async load(){
+      const current=activeCombat,serial=decisionGeneration;
+      const gmStepBoard=await readRouteBoard(current);
+      if(serial===decisionGeneration&&canReadStep()&&current===activeCombat&&(!shortRoutes||!turns.deciding)){
+        await loadActiveCombat(context.id,{preserveSelectedTarget:true,gmStepBoard});
+      }
+    }
+  }):null;
+  if(viewer)window.aleaLiveBoardRendered=viewer.render;
+  const nearby=shortRoutes&&!context.gm?nearbyPreview(actor=>nearbyEdges(rpc,context.id,actor)):null;
+  function warmNearby(){
+    if(!nearby||!canReadStep()||activeCombat.phase!=='movement')return;
+    const actor=combatActiveActor();
+    if(turns.can(actor)&&actor.movement_remaining>0)nearby.prepare(actor,turns.version);
+  }
+  if(nearby){
+    const approach=e=>{if(e.target.closest?.('.combat-row-move'))warmNearby();};
+    document.addEventListener('pointerover',approach);
+    document.addEventListener('focusin',approach);
+  }
+  const playerReads=rounds&&!context.gm?roundBoardReads(()=>turns.revision):null;
   const turns=installPlayerTurns(context,rpc,{
-    receive:monitor.cue,receipt:monitor.receipt,status:monitor.status,healthy:()=>reports.healthy,reload:()=>refreshBoard(),
+    waitingForBoard:playerReads?.waiting,
+    warm:nearby?()=>requestAnimationFrame(warmNearby):null,
+    syncGuard(){
+      clearTimeout(decisionTimer);
+      initiativeView.stop();
+      viewer?.handoff();
+    },
+    rounds,round:rounds?change=>turns.receiveRound(change):null,
+    revealInitiative(round,results){
+      if(round<=presentedRound||!context.active||!context.presented||document.hidden)return;
+      // The private receipt has already been checked by roundResult. Replay
+      // its faces immediately, even when the GM's board is still in flight.
+      const entries=arrangeInitiative(results,combatants.filter(a=>a.visible_to_players===true));
+      const fight={round_number:round,active_actor_id:results[0]?.combatant_id};
+      if(entries.length!==results.length||!initiativeView.play(fight,entries))return;
+      presentedRound=round;
+      try{sessionStorage.setItem(openingKey+':'+round,'1');}catch{}
+    },
+    duel,afterGuard,decision:duel?receiveDecision:null,
+    rollView:()=>rollView?.(),readRoll:(reply,view)=>readRoll(reply,view),
+    serverStep,shortRoutes,tempo,serverRolls,showRoll,checkStep:viewer?.check,waitForRender:shortRoutes?viewer?.waitForRender:null,
+    confirmRoute(result,actor,command){
+      if(!shortRoutes||context.gm||!context.presented||!readyForLive||document.hidden||
+         result.revision<lastMotion||result.revision<=confirmedRevision)return false;
+      // Either transport can arrive first. Both describe the same committed path.
+      if(result.revision>lastMotion)travel.move(actor.id,[[actor.q,actor.r],...command.path]);
+      confirmedRevision=result.revision;
+      return true;
+    },
+    receive:e=>{
+      monitor.cue(e);viewer?.cue(e);showGmHandoff(e);
+      if(e.kind==='dice'&&e.data?.trialRoll&&showRoll(e)){
+        if(duel)recoverGmBoard(130);
+        else viewer?.handoff();
+      }
+    },receipt:monitor.receipt,status:monitor.status,healthy:()=>reports.healthy,reload:()=>refreshBoard(),
     url:SUPABASE_URL,key:SUPABASE_KEY,token:()=>supabaseSession?.access_token||'',user:()=>supabaseSession?.user?.id
   });
   if(context.gm){
@@ -547,14 +725,28 @@ export async function enterEmbeddedEncounter(){
       reports.board(false);reports.fail();clearTimeout(retryTimer);
       retryTimer=setTimeout(()=>{if(readyForLive&&context.active)refreshBoard();},Math.min(8000,500*2**Math.min(4,retries++)));
     };
+    let observedRevision;
+    if(receipts){
+      rollView=()=>{
+        const keys=figures();
+        return {id:context.id,figures:keys,key:JSON.stringify([generation,boardRead,keys]),
+          revision:observedRevision,busy:combatPlayerSyncBusy};
+      };
+      readRoll=(reply,view)=>receipts.apply(reply,view,rollView(),()=>combatPollPlayerView(true));
+    }
     window.aleaReadEncounterBoard=async id=>{
       if(id!==context.id||Date.now()<legacyUntil||!context.active)return null;
       const epoch=generation,serial=++boardRead,keys=figures(),oldRows=indicators;
       let board;
       try{
-        board=await rpc('encounter_board',{f:id,campaign:field('campaign_id'),game:field('session_id'),
+        const read=()=>rpc('encounter_board',{f:id,campaign:field('campaign_id'),game:field('session_id'),
           board_map:field('map_id'),figures:keys,known:tags});
-      }catch(e){if(!fallback(e))throw e;legacyUntil=Date.now()+60000;return null;}
+        board=receipts?.consume()??await (playerReads?playerReads.read(read):read());
+      }catch(e){
+        if(playerReads&&e.name==='AbortError')refreshBoard();
+        if(!fallback(e))throw e;
+        legacyUntil=Date.now()+60000;return null;
+      }
       if(serial!==boardRead)throw new DOMException('Nyare läsning pågår','AbortError');
       if(!board?.fight){
         reports.fail();
@@ -578,15 +770,24 @@ export async function enterEmbeddedEncounter(){
       if(Date.now()>=legacyUntil){
         const sent=reports.prepare();
         try{
+          const beforeReceipt=confirmedRevision,priorTurn=turns.revision;
           const batch=await rpc('encounter_sync',{f:context.id,after_revision:after,report:sent.report});
           if(epoch!==generation||!context.active)return null;
           if(batch?.turns){
+            observedRevision=batch.state;
             sent.finish(batch);
             if(readyForLive){
-              void turns.accept(batch.turns);
+              if(!shortRoutes||beforeReceipt===confirmedRevision&&batch.revision>=confirmedRevision&&(!duel||priorTurn===turns.revision))
+                void turns.accept(batch.turns);
               if(lastFigures!==JSON.stringify(figures()))refreshBoard();
               // Periodically check art and encounter closure even without signals.
-              if(Date.now()-lastArtCheck>25000){lastArtCheck=Date.now();lastCheck=0;void combatPollPlayerView().finally(()=>{lastCheck=Date.now();});}
+              if(Date.now()-lastArtCheck>25000){
+                lastArtCheck=Date.now();
+                // The filtered board already contains images, log and KP.
+                // Do not queue a chain of legacy probes ahead of a decision.
+                if(duel)refreshBoard();
+                else{lastCheck=0;void combatPollPlayerView().finally(()=>{lastCheck=Date.now();});}
+              }
             }
             return batch;
           }
@@ -630,19 +831,7 @@ export async function enterEmbeddedEncounter(){
       }
       // A transient cue only. Turn ownership and controls remain authoritative.
       if(event.kind!=='turn'||event.data<displayRound)return false;
-      const svg=token.ownerSVGElement;
-      const prior=svg.querySelector('[data-direct-turn]');
-      prior?.remove();
-      // Moving back to the underlying turn restores its hidden badge.
-      if(token.querySelector('.combat-active-turn-badge'))return Boolean(prior);
-      const marker=document.createElementNS(svg.namespaceURI,'g');
-      marker.dataset.directTurn='';marker.setAttribute('pointer-events','none');
-      marker.setAttribute('transform','translate('+x+' '+(y-g.size*.76)+') scale('+g.size/42+')');
-      marker.innerHTML='<g class="combat-active-turn-badge"><rect x="-18" y="-10" width="36" height="18" rx="6"/><text x="0" y="0" text-anchor="middle">TUR</text></g>';
-      token.append(marker);
-      const remaining=pendingTurn.until-performance.now();
-      setTimeout(()=>marker.remove(),Math.max(0,remaining));
-      return true;
+      return showTurnMarker(token,x,y,g,pendingTurn.until);
     }
     window.aleaLiveBoardRendered=rows=>{
       roster=new Map(rows.filter(r=>r.visible_to_players&&!r.state?.in_reserve&&r.status!=='removed').map(r=>[r.id,r]));
@@ -685,6 +874,8 @@ export async function enterEmbeddedEncounter(){
       }
     };
     stream=encounterStream({
+      round:rounds?turns.receiveRound:null,
+      decision:duel?receiveDecision:null,
       id:context.id,url:SUPABASE_URL,key:SUPABASE_KEY,token:()=>supabaseSession?.access_token||'',
       user:()=>supabaseSession?.user?.id,status:s=>{trace.status(s);reports.status(s);},turn:turns.refresh,ready:()=>readyForLive,
       available:()=>context.active&&!document.hidden,
@@ -694,10 +885,22 @@ export async function enterEmbeddedEncounter(){
         const at=Date.now();
         let painted=false;
         if(event.kind==='move'||event.kind==='dice')initiativeView.stop();
-        if(event.kind==='move')painted=travel.move(event.actor,event.data);
+        if(event.kind==='move'){
+          if(shortRoutes){
+            if(event.revision<=confirmedRevision)return true;
+            lastMotion=Math.max(lastMotion,event.revision);
+          }
+          painted=travel.move(event.actor,event.data);
+        }
         if(event.kind==='turn'&&event.data>=displayRound)pendingTurn={event,until:performance.now()+1500};
         if(event.kind==='loss'||event.kind==='turn')painted=directMarker(event);
+        if(event.kind==='dice'&&event.data?.trialRoll&&serverRolls){
+          // A receipt may already have presented this same roll.
+          if(showRoll({...event,fight:context.id}))trace.record(event,source,at);
+          return true;
+        }
         if(event.kind==='dice'){
+          presentation?.cancel();
           combatPositionDiceLayer();
           const d=event.data,actor=roster.get(event.actor),target=roster.get(event.target);
           if(['melee','ranged'].includes(d.kind)){
@@ -714,7 +917,10 @@ export async function enterEmbeddedEncounter(){
         if(painted)trace.record(event,source,at);
         return painted;
       },
-      reload(){if(!reports.healthy)void turns.refresh();refreshBoard();}
+      reload(batch){
+        if(!reports.healthy)void turns.refresh();
+        if(!receipts?.covers(batch))refreshBoard();
+      }
     });
     refreshBoard=()=>{
       if(refreshTimer)return;
@@ -768,7 +974,10 @@ export async function enterEmbeddedEncounter(){
     const edges=new Set();
     window.aleaAdventureCombatTerrain={stand:()=>true,step:(...edge)=>edges.has(edge.join(','))};
     try{
-      const rows=await rpc('adventure_movement_edges',{p_actor:actor.id});
+      const version=turns.version;
+      const rows=nearby?await nearby.take(actor,version):await rpc('adventure_movement_edges',{p_actor:actor.id});
+      if(nearby&&(!context.active||seq!==edgeRequest||version!==turns.version||!turns.can(actor)||
+         combatActiveActor()!==actor))return;
       for(const [x,y,a,b] of rows){
         edges.add([x,y,a,b].join(','));edges.add([a,b,x,y].join(','));
       }
@@ -778,7 +987,7 @@ export async function enterEmbeddedEncounter(){
     }
     if(context.active&&seq===edgeRequest&&combatMovementPlanningActor()?.id===actor.id)renderCombat();
   };
-  // Only SL can commit tactical movement. Do not fetch or expose unfiltered
+  // Only SL needs the complete movement layer. Do not expose unfiltered
   // floor layouts or solid objects to players sitting in the encounter.
   async function loadMovementTerrain(){
     if(!context.gm)return;
@@ -1051,6 +1260,7 @@ export async function enterEmbeddedEncounter(){
     try {
       await finish();
       if(activeCombat?.status==='completed' && String(activeCombat.id)===String(context.id)){
+        if(duel){turns.stop();stopHealth();readyForLive=false;}
         // The parent survives disposal of this encounter frame.
         if(activeCombat.session_id && window.parent.aleaGroupEndings){
           window.parent.aleaGroupEndings.refresh();
@@ -1106,13 +1316,14 @@ export async function enterEmbeddedEncounter(){
   const resume=async()=>{
     if(context.gm){clearInterval(healthTimer);healthTimer=setInterval(()=>publishHealth(!context.active),1000);}
     document.getElementById('combatPage').classList.remove('hidden');
-    if(stream)await Promise.race([stream.start(),new Promise(resolve=>setTimeout(resolve,1200))]);
+    const connect=stream&&Promise.race([stream.start(),new Promise(resolve=>setTimeout(resolve,1200))]);
+    if(!shortRoutes)await connect;
     await Promise.all([loadMovementTerrain(),turns.start(),window.aleaOpenSpell.refresh()]);
-    const fight=await loadActiveCombat(context.id,{preserveSelectedTarget:true});
+    const [fight]=await Promise.all([loadActiveCombat(context.id,{preserveSelectedTarget:true}),connect]);
     if(!fight || (context.finishingPaused ? fight.status!=='paused' :
       fight.status!=='active' || !document.querySelector('.combat-board .combat-map-svg')))throw Error('Stridsdata saknas.');
     await readRestartedResources(fight);
-    if(context.active===false)suspend();else {combatStartPlayerSync();readyForLive=true;void stream?.refresh();}
+    if(context.active===false)suspend();else {combatStartPlayerSync();readyForLive=true;void stream?.refresh();if(nearby)requestAnimationFrame(warmNearby);}
   };
   context.attach?.({layout,applyCamera:window.combatMapApplyView,mask:window.aleaUpdateTacticalDiscovery,resume,suspend,presentOpening});
   try {

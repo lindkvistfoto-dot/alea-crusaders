@@ -178,17 +178,17 @@ function combatUndoActionSnapshot(row){
   };
 }
 
-function combatUndoBuildSnapshot(){
-  if(typeof activeCombat==="undefined"||!activeCombat?.id||!activeCombat.active_actor_id)return null;
-  const actor=(typeof combatants!=="undefined"?combatants:[]).find(row=>String(row.id)===String(activeCombat.active_actor_id));
+function combatUndoBuildSnapshot(fight=typeof activeCombat==="undefined"?null:activeCombat){
+  if(!fight?.id||!fight.active_actor_id)return null;
+  const actor=(typeof combatants!=="undefined"?combatants:[]).find(row=>String(row.id)===String(fight.active_actor_id));
   const logs=Array.isArray(typeof combatLogRows!=="undefined"?combatLogRows:null)?combatLogRows:[];
   const maxLogId=logs.reduce((max,row)=>Math.max(max,Number(row?.id)||0),0);
   return {
-    version:2,turn_start:true,captured_at:new Date().toISOString(),combat_id:activeCombat.id,
-    actor_id:activeCombat.active_actor_id,actor_name:actor?.name_snapshot||"Okänd",
-    round_number:Number(activeCombat.round_number)||1,phase:activeCombat.phase||"movement",
-    active_actor_id:activeCombat.active_actor_id,active_responder_id:activeCombat.active_responder_id||null,
-    initiative:combatUndoClone(activeCombat.initiative||{}),
+    version:2,turn_start:true,captured_at:new Date().toISOString(),combat_id:fight.id,
+    actor_id:fight.active_actor_id,actor_name:actor?.name_snapshot||"Okänd",
+    round_number:Number(fight.round_number)||1,phase:fight.phase||"movement",
+    active_actor_id:fight.active_actor_id,active_responder_id:fight.active_responder_id||null,
+    initiative:combatUndoClone(fight.initiative||{}),
     combatants:(Array.isArray(typeof combatants!=="undefined"?combatants:null)?combatants:[]).map(combatUndoCombatantSnapshot),
     actions:(Array.isArray(typeof combatActions!=="undefined"?combatActions:null)?combatActions:[]).map(combatUndoActionSnapshot),
     area_effects:(Array.isArray(typeof combatAreaEffects!=="undefined"?combatAreaEffects:null)?combatAreaEffects:[]).map(row=>({
@@ -199,6 +199,31 @@ function combatUndoBuildSnapshot(){
     log_max_id:maxLogId
   };
 }
+
+// Isolated DEV only. The first owner of a new round must receive the
+// version that already contains both undo checkpoints. A later settings
+// write would invalidate an otherwise legal first command.
+window.aleaStageRoundUndo=function(previous,initiative){
+  if(!window.aleaTempoFrame||!combatCanManage()||!previous||!activeCombat||
+     activeCombat.status!=="active"||activeCombat.phase!=="initiative"||
+     activeCombat.initiative?.status!=="pending"||activeCombat.active_actor_id!==null||
+     activeCombat.active_responder_id!==null||activeCombat.settings?.position_scope!=="battle"||
+     "place_revision" in activeCombat.settings||previous.combat_id!==activeCombat.id||
+     previous.round_number+1!==activeCombat.round_number||!previous.turn_start||
+     initiative.status!=="resolved"||!initiative.order?.length||combatUndoRestoring||combatUndoCapturePromise)return null;
+  const fight=activeCombat;
+  const current=combatUndoBuildSnapshot({...fight,phase:"movement",initiative,active_actor_id:initiative.order[0]});
+  if(!current?.actor_name||!combatants.some(row=>row.id===current.actor_id&&row.visible_to_players===true))return null;
+  return (logs,lastArea)=>{
+    if(activeCombat!==fight||fight.phase!=="initiative"||fight.active_actor_id!==null||
+       !Array.isArray(logs)||logs.length!==initiative.results.length||
+       !Array.isArray(lastArea)||[...logs,...lastArea].some(x=>!Number.isSafeInteger(Number(x.id))||Number(x.id)<=0))
+      throw Error("Kontrollera initiativet innan ronden fortsätter.");
+    current.log_max_id=Math.max(current.log_max_id,...logs.map(row=>Number(row.id)));
+    current.area_event_max_id=Number(lastArea[0]?.id)||0;
+    return {...combatUndoSettings(),[COMBAT_UNDO_LAST_KEY]:previous,[COMBAT_UNDO_CURRENT_KEY]:current};
+  };
+};
 
 async function combatUndoPersistSettings(patch){
   if(typeof activeCombat==="undefined"||!activeCombat?.id)return null;
@@ -238,7 +263,7 @@ function combatUndoActiveTurnAlreadyStarted(){
 }
 
 async function combatUndoEnsureCurrentSnapshot(){
-  if(combatUndoTransitioning||combatUndoRestoring)return null;
+  if(combatUndoTransitioning||combatUndoRestoring||window.aleaPlayerTurns?.awaitingGuardBoard?.())return null;
   if(typeof combatCanManage!=="function"||!combatCanManage())return null;
   if(typeof activeCombat==="undefined"||!activeCombat?.id||activeCombat.status!=="active"||!activeCombat.active_actor_id)return null;
   const settings=combatUndoSettings();
