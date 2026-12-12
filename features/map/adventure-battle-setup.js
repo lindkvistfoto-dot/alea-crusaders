@@ -38,6 +38,22 @@ export function toBattleDraft(rows){
   });
 }
 
+// The Bystrid playtest is a prepared board in DEV, not a Kandra checkpoint.
+const bystridPlaytestMap='c1c82cce-073d-4c3f-8f0c-b7244c759521';
+const developmentProject='https://wkiuyklzzroavclnsxna.supabase.co';
+export function canResetBystridTest(v,project){
+  return project===developmentProject && v?.map?.id===bystridPlaytestMap &&
+    v.gm && v.ready && v.session && v.grid && v.draftMode && v.draft?.revision>0 &&
+    !v.draftError && !v.encounter && !v.pausedEncounter && !v.busy &&
+    v.rows.some(row=>row.monster_id && !row.unavailable) &&
+    !v.rows.some(row=>row.unavailable);
+}
+export function freshTestEnemies(rows,makeId=()=>crypto.randomUUID()){
+  // Figure vitals follow the slot ID. New monster slots keep start hexes and
+  // visibility but do not inherit KP or status from a completed attempt.
+  return rows.map(row=>row.monster_id?{...row,id:makeId()}:row);
+}
+
 export function battleStartBlock({current,separate,rows,rosterLoaded,draftError,revealed}){
   if(draftError)return 'Uppställningen kunde inte läsas. Läs om kartan före start.';
   if(!current)return 'Gör kartan aktuell före Play.';
