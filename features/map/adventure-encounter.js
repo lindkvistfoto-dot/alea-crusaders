@@ -634,9 +634,10 @@ export async function enterEmbeddedEncounter(){
     available:canReadStep,deciding:()=>shortRoutes&&turns.deciding,
     async changed(){
       const current=activeCombat;
-      const fields='updated_at'+(serverRolls?','+revisionSelect:'');
+      const fields='updated_at'+(rounds?',round_number':'')+(serverRolls?','+revisionSelect:'');
       const [fight]=await original('combat_instances?id=eq.'+context.id+'&select='+fields,{headers});
       if(activeCombat!==current)return false;
+      if(rounds&&fight?.round_number===current.round_number+1)confirmedRound=fight.round_number;
       return serverRolls?boardChanged(current,revisions.get(current),fight):fight&&fight.updated_at!==current?.updated_at;
     },
     async load(){
@@ -645,6 +646,7 @@ export async function enterEmbeddedEncounter(){
       const gmStepBoard=await readRouteBoard(current,boundary);
       if(serial===decisionGeneration&&canReadStep()&&current===activeCombat&&(!shortRoutes||!turns.deciding)){
         await loadActiveCombat(context.id,{preserveSelectedTarget:true,gmStepBoard});
+        if(rounds&&current.round_number!==activeCombat?.round_number)void turns.recoverRound();
       }
     }
   }):null;

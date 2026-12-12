@@ -202,6 +202,16 @@ begin
       raise warning 'Kandra round receipt unavailable (%)',sqlstate;
     end;
   end if;
+  -- The private change can beat the player's HTTP response. Bind this
+  -- copy to its exact request. Never send the request ID to another user.
+  if solo then
+    begin
+      perform realtime.send(change||jsonb_build_object('request',request_id),'kandra-round','alea-cues:'||f||':'||player_uid,true);
+      perform set_config('realtime.topic',coalesce(previous_topic,''),true);
+    exception when others then
+      raise warning 'Kandra player receipt unavailable (%)',sqlstate;
+    end;
+  end if;
   return jsonb_build_object('id',request_id,'repeated',false,'turn',turn_state)||
     case when advance then jsonb_build_object('change',change) else '{}'::jsonb end;
 exception when others then

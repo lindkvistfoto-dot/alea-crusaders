@@ -634,6 +634,33 @@ it('times a single visible hero from the player click, requiring both identical 
   expect(()=>roundTiming({...p,actor:'g'},{...g,actor:'g'})).toThrow();
 });
 
+it('uses exactly one response to the pending click, handling HTTP first, private first or a stopped viewer',async()=>{
+  const {soloReceipts}=await import('../features/map/kandra-round.js');
+  const {prior,guard,hero,live,change}=turnPair();
+  const actors=[hero,{...guard,status:'dead',current_kp:0}];
+  const receipt={...change,request:'one',active:'a',round:10,dice:[{combatant_id:'a',smi:18,die:4,total:22,rank:1}]};
+  const args={actor:'a',version:prior.version,request_id:'one',f:'f'};
+  const turn={...prior,owned:['a'],summons:[]};
+  const inbox=soloReceipts();
+  let finish,fail;
+  const rpc=vi.fn(()=>new Promise((resolve,reject)=>{finish=resolve;fail=reject;}));
+  const pushed=inbox.first(rpc,args,turn);
+  for(const delta of [{request:'old'},{fight:'other'},{before:'wrong'},{board:prior.board},{dice:[]},{round:11}])
+    inbox.receive({...receipt,...delta},live,actors);
+  inbox.receive(receipt,live,actors);
+  expect(await pushed).toEqual({id:'one',repeated:false,change:receipt,
+    turn:{...turn,round:10,version:receipt.version,board:receipt.board}});
+  fail(Error('HTTP timeout'));
+  const other=inbox.first(rpc,{...args,request_id:'two'},turn);
+  inbox.receive(receipt,live,actors);
+  finish({id:'two',fallback:true});
+  expect(await other).toEqual({id:'two',fallback:true});
+  const stopped=inbox.first(rpc,args,turn);
+  inbox.clear();inbox.receive(receipt,live,actors);finish('http');
+  expect(await stopped).toBe('http');
+  expect(rpc).toHaveBeenCalledTimes(3);
+});
+
 it('binds a guard handoff to a privately confirmed source version and two visible live actors',async()=>{
   const {guardHandoff}=await import('../features/map/kandra-round.js');
   const {prior,guard,hero,live,change}=turnPair();
@@ -737,6 +764,27 @@ it('chains confirmed solo rounds while the GM board is in flight, with no stale 
     expect(rpc).toHaveBeenCalledOnce();
     vi.stubGlobal('activeCombat',{...activeCombat});
     expect(turns.awaitingTurnBoard()).toBe(false);
+    await turns.recoverRound();
+    expect(rpc).toHaveBeenCalledOnce();
+    // One missing push must not force a full reload for every future round.
+    vi.stubGlobal('activeCombat',{...activeCombat,round_number:12});
+    const restored={...prior,round:12,version:'1'.repeat(32)};
+    rpc.mockResolvedValueOnce(restored);
+    await turns.recoverRound();
+    expect(rpc).toHaveBeenCalledTimes(2);
+    await turns.receiveRound({...first,round:13,before:restored.version});
+    expect(revealInitiative.mock.calls.map(args=>args[0])).toEqual([10,11,13]);
+    // An obsolete state read may finish after a private receipt.
+    vi.stubGlobal('activeCombat',{...activeCombat,round_number:14});
+    let finish;
+    rpc.mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;}));
+    const pending=turns.recoverRound();
+    rpc.mockResolvedValueOnce({...restored,round:14});
+    await turns.recoverRound();
+    finish({...restored,round:14,version:'2'.repeat(32)});
+    await pending;
+    await turns.receiveRound({...first,round:15,before:restored.version});
+    expect(revealInitiative.mock.calls.at(-1)[0]).toBe(15);
   }finally{turns.stop();vi.unstubAllGlobals();}
 });
 

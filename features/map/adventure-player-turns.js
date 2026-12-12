@@ -1,4 +1,4 @@
-import {nextRound,roundResult,guardHandoff} from './kandra-round.js';
+import {nextRound,roundResult,guardHandoff,soloReceipts} from './kandra-round.js';
 import {guardRoll,projectDecision} from './kandra-duel.js';
 import {submitRoll} from './kandra-roll.js';
 import {attackDraft,defenseInProgress,submitHandoff} from './kandra-tempo.js';
@@ -109,6 +109,7 @@ export function installPlayerTurns(context,rpc,socket){
     activeCombat?.id===id&&Number(activeCombat.round_number)===state.round);
   const tempo=Boolean(socket.tempo&&socket.shortRoutes&&socket.serverStep);
   const serverRolls=Boolean(tempo&&socket.serverRolls);
+  const solo=socket.rounds&&!gm?soloReceipts():null;
   const pendingFumble=()=>serverRolls&&activeCombat?.id===id&&combatActions.some(a=>a.round_number===activeCombat.round_number&&
     a.action_type==='attack'&&a.status==='resolved'&&a.result?.trial_fumble_pending===true);
   const resolvingDefense=()=>tempo&&activeCombat?.id===id&&(pendingFumble()||defenseInProgress(combatActions,activeCombat.round_number));
@@ -184,6 +185,10 @@ export function installPlayerTurns(context,rpc,socket){
   async function receiveRound(change){
     if(!socket.rounds||!enabled()||!context.presented||document.hidden||!change||
        activeCombat?.id!==id||change?.fight!==id)return;
+    if(change.request!=null){
+      solo?.receive(change,activeCombat,combatants);
+      return;
+    }
     if(gm){
       if(change.round===activeCombat.round_number+1&&change.previous===change.active){
         // A second receipt may arrive before the first full GM read.
@@ -206,7 +211,8 @@ export function installPlayerTurns(context,rpc,socket){
       socket.syncGuard?.();
       return;
     }
-    if(change.round<activeCombat.round_number)return;
+    // Same-actor rounds must match the player's pending request above.
+    if(change.previous===change.active||change.round<activeCombat.round_number)return;
     if(change.version===state?.version&&activeCombat.round_number===change.round)return;
     // A pending network snapshot is fenced by receiptEpoch. An already
     // applying board still needs to finish before the turn can advance.
@@ -544,7 +550,9 @@ export function installPlayerTurns(context,rpc,socket){
       }
       if(tempo&&command.kind==='end'&&who.source_type==='character'){
         message='Avslutar turen …';paint();
-        const reply=await submitHandoff(rpc,id,actor,version);
+        const submit=solo&&combatants.some(a=>a.visible_to_players===true&&a.side==='enemies'&&a.status==='dead')
+          ?(_,args)=>solo.first(rpc,args,state):rpc;
+        const reply=await submitHandoff(submit,id,actor,version);
         if(!enabled()||generation!==epoch)return false;
         message='';
         if(reply){
@@ -706,11 +714,28 @@ export function installPlayerTurns(context,rpc,socket){
       };
     }
   }
+  // The GM can miss a push between the first board read and subscription,
+  // or while offline. Once the board catches up, bind the next receipt to
+  // the recovered version. Never overwrite an intervening decision.
+  async function primeRound(initial=false){
+    if(!gm||!socket.rounds||!enabled()||handed)return;
+    const generation=epoch,prior=priorTurn;
+    if(!initial&&(activeCombat?.id!==id||activeCombat.status!=='active'||activeCombat.phase!=='movement'||
+       (prior?.round===activeCombat.round_number&&prior.active===activeCombat.active_actor_id)))return;
+    try{
+      const turn=await call('state');
+      if(!enabled()||epoch!==generation||priorTurn!==prior||handed||turn?.busy!==false)return;
+      if(!initial&&(activeCombat?.id!==id||turn.round!==activeCombat.round_number||
+         turn.active!==activeCombat.active_actor_id))return;
+      priorTurn=turn;
+    }catch{ /* The durable reader still works if no private version is available. */ }
+  }
   function stop(){
+    solo?.clear();
     handed=null;priorTurn=null;projectedTurn=null;lastDecision=null;draft?.clear();wakeDecision?.();epoch++;checkingTurn=0;started=false;state=null;loadedBoard=null;reading=null;again=false;
     clearInterval(timer);close?.();close=null;
   }
-  const api={can,owns,paint,refresh,stop,receiveRound,awaitingTurnBoard,
+  const api={can,owns,paint,refresh,stop,receiveRound,awaitingTurnBoard,recoverRound:()=>primeRound(),
     decision:change=>applyDecision(change),get revision(){return receiptEpoch;},resolvingDefense,draftFor:draft?.get,discardDraft:draft?.clear,keepOrigin:!gm&&socket.serverStep,adjacentOnly:!gm&&socket.serverStep&&!shortRoutes,shortRoutes,
     get deciding(){return working||localBusy>0;},
     accept:next=>read(epoch,false,next),get version(){return state?.version;},get summons(){return state?.summons||[];},
@@ -728,14 +753,7 @@ export function installPlayerTurns(context,rpc,socket){
       if(gm)try{close=directChannel({...socket,id,receive:socket.receive||(()=>{}),reconcile:refresh,turn:refresh});}catch{/* polling */}
       timer=setInterval(()=>{if(gm||!socket.healthy?.())void refresh();},gm?3500:7000);
       if(!gm)await refresh(true);
-      else if(socket.rounds){
-        // Prime once on entry, in parallel with the initial board. Later
-        // anchors come from the already required round and decision RPCs.
-        const generation=epoch;
-        void call('state').then(turn=>{
-          if(enabled()&&generation===epoch&&!priorTurn&&!handed&&turn?.busy===false)priorTurn=turn;
-        }).catch(()=>{});
-      }
+      else if(socket.rounds)void primeRound(true);
     }
   };
   window.aleaPlayerTurns=api;

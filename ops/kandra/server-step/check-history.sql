@@ -12,7 +12,8 @@ with expected(version,name,digest) as (
     ('20261212104303','kandra_dev_player_board_receipt','461615b7a8e7b1fbd06d351e74c3bad3'),
     ('20261212121248','kandra_dev_guard_decision','2b36083ce1e2ef1b2209ce7c3d107bc8'),
     ('20261212125344','kandra_dev_two_actor_round','273263ebf025cde4349a062d9cb6a2e1'),
-    ('20261212174605','kandra_dev_single_visible_round','10bee809ecc9beedbc44a34d396b7796')
+    ('20261212174605','kandra_dev_single_visible_round','10bee809ecc9beedbc44a34d396b7796'),
+    ('20261212175516','kandra_dev_player_round_receipt','a05e7fc8a48f931b854e99bce0e4a0de')
 ), installed as (
   select version,name,md5(array_to_string(statements,E'\n')) digest
     from supabase_migrations.schema_migrations

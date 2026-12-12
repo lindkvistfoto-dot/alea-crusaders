@@ -615,8 +615,11 @@ it('after the guard falls, advances only the visible hero and preserves the GM d
     expect(next.turn).toMatchObject({active:player,round:4,owned:[player],busy:false});
     await db.exec('reset role');
     const delivery=(await db.query('select * from deliveries')).rows;
-    expect(delivery).toHaveLength(2);
+    expect(delivery).toHaveLength(4);
     expect(delivery[0]).toEqual({payload:first.change,kind:'kandra-round',channel:'alea-cues:'+fight+':'+sl});
+    expect(delivery[1]).toEqual({payload:{...first.change,request:id(75)},kind:'kandra-round',channel:'alea-cues:'+fight+':'+player});
+    expect(delivery[3].payload.request).toBe(id(76));
+    expect(delivery[2].payload).not.toHaveProperty('request');
     for(const secret of [other,guard,'Dold','undo','name_snapshot','current_kp'])expect(JSON.stringify([first,next,delivery])).not.toContain(secret);
     expect(await hidden()).toEqual(saved);
     const {initiative,settings}=await row('select settings,initiative from combat_instances');

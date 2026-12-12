@@ -5,6 +5,34 @@ export function roundTrial(id,duel){
   catch{return false;}
 }
 
+// A committed one-die round can arrive on two transports. The private
+// copy is useful only to the same click, actor, board and owned version.
+// Neither a timeout nor a late response ever submits another command.
+export function soloReceipts(){
+  let accept;
+  return {
+    receive(change,fight,actors){accept?.(change,fight,actors);},
+    clear(){accept=null;},
+    async first(rpc,args,turn){
+      let listener;
+      const pushed=new Promise(resolve=>{
+        listener=(change,fight,actors)=>{
+          if(!change||change.request!==args.request_id||change.fight!==args.f||
+             change.previous!==args.actor||change.active!==args.actor||change.before!==args.version||
+             turn?.active!==args.actor||turn.version!==args.version||turn.busy!==false||
+             !turn.owned?.includes(args.actor)||turn.summons?.length!==0||turn.round+1!==change.round||
+             change.board===turn.board||!roundResult(change,fight,actors,args.version))return;
+          resolve({id:args.request_id,repeated:false,change,
+            turn:{...turn,round:change.round,board:change.board,version:change.version}});
+        };
+        accept=listener;
+      });
+      try{return await Promise.race([rpc('kandra_end_turn',args),pushed]);}
+      finally{if(accept===listener)accept=null;}
+    }
+  };
+}
+
 export function roundResult(change,fight,actors,version){
   const solo=change?.previous===change?.active;
   if(!change||!fight||change.fight!==fight.id||fight.status!=='active'||fight.phase!=='movement'||

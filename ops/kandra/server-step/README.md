@@ -175,3 +175,21 @@ Med en nedkämpad vakt, en aktiv dold fiende och testmagikern som enda aktiva sy
 | Äldre spelsvar hålls kvar, rond 34–37 | 2/4 | 302 ms | 274–451 ms |
 
 Antalet påbörjade REST-anrop i de båda stridsramarna fram till mätningen gick från 35 till 3 i median. Alla fyra fördröjda läsningar lämnade den nya turen kvar. I ett separat stridsprov gav avslutet direkt efter vaktens fall 210 ms till SL:s initiativ och 312 ms till spelaren. Serverbeskedet kom fram till SL efter 184 ms och HTTP-svaret till spelaren efter 274 ms.
+
+### Spelarens privata rondkvitto och återhämtning
+
+DEV-steget `20261212175516_kandra_dev_player_round_receipt` ersatte samma privata funktion. Den som klickade får också en privat bekräftelse på den sparade ronden med en tärning. Bara den bekräftelsen innehåller klickets id. Klienten kontrollerar ägare, figur, strid, förra versionen, ronden och slaget. Det första giltiga svaret används. Ett senare svar startar varken ett nytt slag eller en ny skrivning. Funktionen ligger kvar i den tidsbegränsade DEV-miljön. De tio registrerade stegen matchade kontrollsummorna. Inga nya rättigheter, tabeller eller publika funktioner.
+
+Med ett nytt isolerat prov av vaktens fall tog den första ronden med enbart hjälten 221 ms till SL och 231 ms till spelaren. I föregående rond med två deltagare tog rondbytet 309 ms och pareringen 337 ms till den långsammare vyn. De tiderna ingår inte i ensamhjälteprovet.
+
+När provstriden öppnades igen missade SL ett privat besked medan anslutningen öppnades. SL fick rätt tur genom omläsning, men nästa kvitto jämfördes mot fel tidigare version. Alla 29 rondbyten i den serien överskred gränsen hos SL (median 423 ms). Klienten läser nu även rondnumret när den kontrollerar om spelplanen ändrats. Efter återhämtad rond hämtar SL den bekräftade versionen igen. En sen läsning får inte ersätta ett nyare beslut.
+
+| Efter rättning i samma strid | Inom 300 ms | Median | Min–max |
+| --- | ---: | ---: | ---: |
+| Första privata beskedet avsiktligt blockerat hos SL, rond 33 | 0/1 | 1 896 ms | 1 896 ms |
+| Följande rondbyten, rond 34–48 | 15/15 | 198 ms | 167–239 ms |
+| Omedelbart nästa drag, rond 49–54 | 6/6 | 185 ms | 169–218 ms |
+| Äldre spelsvar hålls kvar, rond 55–58 | 4/4 | 188 ms | 180–263 ms |
+| HTTP-svaret lämnas först efter nästa användbara knapp, rond 59–62 | 4/4 | 197 ms | 186–220 ms |
+
+Vid det borttagna beskedet kunde spelaren agera efter 251 ms. Nästa rond tog 224 ms för båda vyerna tillsammans. I normalserien skilde 5 ms i median mellan visningarna. Antalet REST-anrop fram till mätningen var tre i median. Den privata kanalen är separat. Båda vyernas 60 ensamma initiativslag i rond 3–62 matchade också serverloggen. Samtliga siffror avser två synliga Chromium-profiler på samma dator mot DEV. Full äventyrsvy och separata fysiska enheter återstår. En tappad signal kan fortfarande kräva väntan på nästa kontroll.
