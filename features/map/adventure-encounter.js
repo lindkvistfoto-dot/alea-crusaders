@@ -1,8 +1,8 @@
-import {roundTrial} from './kandra-round.js';
+import {roundTrial,roundBoardReads} from './kandra-round.js';
 import {duelTrial} from './kandra-duel.js';
 import {rollBoards,rollTrial,sharedRoll} from './kandra-roll.js';
 import {tempoTrial} from './kandra-tempo.js';
-import {gmStepViewer,readGmStepBoard,stepTrial,routeTrial,nearbyEdges,nearbyPreview} from './kandra-step.js';
+import {gmStepViewer,readGmStepBoard,boardChanged,revisionSelect,stepTrial,routeTrial,nearbyEdges,nearbyPreview} from './kandra-step.js';
 import {installOpening} from './open-spell.js';
 import {frameReports,healthMonitor,mergeIndicators} from './encounter-health.js';
 import {installPlayerTurns} from './adventure-player-turns.js';
@@ -550,6 +550,9 @@ export async function enterEmbeddedEncounter(){
   window.addEventListener('pagehide',stopHealth);
   const canReadStep=()=>readyForLive&&context.active&&context.presented&&!document.hidden&&
     activeCombat?.id===context.id&&!combatMovementCommitting&&!combatDiceBusy&&!combatMovementPlan;
+  // Associate a revision only with the very snapshot it was read with.
+  // Never advance the watermark for a discarded or superseded board.
+  const revisions=new WeakMap();
   async function readRouteBoard(current,boundary=null){
     if(boundary&&!tempo)return null;
     try{
@@ -557,12 +560,13 @@ export async function enterEmbeddedEncounter(){
       // If a summon entered since the last frame, resolve it before applying.
       const defer=duel&&!combatants.some(a=>a.state?.summoning_action_id||a.source_instance_key?.startsWith('summon:'));
       const [board,initialPoses]=await Promise.all([
-        readGmStepBoard(path=>original(path,{headers,signal:AbortSignal.timeout(6000)}),context,current,boundary),
+        readGmStepBoard(path=>original(path,{headers,signal:AbortSignal.timeout(6000)}),context,current,boundary,serverRolls),
         defer?null:readSummonPoses()
       ]);
       const poses=initialPoses??(board?.actors.some(a=>a.state?.summoning_action_id||a.source_instance_key?.startsWith('summon:'))
         ?await readSummonPoses():new Map());
       if(board&&context.active&&context.presented&&current===activeCombat){
+        if(serverRolls)revisions.set(board.fight,board.revision);
         summonPoses=poses;refreshArt(board.actors);return board;
       }
     }catch{ /* full authorised reload for unsupported relations */ }
@@ -592,9 +596,12 @@ export async function enterEmbeddedEncounter(){
     const token=a&&document.querySelector('[data-token-id="'+CSS.escape(a.id)+'"]');
     const g=token&&combatRuntimeGeometry();
     if(g)showTurnMarker(token,g.xPitch*(a.q+a.r/2)+g.offsetX,g.rowPitch*a.r+g.offsetY,g,performance.now()+1500);
-    viewer?.handoff();
+    // The marker and the private receipt usually arrive in the same frame.
+    // Keep an independent read if the receipt was lost.
+    if(rounds)recoverGmBoard(32);
+    else viewer?.handoff();
   }
-  let lastStateRevision,pendingRevision,decisionGeneration=0,decisionTimer;
+  let decisionGeneration=0,decisionTimer;
   function recoverGmBoard(delay){
     clearTimeout(decisionTimer);
     decisionTimer=setTimeout(()=>{if(canReadStep())viewer?.handoff();},delay);
@@ -626,26 +633,17 @@ export async function enterEmbeddedEncounter(){
     travel,geometry:()=>combatRuntimeGeometry(),
     available:canReadStep,deciding:()=>shortRoutes&&turns.deciding,
     async changed(){
-      if(serverRolls){
-        // Decision writes change actions even if the encounter row did
-        // not change. Recover a dropped cue from the existing watermark.
-        const [signal]=await original('adventure_live_signals?encounter_id=eq.'+context.id+'&select=state_revision',{headers});
-        if(signal&&signal.state_revision!==lastStateRevision){
-          pendingRevision=signal.state_revision;
-          return true;
-        }
-      }
-      const [fight]=await original('combat_instances?id=eq.'+context.id+'&select=updated_at',{headers});
-      return fight&&fight.updated_at!==activeCombat?.updated_at;
+      const current=activeCombat;
+      const fields='updated_at'+(serverRolls?','+revisionSelect:'');
+      const [fight]=await original('combat_instances?id=eq.'+context.id+'&select='+fields,{headers});
+      if(activeCombat!==current)return false;
+      return serverRolls?boardChanged(current,revisions.get(current),fight):fight&&fight.updated_at!==current?.updated_at;
     },
     async load(){
       const current=activeCombat,serial=decisionGeneration;
       const gmStepBoard=await readRouteBoard(current);
       if(serial===decisionGeneration&&canReadStep()&&current===activeCombat&&(!shortRoutes||!turns.deciding)){
-        const loaded=await loadActiveCombat(context.id,{preserveSelectedTarget:true,gmStepBoard});
-        if(loaded?.id===context.id&&loaded!==current&&pendingRevision!=null){
-          lastStateRevision=pendingRevision;pendingRevision=null;
-        }
+        await loadActiveCombat(context.id,{preserveSelectedTarget:true,gmStepBoard});
       }
     }
   }):null;
@@ -661,8 +659,15 @@ export async function enterEmbeddedEncounter(){
     document.addEventListener('pointerover',approach);
     document.addEventListener('focusin',approach);
   }
+  const playerReads=rounds&&!context.gm?roundBoardReads(()=>turns.revision):null;
   const turns=installPlayerTurns(context,rpc,{
+    waitingForBoard:playerReads?.waiting,
     warm:nearby?()=>requestAnimationFrame(warmNearby):null,
+    syncGuard(){
+      clearTimeout(decisionTimer);
+      initiativeView.stop();
+      viewer?.handoff();
+    },
     rounds,round:rounds?change=>turns.receiveRound(change):null,
     revealInitiative(round,results){
       if(round<=presentedRound||!context.active||!context.presented||document.hidden)return;
@@ -734,9 +739,14 @@ export async function enterEmbeddedEncounter(){
       const epoch=generation,serial=++boardRead,keys=figures(),oldRows=indicators;
       let board;
       try{
-        board=receipts?.consume()??await rpc('encounter_board',{f:id,campaign:field('campaign_id'),game:field('session_id'),
+        const read=()=>rpc('encounter_board',{f:id,campaign:field('campaign_id'),game:field('session_id'),
           board_map:field('map_id'),figures:keys,known:tags});
-      }catch(e){if(!fallback(e))throw e;legacyUntil=Date.now()+60000;return null;}
+        board=receipts?.consume()??await (playerReads?playerReads.read(read):read());
+      }catch(e){
+        if(playerReads&&e.name==='AbortError')refreshBoard();
+        if(!fallback(e))throw e;
+        legacyUntil=Date.now()+60000;return null;
+      }
       if(serial!==boardRead)throw new DOMException('Nyare läsning pågår','AbortError');
       if(!board?.fight){
         reports.fail();

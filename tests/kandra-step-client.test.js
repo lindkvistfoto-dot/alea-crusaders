@@ -590,3 +590,121 @@ it('allows the initial trial read but stops turn polling after the board closes'
     expect(rpc).toHaveBeenCalledTimes(2);
   }finally{turns.stop();vi.unstubAllGlobals();}
 });
+
+const turnPair=()=>{
+  const prior={active:'a',round:9,version:'a'.repeat(32),board:'b'.repeat(32),busy:false};
+  const guard={id:'g',source_type:'monster',state:{smi:5},status:'active',visible_to_players:true,side:'enemies',current_kp:10};
+  const hero={id:'a',source_type:'character',state:{smi:18},status:'active',visible_to_players:true,side:'heroes',current_kp:14};
+  const live={id:'f',status:'active',phase:'movement',active_actor_id:'a',round_number:9,
+    initiative:{status:'resolved',order:['a','g']},
+    settings:{turn_undo_current:{actor_id:'a'},turn_undo_last:{actor_id:'g'},position_scope:'battle'}};
+  const change={fight:'f',before:prior.version,previous:'a',active:'g',round:9,dice:null,version:'c'.repeat(32),board:'d'.repeat(32)};
+  return {prior,guard,hero,live,change};
+};
+
+it('binds a guard handoff to a privately confirmed source version and two visible live actors',async()=>{
+  const {guardHandoff}=await import('../features/map/kandra-round.js');
+  const {prior,guard,hero,live,change}=turnPair();
+  const valid=(c={},f={},rows=[hero,guard])=>guardHandoff({...change,...c},prior,{...live,...f},rows);
+  expect(valid()).toBe(true);
+  expect(valid({},{},[guard,hero,{...guard,id:'hidden',visible_to_players:false}])).toBe(true);
+  expect(guardHandoff(change,null,live,[hero,guard])).toBe(false);
+  expect(guardHandoff({kind:'turn',actor:'g',data:9},prior,live,[hero,guard])).toBe(false);
+  for(const delta of [{fight:'other'},{previous:'other'},{active:'a'},{round:8},{round:10},{dice:[]},
+    {before:'9'.repeat(32)},{version:prior.version},{version:'invalid'},{board:prior.board},{board:null}]){
+    expect(valid(delta)).toBe(false);
+  }
+  for(const delta of [{phase:'initiative'},{active_actor_id:'g'},{active_responder_id:'a'},{status:'paused'},
+    {initiative:{order:['g','a'],status:'resolved'}},{initiative:{order:['a','g','c'],status:'resolved'}}]){
+    expect(valid({},delta)).toBe(false);
+  }
+  for(const delta of [{current_kp:0},{visible_to_players:false},{status:'removed'},{state:{smi:5,in_reserve:true}},
+    {side:'neutral'},{source_type:'character'},{state:{smi:6}},{flying:true}]){
+    expect(valid({},{},[hero,{...guard,...delta}])).toBe(false);
+  }
+  expect(valid({},{},[hero,guard,{...guard,id:'extra'}])).toBe(false);
+});
+
+it('shows only the checked end action before the GM board finishes, without borrowing undo or replaying a duplicate',async()=>{
+  const {prior,guard,hero,live,change}=turnPair();
+  const action={disabled:false},end={dataset:{}},syncGuard=vi.fn();
+  const left={querySelectorAll:()=>[action],querySelector:()=>end};
+  const fake={window:{addEventListener:vi.fn()},document:{hidden:false,querySelector:s=>s.includes('combat-left-column')?left:null},
+    activeCombat:live,combatants:[hero,guard],combatActions:[],combatMovementPlan:null,combatMovementCommitting:false,
+    combatDiceBusy:false,combatRoundClosePrompt:false,combatDefenseChoiceBusy:false,combatWeaponSwitchIsOpen:()=>false,
+    combatPendingAntimagic:()=>null,combatPendingParryOpportunity:()=>null,combatSelectedTargetId:'g',
+    combatCloseRowActionMenu:vi.fn(),combatActionMenuId:null,combatTurnPanelHtml:()=>'',combatAttackPanelHtml:()=>''};
+  for(const [key,value] of Object.entries(fake))vi.stubGlobal(key,value);
+  const rpc=vi.fn(async()=>prior),context={id:'f',gm:true,active:true,presented:true};
+  const turns=installPlayerTurns(context,rpc,{duel:true,serverStep:true,shortRoutes:true,tempo:true,rounds:true,syncGuard});
+  try{
+    await turns.start();
+    await turns.receiveRound({...change,before:'0'.repeat(32)});
+    expect(activeCombat).toBe(live);
+    await turns.receiveRound(change);
+    expect(turns.awaitingGuardBoard()).toBe(true);
+    expect(activeCombat.active_actor_id).toBe('g');
+    expect(activeCombat.settings).toEqual({position_scope:'battle'});
+    expect(live.settings.turn_undo_current.actor_id).toBe('a');
+    expect(action.disabled).toBe(true);
+    expect(end.dataset.gmReceipt).toBe('');
+    await turns.receiveRound({...change});
+    expect(syncGuard).toHaveBeenCalledTimes(2);
+    expect(rpc).toHaveBeenCalledOnce();
+    vi.stubGlobal('activeCombat',{...activeCombat});
+    expect(turns.awaitingGuardBoard()).toBe(false);
+    turns.stop();
+    expect(turns.awaitingGuardBoard()).toBe(false);
+  }finally{turns.stop();vi.unstubAllGlobals();}
+});
+
+it('compares the revision of the applied GM snapshot, including action-only writes',async()=>{
+  const {revisionSelect,boardChanged}=await import('../features/map/kandra-step.js');
+  const fresh={updated_at:'2026-12-12T10:00:00Z',signal:{state_revision:63}};
+  const read=vi.fn(async()=>[{...board,...fresh}]);
+  const result=await readGmStepBoard(read,gm,fight,null,true);
+  expect(read).toHaveBeenCalledOnce();
+  expect(read.mock.calls[0][0]).toContain(','+revisionSelect);
+  expect(result.revision).toBe(63);
+  expect(result.fight).not.toHaveProperty('signal');
+  expect(boardChanged(result.fight,result.revision,fresh)).toBe(false);
+  for(const delta of [{signal:null},{signal:{state_revision:64}},{updated_at:'later'}]){
+    expect(boardChanged(result.fight,result.revision,{...fresh,...delta})).toBe(true);
+  }
+  expect(boardChanged(result.fight,undefined,fresh)).toBe(true);
+  expect(boardChanged(result.fight,result.revision,undefined)).toBe(true);
+});
+
+it('drops a delayed board or failed read overtaken by a committed turn, while preserving access loss',async()=>{
+  const {roundBoardReads}=await import('../features/map/kandra-round.js');
+  let revision=1,finish,reject;
+  const reader=roundBoardReads(()=>revision);
+  const old=reader.read(()=>new Promise(resolve=>{finish=resolve;}));
+  expect(reader.waiting()).toBe(true);
+  revision++;
+  finish({fight:{active_actor_id:'previous'}});
+  await expect(old).rejects.toMatchObject({name:'AbortError'});
+  expect(reader.waiting()).toBe(false);
+  const current={fight:{active_actor_id:'guard'}};
+  expect(await reader.read(async()=>current)).toBe(current);
+  for(const status of [401,403,503]){
+    const pending=reader.read(()=>new Promise((_,no)=>{reject=no;}));
+    revision++;
+    reject({status});
+    await expect(pending).rejects.toMatchObject(status===503?{name:'AbortError'}:{status});
+  }
+  expect(await reader.read(async()=>{revision++;return null;})).toBeNull();
+  await expect(reader.read(async()=>{throw {status:503};})).rejects.toMatchObject({status:503});
+});
+
+it('rejects mixed or missing handoff observations and checks the unrounded deadline',async()=>{
+  const {readHandoff}=await import('../scripts/kandra/round-timing.mjs');
+  const player={gm:false,fight:'f',round:7,previous:'a',click:1100};
+  const guard={...player,gm:true,click:null,ready:1400,receipt:true};
+  const pair=delta=>readHandoff({evaluate:()=>player},{evaluate:()=>({...guard,...delta})});
+  expect(await pair({})).toEqual({round:7,ms:300,receipt:true,pass:true});
+  expect((await pair({ready:1400.01})).pass).toBe(false);
+  for(const delta of [{gm:false},{round:8},{previous:'b'},{fight:'other'},{invalid:true},{ready:null},{ready:1000}]){
+    await expect(pair(delta)).rejects.toThrow();
+  }
+});

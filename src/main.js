@@ -263,7 +263,7 @@ function combatUndoActiveTurnAlreadyStarted(){
 }
 
 async function combatUndoEnsureCurrentSnapshot(){
-  if(combatUndoTransitioning||combatUndoRestoring)return null;
+  if(combatUndoTransitioning||combatUndoRestoring||window.aleaPlayerTurns?.awaitingGuardBoard?.())return null;
   if(typeof combatCanManage!=="function"||!combatCanManage())return null;
   if(typeof activeCombat==="undefined"||!activeCombat?.id||activeCombat.status!=="active"||!activeCombat.active_actor_id)return null;
   const settings=combatUndoSettings();

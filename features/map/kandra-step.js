@@ -29,7 +29,13 @@ export async function submitStep(rpc,f,actor,version,command){
 // Only the GM's DEV viewer calls this read. Let PostgREST apply the caller's
 // row policies to every relation in one statement. Keep the action and log
 // predicates in sync with loadActiveCombat. Fall back on any incomplete page.
-export async function readGmStepBoard(read,context,fight,boundary=null){
+export const revisionSelect='signal:adventure_live_signals!adventure_live_signals_encounter_id_fkey(state_revision)';
+export function boardChanged(current,revision,fresh){
+  const next=fresh?.signal?.state_revision;
+  return !current||!Number.isSafeInteger(next)||next!==revision||fresh.updated_at!==current.updated_at;
+}
+
+export async function readGmStepBoard(read,context,fight,boundary=null,revision=false){
   if(!context.gm||!context.active||context.id!==fight?.id||fight.status!=='active'||
      !Number.isSafeInteger(fight.round_number)||fight.round_number<1)return null;
   // Only a completed GM write may request a specific transition. Ordinary
@@ -49,7 +55,7 @@ export async function readGmStepBoard(read,context,fight,boundary=null){
     return key+':'+name+'!'+name+'_combat_id_fkey('+fields+')';
   });
   const path='combat_instances?id=eq.'+encodeURIComponent(fight.id)+'&'+context.scope+
-    '&select=*,'+select.join(',')+'&actors.order=sort_order.asc,name_snapshot.asc'+
+    '&select=*,'+select.join(',')+(revision?','+revisionSelect:'')+'&actors.order=sort_order.asc,name_snapshot.asc'+
     '&hexes.order=r.asc,q.asc&objects.order=r.asc,q.asc'+
     '&actions.and=(or(round_number.gte.'+Math.max(1,round-1)+',result->>cast_round.eq.'+round+
     ',and(action_type.eq.parry,status.eq.resolved,result->shield_durability->>destroyed.eq.true),and(action_type.eq.spell,status.eq.planned,source_data->>casting_spell.eq.true)))'+
@@ -68,6 +74,10 @@ export async function readGmStepBoard(read,context,fight,boundary=null){
      row.settings?.turn_undo_current?.actor_id!==row.active_actor_id||
      row.settings.turn_undo_current.round_number!==round))return null;
   const snapshot={fight:{...row}};
+  if(revision){
+    snapshot.revision=row.signal?.state_revision;
+    delete snapshot.fight.signal;
+  }
   for(const key of Object.keys(children)){
     // The full loader also requests exactly the 60 newest log entries.
     // Indicators (including older damage and undo) are fetched separately.

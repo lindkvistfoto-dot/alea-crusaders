@@ -133,3 +133,30 @@ SL:s vy fick tidigare en tom figurlista vid omläsning över 60 indikatorrader. 
 ### Kontroll av DEV-historik
 
 `check-history.sql` läser endast versionsnummer, namn och kontrollsummor för de åtta registrerade operatörsstegen. Alla åtta matchade i DEV vid avstängning. De ligger utanför `supabase/migrations`. Skillnaden kan stoppa automatisk migrering till DEV även när klientens kontroller är gröna. Kontrollskriptet ändrar ingen historik och löser inte den skillnaden. Ingen operatörsfil ska köras i LIVE.
+
+### Turbyte i tvåpersonersprovet, 12 december 2026
+
+Provet kräver fortfarande tidsaktivering och alla sex nycklar ovan. Ingen ny migration behövs. Vid öppning läser SL aktuell version en gång parallellt med spelplanen. Senare hämtas versionen från redan bekräftade rond- och stridsbeslut. Ett privat serverkvitto måste matcha föregående version, strid, synliga deltagare, rond och turordning. Då kan SL omedelbart välja **Avsluta drag** för vakten. Servern prövar kommandot under lås. Övriga val och ångraläge behöver SL:s egen inläsning. En vanlig turmarkör kan bara visa turen och starta en kontroll.
+
+Spelarens klient kasserar äldre svar som kommer efter en bekräftad ändring. En pågående uppdatering som redan börjat installera spelplanen måste slutföras. En stängd strid eller nekad åtkomst behandlas fortfarande som sådan. SL läser speltillståndets ändringsnummer tillsammans med spelplanen. En avbruten läsning kan därmed inte kvittera en senare version.
+
+Använd två synliga Chromium-profiler på samma dator mot DEV. Importera funktionerna från `scripts/kandra/round-timing.mjs`.
+
+1. Kör `await Promise.all([player,gm].map(armHandoff))` på spelarens tur. Avsluta draget i spelarvyn. Kör `await readHandoff(player,gm)` när SL har en användbar avslutsknapp. Fältet `receipt` anger om den privata bekräftelsen räckte för knappen.
+2. När båda visar vakten, kör `await Promise.all([player,gm].map(armRound))`. Avsluta vaktens drag. Kör `await readRound(player,gm)` när båda visar ronden och spelaren kan agera. Det högsta värdet för första målade ARCANE-bildrutan hos SL och spelaren samt användbar attackknapp avgör om målet nåtts. Kontrollera även att båda resultaten stämmer. Gränsen gäller före avrundning.
+3. Prova att hålla ett riktigt svar från `encounter_board` i webbläsaren tills ett nyare turkvitto tillämpats. Släpp svaret och kontrollera att aktiv figur och kontroller ligger kvar. Gör samma prov över ett rondbyte. Ingen ny skrivning ska behövas.
+4. Avsluta teststriden och stäng tidsprovet enligt ovan. Lämna permanenta Kandra orörd.
+
+| Händelse | Antal inom 300 ms | Median | Min–max |
+| --- | ---: | ---: | ---: |
+| Före, spelarens klick till SL:s avslutsknapp | 0/6 | 510 ms | 463–604 ms |
+| Efter, samma mätning i rond 40–54 | 14/15 | 183 ms | 168–302 ms |
+| Från mottaget turkvitto till SL:s avslutsknapp | 15/15 | 28 ms | 21–33 ms |
+| Ny rond 41–55, båda vyer och spelarreglage | 13/15 | 208 ms | 192–409 ms |
+| Spelarreglage vid ny rond 41–55 | 13/15 | 208 ms | 192–409 ms |
+
+Lokalt DEV-bygge, riktiga testinloggningar, serverbeslut och Realtime i en avskild stridsram. Förmätningen använde samma klient med ARCANE och äldre hantering av turbytet. Samma slag visades i 15/15 rondbyten. I en separat serie utan extra paus före SL-klicket klarade 6/6 turbyten och 6/6 rondbyten tidsgränsen. Tre fördröjda svar vid turbyte och tre vid rondbyte återställde aldrig tidigare tur efter rättningen.
+
+En tidigare belastad serie innehöll ett serveranrop på 2 871 ms och ett rondbyte på 4 209 ms. Den visade också problemet med sena svar. Skyddet mot gamla svar har testats separat. Variationen i server- och leveranstid kvarstår. I det avslutande stridsprovet syntes två attacker och två pareringar inom 282 ms hos båda. Rondbytet efter första försvaret tog 306 ms. När vakten därefter föll fanns ingen vakt att lämna över till. Det ordinarie flödet tog cirka fyra sekunder till spelarkontroll och provets väntan på en vakttur löpte ut. Ronden med en synlig deltagare ingår inte i tvåpersonersserien.
+
+Målet om högst 300 ms per klick är fortfarande inte uppnått. Separata fysiska enheter, omanslutning och hela äventyrsvyn återstår att pröva. Inga ändrade regler för vanliga kampanjer ingår i denna optimering.

@@ -37,3 +37,44 @@ export async function nextRound(rpc,f,actor,version){
     throw Error('Kontrollera den nya ronden.');
   return c;
 }
+
+// Only the private server receipt for the exact prior turn can enable the
+// guard's version-checked end button. The public marker cannot do this.
+export function guardHandoff(change,prior,fight,actors){
+  const valid=value=>typeof value==='string'&&/^[0-9a-f]{32}$/.test(value);
+  if(!change||!prior||prior.busy||(prior.fight&&prior.fight!==fight?.id)||!fight||fight.status!=='active'||fight.phase!=='movement'||
+     fight.active_responder_id||fight.id!==change.fight||change.dice!==null||
+     !Number.isSafeInteger(change.round)||change.round!==fight.round_number||change.round!==prior.round||
+     change.previous!==prior.active||change.previous!==fight.active_actor_id||change.active===change.previous||
+     !valid(change.before)||change.before!==prior.version||!valid(change.version)||!valid(change.board)||
+     change.version===prior.version||change.board===prior.board)return false;
+  const order=fight.initiative?.order;
+  if(fight.initiative?.status!=='resolved'||!Array.isArray(order)||order.length!==2||
+     order[0]!==change.previous||order[1]!==change.active)return false;
+  const visible=actors.filter(a=>a.visible_to_players===true&&!a.state?.in_reserve&&a.status==='active'&&a.current_kp>0);
+  return visible.length===2&&order.every((id,i)=>visible.some(a=>a.id===id&&a.source_type===(i?'monster':'character')&&
+    a.side===(i?'enemies':'heroes')&&a.state?.smi===(i?5:18)&&!a.flying));
+}
+
+// A private receipt can overtake a board request, never a board already
+// being installed. Invalidate the old read before it can restore a turn.
+export function roundBoardReads(revision){
+  let pending;
+  return {
+    waiting:()=>Boolean(pending),
+    async read(load){
+      const token={},before=revision();
+      pending=token;
+      try{
+        const board=await load();
+        // Keep the normal handling of closed encounters and lost access.
+        if(!board?.fight||before===revision())return board;
+      }catch(error){
+        if(before===revision()||error.status===401||error.status===403)throw error;
+      }finally{
+        if(pending===token)pending=null;
+      }
+      throw new DOMException('Nyare tur bekräftad','AbortError');
+    }
+  };
+}
