@@ -344,3 +344,44 @@ Förflyttningsproven kördes med en SL och tre spelarklienter på samma dator mo
 Alla 72 visningar per serie kom exakt en gång. För steg 17 i första serien (tidigare loggindex 16) började `move_adventure_combatant` 22:02:16,362 UTC. DEV:s edge-logg visar 4 994 ms i `response.origin_time` och HTTP 200. Tre `encounter_sync` började 22:02:19,973–19,978 och tog 7 699, 8 480 och 7 738 ms med HTTP 200. De beräknade svarstiderna ligger efter testets väntan på 5 500 ms som började efter förflyttningssvaret och bildkontrollen. Loggen visar inte vilka positioner som till slut ritades. I kontrollserien tog det långsammaste förflyttningsanropet 2 060 ms. Det går inte att avgöra vilken del av tjänsten som orsakade topparna.
 
 Vid omtag med `ALEA_PROBE_VERIFY_MOVE=1`, `ALEA_PROBE_KIND=move`, `ALEA_PROBE_FAST_SIGNALS=1` och `ALEA_PROBE_COUNT=24` loggas långsamma steg och missade bekräftelser med stegnummer från ett, UTC-tid, anropstid och tider per klient. Sätt `ALEA_PROBE_TRACE=1` för samtliga steg. Ett missat kvitto underkänner fortfarande provet. Innan nästa steg observerar provet samma figur i högst fem sekunder till utan nya nätanrop. `late` anger tiden från utskick i ms eller null om positionen fortfarande saknas. Övriga klienter behåller sin ursprungliga mätning. Jämför tiderna med serverloggen. En sen observation kan påverka belastningen under efterföljande steg.
+
+### Fördröjningar vid kartbyte och inloggning den 12 december 2026
+
+Klientbygge `c335153a`. Samtliga klockslag nedan är UTC. Den extra spelaren tittade på ordinarie Kandra som spelare. SL skickade rörelser enbart i den isolerade mätkampanjen. Tiderna kommer från Chromium på samma dator, DEV:s edge-logg och stickprov i PostgreSQL. Ingen jämförelse med LIVE har gjorts.
+
+#### Första besöket och återbesök
+
+Start 22:54. Efter fem steg startade en extra klient. Samma magiker loggade in en gång och växlade tre gånger från Barrikadgatan till Katakomberna. Vi mätte från kartval till första synliga stridsfigur. För varje steg mätte vi tiden från SL:s utskick tills alla tre spelare såg rörelsen. Vid varje kartbyte tog klienten bort stridsramen. Paus och återupptagning av en befintlig ram ingår inte.
+
+| Besök | Till synlig figur | REST-anrop fram till figur | Längsta tid till sista spelaren för steg skickade under öppningen |
+|---|---:|---:|---:|
+| Första | 3 727 ms | 28 | 192 ms |
+| Andra | 3 565 ms | 27 | 177 ms |
+| Tredje | 4 066 ms | 26 | 330 ms |
+
+Vid andra besöket började läsningen av områden efter 32 ms. Tjänsten kontrollerade kartåtkomst efter 294 ms, läste rasterplan efter 608 ms och hämtade bilden efter 962 ms. Speldata efter cirka 1 340 ms följdes av ramens profilläsning efter 2 112 ms, synk efter 2 433 ms och spelarens filtrerade spelbräde efter 2 753 ms. Startkostnaden upprepas. De enskilda anropen tog vanligen bråkdelar av en sekund. Undvik att visa en gammal bild vid ändrad sikt eller behörighet.
+
+Alla 64 steg gav exakt en visning per klient, 192 totalt. Median 174 ms, P95 274 ms, max 330 ms, 62 av 64 inom 300 ms. Samtliga sparade positioner bekräftades. Medianen för det senare kvittot var 434 ms. Inget annat webbursprung med angiven referent än de två lokala portarna observerades i det granskade intervallet 22:54:27–22:55:48. Medianmålet 150 ms uppnåddes inte.
+
+#### Stopp före stridsvyn
+
+I ett avbrutet prov med två extra spelare hade DEV dessutom trafik från en annan webbläsare. Databasens och klienternas klockor jämfördes via UTC. Tiderna är observationer och inte en kontrollerad isolering av en ensam orsak.
+
+| Tid | Händelse |
+|---|---|
+| 22:58:22,782 | En annan klient hämtade `hermes_alea_assets` efter sitt regelbibliotek. |
+| 22:58:22,947–22,952 | Sex olika POST för signering i `hermes-alea-display/trophy/`. Tre tog 11,16–21,49 sekunder. Mappen används för flera typer av grafik. |
+| 22:58:23,045 | Steg 8 tog 852 ms till sista spelaren. En bekräftelse saknades vid tidsgränsen men kom efter 6 672 ms. |
+| 22:58:25,834–25,835 | De två extra testspelarna skickade sina inloggningar. |
+| 22:58:43,328 | Steg 9 tog 3 909 ms för SL:s anrop. DEV registrerade 3 886 ms hos tjänsten. Spelarna såg rörelsen efter 4 001, 4 001 och 4 023 ms. Alla tre bekräftade positionen inom 6 412 ms från utskick. |
+| 22:58:46,649–46,653 | Rollpersonerna var inlästa. |
+| 22:58:50,175 | Steg 10 tog 2 904 ms till sista spelaren och alla tre bekräftelser saknades även efter den extra observationen på fem sekunder. |
+| 22:59:04,904–05,826 | Först nu valde de extra spelarna stridskartan. Inga fler rörelsemätningar att jämföra med. Första kartvalet tog 38,50–39,01 sekunder och andra 3,88–3,97 sekunder. Dubbelprovet avbröts. |
+
+I första samplingen hade 232 av 506 observationer av aktiva frågor äldre än 65 ms att göra med Storage. Samma fråga kan ingå i flera observationer. Även registrering av realtidsprenumerationer och synk tog flera sekunder. I andra samplingen fanns 2 023 av 2 056 observationer utan registrerad väntetyp. En kontroll med 130 ms planerad vila fick ett mellanrum på 1 437 ms. Det talar för bred resursbrist. Vi har inga samtidiga CPU-mätvärden eller belägg för att en viss kvot eller ett långvarigt databaslås utlöste fördröjningen. En egen statistikfråga från felsökningen tillkom 22:58:49 och låg kvar länge. Den kan ha bidragit till senare belastning.
+
+#### Ändring och nästa verifiering
+
+Inloggningen i DEV begränsar signering till de publicerade bilder som förekommer i den inlästa katalogen. Varje signering väntar på föregående svar. Kartobjekt och redigering kan fortfarande begära den fullständiga bildlistan. Behörigheter och databas är oförändrade. I ett lokalt test med sex synliga poster var bara en refererad och det skickades ett signeringsanrop. De faktiska sex bildnycklarna i händelsen är inte identifierade som samma testurval.
+
+[Operatörsprovet](../../../scripts/kandra/entry-probe.cjs) gäller en extra spelare med samma betrodda lokala DEV-bygge på port 4173 och 4175. Använd bara den isolerade kampanjen enligt [provprotokollet](../../../docs/testing/ENCOUNTER-LATENCY.md), separat från andra Kandra-jobb. Den incheckade versionen saknar parläget och stoppar vid fördröjda steg eller kvitton. Ingen ny belastningskörning gjordes efter ändringen. Nästa jämförelse behöver även oberoende mätning av processortid och samtidiga lagringsanrop. Avbryt om andra aktiva användare riskerar att påverkas.

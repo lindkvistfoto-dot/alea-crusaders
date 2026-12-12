@@ -353,7 +353,14 @@ async function loadRuleShields(force=false){
 }
 async function loadRuleWeapons(force=false){
  if(ruleWeaponsLoaded&&!force)return ruleWeapons;
- try{return await withRuleRegistryLoad('weapons',async()=>{ruleWeapons=await dbJson('rule_weapons?select=*&order=category.asc,sort_order.asc,name.asc');ruleWeaponsLoaded=true;try{await window.aleaHermesAssetResolver?.load()}catch(error){console.warn('Kunde inte läsa HERMES ALEA-bilder just nu',error)}return ruleWeapons})}catch(e){ruleWeapons=[];ruleWeaponsLoaded=false;return []}
+ try{return await withRuleRegistryLoad('weapons',async()=>{ruleWeapons=await dbJson('rule_weapons?select=*&order=category.asc,sort_order.asc,name.asc');ruleWeaponsLoaded=true;
+  try{
+   const art=window.aleaHermesAssetResolver;
+   if(art?.loadCatalogue&&window.ALEA_SUPABASE_CONFIG?.name==='development'){
+    await art.loadCatalogue(ruleWeapons,()=>supabaseSession?.user?.id&&
+     [centralRosterLoad,supabaseSession.user.id,centralCampaignId,centralCampaignRole].join('/'));
+   }else await art?.load();
+  }catch(error){console.warn('Kunde inte läsa HERMES ALEA-bilder just nu',error)}return ruleWeapons})}catch(e){ruleWeapons=[];ruleWeaponsLoaded=false;return []}
 }
 const RULE_WEAPON_ICON_DEFS=[
  {key:'sword',label:'Svärd'},{key:'dagger',label:'Dolk'},{key:'hammer',label:'Hammare'},

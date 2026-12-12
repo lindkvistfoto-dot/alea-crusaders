@@ -5,7 +5,7 @@ import {matchFrame,prepareTurns} from './encounter-turn-probe.mjs';
 import {savedPosition} from './encounter-position-probe.mjs';
 import {stats} from './encounter-latency.mjs';
 
-export async function verifyLiveEncounter(browser,origin,fixture){
+export async function verifyLiveEncounter(browser,origin,fixture,observer){
   const {sessions,...ids}=fixture??JSON.parse(await readFile(process.env.ALEA_PROBE_FILE,'utf8'));
   const count=Number(process.env.ALEA_PROBE_COUNT||30);
   if(!Number.isSafeInteger(count)||count<1)throw Error("Invalid sample count");
@@ -60,6 +60,7 @@ export async function verifyLiveEncounter(browser,origin,fixture){
       });
       let viaPush=0,unstable=0;
       for(let i=0;i<count;i++){
+        observer?.beforeStep(i);
         const trial=j=>(i+j)%2===0;
         if(compare)await Promise.all(players.map((f,j)=>f.evaluate(on=>{window.parent.probeMoveSync=on;},trial(j))));
         const {start,logId,turn,requestMs,move}=await gm.evaluate(async({ids,kind})=>{
@@ -105,6 +106,7 @@ export async function verifyLiveEncounter(browser,origin,fixture){
             console.log('Move timing',JSON.stringify({step:i+1,sent:new Date(start).toISOString(),
               requestMs,frames:timesForEvent,positions}));
           }
+          observer?.measured({step:i+1,requestMs,timesForEvent,observed});
           if(observed.every(ms=>ms!==null)){
             confirmed.push(Math.max(...observed));
             if(compare){
