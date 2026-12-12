@@ -433,7 +433,10 @@ export async function enterEmbeddedEncounter(){
     const lights=encounterLights(rows,width,summonPoses,context.gm,activeCombat?.round_number);
     fire=lights;
     if(context.separateBattle){
-      separateLighting??=window.aleaKartakademin?.battleLighting(context.map,context.gm);
+      if(!separateLighting){
+        separateLighting=window.aleaKartakademin?.battleLighting(context.map,context.gm);
+        separateLighting?.setPassages(window.aleaAdventureCombatTerrain?.passages||[]);
+      }
       separateLighting?.(lights);
     }else context.fire?.(lights);
   };
@@ -539,7 +542,15 @@ export async function enterEmbeddedEncounter(){
     return original('rpc/'+name,{method:'POST',headers,body:JSON.stringify(body),
       ...(name.startsWith('encounter_')||name.startsWith('kandra_')?{signal:AbortSignal.timeout(6000)}:{})});
   };
-  window.aleaOpenSpell=installOpening(context,rpc,loadMovementTerrain);
+  window.aleaOpenSpell=installOpening(context,rpc,async()=>{
+    nearby?.clear();
+    const actor=context.active&&activeCombat?.id===context.id&&combatMovementPlanningActor();
+    await Promise.all([
+      actor&&window.aleaPrepareMovement(actor),
+      (!actor||window.aleaJordvag.enabled(actor))&&loadMovementTerrain(),
+      !context.gm&&separateLighting?.reload()
+    ]);
+  });
   function publishHealth(clear=false){
     if(!context.gm)return;
     const detail=clear?null:{...monitor.snapshot(),campaign:centralCampaignId,user:supabaseSession?.user?.id};
@@ -1023,18 +1034,36 @@ export async function enterEmbeddedEncounter(){
   };
   // Only SL needs the complete movement layer. Do not expose unfiltered
   // floor layouts or solid objects to players sitting in the encounter.
+  let terrainRequest=0;
   async function loadMovementTerrain(){
     if(!context.gm)return;
+    const seq=++terrainRequest;
     const mapId=encodeURIComponent(context.map.id);
+    const objectsUrl='campaign_map_objects?map_id=eq.'+mapId;
+    const dimensions='x,y,rotation,scale_factor,live,movement_blocking,object_definition:arcane_object_definitions(width_m,depth_m)';
+    async function obstacles(){
+      try{
+        return await original(objectsUrl+'&or=(movement_blocking.eq.true,secret_door.eq.true)'+
+          '&select=light_blocking,secret_door,player_visible,opening,passage_depth_m,'+dimensions,{headers});
+      }catch(error){
+        // Keep ordinary movement available during a staggered DB rollout.
+        if(error.status!==400||!/passage_depth_m|secret_door/.test(error.message))throw error;
+        return original(objectsUrl+'&movement_blocking=eq.true&select='+dimensions,{headers});
+      }
+    }
     try{
       const [maps,academy,objects]=await Promise.all([
         original('campaign_maps?id=eq.'+mapId+'&select=id,width,height,pixels_per_meter,objects_initialized_at',{headers}),
         original('campaign_map_academy?map_id=eq.'+mapId+'&select=configuration',{headers}),
-        original('campaign_map_objects?map_id=eq.'+mapId+'&movement_blocking=eq.true&select=x,y,rotation,scale_factor,live,movement_blocking,object_definition:arcane_object_definitions(width_m,depth_m)',{headers})
+        obstacles()
       ]);
+      if(seq!==terrainRequest)return;
       if(![maps,academy,objects].every(Array.isArray))throw Error('Kartans terräng kunde inte bekräftas.');
       window.aleaAdventureCombatTerrain=adventureCombatTerrain(maps[0]||context.map,academy[0]?.configuration,objects);
+      separateLighting?.setPassages(window.aleaAdventureCombatTerrain.passages);
     }catch(error){
+      if(seq!==terrainRequest)return;
+      separateLighting?.setPassages([]);
       window.aleaAdventureCombatTerrain={unavailable:true,stand:()=>true,step:()=>false};
       console.warn('Kunde inte läsa stridskartans rörelseytor.',error);
     }

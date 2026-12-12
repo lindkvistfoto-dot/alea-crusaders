@@ -1,8 +1,9 @@
+import {defaultPassageDepth,thresholdDepth,wallPassages} from './wall-passages.js';
 import {secretEye} from './secret-door.js';
 import './object-library.css';
 import {objectCategories} from './object-categories.js';
 import {createObjectPicker} from './object-picker.js';
-import {fitDoor,doorEnds,doorAngle,bearing,doorStyle,doorPanels,doubleDoor} from './door-geometry.js';
+import {fitDoor,doorEnds,doorAngle,bearing,doorStyle,concealedTemplate,doorPanels,doubleDoor} from './door-geometry.js';
 import {mountDoor,swingDoor} from './door-view.js';
 import {lockControl,lockPatch,openingKind,roomInstances,renderRoomObjects,containsObjectPoint,intersectsObjectStep} from './room-objects.js';
 import {adventureCell, adventureGrid} from './adventure-hex.js';
@@ -62,13 +63,13 @@ function objectArt(d,row,ppm,previousAngle) {
     art.append(svg('image',{href:d.url,width:crop.canvasWidth,height:crop.canvasHeight,preserveAspectRatio:'none'}));
   }
   if(door){
-    const place=mountDoor(group,d,w,h,art);
+    const place=mountDoor(group,d,w,h,art,thresholdDepth(row)*ppm);
     swingDoor(group,place,previousAngle,doorAngle(row));
   }else if(art)group.append(art);
   return {group,w,h,door};
 }
 
-export function createObjectEditor({map,parent,before,live,manager,getScale,areas=()=>[],onEnter=()=>{},onPick=()=>parent.closest('#mapViewport,#mapAreaCanvas')?.scrollIntoView({block:'nearest'})}) {
+export function createObjectEditor({map,parent,before,live,manager,getScale,onPassages=()=>{},areas=()=>[],onEnter=()=>{},onPick=()=>parent.closest('#mapViewport,#mapAreaCanvas')?.scrollIntoView({block:'nearest'})}) {
   const layer=svg('g',{'data-map-objects':'','pointer-events':'none'});
   parent.insertBefore(layer,before);
   const surface=svg('rect',{width:map.width,height:map.height,fill:'transparent','pointer-events':'all'});
@@ -86,7 +87,7 @@ export function createObjectEditor({map,parent,before,live,manager,getScale,area
   panel.innerHTML='<button type="button" class="btn" data-open-library disabled>Öppna objektbiblioteket</button><button type="button" class="btn" data-place-door disabled>Placera dörr</button><label class="living-snap"><input type="checkbox" data-snap> Fäst vid hexcentrum</label><label data-instances hidden>På kartan<select data-instance-picker></select></label><div data-inspector></div><p role="status" aria-live="polite"></p>';
   const inspector=panel.querySelector('[data-inspector]'),instancePicker=panel.querySelector('[data-instance-picker]'),status=panel.querySelector('[role=status]');
   let definitions=new Map(),rows=[],selected=null,armed=null,moving=null,gesture=null,active=false,shown=true;
-  let jamb=null,placingSecret=false,doorState;
+  let jamb=null,placingSecret=false,doorState,passageState='[]';
   const previousAngles=new Map();
   let draggedDefinition=null,request=0,pending=false,disposed=false,loaded=false,templateId=null,lastScale;
   let roomHost=null,roomArea=null,roomError='',readError='';
@@ -187,6 +188,11 @@ export function createObjectEditor({map,parent,before,live,manager,getScale,area
         }
         if(row.id===selected){
           selectionOverlay=svg('g',{transform:group.getAttribute('transform'),'data-object-hit':row.id});
+          if(row.secret_door){
+            const depth=getScale()*(row.passage_depth_m??defaultPassageDepth);
+            selectionOverlay.append(svg('rect',{x:-w/2,y:-depth/2,width:w,height:depth,class:'living-outline',
+              'stroke-dasharray':'4 4','pointer-events':'none','data-passage-outline':''}));
+          }
           selectionOverlay.append(svg('rect',{x:-w/2,y:-h/2,width:w,height:h,class:'living-outline','pointer-events':'none'}));
           if(!row.locked){
             const screen=layer.getScreenCTM();
@@ -281,6 +287,9 @@ export function createObjectEditor({map,parent,before,live,manager,getScale,area
       const paired=doubleDoor(def);
       controls.innerHTML='<label class="living-secret"><input type="checkbox" data-flag="secret_door" '+(obj.secret_door?'checked':'')+'> Lönndörr'+
         '<small>'+(obj.secret_door?(obj.player_visible?'Avslöjad för spelarna.':'Dold för spelarna.'):'Döljs när du markerar rutan.')+'</small></label>'+
+        (obj.secret_door?'<label>Väggdjup (m)<input type="number" min="0.01" step="any" required data-passage-depth value="'+
+          escape(obj.passage_depth_m??defaultPassageDepth)+'" '+(obj.locked?'disabled':'')+'></label>'+
+          '<small>Den streckade ramen ska nå genom hela muren. Avslöja och öppna för att släppa igenom ljus och figurer.</small>':'')+
         '<label>Öppningsvinkel <output>'+angle+'°</output><input type="range" min="0" max="90" value="'+angle+'" data-angle '+(sealed?'disabled':'')+'></label>'+
         (sealed?'<small>Välj Stängd (olåst) innan du ändrar vinkeln.</small>':'')+
         (obj.locked?'':'<div class="living-actions">'+(paired?'':button('hinge','Byt gångjärnssida'))+button('direction','Byt öppningshåll')+'</div>')+
@@ -339,7 +348,7 @@ export function createObjectEditor({map,parent,before,live,manager,getScale,area
   }
   const picker=manager?createObjectPicker({map,opener:panel.querySelector('[data-open-library]'),canEdit:!live&&activeUser()?.admin,
     loadCatalog,prepare,available,pick,showMap:onPick,edit:editTemplate,
-    drag(id,transfer,secret){if(!active||pending||!available(entry(id)))return;cancel();placingSecret=secret;draggedDefinition=id;armed=id;templateId=null;selected=null;transfer.setData('application/x-alea-map-object',id);transfer.effectAllowed='copy';draw();},
+    drag(id,transfer,secret){if(!active||pending||!available(entry(id)))return;cancel();placingSecret=secret||concealedTemplate(entry(id));draggedDefinition=id;armed=id;templateId=null;selected=null;transfer.setData('application/x-alea-map-object',id);transfer.effectAllowed='copy';draw();},
     endDrag(){draggedDefinition=null;if(!jamb)cancel();else picker.hide();draw();list();inspect();}
   }):null;
   async function refresh(reloadCatalog=false) {
@@ -359,10 +368,15 @@ export function createObjectEditor({map,parent,before,live,manager,getScale,area
       }
       await prepare(fresh,()=>{},current);
       if(!current())return;
+      if(manager){
+        const passages=wallPassages(objects,o=>entry(o.object_definition_id)),key=JSON.stringify(passages);
+        if(key!==passageState){passageState=key;onPassages(passages);}
+      }
       if(live){
         // Keep the embedded combat view in sync without polling or sharing GM rows.
         const next=JSON.stringify(objects.filter(o=>o.door_swing!=null||o.opening_kind==='door'||o.opening?.kind==='door'||o.secret_door)
-          .map(o=>[o.id,o.player_visible,o.x,o.y,o.rotation,o.scale_factor,o.door_swing,o.opened,o.opening?.grade]));
+          .map(o=>[o.id,o.player_visible,o.x,o.y,o.rotation,o.scale_factor,o.door_swing,o.opened,o.opening?.grade,
+            o.secret_door,o.passage_depth_m,o.movement_blocking,o.light_blocking]));
         if(doorState!==undefined&&doorState!==next)window.dispatchEvent(new CustomEvent('alea-map-doors-changed',{detail:map.id}));
         doorState=next;
       }
@@ -398,7 +412,7 @@ export function createObjectEditor({map,parent,before,live,manager,getScale,area
   }
   function pick(id,secret=false) {
     if(!active||pending||!available(entry(id)))return;
-    cancel();placingSecret=secret;selected=null;templateId=null;armed=id;list();inspect();draw();
+    cancel();placingSecret=secret||concealedTemplate(entry(id));selected=null;templateId=null;armed=id;list();inspect();draw();
     if(fittingDoor())picker.hide();
     notify(fittingDoor()?(placingSecret?'Lönndörr · ':'')+'Markera gångjärnet först och därefter motsatt karm.':'Placera '+entry(id).name+' på kartan.');onPick();
   }
@@ -496,6 +510,11 @@ export function createObjectEditor({map,parent,before,live,manager,getScale,area
     }
   });
   on(panel,'change',e=>{
+    if(e.target.matches('[data-passage-depth]')){
+      if(e.target.reportValidity())void save('edit',selected,{passage_depth_m:e.target.valueAsNumber});
+      else e.target.value=e.target.defaultValue;
+      return;
+    }
     if(e.target.matches('[data-angle]')){
       const obj=rowById(selected);
       if(obj&&!(obj.opening?.grade>=0))void save('edit',obj.id,anglePatch(obj,e.target.valueAsNumber));
