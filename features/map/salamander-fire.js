@@ -50,13 +50,13 @@ function createLayer(pose,url,opacity){
   const size=Number(pose.parentNode.dataset.fireSize);
   const layer=document.createElementNS(pose.namespaceURI,'svg');
   const sheet=document.createElementNS(pose.namespaceURI,'image');
-  // renderEncounterSummon fits the square pose in a .84 × 1.06 box.
+  // Match the square pose inside renderEncounterSummon's .84 × 1.06 box.
+  // Give the nested SVG a native viewport in token units, even without CSS.
+  const width=size*.84;
   for(const [name,value] of Object.entries({
-    x:-size*.42,y:-size*(.985+.51*.84),
+    x:-width/2,y:-size*.985-width*.51,width,height:width*1.6,
     preserveAspectRatio:'none',overflow:'hidden',opacity,'pointer-events':'none','aria-hidden':'true','data-living-fire':''
   }))layer.setAttribute(name,value);
-  // The combat board normally stretches all nested SVGs to map size.
-  layer.style.cssText='min-width:0;min-height:0;width:'+size*.84+'px;height:'+size*.84*1.6+'px';
   sheet.setAttribute('width',columns);
   sheet.setAttribute('height',rows);
   sheet.setAttribute('preserveAspectRatio','none');
