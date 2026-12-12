@@ -182,6 +182,7 @@ html.adventure-encounter-document body {overflow:clip;min-height:0}
 #mapPage .mapworkarea.encounter-active {min-height:var(--encounter-height,0)}
 #mapPage .encounter-active > aside,
 #mapPage .encounter-active .mapmain > :not(#mapViewport,.adventure-camera-dock,.adventure-transition),
+#mapPage .encounter-active:not(.encounter-on-separate-map) [data-map-objects] [data-opening],
 #mapPage .encounter-active .adventure-figure-layer [data-figure-id],
 #mapPage .encounter-active .adventure-figure-layer [data-actor-hex] {visibility:hidden;pointer-events:none}
 #mapPage .encounter-active > aside {display:none}

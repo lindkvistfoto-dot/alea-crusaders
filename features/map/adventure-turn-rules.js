@@ -117,6 +117,10 @@ export async function playDecision(fight,{actor:id,command:c,visible,owned}){
     case 'prepare':requireChoice(data.spell_prepared&&!data.casting_spell);break;
     case 'cast':
       requireChoice(data.casting_spell&&Number(activeCombat.round_number)>=Number(data.ready_round||1));
+      if(binding.code==='spell_oppna'){
+        requireChoice(c.action===action.id&&typeof c.object==='string'&&
+          globalThis.aleaOpenSpell?.choose(actor,action,c.object));
+      }
       if(binding.kind==='area')requireChoice(data.area_center&&(!binding.cube||data.beskyddare_ritual_confirmed));
       if(['damage','status','heal'].includes(binding.kind))requireChoice(combatMagicTargetCandidates(actor,action).has(c.target));
       requireChoice(combatMagicTargetAllocations(action).every(t=>visible.includes(t.target_id)));
