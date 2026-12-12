@@ -223,7 +223,10 @@ async function submitGroupEnding(path,options){
   return dbJson(path,options);
  }
 }
-async function dbJson(path,options={}){let r=await authFetch('/rest/v1/'+path,{...options,headers:dbHeaders(options.headers||{})});let text=await r.text(),data;
+async function dbJson(path,options={}){
+ const send=()=>authFetch('/rest/v1/'+path,{...options,headers:dbHeaders(options.headers||{})});
+ const r=await (window.aleaKandraReads?window.aleaKandraReads(path,options,send):send());
+ let text=await r.text(),data;
  try{data=text?JSON.parse(text):null}catch(error){error.status=r.status;throw error}
  if(!r.ok)throw Object.assign(new Error((data&&data.message)||('Databasfel '+r.status)),{status:r.status});return data}
 const RULE_REGISTRY_DEFS={

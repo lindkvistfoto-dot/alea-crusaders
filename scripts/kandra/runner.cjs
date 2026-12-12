@@ -75,6 +75,7 @@ async function main() {
           await page.locator('#adventureFigurePanel [data-objects-toggle]').click();
           await page.locator('#adventureFigurePanel [data-object-panel]:visible').waitFor();
           await page.locator('#adventureFigurePanel [data-objects-toggle]').click();
+          await board.click();
           run.assertions.push('SL Control Board opens the map object editor');
         }
         const preset = page.locator('#adventureZoomPreset');
@@ -86,8 +87,13 @@ async function main() {
         assert.equal(await page.locator('#mapCanvas').evaluate(el=>el.style.transform), overview);
         run.assertions.push('player controls: group camera and return to overview');
         await page.evaluate(()=>openMapLocationInfoByArea(campaignMapAreas.find(a=>a.status==='explored').id));
+        // Opening a room no longer selects a photo. Count only the photo
+        // buttons, not the GM's additional share and fullscreen controls.
+        const photos=page.locator('#explorerGallery .eg-room-thumbs .eg-photo-open');
+        await photos.first().waitFor({state:'visible'});
+        assert.equal(await photos.count(),role==='sl'?2:1);
+        await photos.first().click();
         await page.locator('#explorerGallery .eg-stage img:visible').waitFor();
-        assert.equal(await page.locator('#explorerGallery .eg-location .eg-thumbs button').count(),role==='sl'?2:1);
         await page.locator('#explorerGallery [data-do=full]').click();
         await page.locator('.explorer-image-viewer[open] img').waitFor();
         await capture(page,role+'-gallery',run);

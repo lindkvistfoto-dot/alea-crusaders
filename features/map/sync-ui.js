@@ -2,6 +2,12 @@
  * Reload only RLS-authorized state; keep the current zoom/pan for fog updates.
  */
 import {createMapRealtime} from './realtime.js?v=0.34.95';
+import {kandraReads} from './kandra-reads.js';
+
+if(window.parent===window&&window.ALEA_SUPABASE_CONFIG?.name==='development'){
+ window.aleaKandraReads=kandraReads(()=>window.aleaKandraActive?.()&&supabaseSession?.user?.id
+  ? [centralRosterLoad,supabaseSession.user.id,centralCampaignRole].join('/') : null);
+}
 
 let syncing=null,queued=false;
 
