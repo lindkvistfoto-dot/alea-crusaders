@@ -53,6 +53,9 @@ beforeAll(async()=>{
     grant usage on schema private to authenticated;
     ${sql('ops/kandra/server-step/install.sql')}
     ${sql('ops/kandra/server-step/profile.sql')}
+    create table public.adventure_live_signals(encounter_id uuid,revision bigint);
+    insert into public.adventure_live_signals values ('${fight}',7);
+    ${sql('ops/kandra/server-step/routes.sql')}
     insert into private.kandra_step_trials(fight,campaign,expires) values ('${fight}','${fight}',now()+interval '1 hour');
   `);
 },30000);
@@ -147,6 +150,71 @@ it('checks current walls, doors, masks and occupancy even with precompiled groun
     await change(true);
   }
 });
+const nearby=()=>row("select public.kandra_nearby($1,$2) as result",[fight,player]);
+async function route(changes={}){
+  const values={fight,actor:player,nonce:id(82),version:changes.version??await state(),x:3,y:5,nx:5,ny:5,cost:2,vx:4,vy:5,...changes};
+  await db.exec('set role authenticated');
+  try{return (await row('select public.kandra_route($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) as result',Object.values(values))).result;}
+  finally{await db.exec('reset role').catch(()=>{});}
+}
+it('offers only the first two rings and matches every relevant ordinary edge',async()=>{
+  const {result}=await nearby();
+  const {edges}=await row("select public.adventure_movement_edges($1) as edges",[player]);
+  const near=(q,r)=>Math.max(Math.abs(q-3),Math.abs(r-5),Math.abs(q+r-8))<=1;
+  expect(result).toMatchObject({actor:player,q:3,r:5});
+  expect(result.edges.length).toBe(30);
+  expect(result.edges.map(String).sort()).toEqual(edges.filter(([x,y,a,b])=>near(x,y)||near(a,b)).map(String).sort());
+  expect((await row("select has_function_privilege('anon','public.kandra_nearby(uuid,uuid)','execute') as allowed")).allowed).toBe(false);
+  for(const sql of ["update private.kandra_step_trials set expires=now()","update characters set owner_id=null",
+    "update campaign_maps set fully_revealed=false","update combat_instances set status='paused'",
+    "set fixture.uid='"+sl+"'"]){
+    await db.exec('begin;'+sql);
+    try{await expect(nearby()).rejects.toThrow('Kunde inte förbereda');}finally{await db.exec('rollback');}
+  }
+});
+it('charges each leg, returns a fresh turn, emits one path and never replays an old position',async()=>{
+  const version=await state();
+  await db.exec('begin');
+  try{
+    await db.exec("insert into combat_hexes values ('"+fight+"',4,5,'difficult','mud')");
+    const receipt=await route({version,cost:3});
+    expect(receipt).toMatchObject({actor:player,q:5,r:5,remaining:4,turn:{version:await state(),active:player},revision:7});
+    expect(receipt.turn.version).not.toBe(version);
+    expect(await route({version,cost:3})).toEqual({id:id(82),repeated:true});
+    expect((await row('select q,r,movement_remaining::int as remaining from combatants'))).toEqual({q:5,r:5,remaining:4});
+    expect((await db.query('select * from cues')).rows).toEqual([{actor:player,kind:'move',path:[[3,5],[4,5],[5,5]]}]);
+    expect(await row('select q,r from adventure_map_figures')).toEqual({q:5,r:5});
+    await expect(route({version,cost:3,vx:3})).rejects.toThrow();
+  }finally{await db.exec('rollback');}
+});
+it('accepts a single leg and rejects skips, returns, hidden occupancy and late failures atomically',async()=>{
+  await db.exec('begin');
+  try{
+    expect(await route({vx:null,vy:null,nx:4,cost:1})).toMatchObject({q:4,r:5,remaining:6});
+  }finally{await db.exec('rollback');}
+  for(const args of [{cost:1},{nx:6},{vx:5},{vx:null},{vy:null},{vx:null,vy:null},{nx:3},{ny:null},
+    {nx:4},{actor:other},{version:'0'.repeat(32)},{nonce:null}]){
+    await expect(route(args)).rejects.toThrow('Steget kunde inte bekräftas');
+  }
+  for(const stmt of [
+    "update combat_instances set phase='other'",
+    'update combatants set movement_remaining=5',
+    'update characters set owner_id=null',
+    "update private.kandra_step_trials set expires=now()",
+    "update campaign_maps set fully_revealed=false",
+    "insert into combat_hexes values ('"+fight+"',4,5,'blocked','wall')",
+    "insert into combat_hexes values ('"+fight+"',5,5,'blocked','wall')",
+    "insert into combatants(id,combat_id,campaign_id,q,r,status,visible_to_players) values ('"+other+"','"+fight+"','"+fight+"',4,5,'active',false)",
+    "insert into combat_log values ('"+fight+"','gm_hex_trigger','{\"trigger_status\":\"armed\"}')",
+    "create or replace function private.adventure_emit(uuid,uuid,uuid,text,jsonb) returns void language plpgsql as $$begin raise exception 'late failure';end$$"
+  ]){
+    await db.exec('begin;'+stmt);
+    try{await expect(route(),stmt).rejects.toThrow();}finally{await db.exec('rollback');}
+  }
+  expect(await row('select count(*)::int as n from cues')).toEqual({n:0});
+  expect(await row('select q,r from combatants')).toEqual({q:3,r:5});
+});
+
 it('uses authenticated grants, updates the shared figure and emits only once across retries',async()=>{
   expect(await row("select has_table_privilege('authenticated','private.kandra_step_trials','SELECT') as allowed")).toEqual({allowed:false});
   expect(await row("select has_function_privilege('anon','public.kandra_step(uuid,uuid,uuid,text,int,int,int,int,int)','EXECUTE') as allowed")).toEqual({allowed:false});

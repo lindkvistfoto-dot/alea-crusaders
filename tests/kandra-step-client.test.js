@@ -148,3 +148,95 @@ it('requests a full reload for changes of scope, incomplete or potentially trunc
   }
   expect(await readGmStepBoard(async()=>[],gm,fight)).toBeNull();
 });
+
+it('uses the path that was shown, binds the receipt and never accepts a stale preview',async()=>{
+  const {previewRoute,submitRoute,nearbyEdges,matchesRoute}=await import('../features/map/kandra-step.js');
+  const who={...actor,movement_remaining:7},path=[{q:4,r:4},{q:5,r:4}];
+  const plan={q:5,r:4,startQ:3,startR:4,cost:3,shortPath:path};
+  expect(previewRoute(who,plan)).toEqual({cost:3,path});
+  for(const change of [{shortPath:[path[1]]},{shortPath:[path[0],...path]},{q:6},{startQ:1},{overflight:true}]){
+    expect(previewRoute(who,{...plan,...change})).toBeNull();
+  }
+  await expect(nearbyEdges(async()=>({actor:'a',q:2,r:4,edges:[]}),'f',who)).rejects.toThrow();
+  const turn={board:'b',active:'a',busy:false,summons:[],owned:['a'],round:1,version:'v2'};
+  const rpc=vi.fn(async(_,p)=>({id:p.request_id,actor:'a',repeated:false,q:5,r:4,remaining:4,revision:7,turn}));
+  const command={q:5,r:4,cost:3,path:[[4,4],[5,4]]};
+  const receipt=await submitRoute(rpc,'f',who,'v',command);
+  expect(rpc.mock.calls[0][1]).toMatchObject({via_q:4,via_r:4,destination_q:5,destination_r:4,expected_cost:3});
+  expect(matchesRoute(receipt,who,command,1)).toBe(true);
+  for(const change of [{repeated:true},{actor:'x'},{q:6},{remaining:5},{revision:null},{turn:{...turn,owned:[]}},{turn:{...turn,round:2}}]){
+    expect(matchesRoute({...receipt,...change},who,command,1)).toBe(false);
+  }
+  expect(who).toMatchObject({q:3,r:4,movement_remaining:7});
+});
+
+it('shares a nearby read once and discards stale geometry, failed reads and old owners',async()=>{
+  const {nearbyPreview}=await import('../features/map/kandra-step.js');
+  let t=0;
+  const read=vi.fn(async a=>[a.q]);
+  const preview=nearbyPreview(read,()=>t);
+  preview.prepare(actor,'a');preview.prepare(actor,'a');
+  expect(await preview.take(actor,'a')).toEqual([actor.q]);
+  expect(read).toHaveBeenCalledTimes(1);
+  preview.prepare(actor,'a');t+=4001;preview.prepare(actor,'a');
+  preview.prepare(actor,'b');preview.prepare({...actor,id:'b'},'b');
+  preview.prepare({...actor,id:'b',r:1},'b');preview.clear();
+  read.mockRejectedValueOnce(Error('offline'));
+  preview.prepare(actor,'a');await Promise.resolve();
+  expect(await preview.take(actor,'a')).toEqual([actor.q]);
+  expect(read).toHaveBeenCalledTimes(8);
+});
+
+it('accepts a matching receipt during an art probe, never while a board is replacing the actor',async()=>{
+  for(const probe of [true,false]){
+    const who={...actor,movement_remaining:8},win={addEventListener:vi.fn(),aleaRouteProbe:probe};
+    const turn={active:'a',round:1,busy:false,owned:['a'],summons:[],version:'old',board:'before'};
+    const fresh={...turn,version:'v2',board:'after'};
+    let moved=false;
+    const poll=vi.fn(async()=>{Object.assign(who,{q:4,movement_remaining:7});globalThis.combatPlayerSyncBusy=false;});
+    const globals={window:win,document:{querySelector:()=>null},activeCombat:{id:'f',round_number:1},
+      combatants:[who],combatMovementPlan:{...cmd,startQ:3,startR:4,shortPath:[{q:4,r:4}]},
+      combatMovementPlanningActor:()=>who,combatActiveActor:()=>who,combatFlightCapabilities:()=>({ignore_terrain:false}),
+      combatChosenAction:()=>null,combatPlayerSyncBusy:true,combatPollPlayerView:poll,renderCombat:vi.fn()};
+    for(const [name,value] of Object.entries(globals))vi.stubGlobal(name,value);
+    const rpc=vi.fn(async(name,p)=>{
+      if(name!=='kandra_route')return moved?fresh:turn;
+      moved=true;
+      return {actor:'a',q:4,r:4,id:p.request_id,remaining:7,turn:fresh,revision:1,repeated:false};
+    });
+    const confirmRoute=vi.fn(()=>true);
+    const turns=installPlayerTurns({id:'f',active:true,gm:false},rpc,{serverStep:true,shortRoutes:true,confirmRoute});
+    try{
+      await turns.start();await win.commitCombatMovementPlan();
+      expect(confirmRoute).toHaveBeenCalledTimes(probe?1:0);
+      expect(poll).toHaveBeenCalledTimes(probe?0:1);
+      expect(who).toMatchObject({q:4,movement_remaining:7});
+      expect(turns.can(who)).toBe(true);
+      expect(turns.version).toBe('v2');
+    }finally{turns.stop();vi.unstubAllGlobals();}
+  }
+});
+
+it('checks the saved checkpoint version before opening a new player turn',async()=>{
+  const win={addEventListener:vi.fn()};
+  const next={owned:['a'],active:'a',summons:[],round:2,version:'initiative',board:'b'};
+  const poll=vi.fn(async()=>{});
+  const globals={window:win,document:{querySelector:()=>null},activeCombat:{id:'f',round_number:2},
+    combatPlayerSyncBusy:false,combatPollPlayerView:poll,renderCombat:vi.fn()};
+  for(const [name,value] of Object.entries(globals))vi.stubGlobal(name,value);
+  let launch;
+  const rpc=vi.fn().mockResolvedValueOnce({...next,active:'b',round:1,board:'a'})
+    .mockReturnValueOnce(new Promise(resolve=>{launch=resolve;}));
+  const turns=installPlayerTurns({id:'f',active:true,gm:false},rpc,{serverStep:true,shortRoutes:true});
+  try{
+    await turns.start();
+    const update=turns.accept(next);
+    await turns.accept(next);
+    expect(turns.can(actor)).toBe(false);
+    launch({...next,version:'saved',board:'c'});
+    await update;
+    expect(turns.can(actor)).toBe(true);
+    expect(turns.version).toBe('saved');
+    expect(poll).toHaveBeenCalledTimes(2);
+  }finally{turns.stop();vi.unstubAllGlobals();}
+});

@@ -54,7 +54,7 @@ export function liveTravel({now=()=>performance.now(),reduced=()=>false,motion,a
       if(!t&&!same(base.cell,cells[0]))return false;
       if(!t||now()>=t.start+t.duration){
         t?.animation?.cancel();
-        t={start:now(),duration:0,cells:[cells[0]],times:[0],quickStart:alignToCue&&cells.length===2};
+        t={start:now(),duration:0,cells:[cells[0]],times:[0],quickStart:alignToCue&&cells.length<=3};
         tracks.set(id,t);
       }
       const {step}=figureTravel(cells,motion());

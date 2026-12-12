@@ -3184,7 +3184,7 @@ async function endCombatTurn(event,combatantId){
      initiative:pendingInitiative,updated_at:new Date().toISOString()
     })
    });
-   await loadActiveCombat(combatId);
+   await loadActiveCombat(combatId,{gmStepBoard:null});
    await combatRollAndApplyInitiative(combatId,{roundNumber:round});
    await loadActiveCombat(combatId);
    try{await window.combatUndoAfterTurnAdvanced?.(undoSnapshot)}catch(undoError){console.warn('Kunde inte uppdatera ångra-checkpoint efter turbyte',undoError)}
@@ -3201,7 +3201,15 @@ async function endCombatTurn(event,combatantId){
   alert('Kunde inte avsluta draget: '+(error?.message||error))
  }
 }
-async function loadActiveCombat(combatId=null,{preserveSelectedTarget=false,gmStepBoard=null}={}){
+async function loadActiveCombat(combatId=null,{preserveSelectedTarget=false,gmStepBoard=undefined}={}){
+ // For the isolated DEV encounter only, read all GM relations together
+ // before and after a decision. Never reuse the pre-decision snapshot.
+ if(gmStepBoard===undefined&&window.aleaReadRouteBoard&&activeCombat?.status==='active'&&
+    (!combatId||combatId===activeCombat.id)&&activeCombat.campaign_id===centralCampaignId&&combatCanManage()){
+  const current=activeCombat;
+  const board=await window.aleaReadRouteBoard(current);
+  if(current===activeCombat&&board){gmStepBoard=board;combatId=current.id;}
+ }
  const selectedTargetBeforeLoad=combatSelectedTargetId;
  const retain=window.aleaReadEncounterBoard&&combatId&&activeCombat?.id===combatId&&activeCombat.campaign_id===centralCampaignId;
  const previous=retain?{activeCombat,combatants,combatHexes,combatBattlefieldObjects,combatHexTriggers,combatActions,combatLogRows,combatActiveEffects,combatAreaEffects,combatSelectedTargetId,combatRuntimeMapUrl,combatRuntimeMapMeta,combatRuntimeMapError,combatIndicatorSnapshot}:null;
@@ -3293,9 +3301,16 @@ async function combatPollPlayerView(force=false){
     document.hidden||$('combatPage')?.classList.contains('hidden')||combatPlayerSyncBusy)return;
  combatPlayerSyncBusy=true;
  const reload=combatPlayerRefreshPending;combatPlayerRefreshPending=false;
+ // A background probe for art or log changes cannot replace the roster.
+ // If it needs a real board, switch to the exclusive path before reading.
+ if(window.aleaRouteFrame)window.aleaRouteProbe=!reload;
+ function loadBoard(...args){
+  if(window.aleaRouteFrame)window.aleaRouteProbe=false;
+  return loadActiveCombat(...args);
+ }
  try{
   if(reload&&window.aleaReadEncounterBoard&&activeCombat?.id){
-   await loadActiveCombat(activeCombat.id,{preserveSelectedTarget:true});return;
+   await loadBoard(activeCombat.id,{preserveSelectedTarget:true});return;
   }
   if(!reload&&window.aleaEncounterHealthy?.())return;
   const cid=encodeURIComponent(centralCampaignId);
@@ -3305,10 +3320,10 @@ async function combatPollPlayerView(force=false){
   if(reload||String(newest?.id||'')!==String(activeCombat?.id||'')||
      String(newest?.updated_at||'')!==String(activeCombat?.updated_at||'')||
      String(newest?.status||'')!==String(activeCombat?.status||'')){
-   await loadActiveCombat(newest?.id||null,{preserveSelectedTarget:true})
+   await loadBoard(newest?.id||null,{preserveSelectedTarget:true})
   }else if(newest?.status==='active'&&await window.aleaEmbeddedSummonArtChanged?.()){
    // Placement and pose publication can change without rewriting the encounter.
-   await loadActiveCombat(newest.id,{preserveSelectedTarget:true})
+   await loadBoard(newest.id,{preserveSelectedTarget:true})
   }else if(newest?.status==='active'&&combatIndicatorSnapshot?.id===String(newest.id)){
    // Damage can commit without touching combat_instances.updated_at.
    const query=combatIndicatorLogQuery(encodeURIComponent(newest.id),0);
@@ -3318,10 +3333,10 @@ async function combatPollPlayerView(force=false){
    if(Array.isArray(recent)&&recent.some(row=>{
     const id=combatIndicatorNumber(row?.id);
     return id!==null&&!combatIndicatorSnapshot?.seen.has(id)
-   }))await loadActiveCombat(newest.id,{preserveSelectedTarget:true})
+   }))await loadBoard(newest.id,{preserveSelectedTarget:true})
   }
  }catch(error){console.warn('Kunde inte uppdatera spelarens stridsvy',error)}
- finally{combatPlayerSyncBusy=false;if(combatPlayerRefreshPending)void combatPollPlayerView()}
+ finally{if(window.aleaRouteFrame)window.aleaRouteProbe=false;combatPlayerSyncBusy=false;if(combatPlayerRefreshPending)void combatPollPlayerView()}
 }
 function combatStartPlayerSync(){
  combatStopPlayerSync();
@@ -3538,6 +3553,12 @@ function combatSetMovementPreview(q,r,{render=true}={}){
  const key=q+','+r,reachable=combatReachableHexes(actor),cost=reachable.get(key);
  if(cost==null||!combatFootprintCanStand(actor,q,r))return false;
  combatMovementPlan={...combatMovementPlan,q,r,cost:Number(cost)||0,overflight:combatFlightCapabilities(actor,true).ignore_terrain};
+ if(globalThis.aleaPlayerTurns?.shortRoutes){
+  const parent=reachable.predecessors.get(key);
+  const start=actor.q+','+actor.r;
+  const [x,y]=(parent||'').split(',').map(Number);
+  combatMovementPlan.shortPath=parent===start?[{q,r}]:reachable.predecessors.get(parent)===start?[{q:x,r:y},{q,r}]:null;
+ }
  if(render)renderCombat();
  return true
 }
@@ -3922,11 +3943,15 @@ async function combatFinishAndRecover(){
   finished=true;
   window.aleaGroupEndings?.refresh();
   combatAmmoLastSummary=result;
-  for(const actor of combatants.filter(c=>c.source_type==='character')){
+  const party=combatants.filter(c=>c.source_type==='character');
+  const reload=async actor=>{
    try{await combatReloadAmmoCharacter(actor)}
    catch(error){console.warn('Kunde inte uppdatera lokala projektiler',error)}
-  }
-  await loadActiveCombat(combatId);
+  };
+  if(window.aleaRouteFrame){
+   for(let j=0;j<party.length;j+=4)await Promise.all(party.slice(j,j+4).map(reload));
+  }else for(const actor of party)await reload(actor);
+  await loadActiveCombat(combatId,{gmStepBoard:null});
   await window.combatPersistFinishedSummary(combatId,result);
  }catch(error){
   console.error('Avsluta strid och sammanfatta',error);
@@ -5014,6 +5039,7 @@ function combatReachableHexes(combatant){
  const startQ=Number(combatant.q)||0,startR=Number(combatant.r)||0,startKey=startQ+','+startR;
  const budget=combatMovementAllowance(combatant),flight=combatFlightCapabilities(combatant,true);
  const adjacentOnly=globalThis.aleaPlayerTurns?.adjacentOnly;
+ const shortRoutes=globalThis.aleaPlayerTurns?.shortRoutes;
  // Keep transit nodes in the search tree, but never offer them as destinations.
  const distances=new Map([[startKey,0]]);
  if(!cellByKey.has(startKey))return out;
@@ -5040,8 +5066,8 @@ function combatReachableHexes(combatant){
     distances.set(key,nextCost);
     if(!footprint.some(c=>cellByKey.get(combatFootprintKey(c)).movement_mode==='blocked'))out.set(key,nextCost);
     predecessors.set(key,current.key);
-    // The one-step pilot can accept a costly edge, never a detour.
-    if(!adjacentOnly)frontier.push({key,cost:nextCost})
+    // Bound the pilot by legs, not cost. A difficult first step may cost two.
+    if(!adjacentOnly&&(!shortRoutes||current.key===startKey))frontier.push({key,cost:nextCost})
    }
   }
  }
@@ -5498,7 +5524,8 @@ function renderCombatMap(){
  const previewKey=planningActor&&combatMovementPlan?Number(combatMovementPlan.q)+','+Number(combatMovementPlan.r):'';
  // YELLOW BRICK ROAD: highlight the exact costed path used for movement commit.
  const previewRoute=planningActor&&combatMovementPlan&&previewKey!==originKey
-  ?combatMovementHexPath(planningActor,combatMovementPlan.q,combatMovementPlan.r):null;
+  ?(globalThis.aleaPlayerTurns?.shortRoutes?{path:combatMovementPlan.shortPath||[]}
+    :combatMovementHexPath(planningActor,combatMovementPlan.q,combatMovementPlan.r)):null;
  const roadKeys=new Set((previewRoute?.path||[]).map(step=>step.q+','+step.r));
  const attackTargets=combatCurrentAttackTargets();
  const areaMode=combatAreaPlacementActive&&combatCanManage();
@@ -6741,8 +6768,9 @@ function combatSubmitDefenseChoice(button,kind,defenderId,attackActionId,parryKe
   });
  }
  const reduced=typeof window!=='undefined'&&window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
- // Allow the panel to slide out of the map before dice and state updates begin.
+ // In the trial, use the drawer transition for the round trip. Keep the input lock.
  const delay=reduced?0:240;
+ const sliding=delay&&typeof window!=='undefined'&&window.aleaRouteFrame?new Promise(r=>setTimeout(r,delay)):null;
  setTimeout(async()=>{
   try{
    if(kind==='parry')await chooseCombatParry(defenderId,attackActionId,parryKey);
@@ -6751,6 +6779,7 @@ function combatSubmitDefenseChoice(button,kind,defenderId,attackActionId,parryKe
    console.error('Kunde inte genomföra försvarsreaktionen',error);
    alert('Försvarsreaktionen misslyckades: '+(error?.message||error));
   }finally{
+   if(sliding)await sliding;
    combatDefenseChoiceBusy=false;
    // If the underlying roll failed the reaction remains pending; restore
    // this drawer so the GM can choose again without a forced page refresh.
@@ -6760,7 +6789,7 @@ function combatSubmitDefenseChoice(button,kind,defenderId,attackActionId,parryKe
     drawer.querySelectorAll('button').forEach(choice=>{choice.disabled=originalDisabled.get(choice)===true});
    }
   }
- },delay);
+ },sliding?0:delay);
 }
 function combatTogglePortraitTargetPicker(){
  const actor=combatActiveActor(),action=combatChosenAction(actor);

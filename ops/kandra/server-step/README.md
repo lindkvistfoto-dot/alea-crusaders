@@ -60,3 +60,13 @@ Kör samma par av grannhexar i båda riktningarna. Upprepa omedelbart efter för
 - SL läser flera relationer tillsammans med befintliga radregler. Vyn återgår till en full hämtning vid ändrad rond eller kartkoppling, effekter, ofullständigt svar eller risk för avkortning. Spelaren använder fortfarande sin egen begränsade projektion.
 
 Inga nya databasobjekt behövs för dessa klientändringar. Avaktivera provet på servern, rensa sessionsnyckeln i båda profilerna och ladda om respektive stridsvy för att återgå till ordinarie klient.
+
+## Separat prov av en eller två hexar
+
+Efter profileringen i `profile.sql` och med alla prov avstängda kan en DEV-operatör lägga till `routes.sql` i en transaktion. DEV-migrationen heter `20261212090148_kandra_dev_short_routes`. Den lägger till två interna funktioner och två RPC-ingångar, utan att ändra några spelrader. Kör aldrig skriptet i LIVE eller en andra gång i samma miljö.
+
+Ange även `sessionStorage.setItem('alea:kandra-route', fightId)` i båda profilerna före öppning av samma provstrid. Behåll nyckeln `alea:kandra-step` för samma id. Aktivera tidsprovet i den egna testkopian enligt ovan. Provet kräver helt upptäckt karta och en markgående figur på en hex. Det hanterar en eller två delsträckor. Längre färdvägar och kartor med dold terräng behöver den ordinarie lösningen.
+
+Terrängkanterna hämtas inför valet och får återanvändas en gång inom fyra sekunder för samma position, figur och turversion. Spelaren skickar bara den valda vägen. Servern prövar rörelsen på nytt vid låsning. Endast ett matchande nytt kvitto kan frigöra reglagen direkt. SL läser även inför och efter spelarbeslut med samma kontrollerade samläsning som efter rörelse. Attack och försvar går fortfarande genom SL. Mät alltid första synliga respons, reglage redo efter sista bildrutan och tid för nästa verkliga kommando var för sig.
+
+Stäng provet, ta bort båda sessionsnycklarna och öppna striden igen i båda profilerna. Låt kvitton och spelhistorik ligga kvar. Ingen dataåterställning eller nedmigration behövs för att gå tillbaka.

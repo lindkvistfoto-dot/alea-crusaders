@@ -1,4 +1,4 @@
-import {gmStepViewer,readGmStepBoard,stepTrial} from './kandra-step.js';
+import {gmStepViewer,readGmStepBoard,stepTrial,routeTrial,nearbyEdges,nearbyPreview} from './kandra-step.js';
 import {frameReports,healthMonitor,mergeIndicators} from './encounter-health.js';
 import {installPlayerTurns} from './adventure-player-turns.js';
 import {frameTrace} from './adventure-direct.js';
@@ -451,6 +451,9 @@ export async function enterEmbeddedEncounter(){
   const original=dbJson;
   const reduced=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
   const serverStep=stepTrial(context.id);
+  const shortRoutes=routeTrial(context.id);
+  if(shortRoutes)window.aleaRouteFrame=true;
+  let confirmedRevision=0,lastMotion=0;
   // The host already owns the campaign map and gathering subscriptions.
   if(serverStep)window.aleaStepFrame=true;
   const travel=liveTravel({reduced,motion:()=>context.motion,alignToCue:serverStep});
@@ -474,13 +477,26 @@ export async function enterEmbeddedEncounter(){
     window.parent.dispatchEvent(new window.parent.CustomEvent('alea-encounter-health',{detail}));
   }
   function stopHealth(){
-    viewer?.stop();
+    viewer?.stop();nearby?.clear();edgeRequest++;
     generation++;reports.board(false);clearInterval(healthTimer);clearTimeout(retryTimer);reports.fail();
     monitor.clear();publishHealth(true);
   }
   window.addEventListener('pagehide',stopHealth);
   const canReadStep=()=>readyForLive&&context.active&&context.presented&&!document.hidden&&
     activeCombat?.id===context.id&&!combatMovementCommitting&&!combatDiceBusy&&!combatMovementPlan;
+  async function readRouteBoard(current){
+    try{
+      const [board,poses]=await Promise.all([
+        readGmStepBoard(path=>original(path,{headers,signal:AbortSignal.timeout(6000)}),context,current),
+        readSummonPoses()
+      ]);
+      if(board&&context.active&&context.presented&&current===activeCombat){
+        summonPoses=poses;refreshArt(board.actors);return board;
+      }
+    }catch{ /* full authorised reload for unsupported relations */ }
+    return null;
+  }
+  if(shortRoutes&&context.gm)window.aleaReadRouteBoard=readRouteBoard;
   const viewer=serverStep&&context.gm?gmStepViewer({
     travel,geometry:()=>combatRuntimeGeometry(),
     available:canReadStep,
@@ -490,22 +506,34 @@ export async function enterEmbeddedEncounter(){
     },
     async load(){
       const current=activeCombat;
-      let gmStepBoard=null;
-      try{
-        const [board,poses]=await Promise.all([
-          readGmStepBoard(path=>original(path,{headers,signal:AbortSignal.timeout(6000)}),context,current),
-          readSummonPoses()
-        ]);
-        if(!canReadStep()||current!==activeCombat)return;
-        if(board){gmStepBoard=board;summonPoses=poses;refreshArt(board.actors);}
-      }catch{ /* full authorised reload for unsupported relations */ }
+      const gmStepBoard=await readRouteBoard(current);
       if(canReadStep()&&current===activeCombat)
         await loadActiveCombat(context.id,{preserveSelectedTarget:true,gmStepBoard});
     }
   }):null;
   if(viewer)window.aleaLiveBoardRendered=viewer.render;
+  const nearby=shortRoutes&&!context.gm?nearbyPreview(actor=>nearbyEdges(rpc,context.id,actor)):null;
+  function warmNearby(){
+    if(!nearby||!canReadStep()||activeCombat.phase!=='movement')return;
+    const actor=combatActiveActor();
+    if(turns.can(actor)&&actor.movement_remaining>0)nearby.prepare(actor,turns.version);
+  }
+  if(nearby){
+    const approach=e=>{if(e.target.closest?.('.combat-row-move'))warmNearby();};
+    document.addEventListener('pointerover',approach);
+    document.addEventListener('focusin',approach);
+  }
   const turns=installPlayerTurns(context,rpc,{
-    serverStep,checkStep:viewer?.check,
+    warm:nearby?()=>requestAnimationFrame(warmNearby):null,
+    serverStep,shortRoutes,checkStep:viewer?.check,
+    confirmRoute(result,actor,command){
+      if(!shortRoutes||context.gm||!context.presented||!readyForLive||document.hidden||
+         result.revision<lastMotion||result.revision<=confirmedRevision)return false;
+      // Either transport can arrive first. Both describe the same committed path.
+      if(result.revision>lastMotion)travel.move(actor.id,[[actor.q,actor.r],...command.path]);
+      confirmedRevision=result.revision;
+      return true;
+    },
     receive:e=>{monitor.cue(e);viewer?.cue(e);},receipt:monitor.receipt,status:monitor.status,healthy:()=>reports.healthy,reload:()=>refreshBoard(),
     url:SUPABASE_URL,key:SUPABASE_KEY,token:()=>supabaseSession?.access_token||'',user:()=>supabaseSession?.user?.id
   });
@@ -566,12 +594,14 @@ export async function enterEmbeddedEncounter(){
       if(Date.now()>=legacyUntil){
         const sent=reports.prepare();
         try{
+          const beforeReceipt=confirmedRevision;
           const batch=await rpc('encounter_sync',{f:context.id,after_revision:after,report:sent.report});
           if(epoch!==generation||!context.active)return null;
           if(batch?.turns){
             sent.finish(batch);
             if(readyForLive){
-              void turns.accept(batch.turns);
+              if(!shortRoutes||beforeReceipt===confirmedRevision&&batch.revision>=confirmedRevision)
+                void turns.accept(batch.turns);
               if(lastFigures!==JSON.stringify(figures()))refreshBoard();
               // Periodically check art and encounter closure even without signals.
               if(Date.now()-lastArtCheck>25000){lastArtCheck=Date.now();lastCheck=0;void combatPollPlayerView().finally(()=>{lastCheck=Date.now();});}
@@ -674,7 +704,13 @@ export async function enterEmbeddedEncounter(){
         if(!readyForLive||(event.actor&&!roster.has(event.actor))||(event.target&&!roster.has(event.target)))return false;
         const at=Date.now();
         let painted=false;
-        if(event.kind==='move')painted=travel.move(event.actor,event.data);
+        if(event.kind==='move'){
+          if(shortRoutes){
+            if(event.revision<=confirmedRevision)return true;
+            lastMotion=Math.max(lastMotion,event.revision);
+          }
+          painted=travel.move(event.actor,event.data);
+        }
         if(event.kind==='turn'&&event.data>=displayRound)pendingTurn={event,until:performance.now()+1500};
         if(event.kind==='loss'||event.kind==='turn')painted=directMarker(event);
         if(event.kind==='dice'){
@@ -728,7 +764,10 @@ export async function enterEmbeddedEncounter(){
     const edges=new Set();
     window.aleaAdventureCombatTerrain={stand:()=>true,step:(...edge)=>edges.has(edge.join(','))};
     try{
-      const rows=await rpc('adventure_movement_edges',{p_actor:actor.id});
+      const version=turns.version;
+      const rows=nearby?await nearby.take(actor,version):await rpc('adventure_movement_edges',{p_actor:actor.id});
+      if(nearby&&(!context.active||seq!==edgeRequest||version!==turns.version||!turns.can(actor)||
+         combatActiveActor()!==actor))return;
       for(const [x,y,a,b] of rows){
         edges.add([x,y,a,b].join(','));edges.add([a,b,x,y].join(','));
       }
@@ -1068,13 +1107,14 @@ export async function enterEmbeddedEncounter(){
   const resume=async()=>{
     if(context.gm){clearInterval(healthTimer);healthTimer=setInterval(()=>publishHealth(!context.active),1000);}
     document.getElementById('combatPage').classList.remove('hidden');
-    if(stream)await Promise.race([stream.start(),new Promise(resolve=>setTimeout(resolve,1200))]);
+    const connect=stream&&Promise.race([stream.start(),new Promise(resolve=>setTimeout(resolve,1200))]);
+    if(!shortRoutes)await connect;
     await Promise.all([loadMovementTerrain(),turns.start()]);
-    const fight=await loadActiveCombat(context.id,{preserveSelectedTarget:true});
+    const [fight]=await Promise.all([loadActiveCombat(context.id,{preserveSelectedTarget:true}),connect]);
     if(!fight || (context.finishingPaused ? fight.status!=='paused' :
       fight.status!=='active' || !document.querySelector('.combat-board .combat-map-svg')))throw Error('Stridsdata saknas.');
     await readRestartedResources(fight);
-    if(context.active===false)suspend();else {combatStartPlayerSync();readyForLive=true;void stream?.refresh();}
+    if(context.active===false)suspend();else {combatStartPlayerSync();readyForLive=true;void stream?.refresh();if(nearby)requestAnimationFrame(warmNearby);}
   };
   context.attach?.({layout,applyCamera:window.combatMapApplyView,mask:window.aleaUpdateTacticalDiscovery,resume,suspend,presentOpening});
   try {

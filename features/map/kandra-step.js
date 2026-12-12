@@ -96,3 +96,77 @@ export function gmStepViewer({travel,available,load,changed,geometry}){
     stop(){clearTimeout(pending);pending=null;travel.clear();}
   };
 }
+
+// Opt in separately so the one-step fixture is still usable without routes.sql.
+export function routeTrial(id){
+  try{return stepTrial(id)&&window.sessionStorage.getItem('alea:kandra-route')===id;}
+  catch{return false;}
+}
+
+export function previewRoute(actor,plan){
+  if(plan.overflight||plan.startQ!==actor.q||plan.startR!==actor.r)return null;
+  const path=plan.shortPath;
+  if(!Array.isArray(path)||path.length<1||path.length>2||plan.q===actor.q&&plan.r===actor.r)return null;
+  let from=actor;
+  for(const next of path){
+    if(!Number.isSafeInteger(next?.q)||!Number.isSafeInteger(next?.r))return null;
+    const dx=next.q-from.q,dy=next.r-from.r;
+    if(Math.max(Math.abs(dx),Math.abs(dy),Math.abs(dx+dy))!==1)return null;
+    from=next;
+  }
+  return from.q===plan.q&&from.r===plan.r?{cost:plan.cost,path}:null;
+}
+
+export async function nearbyEdges(rpc,f,actor){
+  const result=await rpc('kandra_nearby',{f,actor:actor.id});
+  if(result?.actor!==actor.id||result.q!==actor.q||result.r!==actor.r||!Array.isArray(result.edges))
+    throw Error('Startpositionen har ändrats. Välj förflyttning igen.');
+  return result.edges;
+}
+
+export async function submitRoute(rpc,f,actor,version,command){
+  const request_id=crypto.randomUUID();
+  const via=command.path.length===2?command.path[0]:[null,null];
+  const result=await rpc('kandra_route',{f,actor:actor.id,request_id,version,
+    origin_q:actor.q,origin_r:actor.r,destination_q:command.q,destination_r:command.r,
+    expected_cost:command.cost,via_q:via[0],via_r:via[1]});
+  if(result?.id!==request_id)throw Error('Kvittot saknas. Kontrollera kartan.');
+  return result;
+}
+
+// Never reuse an earlier receipt or release controls on a different turn.
+export function matchesRoute(result,actor,command,round){
+  const t=result?.turn;
+  return result?.repeated===false&&result.actor===actor.id&&
+    result.q===command.q&&result.r===command.r&&Number.isFinite(result.remaining)&&
+    result.remaining===Number(actor.movement_remaining)-command.cost&&result.remaining>=0&&
+    Number.isSafeInteger(result.revision)&&result.revision>0&&
+    t?.round===round&&t.active===actor.id&&t.busy===false&&
+    Array.isArray(t.owned)&&t.owned.includes(actor.id)&&Array.isArray(t.summons)&&
+    typeof t.board==='string'&&t.board.length>0&&typeof t.version==='string'&&t.version.length>0;
+}
+
+// A single, disposable geometry read. Never predict cost, occupancy or the
+// outcome. Limit speculative reads even if a re-render replaces the button.
+export function nearbyPreview(read,now=()=>performance.now()){
+  let entry;
+  function get(actor,version){
+    const key=JSON.stringify([actor.id,actor.q,actor.r,version]);
+    if(!entry||entry.key!==key||now()-entry.at>4000){
+      const current={key,at:now()};
+      entry=current;
+      current.rows=read(actor);
+      current.rows.catch(()=>{if(entry===current)entry=null;});
+    }
+    return entry.rows;
+  }
+  return {
+    prepare(actor,version){get(actor,version);},
+    take(actor,version){
+      const result=get(actor,version);
+      entry=null;
+      return result;
+    },
+    clear(){entry=null;}
+  };
+}

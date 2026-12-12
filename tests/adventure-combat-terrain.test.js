@@ -59,6 +59,11 @@ it('applies the terrain check while selecting an alternate route rather than pai
  expect(context.combatMovementHexPath(actor,2,2)).toBeNull();
  cells[2].movement_mode='difficult';
  expect(context.combatMovementHexPath(actor,1,3)).toEqual({cost:2,path:[{q:1,r:3}]});
+ context.aleaPlayerTurns={shortRoutes:true};
+ context.combatMovementAllowance=()=>10;
+ cells.push({key:'3,2'});
+ expect(context.combatMovementHexPath(actor,2,2)).toEqual({cost:3,path:[{q:1,r:3},{q:2,r:2}]});
+ expect(context.combatMovementHexPath(actor,3,2)).toBeNull();
  delete context.aleaPlayerTurns;
  delete cells[2].movement_mode;
  expect(context.combatMovementHexPath(actor,2,2)?.cost).toBe(2);
