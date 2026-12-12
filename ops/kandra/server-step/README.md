@@ -256,3 +256,26 @@ Vid ett separat omprov utan samtidig inläsning med `ALEA_PROBE_KIND=turn`, `ALE
 ### När den direkta tärningssignalen uteblir
 
 Sex vanliga tärningsslag nådde alla tre spelarna direkt, med p50 159 ms och max 187 ms för sista spelaren. Kör sedan `scripts/encounter-latency.mjs` med `ALEA_PROBE_DROP_CUES=1` först utan och sedan med `ALEA_PROBE_FAST_SIGNALS=1`. I båda fallen hämtades alla 18 visningar via behörighetskontrollerad läsning. Med en ny händelserevision och oförändrad spelplan kan läsningen starta direkt om motsvarande slag saknas. Själva revisionsnumret ger inget tärningsresultat. P50 för sista spelaren gick från 1 026 till 509 ms och max från 1 392 till 544 ms. Ingen av de sex återhämtningarna i sista serien klarade 300 ms.
+
+### Uthållighet med tre spelare och samtidig inläsning, 12 december 2026
+
+Spelarprovet följer nu den synliga **TUR**-markeringen på rätt figur över två bildrutor. Det fungerar även om spelplanen uppdateras före den privata signalen. En dold markering, samma figur vid omritning eller två synliga markeringar räknas inte som ett nytt turbyte. Testet granskar också de sparade positionerna och räknar visningar i varje grupp om fyra händelser.
+
+Kör på ett betrott lokalt DEV-bygge med den isolerade fyrakontokampanjen i [testinstruktionen](../../../docs/testing/ENCOUNTER-LATENCY.md). Välj `ALEA_PROBE_CLIENTS=3`, `ALEA_PROBE_COUNT=120`, `SPACING=2000`, `FAULTS=1` och `ALEA_PROBE_FAST_SIGNALS=1` för `node scripts/run-stability.cjs`. Den ordinarie tvåtimmarskörningen behåller sex spelare som standard. Den lokala provkörningen använde samma `stability.mjs` med inloggning via Chromium i fyra separata profiler på en dator. Provet pågick i fyra minuter. SL och spelare öppnade dessutom hela äventyrsvyn två gånger var i separata sessioner i ordinarie Kandra. Skrivbord, stående och liggande mobilformat passerade för båda rollerna.
+
+De tidigare samtidiga kataloganropen begränsas till tre parallella hämtningar av regler, separat från tre läsningar av paneler och kampanjmaterial. Stridshandlingar, behörighetskontroller och skrivningar går direkt. Högsta antalet samtidiga REST-anrop vid inläsning var 35 per klient i jämförelseprovet. I omproven var det 12 och 15 hos SL samt 12 och 12 hos spelaren. Spelarvyerna gjorde sammanlagt 144 anrop till `encounter_sync` på 48 händelser i första provet, sedan 279 på 120 händelser. Belastning, antal händelser och felprov skiljer sig åt.
+
+| Ordinarie händelse | Inom 300 ms | P50 | P95 | Max |
+| --- | ---: | ---: | ---: | ---: |
+| Tärningsslag | 28/28 | 193 ms | 253 ms | 253 ms |
+| Förflyttning | 8/29 | 371 ms | 561 ms | 868 ms |
+| Skademarkering | 30/30 | 236 ms | 286 ms | 295 ms |
+| Turmarkering | 28/30 | 206 ms | 322 ms | 807 ms |
+
+Mätningen tar den sista av tre spelare för varje händelse. Alla 360 visningar registrerades utan dubbletter. Alla fyra medianer översteg 150 ms. Förflyttning och turmarkering missade även kravet på P95 högst 300 ms. Det långsammaste steget kom direkt efter ett simulerat nätavbrott. Två spelare såg rörelsen efter 182 ms, den tredje hämtade den via reservvägen efter 868 ms. Den rörelsen är med i tabellen.
+
+Tre avsiktliga störningar redovisas separat. Spelaren fick rätt slag efter totalt 1 956 ms vid 1 800 ms nätavbrott och efter 1 486 ms när fliken doldes i 1 300 ms. Vid ett simulerat HTTP-fel 503 under omläsning nådde rörelsen samtliga spelare inom 266 ms. Alla tre fallen klarade kontrollen av sparat läge.
+
+I tjänstens loggar hade de 30 förflyttningsanropen en median på 186 ms i bakomliggande tjänst. Motsvarande värde för 29 registrerade tärningsanrop var 23 ms. Den tiden ingår i användarens väntan. [Databasprovet](../../latency/profile-move.sql) körs separat när inga andra klienter använder mätkampanjen. Det mäter sex steg i en transaktion som rullas tillbaka. Första steget tog 130 ms i en körning, övriga fem 9–20 ms. Position, rörelsepoäng, loggantal, revisionsnummer, aktiv figur och stridens ändringstid var oförändrade efteråt. Skillnaden mellan en ny och en återanvänd session behöver undersökas vidare.
+
+Efter uthållighetsprovet kortades väntan för en ändrad spelplan som kommer före direktbeskedet från 220 till 48 ms. Om direktbeskedet redan har visats behålls den längre samordningen av bakgrundsläsningar. Två separata serier med blockerade privata rörelsebesked gav 809 respektive 942 ms i median till sista spelaren. Även svarstiden från servern varierade. I ett kompletterande lokalt prov fick de tre spelarvyerna därför olika väntetid vid samma förflyttning och bytte inställning efter varje steg. Alla 60 visningar av 20 steg kom via läsning. För varje steg jämfördes medeltiden för spelarna i respektive grupp. Den kortare väntan var snabbare i 20 av 20 par. Medianerna per spelarvy var 850,5 ms med 220 ms väntan och 691,5 ms med 48 ms väntan. Reservvägen klarar ännu inte 300 ms.
