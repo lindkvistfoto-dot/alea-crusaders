@@ -28,4 +28,27 @@ begin
  end loop;
  insert into kandra.installation(version) values(3);
 end $register$;
+
+-- A v3 snapshot may predate these columns. jsonb_populate_recordset
+-- turns absent keys into NULL, even on a column with a non-null default.
+-- Use only the original migration defaults for columns actually installed.
+-- Captured values (including explicit nulls) always take precedence.
+with additions(relname,defaults) as (values
+ ('campaign_map_objects','{"earth_blocked":false,"opening":null,"door_swing":null}'::jsonb),
+ ('adventure_map_figures','{"footprint":null,"place_side":null,"place_participates":true,"place_art":"auto"}'::jsonb),
+ ('honor_grants','{"award_tier":null,"ending_session_id":null,"ending_combat_id":null,"devastating_blow_combat_id":null}'::jsonb)
+), installed as (
+ select a.attrelid, jsonb_object_agg(d.key,d.value) defaults
+ from additions x cross join lateral jsonb_each(x.defaults) d
+ join pg_attribute a on a.attrelid=to_regclass('public.'||x.relname)
+   and a.attnum>0 and not a.attisdropped and a.attname=d.key
+ group by a.attrelid
+), upgraded as (
+ select b.ordinal,jsonb_agg(i.defaults||r.item order by r.n) snapshot
+ from kandra.baseline b join installed i on b.rel=i.attrelid
+ cross join lateral jsonb_array_elements(b.snapshot) with ordinality r(item,n)
+ group by b.ordinal
+)
+update kandra.baseline b set snapshot=u.snapshot from upgraded u
+where b.ordinal=u.ordinal and b.snapshot is distinct from u.snapshot;
 commit;

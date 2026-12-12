@@ -1,3 +1,5 @@
+import {gmBattle} from './gm-battle.js';
+import {moveSync} from './kandra-move-sync.js';
 import {roundTrial,roundBoardReads,roundRecovery} from './kandra-round.js';
 import {duelTrial} from './kandra-duel.js';
 import {rollBoards,rollTrial,sharedRoll} from './kandra-roll.js';
@@ -502,9 +504,10 @@ export async function enterEmbeddedEncounter(){
   const serverRolls=rollTrial(context.id,tempo);
   const duel=duelTrial(context.id,serverRolls);
   const rounds=roundTrial(context.id,duel);
+  const fastSignals=window.ALEA_SUPABASE_CONFIG?.name==='development'&&
+    (context.testFastSignals===true||window.aleaKandraActive?.()===true);
   if(duel)window.aleaDuelFrame=true;
   if(tempo)window.aleaTempoFrame=true;
-  if(tempo&&context.gm)window.aleaTempoIdentities=new Map();
   let confirmedRevision=0,lastMotion=0;
   // The host already owns the campaign map and gathering subscriptions.
   if(serverStep)window.aleaStepFrame=true;
@@ -574,7 +577,7 @@ export async function enterEmbeddedEncounter(){
     try{
       // Pose lookups are unnecessary for a complete board without summons.
       // If a summon entered since the last frame, resolve it before applying.
-      const defer=duel&&!combatants.some(a=>a.state?.summoning_action_id||a.source_instance_key?.startsWith('summon:'));
+      const defer=(duel||battle)&&!combatants.some(a=>a.state?.summoning_action_id||a.source_instance_key?.startsWith('summon:'));
       const [board,initialPoses]=await Promise.all([
         readGmStepBoard(path=>original(path,{headers,signal:AbortSignal.timeout(6000)}),context,current,boundary,serverRolls),
         defer?null:readSummonPoses()
@@ -589,6 +592,17 @@ export async function enterEmbeddedEncounter(){
     return null;
   }
   if(shortRoutes&&context.gm)window.aleaReadRouteBoard=readRouteBoard;
+  const battle=gmBattle({environment:window.ALEA_SUPABASE_CONFIG?.name,context,trial:serverStep,travel,
+    current:()=>activeCombat,owner:()=>readyForLive&&combatCanManage()&&supabaseSession?.user?.id,
+    simple:()=>!combatActiveEffects.length&&!combatAreaEffects.length&&!combatActiveActor()?.state?.jordvag?.inside,
+    read:readRouteBoard,
+    load:(id,options)=>loadActiveCombat(id,options)});
+  if((tempo||battle)&&context.gm)window.aleaTempoIdentities=new Map();
+  if(battle){
+    window.aleaGmBattle=battle;
+    window.aleaLiveBoardRendered=rows=>travel.render(rows.map(r=>({id:r.id,cell:[r.q,r.r],
+      token:document.querySelector('[data-token-id="'+CSS.escape(r.id)+'"]')})),combatRuntimeGeometry());
+  }
   function showTurnMarker(token,x,y,g,until){
       const svg=token.ownerSVGElement;
       const prior=svg.querySelector('[data-direct-turn]');
@@ -600,8 +614,9 @@ export async function enterEmbeddedEncounter(){
       marker.setAttribute('transform','translate('+x+' '+(y-g.size*.76)+') scale('+g.size/42+')');
       marker.innerHTML='<g class="combat-active-turn-badge"><rect x="-18" y="-10" width="36" height="18" rx="6"/><text x="0" y="0" text-anchor="middle">TUR</text></g>';
       token.append(marker);
-      const remaining=until-performance.now();
-      setTimeout(()=>marker.remove(),Math.max(0,remaining));
+      // The Kandra player replaces the overlay with a confirmed board.
+      // Removing it on a timer would expose the previous actor underneath.
+      if(until!=null)setTimeout(()=>marker.remove(),Math.max(0,until-performance.now()));
       return true;
   }
   function showGmHandoff(e){
@@ -697,7 +712,9 @@ export async function enterEmbeddedEncounter(){
   const playerReads=rounds&&!context.gm?roundBoardReads(()=>turns.revision):null;
   const turns=installPlayerTurns(context,rpc,{
     waitingForBoard:playerReads?.waiting,stateSignal:recovery?.signal,
-    warm:nearby?()=>requestAnimationFrame(warmNearby):null,
+    // In the round trial a stationary turn need not compute movement
+    // edges. Hover/focus still prefetches, and a direct tap reads on demand.
+    warm:nearby&&!rounds?()=>requestAnimationFrame(warmNearby):null,
     syncRound(round){
       clearTimeout(decisionTimer);decisionTimer=null;
       decisionGeneration++;
@@ -768,7 +785,15 @@ export async function enterEmbeddedEncounter(){
       reports.board(false);reports.fail();clearTimeout(retryTimer);
       retryTimer=setTimeout(()=>{if(readyForLive&&context.active)refreshBoard();},Math.min(8000,500*2**Math.min(4,retries++)));
     };
-    let observedRevision;
+    let observedRevision,signalCount=0;
+    const movement=fastSignals&&!serverStep?moveSync(rpc,()=>{
+      if(context.testMoveSync===false||!readyForLive||!context.active||!context.presented||document.hidden||pendingTurn||
+         combatPlayerSyncBusy||turns.deciding||activeCombat?.id!==context.id||!supabaseSession?.user?.id)return null;
+      const keys=figures();
+      if(!keys.length||keys.length>64)return null;
+      return {key:JSON.stringify([supabaseSession.user.id,generation,boardRead,signalCount,keys]),
+        params:{campaign:field('campaign_id'),game:field('session_id'),board_map:field('map_id'),figures:keys,known:tags}};
+    }):null;
     if(receipts){
       rollView=()=>{
         const keys=figures();
@@ -782,9 +807,16 @@ export async function enterEmbeddedEncounter(){
       const epoch=generation,serial=++boardRead,keys=figures(),oldRows=indicators;
       let board;
       try{
-        const read=()=>rpc('encounter_board',{f:id,campaign:field('campaign_id'),game:field('session_id'),
-          board_map:field('map_id'),figures:keys,known:tags});
-        board=receipts?.consume()??await (playerReads?playerReads.read(read):read());
+        const read=async()=>{
+          // A request already in flight when a cue arrived can still return
+          // the old actor. Only a later request can supersede that cue.
+          const cue=fastSignals&&pendingTurn;
+          const result=await rpc('encounter_board',{f:id,campaign:field('campaign_id'),game:field('session_id'),
+            board_map:field('map_id'),figures:keys,known:tags});
+          if(cue&&pendingTurn===cue)cue.confirmed=result?.fight;
+          return result;
+        };
+        board=movement?.take(id)??receipts?.consume()??await (playerReads?playerReads.read(read):read());
       }catch(e){
         if(playerReads&&e.name==='AbortError')refreshBoard();
         if(!fallback(e))throw e;
@@ -814,7 +846,8 @@ export async function enterEmbeddedEncounter(){
         const sent=reports.prepare();
         try{
           const beforeReceipt=confirmedRevision,priorTurn=turns.revision;
-          const batch=await rpc('encounter_sync',{f:context.id,after_revision:after,report:sent.report});
+          const args={f:context.id,after_revision:after,report:sent.report};
+          const batch=await (movement?movement.read(args):rpc('encounter_sync',args));
           if(epoch!==generation||!context.active)return null;
           if(batch?.turns){
             observedRevision=batch.state;
@@ -828,7 +861,7 @@ export async function enterEmbeddedEncounter(){
                 lastArtCheck=Date.now();
                 // The filtered board already contains images, log and KP.
                 // Do not queue a chain of legacy probes ahead of a decision.
-                if(duel)refreshBoard();
+                if(duel||fastSignals)refreshBoard();
                 else{lastCheck=0;void combatPollPlayerView().finally(()=>{lastCheck=Date.now();});}
               }
             }
@@ -893,7 +926,9 @@ export async function enterEmbeddedEncounter(){
       travel.render(tokens,displayGrid);
       if(pendingTurn){
         const {event,until}=pendingTurn;
-        if(performance.now()>=until||!roster.has(event.actor)||displayRound>event.data||
+        if((until!=null&&performance.now()>=until)||!roster.has(event.actor)||displayRound>event.data||
+           (fastSignals&&(generation!==pendingTurn.epoch||activeCombat?.status!=='active'||Date.now()<legacyUntil))||
+           (pendingTurn.confirmed&&activeCombat===pendingTurn.confirmed)||
            (activeCombat?.active_actor_id===event.actor&&displayRound===event.data))pendingTurn=null;
         else directMarker(event);
       }
@@ -918,6 +953,7 @@ export async function enterEmbeddedEncounter(){
     };
     stream=encounterStream({
       round:rounds?turns.receiveRound:null,
+      fastSignals,earlyMove:()=>context.testMoveSync!==false&&movement?.pending(),
       decision:duel?receiveDecision:null,
       id:context.id,url:SUPABASE_URL,key:SUPABASE_KEY,token:()=>supabaseSession?.access_token||'',
       user:()=>supabaseSession?.user?.id,status:s=>{trace.status(s);reports.status(s);},turn:turns.refresh,ready:()=>readyForLive,
@@ -935,7 +971,14 @@ export async function enterEmbeddedEncounter(){
           }
           painted=travel.move(event.actor,event.data);
         }
-        if(event.kind==='turn'&&event.data>=displayRound)pendingTurn={event,until:performance.now()+1500};
+        if(event.kind==='turn'&&event.data>=displayRound){
+          const cue={event,epoch:generation,until:fastSignals?null:performance.now()+1500};
+          pendingTurn=cue;
+          if(fastSignals)setTimeout(()=>{
+            if(pendingTurn===cue&&generation===cue.epoch&&readyForLive&&context.active&&
+               !document.hidden&&!combatPlayerSyncBusy)refreshBoard();
+          },1500);
+        }
         if(event.kind==='loss'||event.kind==='turn')painted=directMarker(event);
         if(event.kind==='dice'&&event.data?.trialRoll&&serverRolls){
           // A receipt may already have presented this same roll.
@@ -957,11 +1000,18 @@ export async function enterEmbeddedEncounter(){
             painted=dice.show({...event,data:{...d,kind:'attack'}},roster,combatDicePresentation);
           }else painted=dice.show(event,roster,combatDicePresentation);
         }
+        if(movement){signalCount++;movement.observe(event,painted,source);}
         if(painted)trace.record(event,source,at);
         return painted;
       },
       reload(batch){
         if(!reports.healthy)void turns.refresh();
+        if(movement?.apply(batch,()=>combatPollPlayerView(true))){
+          // turns.accept can schedule the same board earlier in this tick.
+          clearTimeout(refreshTimer);refreshTimer=null;
+          lastReload=performance.now();
+          return;
+        }
         if(!receipts?.covers(batch))refreshBoard();
       }
     });
@@ -978,7 +1028,8 @@ export async function enterEmbeddedEncounter(){
     };
     window.addEventListener('pagehide',()=>{refreshTimer=null;});
     const recover=()=>{if(readyForLive&&context.active){void stream.refresh();refreshBoard();}};
-    window.addEventListener('online',recover);
+    window.addEventListener('offline',()=>stream.offline());
+    window.addEventListener('online',()=>{stream.online();recover();});
     window.addEventListener('pageshow',e=>{if(e.persisted&&context.active)void resume();});
     document.addEventListener('visibilitychange',()=>{
       if(document.hidden){dice.clear();travel.clear();}
@@ -1107,6 +1158,8 @@ export async function enterEmbeddedEncounter(){
   }
   window.dbJson=async(path,options={})=>{
     if(path==='rpc/alea_move_multhex'){
+      const args=JSON.parse(options.body);
+      const confirmMove=battle?.prepare(args);
       let moved;
       try{moved=await original('rpc/move_adventure_combatant',{...options,headers:{...options.headers,...headers}});}
       catch(error){
@@ -1116,10 +1169,9 @@ export async function enterEmbeddedEncounter(){
         }
         throw error;
       }
-      const args=JSON.parse(options.body);
       const steps=args.p_path;
       committedRoute={id:args.p_combatant_id,path:moved?.interrupted?steps.slice(0,steps.findIndex(h=>h.q===moved.q&&h.r===moved.r)+1):steps};
-      void context.refresh();
+      if(!confirmMove?.(moved))void context.refresh();
       return moved;
     }
     if(path.split('?')[0]==='combat_instances'){
@@ -1386,7 +1438,7 @@ export async function enterEmbeddedEncounter(){
     if(!fight || (context.finishingPaused ? fight.status!=='paused' :
       fight.status!=='active' || !document.querySelector('.combat-board .combat-map-svg')))throw Error('Stridsdata saknas.');
     await readRestartedResources(fight);
-    if(context.active===false)suspend();else {combatStartPlayerSync();readyForLive=true;void stream?.refresh();if(nearby)requestAnimationFrame(warmNearby);}
+    if(context.active===false)suspend();else {combatStartPlayerSync();readyForLive=true;void stream?.refresh();if(nearby&&!rounds)requestAnimationFrame(warmNearby);}
   };
   context.attach?.({layout,applyCamera:window.combatMapApplyView,mask:window.aleaUpdateTacticalDiscovery,resume,suspend,presentOpening});
   try {

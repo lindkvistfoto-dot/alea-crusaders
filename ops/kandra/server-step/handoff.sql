@@ -11,8 +11,13 @@ end $guard$;
 -- One locked handoff or round on the training floor. No client supplies a
 -- snapshot, log contents or a dice result. A declined handoff writes nothing.
 create or replace function private.kandra_end_turn(f uuid, actor uuid, request_id uuid, version text)
-returns jsonb language plpgsql security definer set search_path='' as $handoff$
+returns jsonb language plpgsql security definer set search_path=''
+  set plan_cache_mode='force_generic_plan' as $handoff$
 declare
+  -- DEV timing stays on the initiating HTTP reply. Never include it in
+  -- broadcasts, stored game data, duplicate receipts or declined requests.
+  started timestamptz:=clock_timestamp(); locked timestamptz; checked timestamptz;
+  written timestamptz; sent timestamptz;
   viewer uuid:=auth.uid(); trial private.kandra_step_trials; i public.combat_instances;
   c public.combatants; nxt public.combatants; prev jsonb; current_turn jsonb;
   player_uid uuid:=kandra.id('user-magiker'); gm_uid uuid:=kandra.id('user-sl');
@@ -52,10 +57,11 @@ begin
   perform 1 from public.campaign_maps where id=i.map_id and campaign_id=i.campaign_id and player_visible and fully_revealed for share;
   if not found then raise exception 'Karta';end if;
   perform 1 from public.combat_actions where combat_id=f order by id for update;
+  locked:=clock_timestamp();
   current_turn:=private.adventure_player_turn(f,'state','{}');
   if advance then
-    if not exists(select from private.turn_roster(f,player_uid) r where r.id=hero.id and r.owned)
-      or not exists(select from private.turn_roster(f,player_uid) r where r.id=actor) then raise exception 'Figur';end if;
+    if (select bool_or(r.id=hero.id and r.owned) and bool_or(r.id=actor)
+        from private.turn_roster(f,player_uid) r) is not true then raise exception 'Figur';end if;
   elsif (current_turn->'owned' ? actor::text) is not true then raise exception 'Figur';end if;
   fingerprint:=jsonb_build_array('end',viewer,actor,version);
   if trial.receipts ? request_id::text then
@@ -134,6 +140,7 @@ begin
     select * into strict nxt from public.combatants where combat_id=f and id=ordered[idx+1];
     if nxt.status<>'active' or not exists(select from private.turn_roster(f,viewer) r where r.id=nxt.id) then return fallback;end if;
   end if;
+  checked:=clock_timestamp();
   insert into public.combat_log(combat_id,campaign_id,round_number,phase,actor_id,target_id,event_type,message,details,player_visible)
     values(f,trial.campaign,i.round_number,'movement',actor,null,'turn_end',c.name_snapshot||' avslutar draget'||
       case when advance then ' · SR '||i.round_number||' avslutad' else '' end,
@@ -188,6 +195,7 @@ begin
     where fight=f and expires>clock_timestamp();
   if not found then raise exception 'Tid';end if;
   turn_state:=private.adventure_player_turn(f,'state','{}');
+  written:=clock_timestamp();
   -- Never send a GM snapshot, actor names, positions, action history or
   -- ownership. The receiving client must already have the exact prior turn.
   change:=jsonb_build_object('fight',f,'previous',actor,'active',nxt.id,'round',next_round,
@@ -212,7 +220,13 @@ begin
       raise warning 'Kandra initiator receipt unavailable (%)',sqlstate;
     end;
   end if;
-  return jsonb_build_object('id',request_id,'repeated',false,'turn',turn_state)||
+  sent:=clock_timestamp();
+  return jsonb_build_object('timingMs',jsonb_build_object(
+    'accessAndLocks',round(extract(epoch from locked-started)*1000,2),
+    'checks',round(extract(epoch from checked-locked)*1000,2),
+    'action',round(extract(epoch from written-checked)*1000,2),
+    'delivery',round(extract(epoch from sent-written)*1000,2)),
+    'id',request_id,'repeated',false,'turn',turn_state)||
     case when advance then jsonb_build_object('change',change) else '{}'::jsonb end;
 exception when others then
   raise exception 'Turbytet kunde inte bekräftas. Kontrollera striden.' using errcode='42501';

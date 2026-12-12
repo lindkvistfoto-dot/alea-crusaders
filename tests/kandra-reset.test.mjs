@@ -17,6 +17,8 @@ beforeAll(async()=>{
     create function kandra.assert_dev(c uuid) returns void language plpgsql as $$
     begin if c is distinct from kandra.campaign() then raise insufficient_privilege;end if;end$$;
     create table campaign_maps(id integer primary key,campaign_id uuid,name text);
+    create table campaign_map_objects(id integer primary key,campaign_id uuid,rotation int);
+    insert into campaign_map_objects values(1,'${campaign}',25);
     create table campaign_map_academy(map_id int primary key,campaign_id uuid,revision int,configuration jsonb);
     create table adventure_map_figures(id int primary key,campaign_id uuid,q int,r int,unique(campaign_id,q,r));
     create table adventure_hex_state(id int primary key,campaign_id uuid);
@@ -44,7 +46,7 @@ beforeAll(async()=>{
   const messages='exists(select from public.messenger_threads h where h.id=t.thread_id and h.campaign_id=$1)';
   const receipts='exists(select from public.messenger_messages m join public.messenger_threads h on h.id=m.thread_id where m.seq=t.msg and h.campaign_id=$1)';
   const specs=[['campaign_maps','maps',scope,'id'],['adventure_map_figures','figures',scope,'id'],
-    ['combat_instances','combat',scope,'id'],['combatants','combat',scope,'id'],
+    ['combat_instances','combat',scope,'id'],['combatants','combat',scope,'id'],['campaign_map_objects','objects',scope,'id'],
     ['messenger_threads','messages',scope,'id'],['messenger_messages','messages',messages,'seq'],['messenger_receipts','messages',receipts,'msg']];
   for(const [i,[rel,area,where,key]] of specs.entries()) await db.query(
     'insert into kandra.baseline values($1,$2::regclass,$3,$4,kandra.rows_for($2::regclass,$4),array[$5::text])',[i,rel,area,where,key]);
@@ -57,9 +59,28 @@ beforeAll(async()=>{
   }
   const register=readFileSync(new URL('../ops/kandra/fixture-keys.sql',import.meta.url),'utf8');
   await db.exec(register);
+  // An installed v3 reference predates both migrations. Live edits must
+  // never become the new reset values.
+  await db.exec(`alter table campaign_map_objects add earth_blocked boolean not null default false,add opening jsonb;
+    alter table adventure_map_figures add place_participates boolean not null default true,
+      add place_art text not null default 'auto';
+    update campaign_map_objects set earth_blocked=true;
+    update kandra.baseline set snapshot=jsonb_set(snapshot,'{0,place_art}','"label"')
+      where rel='adventure_map_figures'::regclass;`);
   await db.exec(register);
+  expect((await db.query('select earth_blocked from campaign_map_objects')).rows[0].earth_blocked).toBe(true);
+  await db.exec(register);
+  await db.exec('begin isolation level serializable');
+  await db.exec(call('all'));
+  await db.exec('commit');
 },30000);
 afterAll(()=>db.close());
+
+it('upgrades old object and figure defaults without overwriting an explicit value',async()=>{
+  expect((await db.query('select earth_blocked,opening from campaign_map_objects')).rows).toEqual([{earth_blocked:false,opening:null}]);
+  expect((await db.query('select place_art,place_participates from adventure_map_figures order by id')).rows)
+    .toEqual([{place_art:'label',place_participates:true},{place_art:'auto',place_participates:true}]);
+});
 
 it('restores turn pointers, missing actors, swapped positions and historical message sections twice',async()=>{
   await db.exec('begin isolation level serializable');

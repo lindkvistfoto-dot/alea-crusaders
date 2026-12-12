@@ -2,7 +2,7 @@
 import {createDayRealtime} from './realtime.js?v=0.35.34';
 let busy=false,queued=false;
 const campaign=()=>String(centralCampaignId||'');
-const authorized=()=>Boolean(supabaseSession?.access_token&&activeUser()&&campaign());
+const authorized=()=>!window.aleaKandraCombatFrame&&Boolean(supabaseSession?.access_token&&activeUser()&&campaign());
 async function refreshCampaignClock(){
  if(!authorized())return;
  if(busy){queued=true;return}

@@ -47,7 +47,7 @@ function jRender(){
  jGet('journalConnection').textContent=online?'● Realtid ansluten':'↻ Synkroniserar';
 }
 async function jRefresh(){
- if(!jAuth()||(window.aleaStepFrame&&!jState.visible))return;
+ if(!jAuth()||((window.aleaKandraCombatFrame||window.aleaStepFrame)&&!jState.visible))return;
  const id=jCampaign(),scope=jScope();
  if(scope!==jState.scope){
   // The same journal is reused between openings. Never carry private notes
@@ -144,7 +144,7 @@ function jMount(){
  '<section id="journalPage" class="journal-page hidden"><div class="journal-page-head"><div><h2>📜 Kampanjjournal</h2><p>Alla sparade händelser från kampanjen.</p></div><button id="journalBack" class="btn" type="button">← Tillbaka</button></div>'+
  '<div class="journal-toolbar"><input id="journalSearch" type="search" placeholder="Sök i journalen…" aria-label="Sök i journalen"><select id="journalType" aria-label="Filtrera"><option value="">Alla händelser</option><option value="skill">Färdighet</option><option value="spell">Besvärjelse</option><option value="dice">Tärningsslag</option><option value="combat">Strid</option><option value="day">Dagskifte</option><option value="note">Anteckning</option></select><span id="journalConnection">Ansluter…</span></div>'+
  '<div id="journalNotes" class="journal-notes hidden"><h3>Spelledarens anteckning</h3><textarea id="journalNoteText" rows="3" maxlength="2000" placeholder="Vad hände i berättelsen?"></textarea><div class="journal-note-actions"><label><input id="journalNotePrivate" type="checkbox"> Endast SL</label><button class="btn primary" id="journalNoteSave" type="button">Spara i journalen</button></div><p id="journalNoteStatus" aria-live="polite"></p></div><div id="journalAll" class="journal-rows"></div><button id="journalMore" class="btn hidden" type="button">Visa äldre händelser</button></section>');
- journalSync=createJournalRealtime({getCampaign:jCampaign,getToken:()=>supabaseSession?.access_token||'',isAuthenticated:jAuth,
+ journalSync=createJournalRealtime({getCampaign:jCampaign,getToken:()=>supabaseSession?.access_token||'',isAuthenticated:()=>jAuth()&&(!window.aleaKandraCombatFrame||jState.visible),
    supabaseUrl:SUPABASE_URL,publishableKey:SUPABASE_KEY,onRefresh:jRefresh,onStatus:jRender});
  jGet('journalNavBtn').addEventListener('click',jOpen);
  jGet('journalAll').addEventListener('click',event=>{

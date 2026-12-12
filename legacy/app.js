@@ -112,9 +112,14 @@ async function enterApp(){
  window.aleaRefreshLocation?.restoreEarly?.();
  try{
   const bootstrap=encounterHost?.bootstrap?.(activeUser()?.id);
+  // The authenticated host owns campaign-wide listeners and the home page.
+  // An unverified frame must still load its own ordinary campaign context.
+  window.aleaKandraCombatFrame=Boolean(embeddedMap&&bootstrap?.campaign===KANDRA_CAMPAIGN&&
+    window.ALEA_SUPABASE_CONFIG?.name==='development');
   if(bootstrap)useAdventureEncounterBootstrap(bootstrap);else await loadCentralData();
   if(embeddedMap)campaignMaps=[embeddedMap];
-  await Promise.all([loadRuleSkills(),loadRuleMagicRegistry(),loadRuleEffects(),loadRuleProfessions(),loadRuleRaces(),loadRuleArmorRegistry(),loadRuleShields(),loadRuleWeapons(),loadRuleProjectileTypes(),loadRuleWeaponMaterials(),loadRuleCombatFumbles(),loadRuleSocialStands(),embeddedMap?null:loadCampaignMaps(false),window.aleaEquipmentCatalog?.load()]);
+  const start=()=>Promise.all([loadRuleSkills(),loadRuleMagicRegistry(),loadRuleEffects(),loadRuleProfessions(),loadRuleRaces(),loadRuleArmorRegistry(),loadRuleShields(),loadRuleWeapons(),loadRuleProjectileTypes(),loadRuleWeaponMaterials(),loadRuleCombatFumbles(),loadRuleSocialStands(),embeddedMap?null:loadCampaignMaps(false),window.aleaEquipmentCatalog?.load()]);
+  await (window.aleaKandraLogin?window.aleaKandraLogin.run(start):start());
   if(!embeddedMap)await loadCampaignDayState();
  }catch(e){
   console.error('Central data:',e);
@@ -223,7 +228,12 @@ async function submitGroupEnding(path,options){
   return dbJson(path,options);
  }
 }
-async function dbJson(path,options={}){let r=await authFetch('/rest/v1/'+path,{...options,headers:dbHeaders(options.headers||{})});let text=await r.text(),data;
+async function dbJson(path,options={}){
+ const rules=window.aleaKandraLogin?.read(path,options);
+ if(rules)return rules;
+ const send=()=>authFetch('/rest/v1/'+path,{...options,headers:dbHeaders(options.headers||{})});
+ const r=await (window.aleaKandraReads?window.aleaKandraReads(path,options,send):send());
+ let text=await r.text(),data;
  try{data=text?JSON.parse(text):null}catch(error){error.status=r.status;throw error}
  if(!r.ok)throw Object.assign(new Error((data&&data.message)||('Databasfel '+r.status)),{status:r.status});return data}
 const RULE_REGISTRY_DEFS={
@@ -343,7 +353,14 @@ async function loadRuleShields(force=false){
 }
 async function loadRuleWeapons(force=false){
  if(ruleWeaponsLoaded&&!force)return ruleWeapons;
- try{return await withRuleRegistryLoad('weapons',async()=>{ruleWeapons=await dbJson('rule_weapons?select=*&order=category.asc,sort_order.asc,name.asc');ruleWeaponsLoaded=true;try{await window.aleaHermesAssetResolver?.load()}catch(error){console.warn('Kunde inte läsa HERMES ALEA-bilder just nu',error)}return ruleWeapons})}catch(e){ruleWeapons=[];ruleWeaponsLoaded=false;return []}
+ try{return await withRuleRegistryLoad('weapons',async()=>{ruleWeapons=await dbJson('rule_weapons?select=*&order=category.asc,sort_order.asc,name.asc');ruleWeaponsLoaded=true;
+  try{
+   const art=window.aleaHermesAssetResolver;
+   if(art?.loadCatalogue&&window.ALEA_SUPABASE_CONFIG?.name==='development'){
+    await art.loadCatalogue(ruleWeapons,()=>supabaseSession?.user?.id&&
+     [centralRosterLoad,supabaseSession.user.id,centralCampaignId,centralCampaignRole].join('/'));
+   }else await art?.load();
+  }catch(error){console.warn('Kunde inte läsa HERMES ALEA-bilder just nu',error)}return ruleWeapons})}catch(e){ruleWeapons=[];ruleWeaponsLoaded=false;return []}
 }
 const RULE_WEAPON_ICON_DEFS=[
  {key:'sword',label:'Svärd'},{key:'dagger',label:'Dolk'},{key:'hammer',label:'Hammare'},

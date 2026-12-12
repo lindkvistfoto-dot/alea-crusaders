@@ -34,8 +34,13 @@ revoke all on function private.kandra_expert(int,int,int) from public,anon,authe
 -- test GM may parry for that guard. No client supplies dice or stats.
 create or replace function private.kandra_decide(f uuid,actor uuid,opponent uuid,request_id uuid,
   version text,choice text,item text,reaction uuid) returns jsonb
-language plpgsql security definer set search_path='' as $decision$
+language plpgsql security definer set search_path=''
+  set plan_cache_mode='force_generic_plan' as $decision$
 declare
+  -- DEV timing stays on the initiating HTTP reply. Never include it in
+  -- broadcasts, stored game data, duplicate receipts or declined requests.
+  started timestamptz:=clock_timestamp(); locked timestamptz; checked timestamptz;
+  written timestamptz; sent timestamptz;
   defending boolean:=choice='guard';
   player_uid uuid:=kandra.id('user-magiker'); gm_uid uuid:=kandra.id('user-sl');
   next_turn jsonb; change jsonb; recipient uuid; loss_id bigint; previous_topic text:=current_setting('realtime.topic',true);
@@ -80,10 +85,10 @@ begin
     and pc.owner_id=player_uid and pc.is_npc is not true for share of pc,cm;
   if not found then raise exception 'Ägare';end if;
   perform 1 from public.combat_actions where combat_id=f order by id for update;
+  locked:=clock_timestamp();
   saved:=private.adventure_player_turn(f,'state','{}');
-  if not exists(select from private.turn_roster(f,player_uid) r where r.id=hero.id and r.owned)
-     or not exists(select from private.turn_roster(f,player_uid) r where r.id=foe.id)
-     then raise exception 'Omfattning';end if;
+  if (select bool_or(r.id=hero.id and r.owned) and bool_or(r.id=foe.id)
+      from private.turn_roster(f,player_uid) r) is not true then raise exception 'Omfattning';end if;
   fingerprint:=jsonb_build_array('decision',viewer,actor,opponent,version,choice,item,reaction);
   if trial.receipts ? request_id::text then
     if trial.receipts->request_id::text is distinct from fingerprint then raise exception 'Ändrad begäran';end if;
@@ -147,6 +152,7 @@ begin
       and a.result->>'parry_decision' is null and a.result->>'weapon_name'=foe.state#>>'{attack_profile,weapons,0,name}';
   end if;
 
+  checked:=clock_timestamp();
   answer:=private.kandra_expert(skill,1+floor(random()*20)::int,1+floor(random()*20)::int);
   outcome:=answer->>'outcome';hit:=(answer->>'success')::boolean;
   cue:=jsonb_build_object('kind',case when choice='attack' then 'melee' else 'parry' end,
@@ -209,6 +215,7 @@ begin
     where fight=f and expires>clock_timestamp();
   if not found then raise exception 'Tid';end if;
   next_turn:=private.adventure_player_turn(f,'state','{}');
+  written:=clock_timestamp();
   -- Only newly constructed fields for the two verified participants.
   -- No raw rows, roster, remaining HP, campaign notes or GM-only data.
   change:=jsonb_build_object('fight',f,'round',i.round_number,'active',i.active_actor_id,
@@ -229,7 +236,13 @@ begin
       raise warning 'Kandra receipt unavailable (%)',sqlstate;
     end;
   end if;
-  return jsonb_build_object('id',request_id,'repeated',false,'cue',cue,'actor',actor,'target',opponent,
+  sent:=clock_timestamp();
+  return jsonb_build_object('timingMs',jsonb_build_object(
+    'accessAndLocks',round(extract(epoch from locked-started)*1000,2),
+    'checks',round(extract(epoch from checked-locked)*1000,2),
+    'action',round(extract(epoch from written-checked)*1000,2),
+    'delivery',round(extract(epoch from sent-written)*1000,2)),
+    'id',request_id,'repeated',false,'cue',cue,'actor',actor,'target',opponent,
     'turn',next_turn)||case when defending then jsonb_build_object('change',change) else '{}'::jsonb end;
 exception when others then
   raise exception 'Slaget kunde inte bekräftas. Kontrollera provstridens tur, mål och historik.' using errcode='42501';

@@ -11,17 +11,19 @@ end $guard$;
 
 -- Stay outside the privileged writer when projecting the player's view.
 -- Both reads run under the caller's RLS. Never put this data on a cue.
-create function public.kandra_decide_board(f uuid,actor uuid,opponent uuid,request_id uuid,
+create or replace function public.kandra_decide_board(f uuid,actor uuid,opponent uuid,request_id uuid,
   version text,choice text,item text,reaction uuid,figures text[]) returns jsonb
-language plpgsql security invoker set search_path='' as $receipt$
+language plpgsql security invoker set search_path=''
+  set plan_cache_mode='force_generic_plan' as $receipt$
 declare
-  reply jsonb; board jsonb; stamp bigint;
+  reply jsonb; board jsonb; stamp bigint; projecting timestamptz;
 begin
   if (cardinality(figures) between 2 and 32 and octet_length(figures::text)<=4096) is not true then
     raise exception 'Kontrollera spelplanen.';
   end if;
   reply:=private.kandra_decide(f,actor,opponent,request_id,version,choice,item,reaction);
   if reply->'repeated'='true'::jsonb then return reply;end if;
+  projecting:=clock_timestamp();
   select public.encounter_board(f,i.campaign_id,i.session_id,i.map_id,figures,'{}'::jsonb),s.state_revision
     into strict board,stamp from public.combat_instances i join public.adventure_live_signals s on s.encounter_id=i.id
     where i.id=f;
@@ -29,7 +31,8 @@ begin
       board->'actions' @> jsonb_build_array(jsonb_build_object('id',reply#>>'{cue,trialRoll}'))) is not true then
     raise exception 'Kontrollera synliga figurer.' using errcode='42501';
   end if;
-  return reply||jsonb_build_object('snapshot',board,'stateRevision',stamp);
+  return reply||jsonb_build_object('snapshot',board,'stateRevision',stamp,
+    'projectionMs',round(extract(epoch from clock_timestamp()-projecting)*1000,2));
 end $receipt$;
 revoke all on function public.kandra_decide_board(uuid,uuid,uuid,uuid,text,text,text,uuid,text[])
   from public,anon,authenticated;
