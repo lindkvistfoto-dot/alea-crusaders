@@ -601,7 +601,7 @@ export async function enterEmbeddedEncounter(){
     if(rounds)recoverGmBoard(32);
     else viewer?.handoff();
   }
-  let decisionGeneration=0,decisionTimer;
+  let decisionGeneration=0,decisionTimer,confirmedRound=0;
   function recoverGmBoard(delay){
     clearTimeout(decisionTimer);
     decisionTimer=setTimeout(()=>{if(canReadStep())viewer?.handoff();},delay);
@@ -641,7 +641,8 @@ export async function enterEmbeddedEncounter(){
     },
     async load(){
       const current=activeCombat,serial=decisionGeneration;
-      const gmStepBoard=await readRouteBoard(current);
+      const boundary=rounds&&confirmedRound===current.round_number+1?'resolved':null;
+      const gmStepBoard=await readRouteBoard(current,boundary);
       if(serial===decisionGeneration&&canReadStep()&&current===activeCombat&&(!shortRoutes||!turns.deciding)){
         await loadActiveCombat(context.id,{preserveSelectedTarget:true,gmStepBoard});
       }
@@ -663,6 +664,12 @@ export async function enterEmbeddedEncounter(){
   const turns=installPlayerTurns(context,rpc,{
     waitingForBoard:playerReads?.waiting,
     warm:nearby?()=>requestAnimationFrame(warmNearby):null,
+    syncRound(round){
+      clearTimeout(decisionTimer);
+      decisionGeneration++;
+      confirmedRound=round;
+      viewer?.handoff();
+    },
     syncGuard(){
       clearTimeout(decisionTimer);
       initiativeView.stop();

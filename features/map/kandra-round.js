@@ -6,13 +6,22 @@ export function roundTrial(id,duel){
 }
 
 export function roundResult(change,fight,actors,version){
+  const solo=change?.previous===change?.active;
   if(!change||!fight||change.fight!==fight.id||fight.status!=='active'||fight.phase!=='movement'||
      fight.active_responder_id||fight.active_actor_id!==change.previous||
-     fight.round_number+1!==change.round||change.previous===change.active||
+     fight.round_number+1!==change.round||
      !version||change.before!==version||!change.version||change.version===version||!change.board||
-     !Array.isArray(change.dice)||change.dice.length!==2)return;
+     !Array.isArray(change.dice)||change.dice.length!==(solo?1:2))return;
   const rows=actors.filter(a=>a.visible_to_players===true&&a.status==='active'&&!a.state?.in_reserve);
-  if(rows.length!==2)return;
+  if(rows.length!==change.dice.length)return;
+  if(solo){
+    // The test hero can keep the turn only across a committed round. Do
+    // not require any information about hidden actors in the player view.
+    const visible=actors.filter(a=>a.visible_to_players===true);
+    if(!change.active||rows[0].side!=='heroes'||rows[0].current_kp<=0||visible.length!==2||
+       !visible.some(a=>a.status==='dead'&&a.side==='enemies'&&a.source_type==='monster')||
+       ![change.before,change.version,change.board].every(s=>typeof s==='string'&&/^[0-9a-f]{32}$/.test(s)))return;
+  }
   const results=[];
   for(const [index,d] of change.dice.entries()){
     const id=index?change.previous:change.active;

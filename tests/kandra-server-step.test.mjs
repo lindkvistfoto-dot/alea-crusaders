@@ -280,7 +280,7 @@ it('hands a same-round turn to the next visible actor once and preserves both un
   const uid=id(20),hidden=id(21);
   const setup=`
     alter table combat_instances add initiative jsonb;
-    alter table combatants add current_psy int,add sort_order int,add action_plan jsonb;
+    alter table combatants add current_psy int,add sort_order int,add action_plan jsonb,add side text;
     alter table combat_actions add action_type text,add result jsonb,add sequence int;
     alter table combat_log add id bigserial,add campaign_id uuid,add phase text,add actor_id uuid,
       add target_id uuid,add round_number int,add message text,add player_visible bool;
@@ -512,10 +512,9 @@ it('uses authenticated grants, updates the shared figure and emits only once acr
   expect(await state()).not.toBe(version);
 });
 
-it('ends only the test guard turn, commits initiative once, and never sends the hidden spectator or undo state',async()=>{
+async function roundSetup(){
   await decisionSetup();
-  try{
-    await db.exec(`
+  await db.exec(`
       insert into campaign_members values ('${fight}','${sl}','gm');
       create schema if not exists realtime;
       create table deliveries(payload jsonb,kind text,channel text);
@@ -525,10 +524,15 @@ it('ends only the test guard turn, commits initiative once, and never sends the 
       alter table combatants add current_psy int,add sort_order int,add action_plan jsonb;
       create table combat_area_events(id bigint,combat_id uuid);
       update combatants set state=state||jsonb_build_object('smi',case when id='${player}' then 18 else 5 end),movement_remaining=2;
-      insert into combatants(id,combat_id,campaign_id,q,r,status,current_kp,name_snapshot,state,visible_to_players,source_type)
-        values('${other}','${fight}','${fight}',8,5,'active',10,'Dold','{}',false,'monster');
+      insert into combatants(id,combat_id,campaign_id,q,r,status,current_kp,name_snapshot,state,visible_to_players,source_type,side)
+        values('${other}','${fight}','${fight}',8,5,'active',10,'Dold','{}',false,'monster','enemies');
       update combat_instances set initiative='{"status":"resolved","order":["${player}","${guard}"]}';
     `);
+}
+
+it('ends only the test guard turn, commits initiative once, and never sends the hidden spectator or undo state',async()=>{
+  await roundSetup();
+  try{
     const call=async(v,n=id(64),actor=guard)=>(await row('select public.kandra_end_turn($1,$2,$3,$4) as reply',[fight,actor,n,v])).reply;
     const first=await call(await state(),id(63),player);
     expect(first.turn.active).toBe(guard);
@@ -574,5 +578,56 @@ it('ends only the test guard turn, commits initiative once, and never sends the 
       expect(initiative.results[j]).toMatchObject(d);
     }
     expect((await row("select count(*)::int as n from combatants where visible_to_players and movement_remaining=movement_max")).n).toBe(2);
+  }finally{await db.exec('rollback');}
+});
+
+it('after the guard falls, advances only the visible hero and preserves the GM decision at an actual victory',async()=>{
+  await roundSetup();
+  try{
+    await db.exec(`update combatants set status='dead',current_kp=0 where id='${guard}'`);
+    const advance=async(v,n=id(75))=>(await row('select public.kandra_end_turn($1,$2,$3,$4) as reply',[fight,player,n,v])).reply;
+    for(const stmt of [
+      `update combatants set status='dead',current_kp=0 where id='${other}'`,
+      `update combatants set state='{"in_reserve":true}' where id='${other}'`,
+      `update combatants set visible_to_players=true where id='${other}'`,
+      `delete from combatants where id='${other}'`,
+      `update combat_instances set initiative='{"status":"resolved","order":["${player}","${other}"]}'`,
+      `delete from campaign_members where role='gm'`,
+      `insert into combat_area_effects(combat_id) values ('${fight}')`,
+      `insert into combat_actions(combat_id,round_number,action_type,status,result) values
+        ('${fight}',2,'attack','resolved','{"hit_resolved":true,"trial_fumble_pending":true}')`
+    ]){
+      await db.exec('savepoint decline;'+stmt);
+      expect(await advance(await state()),stmt).toEqual({id:id(75),fallback:true});
+      expect(await row('select count(*)::int as n from combat_log')).toEqual({n:0});
+      expect(await row('select count(*)::int as n from deliveries')).toEqual({n:0});
+      await db.exec('rollback to decline');
+    }
+    const before=await state();
+    const hidden=()=>row("select to_jsonb(a) as r from combatants a where id=$1",[other]);
+    const saved=await hidden();
+    await db.exec('set role authenticated');
+    const first=await advance(before);
+    expect(first.change).toMatchObject({before,previous:player,active:player,round:3,version:first.turn.version,board:first.turn.board});
+    expect(first.change.dice).toEqual([{combatant_id:player,rank:1,smi:18,die:expect.any(Number),total:expect.any(Number)}]);
+    expect(await advance(before)).toEqual({id:id(75),repeated:true});
+    const next=await advance(first.turn.version,id(76));
+    expect(next.turn).toMatchObject({active:player,round:4,owned:[player],busy:false});
+    await db.exec('reset role');
+    const delivery=(await db.query('select * from deliveries')).rows;
+    expect(delivery).toHaveLength(2);
+    expect(delivery[0]).toEqual({payload:first.change,kind:'kandra-round',channel:'alea-cues:'+fight+':'+sl});
+    for(const secret of [other,guard,'Dold','undo','name_snapshot','current_kp'])expect(JSON.stringify([first,next,delivery])).not.toContain(secret);
+    expect(await hidden()).toEqual(saved);
+    const {initiative,settings}=await row('select settings,initiative from combat_instances');
+    expect(initiative.order).toEqual([player]);
+    expect(settings.turn_undo_last).toMatchObject({round_number:3,actor_id:player});
+    expect(settings.turn_undo_current).toMatchObject({round_number:4,actor_id:player,initiative});
+    expect(await row("select count(*)::int n from combat_log where event_type='turn_end'")).toEqual({n:2});
+    expect((await db.query("select (details->>'die')::int as d from combat_log where event_type='initiative' order by id")).rows)
+      .toEqual([first,next].map(r=>({d:r.change.dice[0].die})));
+    expect(await row("select state ? 'initiative_rank' as ranked,current_kp::int hp from combatants where id=$1",[guard])).toEqual({ranked:false,hp:0});
+    expect(await row("select movement_remaining=movement_max as ready from combatants where id=$1",[player])).toEqual({ready:true});
+    await expect(advance(before,id(77))).rejects.toThrow('Turbytet');
   }finally{await db.exec('rollback');}
 });

@@ -8,7 +8,7 @@ begin
   end if;
 end $guard$;
 
--- Same-round handoff or the test GM ending a two-actor round. No client supplies a
+-- One locked handoff or round on the training floor. No client supplies a
 -- snapshot, log contents or a dice result. A declined handoff writes nothing.
 create or replace function private.kandra_end_turn(f uuid, actor uuid, request_id uuid, version text)
 returns jsonb language plpgsql security definer set search_path='' as $handoff$
@@ -16,7 +16,7 @@ declare
   viewer uuid:=auth.uid(); trial private.kandra_step_trials; i public.combat_instances;
   c public.combatants; nxt public.combatants; prev jsonb; current_turn jsonb;
   player_uid uuid:=kandra.id('user-magiker'); gm_uid uuid:=kandra.id('user-sl');
-  advance boolean:=viewer=gm_uid;
+  advance boolean:=viewer=gm_uid; solo boolean:=false; fallen uuid;
   previous_topic text:=current_setting('realtime.topic',true);
   turn_state jsonb; change jsonb; recipient uuid; hero public.combatants;
   next_round int; results jsonb; next_order jsonb;
@@ -90,15 +90,37 @@ begin
     return fallback;
   end if;
   next_round:=i.round_number;
+  if not advance and ordered=array[hero.id] then
+    -- Exact three-figure fixture only. If every enemy is down, preserve
+    -- the normal GM decision to end combat or continue. Never signal why
+    -- a scenario was declined, or include an unseen unit in the receipt.
+    select a.id into fallen from public.combatants a where a.combat_id=f
+      and a.visible_to_players and a.source_type='monster' and a.side='enemies'
+      and a.status='dead' and a.current_kp=0 and a.state->>'in_reserve' is distinct from 'true';
+    if fallen is null or (select count(*) from public.combatants where combat_id=f)<>3
+       or not exists(select from public.combatants a where a.combat_id=f and not a.visible_to_players
+         and a.source_type='monster' and a.side='enemies' and a.status='active' and a.current_kp>0
+         and a.state->>'in_reserve' is distinct from 'true' and a.q is not null and a.r is not null)
+       or not exists(select from public.campaign_members where campaign_id=i.campaign_id and user_id=gm_uid and role='gm')
+       or (i.initiative->'order' in (to_jsonb(ordered),to_jsonb(array[hero.id,fallen]))) is not true
+       or exists(select from public.combat_actions a where a.combat_id=f
+         and (a.result->>'trial_fumble_pending'='true' or a.result->>'awaiting_parry'='true')) then
+      return fallback;
+    end if;
+    solo:=true;
+    advance:=true;
+  end if;
   if advance then
     -- Fixed, empty training floor. Only the two participants in the
     -- authorised turn order roll. A hidden spectator remains untouched.
-    if ordered is distinct from array[hero.id,c.id] or i.initiative->'order'<>to_jsonb(ordered)
-       or exists(select from public.combatants a where a.combat_id=f and a.visible_to_players and
-         (not a.id=any(ordered) or a.status is distinct from 'active' or a.flying or
+    if (not solo and (ordered is distinct from array[hero.id,c.id] or i.initiative->'order'<>to_jsonb(ordered)
+           or (c.side='enemies' and c.state->>'smi'='5') is not true))
+       or exists(select from public.combatants a where a.combat_id=f and a.visible_to_players
+         and a.id is distinct from fallen and
+         (not a.id=any(ordered) or a.status is distinct from 'active' or a.current_kp is null or a.current_kp<=0 or a.flying or
           a.movement_max is null or a.movement_max<1 or a.state->>'smi' is null or
           a.state-array['smi','initiative_rank','initiative_roll','initiative_total','attack_profile','race_name','gender']<>'{}'::jsonb))
-       or (hero.side='heroes' and c.side='enemies' and hero.state->>'smi'='18' and c.state->>'smi'='5') is not true
+       or (hero.side='heroes' and hero.state->>'smi'='18') is not true
        or exists(select from public.combat_hexes where combat_id=f)
        or exists(select from public.combat_battlefield_objects where combat_id=f)
        or exists(select from public.campaign_map_objects where map_id=i.map_id)
@@ -135,6 +157,11 @@ begin
       movement_remaining=a.movement_max,updated_at=clock_timestamp(),
       state=a.state||jsonb_build_object('initiative_rank',roll_row.value->'rank','initiative_roll',roll_row.value->'die','initiative_total',roll_row.value->'total')
       from jsonb_array_elements(results) roll_row where a.combat_id=f and a.id=(roll_row.value->>'combatant_id')::uuid;
+    if solo then
+      update public.combatants set state=state-array['initiative_rank','initiative_roll','initiative_total'],
+        sort_order=1000+coalesce(sort_order,0),updated_at=clock_timestamp()
+        where combat_id=f and id=fallen and state ?| array['initiative_rank','initiative_roll','initiative_total'];
+    end if;
     insert into public.combat_log(combat_id,campaign_id,round_number,phase,actor_id,event_type,message,details,player_visible)
       select f,trial.campaign,next_round,'initiative',(roll_row.value->>'combatant_id')::uuid,'initiative',
         '#'||(roll_row.value->>'rank')||' '||(roll_row.value->>'name')||' · SMI '||(roll_row.value->>'smi')||' + T10 '||(roll_row.value->>'die')||' = '||(roll_row.value->>'total'),
@@ -166,8 +193,8 @@ begin
   change:=jsonb_build_object('fight',f,'previous',actor,'active',nxt.id,'round',next_round,
     'before',version,'version',turn_state->'version','board',turn_state->'board',
     'dice',(select jsonb_agg(roll_row.value-'name' order by (roll_row.value->>'rank')::int) from jsonb_array_elements(results) roll_row));
-  recipient:=case when advance then player_uid else gm_uid end;
-  if advance or exists(select from public.campaign_members where campaign_id=i.campaign_id and user_id=recipient and role='gm') then
+  recipient:=case when viewer=gm_uid then player_uid else gm_uid end;
+  if viewer=gm_uid or exists(select from public.campaign_members where campaign_id=i.campaign_id and user_id=recipient and role='gm') then
     begin
       perform realtime.send(change,'kandra-round','alea-cues:'||f||':'||recipient,true);
       perform set_config('realtime.topic',coalesce(previous_topic,''),true);

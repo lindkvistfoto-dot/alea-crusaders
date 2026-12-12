@@ -602,6 +602,38 @@ const turnPair=()=>{
   return {prior,guard,hero,live,change};
 };
 
+it('allows the same actor only on a fresh one-die round bound to the exact visible hero and saved receipt',async()=>{
+  const {roundResult}=await import('../features/map/kandra-round.js');
+  const {prior,guard,hero,live,change}=turnPair();
+  const dead={...guard,status:'dead',current_kp:0};
+  const receipt={...change,active:'a',round:10,dice:[{combatant_id:'a',smi:18,die:4,total:22,rank:1}]};
+  const result=(mod={},rows=[hero,dead])=>roundResult({...receipt,...mod},live,rows,prior.version);
+  expect(result().order).toEqual(['a']);
+  expect(result({},[hero,dead,{...guard,id:'hidden',visible_to_players:false}])).toEqual(result());
+  for(const rows of [[hero],[hero,guard],[hero,dead,guard],[{...hero,current_kp:0},dead],[hero,{...dead,visible_to_players:false}]])
+    expect(result({},rows)).toBeUndefined();
+  for(const mod of [{active:'g'},{round:9},{round:11},{before:'wrong'},{board:'invalid'},{version:prior.version},
+    {dice:[]},{dice:[{...receipt.dice[0],combatant_id:'g'}]},{dice:[{...receipt.dice[0],die:2}]}])
+    expect(result(mod)).toBeUndefined();
+  const turn={active:'a',round:10,owned:['a'],busy:false,version:receipt.version,board:receipt.board,summons:[]};
+  const call=extra=>submitHandoff(async(_,{request_id})=>({id:request_id,repeated:false,turn,change:receipt,...extra}),'f','a',prior.version);
+  expect((await call({})).change).toEqual(receipt);
+  for(const delta of [{owned:[]},{summons:['c']},{round:9},{board:'different'},{busy:true},{active:'g'}])
+    await expect(call({turn:{...turn,...delta}})).rejects.toThrow();
+  await expect(call({turn:undefined,fallback:true,repeated:undefined})).rejects.toThrow();
+});
+
+it('times a single visible hero from the player click, requiring both identical faces and a usable next action',async()=>{
+  const {roundTiming}=await import('../scripts/kandra/round-timing.mjs');
+  const g={gm:true,solo:true,actor:'a',fight:'f',round:8,click:null,first:1220,dice:[['a',1]]};
+  const p={...g,gm:false,click:1000,first:1200,ready:1250};
+  expect(roundTiming(p,g)).toEqual({round:9,gmMs:220,playerMs:200,readyMs:250,skewMs:20,pass:true});
+  expect(roundTiming({...p,ready:1300.01},g).pass).toBe(false);
+  for(const mod of [{solo:false},{actor:'other'},{click:null},{ready:null},{first:999},{dice:[['a',2]]}])
+    expect(()=>roundTiming({...p,...mod},g)).toThrow();
+  expect(()=>roundTiming({...p,actor:'g'},{...g,actor:'g'})).toThrow();
+});
+
 it('binds a guard handoff to a privately confirmed source version and two visible live actors',async()=>{
   const {guardHandoff}=await import('../features/map/kandra-round.js');
   const {prior,guard,hero,live,change}=turnPair();
@@ -642,7 +674,7 @@ it('shows only the checked end action before the GM board finishes, without borr
     await turns.receiveRound({...change,before:'0'.repeat(32)});
     expect(activeCombat).toBe(live);
     await turns.receiveRound(change);
-    expect(turns.awaitingGuardBoard()).toBe(true);
+    expect(turns.awaitingTurnBoard()).toBe(true);
     expect(activeCombat.active_actor_id).toBe('g');
     expect(activeCombat.settings).toEqual({position_scope:'battle'});
     expect(live.settings.turn_undo_current.actor_id).toBe('a');
@@ -652,9 +684,9 @@ it('shows only the checked end action before the GM board finishes, without borr
     expect(syncGuard).toHaveBeenCalledTimes(2);
     expect(rpc).toHaveBeenCalledOnce();
     vi.stubGlobal('activeCombat',{...activeCombat});
-    expect(turns.awaitingGuardBoard()).toBe(false);
+    expect(turns.awaitingTurnBoard()).toBe(false);
     turns.stop();
-    expect(turns.awaitingGuardBoard()).toBe(false);
+    expect(turns.awaitingTurnBoard()).toBe(false);
   }finally{turns.stop();vi.unstubAllGlobals();}
 });
 
@@ -673,6 +705,39 @@ it('compares the revision of the applied GM snapshot, including action-only writ
   }
   expect(boardChanged(result.fight,undefined,fresh)).toBe(true);
   expect(boardChanged(result.fight,result.revision,undefined)).toBe(true);
+});
+
+it('chains confirmed solo rounds while the GM board is in flight, with no stale command or undo button',async()=>{
+  const {prior,guard,hero,live,change}=turnPair();
+  const buttons=[{disabled:false},{disabled:false}];
+  const left={querySelectorAll:()=>buttons};
+  const syncRound=vi.fn(),revealInitiative=vi.fn();
+  const fake={window:{addEventListener:vi.fn()},document:{hidden:false,querySelector:s=>s.includes('combat-left-column')?left:null},
+    activeCombat:live,combatants:[hero,{...guard,status:'dead',current_kp:0}],combatActions:[],combatIndicatorSnapshot:null,
+    combatMovementPlan:null,combatMovementCommitting:false,combatPendingAntimagic:()=>null,combatSelectedTargetId:'g',
+    combatCloseRowActionMenu:vi.fn(),combatActionMenuId:null,combatTurnPanelHtml:()=>'',combatAttackPanelHtml:()=>''};
+  for(const [key,value] of Object.entries(fake))vi.stubGlobal(key,value);
+  const rpc=vi.fn(async()=>prior),context={id:'f',gm:true,active:true,presented:true};
+  const turns=installPlayerTurns(context,rpc,{duel:true,serverStep:true,shortRoutes:true,tempo:true,rounds:true,syncRound,revealInitiative});
+  const first={...change,previous:'a',active:'a',round:10,dice:[{combatant_id:'a',rank:1,smi:18,die:2,total:20}]};
+  try{
+    await turns.start();
+    await turns.receiveRound({...first,before:'0'.repeat(32)});
+    expect(revealInitiative).not.toHaveBeenCalled();
+    expect(activeCombat).toBe(live);
+    await turns.receiveRound(first);
+    expect(turns.awaitingTurnBoard()).toBe(true);
+    expect(activeCombat.settings).toEqual({position_scope:'battle'});
+    expect(buttons.every(b=>b.disabled)).toBe(true);
+    await turns.receiveRound({...first,round:11,before:first.version,version:'e'.repeat(32),board:'f'.repeat(32)});
+    await turns.receiveRound(first);
+    expect(revealInitiative.mock.calls.map(args=>args[0])).toEqual([10,11]);
+    expect(activeCombat.round_number).toBe(11);
+    expect(syncRound).toHaveBeenLastCalledWith(11);
+    expect(rpc).toHaveBeenCalledOnce();
+    vi.stubGlobal('activeCombat',{...activeCombat});
+    expect(turns.awaitingTurnBoard()).toBe(false);
+  }finally{turns.stop();vi.unstubAllGlobals();}
 });
 
 it('drops a delayed board or failed read overtaken by a committed turn, while preserving access loss',async()=>{

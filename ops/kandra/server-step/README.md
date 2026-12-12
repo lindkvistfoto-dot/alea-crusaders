@@ -132,7 +132,7 @@ SL:s vy fick tidigare en tom figurlista vid omläsning över 60 indikatorrader. 
 
 ### Kontroll av DEV-historik
 
-`check-history.sql` läser endast versionsnummer, namn och kontrollsummor för de åtta registrerade operatörsstegen. Alla åtta matchade i DEV vid avstängning. De ligger utanför `supabase/migrations`. Skillnaden kan stoppa automatisk migrering till DEV även när klientens kontroller är gröna. Kontrollskriptet ändrar ingen historik och löser inte den skillnaden. Ingen operatörsfil ska köras i LIVE.
+`check-history.sql` läser endast versionsnummer, namn och kontrollsummor för de registrerade operatörsstegen. De åtta första matchade i DEV efter tvåpersonersprovet. De ligger utanför `supabase/migrations`. Skillnaden kan stoppa automatisk migrering till DEV även när klientens kontroller är gröna. Kontrollskriptet ändrar ingen historik och löser inte den skillnaden. Ingen operatörsfil ska köras i LIVE.
 
 ### Turbyte i tvåpersonersprovet, 12 december 2026
 
@@ -160,3 +160,18 @@ Lokalt DEV-bygge, riktiga testinloggningar, serverbeslut och Realtime i en avski
 En tidigare belastad serie innehöll ett serveranrop på 2 871 ms och ett rondbyte på 4 209 ms. Den visade också problemet med sena svar. Skyddet mot gamla svar har testats separat. Variationen i server- och leveranstid kvarstår. I det avslutande stridsprovet syntes två attacker och två pareringar inom 282 ms hos båda. Rondbytet efter första försvaret tog 306 ms. När vakten därefter föll fanns ingen vakt att lämna över till. Det ordinarie flödet tog cirka fyra sekunder till spelarkontroll och provets väntan på en vakttur löpte ut. Ronden med en synlig deltagare ingår inte i tvåpersonersserien.
 
 Målet om högst 300 ms per klick är fortfarande inte uppnått. Separata fysiska enheter, omanslutning och hela äventyrsvyn återstår att pröva. Inga ändrade regler för vanliga kampanjer ingår i denna optimering.
+
+### När bara hjälten har initiativ
+
+Det isolerade provet har tre figurer. När vakten faller finns en aktiv, dold fiende kvar. Därför fortsätter striden, medan bara den synliga hjälten slår initiativ. Den 12 december ersatte `20261212174605_kandra_dev_single_visible_round` funktionen `private.kandra_end_turn(uuid,uuid,uuid,text)` i DEV. Samma RPC och rättigheter gäller. Ett omskick med samma id ger ett kvitto utan nytt slag. Vid verklig seger, ändrad uppställning, väntande försvar eller effekter gäller fortfarande ordinarie flöde och SL:s val. Kör inte om installationsfilen.
+
+Med en nedkämpad vakt, en aktiv dold fiende och testmagikern som enda aktiva synliga figur, kör `await Promise.all([player,gm].map(f=>armRound(f,{solo:true})))` i mätverktyget. Klicka på spelarens **Avsluta drag**. Läs `await readRound(player,gm)`. Mät den långsammaste av första visade initiativet i vardera vy och spelarens nästa användbara avslutsknapp. Båda ska visa samma sparade slag för hjälten. Kontrollera även att SL:s ångraläge tillhör den nya ronden och att spelaren saknar den dolda figuren.
+
+| Prov i samma avskilda strid | Inom 300 ms | Median | Min–max |
+| --- | ---: | ---: | ---: |
+| Före, rond 2–4 | 0/3 | 3 398 ms | 3 150–5 607 ms |
+| Första serverlösningen, rond 9–23 | 15/15 | 234 ms | 184–264 ms |
+| Direkt nästa klick, rond 24–33 | 10/10 | 215 ms | 189–248 ms |
+| Äldre spelsvar hålls kvar, rond 34–37 | 2/4 | 302 ms | 274–451 ms |
+
+Antalet påbörjade REST-anrop i de båda stridsramarna fram till mätningen gick från 35 till 3 i median. Alla fyra fördröjda läsningar lämnade den nya turen kvar. I ett separat stridsprov gav avslutet direkt efter vaktens fall 210 ms till SL:s initiativ och 312 ms till spelaren. Serverbeskedet kom fram till SL efter 184 ms och HTTP-svaret till spelaren efter 274 ms.

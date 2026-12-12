@@ -59,10 +59,15 @@ export async function submitHandoff(rpc,f,actor,version){
   const reply=await rpc('kandra_end_turn',{f,actor,request_id,version});
   if(reply?.id!==request_id)throw Error('Turkvittot saknas. Läs in striden igen.');
   // Only an explicit refusal before any write may use the ordinary path.
-  if(reply.fallback===true&&!reply.turn&&reply.repeated==null)return null;
+  if(reply.fallback===true&&!reply.turn&&!reply.change&&reply.repeated==null)return null;
   if(reply.repeated===true)return {repeated:true};
-  const t=reply.turn;
-  if(reply.repeated!==false||!t?.version||!t.board||!Array.isArray(t.owned)||!Array.isArray(t.summons)||
-     t.active===actor||!t.active||t.busy!==false)throw Error('Kontrollera turen före nästa val.');
+  const t=reply.turn,c=reply.change;
+  if(reply.fallback||reply.repeated!==false||!t?.version||!t.board||!Array.isArray(t.owned)||!Array.isArray(t.summons)||
+     !t.active||t.busy!==false)throw Error('Kontrollera turen före nästa val.');
+  if(t.active===actor||c){
+    if(!c||c.fight!==f||c.before!==version||c.version!==t.version||c.board!==t.board||c.round!==t.round||
+       c.previous!==actor||c.active!==actor||t.active!==actor||!t.owned.includes(actor)||t.summons.length||
+       !Array.isArray(c.dice)||c.dice.length!==1)throw Error('Kontrollera den nya ronden.');
+  }
   return reply;
 }

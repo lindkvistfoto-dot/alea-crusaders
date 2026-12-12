@@ -1,21 +1,23 @@
-// Observe one GM end-turn click on two visible Playwright frames on one host.
+// Observe one end-turn click on two visible Playwright frames on one host.
 // No input, game writes, credentials or estimates based on server time.
-export async function armRound(frame){
-  return frame.evaluate(()=>{
+export async function armRound(frame,{solo=false}={}){
+  return frame.evaluate(solo=>{
     const fight=activeCombat?.id,round=activeCombat?.round_number;
+    const actor=combatActiveActor();
     const visible=()=>!document.hidden&&activeCombat?.id===fight&&activeCombat.status==='active';
     if(window.ALEA_SUPABASE_CONFIG?.name!=='development'||!fight||!visible()||
        ['step','round'].some(k=>sessionStorage.getItem('alea:kandra-'+k)!==fight)||
-       combatActiveActor()?.source_type!=='monster'||!window.aleaDuelFrame)
-      throw Error('Öppna samma provstrid i båda vyerna på vaktens tur.');
+       actor?.source_type!==(solo?'character':'monster')||!window.aleaDuelFrame||
+       (solo&&!combatants.some(a=>a.visible_to_players&&a.side==='enemies'&&a.status==='dead')))
+      throw Error('Öppna samma provstrid och kontrollera vems tur det är.');
     window.kandraRoundProbe?.stop();
     const now=()=>performance.timeOrigin+performance.now(),gm=combatCanManage();
-    const result={fight,round,gm,click:null,first:null,ready:null,dice:null,invalid:false};
+    const result={fight,round,gm,solo,actor:actor.id,click:null,first:null,ready:null,dice:null,invalid:false};
     const start=now();
     let task;
     const click=e=>{
-      if(!gm||!e.isTrusted||!e.target.closest('.combat-row-end'))return;
-      if(result.click!==null)result.invalid=true;
+      if(gm===solo||!e.isTrusted||!e.target.closest('.combat-row-end'))return;
+      if(result.click!==null||activeCombat?.round_number!==round||combatActiveActor()?.id!==actor.id)result.invalid=true;
       result.click=now();
     };
     function stop(){
@@ -32,8 +34,9 @@ export async function armRound(frame){
         result.first=time;
       }
       if(!gm&&activeCombat.round_number===round+1&&window.aleaPlayerTurns?.can(combatActiveActor())){
-        const button=document.querySelector('.combat-row-attack:not(:disabled)');
-        if(button?.offsetWidth&&!button.closest('[inert]'))result.ready??=time;
+        const button=document.querySelector(solo?'.combat-row-end:not(:disabled)':'.combat-row-attack:not(:disabled)');
+        if(button?.offsetWidth&&!button.closest('[inert]')&&
+           (!solo||combatActiveActor()?.id===actor.id&&combatCanEndTurn(combatActiveActor())))result.ready??=time;
       }
       if(result.first&&(gm||result.ready))stop();
       else task=requestAnimationFrame(tick);
@@ -42,18 +45,19 @@ export async function armRound(frame){
     document.addEventListener('click',click,true);
     task=requestAnimationFrame(tick);
     return round;
-  });
+  },solo);
 }
 
 export function roundTiming(p,g){
+  const solo=g?.solo===true,click=solo?p?.click:g?.click;
   if(g?.gm!==true||p?.gm!==false||p.invalid||g.invalid||!p.fight||p.fight!==g.fight||
-     !Number.isSafeInteger(g.round)||p.round!==g.round||!Number.isFinite(g.click)||
-     ![g.first,p.first,p.ready].every(t=>Number.isFinite(t)&&t>=g.click)||
-     !Array.isArray(g.dice)||g.dice.length!==2||g.dice.some(d=>!Array.isArray(d)||!d[0]||
-       !Number.isInteger(d[1])||d[1]<1||d[1]>10)||g.dice[0][0]===g.dice[1][0]||
+     p.solo!==g.solo||p.actor!==g.actor||!Number.isSafeInteger(g.round)||p.round!==g.round||!Number.isFinite(click)||
+     ![g.first,p.first,p.ready].every(t=>Number.isFinite(t)&&t>=click)||
+     !Array.isArray(g.dice)||g.dice.length!==(solo?1:2)||g.dice.some(d=>!Array.isArray(d)||!d[0]||
+       !Number.isInteger(d[1])||d[1]<1||d[1]>10)||(solo?g.dice[0][0]!==g.actor:g.dice[0][0]===g.dice[1][0])||
      JSON.stringify(g.dice)!==JSON.stringify(p.dice))
     throw Error('Ofullständig eller motstridig rondmätning.');
-  const gmMs=g.first-g.click,playerMs=p.first-g.click,readyMs=p.ready-g.click;
+  const gmMs=g.first-click,playerMs=p.first-click,readyMs=p.ready-click;
   return {round:g.round+1,gmMs,playerMs,readyMs,skewMs:Math.abs(gmMs-playerMs),
     pass:Math.max(gmMs,playerMs,readyMs)<=300};
 }
