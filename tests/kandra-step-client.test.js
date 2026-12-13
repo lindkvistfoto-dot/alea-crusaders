@@ -930,7 +930,7 @@ it('refreshes two stationary tokens and their cards together and leaves changed 
   const map={querySelector:s=>s.includes('"a"')?first:last,querySelectorAll:()=>[first,last]};
   const shell={querySelector:s=>s.includes('participant')?list:map};
   const snap={id:'f',round:9,gm:false,floats:new Map([['g',[3]]])};
-  const rendered=vi.fn();
+  const rendered=vi.fn(),participantList=vi.fn(()=>'<div>Föregående runda</div>');
   const fake={window:{aleaLiveBoardRendered:rendered},CSS:{escape:x=>x},document:{querySelector:()=>shell},
     activeCombat:live,combatants:[a,g,{id:'hidden',visible_to_players:false}],combatIndicatorSnapshot:snap,
     combatantDetailCombatantId:null,combatMovementPlan:null,combatGmPlacementId:null,combatAreaPlacementActive:false,
@@ -938,7 +938,7 @@ it('refreshes two stationary tokens and their cards together and leaves changed 
     combatRuntimeGeometry:()=>({size:6,xPitch:10,rowPitch:9,offsetX:0,offsetY:0}),
     combatCanManage:()=>false,combatIndicatorActorVisible:c=>c.visible_to_players,
     combatCurrentAttackTargets:()=>new Map(),combatFootprintCells:c=>[c],
-    combatMapTokenHtml:({c})=>'token '+c.id,combatantCard:c=>c.id};
+    combatMapTokenHtml:({c})=>'token '+c.id,combatParticipantListHtml:participantList};
   for(const [key,value] of Object.entries(fake))vi.stubGlobal(key,value);
   try{
     g.q=2;
@@ -951,7 +951,8 @@ it('refreshes two stationary tokens and their cards together and leaves changed 
     expect(snap.floats.size).toBe(1);
     g.status='active';
     expect(repaintDuel()).toBe(true);
-    expect([first.outerHTML,last.outerHTML,list.innerHTML]).toEqual(['token a','token g','ag']);
+    expect([first.outerHTML,last.outerHTML,list.innerHTML]).toEqual(['token a','token g','<div>Föregående runda</div>']);
+    expect(participantList).toHaveBeenCalledExactlyOnceWith(false);
     expect(snap.floats.size).toBe(0);
     expect(rendered).toHaveBeenCalledOnce();
   }finally{vi.unstubAllGlobals();}

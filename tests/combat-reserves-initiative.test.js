@@ -56,7 +56,8 @@ describe('Reserves do not participate in combat rounds v0.35.32',()=>{
   expect(source).toContain('if(!combatInitiativeEligible(row))return;');
   expect(source).toContain('combatIsOnBattlefield(row)&&String(row.id)');
   expect(source).toContain("delete state.initiative_rank");
-  expect(source).toContain("let displayedCombatants=combatants.filter(c=>combatIndicatorActorVisible(c,gm))");
+  expect(source).toMatch(/function combatParticipantListHtml\(gm\)\s*\{\s*const actors=combatants\.filter\(c=>combatIndicatorActorVisible\(c,gm\)\)/);
+  expect(source).toContain("const participantHtml=combatParticipantListHtml(gm)");
   expect(source).toContain("actor.status!=='removed'&&actor.state?.in_reserve!==true");
  });
 });
