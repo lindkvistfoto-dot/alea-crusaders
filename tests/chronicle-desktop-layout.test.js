@@ -11,7 +11,14 @@ test('square art is stable, generic, and all three masters are used', () => {
   expect(new Set(keys)).toEqual(new Set(squareKeys));
 });
 
-test.each(['Utmärkelser','Färdigheter'])('mobile and desktop reuse the %s lead and its square master', async desk => {
+test.each([
+  ['Utmärkelser', null],
+  ['Färdigheter', null],
+  ['Besvärjelser', 'illustration'],
+  ['Besvärjelser', 'wide'],
+  ['Besvärjelser', 'cutout'],
+  ['Besvärjelser', null],
+])('mobile and desktop share the %s lead master (spell art: %s)', async (desk, spellArt) => {
   vi.resetModules();
   vi.useFakeTimers({ toFake: ['Date'] });
   const makeNode = tag => {
@@ -20,7 +27,11 @@ test.each(['Utmärkelser','Färdigheter'])('mobile and desktop reuse the %s lead
       tag, dataset: {}, isConnected: true,
       classList: { add: value => classes.add(value), contains: value => classes.has(value) },
       style: { setProperty: vi.fn() },
-      append(...children) { this.children = children; },
+      append(...children) { this.children = children; for (const child of children) child.parentElement = this; },
+      closest() { return null; },
+      replaceWith(node) {
+        this.parentElement.children = this.parentElement.children.map(child => child === this ? node : child);
+      },
       setAttribute() {},
       removeAttribute() {},
       addEventListener(event, callback) { this[event] = callback; },
@@ -30,10 +41,10 @@ test.each(['Utmärkelser','Färdigheter'])('mobile and desktop reuse the %s lead
     replaceChildren(...cards) { this.cards = cards; this.firstElementChild = cards[0]; },
   };
   const dialogNodes = {
-    img: { parentElement:{classList:{contains:()=>true}}, removeAttribute() {} },
+    img: { parentElement:{classList:{contains:()=>true}}, removeAttribute() {}, closest(){ return null; } },
     small: {}, h2: {}, '.chronicle-text': { replaceChildren() {}, append() {} }
   };
-  const dialog = { classList: { toggle: vi.fn() }, querySelector: key => dialogNodes[key], addEventListener() {}, showModal: vi.fn() };
+  const dialog = { classList: { toggle: vi.fn() }, querySelector: key => dialogNodes[key], addEventListener() {}, showModal: vi.fn(function(){ this.open = true; }) };
   const nodes = { chronicleGrid: grid, arcaneChronicleDialog: dialog, loginScreen: { classList: { contains: () => true } } };
   const dates = Array.from({length:5}, (_, i) => new Date(Date.UTC(2026, 11, 3 + i, 12)));
   const dailyStories = [...productionStories, ...ruleStories(skills, spells)];
@@ -50,10 +61,14 @@ test.each(['Utmärkelser','Färdigheter'])('mobile and desktop reuse the %s lead
   vi.stubGlobal('ruleSkills', skills);
   vi.stubGlobal('ruleSpellsLoaded', true);
   vi.stubGlobal('ruleSpells', spells);
-  vi.stubGlobal('window', { dbJson, matchMedia, aleaSpellArt:{artFor:()=>({}),resolveUrl:async()=>null} });
+  const resolveUrl = vi.fn(async path => '/' + path + '.webp');
+  vi.stubGlobal('window', { dbJson, matchMedia, aleaSpellArt:{
+    artFor:(_, kind) => ({path: kind === spellArt || (desk !== 'Besvärjelser' && kind === 'cutout') ? kind : null}),
+    resolveUrl,
+  } });
   vi.stubGlobal('document', { getElementById: id => nodes[id], createElement: makeNode, addEventListener() {} });
   vi.stubGlobal('MutationObserver', class { observe() {} });
-  vi.stubGlobal('Image', class { set src(_) { this.onload?.(); } });
+  vi.stubGlobal('Image', class { set src(_) { this.onload?.(); } async decode() {} });
   try {
     await import('../features/home/chronicle.js');
     expect(grid.cards).toHaveLength(5);
@@ -64,15 +79,30 @@ test.each(['Utmärkelser','Färdigheter'])('mobile and desktop reuse the %s lead
     expect(matchMedia).not.toHaveBeenCalled();
     expect(grid.cards.slice(1).every(card => !card.classList.contains('chronicle-news-square'))).toBe(true);
     expect(lead.style.setProperty.mock.calls[0][1]).toContain(key);
-    if (desk === 'Färdigheter') {
-      expect(lead.children[0].className).toBe('chronicle-skill-lead-art');
+    if (desk === 'Färdigheter' || (desk === 'Besvärjelser' && spellArt !== 'cutout')) {
+      expect(lead.children[0].className).toBe('chronicle-rule-lead-art');
       expect(lead.children[0].children[0].tag).toBe('img');
     }
-    const spellBanner = grid.cards.slice(1).find(card => card.dataset.spellNews);
-    expect(spellBanner.children[0].className).toBe('chronicle-spell-art');
-    expect(spellBanner.children[0].children[0].tag).toBe('img');
+    if (desk === 'Besvärjelser') {
+      if (spellArt === 'cutout') {
+        await vi.waitFor(() => expect(lead.children[0].src).toBe('/cutout.webp'));
+        expect(lead.children[0].tag).toBe('img');
+      } else {
+        const image = lead.children[0].children[0];
+        if (spellArt) await vi.waitFor(() => expect(image.src).toBe('/' + spellArt + '.webp'));
+        else expect(image.hidden).toBe(true);
+      }
+      expect(resolveUrl.mock.calls).toEqual(spellArt ? [[spellArt]] : []);
+    } else {
+      const spellBanner = grid.cards.slice(1).find(card => card.dataset.spellNews);
+      expect(spellBanner.children[0].className).toBe('chronicle-spell-art');
+      await vi.waitFor(() => expect(spellBanner.children[0].children[0].src).toBe('/cutout.webp'));
+    }
     lead.click();
     expect(dialog.showModal).toHaveBeenCalledOnce();
     expect(dialogNodes.h2.textContent).toBe(leadStory.title);
+    if (desk === 'Besvärjelser' && spellArt === 'wide') {
+      await vi.waitFor(() => expect(dialogNodes.img.src).toBe('/wide.webp'));
+    }
   } finally { vi.unstubAllGlobals(); vi.useRealTimers(); }
 });

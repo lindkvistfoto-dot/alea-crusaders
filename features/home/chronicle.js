@@ -44,18 +44,27 @@ async function loadSpellImage(image, row, kind, isCurrent) {
   try {
     const art = window.aleaSpellArt;
     const {path} = art.artFor(row, kind);
+    if (!path) return false;
     const url = await art.resolveUrl(path);
-    if (!url || !isCurrent()) return;
+    if (!url || !isCurrent()) return false;
     const ready = new Image();
     ready.src = url;
     await ready.decode();
-    if (!isCurrent()) return;
+    if (!isCurrent()) return false;
     image.src = url;
     image.hidden = false;
     image.closest('.chronicle-spell-card')?.classList.add('chronicle-spell-art-ready');
+    return true;
   } catch (error) {
     if (isCurrent()) console.warn('ARCANE NEWS spell illustration unavailable.', error);
+    return false;
   }
+}
+async function loadLeadSpellImage(art, image, row, isCurrent) {
+  if (!isCurrent() || await loadSpellImage(image, row, 'illustration', isCurrent)) return;
+  if (!isCurrent() || await loadSpellImage(image, row, 'wide', isCurrent)) return;
+  // A cutout remains a floating motif, not a cropped full-bleed scene.
+  if (isCurrent() && await loadSpellImage(image, row, 'cutout', isCurrent) && isCurrent()) art.replaceWith(image);
 }
 let openedArticle = 0;
 function readRule(story, image, text, serial) {
@@ -233,8 +242,7 @@ function render(campaign, day, reviewedCharacterIds, skillRows, spellRows) {
     if (isPerson) button.classList.add('chronicle-person-card');
     if (['arcane-banner-skymning', 'arcane-trophy-room-v2.2'].includes(story.id)) button.dataset.landscape = '';
     button.setAttribute('aria-haspopup', 'dialog');
-    // Keep the desk background while the correctly framed spell art decodes.
-    // Use the cutout on the cover and keep the full illustration in the reader.
+    // Keep the frame visible while registry art decodes.
     const src = isWeapon ? weaponImageUrl(story) : (isPerson || story.rule) ? null : verifiedHonorImageUrl(story);
     const image = document.createElement('img');
     setArticleImage(image, story, src);
@@ -243,20 +251,23 @@ function render(campaign, day, reviewedCharacterIds, skillRows, spellRows) {
     copy.className = 'chronicle-copy';
     const teaser = index > 0 ? (story.bannerDeck ?? story.deck) : story.deck;
     copy.append(node('small', story.category), node('strong', (index > 0 ? story.bannerTitle : story.leadTitle) ?? story.title), node('span', teaser));
-    if (story.spellNews) void loadSpellImage(image, story.rule, 'cutout', () => button.isConnected);
-    if (story.skillNews) void loadSkillImage(image, story.rule, index ? 'icon' : 'illustration', () => button.isConnected);
-    if (story.skillNews && index === 0) {
+    const isCurrent = () => button.isConnected;
+    if (story.skillNews) void loadSkillImage(image, story.rule, index ? 'icon' : 'illustration', isCurrent);
+    if (!index && (story.skillNews || story.spellNews)) {
       const art = node('span', '');
-      art.className = 'chronicle-skill-lead-art';
+      art.className = 'chronicle-rule-lead-art';
       art.setAttribute('aria-hidden', 'true');
       art.append(image);
       button.append(art, copy);
-    } else if (story.spellNews && index > 0) {
+      // The card is connected when the edition enters the grid below.
+      if (story.spellNews) void Promise.resolve().then(() => loadLeadSpellImage(art, image, story.rule, isCurrent));
+    } else if (story.spellNews) {
       const art = node('span', '');
       art.className = 'chronicle-spell-art';
       art.setAttribute('aria-hidden', 'true');
       art.append(image);
       button.append(art, copy);
+      void Promise.resolve().then(() => loadSpellImage(image, story.rule, 'cutout', isCurrent));
     } else if (isWeapon && index > 0) {
       const detail = node('span', '');
       detail.className = 'chronicle-weapon-detail';
