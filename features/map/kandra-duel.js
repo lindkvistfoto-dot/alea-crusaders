@@ -84,8 +84,7 @@ export function repaintDuel(){
     const row={c,isPlanning:false,cell,footprint,points:[cell]};
     changes.push([token,combatMapTokenHtml(row,g,gm,snap,window.aleaAdventureTacticalReadability,targets)]);
   }
-  const rank=c=>c.visible_to_players===false?Infinity:(c.state?.initiative_rank??Infinity);
-  list.innerHTML=rows.sort((a,b)=>rank(a)-rank(b)).map((c,i)=>combatantCard(c,i)).join('');
+  list.innerHTML=combatParticipantListHtml(gm);
   for(const [token,markup] of changes)token.outerHTML=markup;
   for(const c of pair)snap.floats.delete(c.id);
   window.aleaLiveBoardRendered?.(combatants);

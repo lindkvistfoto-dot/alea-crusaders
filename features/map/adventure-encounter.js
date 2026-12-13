@@ -24,6 +24,7 @@ import {figureTravel,landFigure} from './living-hex.js';
 import {encounterPartyPreflight} from './adventure-encounter-party.js';
 import {isGatheredBattle} from './adventure-mode-status.js';
 import {initiativeEntries,arrangeInitiative,roundPresentation} from './arcane-initiative.js';
+import {initiativeSidebar} from './initiative-sidebar.js';
 import {earthRoutes,earthGraph} from './jordvag.js';
 import {earthVisuals} from './jordvag-fx.js';
 import {adventureCombatTerrain} from './adventure-combat-terrain.js';
@@ -513,7 +514,13 @@ export async function enterEmbeddedEncounter(){
   };
   const original=dbJson;
   const reduced=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const initiativeView=roundPresentation(reduced);
+  const sidebar=initiativeSidebar();
+  const holdSidebar=window.ALEA_SUPABASE_CONFIG?.name==='development';
+  const refreshSidebar=round=>requestAnimationFrame(()=>{
+    if(holdSidebar&&context.active&&context.presented&&activeCombat?.id===context.id&&
+       Number(activeCombat.round_number)===round)combatRefreshInitiativeSidebar();
+  });
+  const initiativeView=roundPresentation(reduced,refreshSidebar);
   const serverStep=stepTrial(context.id);
   const shortRoutes=routeTrial(context.id);
   if(shortRoutes)window.aleaRouteFrame=true;
@@ -1410,16 +1417,34 @@ export async function enterEmbeddedEncounter(){
   }
   let presentedRound=0;
   const openingKey='alea-adventure-opening:'+String(context.id)+':'+(context.gm?'gm':'player');
+  let skippedSidebarRound;
+  const openingStorageKey=round=>round===1?openingKey:openingKey+':'+round;
+  const alreadyPresented=round=>{
+    if(presentedRound===round)return true;
+    try{return Boolean(sessionStorage.getItem(openingStorageKey(round)));}catch{return false;}
+  };
+  if(holdSidebar)window.aleaInitiativeSidebar=(fight,actors)=>{
+    if(fight?.id!==context.id)return null;
+    const round=Number(fight.round_number);
+    const hold=fight.status==='active'&&context.active&&context.presented&&
+      (initiativeView.waiting(round)||fight.phase==='initiative'||
+        (!document.hidden&&!combatDiceBusy&&round!==skippedSidebarRound&&!alreadyPresented(round)&&
+         initiativeEntries(fight,actors,combatLogRows,context.gm).length>0));
+    return sidebar(fight,actors,hold);
+  };
   function presentOpening(){
     const round=Number(activeCombat?.round_number);
     initiativeView.reconcile(activeCombat,combatants,context.gm);
-    if(presentedRound===round||!context.active||!context.presented||activeCombat?.id!==context.id)return;
-    const key=round===1?openingKey:openingKey+':'+round;
-    try{if(sessionStorage.getItem(key)){presentedRound=round;return}}catch(_){}
+    if(!context.active||!context.presented||activeCombat?.id!==context.id||alreadyPresented(round))return;
+    if(holdSidebar&&(round===skippedSidebarRound||document.hidden))return;
     const entries=initiativeEntries(activeCombat,combatants,combatLogRows,context.gm);
-    if(!initiativeView.play(activeCombat,entries))return;
+    if(!entries.length)return;
+    if(!initiativeView.play(activeCombat,entries)){
+      if(holdSidebar&&!combatDiceBusy){skippedSidebarRound=round;refreshSidebar(round);}
+      return;
+    }
     presentedRound=round;
-    try{sessionStorage.setItem(key,'1')}catch(_){}
+    try{sessionStorage.setItem(openingStorageKey(round),'1')}catch(_){}
   }
   window.renderCombatGmControls=()=>{
     turns.paint();

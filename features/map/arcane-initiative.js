@@ -37,7 +37,7 @@ export function arrangeInitiative(results,visible){
     a.combatant_id.localeCompare(b.combatant_id));
 }
 
-export function roundPresentation(reduced){
+export function roundPresentation(reduced,onReveal){
   let current=null;
   // Load the art in the encounter frame, outside the Play / turn action.
   const ready=import('../../src/features/dice/initiative/scene.js').then(scene=>{
@@ -47,12 +47,20 @@ export function roundPresentation(reduced){
 
   function stop(){
     if(!current)return;
-    const {events,stage,frame,timer}=current;
+    const state=current;
+    const {events,stage,frame,timer}=state;
     current=null;
     events.abort();
     cancelAnimationFrame(frame);
     clearTimeout(timer);
     stage.remove();
+    reveal(state,false);
+  }
+  function reveal(state,announce=true){
+    if(state.revealed)return;
+    state.revealed=true;
+    if(announce)state.summary.textContent=state.orderText;
+    onReveal?.(Number(state.round));
   }
   function reconcile(fight,actors,gm){
     if(!current)return;
@@ -81,20 +89,23 @@ export function roundPresentation(reduced){
     const ordered=[...entries].sort((a,b)=>a.rank-b.rank);
     if(window.aleaDuelFrame)stage.dataset.faces=JSON.stringify(ordered.map(a=>[a.combatant_id,a.die]));
     const summary=document.createElement('span');
-    summary.textContent='Stridsrunda '+round+' · '+ordered.map(a=>
+    summary.textContent='Slår initiativ …';
+    const orderText='Stridsrunda '+round+' · '+ordered.map(a=>
       a.rank+'. '+a.name+' ('+a.label+') · SMI '+a.smi+' + T10 '+a.die+' = '+a.total).join(' · ');
     stage.append(summary);
     const events=new AbortController();
-    const state=current={stage,events,round,actor:fight.active_actor_id,ids:entries.map(e=>e.combatant_id)};
+    const state=current={stage,events,round,actor:fight.active_actor_id,ids:entries.map(e=>e.combatant_id),summary,orderText};
     // Capture without consuming the event. The same click can select a target.
-    for(const type of ['pointerdown','keydown','pagehide','wheel','visibilitychange']){
+    for(const type of ['click','keydown','pagehide','wheel','visibilitychange']){
       window.addEventListener(type,stop,{capture:true,passive:true,signal:events.signal});
     }
     const still=reduced();
     state.timer=setTimeout(stop,still?2100:5000);
     function textOnly(){
+      if(current!==state)return;
       stage.querySelectorAll('canvas').forEach(el=>el.remove());
       stage.classList.add('text-only');
+      reveal(state);
     }
     ready.then(scene=>{
       if(current!==state||!stage.isConnected)return;
@@ -112,7 +123,7 @@ export function roundPresentation(reduced){
           last=at;
           if(!still&&!rolled&&t>=1.05){rolled=true;window.aleaAudio?.play('dice.roll');}
           if(!still&&!landed&&t>=1.83){landed=true;window.aleaAudio?.play('dice.land');}
-          try{paint(still?3.5:t);}
+          try{if(paint(still?3.5:t))reveal(state);}
           catch(error){textOnly();console.warn('Visar sparad turordning',error);return;}
           stage.classList.add('painted');
           // The order is static after the last glint. Let CSS handle the fade.
@@ -132,5 +143,5 @@ export function roundPresentation(reduced){
     }).catch(textOnly);
     return true;
   }
-  return {play,stop,reconcile};
+  return {play,stop,reconcile,waiting:round=>Number(current?.round)===round&&!current.revealed};
 }
