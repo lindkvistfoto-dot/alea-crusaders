@@ -68,12 +68,13 @@ beforeAll(async()=>{
  routine(places,'create function private.place_cells','$fn$;')+
  ['or replace function private.adventure_check_path','function private.place_position_guard','function private.place_errors'].map(n=>routine(places,'create '+n+'(','$fn$;')).join('\n'));
  await db.exec(sql('20261210224000_salamander_light'));
+ await db.exec(sql('20261213192500_elemental_cast_round'));
 },30000);
 afterAll(()=>db.close());
 beforeEach(async()=>db.exec(`truncate private.adventure_turn_mail,combat_actions,private.adventure_summons,adventure_map_figures,adventure_hex_state,combat_log;
  delete from combatants where id not in ('${hero}','${pet}','${enemy}');
  delete from combat_instances where id<>'${fight}';
- update combatants set state=state-'summon_dismissed'-'summon_expired'-'summon_last_round',current_kp=10;
+ update combatants set state=state-'summon_dismissed'-'summon_expired'-'summon_last_round'-'summon_first_round',current_kp=10;
 
  update combat_instances set active_actor_id='${hero}',round_number=1,status='active',settings='{"origin":"adventure","position_scope":"battle"}';
  update characters set owner_id='${player}';
@@ -228,4 +229,20 @@ it('carries fire grade and facing into exploration under the existing visibility
  expect(await companions(gm)).toMatchObject([{grade:4}]);
  await companions(gm,'advance',{rounds:4});
  expect(await companions(gm)).toEqual([]);
+});
+
+it('counts the unfinished casting round once when returning to exploration',async()=>{
+ await cast();
+ await db.exec(`update combatants set state=state||'{"summon_first_round":1}' where id='${pet}';
+  update combat_instances set status='completed'`);
+ expect(await companions(player)).toMatchObject([{id:pet,remaining:4}]);
+});
+it('expires S=1 before the next initiative, only once',async()=>{
+ await cast();
+ await db.exec(`update combatants set state=state||'{"summon_first_round":1,"summon_last_round":1}' where id='${pet}';
+  update combat_instances set round_number=2;
+  update combat_instances set round_number=3`);
+ expect((await db.query('select status,state from combatants where id=$1',[pet])).rows[0])
+   .toMatchObject({status:'removed',state:{summon_expired:true}});
+ expect((await db.query("select * from combat_log where event_type='summon_expired'")).rows).toHaveLength(1);
 });

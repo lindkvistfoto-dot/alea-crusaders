@@ -15,6 +15,7 @@ import {installPlayerTurns} from './adventure-player-turns.js';
 import {frameTrace} from './adventure-direct.js';
 import {encounterStream,liveTravel,liveDice} from './adventure-live.js';
 import {syncFire} from './salamander-fire.js';
+import {schoolRounds,firstTurns,expiring,playDepartures} from './elemental-rounds.js';
 import {trackArrivals} from './salamander-arrival.js';
 import {fireGrade,firePose,encounterLights} from './salamander.js';
 import {connectEncounterCamera} from './adventure-encounter-camera.js';
@@ -525,6 +526,36 @@ export async function enterEmbeddedEncounter(){
   // The combined RPC is restricted to the isolated trial. Ordinary DEV
   // encounters can overlap the existing viewer-filtered reads instead.
   const responsive=window.ALEA_SUPABASE_CONFIG?.name==='development'&&!fastSignals&&!serverStep;
+  if(responsive){
+    let playing,lastRound;
+    window.aleaElementals={
+      firstTurns,
+      duration(actor,action){
+        const source=action?.source_data;
+        if(!combatElementalSummonDefinition(source?.spell_name))return null;
+        if(action.result?.summon_rounds>0)return {rounds:action.result.summon_rounds};
+        const rule=ruleSpells.find(s=>s.id===source.spell_id||s.name===source.spell_name);
+        return schoolRounds(combatCharacterSource(actor),spellSchoolLabel(rule),source);
+      },
+      depart(round){
+        if(lastRound===round)return playing;
+        const active=()=>context.active&&context.presented&&activeCombat?.id===context.id&&
+          activeCombat.status==='active'&&activeCombat.round_number===round&&!document.hidden&&
+          context.motion!==0&&!matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if(!active())return;
+        const rows=expiring(combatants,round);
+        if(!rows.length)return;
+        lastRound=round;
+        const root=document.getElementById('combatBody');
+        playing=playDepartures(rows,root,active,row=>{
+          if(!fire.some(light=>light.id==='summon:'+row.id))return false;
+          syncFire(root,fire,context.motion,new Map([[row.id,{start:performance.now(),q:row.q,r:row.r}]]));
+          return true;
+        }).catch(error=>console.warn('Kunde inte visa elementarens avslut',error));
+        return playing;
+      }
+    };
+  }
   const feedback=responsive&&context.gm?combatFeedback(()=>{
     if(!context.active||!context.presented||document.hidden||activeCombat?.id!==context.id||
        activeCombat.campaign_id!==centralCampaignId||!combatCanManage())return null;
@@ -1392,6 +1423,11 @@ export async function enterEmbeddedEncounter(){
   }
   window.renderCombatGmControls=()=>{
     turns.paint();
+    if(!context.gm&&window.aleaElementals&&activeCombat?.phase==='movement'){
+      const last=combatLogRows?.findLast(row=>['turn_end','turn_undo'].includes(row.event_type));
+      if(last?.event_type==='turn_end'&&last.details?.new_round&&last.round_number===activeCombat.round_number)
+        void window.aleaElementals.depart(last.round_number);
+    }
     presentOpening();
     if(activeCombat?.id===context.id)context.reportOpening?.(context.id,Boolean(pendingOpening()));
     document.getElementById('preparedBattleOpening')?.remove();
