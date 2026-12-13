@@ -74,6 +74,13 @@ export function cueGate(deliver){
   let floor=null;
   const pushed=new Set();
   return {
+    // A row hint may cover a burst of already painted dice. A gap,
+    // a refused cue or a long burst requires ordered reconciliation.
+    contiguous(revision){
+      if(floor===null||!Number.isSafeInteger(revision)||revision<=floor||revision-floor>64)return false;
+      for(let n=floor+1;n<=revision;n++)if(!pushed.has(n))return false;
+      return true;
+    },
     needsRead(previous){return previous!=null&&floor!==null&&previous>floor&&!pushed.has(previous);},
     accept(event,source){
       const n=event.revision;

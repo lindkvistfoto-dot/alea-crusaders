@@ -77,7 +77,7 @@ function mergeHint(pending,hint){
 
 // Private cues can paint immediately. The ordered reader reconciles missed
 // events and board state and skips history when first joining a fight.
-export function liveReader({read,deliver,reload,available,wake,ready=()=>true}){
+export function liveReader({read,deliver,reload,available,wake,ready=()=>true,responsive=false}){
   const gate=cueGate(deliver),markers=new Set();
   let latestTurn=-Infinity;
   let generation=0,cursor=null,state=null,busy=false,again=false,started=false;
@@ -112,11 +112,11 @@ export function liveReader({read,deliver,reload,available,wake,ready=()=>true}){
         Number.isSafeInteger(signal?.revision)&&signal.revision>cursor&&
         Number.isSafeInteger(signal.state)&&signal.state>state;
     },
-    // Only the very next revision can be accounted for without a read.
+    // The trial covers the next cue. DEV also verifies every intervening revision.
     // Keep the durable cursor and the independent safety deadline intact.
     alreadyShown(signal){
       return Number.isSafeInteger(cursor)&&Number.isSafeInteger(state)&&signal?.state===state&&
-        signal.revision===cursor+1&&!gate.needsRead(signal.revision);
+        (responsive?gate.contiguous(signal.revision):signal.revision===cursor+1&&!gate.needsRead(signal.revision));
     },
     // A newer event with an unchanged board can be a missed dice push.
     // Ask the ordered reader immediately. Never play from a revision alone.
@@ -139,12 +139,15 @@ export function liveReader({read,deliver,reload,available,wake,ready=()=>true}){
         }
       }
       // Keep authoritative state moving even if the change subscription fails.
-      if(event.kind!=='dice')void (wake||refresh)();
+      if(event.kind!=='dice'){
+        if(responsive&&wake)wake(null,true);
+        else void (wake||refresh)();
+      }
     },start(){started=true;return refresh();},
     stop(){gate.reset();markers.clear();latestTurn=-Infinity;generation++;started=busy=again=false;cursor=state=null;}};
 }
 
-export function encounterStream({id,read,deliver,reload,available,token,url,key,user,status,ready,turn,decision,round,fastSignals=false,earlyMove}){
+export function encounterStream({id,read,deliver,reload,available,token,url,key,user,status,ready,turn,decision,round,fastSignals=false,earlyMove,responsive=false}){
   // The push, log trigger and row signal often describe one transaction.
   // Never delay painting. Collapse only the subsequent authoritative reads.
   let pending,deadline,timer,close,running=false,hint=false;
@@ -159,8 +162,13 @@ export function encounterStream({id,read,deliver,reload,available,token,url,key,
     const request=hint;hint=false;
     void reader.refresh(request);
   }
-  function wake(signal){
-    if(fastSignals&&signal&&reader.alreadyShown(signal))return;
+  let ahead=null;
+  function wake(signal,privateChange=false){
+    if((fastSignals||responsive)&&signal&&reader.alreadyShown(signal))return;
+    const board=responsive&&reader.boardAhead(signal);
+    if(board)ahead=Math.max(ahead??0,signal.state);
+    const urgent=responsive&&(board||privateChange);
+    const quick=urgent?32:48;
     hint=mergeHint(hint,signal);
     if(signal&&reader.missingCue(signal)){
       clearTimeout(pending);
@@ -168,25 +176,30 @@ export function encounterStream({id,read,deliver,reload,available,token,url,key,
     }else if(pending){
       // A Kandra move can arrive inside the 220 ms safety/rejoin window.
       // Keep the unconditional read, but never make it wait longer.
-      if(fastSignals&&earlyMove?.()&&deadline>performance.now()+48){
+      if((urgent||fastSignals&&earlyMove?.())&&deadline>performance.now()+quick){
         clearTimeout(pending);
-        deadline=performance.now()+48;
-        pending=setTimeout(flush,48);
+        deadline=performance.now()+quick;
+        pending=setTimeout(flush,quick);
       }
     }else{
       // When a board change arrives first, a player may have missed the
       // private cue. Only wait a few frames for sibling row notifications.
       // A confirmed Kandra push can fetch its board in that same window.
-      const delay=fastSignals&&(reader.boardAhead(signal)||earlyMove?.())?48:220;
+      const delay=urgent?quick:fastSignals&&(reader.boardAhead(signal)||earlyMove?.())?48:220;
       deadline=performance.now()+delay;
       pending=setTimeout(flush,delay);
     }
   }
-  const reader=liveReader({read:cursor=>{schedule();return read(cursor);},deliver,reload,available,ready,wake});
+  const reader=liveReader({read:cursor=>{
+    schedule();
+    const state=ahead;
+    ahead=null;
+    return responsive?read(cursor,state):read(cursor);
+  },deliver,reload,available,ready,wake,responsive});
   const socket=createMapRealtime({
     getCampaign:()=>id,getToken:token,isAuthenticated:()=>Boolean(token()),
     supabaseUrl:url,publishableKey:key,signalTable:'adventure_live_signals',scopeColumn:'encounter_id',
-    onRefresh:wake,onRevision:round||fastSignals?wake:undefined
+    onRefresh:wake,onRevision:round||fastSignals||responsive?wake:undefined
   });
   // HTTP often returns before the private inbox and row subscription.
   // Bridge only an observed outage, without restarting either socket or
@@ -230,7 +243,7 @@ export function encounterStream({id,read,deliver,reload,available,token,url,key,
       await reader.start();
     },
     refresh:reader.refresh,
-    stop(){cancelBridge();running=false;clearTimeout(pending);pending=null;hint=false;clearTimeout(timer);close?.();close=null;socket.stop();reader.stop();}
+    stop(){cancelBridge();running=false;clearTimeout(pending);pending=null;hint=false;ahead=null;clearTimeout(timer);close?.();close=null;socket.stop();reader.stop();}
   };
 }
 
