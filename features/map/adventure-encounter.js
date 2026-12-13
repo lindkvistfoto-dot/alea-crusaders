@@ -1,3 +1,4 @@
+import {boardDelivery,artDue,refreshCoverage} from './encounter-delivery.js';
 import {gmBattle} from './gm-battle.js';
 import {moveSync} from './kandra-move-sync.js';
 import {roundTrial,roundBoardReads,roundRecovery} from './kandra-round.js';
@@ -506,6 +507,9 @@ export async function enterEmbeddedEncounter(){
   const rounds=roundTrial(context.id,duel);
   const fastSignals=window.ALEA_SUPABASE_CONFIG?.name==='development'&&
     (context.testFastSignals===true||window.aleaKandraActive?.()===true);
+  // The combined RPC is restricted to the isolated trial. Ordinary DEV
+  // encounters can overlap the existing viewer-filtered reads instead.
+  const responsive=window.ALEA_SUPABASE_CONFIG?.name==='development'&&!fastSignals&&!serverStep;
   if(duel)window.aleaDuelFrame=true;
   if(tempo)window.aleaTempoFrame=true;
   let confirmedRevision=0,lastMotion=0;
@@ -779,13 +783,29 @@ export async function enterEmbeddedEncounter(){
     const field=k=>scope.get(k)?.replace(/^eq\./,'');
     const figures=()=>context.visibleFigures().filter(x=>!String(x).startsWith('summon:'));
     const fallback=e=>[404,405].includes(e.status)||/Could not find the function/.test(e.message);
-    window.aleaEncounterRendered=ok=>reports.board(ok);
+    const coverage=responsive?refreshCoverage():null;
+    window.aleaEncounterRendered=ok=>{
+      reports.board(ok);
+      if(ok&&coverage?.rendered(activeCombat)&&refreshTimer){
+        clearTimeout(refreshTimer);refreshTimer=null;
+      }
+    };
     window.aleaEncounterHealthy=()=>reports.healthy&&Date.now()-lastCheck<30000;
     window.aleaRetryEncounter=()=>{
       reports.board(false);reports.fail();clearTimeout(retryTimer);
       retryTimer=setTimeout(()=>{if(readyForLive&&context.active)refreshBoard();},Math.min(8000,500*2**Math.min(4,retries++)));
     };
     let observedRevision,signalCount=0;
+    const boardParams=keys=>({f:context.id,campaign:field('campaign_id'),game:field('session_id'),
+      board_map:field('map_id'),figures:keys,known:tags});
+    const delivery=responsive?boardDelivery(()=>{
+      const user=supabaseSession?.user?.id;
+      if(!user||!readyForLive||!context.active||!context.presented||document.hidden||
+         activeCombat?.id!==context.id||activeCombat.status!=='active'||combatPlayerSyncBusy||
+         turns.deciding||Date.now()<legacyUntil||performance.now()-lastReload<400)return null;
+      const keys=figures();
+      return {key:JSON.stringify([user,generation,boardRead,context.scope,keys]),params:boardParams(keys)};
+    },params=>rpc('encounter_board',params)):null;
     const movement=fastSignals&&!serverStep?moveSync(rpc,()=>{
       if(context.testMoveSync===false||!readyForLive||!context.active||!context.presented||document.hidden||pendingTurn||
          combatPlayerSyncBusy||turns.deciding||activeCombat?.id!==context.id||!supabaseSession?.user?.id)return null;
@@ -805,14 +825,14 @@ export async function enterEmbeddedEncounter(){
     window.aleaReadEncounterBoard=async id=>{
       if(id!==context.id||Date.now()<legacyUntil||!context.active)return null;
       const epoch=generation,serial=++boardRead,keys=figures(),oldRows=indicators;
+      const owner=supabaseSession?.user?.id,ticket=coverage?.begin();
       let board;
       try{
         const read=async()=>{
           // A request already in flight when a cue arrived can still return
           // the old actor. Only a later request can supersede that cue.
           const cue=fastSignals&&pendingTurn;
-          const result=await rpc('encounter_board',{f:id,campaign:field('campaign_id'),game:field('session_id'),
-            board_map:field('map_id'),figures:keys,known:tags});
+          const result=await (delivery?.take()??rpc('encounter_board',boardParams(keys)));
           if(cue&&pendingTurn===cue)cue.confirmed=result?.fight;
           return result;
         };
@@ -822,7 +842,7 @@ export async function enterEmbeddedEncounter(){
         if(!fallback(e))throw e;
         legacyUntil=Date.now()+60000;return null;
       }
-      if(serial!==boardRead)throw new DOMException('Nyare läsning pågår','AbortError');
+      if(serial!==boardRead||owner!==supabaseSession?.user?.id)throw new DOMException('Nyare läsning pågår','AbortError');
       if(!board?.fight){
         reports.fail();
         if(board===null){
@@ -837,18 +857,21 @@ export async function enterEmbeddedEncounter(){
       indicators=mergeIndicators(oldRows,board);tags=board.tags;
       summonPoses=new Map(board.poses.map(p=>[p.combatant_id,p.image_path]));
       refreshArt(board.actors);lastFigures=JSON.stringify(keys);lastCheck=Date.now();
-      lastArtCheck ||= lastCheck;retries=0;clearTimeout(retryTimer);
+      if(responsive||!lastArtCheck)lastArtCheck=lastCheck;
+      retries=0;clearTimeout(retryTimer);
+      coverage?.loaded(board.fight,ticket);
       return {...board,indicators};
     };
-    async function readSync(after){
-      const epoch=generation;
+    async function readSync(after,ahead){
+      const epoch=generation,owner=supabaseSession?.user?.id;
       if(Date.now()>=legacyUntil){
         const sent=reports.prepare();
         try{
           const beforeReceipt=confirmedRevision,priorTurn=turns.revision;
           const args={f:context.id,after_revision:after,report:sent.report};
+          delivery?.begin(after!=null&&ahead>observedRevision&&!refreshTimer?ahead:null);
           const batch=await (movement?movement.read(args):rpc('encounter_sync',args));
-          if(epoch!==generation||!context.active)return null;
+          if(epoch!==generation||!context.active||owner!==supabaseSession?.user?.id)return null;
           if(batch?.turns){
             observedRevision=batch.state;
             sent.finish(batch);
@@ -857,7 +880,7 @@ export async function enterEmbeddedEncounter(){
                 void turns.accept(batch.turns);
               if(lastFigures!==JSON.stringify(figures()))refreshBoard();
               // Periodically check art and encounter closure even without signals.
-              if(Date.now()-lastArtCheck>25000){
+              if(artDue(lastArtCheck,Date.now())){
                 lastArtCheck=Date.now();
                 // The filtered board already contains images, log and KP.
                 // Do not queue a chain of legacy probes ahead of a decision.
@@ -953,7 +976,7 @@ export async function enterEmbeddedEncounter(){
     };
     stream=encounterStream({
       round:rounds?turns.receiveRound:null,
-      fastSignals,earlyMove:()=>context.testMoveSync!==false&&movement?.pending(),
+      responsive,fastSignals,earlyMove:()=>context.testMoveSync!==false&&movement?.pending(),
       decision:duel?receiveDecision:null,
       id:context.id,url:SUPABASE_URL,key:SUPABASE_KEY,token:()=>supabaseSession?.access_token||'',
       user:()=>supabaseSession?.user?.id,status:s=>{trace.status(s);reports.status(s);},turn:turns.refresh,ready:()=>readyForLive,
@@ -1006,7 +1029,8 @@ export async function enterEmbeddedEncounter(){
       },
       reload(batch){
         if(!reports.healthy)void turns.refresh();
-        if(movement?.apply(batch,()=>combatPollPlayerView(true))){
+        const render=()=>combatPollPlayerView(true);
+        if(delivery?.use(batch,render)||movement?.apply(batch,render)){
           // turns.accept can schedule the same board earlier in this tick.
           clearTimeout(refreshTimer);refreshTimer=null;
           lastReload=performance.now();
@@ -1016,17 +1040,25 @@ export async function enterEmbeddedEncounter(){
       }
     });
     refreshBoard=()=>{
+      coverage?.request();
       if(refreshTimer)return;
-      refreshTimer=setTimeout(()=>{
+      const deadline=performance.now()+1500;
+      refreshTimer=setTimeout(function flushBoard(){
         refreshTimer=null;
         // An attack brings its own board. Coalesce background refreshes
         // until that receipt (or its confirmed parry) has been applied.
         if(!readyForLive||!context.active||turns.deferBoard())return;
+        if(responsive&&combatPlayerSyncBusy&&performance.now()<deadline){
+          // Do not set the runtime's unconditional second-read flag while
+          // a newer request can still cover this timer.
+          refreshTimer=setTimeout(flushBoard,50);
+          return;
+        }
         lastReload=performance.now();
         void combatPollPlayerView(true);
-      },Math.max(45,lastReload+400-performance.now()));
+      },Math.max(responsive?16:45,lastReload+400-performance.now()));
     };
-    window.addEventListener('pagehide',()=>{refreshTimer=null;});
+    window.addEventListener('pagehide',()=>{delivery?.reset();clearTimeout(refreshTimer);refreshTimer=null;});
     const recover=()=>{if(readyForLive&&context.active){void stream.refresh();refreshBoard();}};
     window.addEventListener('offline',()=>stream.offline());
     window.addEventListener('online',()=>{stream.online();recover();});
