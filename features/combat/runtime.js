@@ -2308,7 +2308,17 @@ function combatStartMeleeFx(actor,target,weapon=null){
    const rule=ruleWeaponForItem(weapon);
    const model=engine.weaponMotionModel(weapon,rule,combatAttackProfile(actor),
     row=>window.aleaHermesAssetResolver?.reference(row),ref=>window.aleaEquipmentArt?.src(ref));
-   if(model)played=engine.play({svg,a,b,...model,onFailure:()=>{fallback=cue();}});
+   if(model){
+    let spearPlacement={};
+    if(model.hexThrust){
+     const hexes=combatFootprintCells(actor).map(({q,r})=>({
+      x:g.xPitch*(Number(q)+Number(r)/2)+g.offsetX,y:g.rowPitch*Number(r)+g.offsetY
+     })).filter(p=>Number.isFinite(p.x)&&Number.isFinite(p.y));
+     const fromHex=hexes.sort((p,q)=>Math.hypot(p.x-b.x,p.y-b.y)-Math.hypot(q.x-b.x,q.y-b.y))[0];
+     spearPlacement={fromHex,hexSize:Number(g.size)*.97};
+    }
+    played=engine.play({svg,a,b,...model,...spearPlacement,onFailure:()=>{fallback=cue();}});
+   }
   }catch{ /* Graphic errors must never affect attack resolution. */ }
   if(!played)return cue();
   return {finish(value){played.finish(value);},stop(){played.stop();fallback?.stop();}};

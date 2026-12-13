@@ -1,14 +1,17 @@
 import {describe,expect,it,vi} from 'vitest';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
-import {attackVector,developmentEnabled,visualHand,weaponMotionModel} from '../features/combat/weapon-motion-dev.js';
+import {attackVector,spearHexStroke,developmentEnabled,visualHand,weaponMotionModel} from '../features/combat/weapon-motion-dev.js';
 
 const bastard='weapon/8f352926-fc88-4f09-be96-c920bf813765/c000389b-68f2-4148-b1c5-577571941666.webp';
 const short='weapon/392eecf3-0bec-4f5a-8467-e67e322a96bd/c227ddb4-478f-401e-84eb-fe00ec8ff5cb.webp';
+const shortSpear='weapon/db604287-f5f4-4239-94ab-628cc2410112/10503f15-48f7-4b6e-b5e6-9652bf756b22.webp';
+const longSpear='weapon/1218ba28-dbca-42fa-b2e1-d3c036e5c596/090c6c61-c8f2-47b7-b3a2-c558a829de60.webp';
+const thrownSpear='weapon/87ee8315-e756-4077-847b-330aed1b2900/47229a12-ef94-46de-b7de-1496990e14bb.webp';
 const runtime=readFileSync(new URL('../features/combat/runtime.js',import.meta.url),'utf8');
 const range=runtime.slice(runtime.indexOf('function combatNeutralMeleeCue('),runtime.indexOf('async function combatResolveAttackAction('));
 
-function fixture({gm=true,reduce=false,engine=true,art=bastard,env='development'}={}){
+function fixture({gm=true,reduce=false,engine=true,art=bastard,env='development',rule={name:'Bastardsvärd',category:'melee'},footprint}={}){
  const children=[];
  const node=()=>({dataset:{},attrs:{},setAttribute(key,value){this.attrs[key]=value;},remove:vi.fn()});
  const token={getAttribute:()=>actor.id,animate:vi.fn()};
@@ -22,8 +25,8 @@ function fixture({gm=true,reduce=false,engine=true,art=bastard,env='development'
   window:{ALEA_SUPABASE_CONFIG:{name:env},matchMedia:()=>({matches:reduce}),aleaBattleWeaponMotion:engine?engineMock:null,
    aleaEquipmentArt:{src:x=>x},aleaHermesAssetResolver:{reference:rule=>rule?.image_path}},
   document:{querySelector:()=>svg,createElementNS:()=>node()},
-  combatRuntimeGeometry:()=>({xPitch:24,rowPitch:20,offsetX:0,offsetY:0,size:12}),combatFootprintCells:c=>[c],
-  combatCanManage:()=>gm,ruleWeaponForItem:()=>({name:'Bastardsvärd',category:'melee',image_path:art}),
+  combatRuntimeGeometry:()=>({xPitch:24,rowPitch:20,offsetX:0,offsetY:0,size:12}),combatFootprintCells:c=>c===actor&&footprint?footprint:[c],
+  combatCanManage:()=>gm,ruleWeaponForItem:()=>({...rule,image_path:art}),
   combatAttackProfile:()=>({currentEquipment:{leftHand:{kind:'weapon',itemId:'main'}}}),
   setTimeout:vi.fn(()=>1),clearTimeout:vi.fn()
  };
@@ -40,6 +43,29 @@ describe('DEV weapon motion',()=>{
     expect((Math.round(a.angle*180/Math.PI)+360)%360).toBe(i*60);
    });
    expect(attackVector({x:1,y:1},{x:1,y:1})).toBeNull();
+ });
+ it('starts on the facing edge for all six neighboring directions',()=>{
+   for(let i=0;i<6;i++){
+    const angle=i*Math.PI/3, toward={x:120*Math.cos(angle),y:120*Math.sin(angle)};
+    const stroke=spearHexStroke({x:0,y:0},toward,40);
+    expect(stroke.origin.x).toBeCloseTo(20*Math.sqrt(3)*Math.cos(angle));
+    expect(stroke.origin.y).toBeCloseTo(20*Math.sqrt(3)*Math.sin(angle));
+    expect(stroke.reach).toBeGreaterThan(0);
+   }
+   expect(spearHexStroke({x:0,y:0},{x:0,y:120},40).origin.y).toBeCloseTo(40);
+   expect(spearHexStroke({x:0,y:0},{x:0,y:5},40)).toBeNull();
+ });
+ it.each([shortSpear,longSpear])('calibrates the master spear and uses the closest occupied hex, not the group centre: %s',art=>{
+   const run=fixture({art,rule:{name:'Spjut',category:'melee',weapon_class:'spjut'},
+    footprint:[{q:0,r:1},{q:1,r:0}]});
+   run.ctx.combatStartMeleeFx(run.actor,run.target,run.weapon);
+   expect(run.engineMock.play.mock.calls[0][0]).toMatchObject({
+    mode:'thrust',hexThrust:true,fromHex:{x:24,y:0},hexSize:11.64,reference:art
+   });
+ });
+ it('keeps the thrown spear out of the melee animation',()=>{
+   const rule={name:'Kastspjut',category:'thrown',weapon_class:'spjut',image_path:thrownSpear};
+   expect(weaponMotionModel({name:rule.name},rule,{},null,x=>x)).toBeNull();
  });
  it('honors the chosen equipped hand; mirrors two-handed art only if the primary hand is left',()=>{
    const ref={kind:'weapon',itemId:'id'};
