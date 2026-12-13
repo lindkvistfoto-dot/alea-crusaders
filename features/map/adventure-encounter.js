@@ -1146,7 +1146,7 @@ export async function enterEmbeddedEncounter(){
   }
 
   // Every reload, including implicit reloads after movement, stays pinned.
-  let allowedKey,allowedIds;
+  let allowedKey,allowedIds,rosterSequence=0;
   async function visibleActorIds(){
     const filter=visibleActorFilter(context.visibleFigures(),await readSummonPoses());
     if(filter!==allowedKey){
@@ -1180,13 +1180,18 @@ export async function enterEmbeddedEncounter(){
     }
     const read=!options.method||options.method==='GET';
     const fullRoster=read&&path.startsWith('combatants?combat_id=eq.'+context.id+'&')&&path.includes('&select=*');
-    if(fullRoster){
-      summonPoses=await readSummonPoses();
-      if(!context.gm){
-        const filter=visibleActorFilter(context.visibleFigures(),summonPoses);
-        if(!filter)return [];
-        path+=filter;
+    // A player's pose projection is part of the visibility filter. Never
+    // request a player roster first, even if the previous one had no summons.
+    const rosterRead=fullRoster?++rosterSequence:0;
+    let poses;
+    if(fullRoster&&!context.gm){
+      poses=await readSummonPoses();
+      const filter=visibleActorFilter(context.visibleFigures(),poses);
+      if(!filter){
+        if(rosterRead===rosterSequence)summonPoses=new Map();
+        return [];
       }
+      path+=filter;
     }else if(!context.gm&&read&&path.startsWith('combatants?')){
       const filter=visibleActorFilter(context.visibleFigures(),new Map());
       if(!filter)return [];
@@ -1222,7 +1227,17 @@ export async function enterEmbeddedEncounter(){
     const request=()=>original(path,{...options,headers:{...options.headers,...headers}});
     if(fullRoster){
       const rows=await request();
-      refreshArt(rows);
+      // GM reads already include the complete roster. Inspect this response
+      // (not a cached turn) so a first summon is visible on the same refresh.
+      if(context.gm&&rosterRead===rosterSequence&&context.active){
+        const summoned=rows.some(a=>a.state?.summoning_action_id!=null&&
+          !['dead','removed'].includes(a.status)&&a.state.in_reserve!==true);
+        poses=summoned?await readSummonPoses():new Map();
+      }
+      if(rosterRead===rosterSequence&&context.active){
+        summonPoses=poses;
+        refreshArt(rows);
+      }
       return rows;
     }
     try{return await request();}
