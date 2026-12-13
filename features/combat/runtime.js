@@ -38,13 +38,12 @@ function combatPositionDiceLayer(){
  if(rect.width<80||rect.height<80)return false;
  layer.style.left=rect.left+'px';layer.style.top=rect.top+'px';
  layer.style.width=rect.width+'px';layer.style.height=rect.height+'px';
- // Keep the label on the visible part of a board that extends beyond the viewport.
- layer.style.setProperty('--combat-dice-tag-top',Math.max(10,Math.min(rect.height-28,72-rect.top))+'px');
  // Prevent distorted 3D projection on a tall mobile combat panel.
  if(mobile)layer.style.setProperty('--combat-dice-side',combatDiceStageSide(rect)+'px');
  else layer.style.removeProperty('--combat-dice-side');
  layer.classList.toggle('mobile-combat-dice',overPanels);
  layer.classList.add('positioned');
+ if(combatDiceLanding)combatPositionDiceTag();
  if(!recordedOpening)window.alea3dCombatPrepare?.();
  return true
 }
@@ -60,12 +59,36 @@ function combatDicePresentation({kind,roller,target,confirmation=false}={},manag
  const themeColor={hero:'#24543d',enemy:'#6d2723',neutral:'#d8bd82'}[tone];
  return {label:label+(confirmation?' · kontroll':''),name:roller.name_snapshot||'Kombatant',tone,themeColor,publicRoll}
 }
+let combatDiceLanding=null;
 function combatClearDiceTag(){
+ combatDiceLanding=null;
  if(combatDiceTagTimer){clearTimeout(combatDiceTagTimer);combatDiceTagTimer=null}
  combatDiceLabelShownAt=null;
  $('combatDiceTag')?.remove()
 }
-function combatShowDiceTag(presentation,readout,{settled=true}={}){
+function combatPositionDiceTag(){
+ const tag=$('combatDiceTag'),layer=$('combatDiceLayer');
+ if(!tag||!layer||!combatDiceLanding)return;
+ const {canvas,bounds}=combatDiceLanding;
+ if(!canvas.isConnected){delete tag.dataset.landed;return}
+ const surface=canvas.getBoundingClientRect(),area=layer.getBoundingClientRect();
+ const viewport=window.visualViewport;
+ const vx=viewport?.offsetLeft||0,vy=viewport?.offsetTop||0;
+ const view={left:Math.max(area.left,vx),top:Math.max(area.top,vy),
+  right:Math.min(area.right,vx+(viewport?.width||window.innerWidth)),
+  bottom:Math.min(area.bottom,vy+(viewport?.height||window.innerHeight))};
+ const dice={left:surface.left+bounds.left*surface.width,right:surface.left+bounds.right*surface.width,
+  top:surface.top+bounds.top*surface.height,bottom:surface.top+bounds.bottom*surface.height};
+ tag.style.maxWidth=Math.max(0,view.right-view.left-16)+'px';
+ const readout=$('combatDiceReadout');
+ const size=tag.getBoundingClientRect();
+ const p=window.aleaCombatDiceLanding?.placeLandingLabel(dice,view,size,
+  readout?.classList.contains('show')?readout.getBoundingClientRect():null);
+ if(!p){delete tag.dataset.landed;return}
+ tag.style.left=p.left-area.left+'px';tag.style.top=p.top-area.top+'px';
+ tag.dataset.landed='';
+}
+function combatShowDiceTag(presentation,readout,{settled=true,drawable=false}={}){
  const layer=$('combatDiceLayer');
  if(!layer||!presentation?.label)return;
  let node=$('combatDiceTag');
@@ -77,6 +100,12 @@ function combatShowDiceTag(presentation,readout,{settled=true}={}){
  node.className='combat-dice-tag '+presentation.tone;
  node.textContent=presentation.label+' · '+presentation.name;
  if(!settled)return;
+ if(drawable&&window.aleaCombatDiceLanding)requestAnimationFrame(()=>{
+  if(!node.isConnected||$('combatDiceTag')!==node)return;
+  const canvas=$('combatDiceHost')?.querySelector('canvas');
+  const bounds=window.aleaCombatDiceLanding.readPaintedDice(canvas);
+  if(bounds){combatDiceLanding={canvas,bounds};combatPositionDiceTag()}
+ });
  combatDiceLabelShownAt=performance.now();
  combatDiceTagTimer=setTimeout(()=>{
   combatClearDiceTag();
@@ -197,14 +226,15 @@ async function combatRollDice(specs,label='Slag',description=null){
   if(presentation?.publicRoll!==false)window.aleaSoundboard?.broadcastCue?.('dice.roll')
  }
  try{
-  let rolls=null;
+  let rolls=null,drawable=false;
   if(showDice&&typeof window.alea3dCombatRoll==='function'){
    try{
     const physical=clean.map(spec=>({qty:spec.qty,sides:spec.sides===3?6:spec.sides,
      ...(presentation?.themeColor?{theme:'default',themeColor:presentation.themeColor}:{})}));
     const result=await window.alea3dCombatRoll(physical);
     rolls=combatResolveDiceRows(combatDiceResultRows(result),clean);
-    if(!rolls)throw new Error('DiceBox returnerade inte rätt antal giltiga tärningsresultat.')
+    if(!rolls)throw new Error('DiceBox returnerade inte rätt antal giltiga tärningsresultat.');
+    drawable=true
    }catch(error){
     console.warn('Stridens DiceBox-kast misslyckades, använder reservslag.',error)
    }
@@ -224,7 +254,7 @@ async function combatRollDice(specs,label='Slag',description=null){
   if(showDice){
    if(presentation?.publicRoll)window.aleaShareCombatRoll?.(description,'result',rolls);
    combatRenderDiceReadout(label,rolls);
-   combatShowDiceTag(presentation,readout);
+   combatShowDiceTag(presentation,readout,{drawable});
    window.aleaAudio?.play('dice.land');
    if(presentation?.publicRoll!==false)window.aleaSoundboard?.broadcastCue?.('dice.land')
   }
@@ -1977,7 +2007,8 @@ function combatShowOutcomeOverlay(outcome,context=''){
  const meta=combatOutcomeMeta(outcome);
  host.classList.remove('success','fail','special','perfect','fumble','outcome-show','mobile-damage-detail');
  host.innerHTML='<span class="combat-outcome-icon" aria-hidden="true">'+meta.icon+'</span><div class="combat-outcome-copy"><b>'+escAttr(meta.label)+'</b>'+(context?'<span>'+escAttr(context)+'</span>':'')+'</div>';
- host.classList.add('show','outcome-show',meta.cls)
+ host.classList.add('show','outcome-show',meta.cls);
+ if(combatDiceLanding)combatPositionDiceTag()
 }
 // Spell results are presented in the magic panel, never in the floating dice readout.
 function combatHideMagicResultPopup(){

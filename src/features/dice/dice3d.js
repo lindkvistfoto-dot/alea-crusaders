@@ -1,3 +1,4 @@
+import {readPaintedDice,placeLandingLabel} from './landing-label.js';
 import DiceBox from "https://unpkg.com/@3d-dice/dice-box@1.1.4/dist/dice-box.es.min.js";
 let box=null,ready=null;
 const statusEl=()=>document.getElementById("dice3dStatus");
@@ -204,3 +205,5 @@ window.alea3dCombatRoll=async(notation)=>{
 window.alea3dCombatClear=async()=>{
  if(combatBox)await combatBox.clear()
 };
+
+window.aleaCombatDiceLanding={readPaintedDice,placeLandingLabel};
