@@ -194,7 +194,7 @@ function render() {
   element('cb-spread').replaceChildren(left,right);
 }
 function sync() {
-  if(window.aleaKandraCombatFrame)return;
+  if(window.aleaHostedCombatFrame||window.aleaKandraCombatFrame)return;
   const context=currentScope();
   if(dialog?.open && !sameScope(bookScope,context)) dialog.close();
   if(!context){syncPresentation(null,entry,open);return;}

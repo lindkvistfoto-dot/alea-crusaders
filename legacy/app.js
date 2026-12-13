@@ -116,6 +116,10 @@ async function enterApp(){
   // An unverified frame must still load its own ordinary campaign context.
   window.aleaKandraCombatFrame=Boolean(embeddedMap&&bootstrap?.campaign===KANDRA_CAMPAIGN&&
     window.ALEA_SUPABASE_CONFIG?.name==='development');
+  // The host verified the user, campaign and role before returning a roster.
+  // Never infer that a host owns subscriptions from the iframe URL alone.
+  window.aleaHostedCombatFrame=Boolean(embeddedMap&&bootstrap?.campaign&&!window.aleaKandraCombatFrame&&
+    window.ALEA_SUPABASE_CONFIG?.name==='development');
   if(bootstrap)useAdventureEncounterBootstrap(bootstrap);else await loadCentralData();
   if(embeddedMap)campaignMaps=[embeddedMap];
   const start=()=>Promise.all([loadRuleSkills(),loadRuleMagicRegistry(),loadRuleEffects(),loadRuleProfessions(),loadRuleRaces(),loadRuleArmorRegistry(),loadRuleShields(),loadRuleWeapons(),loadRuleProjectileTypes(),loadRuleWeaponMaterials(),loadRuleCombatFumbles(),loadRuleSocialStands(),embeddedMap?null:loadCampaignMaps(false),window.aleaEquipmentCatalog?.load()]);

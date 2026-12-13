@@ -13,7 +13,7 @@ const bilboState={campaign:'',rows:[],page:0,hasNext:false,category:'all',status
 const bilboStorage=()=>window.gimliMaterialApi;
 const legolas=createLegolas({
  getCampaign:()=>String(centralCampaignId||''),
- isLoggedIn:()=>!window.aleaKandraCombatFrame&&Boolean(activeUser()),
+ isLoggedIn:()=>!window.aleaHostedCombatFrame&&!window.aleaKandraCombatFrame&&Boolean(activeUser()),
  isGM:()=>Boolean(activeUser()?.admin||centralCampaignRole==='gm'),
  query:(path)=>dbJson(path),
  read:async (bucket,path)=>{
@@ -26,7 +26,7 @@ legolas.mount();
 const frodoUi=mountFrodo({
  legolas,
  getCampaign:()=>String(centralCampaignId||''),
- isLoggedIn:()=>!window.aleaKandraCombatFrame&&Boolean(activeUser()),
+ isLoggedIn:()=>!window.aleaHostedCombatFrame&&!window.aleaKandraCombatFrame&&Boolean(activeUser()),
  isGM:()=>Boolean(activeUser()?.admin||centralCampaignRole==='gm'),
  request:(path,options)=>dbJson(path,options),
  isRealtimeConnected:()=>Boolean(window.galadrielMaterialApi?.connected())
@@ -38,7 +38,7 @@ frodoUi.mount();
 const samUi=mountSam({
  legolas,
  getCampaign:()=>String(centralCampaignId||''),
- isLoggedIn:()=>!window.aleaKandraCombatFrame&&Boolean(activeUser()),
+ isLoggedIn:()=>!window.aleaHostedCombatFrame&&!window.aleaKandraCombatFrame&&Boolean(activeUser()),
  isGM:()=>Boolean(activeUser()?.admin||centralCampaignRole==='gm'),
  request:(path,options)=>dbJson(path,options),
  escape:value=>bilboEscape(value)
@@ -48,7 +48,7 @@ const galadrielUi=mountGaladriel({
  legolas,frodoUi,samUi,
  getCampaign:()=>String(centralCampaignId||''),
  getToken:()=>String(supabaseSession?.access_token||''),
- isAuthenticated:()=>!window.aleaKandraCombatFrame&&Boolean(activeUser()&&supabaseSession?.access_token),
+ isAuthenticated:()=>!window.aleaHostedCombatFrame&&!window.aleaKandraCombatFrame&&Boolean(activeUser()&&supabaseSession?.access_token),
  isGM:()=>Boolean(activeUser()?.admin||centralCampaignRole==='gm'),
  verifyVisible:async(id,campaign)=>{
   const results=await dbJson('campaign_materials?campaign_id=eq.'+encodeURIComponent(campaign)+
