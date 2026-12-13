@@ -87,6 +87,16 @@ describe('DEV weapon motion',()=>{
    expect(weaponMotionModel({...a,imageOverridePath:'not-calibrated.webp'},{image_path:bastard},profile,null,url)).toBeNull();
    expect(weaponMotionModel({...a,imageOverridePath:short},{image_path:bastard},profile,null,url).reference).toBe(short);
  });
+ it('uses Astrids actual Dödsbringaren override in her equipped left hand',()=>{
+   const rule={name:'Bastardsvärd',category:'melee',weapon_class:'ovriga_svard'};
+   const run=fixture({art:bastard,rule});
+   const reference='item/66e4fd1b-ccd1-49a5-bbed-2b7264981732/08dae9c5-1c1f-4836-b98a-485ed999181e/d656cb9b-833a-4ac9-a422-1b589dfaec23.webp';
+   run.ctx.combatStartMeleeFx(run.actor,run.target,{...run.weapon,imageOverridePath:reference});
+   expect(run.engineMock.play.mock.calls[0][0]).toMatchObject({
+    reference,mode:'sweep',url:reference,hand:'left'
+   });
+   expect(run.children).toHaveLength(0);
+ });
  it('runs Pixi on ordinary DEV, uses the selected hand and centers, never animates the token',()=>{
    const {ctx,actor,target,weapon,engineMock,handle,children,token}=fixture();
    const fx=ctx.combatStartMeleeFx(actor,target,weapon);
