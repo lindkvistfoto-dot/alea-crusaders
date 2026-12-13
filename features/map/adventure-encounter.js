@@ -1,3 +1,4 @@
+import {combatFeedback} from './combat-feedback.js';
 import {boardDelivery,artDue,refreshCoverage} from './encounter-delivery.js';
 import {gmBattle} from './gm-battle.js';
 import {moveSync} from './kandra-move-sync.js';
@@ -510,6 +511,13 @@ export async function enterEmbeddedEncounter(){
   // The combined RPC is restricted to the isolated trial. Ordinary DEV
   // encounters can overlap the existing viewer-filtered reads instead.
   const responsive=window.ALEA_SUPABASE_CONFIG?.name==='development'&&!fastSignals&&!serverStep;
+  const feedback=responsive&&context.gm?combatFeedback(()=>{
+    if(!context.active||!context.presented||document.hidden||activeCombat?.id!==context.id||
+       activeCombat.campaign_id!==centralCampaignId||!combatCanManage())return null;
+    return {fight:activeCombat,owner:supabaseSession?.user?.id,actions:combatActions,
+      panel:document.getElementById('combatActionPanel')};
+  }):null;
+  if(feedback)window.aleaCombatFeedback=feedback;
   if(duel)window.aleaDuelFrame=true;
   if(tempo)window.aleaTempoFrame=true;
   let confirmedRevision=0,lastMotion=0;
@@ -565,6 +573,7 @@ export async function enterEmbeddedEncounter(){
     window.parent.dispatchEvent(new window.parent.CustomEvent('alea-encounter-health',{detail}));
   }
   function stopHealth(){
+    feedback?.stop();
     clearTimeout(decisionTimer);decisionTimer=null;recovery?.stop();viewer?.stop();nearby?.clear();edgeRequest++;
     window.aleaTempoIdentities?.clear();presentation?.cancel();receipts?.clear();
     generation++;reports.board(false);clearInterval(healthTimer);clearTimeout(retryTimer);reports.fail();
@@ -715,7 +724,7 @@ export async function enterEmbeddedEncounter(){
   }
   const playerReads=rounds&&!context.gm?roundBoardReads(()=>turns.revision):null;
   const turns=installPlayerTurns(context,rpc,{
-    waitingForBoard:playerReads?.waiting,stateSignal:recovery?.signal,
+    quickFeedback:responsive,waitingForBoard:playerReads?.waiting,stateSignal:recovery?.signal,
     // In the round trial a stationary turn need not compute movement
     // edges. Hover/focus still prefetches, and a direct tap reads on demand.
     warm:nearby&&!rounds?()=>requestAnimationFrame(warmNearby):null,
