@@ -3,6 +3,8 @@ import '../../src/styles/weapon-motion-preview.css';
 const WIDTH=480, HEIGHT=230, ORIGIN=[135,135], TAU=Math.PI*2;
 const MOTIONS={sweep:'Svep',thrust:'Stöt',projectile:'Projektil'};
 const hints=Object.freeze({
+ // Astrid's equipped Dödsbringaren override (720 × 900), not the master sword.
+ 'd656cb9b-833a-4ac9-a422-1b589dfaec23.webp':{grip:[.835,.178],tip:[.060,.988]},
  // Verified 900 px DEV catalogue art: grip mid-point to blade tip.
  'c000389b-68f2-4148-b1c5-577571941666.webp':{grip:[.853,.144],tip:[.042,.988]},
  'c227ddb4-478f-401e-84eb-fe00ec8ff5cb.webp':{grip:[.837,.170],tip:[.070,.985]},
