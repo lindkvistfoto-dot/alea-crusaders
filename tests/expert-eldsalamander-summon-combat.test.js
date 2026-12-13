@@ -130,3 +130,20 @@ describe('Eldsalamander – SL creates creature after Expert summon',()=>{
   expect(x.api.html()).toBe('');
  });
 });
+
+it.each([1,5])('counts the casting round and starts at half movement for S=%i',async rounds=>{
+ const x=setup({aleaElementals:{duration:()=>({rounds})},combatSpellDurationRounds:()=>99});
+ x.combatActions[0].result.cast_round=4;
+ await x.api.create('spell-1');
+ expect(x.combatants.at(-1)).toMatchObject({movement_remaining:5,movement_max:10,
+  state:{in_reserve:true,summon_first_round:4,summon_last_round:4+rounds-1,effect_grade:3}});
+});
+it('never creates an expired summon or falls back to EG for a missing school',async()=>{
+ for(const duration of [{rounds:1},{error:'Skolvärde saknas för Elementarmagi'}]){
+  const x=setup({aleaElementals:{duration:()=>duration},combatSpellDurationRounds:()=>99});
+  x.env.activeCombat.round_number=5;
+  expect(await x.api.create('spell-1')).toBe(false);
+  expect(x.writes).toHaveLength(0);
+  expect(x.alerts[0]).toMatch(/löpt ut|Elementarmagi/);
+ }
+});

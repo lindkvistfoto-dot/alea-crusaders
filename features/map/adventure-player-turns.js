@@ -60,6 +60,8 @@ function playerHandlers(send,serverStep=false,shortRoutes=false,draft=null){
       const data=current(id)?.source_data;
       if(data?.action_key!=='spell_cast')return select(id,'spell_cast');
       if(!data.spell_prepared){combatActionMenuId=id;combatActionMenuKind='magic';renderCombat();return;}
+      const missing=globalThis.aleaElementals?.duration(combatants.find(a=>a.id===id),current(id))?.error;
+      if(missing){alert(missing);return;}
       if(!data.casting_spell)return send(id,{kind:'prepare'});
       if(data.magic_binding?.code==='spell_oppna'){
         const action=current(id),actor=combatants.find(a=>a.id===id);
