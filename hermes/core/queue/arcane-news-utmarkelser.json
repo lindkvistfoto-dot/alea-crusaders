@@ -1,0 +1,13 @@
+{
+  "schema": 3,
+  "label": "arcane-news-utmarkelser",
+  "target": {
+    "kind": "profile",
+    "profile_id": "unrestricted-system",
+    "id": "arcane-news-utmarkelser"
+  },
+  "drive_file_id": "1hDRNd1Zs76DJ97cezIJ1rXNAi08no_WJ",
+  "archive_file_id": "1aZ7sEpjEmFE5k2e860id66V_vtgabrWt",
+  "source_sha256": "32fb9254a4951129984627d86a99a141fb627926c7c9e2cfed4f89a3e856b3e5"
+}
+
