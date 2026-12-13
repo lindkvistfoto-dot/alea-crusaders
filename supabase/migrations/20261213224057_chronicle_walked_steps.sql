@@ -79,8 +79,9 @@ begin
  ('public.haj_move_combatant(uuid,integer,integer,numeric,jsonb)',
   $old$ RETURN jsonb_build_object('id',p_combatant_id,$old$,
   $new$ IF v_actor.source_type='character' AND NOT v_flight THEN
-  PERFORM private.chronicle_walk(v_actor.campaign_id,v_actor.walk_session,v_actor.combat_id,v_actor.walk_map,
-    v_actor.current_round,p_combatant_id,v_actor.source_id,v_index);
+  PERFORM private.chronicle_walk(i.campaign_id,i.session_id,i.id,i.map_id,v_actor.current_round,
+    p_combatant_id,v_actor.source_id,v_index)
+    FROM public.combat_instances i WHERE i.id=v_actor.combat_id;
  END IF;
  RETURN jsonb_build_object('id',p_combatant_id,$new$),
  ('public.command_adventure_hex(uuid,uuid,integer,text,jsonb)',
