@@ -10,6 +10,9 @@ const hints=Object.freeze({
  'eca455e5-3685-4f0b-b7a9-e2c0c0e6c315.webp':{grip:[.848,.167],tip:[.022,.968],edge:-1},
  'cc441df1-4137-4351-b477-69f0df42f303.webp':{grip:[.913,.093],tip:[.012,.981],edge:-1},
  '3db4c7b7-99fc-4e65-b75f-c6906d82ef93.webp':{grip:[.917,.125],tip:[.009,.99],edge:-1},
+ // Near-combat spears: actual shaft and tip positions on their 900 px cutouts.
+ '10503f15-48f7-4b6e-b5e6-9652bf756b22.webp':{grip:[.461,.557],tip:[.984,.019],hexThrust:true},
+ '090c6c61-c8f2-47b7-b3a2-c558a829de60.webp':{grip:[.410,.625],tip:[.986,.012],hexThrust:true},
  'e74d6a89-f895-4877-93c4-b832484ebb16.webp':{grip:[.218,.767],tip:[.813,.137],edge:1,head:true},
  '01b381d4-359e-4aac-a048-7cf89c2fc505.webp':{grip:[.223,.754],tip:[.740,.165],edge:1,head:true}
 });
