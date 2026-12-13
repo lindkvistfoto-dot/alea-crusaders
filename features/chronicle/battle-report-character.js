@@ -48,7 +48,8 @@ function info(person,scope){
     records.append(node('h4','','Personliga rekord'),measures([
       ['Hårdaste träff',s?.maxHit!=null?s.maxHit+' KP':null],
       ['Mest skada i en strid',s?.maxBattleDamage!=null?s.maxBattleDamage+' KP':null],
-      ['Flest nedkämpade i en strid',s?.maxBattleDefeats]
+      ['Flest nedkämpade i en strid',s?.maxBattleDefeats],
+      ['Gångna hexsteg',s?.steps??'Inte registrerat']
     ]));
     const rankings=node('div','rankings');
     rankings.append(node('h4','','Mest använda i karriären'),rankList('Vapen',s?.weapons),rankList('Besvärjelser',s?.spellsUsed));
@@ -57,7 +58,7 @@ function info(person,scope){
     body.append(measures([
       ['Träffar / attacker',s?.evidence?s.hits+' / '+s.attacks:null],
       ['Pareringar',s?.evidence?s.parries:null],['Nedkämpade',s?.evidence?s.defeats:null],
-      ['Steg',null],['Besvärjelser',s?.evidence?s.spells:null],
+      ['Steg',s?.steps??'Inte registrerat'],['Besvärjelser',s?.evidence?s.spells:null],
       ['Skada given (KP)',s?.evidence?s.damageGiven:null],['Skada mottagen (KP)',s?.evidence?s.damageTaken:null]
     ]));
     if(scope===1){
@@ -67,10 +68,11 @@ function info(person,scope){
       body.append(awards);
     }
   }
+  body.append(node('p','muted','Steg räknas från när loggningen infördes.'));
   body.append(node('p','muted',!s?.evidence?'Ingen verifierad stridsstatistik för den här perioden.':
     scope===2?'Avslutade, synliga strider i den här kampanjen. Skada avser förlorade KP.':
-    scope===1?'Baserat på avslutade, synliga strider i spelmötet. Steg saknar säkert underlag.':
-    'Baserat på stridens delade logg. Steg saknar säkert underlag.'));
+    scope===1?'Baserat på avslutade, synliga strider i spelmötet.':
+    'Baserat på stridens delade logg.'));
   return body;
 }
 
