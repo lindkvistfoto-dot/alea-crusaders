@@ -246,3 +246,13 @@ it('expires S=1 before the next initiative, only once',async()=>{
    .toMatchObject({status:'removed',state:{summon_expired:true}});
  expect((await db.query("select * from combat_log where event_type='summon_expired'")).rows).toHaveLength(1);
 });
+
+for(const [scenario,description] of [
+ ['journey','plays two rounds through the GM runtime and PostgreSQL, including a player-controlled summon'],
+ ['compare','preserves initiative, logs and movement with 3 instead of 18 writes and rejects stale or invalid rolls']
+])it(description,async()=>{
+ const {prepareRounds}=await import('./fixtures/dev-round-journey.mjs');
+ await db.exec('begin');
+ try{const tests=await prepareRounds({db,sql,id,fight,hero,gm,player,other,pet,enemy,call});await tests[scenario]()}
+ finally{await db.exec('rollback')}
+},20000);

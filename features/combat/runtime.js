@@ -3429,6 +3429,37 @@ function combatCanEndTurn(combatant){
  return !!combatant&&(combatCanManage()||globalThis.aleaPlayerTurns?.can(combatant))&&combatIsActiveTurn(combatant)&&activeCombat?.status==='active'&&(!combatIsMovementPlanning(combatant)||combatCannotMove(combatant))&&!combatPendingParryOpportunity()&&!combatPendingAntimagic()
 }
 let combatRoundClosePrompt=false;
+function combatRoundPending(){
+ return !!window.aleaRoundTransition&&activeCombat?.status==='active'&&activeCombat.round_number>1&&
+  activeCombat.phase==='initiative'&&activeCombat.initiative?.status==='pending'&&
+  activeCombat.active_actor_id===null&&activeCombat.active_responder_id===null
+}
+function combatSaveRoundInitiative(transition,round){
+ // Build on copies so an unconfirmed receipt cannot change local ranks.
+ return transition.finish(round,combatants,combatBuildInitiative(combatants.map(row=>({...row})),
+  new Map(),combatInitiativeColors(combatants.filter(combatInitiativeEligible))))
+}
+async function combatResumeInitiative(){
+ if(!combatCanManage()||combatRoundClosePrompt||!combatRoundPending())return;
+ const {id,round_number:round}=activeCombat;
+ const previous=activeCombat;
+ combatRoundClosePrompt=true;
+ try{
+  // After a disconnect a fresh board may already contain the winning roll.
+  // Never reuse a retained board, replay turn_end or advance another round.
+  await loadActiveCombat(id);
+  if(activeCombat===previous)throw Error('Kunde inte hämta aktuellt initiativ.');
+  if(activeCombat?.id!==id||activeCombat.round_number!==round||!combatRoundPending()||!combatCanManage())return;
+  await combatSaveRoundInitiative(window.aleaRoundTransition,round);
+  await loadActiveCombat(id);
+ }catch(error){
+  if(activeCombat?.id===id)await loadActiveCombat(id).catch(()=>{});
+  if(combatRoundPending())alert('Kunde inte bekräfta initiativet. '+error.message);
+ }finally{
+  combatRoundClosePrompt=false;
+  if(combatRoundPending())renderCombat();
+ }
+}
 async function endCombatTurn(event,combatantId){
  event?.stopPropagation?.();
  const actor=combatActiveActor();
@@ -3472,25 +3503,31 @@ async function endCombatTurn(event,combatantId){
     if(activeCombat?.id!==combatId||activeCombat.round_number!==currentRound||
        activeCombat.status!=='active'||activeCombat.active_actor_id!==actor.id)return;
    }
-   await Promise.all((combatants||[]).filter(combatInitiativeEligible).map(row=>dbJson('combatants?id=eq.'+encodeURIComponent(row.id),{
-    method:'PATCH',headers:{'Prefer':'return=minimal'},
-    body:JSON.stringify({movement_remaining:combatMovementMaximum(row),updated_at:new Date().toISOString()})
-   })));
-   const pendingInitiative={formula:'SMI+1T10',status:'pending',rolled_at:null,order:[],results:[]};
-   await dbJson('combat_instances?id=eq.'+encodeURIComponent(combatId),{
-    method:'PATCH',headers:{'Prefer':'return=minimal'},
-    body:JSON.stringify({
-     active_actor_id:null,active_responder_id:null,round_number:round,phase:'initiative',
-     initiative:pendingInitiative,updated_at:new Date().toISOString()
-    })
-   });
+   const transition=window.aleaRoundTransition;
+   const grouped=transition&&await transition.begin(activeCombat,actor.id);
+   if(!grouped){
+    await Promise.all((combatants||[]).filter(combatInitiativeEligible).map(row=>dbJson('combatants?id=eq.'+encodeURIComponent(row.id),{
+     method:'PATCH',headers:{'Prefer':'return=minimal'},
+     body:JSON.stringify({movement_remaining:combatMovementMaximum(row),updated_at:new Date().toISOString()})
+    })));
+    const pendingInitiative={formula:'SMI+1T10',status:'pending',rolled_at:null,order:[],results:[]};
+    await dbJson('combat_instances?id=eq.'+encodeURIComponent(combatId),{
+     method:'PATCH',headers:{'Prefer':'return=minimal'},
+     body:JSON.stringify({
+      active_actor_id:null,active_responder_id:null,round_number:round,phase:'initiative',
+      initiative:pendingInitiative,updated_at:new Date().toISOString()
+     })
+    });
+   }
    const gmStepBoard=window.aleaTempoFrame?await window.aleaReadRouteBoard?.(activeCombat,'initiative'):null;
    await loadActiveCombat(combatId,{gmStepBoard:gmStepBoard??null});
-   if(window.aleaTempoFrame&&(activeCombat?.id!==combatId||activeCombat.status!=='active'||
+   if((grouped||window.aleaTempoFrame)&&(activeCombat?.id!==combatId||activeCombat.status!=='active'||
       activeCombat.round_number!==round||activeCombat.phase!=='initiative'||activeCombat.initiative?.status!=='pending'||
       activeCombat.active_actor_id!==null||activeCombat.active_responder_id!==null))
     throw Error('Ronden har ändrats. Kontrollera initiativet.');
-   const advanced=gmStepBoard&&undoSnapshot
+   const advanced=grouped
+    ?await combatSaveRoundInitiative(transition,round)
+    :gmStepBoard&&undoSnapshot
     ?await combatRollAndApplyInitiative(combatId,{roundNumber:round,previousTurn:undoSnapshot})
     :await combatRollAndApplyInitiative(combatId,{roundNumber:round});
    await loadActiveCombat(combatId);
@@ -3508,9 +3545,19 @@ async function endCombatTurn(event,combatantId){
   }else await loadActiveCombat(combatId);
   try{await window.combatUndoAfterTurnAdvanced?.(undoSnapshot)}catch(undoError){console.warn('Kunde inte uppdatera ångra-checkpoint efter turbyte',undoError)}
  }catch(error){
+  // A lost receipt may mean the server already advanced. Reconcile once
+  // without rolling again or replaying the previous turn.
+  if(newRound&&window.aleaRoundTransition&&activeCombat?.id===combatId){
+   try{await loadActiveCombat(combatId)}catch(readError){console.warn('Kunde inte läsa om ronden',readError)}
+  }
   console.error('Kunde inte avsluta draget',error);
   alert('Kunde inte avsluta draget: '+(error?.message||error))
- }finally{if(closing)combatRoundClosePrompt=false}
+ }finally{
+  if(closing){
+   combatRoundClosePrompt=false;
+   if(combatRoundPending())renderCombat();
+  }
+ }
 }
 async function loadActiveCombat(combatId=null,{preserveSelectedTarget=false,gmStepBoard=undefined}={}){
  // For the isolated DEV encounter only, read all GM relations together
@@ -7630,7 +7677,9 @@ function combatTurnPanelHtml(){
  '</div>';
  if(!actor){
   return '<div class="combat-topbar combat-turn-panel">'+combatOrnateFrameCorners+combatRoundArtLayer+head+
-   '<div class="combat-turn-actor empty"><span>Inväntar aktiv kombatant…</span></div>'+
+   '<div class="combat-turn-actor empty">'+(canManage&&!combatRoundClosePrompt&&combatRoundPending()
+    ?'<button class="btn" type="button" onclick="combatResumeInitiative()">Fortsätt med initiativ</button>'
+    :'<span>Inväntar aktiv kombatant…</span>')+'</div>'+
   '</div>'
  }
  const defeated=actor.status==='dead';

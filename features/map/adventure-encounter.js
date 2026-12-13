@@ -1,3 +1,4 @@
+import {createRoundTransition} from './round-transition.js';
 import {createMeleeDecision} from './melee-decision.js';
 import {combatRollPublisher} from './combat-roll-publisher.js';
 import {combatFeedback} from './combat-feedback.js';
@@ -829,6 +830,7 @@ export async function enterEmbeddedEncounter(){
     // Preserve roll order without delaying the authoritative game action.
     if(responsive){
       window.aleaBatchCombatAudio=()=>context.active;
+      window.aleaRoundTransition=createRoundTransition(context,rpc);
       window.aleaMeleeDecision=createMeleeDecision(context,rpc,()=>activeCombat);
       window.aleaCombatErf=async(id,group,key,reason,{amount})=>{
         try{

@@ -23,7 +23,7 @@ export async function compareCombatPanels(browser,origin,output){
         status:'active',phase:'movement',round_number:1,settings:{rows:embedded?30:10,origin:embedded?'adventure':'reference'}};
       if(separate)fight.settings.position_scope='battle';
       const actors=starts.map(([name,q,r,maximum],i)=>({
-        id:randomUUID(),combat_id:fight.id,source_id:randomUUID(),source_instance_key:randomUUID(),name_snapshot:name,
+        id:randomUUID(),updated_at:new Date().toISOString(),combat_id:fight.id,source_id:randomUUID(),source_instance_key:randomUUID(),name_snapshot:name,
         source_type:i<3?'character':'monster',side:i<3?'heroes':'enemies',visible_to_players:true,status:'active',
         current_kp:18,max_kp:18,current_psy:16,max_psy:16,sort_order:i,q,r,movement_max:maximum,
         movement_remaining:i===0?10:maximum,state:{initiative_rank:i+1,smi:12}
@@ -31,7 +31,7 @@ export async function compareCombatPanels(browser,origin,output){
       const hero=actors[0];
       fight.active_actor_id=hero.id;
       const actions=[],moves=[],log=[];
-      let grouped=0,fallbackRosters=0;
+      let grouped=0,fallbackRosters=0,transitions=0;
       const reads=[];
       await ctx.exposeFunction('encounterTransport',(key,opts={})=>{
         const [table,query]=key.split('?'),params=new URLSearchParams(query);
@@ -73,6 +73,33 @@ export async function compareCombatPanels(browser,origin,output){
             assert.ok(params.get('source_instance_key')?.startsWith('in.('));
           }
           return gm?actors:actors.filter(a=>a.visible_to_players);
+        }
+        if(table==='rpc/dev_round_transition'){
+          assert.ok(gm&&embedded);
+          assert.equal(payload.p_fight,fight.id);
+          assert.equal(payload.p_round,fight.round_number);
+          assert.equal(payload.p_actor,fight.active_actor_id);
+          transitions++;
+          const initiative=payload.p_initiative;
+          if(!initiative){
+            assert.equal(fight.phase,'movement');
+            for(const a of actors)a.movement_remaining=a.movement_max;
+            Object.assign(fight,{round_number:fight.round_number+1,phase:'initiative',initiative:{status:'pending',order:[]},
+              active_actor_id:null,active_responder_id:null});
+          }else{
+            assert.equal(fight.phase,'initiative');
+            assert.deepEqual(payload.p_roster,Object.fromEntries(actors.map(a=>[a.id,a.updated_at])));
+            assert.equal(initiative.results.length,actors.length);
+            for(const result of initiative.results){
+              const a=actors.find(a=>a.id===result.combatant_id);
+              a.sort_order=result.rank-1;
+              Object.assign(a.state,{initiative_rank:result.rank,initiative_total:result.total,initiative_roll:result.die});
+              log.push({id:randomUUID(),combat_id:fight.id,round_number:fight.round_number,phase:'initiative',
+                event_type:'initiative',actor_id:a.id,details:result,player_visible:true,message:a.name_snapshot});
+            }
+            Object.assign(fight,{phase:'movement',initiative,active_actor_id:initiative.order[0]});
+          }
+          return {id:fight.id,round:fight.round_number,phase:fight.phase,actor:fight.active_actor_id,order:fight.initiative.order};
         }
         if(table==='rpc/dev_melee_decision'){
           assert.ok(gm&&embedded);
@@ -231,6 +258,8 @@ export async function compareCombatPanels(browser,origin,output){
       }
       if(separate)assert.equal(grouped,10+actors.length-1,'one grouped read per step and same-round handoff');
       assert.equal(fight.round_number,2);
+      assert.equal(transitions,await frame.evaluate(()=>window.aleaRoundTransition?2:0));
+      assert.equal(log.filter(row=>row.event_type==='initiative').length,7);
       assert.equal(hero.movement_remaining,18);
       assert.equal(log.filter(row=>row.event_type==='turn_end').length,7);
       // Independent melee checkpoint after the round reset, with the same
@@ -291,6 +320,19 @@ export async function compareCombatPanels(browser,origin,output){
         .some(option=>option.kind==='shield'),hero.id);
       assert.equal(shieldAvailable,false,'a broken shield is not offered again after reload');
 
+      if(separate&&transitions===2){
+        // Reopening between the two receipts should offer a GM-only resume.
+        Object.assign(fight,{phase:'initiative',active_actor_id:null,active_responder_id:null,
+          round_number:3,initiative:{status:'pending',order:[],results:[]}});
+        await frame.evaluate(id=>loadActiveCombat(id),fight.id);
+        const resume=frame.getByRole('button',{name:'Fortsätt med initiativ'});
+        await resume.click({timeout:5000});
+        await frame.waitForFunction(()=>activeCombat?.phase==='movement'&&activeCombat.round_number===3);
+        assert.equal(transitions,3);
+        assert.equal(log.filter(row=>row.event_type==='turn_end').length,7);
+        assert.equal(log.filter(row=>row.event_type==='initiative').length,14);
+        assert.equal(await resume.count(),0);
+      }
       await frame.locator('#combatBody .slcb-toggle').click();
       await frame.locator('#combatBody .combat-stop-btn').click();
       await frame.locator('#appConfirmOk').click();
