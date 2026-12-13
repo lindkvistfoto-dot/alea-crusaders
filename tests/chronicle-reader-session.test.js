@@ -89,7 +89,7 @@ test('open person art is discarded when refreshed roster no longer authorizes it
 test.each([
   ['morkervag','846e8089-24da-4825-af34-32903117152a','2026-12-10'],
   ['antimagi','qa-2','2027-01-09'],
-])('%s uses the decoded cutout in the square lead without flashing an icon', async (key,campaign,date) => {
+])('%s uses the decoded full illustration in the square lead without showing a cutout', async (key,campaign,date) => {
   vi.resetModules();
   vi.useFakeTimers({toFake:['Date']});
   vi.setSystemTime(new Date(date+'T12:00:00Z'));
@@ -125,12 +125,15 @@ test.each([
   try {
     await import('../features/home/chronicle.js');
     expect(grid.cards[0].dataset.newsLead).toBe(key);
-    const image=grid.cards[0].children[0];
-    await vi.waitFor(()=>expect(artFor).toHaveBeenCalledWith(spells.find(s => s.spell_key === key),'cutout'));
+    const art=grid.cards[0].children[0];
+    expect(art.className).toBe('chronicle-rule-lead-art');
+    const image=art.children[0];
+    await vi.waitFor(()=>expect(artFor).toHaveBeenCalledWith(spells.find(s => s.spell_key === key),'illustration'));
     expect(image.hidden).toBe(true);
     expect(image.src).toBeUndefined();
     finishDecode();
-    await vi.waitFor(()=>expect(image.src).toBe('https://dev.example/cutout.webp'));
+    await vi.waitFor(()=>expect(image.src).toBe('https://dev.example/illustration.webp'));
+    expect(artFor).not.toHaveBeenCalledWith(spells.find(s => s.spell_key === key),'cutout');
     expect(image.hidden).toBe(false);
   } finally {vi.unstubAllGlobals();vi.useRealTimers();}
 });
