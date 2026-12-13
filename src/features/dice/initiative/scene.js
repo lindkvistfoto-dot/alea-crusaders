@@ -228,13 +228,14 @@ export function createScene(canvas,round,entries,still){
    halo(x,y,r*1.35,color,.13);
   }
 
+  const orderStart=2.52,orderTransition=.48,numberThreshold=.57;
   function row(i,t,index){
     const o=entries[i], {x,y,scale}=positions[i];
     const start=ss((t-.155-(i%3)*.035-Math.floor(i/3)*.035)/.235);
     if(start===0)return;
     const measure=ss((t-1.76)/.22);
-    const progress=ss((t-2.52-index*.15/count)/.48);
-    const fading=1-ss(progress/.4),fade=ss((progress-.57)/.43);
+    const progress=ss((t-orderStart-index*.15/count)/orderTransition);
+    const fading=1-ss(progress/.4),fade=ss((progress-numberThreshold)/(1-numberThreshold));
     const winner=index===0&&t>land;
     const title=winner?'#fff0c1':'#fff0d4';
     const startY=y+30*(1-start);
@@ -314,5 +315,6 @@ export function createScene(canvas,round,entries,still){
       flare(170+740*ease(u),231,110,Math.sin(u*Math.PI)*.78);
     }
     if(dice)try{dice.render();}catch{dice=null;release();stage.dataset.renderer='fallback';}
+    return ss((t-orderStart)/orderTransition)>numberThreshold;
   };
 }

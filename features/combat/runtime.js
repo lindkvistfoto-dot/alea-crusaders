@@ -6376,13 +6376,14 @@ function combatVisibleLogText(row,actors,gm){
  if(row.event_type==='spell_healing_applied')return message.replace(/\s*\(\d+ → \d+ \/ \d+\)$/,'');
  return row.phase==='damage'?message.replace(/ · KP \d+ → \d+(?= · |$)/,''):message
 }
-function combatantCard(c,index=0){
+function combatantCard(c,index=0,initiativeDisplay=null){
  const roleClass=c.source_type==='character'?'player-row':c.source_type==='npc'?'npc-row':'enemy-row';
- const selected=combatSelectedTargetId===c.id?' selected':'',turn=combatIsActiveTurn(c)?' active-turn':'',attack=combatCurrentAttackTargets().has(String(c.id))?' attack-target':'';
+ const selected=combatSelectedTargetId===c.id?' selected':'',turn=!initiativeDisplay&&combatIsActiveTurn(c)?' active-turn':'',attack=combatCurrentAttackTargets().has(String(c.id))?' attack-target':'';
  const defeated=c.status==='dead',kp=(c.current_kp==null?'—':c.current_kp)+(c.max_kp==null?'':'/'+c.max_kp);
  const psy=(c.current_psy==null?'—':c.current_psy)+(c.max_psy==null?'':'/'+c.max_psy);
  const remaining=combatMovementBudget(c),maximum=combatMovementMaximum(c);
- const rank=combatNumber(c.state?.initiative_rank,null),total=combatNumber(c.state?.initiative_total,null),die=combatNumber(c.state?.initiative_roll,null),smi=combatNumber(c.state?.smi,null);
+ const initiative=initiativeDisplay||c.state;
+ const rank=combatNumber(initiative?.initiative_rank,null),total=combatNumber(initiative?.initiative_total,null),die=combatNumber(initiative?.initiative_roll,null),smi=combatNumber(initiative?.smi,null);
  const order=rank!=null&&c.visible_to_players!==false?rank:'—';
  const initiativeLabel=c.visible_to_players===false?'Dold · ingen tur':'Nästa initiativ';
  const roleLabel=c.source_type==='character'?'Spelare':c.source_type==='npc'?'SLP':c.source_type==='monster'?'Monster':'Fiende';
@@ -6405,6 +6406,24 @@ function combatantCard(c,index=0){
   '</div>'+
   (defeated?combatDefeatedInitiativeHtml():'<div class="combat-row-init"><b>'+(total!=null?total:'—')+'</b>'+(smi!=null&&die!=null?'<small>SMI '+smi+' + '+die+'</small>':'<small>'+initiativeLabel+'</small>')+'</div>')+
  '</div>'
+}
+
+// The normal render and the incremental duel render must use the same presentation.
+function combatParticipantListHtml(gm){
+ const actors=combatants.filter(c=>combatIndicatorActorVisible(c,gm));
+ const presented=window.aleaInitiativeSidebar?.(activeCombat,actors);
+ const rank=a=>a.visible_to_players===false?Infinity:(a.state?.initiative_rank??Infinity);
+ const rows=presented?.rows||actors.sort((a,b)=>rank(a)-rank(b)).map(actor=>({actor}));
+ const status=presented?.label?'<div class="combat-target-note">'+presented.label+'</div>':'';
+ return status+(rows.length?rows.map(({actor,initiative},i)=>combatantCard(actor,i,initiative)).join(''):
+  '<div class="combat-target-body"><div class="combat-target-note">Inga synliga deltagare ännu.</div></div>');
+}
+function combatRefreshInitiativeSidebar(){
+ const list=document.querySelector('#combatBody .combat-shell-live .combat-participant-list');
+ if(!list)return;
+ const focused=list.contains(document.activeElement)?document.activeElement?.closest('[data-combatant-id]')?.dataset.combatantId:null;
+ list.innerHTML=combatParticipantListHtml(combatCanManage());
+ if(focused)list.querySelector('[data-combatant-id="'+CSS.escape(focused)+'"]')?.focus({preventScroll:true});
 }
 
 /* Kombatantdetaljer: klick öppnar popup när ingen attack/besvärjelse väntar på mål. */
@@ -8682,11 +8701,8 @@ function renderCombat(){
   renderCombatGmControls();return;
  }
  const gm=combatCanManage();
- let displayedCombatants=combatants.filter(c=>combatIndicatorActorVisible(c,gm))
-  .sort((a,b)=>(a.visible_to_players===false?Infinity:(a.state?.initiative_rank??Infinity))-
-    (b.visible_to_players===false?Infinity:(b.state?.initiative_rank??Infinity)));
- if(displayedCombatants.some(c=>c.status==='dead'))combatLoadDefeatedArt();
-  let participantHtml=displayedCombatants.length?displayedCombatants.map((c,index)=>combatantCard(c,index)).join(''):'<div class="combat-target-body"><div class="combat-target-note">Inga synliga deltagare ännu.</div></div>';
+ if(combatants.some(c=>c.status==='dead'&&combatIndicatorActorVisible(c,gm)))combatLoadDefeatedArt();
+ const participantHtml=combatParticipantListHtml(gm);
  let logHtml=combatLogRows.map(x=>{
   const message=combatVisibleLogText(x,combatants,gm);
   return message==null?'':'<div class="combat-log-row"><span class="combat-log-phase">'+escAttr(combatPhaseLabel(x.phase))+'</span>'+escAttr(message)+'</div>'

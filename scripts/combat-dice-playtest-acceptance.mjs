@@ -34,6 +34,18 @@ try{
    assert.equal(commits,1);
    await player.frame.evaluate(()=>loadActiveCombat());
    const stage='#combatRecordedInitiativeDice';
+   const readList=frame=>frame.evaluate(()=>({
+    label:document.querySelector('.combat-participant-list .combat-target-note')?.textContent,
+    rows:[...document.querySelectorAll('.combat-participant-list .combatant-card')].map(row=>[
+     row.querySelector('.combatant-name-text').textContent,row.querySelector('.combat-order-number').textContent,
+     row.querySelector('.combat-row-init b')?.textContent
+    ]), announced:document.querySelector('#combatRecordedInitiativeDice')?.textContent
+   }));
+   const waitForWinner=(frame,name)=>frame.waitForFunction(name=>{
+    const row=document.querySelector('.combat-participant-list .combatant-card');
+    return row?.querySelector('.combatant-name-text').textContent===name&&
+     row.querySelector('.combat-order-number').textContent==='1';
+   },name);
    await Promise.all([gm,player].map(async role=>{
     const overlay=role.frame.locator(stage+'.painted');
     await overlay.locator('canvas.arcane-initiative-dice').waitFor({state:'visible',timeout:4300});
@@ -46,7 +58,10 @@ try{
     assert.deepEqual(result.colors,expectedColors);
     assert.equal(result.busy,false);
     assert.equal(result.initiative,1);
-    assert.match(result.summary,/1\. Skelettvakt .*T10 10 = 20.*2\. Astrid .*T10 5 = 15/);
+    assert.equal(result.summary,'Slår initiativ …');
+    const before=await readList(role.frame);
+    assert.equal(before.label,'Slår initiativ …');
+    assert.deepEqual(before.rows.slice(0,2),[['Astrid','—','—'],['Skelettvakt','—','—']]);
     assert.doesNotMatch(result.summary,/Dolt skelett/);
     assert.equal(await overlay.evaluate(el=>getComputedStyle(el).pointerEvents),'none');
    }));
@@ -59,6 +74,8 @@ try{
    assert.equal(await player.frame.locator(stage).count(),0);
    await player.frame.evaluate(()=>loadActiveCombat());
    assert.equal(await player.frame.locator(stage).count(),0);
+   await Promise.all([gm,player].map(role=>waitForWinner(role.frame,'Skelettvakt')));
+   assert.match(await gm.frame.locator(stage).textContent(),/1\. Skelettvakt .*T10 10 = 20.*2\. Astrid .*T10 5 = 15/);
    await gm.frame.locator(stage).waitFor({state:'detached'});
    const colored=await gm.frame.evaluate(async()=>{
     const [hero,foe]=combatants;
@@ -141,20 +158,23 @@ try{
    assert.deepEqual(encounter.initiative.results.map(result=>result.die),[9,8]);
    assert.equal(await gm.frame.evaluate(()=>window.__tens),2);
    assert.equal(await gm.frame.evaluate(()=>window.__randomCalls),0);
-   await player.page.emulateMedia({reducedMotion:'reduce'});
+   const winner=actors.find(a=>a.id===encounter.active_actor_id).name_snapshot;
+   assert.equal(winner,'Astrid','fixture must reverse the round order');
    await player.frame.evaluate(()=>loadActiveCombat());
-   await player.frame.locator(stage+'.painted[data-renderer="fallback"]').waitFor({state:'visible'});
-   assert.equal(await player.frame.locator('canvas.arcane-initiative-dice').count(),0);
    for(const role of [gm,player]){
-    const summary=await role.frame.locator(stage).textContent({timeout:3000});
-    assert.match(summary,/Stridsrunda 2.*T10 9 = 19.*T10 8 = 18/);
-    assert.doesNotMatch(summary,/Dolt skelett/);
+    const held=await readList(role.frame);
+    assert.equal(held.label,'Föregående runda');
+    assert.deepEqual(held.rows.slice(0,2),[['Skelettvakt','1','20'],['Astrid','2','15']]);
+    assert.equal(held.announced,'Slår initiativ …');
     assert.equal(await role.frame.evaluate(()=>combatDiceBusy),false);
    }
+   await player.frame.evaluate(()=>document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})));
+   await waitForWinner(player.frame,'Astrid');
    const before=encounter.active_actor_id;
    await endButton.click();
    await gm.frame.waitForFunction(id=>activeCombat?.active_actor_id&&activeCombat.active_actor_id!==id,before);
    assert.equal(await gm.frame.locator(stage).count(),0);
+   await waitForWinner(gm.frame,'Astrid');
    assert.equal(encounter.round_number,2);
    assert.equal(await gm.frame.evaluate(()=>window.__tens),2);
    // Reuse the same renderer with a larger party, including an allied SLP.
@@ -175,7 +195,13 @@ try{
    await gm.frame.evaluate(()=>loadActiveCombat());
    const crowd=gm.frame.locator(stage+'.painted[data-renderer="threejs"]');
    await crowd.waitFor({state:'visible'});
+   await gm.frame.waitForFunction(()=>document.querySelector('#combatRecordedInitiativeDice span')?.textContent.includes('6. Väktare'));
    assert.match(await crowd.textContent(),/6\. Väktare \(SLP\) · SMI 10 \+ T10 5 = 15/);
+   await player.page.emulateMedia({reducedMotion:'reduce'});
+   await player.frame.evaluate(()=>loadActiveCombat());
+   await player.frame.locator(stage+'.painted[data-renderer="fallback"]').waitFor({state:'visible'});
+   assert.equal(await player.frame.locator('canvas.arcane-initiative-dice').count(),0);
+   assert.doesNotMatch(await player.frame.locator(stage).textContent(),/Dolt skelett/);
    assert.deepEqual(await gm.frame.evaluate(()=>[...window.__drawnInitiativeColors].sort()),['#0b3522','#102e52','#641b1d']);
    if(process.env.ALEA_CAPTURE){
     await gm.page.waitForTimeout(410);
