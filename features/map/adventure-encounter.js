@@ -205,6 +205,18 @@ function encounterActors(figures,sources,pool){
 }
 
 let mounted;
+// In the host only, scope optional reads to a verified, visible DEV encounter.
+// Report, pause, failure and account changes immediately restore normal polling.
+if(window.parent===window&&window.ALEA_SUPABASE_CONFIG?.name==='development'){
+  window.aleaCombatForeground=()=>{
+    const entry=mounted;
+    return !!(entry?.backgroundOwner&&entry.backgroundOwner===supabaseSession?.user?.id&&
+      entry.view.campaign===centralCampaignId&&entry.view.session===entry.session&&
+      entry.view.ready&&entry.view.encounter===entry.id&&!entry.paused&&!entry.report&&!entry.finishing&&
+      entry.frame.isConnected&&!entry.frame.hidden&&!entry.frame.inert&&
+      document.getElementById('mapPage')?.classList.contains('hidden')===false);
+  };
+}
 const work=document.querySelector('#mapPage .mapworkarea');
 const viewport=document.getElementById('mapViewport');
 const feedback=document.createElement('div');
@@ -1491,7 +1503,8 @@ export async function enterEmbeddedEncounter(){
     await readRestartedResources(fight);
     if(context.active===false)suspend();else {combatStartPlayerSync();readyForLive=true;void stream?.refresh();if(nearby&&!rounds)requestAnimationFrame(warmNearby);}
   };
-  context.attach?.({layout,applyCamera:window.combatMapApplyView,mask:window.aleaUpdateTacticalDiscovery,resume,suspend,presentOpening});
+  const backgroundOwner=responsive&&window.aleaHostedCombatFrame?supabaseSession?.user?.id:null;
+  context.attach?.({backgroundOwner,layout,applyCamera:window.combatMapApplyView,mask:window.aleaUpdateTacticalDiscovery,resume,suspend,presentOpening});
   try {
     await resume();
     if(context.gm)window.aleaReturnToExploration=()=>window.combatFinishAndRecover();

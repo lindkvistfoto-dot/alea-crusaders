@@ -67,11 +67,17 @@ export function createAdminScope({read,readArchive,getIdentity,now=()=>Date.now(
     })();
     return inFlight;
   }
-  function sync(activePlayId){
+  function sync(activePlayId,defer=false){
     playId=activePlayId||'';
     const k=key(identity());
     if(k!==identityKey)reset(k);
-    if(k)void refresh();
+    // Expired admin rows may not be reused on return. Identity changes
+    // above and forced verification before edits are never deferred.
+    if(k&&defer){
+      if(loaded&&expires<=now()&&!inFlight){
+        rows=[];archived=[];archiveReady=false;loaded=false;scope=null;
+      }
+    }else if(k)void refresh();
     return !!k;
   }
   async function verify(value) {
@@ -365,7 +371,10 @@ function labelLocalCampaignRegister(section){
   section.append(legacy);legacy.append(table,current);
 }
 export function syncAdminPicker(play,open,openContent){
-  if(!adminScope.sync(play?.id)){
+  const defer=window.aleaCombatForeground?.()&&
+    document.getElementById('admin')?.classList.contains('hidden')&&
+    document.getElementById('landing')?.classList.contains('hidden')&&!document.querySelector('dialog[open]');
+  if(!adminScope.sync(play?.id,defer)){
     document.querySelector('.cb-overview-campaign')?.paintContext?.();
     if(createPanel?.open)createPanel.close();
     for(const id of ['cb-admin-campaign-picker','cb-admin-gm-picker']){

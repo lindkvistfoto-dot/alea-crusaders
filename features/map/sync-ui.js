@@ -82,7 +82,7 @@ export async function reconcileCampaignMap(){
 const mapSync=createMapRealtime({
  getCampaign:()=>String(centralCampaignId||''),
  getToken:()=>String(supabaseSession?.access_token||''),
- isAuthenticated:()=>!window.aleaKandraCombatFrame&&!window.aleaStepFrame&&Boolean(activeUser()&&supabaseSession?.access_token),
+ isAuthenticated:()=>!window.aleaHostedCombatFrame&&!window.aleaKandraCombatFrame&&!window.aleaStepFrame&&Boolean(activeUser()&&supabaseSession?.access_token),
  supabaseUrl:SUPABASE_URL,
  publishableKey:SUPABASE_KEY,
  onRefresh:()=>{void window.aleaGather?.refresh();return reconcileCampaignMap();},

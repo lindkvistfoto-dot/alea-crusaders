@@ -16,7 +16,9 @@ function installGroupEndings() {
     if (typeof centralReady === 'undefined' || !centralReady || !centralCampaignId || !activeUser()?.id) return '';
     return centralCampaignId + '/' + activeUser().id;
   }
+  let lastCheck = null;
   function reset(next = '') {
+    lastCheck = null;
     generation++;
     if (dialog.open) dialog.close();
     dialog.replaceChildren();
@@ -122,10 +124,15 @@ function installGroupEndings() {
       dialog.append(element('p','Kunde inte läsa avsluten.'),button('Försök igen',()=>openHistory(older)),button('Stäng',close));
     }
   }
-  async function refresh() {
+  async function refresh(periodic=false) {
     const next = context();
     if (next !== scope) reset(next);
     if (!scope) return;
+    // The host refreshes explicitly on combat completion. While it is live,
+    // keep one safety read per three ticks. Never delay dismissals, access
+    // checks, focus, reconnection or explicit completion notifications.
+    if (periodic===true && !current && !pending.size && !dialog.open &&
+        window.aleaCombatForeground?.() && lastCheck!==null && performance.now()-lastCheck<35000) return;
     if (busy) { again=true; return; }
     const token = generation;
     const valid = ()=>token===generation && next===context();
@@ -142,8 +149,12 @@ function installGroupEndings() {
         const access=await request('access',held.id);
         if (valid() && held===current && !access) reset();
       } else if (!dialog.open) {
+        const started=performance.now();
+        lastCheck=null;
         const row=await request('next');
-        if (valid() && !dialog.open && row && !pending.has(row.id)) show(row);
+        if (!valid()) return;
+        lastCheck=started;
+        if (!dialog.open && row && !pending.has(row.id)) show(row);
       }
     } catch { /* Retry pending closures and reads on reconnect, focus or the next tick. */ }
     finally {
@@ -156,6 +167,6 @@ function installGroupEndings() {
   window.aleaGroupEndings = {refresh,reset,openHistory};
   document.addEventListener('visibilitychange', refresh);
   window.addEventListener('focus',refresh); window.addEventListener('online',refresh);
-  window.setInterval(refresh,12000);
+  window.setInterval(()=>refresh(true),12000);
   refresh();
 }
