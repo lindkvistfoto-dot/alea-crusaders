@@ -6,6 +6,8 @@ on:
       - development
     paths:
       - supabase/migrations/**
+      - ops/kandra/server-step/check-history.sql
+      - ops/kandra/server-step/stage-history.py
       - .github/workflows/deploy-development-migrations.yml
 
 permissions:
@@ -61,7 +63,16 @@ jobs:
           if [[ "$applied" != "t" ]]; then
             supabase migration repair "$version" --status applied --db-url "$DEVELOPMENT_DATABASE_URL"
           fi
-          if ! plan="$(supabase db push --dry-run --include-all --db-url "$DEVELOPMENT_DATABASE_URL" 2>&1)"; then
+          work="$(mktemp -d "$RUNNER_TEMP/alea-dev.XXXXXXXX")"
+          trap 'rm -rf -- "$work"' EXIT
+          history() {
+            psql -XqAt "$DEVELOPMENT_DATABASE_URL" -v ON_ERROR_STOP=1 -c \
+              "SELECT version, name, md5(array_to_string(statements, E'\n')) FROM supabase_migrations.schema_migrations ORDER BY version"
+          }
+          history > "$work/installed"
+          test -s "$work/installed"
+          python3 ops/kandra/server-step/stage-history.py "$work" < "$work/installed"
+          if ! plan="$(supabase db push --dry-run --include-all --db-url "$DEVELOPMENT_DATABASE_URL" --workdir "$work" 2>&1)"; then
             printf '%s\n' "$plan"
             echo "::error::DEV migration dry-run failed; no migrations were pushed."
             exit 1
@@ -82,4 +93,9 @@ jobs:
             echo "::error::Baseline still appears pending after registration; no schema migration was pushed."
             exit 1
           fi
-          supabase db push --include-all --db-url "$DEVELOPMENT_DATABASE_URL"
+          if grep -q 'kandra_history_guard' <<< "$plan"; then
+            echo "::error::Unexpected Kandra step in the deployment plan."
+            exit 1
+          fi
+          history | cmp -s "$work/installed" - || { echo "::error::Migration history changed after planning."; exit 1; }
+          supabase db push --include-all --db-url "$DEVELOPMENT_DATABASE_URL" --workdir "$work"
