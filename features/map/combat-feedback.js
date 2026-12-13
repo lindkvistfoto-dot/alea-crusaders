@@ -2,7 +2,7 @@
 // completion or error path. Never publish tentative values to the board.
 const labels={attack:'Anfall',parry:'Parering',shield:'Sköldparering',magic:'Magi',antimagic:'Antimagi'};
 const results={success:'Lyckat slag',special:'Särskilt slag',perfect:'Perfekt slag',fail:'Misslyckat slag',fumble:'Fummel'};
-export function combatFeedback(getView){
+export function combatFeedback(getView,{afterAttack,timing}={}){
   function view(){
     try{return getView();}catch{return null;}
   }
@@ -13,7 +13,7 @@ export function combatFeedback(getView){
     if(!start?.panel||!start.owner||!start.fight||!start.actions?.includes(action))return;
     const {fight,owner,panel}=start,round=fight.round_number,actor=fight.active_actor_id;
     const controls=[];
-    let note;
+    let note,damageStart;
     function valid(){
       if(current!==operation)return false;
       const live=view();
@@ -50,6 +50,10 @@ export function combatFeedback(getView){
       }catch{clear();}
     }
     const operation={finish,clear,
+      afterAttack(result,preserveSelectedTarget=false){
+        if(timing&&damageStart!=null&&valid())timing('damage',performance.now()-damageStart);
+        return afterAttack?.({fight,owner,action},result,preserveSelectedTarget);
+      },
       get locked(){return !!note&&valid();},
       roll(description,outcome,roll,fv,confirmation){
         const kind=description?.kind;
@@ -62,6 +66,7 @@ export function combatFeedback(getView){
       location(label){show('Preliminärt · Träffområde · '+label,'Skadan beräknas …');},
       damage(target,net){
         if(!Number.isFinite(net)||net<0)return;
+        if(timing)damageStart=performance.now();
         show('Preliminärt · '+net+' i skada efter skydd',(target.name_snapshot||'Målet')+' · Sparar …');
       },
       saved(target,row,before,after){

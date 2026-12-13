@@ -3,7 +3,7 @@
 const skillOutcomes=new Set(['success','fail','perfect','special','fumble']);
 const locations=new Set(['head','chest','abdomen','left_arm','right_arm','left_leg','right_leg']);
 
-export function combatRollPublisher(context,send,combine=false){
+export function combatRollPublisher(context,send,combine=false,timing=null){
   let sending=Promise.resolve(),pending=null;
   return (description,stage,rolls=[],outcome=null,sourceRolls=null)=>{
     const {roller,target,kind,confirmation=false}=description;
@@ -24,12 +24,17 @@ export function combatRollPublisher(context,send,combine=false){
     const candidate=combine&&stage==='result'&&rolls.length&&
       ['attack','parry','shield','magic','antimagic','body'].includes(kind);
     if(candidate)pending={body,rolls};
+    const queued=timing?performance.now():0;
     sending=sending.then(async()=>{
       // Allow the caller awaiting combatRollDice to resolve the T20. No
       // timer or wait for the next animation, write, or confirmation roll.
       if(candidate)await Promise.resolve();
       if(pending?.body===body)pending=null;
-      if(!combine||context.active)await send(body);
+      if(combine&&!context.active)return;
+      if(!timing)return send(body);
+      const start=performance.now();
+      await send(body);
+      if(context.active)timing(start-queued,performance.now()-start);
     }).catch(error=>console.warn('Slaget kunde inte delas',error));
   };
 }

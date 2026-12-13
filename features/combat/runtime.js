@@ -1773,7 +1773,7 @@ async function chooseCombatParry(defenderId,attackActionId,parryKey='',consent){
   (typeof window!=='undefined'?window.aleaAudio:null)?.play(rolled.success?'melee.parry':'melee.hit');
   window.aleaAnimations?.play(rolled.success?'melee.parry':'melee.hit',{target:defender});
  (typeof window!=='undefined'?window.aleaSoundboard:null)?.broadcastCue?.(rolled.success?'melee.parry':'melee.hit');
-  await loadActiveCombat()
+  await (progress?.afterAttack?.(attackResult)??loadActiveCombat())
  }catch(error){
   progress?.clear();
   console.error('Kunde inte genomföra parering',error);
@@ -1806,7 +1806,7 @@ async function declineCombatParry(defenderId,attackActionId){
   (typeof window!=='undefined'?window.aleaAudio:null)?.play('melee.hit');
   window.aleaAnimations?.play('melee.hit',{target:opportunity.defender});
  (typeof window!=='undefined'?window.aleaSoundboard:null)?.broadcastCue?.('melee.hit');
-  await loadActiveCombat()
+  await (progress?.afterAttack?.(attackResult)??loadActiveCombat())
  }catch(error){
   progress?.clear();
   console.error('Kunde inte avstå parering',error);
@@ -2071,7 +2071,9 @@ async function combatResolveHitLocation(actor,target,attackMode='melee',defenseM
   target?.state?.hit_illustration_profile||
   (declaredAnatomy&&declaredAnatomy!=='humanoid'?declaredAnatomy:'humanoid_male')
  ).trim()||'humanoid_male';
- return{profile,figure_profile:figureProfile,race:figureRace,gender:figureGender,table:tableKey,table_label:table.label,die:'1T'+table.die,roll,key:resolved.row.key,label:resolved.row.label,defense_mode:defenseMode}
+ const location={profile,figure_profile:figureProfile,race:figureRace,gender:figureGender,table:tableKey,table_label:table.label,die:'1T'+table.die,roll,key:resolved.row.key,label:resolved.row.label,defense_mode:defenseMode};
+ if(progress)void globalThis.aleaHitFigures?.warm?.(location);
+ return location
 }
 let combatHitMaskSeq=0;
 const COMBAT_HIT_CAMERA={
@@ -2574,8 +2576,8 @@ async function rollCombatAttack(actorId,targetId){
    consumed=true;
    await combatReloadAmmoCharacter(actor);
   }
-  await combatResolveAttackAction(actor,target,action,weapon,info.mode);
-  await loadActiveCombat(null,{preserveSelectedTarget:true})
+  const result=await combatResolveAttackAction(actor,target,action,weapon,info.mode);
+  await (progress?.afterAttack?.(result,true)??loadActiveCombat(null,{preserveSelectedTarget:true}))
  }catch(error){
   progress?.clear();
   if(consumed){

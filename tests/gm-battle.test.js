@@ -13,7 +13,7 @@ function fixture(options={}){
     status:'active',round_number:3,phase:'movement',settings:{origin:'adventure',position_scope:'battle'}};
   const row={...fight,actors:[{...move},{id:'next'}],actions:[],hexes:[],objects:[],triggers:[],
     effects:[],areas:[],log:[],indicators:[],ammo:[]};
-  const get=vi.fn(async()=>[row]),load=vi.fn(async(id,options)=>options?.gmStepBoard.fight);
+  const get=vi.fn(async()=>[row]),load=vi.fn(async(id,options)=>options?.gmStepBoard?.fight);
   const state={user:'gm',fight,simple:true};
   const travel=options.travel||{move:vi.fn(()=>true),clear:vi.fn()};
   const battle=gmBattle({environment:'development',current:()=>state.fight,owner:()=>state.user,
@@ -133,4 +133,41 @@ it('reads the new actor in the same round and never reuses a previous turn snaps
   f.row.active_actor_id='hero';
   expect((await f.battle.reload('battle',{actor:'hero'})).active_actor_id).toBe('hero');
   expect(f.get).toHaveBeenCalledTimes(2);
+});
+
+function attackFixture(){
+  const f=fixture();
+  const result={resolution_id:'roll',hit_resolved:true,parry_decision:'failed',parry_action_id:'parry'};
+  const action={id:'attack',action_type:'attack',target_combatant_id:'next',combatant_id:'hero',round_number:3,status:'resolved'};
+  f.row.actions=[{...action,result:{...result}},{id:'parry',action_type:'parry',status:'resolved',round_number:3,
+    combatant_id:'next',result:{reaction_to_action_id:'attack'}}];
+  return {...f,refresh:(preserve=false)=>f.battle.afterAttack({fight:f.state.fight,owner:'gm',action},result,preserve)};
+}
+
+it('reads the committed attack and reaction in one GM request without changing target selection',async()=>{
+  for(const preserve of [true,false]){
+    const f=attackFixture();
+    await f.refresh(preserve);
+    expect(f.get).toHaveBeenCalledTimes(1);
+    expect(f.load).toHaveBeenCalledExactlyOnceWith('battle',{preserveSelectedTarget:preserve,
+      gmStepBoard:expect.objectContaining({actions:f.row.actions})});
+  }
+});
+it('does a normal read for missing, stale, unsupported or failed post-attack reads',async()=>{
+  for(const change of [
+    f=>f.row.actions=[],f=>f.row.actions.pop(),f=>f.row.actions[1].result.reaction_to_action_id='other',f=>f.row.actions[0].result.resolution_id='earlier',
+    f=>delete f.row.actions[0].result.parry_decision,f=>f.row.actions[0].result.parry_action_id='other',
+    f=>f.row.active_actor_id='next',f=>f.row.effects=[{}],f=>f.row.hexes=Array(60).fill({}),
+    f=>f.get.mockRejectedValueOnce(Error('network')),f=>f.state.simple=false
+  ]){
+    const f=attackFixture();change(f);await f.refresh(true);
+    expect(f.load).toHaveBeenCalledExactlyOnceWith(null,{preserveSelectedTarget:true});
+  }
+});
+it('discards late attack reads after a user, view or encounter change',async()=>{
+  for(const change of [f=>f.state.user='other',f=>f.context.presented=false,
+      f=>f.state.fight={...f.state.fight},f=>f.context.active=false]){
+    const f=attackFixture(),read=f.refresh();change(f);await read;
+    expect(f.load).not.toHaveBeenCalled();
+  }
 });

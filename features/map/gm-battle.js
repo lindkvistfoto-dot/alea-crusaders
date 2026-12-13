@@ -34,6 +34,32 @@ export function gmBattle({environment,context,trial,current,owner,simple,read,lo
       };
     },
     played:result=>confirmed.get(result)?.played===true,
+    // After the ordinary writes, read one fresh board. An attack can still
+    // be awaiting a reaction. Never treat a pre-parry row as its resolution.
+    async afterAttack({fight,owner:user,action},result,preserveSelectedTarget){
+      const fallback=()=>load(null,{preserveSelectedTarget});
+      const here=()=>available()&&user&&owner()===user&&current()===fight;
+      if(!here())return;
+      const actor=fight.active_actor_id,round=fight.round_number;
+      if(!result?.resolution_id||!matches(fight)||!simple()||fight.phase!=='movement'||
+         action.combatant_id!==actor||action.round_number!==round)return fallback();
+      let board;
+      try{board=await read(fight);}catch{board=null;}
+      if(!here())return;
+      const saved=board?.actions.find(a=>a.id===action.id);
+      if(!board||!matches(board.fight)||board.fight.phase!=='movement'||
+         board.fight.active_actor_id!==actor||board.fight.round_number!==round||
+         board.fight.active_responder_id!=null||saved?.status!=='resolved'||
+         saved.action_type!=='attack'||saved.combatant_id!==actor||saved.round_number!==round||
+         (result.parry_action_id&&!board.actions.some(a=>a.id===result.parry_action_id&&
+           a.action_type==='parry'&&a.status==='resolved'&&a.round_number===round&&
+           a.combatant_id===saved.target_combatant_id&&a.result?.reaction_to_action_id===action.id))||
+         saved.result?.resolution_id!==result.resolution_id||
+         saved.result.parry_decision!==result.parry_decision||
+         saved.result.parry_action_id!==result.parry_action_id||
+         saved.result.hit_resolved!==result.hit_resolved)return fallback();
+      return load(fight.id,{preserveSelectedTarget,gmStepBoard:board});
+    },
     // Read after any full-move action and hex triggers have been saved.
     // A discarded frame may not install data or advance undo checkpoints.
     async reload(id,{actor,move}){

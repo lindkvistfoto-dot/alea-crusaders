@@ -111,3 +111,18 @@ it('reports a failed sound batch once and never retries ambiguous writes',async(
   expect(await Promise.all([add(row('dice.roll',1)),add(row('dice.land',2))])).toEqual([false,false]);
   expect(write).toHaveBeenCalledTimes(1);
 });
+
+it('separates time queued behind a slow roll from time awaiting the server',async()=>{
+  let t=100;
+  vi.spyOn(performance,'now').mockImplementation(()=>t);
+  const measure=vi.fn();
+  let resolve;
+  const send=vi.fn().mockImplementationOnce(()=>new Promise(r=>{resolve=r}))
+    .mockImplementationOnce(async()=>{t+=50;});
+  const publish=combatRollPublisher({id:'f',active:true},send,true,measure);
+  publish(attack,'rolling');await drain();
+  t+=100;publish(attack,'result',faces());await drain();
+  expect(send).toHaveBeenCalledTimes(1);
+  t+=400;resolve();await drain();
+  expect(measure.mock.calls).toEqual([[0,500],[400,50]]);
+});

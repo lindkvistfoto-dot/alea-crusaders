@@ -133,6 +133,15 @@
   blobUrls.set(path,promise);
   try{return await promise}catch(e){blobUrls.delete(path);throw e}
  }
+ // Only the already rolled zone is needed. The panel joins the same
+ // authenticated request, or retries normally if this early read failed.
+ async function warm({race,gender,key}){
+  if(!REQUIRED.includes(key)||key==='neutral')return;
+  try{
+   const record=choosePack(race,gender,await list())?.images[key];
+   if(record)await blobUrl(record.image_path);
+  }catch{ /* hydrate owns the visible fallback */ }
+ }
  async function hydrate(root=document){
   const imgs=Array.from(root.querySelectorAll?.('img.combat-hit-art-image[data-hit-part]')||[]);
   if(!imgs.length)return;
@@ -336,6 +345,6 @@
  }
  window.aleaHitFigures=Object.freeze({
   parts:PARTS,normalizeRace,normalizeGender,candidateKeys,choosePack,
-  list,hydrate,renderAdmin,chooseSelection,upload,uploadBatch,remove
+  list,warm,hydrate,renderAdmin,chooseSelection,upload,uploadBatch,remove
  });
 })();

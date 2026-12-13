@@ -37,18 +37,46 @@ export function frameReports(now=Date.now){
   };
 }
 
-export function healthMonitor(now=Date.now){
-  const viewers=new Map(),events=new Map();
+// Group only receipts for the same cue. A late or uncalibrated viewer
+// must not disappear from the denominator when their connection goes stale.
+function deliverySummary(events,viewers){
+  const summary={};
+  for(const [key,e] of events){
+    if(!e.expected.size||!['dice','turn','move','loss'].includes(e.kind))continue;
+    const row=summary[e.kind]??={total:0,complete:0,late:0,max:null};
+    row.total++;
+    let last=0;
+    for(const id of e.expected){
+      const at=viewers.get(id)?.frames.get(key);
+      if(!Number.isFinite(at)||!Number.isFinite(e.sent)||at<e.sent){last=null;break;}
+      last=Math.max(last,at-e.sent);
+    }
+    if(last===null)continue;
+    row.complete++;
+    if(last>300)row.late++;
+    row.max=Math.max(row.max??0,last);
+  }
+  return summary;
+}
+
+export function healthMonitor(now=Date.now,diagnostics=false){
+  const viewers=new Map(),events=new Map(),samples=[];
   let connected=false,connecting=true;
   function expire(){
+    while(samples.length&&now()-samples[0].time>60000)samples.shift();
     for(const [key,e] of events)if(now()-e.time>60000)events.delete(key);
     for(const [id,p] of viewers)if(now()-p.last>120000)viewers.delete(id);
   }
   return {
     status(s){connecting=false;connected=s==='SUBSCRIBED';},
+    timing(kind,ms){
+      if(!diagnostics||!['queue','roll','damage'].includes(kind)||!Number.isFinite(ms)||ms<0)return;
+      samples.push({kind,ms,time:now()});
+      if(samples.length>600)samples.shift();
+    },
     cue(e){
       expire();const key=cueKey(e);if(!key||events.has(key))return;
-      events.set(key,{time:now(),sent:e.sentAt,expected:new Set([...viewers].filter(([,p])=>now()-p.last<16000).map(([id])=>id))});
+      events.set(key,{time:now(),kind:e.kind,sent:e.sentAt,expected:new Set([...viewers].filter(([,p])=>now()-p.last<16000).map(([id])=>id))});
       if(events.size>200)events.delete(events.keys().next().value);
     },
     receipt(p){
@@ -75,9 +103,17 @@ export function healthMonitor(now=Date.now){
         return {id,ms,missing,late,requests:p.requests,rejoins:p.rejoins,stale,
           problem:!connected||stale||!p.connected||unresolved||ms>300};
       });
-      return {connected,connecting,players};
+      if(!diagnostics)return {connected,connecting,players};
+      const local={};
+      for(const {kind,ms} of samples){
+        const row=local[kind]??={count:0,max:0,late:0};
+        row.count++;
+        row.max=Math.max(row.max,Math.round(ms));
+        if(ms>300)row.late++;
+      }
+      return {connected,connecting,players,local,delivery:deliverySummary(events,viewers)};
     },
-    clear(){events.clear();viewers.clear();connected=false;connecting=true;}
+    clear(){samples.length=0;events.clear();viewers.clear();connected=false;connecting=true;}
   };
 }
 

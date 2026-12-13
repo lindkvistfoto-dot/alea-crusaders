@@ -39,7 +39,7 @@ function hydration(records,storage){
  runInNewContext(load('features/combat/hit-figures.js'),{window,console:{warn(){}},
   dbJson:async()=>records,mapStorageFetch:storage,URL:{createObjectURL:()=> 'blob:skeleton'}});
  const root={querySelectorAll:()=>[img]};
- return {img,classes,hydrate:()=>window.aleaHitFigures.hydrate(root)};
+ return {img,classes,warm:window.aleaHitFigures.warm,hydrate:()=>window.aleaHitFigures.hydrate(root)};
 }
 it('hides generic anatomy until the skeleton art actually loads, even across rerenders',async()=>{
  expect(loadRenderer().combatHitLocationFigureHtml({key:'head'})).toContain('combat-hit-art-pending');
@@ -130,4 +130,27 @@ describe('Shared race/gender hit-location image packs',()=>{
   expect(sql).toContain("'alea-hit-figures'");
   expect(sql).toContain('enable row level security');
  });
+});
+
+it('starts only the resolved art early, shares the in-flight blob and retries a failed warmup',async()=>{
+ const rows=complete('skelett','male');
+ const head='figure/22222222-1111-4111-8111-111111111111.webp';
+ rows.find(r=>r.body_part==='head').image_path=head;
+ const reads=[];
+ let finish;
+ const panel=hydration(rows,path=>{
+  reads.push(path);
+  if(reads.length===1)return Promise.resolve({ok:false,status:503});
+  return new Promise(resolve=>{finish=resolve});
+ });
+ const location={race:'Skelett',gender:'Man',key:'head'};
+ await panel.warm({...location,key:'other'});
+ expect(reads).toEqual([]);
+ await panel.warm(location);
+ const pending=panel.warm(location);await flush();
+ expect(reads).toEqual(Array(2).fill('object/alea-hit-figures/'+head));
+ await panel.hydrate();
+ expect(reads).toHaveLength(2);
+ finish({ok:true,blob:async()=>({type:'image/webp'})});await pending;await flush();
+ expect(panel.img.src).toBe('blob:skeleton');
 });
