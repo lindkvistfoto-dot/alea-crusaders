@@ -1,3 +1,4 @@
+import {createMeleeDecision} from './melee-decision.js';
 import {combatRollPublisher} from './combat-roll-publisher.js';
 import {combatFeedback} from './combat-feedback.js';
 import {boardDelivery,artDue,refreshCoverage} from './encounter-delivery.js';
@@ -788,7 +789,20 @@ export async function enterEmbeddedEncounter(){
   });
   if(context.gm){
     // Preserve roll order without delaying the authoritative game action.
-    if(responsive)window.aleaBatchCombatAudio=()=>context.active;
+    if(responsive){
+      window.aleaBatchCombatAudio=()=>context.active;
+      window.aleaMeleeDecision=createMeleeDecision(context,rpc,()=>activeCombat);
+      window.aleaCombatErf=async(id,group,key,reason,{amount})=>{
+        try{
+          return await rpc('dev_combat_erf',{p_character_id:id,p_item_group:group,p_item_key:key,
+            p_amount:amount??1,p_reason:reason});
+        }catch(error){
+          if(error.status!==404||!/^Could not find the function public\.dev_combat_erf\(/.test(error.message))throw error;
+          window.aleaCombatErf=null;
+          return awardCharacterErfItem(id,group,key,reason,{amount});
+        }
+      };
+    }
     window.aleaShareCombatRoll=combatRollPublisher(context,body=>rpc('share_adventure_roll',body),responsive,
       responsive?(queue,rpcTime)=>{
         monitor.timing('queue',queue);
@@ -1443,7 +1457,7 @@ export async function enterEmbeddedEncounter(){
     try {
       await finish();
       if(activeCombat?.status==='completed' && String(activeCombat.id)===String(context.id)){
-        if(duel){turns.stop();stopHealth();readyForLive=false;}
+        if(duel||responsive){turns.stop();stopHealth();readyForLive=false;}
         // The parent survives disposal of this encounter frame.
         if(activeCombat.session_id && window.parent.aleaGroupEndings){
           window.parent.aleaGroupEndings.refresh();

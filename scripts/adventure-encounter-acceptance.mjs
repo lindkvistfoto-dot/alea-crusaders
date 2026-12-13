@@ -74,6 +74,26 @@ export async function compareCombatPanels(browser,origin,output){
           }
           return gm?actors:actors.filter(a=>a.visible_to_players);
         }
+        if(table==='rpc/dev_melee_decision'){
+          assert.ok(gm&&embedded);
+          assert.equal(payload.p_fight,fight.id);
+          assert.equal(payload.p_round,fight.round_number);
+          assert.equal(payload.p_actor,fight.active_actor_id);
+          const action=actions.find(a=>a.id===payload.p_action);
+          const target=actors.find(a=>a.id===payload.p_target);
+          const result=payload.p_result;
+          const opening=action.status==='planned';
+          assert.equal(result.awaiting_parry,opening);
+          if(!opening){
+            assert.equal(action.result.resolution_id,result.resolution_id);
+            assert.equal(result.parry_decision,'parried');
+          }
+          Object.assign(action,{status:'resolved',target_combatant_id:target.id,result});
+          log.push({id:randomUUID(),combat_id:fight.id,round_number:fight.round_number,
+            actor_id:opening?payload.p_actor:target.id,target_id:opening?target.id:payload.p_actor,
+            event_type:opening?'attack':'parry',message:payload.p_message,details:opening?result:result.parry});
+          return {id:target.id,current_kp:target.current_kp,status:target.status,result};
+        }
         if(table==='combat_log'){
           if(opts.method==='POST')log.push(...[payload].flat().map(row=>({...row,id:randomUUID()})));
           return log.slice().reverse();
@@ -112,8 +132,8 @@ export async function compareCombatPanels(browser,origin,output){
           const iframe=document.createElement('iframe');
           iframe.id='nativeEncounterFixture';iframe.style='position:fixed;inset:0;width:100vw;height:100vh;background:#15110c;z-index:9999';
           window.aleaAdventureEncounterContext=child=>child===iframe.contentWindow?{
-            id:fight.id,gm,map,height:()=>{},motion:80,
-            ...(separate?{active:true,presented:true,separateBattle:true}:{}),
+            id:fight.id,gm,map,height:()=>{},motion:80,active:true,
+            ...(separate?{presented:true,separateBattle:true}:{}),
             scope:'campaign_id=eq.'+fight.campaign_id+'&session_id=eq.'+fight.session_id+'&map_id=eq.'+map.id,
             visibleFigures:()=>actors.filter(a=>a.visible_to_players).map(a=>a.source_instance_key),finishing:()=>{},refresh:()=>{window.explorationReloaded=true;},holdReport:()=>true,closeReport:()=>iframe.remove()
           }:null;

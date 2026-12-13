@@ -465,7 +465,8 @@ export function installPlayerTurns(context,rpc,socket){
     // The test host can outlive a closed encounter. Do not query a turn
     // after its board disappears, or while the GM is saving the report.
     // The initial player read deliberately runs before the first board.
-    if(socket.duel&&!initial&&!supplied&&(activeCombat?.id!==id||activeCombat.status!=='active'||
+    if((socket.duel||socket.quickFeedback)&&!initial&&!supplied&&(activeCombat?.id!==id||
+       (activeCombat.status!=null&&activeCombat.status!=='active')||
        (gm&&typeof combatStopBusy!=='undefined'&&combatStopBusy)))return;
     try{
       if(gm){

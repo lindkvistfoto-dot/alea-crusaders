@@ -1749,17 +1749,7 @@ async function chooseCombatParry(defenderId,attackActionId,parryKey='',consent){
    parry:parryResult,
    parry_action_id:parryId
   };
-  if(!rolled.success){
-   const attackMode=attack.result?.attack_mode||attack.source_data?.mode||'melee';
-   const weapon=combatActionWeapon(attacker,attack,attackMode);
-   attackResult.hit_location=await combatResolveHitLocation(attacker,defender,attackMode,'parry_failed');
-   if(weapon)attackResult.damage=await combatResolveDamage(attacker,defender,weapon,attack.result?.full_damage===true,attackResult.hit_location,attack.result?.outcome==='perfect')
-  }
-  await dbJson('combat_actions?id=eq.'+encodeURIComponent(attack.id),{
-   method:'PATCH',headers:{'Prefer':'return=minimal'},
-   body:JSON.stringify({result:attackResult,updated_at:new Date().toISOString()})
-  });
-  await dbJson('combat_log',{method:'POST',headers:{'Prefer':'return=minimal'},body:JSON.stringify({
+  const parryLog=()=>({
    combat_id:activeCombat.id,campaign_id:centralCampaignId,round_number:Number(activeCombat.round_number)||1,
    phase:'reaction',actor_id:defender.id,target_id:attacker.id,event_type:'parry',
    message:defender.name_snapshot+' parerar med '+option.name+' · '+combatOutcomeLabel(rolled.outcome)+
@@ -1767,7 +1757,30 @@ async function chooseCombatParry(defenderId,attackActionId,parryKey='',consent){
     (parryResult.shield_durability?.destroyed?' · skölden totalförstörs':
      parryResult.shield_durability?.unavailable?' · sköldens tålighet kunde inte avgöras':''),
    details:parryResult,player_visible:true
-  })});
+  });
+  const commit=attackResult.resolution_id&&attackResult.attack_mode==='melee'&&globalThis.aleaMeleeDecision;
+  let committed=false;
+  if(rolled.success&&commit){
+   committed=!!await commit(attack,attacker,defender,attackResult,parryLog().message);
+  }
+  if(!rolled.success){
+   const attackMode=attack.result?.attack_mode||attack.source_data?.mode||'melee';
+   const weapon=combatActionWeapon(attacker,attack,attackMode);
+   attackResult.hit_location=await combatResolveHitLocation(attacker,defender,attackMode,'parry_failed');
+   if(weapon)attackResult.damage=await combatResolveDamage(attacker,defender,weapon,attack.result?.full_damage===true,attackResult.hit_location,attack.result?.outcome==='perfect',
+    commit&&(async(damage,message)=>{
+     const row=await commit(attack,attacker,defender,{...attackResult,damage},parryLog().message,message);
+     committed=!!row;
+     return row
+    }));
+  }
+  if(!committed){
+   await dbJson('combat_actions?id=eq.'+encodeURIComponent(attack.id),{
+   method:'PATCH',headers:{'Prefer':'return=minimal'},
+   body:JSON.stringify({result:attackResult,updated_at:new Date().toISOString()})
+  });
+   await dbJson('combat_log',{method:'POST',headers:{'Prefer':'return=minimal'},body:JSON.stringify(parryLog())});
+  }
   // Parry and resulting damage already appear in the attack panel.
   combatHideMagicResultPopup();
   (typeof window!=='undefined'?window.aleaAudio:null)?.play(rolled.success?'melee.parry':'melee.hit');
@@ -1795,10 +1808,17 @@ async function declineCombatParry(defenderId,attackActionId){
   attackResult.hit_location=await combatResolveHitLocation(
    opportunity.attacker,opportunity.defender,attackMode,'declined'
   );
+  const commit=weapon&&attackResult.resolution_id&&attackResult.attack_mode==='melee'&&globalThis.aleaMeleeDecision;
+  let committed=false;
   if(weapon)attackResult.damage=await combatResolveDamage(
-   opportunity.attacker,opportunity.defender,weapon,opportunity.attack.result?.full_damage===true,attackResult.hit_location,opportunity.attack.result?.outcome==='perfect'
+   opportunity.attacker,opportunity.defender,weapon,opportunity.attack.result?.full_damage===true,attackResult.hit_location,opportunity.attack.result?.outcome==='perfect',
+   commit&&(async(damage,message)=>{
+    const row=await commit(opportunity.attack,opportunity.attacker,opportunity.defender,{...attackResult,damage},null,message);
+    committed=!!row;
+    return row
+   })
   );
-  await dbJson('combat_actions?id=eq.'+encodeURIComponent(opportunity.attack.id),{
+  if(!committed)await dbJson('combat_actions?id=eq.'+encodeURIComponent(opportunity.attack.id),{
    method:'PATCH',headers:{'Prefer':'return=minimal'},
    body:JSON.stringify({result:attackResult,updated_at:new Date().toISOString()})
   });
@@ -2169,20 +2189,23 @@ function combatSyncAttackErfLocal(actor,weapon,newErf){
  if(target.item)target.item.erf=Number(newErf)||0;
  try{localStorage.setItem(globalThis.aleaCharacterCacheKey?.()||'dod_chars_v03a',JSON.stringify(chars))}catch(_error){}
 }
-async function combatAwardAttackErf(actor,weapon,outcome){
+async function combatAwardAttackErf(actor,weapon,outcome,defer=false,prepared=null){
  if(actor?.source_type!=='character'||!combatOutcomeEarnsErf(outcome))return null;
  const erfTarget=combatAttackErfTarget(actor,weapon),itemKey=erfTarget.item_key,itemGroup=erfTarget.item_group;
  if(!itemKey||!actor.source_id)return null;
  try{
-  let amount=null,erfRoll=null;
-  if(outcome==='perfect'){
+  let amount=prepared?.amount??null,erfRoll=prepared?.erf_roll??null;
+  if(outcome==='perfect'&&!prepared){
    const roll=await combatRollDice([{qty:1,sides:3}],(weapon?.name||'Vapen')+' · ERF 1T3+1');
    erfRoll=Number(roll?.rolls?.[0]?.value);
    if(!Number.isInteger(erfRoll))throw new Error('ERF-slaget gav inget giltigt T3-resultat.');
    amount=erfRoll+1
   }
   if(typeof awardCharacterErfItem!=='function')throw new Error('ERF-regelmotorn är inte tillgänglig.');
-  const awarded=await awardCharacterErfItem(actor.source_id,itemGroup,itemKey,outcome,{amount});
+  if(defer)return {item_group:itemGroup,item_key:itemKey,amount:amount??1,erf_roll:erfRoll};
+  const awarded=globalThis.aleaCombatErf?await globalThis.aleaCombatErf(actor.source_id,itemGroup,itemKey,outcome,{amount}):
+   await awardCharacterErfItem(actor.source_id,itemGroup,itemKey,outcome,{amount});
+  if(awarded?.locked)return awarded;
   combatSyncAttackErfLocal(actor,weapon,awarded?.new_erf);
   return {
    awarded:Number(awarded?.awarded)||amount||1,
@@ -2501,8 +2524,10 @@ async function combatResolveAttackAction(actor,target,action,weapon,attackMode='
   hit_resolved:!success,
   awaiting_parry:false
  };
- const erf=await combatAwardAttackErf(actor,weapon,outcome);
- if(erf)result.erf=erf;
+ const pending=success&&attackMode==='melee'&&combatCanParryAttack(target);
+ const commit=pending&&action.status==='planned'&&globalThis.aleaMeleeDecision;
+ const erf=await combatAwardAttackErf(actor,weapon,outcome,!!commit);
+ if(erf&&!commit)result.erf=erf;
  if(outcome==='fumble'){
   combatShowOutcomeOverlay(outcome,(weapon?.name||'Vapen')+' · T20 '+rolled.roll+' mot FV '+fv);
   await new Promise(resolve=>setTimeout(resolve,700));
@@ -2510,7 +2535,7 @@ async function combatResolveAttackAction(actor,target,action,weapon,attackMode='
  }
  // The attack card is authoritative; avoid a second floating result on normal rolls.
  if(success){
-  if(attackMode==='melee'&&combatCanParryAttack(target)){
+  if(pending){
    result.awaiting_parry=true;
    result.hit_resolved=false
   }else{
@@ -2525,6 +2550,26 @@ async function combatResolveAttackAction(actor,target,action,weapon,attackMode='
     (typeof window!=='undefined'?window.aleaSoundboard:null)?.broadcastCue?.('melee.hit')
    }
   }
+ }
+ const attackLog={
+  combat_id:fight.id,campaign_id:fight.campaign_id,round_number:Number(fight.round_number)||1,
+  phase:'attack',actor_id:actor.id,target_id:target.id,event_type:'attack',
+  message:actor.name_snapshot+' attackerar '+target.name_snapshot+' med '+(weapon?.name||'vapen')+
+   ' · '+(attackMode==='melee'?'närstrid':'avstånd')+
+   ' · T20 '+rolled.roll+(rolled.confirmation_roll!=null?' / kontroll '+rolled.confirmation_roll:'')+
+   ' mot FV '+fv+' · '+combatOutcomeLabel(outcome)+(fullDamage?' · FULL SKADA':'')+
+   (result.hit_location?' · träff '+result.hit_location.label:'')+
+   (result.awaiting_parry?' · inväntar parering':''),
+  details:result,player_visible:true
+ };
+ if(commit){
+  const row=await commit(action,actor,target,result,attackLog.message,null,erf?.item_key?erf:null);
+  if(row){
+   if(row.result.erf)combatSyncAttackErfLocal(actor,weapon,row.result.erf.new_erf);
+   combatHideMagicResultPopup();
+   return row.result
+  }
+  if(erf)result.erf=erf.item_key?await combatAwardAttackErf(actor,weapon,outcome,false,erf):erf;
  }
  const fastMiss=attackMode==='melee'&&outcome==='fail'&&!success;
  const fields=fastMiss?'&status=eq.planned&select=id,status,target_combatant_id,result':'';
@@ -2543,17 +2588,7 @@ async function combatResolveAttackAction(actor,target,action,weapon,attackMode='
   try{combatShowConfirmedMiss(fight,actor,target,action,saved[0])}
   catch(error){console.warn('Visar anfallsresultatet vid ordinarie omläsning',error)}
  }
- await dbJson('combat_log',{method:'POST',headers:{'Prefer':'return=minimal'},body:JSON.stringify({
-  combat_id:fight.id,campaign_id:fight.campaign_id,round_number:Number(fight.round_number)||1,
-  phase:'attack',actor_id:actor.id,target_id:target.id,event_type:'attack',
-  message:actor.name_snapshot+' attackerar '+target.name_snapshot+' med '+(weapon?.name||'vapen')+
-   ' · '+(attackMode==='melee'?'närstrid':'avstånd')+
-   ' · T20 '+rolled.roll+(rolled.confirmation_roll!=null?' / kontroll '+rolled.confirmation_roll:'')+
-   ' mot FV '+fv+' · '+combatOutcomeLabel(outcome)+(fullDamage?' · FULL SKADA':'')+
-   (result.hit_location?' · träff '+result.hit_location.label:'')+
-   (result.awaiting_parry?' · inväntar parering':''),
-  details:result,player_visible:true
- })});
+ await dbJson('combat_log',{method:'POST',headers:{'Prefer':'return=minimal'},body:JSON.stringify(attackLog)});
  if(outcome!=='fumble')combatHideMagicResultPopup();
  return result
 }
@@ -2786,7 +2821,9 @@ async function combatAwardSpellErf(actor,action,outcome){
    amount=erfRoll+1
   }
   if(typeof awardCharacterErfItem!=='function')throw new Error('ERF-regelmotorn är inte tillgänglig.');
-  const awarded=await awardCharacterErfItem(actor.source_id,'spells',itemKey,outcome,{amount});
+  const awarded=globalThis.aleaCombatErf?await globalThis.aleaCombatErf(actor.source_id,'spells',itemKey,outcome,{amount}):
+   await awardCharacterErfItem(actor.source_id,'spells',itemKey,outcome,{amount});
+  if(awarded?.locked)return awarded;
   if(item&&Number.isFinite(Number(awarded?.new_erf)))item.erf=Number(awarded.new_erf);
   try{if(typeof chars!=='undefined')localStorage.setItem(globalThis.aleaCharacterCacheKey?.()||'dod_chars_v03a',JSON.stringify(chars))}catch(_error){}
   return {awarded:Number(awarded?.awarded)||amount||1,
@@ -4416,7 +4453,7 @@ function combatArmorAbsorption(combatant,hitLocation=null){
  });
  return{absorption,names:[...new Set(names)],uncovered}
 }
-async function combatResolveDamage(actor,target,weapon,fullDamage=false,hitLocation=null,ignoreArmor=false){
+async function combatResolveDamage(actor,target,weapon,fullDamage=false,hitLocation=null,ignoreArmor=false,commit=null){
  const progress=globalThis.aleaCombatFeedback?.current;
  const {damageRolls,weaponSpec,bonusSpec,weaponValue,bonusValue,gross}=await combatRollGrossDamage(actor,target,weapon,fullDamage);
  const armor=combatArmorAbsorption(target,hitLocation),ward=combatProtectionValue(target,weapon?.damage_kind||'physical');
@@ -4428,18 +4465,6 @@ async function combatResolveDamage(actor,target,weapon,fullDamage=false,hitLocat
  const patch={current_kp:after,updated_at:new Date().toISOString()};
  if(defeated)patch.status='dead';
  progress?.damage(target,net);
- // Optimistic concurrency: never overwrite damage committed by another player.
- // A stale combatant snapshot must be reloaded and the action retried.
- const saved=await dbJson('combatants?id=eq.'+encodeURIComponent(target.id)+
-  '&combat_id=eq.'+encodeURIComponent(activeCombat.id)+
-  '&current_kp=eq.'+encodeURIComponent(before)+'&select=id,current_kp,status',{
-  method:'PATCH',headers:{'Prefer':'return=representation'},body:JSON.stringify(patch)
- });
- if(!Array.isArray(saved)||saved.length!==1){
-  throw new Error('Målets KP har ändrats av en annan handling. Uppdatera striden och försök igen.');
- }
- target.current_kp=Number(saved[0].current_kp);target.status=saved[0].status;
- progress?.saved(target,saved[0],before,after);
  const result={
   spell_damage:weapon?._spell_damage===true,
   damage_rolls:damageRolls,
@@ -4460,13 +4485,27 @@ async function combatResolveDamage(actor,target,weapon,fullDamage=false,hitLocat
   hit_location:hitLocation||null,
   defeated
  };
- await dbJson('combat_log',{method:'POST',headers:{'Prefer':'return=minimal'},body:JSON.stringify({
+ const damageLog={
   combat_id:activeCombat.id,campaign_id:centralCampaignId,round_number:Number(activeCombat.round_number)||1,
   phase:'damage',actor_id:actor.id,target_id:target.id,event_type:defeated?'defeated':'damage',
   message:actor.name_snapshot+' träffar '+(hitLocation?.label||'målet')+' och gör '+net+' KP skada på '+target.name_snapshot+
    ' ('+weaponValue+(weapon?._spell_damage?'':' + '+bonusValue)+' − ABS '+effectiveArmor+(ignoreArmor===true?' [ingen rustning]':armor.uncovered?' [utan rustning här]':'')+' − Skydd '+ward.points+' = '+net+') · KP '+before+' → '+after+(defeated?' · NEDKÄMPAD':''),
   details:result,player_visible:true
- })});
+ };
+ // Optimistic concurrency: never overwrite damage committed by another player.
+ // A stale combatant snapshot must be reloaded and the action retried.
+ const receipt=commit&&await commit(result,damageLog.message);
+ const saved=receipt?[receipt]:await dbJson('combatants?id=eq.'+encodeURIComponent(target.id)+
+  '&combat_id=eq.'+encodeURIComponent(activeCombat.id)+
+  '&current_kp=eq.'+encodeURIComponent(before)+'&select=id,current_kp,status',{
+  method:'PATCH',headers:{'Prefer':'return=representation'},body:JSON.stringify(patch)
+ });
+ if(!Array.isArray(saved)||saved.length!==1){
+  throw new Error('Målets KP har ändrats av en annan handling. Uppdatera striden och försök igen.');
+ }
+ target.current_kp=Number(saved[0].current_kp);target.status=saved[0].status;
+ progress?.saved(target,saved[0],before,after);
+ if(!receipt)await dbJson('combat_log',{method:'POST',headers:{'Prefer':'return=minimal'},body:JSON.stringify(damageLog)});
  // Result details live in the attack/magic panel; the floating dice readout is transient.
  combatHideMagicResultPopup();
  return result
