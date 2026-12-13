@@ -245,8 +245,13 @@ function render(campaign, day, reviewedCharacterIds, skillRows, spellRows) {
     copy.append(node('small', story.category), node('strong', (index > 0 ? story.bannerTitle : story.leadTitle) ?? story.title), node('span', teaser));
     if (story.spellNews) void loadSpellImage(image, story.rule, 'cutout', () => button.isConnected);
     if (story.skillNews) void loadSkillImage(image, story.rule, index ? 'icon' : 'illustration', () => button.isConnected);
-    // Only the narrow banner needs a separate crop. The lead follows its square frame.
-    if (story.spellNews && index > 0) {
+    if (story.skillNews && index === 0) {
+      const art = node('span', '');
+      art.className = 'chronicle-skill-lead-art';
+      art.setAttribute('aria-hidden', 'true');
+      art.append(image);
+      button.append(art, copy);
+    } else if (story.spellNews && index > 0) {
       const art = node('span', '');
       art.className = 'chronicle-spell-art';
       art.setAttribute('aria-hidden', 'true');
