@@ -1,3 +1,4 @@
+import {combatRollPublisher} from './combat-roll-publisher.js';
 import {combatFeedback} from './combat-feedback.js';
 import {boardDelivery,artDue,refreshCoverage} from './encounter-delivery.js';
 import {gmBattle} from './gm-battle.js';
@@ -774,14 +775,8 @@ export async function enterEmbeddedEncounter(){
   });
   if(context.gm){
     // Preserve roll order without delaying the authoritative game action.
-    let sending=Promise.resolve();
-    window.aleaShareCombatRoll=(description,stage,rolls=[],outcome=null)=>{
-      const {roller,target,kind,confirmation=false}=description;
-      if(!roller?.id||!context.active||roller.visible_to_players===false||target?.visible_to_players===false)return;
-      const body={p_encounter:context.id,p_actor:roller.id,p_target:target?.id||null,p_kind:kind==='attack'&&['melee','ranged'].includes(description.attackMode)?description.attackMode:kind,
-        p_stage:stage,p_faces:rolls.map(r=>[r.sides,r.value]),p_confirmation:confirmation,p_outcome:outcome};
-      sending=sending.then(()=>rpc('share_adventure_roll',body)).catch(error=>console.warn('Slaget kunde inte delas',error));
-    };
+    if(responsive)window.aleaBatchCombatAudio=()=>context.active;
+    window.aleaShareCombatRoll=combatRollPublisher(context,body=>rpc('share_adventure_roll',body),responsive);
   }else{
     // A background reload temporarily clears activeCombat and map metadata.
     // Position incoming cues against the SVG that is still on screen.
@@ -1027,7 +1022,7 @@ export async function enterEmbeddedEncounter(){
                 melee?.stop();
                 melee=d.kind==='melee'?combatStartMeleeFx(actor,target):null;
                 if(d.kind==='ranged')window.aleaAnimations?.play('ranged.attack',{target});
-              }else if(d.stage==='outcome'){melee?.finish(d.outcome);melee=null;}
+              }else if(d.stage==='outcome'||(d.stage==='result'&&d.outcome)){melee?.finish(d.outcome);melee=null;}
             }
             painted=dice.show({...event,data:{...d,kind:'attack'}},roster,combatDicePresentation);
           }else painted=dice.show(event,roster,combatDicePresentation);
