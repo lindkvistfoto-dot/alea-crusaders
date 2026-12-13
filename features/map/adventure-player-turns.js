@@ -96,6 +96,9 @@ export function installPlayerTurns(context,rpc,socket){
   const call=(operation,args={})=>rpc('adventure_player_turn',{fight_id:id,operation,args});
   let state=null,started=false,timer,close,working=false,reading=null,again=false,message='',epoch=0;
   let checkingTurn=0,localBusy=0,loadedBoard=null,wakeDecision=null,receiptEpoch=0;
+  let feedback='';
+  const pendingText={attack:'Anfall',parry:'Parering',pass:'Ta smällen',cast:'Magi',
+    counter:'Antimagi',declineCounter:'Avstå antimagi'};
   const shortRoutes=Boolean(!gm&&socket.serverStep&&socket.shortRoutes);
   function waitForDecision(){
     return new Promise(resolve=>{
@@ -132,7 +135,7 @@ export function installPlayerTurns(context,rpc,socket){
       owns(actor)&&actor.id===state.active?'Din tur · '+actor.name_snapshot:'';
     label.textContent=pendingFumble()?'Fummel · pausa provet för SL:s fummeltabell.':message||(gm?(working?'Genomför spelarens handling …':''):
       !state?'Spelarstyrning saknar kontakt. SL kan fortfarande spela.':
-      busy()?'Väntar på stridsvyn hos SL …':turn);
+      busy()?feedback||'Väntar på stridsvyn hos SL …':turn);
     label.hidden=!label.textContent;
     if(gm)return;
     const action=document.getElementById('combatActionPanel');
@@ -480,7 +483,7 @@ export function installPlayerTurns(context,rpc,socket){
       if(!enabled()||generation!==epoch)return;
       // A signal can wake a pending decision. Its board still needs to be
       // read before the player can use a newly confirmed action.
-      if(supplied&&shortRoutes&&working){
+      if(supplied&&(shortRoutes||feedback)&&working){
         if(!next.busy&&next.ticket===state?.ticket)wakeDecision?.();
         return;
       }
@@ -550,6 +553,8 @@ export function installPlayerTurns(context,rpc,socket){
     const action=combatChosenAction(who)?.id??null;
     const generation=epoch,version=state.version;
     let renderedRoll=false,updateActors=false;
+    if(socket.quickFeedback&&Object.hasOwn(pendingText,command.kind))
+      feedback=pendingText[command.kind]+' · Inväntar bekräftelse från SL …';
     working=true;message='';paint();
     try{
       if(serverRolls&&who.source_type==='character'&&
@@ -685,8 +690,11 @@ export function installPlayerTurns(context,rpc,socket){
         }
         if(state.result==='expired')throw Error('Tiden gick ut. Be SL öppna stridsvyn och kontrollera loggen.');
         if(state.result==='failed')throw Error('Handlingen kunde inte bekräftas. Kontrollera tur, mål och stridslogg.');
-        if(shortRoutes){
+        // The private turn notification can finish this wait. A supplied
+        // signal only wakes the reader, it never confirms a decision.
+        if(shortRoutes||feedback){
           await waitForDecision();
+          if(!enabled()||generation!==epoch)return false;
           poll=state?.ticket!==ticket||state.busy||!['done','failed','expired'].includes(state.result);
         }else await delay(400);
       }while(Date.now()<deadline);
@@ -701,6 +709,7 @@ export function installPlayerTurns(context,rpc,socket){
         pendingAttack=null;
         if(reload&&enabled())socket.reload();
       }
+      if(generation===epoch)feedback='';
       working=false;
       if(enabled()){
         if(renderedRoll||updateActors)renderDecision(updateActors);
@@ -782,7 +791,7 @@ export function installPlayerTurns(context,rpc,socket){
     }catch{ /* The durable reader still works if no private version is available. */ }
   }
   function stop(){
-    inbox?.clear();pendingAttack=null;
+    feedback='';inbox?.clear();pendingAttack=null;
     handed=null;priorTurn=null;projectedTurn=null;lastDecision=null;draft?.clear();wakeDecision?.();epoch++;checkingTurn=0;started=false;state=null;loadedBoard=null;reading=null;again=false;
     clearInterval(timer);close?.();close=null;
   }

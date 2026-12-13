@@ -1624,3 +1624,12 @@
  line-height:1.4;font-weight:650;overflow-wrap:anywhere
 }
 #combatPage .combat-shell-live .combat-confirm-attack[hidden]{display:none!important}
+
+#combatPage .combat-shell-live .combat-progress-note{
+ box-sizing:border-box;display:grid;gap:3px;width:100%;min-width:0;
+ padding:8px 11px;border:1px solid #aa844e;border-left:3px solid #e8bb67;
+ border-radius:7px;background:linear-gradient(115deg,#342416,#1b1410);
+ color:#fff1d2;line-height:1.35;overflow-wrap:anywhere;
+}
+#combatPage .combat-progress-note strong{color:#ffdc97;font-size:13px}
+#combatPage .combat-progress-note span{font-size:12px}

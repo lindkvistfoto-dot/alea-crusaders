@@ -1325,7 +1325,7 @@ function combatMissPending(actor){
  return combatSavingMisses.size>0&&!!actor&&combatSavingMisses.has(combatChosenAction(actor)?.id)
 }
 function combatCanChoosePrimaryAction(combatant){
- if(combatMissPending(combatant))return false;
+ if(globalThis.aleaCombatFeedback?.locked||combatMissPending(combatant))return false;
  if(globalThis.aleaPlayerTurns?.resolvingDefense?.())return false;
  return (combatCanManage()||globalThis.aleaPlayerTurns?.can(combatant))&&combatIsActiveTurn(combatant)&&!combatCannotAct(combatant)&&activeCombat?.status==='active'
 }
@@ -1578,7 +1578,9 @@ async function combatFinalizeAntimagicSpell(caster,action){
   message:caster.name_snapshot+' · '+data.spell_name+(bounce?' · Antimagi reflekterar besvärjelsen':' · effekten fullföljs')+(result.rebound_requires_gm?' · SL avgör tillbakastudsen':''),
   details:result,player_visible:true
  })});
- await combatLoadEffects();await loadActiveCombat(null,{preserveSelectedTarget:true})
+ // The embedded DEV reload already reads all three effect relations.
+ if(!globalThis.aleaCombatFeedback)await combatLoadEffects();
+ await loadActiveCombat(null,{preserveSelectedTarget:true})
 }
 async function combatResolveAntimagic(actionId,mageId=null,targetId=null,eg=1){
  if(!combatCanManage())return;
@@ -1586,10 +1588,12 @@ async function combatResolveAntimagic(actionId,mageId=null,targetId=null,eg=1){
  const {action,caster}=opportunity,choice=mageId?opportunity.options.find(o=>String(o.mage.id)===String(mageId)&&String(o.target.id)===String(targetId)):null;
  if(mageId&&!choice)return;
  if(choice&&(!Number.isInteger(Number(eg))||eg<1||eg>choice.maxGrade))return;
+ if(globalThis.aleaCombatFeedback?.current)return;
  const snapshot={...action.result};
  const claimed=await dbJson('combat_actions?id=eq.'+encodeURIComponent(action.id)+'&status=eq.pending&select=id',{method:'PATCH',headers:{'Prefer':'return=representation'},body:JSON.stringify({status:'resolving',updated_at:new Date().toISOString()})});
  if(!Array.isArray(claimed)||claimed.length!==1){await loadActiveCombat();return}
  action.status='resolving';
+ const progress=globalThis.aleaCombatFeedback?.begin(action);
  try{
   let antimagic={declined:true,reflected:false};
   if(choice){
@@ -1619,10 +1623,11 @@ async function combatResolveAntimagic(actionId,mageId=null,targetId=null,eg=1){
   await dbJson('combat_actions?id=eq.'+encodeURIComponent(action.id),{method:'PATCH',headers:{'Prefer':'return=minimal'},body:JSON.stringify({result:action.result,updated_at:new Date().toISOString()})});
   await combatFinalizeAntimagicSpell(caster,action)
  }catch(error){
+  progress?.clear();
   console.error('Antimagi-reaktion',error);alert('Antimagi kunde inte slutföras: '+(error?.message||error));
   if(!action.result?.antimagic)await dbJson('combat_actions?id=eq.'+encodeURIComponent(action.id),{method:'PATCH',headers:{'Prefer':'return=minimal'},body:JSON.stringify({status:'pending',result:snapshot,updated_at:new Date().toISOString()})}).catch(console.error);
   await loadActiveCombat()
- }
+ }finally{progress?.finish()}
 }
 function combatChooseAntimagic(mageId,actionId,targetId){
  const grade=Number(document.getElementById('antimagic-grade-'+mageId+'-'+targetId)?.value)||1;
@@ -1677,6 +1682,8 @@ async function chooseCombatParry(defenderId,attackActionId,parryKey='',consent){
   sequence:Math.max(0,(combatNumber(defender.state?.initiative_rank,1)||1)-1),
   result:{reaction_to_action_id:attack.id},player_visible:true
  };
+ if(globalThis.aleaCombatFeedback?.current)return;
+ const progress=globalThis.aleaCombatFeedback?.begin(attack);
  if(option.kind==='shield')combatParryConfirmBusy=true;
  try{
   if(existing){
@@ -1738,13 +1745,16 @@ async function chooseCombatParry(defenderId,attackActionId,parryKey='',consent){
  (typeof window!=='undefined'?window.aleaSoundboard:null)?.broadcastCue?.(rolled.success?'melee.parry':'melee.hit');
   await loadActiveCombat()
  }catch(error){
+  progress?.clear();
   console.error('Kunde inte genomföra parering',error);
   alert('Kunde inte genomföra parering: '+(error?.message||error))
- }finally{if(option.kind==='shield')combatParryConfirmBusy=false}
+ }finally{progress?.finish();if(option.kind==='shield')combatParryConfirmBusy=false}
 }
 async function declineCombatParry(defenderId,attackActionId){
  const opportunity=combatPendingParryOpportunity();
  if(!opportunity||String(opportunity.defender.id)!==String(defenderId)||String(opportunity.attack.id)!==String(attackActionId)||!combatCanManage()||combatParryConfirmBusy)return;
+ if(globalThis.aleaCombatFeedback?.current)return;
+ const progress=globalThis.aleaCombatFeedback?.begin(opportunity.attack);
  try{
   const attackMode=opportunity.attack.result?.attack_mode||opportunity.attack.source_data?.mode||'melee';
   const weapon=combatActionWeapon(opportunity.attacker,opportunity.attack,attackMode);
@@ -1768,9 +1778,10 @@ async function declineCombatParry(defenderId,attackActionId){
  (typeof window!=='undefined'?window.aleaSoundboard:null)?.broadcastCue?.('melee.hit');
   await loadActiveCombat()
  }catch(error){
+  progress?.clear();
   console.error('Kunde inte avstå parering',error);
   alert('Kunde inte registrera valet: '+(error?.message||error))
- }
+ }finally{progress?.finish()}
 }
 function combatReactionPromptHtml(){
  return ''
@@ -2009,6 +2020,7 @@ function combatHitLocationRule(profile,tableKey,roll){
  return row?{table,row}:null
 }
 async function combatResolveHitLocation(actor,target,attackMode='melee',defenseMode='none'){
+ const progress=globalThis.aleaCombatFeedback?.current;
  const profile=combatHitLocationProfile(target),tableKey=combatHitLocationTableKey(attackMode,defenseMode);
  const table=COMBAT_HIT_LOCATION_TABLES[profile]?.[tableKey];
  if(!table)return null;
@@ -2017,6 +2029,7 @@ async function combatResolveHitLocation(actor,target,attackMode='melee',defenseM
  if(!Number.isInteger(roll))throw new Error('Träffområdesslaget gav inget giltigt resultat.');
  const resolved=combatHitLocationRule(profile,tableKey,roll);
  if(!resolved)return null;
+ progress?.location(resolved.row.label);
  if(typeof window!=='undefined')window.aleaShareCombatRoll?.({kind:'body',roller:actor,target},'outcome',[],resolved.row.key);
  // Illustration is visual only; combat dice, hit table and armor are unchanged.
  const declaredAnatomy=String(target?.state?.anatomy_profile||target?.state?.hit_location_profile||'').trim();
@@ -2514,6 +2527,8 @@ async function rollCombatAttack(actorId,targetId){
  if(!info)return;
  const projectileKey=info.mode==='ranged'?combatWeaponProjectileKey(weapon):'';
  if(combatRollingAttacks.has(action.id))return;
+ if(globalThis.aleaCombatFeedback?.current)return;
+ const progress=globalThis.aleaCombatFeedback?.begin(action);
  combatRollingAttacks.add(action.id);
  let consumed=false;
  try{
@@ -2531,6 +2546,7 @@ async function rollCombatAttack(actorId,targetId){
   await combatResolveAttackAction(actor,target,action,weapon,info.mode);
   await loadActiveCombat(null,{preserveSelectedTarget:true})
  }catch(error){
+  progress?.clear();
   if(consumed){
    try{
     const refunded=await dbJson('rpc/combat_refund_ammunition',{method:'POST',body:JSON.stringify({p_action_id:action.id})});
@@ -2544,7 +2560,7 @@ async function rollCombatAttack(actorId,targetId){
   }
   console.error('Kunde inte slå attack',error);
   alert('Attackslaget kunde inte genomföras: '+(error?.message||error))
- }finally{combatRollingAttacks.delete(action.id)}
+ }finally{progress?.finish();combatRollingAttacks.delete(action.id)}
 }
 function combatAttackExecutionHtml(target){
  const actor=combatActiveActor(),action=combatChosenAction(actor),def=combatActionDefinition(action);
@@ -2998,6 +3014,7 @@ async function combatMagicButton(event,combatantId){
    await loadActiveCombat(null,{preserveSelectedTarget:true});return
   }
   if(data.casting_spell){
+   if(globalThis.aleaCombatFeedback?.current)return;
    if(data.item_magic){
     const source=combatSpellOptions(combatant).find(spell=>spell.spell_source==='item'&&combatSpellKey(spell)===String(data.spell_key));
     if(!source?.item_spell?.ready){alert(source?.item_spell?.unavailable_reason||'Föremålet kan inte längre aktiveras.');return}
@@ -3005,12 +3022,15 @@ async function combatMagicButton(event,combatantId){
    if((Number(activeCombat?.round_number)||1)<(Number(data.ready_round)||1)){alert('Besvärjelsen förbereds. Klar i SR '+data.ready_round+'.');return}
    const targetId=String(combatSelectedTargetId||''),statusSpell=combatSupportedStatusSpell(action);
    if(data.magic_binding?.code==='spell_oppna'){
-     await combatCastOpening(combatant,action);return
+     const progress=globalThis.aleaCombatFeedback?.begin(action);
+     try{await combatCastOpening(combatant,action)}finally{progress?.finish()}
+     return
     }
    if(data.magic_binding?.kind==='manual'||data.magic_binding?.kind==='heal'){
     const healing=data.magic_binding?.kind==='heal';
     const target=healing?combatHealingTarget(combatant,action,targetId):null;
     if(healing&&!target){combatActionMenuId=String(combatantId);combatActionMenuKind='magic';renderCombat();return}
+    const progress=globalThis.aleaCombatFeedback?.begin(action);
     try{
      const claimed=await dbJson('combat_actions?id=eq.'+encodeURIComponent(action.id)+'&combat_id=eq.'+encodeURIComponent(activeCombat.id)+'&status=eq.planned&select=id',{
       method:'PATCH',headers:{'Prefer':'return=representation'},
@@ -3018,7 +3038,8 @@ async function combatMagicButton(event,combatantId){
      });
      if(!Array.isArray(claimed)||claimed.length!==1)throw new Error('Besvärjelsen hanteras redan. Ladda om striden.');
      action.status='resolving';await combatCastManualSpell(combatant,action,target)
-    }catch(error){console.error('Manuell besvärjelse kunde inte slutföras',error);alert('Besvärjelsen kunde inte slutföras: '+error.message);await loadActiveCombat(null,{preserveSelectedTarget:true})}
+    }catch(error){progress?.clear();console.error('Manuell besvärjelse kunde inte slutföras',error);alert('Besvärjelsen kunde inte slutföras: '+error.message);await loadActiveCombat(null,{preserveSelectedTarget:true})}
+    finally{progress?.finish()}
     return
    }
    if(data.magic_binding?.kind==='area'){
@@ -3028,6 +3049,7 @@ async function combatMagicButton(event,combatantId){
      if(problem){alert(problem);return}
     }
     if(!data.area_center){combatActionMenuId=String(combatantId);combatActionMenuKind='magic';renderCombat();return}
+    const progress=globalThis.aleaCombatFeedback?.begin(action);
     try{
      const claimed=await dbJson('combat_actions?id=eq.'+encodeURIComponent(action.id)+'&status=eq.planned&select=id',{
       method:'PATCH',headers:{'Prefer':'return=representation'},
@@ -3035,7 +3057,8 @@ async function combatMagicButton(event,combatantId){
      });
      if(!Array.isArray(claimed)||claimed.length!==1)throw new Error('Kastet hanteras redan.');
      action.status='resolving';await combatCastAreaSpell(combatant,action)
-    }catch(error){alert('Områdesbesvärjelsen kunde inte slutföras: '+error.message);await loadActiveCombat(null,{preserveSelectedTarget:true})}
+    }catch(error){progress?.clear();alert('Områdesbesvärjelsen kunde inte slutföras: '+error.message);await loadActiveCombat(null,{preserveSelectedTarget:true})}
+    finally{progress?.finish()}
     return
    }
    if(statusSpell){
@@ -3043,11 +3066,13 @@ async function combatMagicButton(event,combatantId){
     if(!target){combatActionMenuId=String(combatantId);combatActionMenuKind='magic';renderCombat();return}
     if(data.magic_binding?.attribute_spell&&!COMBAT_ATTRIBUTE_SPELL_ATTRIBUTES.includes(String(data.effect_attribute||''))){alert('Välj först grundegenskap.');combatActionMenuId=String(combatantId);combatActionMenuKind='magic';renderCombat();return}
     if(data.magic_binding?.requires_resistance&&(data.resistance_target_id!==targetId||!['resisted','affected'].includes(data.resistance_decision))){combatActionMenuId=String(combatantId);combatActionMenuKind='magic';renderCombat();return}
+    const progress=globalThis.aleaCombatFeedback?.begin(action);
     try{
      const claimed=await dbJson('combat_actions?id=eq.'+encodeURIComponent(action.id)+'&status=eq.planned&select=id',{method:'PATCH',headers:{'Prefer':'return=representation'},body:JSON.stringify({status:'resolving',updated_at:new Date().toISOString()})});
      if(!Array.isArray(claimed)||claimed.length!==1)throw new Error('Besvärjelsen är redan under behandling.');
      action.status='resolving';await combatCastStatusSpell(combatant,target,action)
-    }catch(error){alert('Besvärjelsen kunde inte slutföras: '+error.message);await loadActiveCombat(null,{preserveSelectedTarget:true})}
+    }catch(error){progress?.clear();alert('Besvärjelsen kunde inte slutföras: '+error.message);await loadActiveCombat(null,{preserveSelectedTarget:true})}
+    finally{progress?.finish()}
     return
    }
    const targets=combatFireballTargets();
@@ -3309,7 +3334,7 @@ function combatTurnOrderIds(){
   .map(row=>String(row.id))
 }
 function combatCanEndTurn(combatant){
- if(combatMissPending(combatant))return false;
+ if(globalThis.aleaCombatFeedback?.locked||combatMissPending(combatant))return false;
  if(globalThis.aleaPlayerTurns?.resolvingDefense?.())return false;
  return !!combatant&&(combatCanManage()||globalThis.aleaPlayerTurns?.can(combatant))&&combatIsActiveTurn(combatant)&&activeCombat?.status==='active'&&(!combatIsMovementPlanning(combatant)||combatCannotMove(combatant))&&!combatPendingParryOpportunity()&&!combatPendingAntimagic()
 }
@@ -3565,7 +3590,7 @@ function closeCombat(){
  else{$('home').classList.remove('hidden');renderCards()}
 }
 function selectCombatTarget(id){
- if(typeof combatMissPending==='function'&&combatMissPending(combatActiveActor()))return;
+ if(globalThis.aleaCombatFeedback?.locked||(typeof combatMissPending==='function'&&combatMissPending(combatActiveActor())))return;
  if(combatActionMenuId&&String(combatActionMenuId)!==String(id||''))combatActionMenuId=null;
  const actor=combatActiveActor(),action=combatChosenAction(actor),def=combatActionDefinition(action);
  if(actor&&(def?.type==='attack'||action?.source_data?.test_fireball===true||
@@ -3721,7 +3746,7 @@ function combatIsMovementPlanning(combatant){
  return !!combatant&&String(combatMovementPlan?.combatantId||'')===String(combatant.id)
 }
 function combatCanPlanMovement(combatant){
- if(combatMissPending(combatant))return false;
+ if(globalThis.aleaCombatFeedback?.locked||combatMissPending(combatant))return false;
  if(globalThis.aleaPlayerTurns?.resolvingDefense?.())return false;
  return !!combatant&&(combatCanManage()||globalThis.aleaPlayerTurns?.can(combatant))&&combatIsActiveTurn(combatant)&&activeCombat?.status==='active'&&activeCombat?.phase==='movement'&&!combatCannotMove(combatant)&&combatMovementBudget(combatant)>0
 }
@@ -4268,6 +4293,7 @@ function combatCanParryAttack(defender){
  return combatParryChoices(defender).length>0
 }
 async function combatExpertRoll(label,fv,description=null){
+ const progress=globalThis.aleaCombatFeedback?.current;
  const first=await combatRollDice([{qty:1,sides:20}],label,description);
  const roll=Number(first?.rolls?.[0]?.value);
  if(!Number.isInteger(roll))throw new Error('Slaget gav inget giltigt T20-resultat.');
@@ -4286,6 +4312,7 @@ async function combatExpertRoll(label,fv,description=null){
    ?expertSkillConfirmationResolution(ctx,confirmationRoll)
    :resolution.fallback
  }
+ progress?.roll(description,outcome,roll,fv,confirmationRoll);
  if(description&&typeof window!=='undefined')window.aleaShareCombatRoll?.(description,'outcome',[],outcome);
  return{
   roll,confirmation_roll:confirmationRoll,outcome,
@@ -4346,6 +4373,7 @@ function combatArmorAbsorption(combatant,hitLocation=null){
  return{absorption,names:[...new Set(names)],uncovered}
 }
 async function combatResolveDamage(actor,target,weapon,fullDamage=false,hitLocation=null,ignoreArmor=false){
+ const progress=globalThis.aleaCombatFeedback?.current;
  const {damageRolls,weaponSpec,bonusSpec,weaponValue,bonusValue,gross}=await combatRollGrossDamage(actor,target,weapon,fullDamage);
  const armor=combatArmorAbsorption(target,hitLocation),ward=combatProtectionValue(target,weapon?.damage_kind||'physical');
  // Perfect attacks inflict full damage without mundane armor absorption.
@@ -4355,6 +4383,7 @@ async function combatResolveDamage(actor,target,weapon,fullDamage=false,hitLocat
  const before=Math.max(0,combatNumber(target.current_kp,0)),after=Math.max(0,before-net),defeated=after<=0;
  const patch={current_kp:after,updated_at:new Date().toISOString()};
  if(defeated)patch.status='dead';
+ progress?.damage(target,net);
  // Optimistic concurrency: never overwrite damage committed by another player.
  // A stale combatant snapshot must be reloaded and the action retried.
  const saved=await dbJson('combatants?id=eq.'+encodeURIComponent(target.id)+
@@ -4366,6 +4395,7 @@ async function combatResolveDamage(actor,target,weapon,fullDamage=false,hitLocat
   throw new Error('Målets KP har ändrats av en annan handling. Uppdatera striden och försök igen.');
  }
  target.current_kp=Number(saved[0].current_kp);target.status=saved[0].status;
+ progress?.saved(target,saved[0],before,after);
  const result={
   spell_damage:weapon?._spell_damage===true,
   damage_rolls:damageRolls,
@@ -5077,7 +5107,9 @@ async function combatCastStatusSpell(actor,target,action){
  }
  await dbJson('combat_actions?id=eq.'+encodeURIComponent(action.id),{method:'PATCH',headers:{'Prefer':'return=minimal'},body:JSON.stringify({status:'resolved',target_combatant_id:target.id,result,updated_at:new Date().toISOString()})});
  await dbJson('combat_log',{method:'POST',headers:{'Prefer':'return=minimal'},body:JSON.stringify({combat_id:activeCombat.id,campaign_id:centralCampaignId,round_number:round,phase:'magic',actor_id:actor.id,target_id:target.id,event_type:'spell_effect',message:actor.name_snapshot+' kastar '+spellName+' på '+target.name_snapshot+' · '+combatOutcomeLabel(rolled.outcome),details:result,player_visible:true})});
- await combatLoadEffects();await loadActiveCombat(null,{preserveSelectedTarget:true})
+ // The embedded DEV reload already reads all three effect relations.
+ if(!globalThis.aleaCombatFeedback)await combatLoadEffects();
+ await loadActiveCombat(null,{preserveSelectedTarget:true})
 }
 async function combatCastAreaSpell(actor,action){
  if(combatCannotAct(actor))throw new Error('Kan inte kasta under detta tillstånd.');
@@ -5212,6 +5244,8 @@ async function rollCombatTestFireball(actorId,targetId){
  if(allocations.length&&(allocations.reduce((n,t)=>n+t.eg,0)!==total||allocations.some(t=>!combatFireballTargets().has(String(t.target_id))))){
   alert('Fördela samtliga effektgrader mellan giltiga mål före kastet.');return
  }
+ if(globalThis.aleaCombatFeedback?.current)return;
+ const progress=globalThis.aleaCombatFeedback?.begin(action);
  try{
   const claimed=await dbJson('combat_actions?id=eq.'+encodeURIComponent(action.id)+
    '&combat_id=eq.'+encodeURIComponent(activeCombat.id)+
@@ -5225,10 +5259,11 @@ async function rollCombatTestFireball(actorId,targetId){
   await combatResolveTestFireball(actor,target,action);
   await loadActiveCombat(null,{preserveSelectedTarget:true})
  }catch(error){
+  progress?.clear();
   console.error('Eldklot misslyckades',error);
   alert('Eldklot kunde inte genomföras: '+(error?.message||error));
   await loadActiveCombat(null,{preserveSelectedTarget:true}).catch(console.error)
- }
+ }finally{progress?.finish()}
 }
 function combatCurrentAttackTargets(){
  const actor=combatActiveActor(),action=combatChosenAction(actor),def=combatActionDefinition(action);
@@ -8593,6 +8628,7 @@ window.addEventListener('scroll',repositionVisibleCombatDice,{passive:true});
 // A player requests a specific map object. As with other actions, only the GM
 // document claims the action, runs the dice engine and writes the receipt.
 async function combatCastOpening(actor,action){
+ const progress=globalThis.aleaCombatFeedback?.current;
  if(!combatCanManage()||!globalThis.aleaOpenSpell||combatCannotAct(actor))return;
  const fight=activeCombat.id,data=action.source_data,eg=Number(data.effect_grade);
  const fv=Math.max(1,(Number(data.spell_fv)||10)-2*(eg-1)),spell=data.spell_name;
@@ -8631,8 +8667,10 @@ async function combatCastOpening(actor,action){
   const resolved=await receipt().catch(()=>receipt());
   action.status='resolved';action.result=resolved;
   if(!attempt.success||result.blocked_by_beskyddare)window.aleaAudio?.spellResult(spell,attempt.outcome);
+  progress?.clear();
   renderCombat();
  }catch(e){
+  progress?.clear();
   if(claimed&&!paying)await patch('resolving','planned').catch(()=>{});
   alert('Öppna · '+e.message+(paying?' Kontrollera PSY och stridsloggen innan du fortsätter.':''));
  }finally{
