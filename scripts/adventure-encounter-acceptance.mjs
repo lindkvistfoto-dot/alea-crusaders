@@ -320,6 +320,19 @@ export async function compareCombatPanels(browser,origin,output){
         .some(option=>option.kind==='shield'),hero.id);
       assert.equal(shieldAvailable,false,'a broken shield is not offered again after reload');
 
+      if(separate&&transitions===2){
+        // Reopening between the two receipts should offer a GM-only resume.
+        Object.assign(fight,{phase:'initiative',active_actor_id:null,active_responder_id:null,
+          round_number:3,initiative:{status:'pending',order:[],results:[]}});
+        await frame.evaluate(id=>loadActiveCombat(id),fight.id);
+        const resume=frame.getByRole('button',{name:'Fortsätt med initiativ'});
+        await resume.click({timeout:5000});
+        await frame.waitForFunction(()=>activeCombat?.phase==='movement'&&activeCombat.round_number===3);
+        assert.equal(transitions,3);
+        assert.equal(log.filter(row=>row.event_type==='turn_end').length,7);
+        assert.equal(log.filter(row=>row.event_type==='initiative').length,14);
+        assert.equal(await resume.count(),0);
+      }
       await frame.locator('#combatBody .slcb-toggle').click();
       await frame.locator('#combatBody .combat-stop-btn').click();
       await frame.locator('#appConfirmOk').click();

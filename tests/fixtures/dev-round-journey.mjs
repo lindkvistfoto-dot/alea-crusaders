@@ -175,7 +175,17 @@ export async function prepareRounds({db,sql,id,fight,hero,gm,player,other,pet,en
   await expect(rpc('dev_round_transition',invalid)).rejects.toThrow('Ogiltig');
   expect(await query("select * from combat_log where event_type='initiative'")).toHaveLength(0);
   expect((await one('select phase from combat_instances')).phase).toBe('initiative');
-  await rpc('dev_round_transition',valid);
+  // A re-opened GM frame can finish only the pending half. A stale
+  // second frame must accept that result without rolling another die.
+  const pending=ctx.activeCombat;
+  writes.length=dice=0;
+  await Promise.all([ctx.combatResumeInitiative(),ctx.combatResumeInitiative()]);
+  expect(ctx.activeCombat.phase).toBe('movement');
+  ctx.activeCombat=pending;
+  await ctx.combatResumeInitiative();
+  expect(ctx.activeCombat.phase).toBe('movement');
+  expect(writes).toEqual(['dev_round_transition']);
+  expect(dice).toBe(7);
   expect(await query("select * from combat_log where event_type='initiative'")).toHaveLength(7);
  }
  async function journey(){
