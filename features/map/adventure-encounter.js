@@ -529,7 +529,8 @@ export async function enterEmbeddedEncounter(){
        activeCombat.campaign_id!==centralCampaignId||!combatCanManage())return null;
     return {fight:activeCombat,owner:supabaseSession?.user?.id,actions:combatActions,
       panel:document.getElementById('combatActionPanel')};
-  }):null;
+  },{afterAttack:(...args)=>battle?.afterAttack(...args),
+    timing:(kind,ms)=>monitor.timing(kind,ms)}):null;
   if(feedback)window.aleaCombatFeedback=feedback;
   if(duel)window.aleaDuelFrame=true;
   if(tempo)window.aleaTempoFrame=true;
@@ -559,7 +560,7 @@ export async function enterEmbeddedEncounter(){
        activeCombat?.id!==context.id||activeCombat.status!=='active'||document.hidden)return false;
     return presentation.play(event);
   }
-  const reports=frameReports(),monitor=healthMonitor();
+  const reports=frameReports(),monitor=healthMonitor(Date.now,responsive&&context.gm);
   let healthTimer,retryTimer,retries=0,refreshBoard=()=>{},generation=0,legacyUntil=0,lastCheck=0;
   // Count actual REST requests made by this frame, including retries.
   const resources=new PerformanceObserver(list=>{
@@ -788,7 +789,11 @@ export async function enterEmbeddedEncounter(){
   if(context.gm){
     // Preserve roll order without delaying the authoritative game action.
     if(responsive)window.aleaBatchCombatAudio=()=>context.active;
-    window.aleaShareCombatRoll=combatRollPublisher(context,body=>rpc('share_adventure_roll',body),responsive);
+    window.aleaShareCombatRoll=combatRollPublisher(context,body=>rpc('share_adventure_roll',body),responsive,
+      responsive?(queue,rpcTime)=>{
+        monitor.timing('queue',queue);
+        monitor.timing('roll',rpcTime);
+      }:null);
   }else{
     // A background reload temporarily clears activeCombat and map metadata.
     // Position incoming cues against the SVG that is still on screen.

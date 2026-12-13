@@ -139,7 +139,7 @@ try{
   await gm.exposeFunction('deliver',()=>Promise.all(players.map(p=>p.evaluate(()=>window.play()))));
   await gm.evaluate(()=>document.querySelector('button').onclick=()=>window.delivery=window.deliver());
   const slow=process.env.ALEA_REPLAY_SLOW==='1';
-  for(const before of [true,false]){
+  for(const before of process.env.ALEA_REPLAY_CURRENT_ONLY==='1'?[false]:[true,false]){
     const source=fixture.toString().replace('/* EMBED_PLAYER */',()=>handlers(before));
     for(const [kind,e] of Object.entries(cases)){
       await Promise.all(players.map(async(p,i)=>{

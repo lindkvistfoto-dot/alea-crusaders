@@ -17,10 +17,11 @@ const combatants=[actor,target],panel=$('combatActionPanel');
 let combatActions=[],combatSelectedTargetId='b';
 const weapon={name:'Test',fv:12}, option={kind:'weapon',key:'test',fv:10,name:'Test',slot:'primary'};
 const wait=t=>new Promise(r=>setTimeout(r,t));
+const timings=[];
 const frame=()=>new Promise(r=>requestAnimationFrame(r));
 Object.assign(window,{
  ALEA_SUPABASE_CONFIG:{name:'development'},
- aleaCombatFeedback:combatFeedback(()=>({owner:'local',fight:activeCombat,actions:combatActions,panel})),
+ aleaCombatFeedback:combatFeedback(()=>({owner:'local',fight:activeCombat,actions:combatActions,panel}),{timing:(name,ms)=>timings.push({name,ms})}),
  combatCanManage:()=>true,combatCanUseActionMenu:()=>true,combatIsActiveTurn:()=>true,
  combatChosenAction:a=>a===actor?combatActions[0]:null,combatCannotAct:()=>false,combatShieldReactionUsed:()=>false,
  combatActionDefinition:a=>a.action_type==='attack'?{type:'attack'}:{key:'spell_cast'},
@@ -40,7 +41,13 @@ window.run=async kind=>{
  const attack={id:'action',round_number:2,status:'planned',action_type:'attack',source_data:{}};
  if(kind==='magic')Object.assign(attack,{action_type:'spell',source_data:{spell_prepared:true,casting_spell:true,
    spell_key:'spell',spell_name:'Test',spell_fv:12,magic_binding:{kind:'manual'}}});
- target.current_kp=9;combatActions=[attack];
+ target.current_kp=9;combatActions=[attack];timings.length=0;
+ let warmed=0;
+ window.aleaHitFigures={warm:location=>{
+   if(!location.key||confirmedAt)throw Error('Incorrect or late location');
+   warmed++;
+   return new Promise(()=>{}); // Image delivery cannot block completion.
+ }};
  window.alert=()=>{errors++;if(panel.querySelector('[role=status]'))throw Error('Stale status on error')};
  window.combatRollDice=async(spec,label,d)=>{
    rolls++;started??=performance.now();return {rolls:[{value:d.kind==='body'?4:kind==='failed'?15:7}]};
@@ -77,11 +84,14 @@ window.run=async kind=>{
  await task;
  if(panel.querySelector('[role=status]')||panel.querySelector('button').inert||aleaCombatFeedback.current)throw Error('Cleanup');
  const expected={attack:[1,2],magic:[1,3],parry:[1,4],failed:[2,6],damage:[1,3],conflict:[1,1]}[kind];
+ if(warmed!==Number(['conflict','failed','damage'].includes(kind))||
+    timings.length!==Number(!!confirmedAt)||timings.some(t=>t.name!=='damage'||t.ms<390))
+   throw Error(JSON.stringify({kind,warmed,timings}));
  if(first==null||rolls!==expected[0]||writes!==expected[1]||paid!==Number(kind==='magic')||
     errors!==Number(kind==='conflict')||Boolean(confirmedAt)!==['damage','failed'].includes(kind))
     throw Error(JSON.stringify({kind,first,errors,rolls,writes,paid,seen:[...seen]}));
  if(kind==='failed'&&![...seen].some(x=>x.includes('Misslyckat')))throw Error('Missing parry outcome');
- return {kind,first,seen:[...seen]};
+ return {kind,first,timings,seen:[...seen]};
 };
 """
 with sync_playwright() as pw:
