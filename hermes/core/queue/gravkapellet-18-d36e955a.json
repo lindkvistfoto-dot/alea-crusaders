@@ -1,0 +1,12 @@
+{
+  "schema": 3,
+  "label": "Gravkapellet",
+  "target": {
+    "kind": "profile",
+    "profile_id": "campaign-map",
+    "id": "0599c021-b664-4872-96c7-1b374fefb3ab"
+  },
+  "drive_file_id": "1fR9cU9NJbc7QIHTKaRtWv8DaOfKOQJs8",
+  "archive_file_id": "1WHpjD8UwWH-g4_VIBAMM4qWePWpaKmT2",
+  "source_sha256": "d36e955a3bb139a362719f1753c9971b71ba88b5b7199e430eedbbf5eea0c213"
+}
