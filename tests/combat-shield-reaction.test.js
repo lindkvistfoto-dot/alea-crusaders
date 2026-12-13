@@ -18,7 +18,7 @@ function harness({primary,extra=[],hasWeapon=true,shield=true,moved=false,confir
   combatCannotReact:()=>false,combatCannotAct:()=>false,combatCanManage:()=>true,combatMovementHasUsedMoreThanHalf:()=>moved,
   combatAvailableWeapons:()=>hasWeapon?[{id:'sword'}]:[],combatAttackWeaponOptions:()=>hasWeapon?[{id:'sword',name:'Dödsbringaren'}]:[],
   combatWeaponKey:item=>item.id,combatParryOptions:()=>options,combatIsOnBattlefield:()=>true,
-  combatHideMagicResultPopup:()=>{},loadActiveCombat:async()=>{},window:{},centralCampaignId:'campaign',
+  combatHideMagicResultPopup:()=>{},loadActiveCombat:async()=>{},window:{location:{origin:'https://development.alea-crusaders.pages.dev',search:'?atomic-kp-fixture=1'}},centralCampaignId:'campaign',
   combatNumber:(v,d)=>v??d,activeUser:()=>({id:'sl'}),combatExpertRoll:async()=>({roll:8,outcome:parrySuccess?'success':'fail',success:parrySuccess}),
   combatActionWeapon:()=>durability?.weapon,
   combatDamageBonusSpec:()=>durability?.bonus||{qty:0,sides:0,modifier:0,formula:'Ingen'},
@@ -33,6 +33,7 @@ function harness({primary,extra=[],hasWeapon=true,shield=true,moved=false,confir
  };
  runInNewContext(range('const COMBAT_PRIMARY_ACTIONS=', 'let combatWeaponSwitchCommitBusy=')+
   range('function combatPrimaryActionIsSpent(', '/* Alea reaction variant')+
+  range('function combatLocalAtomicFixtureRequested(', 'async function combatRunLocalAtomicFixture(')+
   range('let combatParryConfirmBusy=', 'async function declineCombatParry')+
   range('function combatParseDamageFormula(', 'function combatDamageBonusSpec(')+
   range('async function combatRollGrossDamage(', 'function combatDamageResultHtml('),ctx);
