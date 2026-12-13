@@ -62,9 +62,18 @@ try{
    await gm.frame.locator(stage).waitFor({state:'detached'});
    const colored=await gm.frame.evaluate(async()=>{
     const [hero,foe]=combatants;
+    const assertHidden=tag=>{if(getComputedStyle(tag).visibility!=='hidden')throw Error('Label visible before landing');};
     window.alea3dCombatRoll=async specs=>{
      window.__last3d=specs;
-     window.__whileRolling=document.getElementById('combatDiceTag')?.textContent;
+     const tag=document.getElementById('combatDiceTag');
+     window.__whileRolling=tag?.textContent;
+     assertHidden(tag);
+     const host=document.getElementById('combatDiceHost');
+     const c=host.querySelector('canvas')||host.appendChild(document.createElement('canvas'));
+     c.width=390;c.height=390;
+     const ctx=c.getContext('2d');
+     ctx.fillStyle='#956531';ctx.fillRect(268,35,34,32);
+     ctx.fillRect(318,48,30,31);
      return [{sides:20,value:12}]
     };
     const labels=[];
@@ -72,6 +81,16 @@ try{
     for(const [kind,roller,target] of [['attack',hero,foe],['body',hero,foe],['damage',hero,foe],['shield',foe,hero]]){
      const result=await combatRollDice([{qty:1,sides:20}],'Prov',{kind,roller,target});
      const now=performance.now();
+     await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+     const tag=document.getElementById('combatDiceTag');
+     const canvas=document.querySelector('#combatDiceHost canvas').getBoundingClientRect();
+     const plaque=tag.getBoundingClientRect();
+     const left=canvas.left+268/390*canvas.width,right=canvas.left+348/390*canvas.width;
+     const top=canvas.top+35/390*canvas.height,bottom=canvas.top+79/390*canvas.height;
+     if(!tag.hasAttribute('data-landed')||plaque.left<0||plaque.right>innerWidth||
+      plaque.top<0||plaque.bottom>innerHeight||
+      (plaque.left<right&&plaque.right>left&&plaque.top<bottom&&plaque.bottom>top))
+       throw Error('Plaque is offscreen, detached or overlapping the settled dice: '+JSON.stringify({plaque,canvas,innerWidth,innerHeight}));
      labels.push([document.getElementById('combatDiceTag').textContent,window.__whileRolling,window.__last3d[0].themeColor,result.total,prior==null||now-prior>=700]);
      prior=now;
     }
@@ -83,6 +102,13 @@ try{
     ['Skada · Astrid','Skada · Astrid','#24543d',12,true],
     ['Sköldparering · Skelettvakt','Sköldparering · Skelettvakt','#6d2723',12,true]
    ]);
+   await gm.frame.locator('#combatDiceTag').waitFor({state:'detached'});
+   await gm.frame.evaluate(async()=>{
+    window.alea3dCombatRoll=undefined;
+    await combatRollDice([{qty:1,sides:20}],'Reservprov',{kind:'attack',roller:combatants[0]});
+   });
+   assert.equal(await gm.frame.locator('#combatDiceTag[data-landed]').count(),0);
+   assert.match(await gm.frame.locator('#combatDiceReadout').textContent(),/Reservprov/);
    await gm.frame.locator('#combatDiceTag').waitFor({state:'detached'});
    await gm.frame.evaluate(()=>{
     let count=0;
