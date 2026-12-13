@@ -1,7 +1,7 @@
 import './battle-report.css';
+import {characterCards} from './battle-report-character.js';
 
 const parts = 'window ruins panel button honours next close line ornament laurel star shield-swords shield-flame shield-tree'.split(' ');
-const statuses = {dead:'Död',defeated:'Utslagen',unconscious:'Medvetslös'};
 export function tierLabel(a) {
   return ({gold:'Guld',silver:'Silver',bronze:'Brons'})[a.tier] || '';
 }
@@ -54,7 +54,7 @@ async function mountArt(group,slot) {
   }
   if (object.querySelector('.trophy-room-badge-relief,.arcane-award-motif')) slot.replaceChildren(object);
 }
-function honours(awards,dialog) {
+function honours(awards) {
   const box=el('section','honours');
   const pages=groupAwards(awards);
   if (!pages.length) {
@@ -98,10 +98,10 @@ function honours(awards,dialog) {
   box.append(heading);
   if (pages.length>1) {
     box.append(prev,body,next);
-    dialog.onkeydown=event=>{
+    box.addEventListener('keydown',event=>{
       if (event.altKey||event.metaKey||event.ctrlKey||!['ArrowLeft','ArrowRight'].includes(event.key)) return;
       event.preventDefault(); go(i+(event.key==='ArrowRight'?1:-1));
-    };
+    });
     let start;
     box.addEventListener('touchstart',e=>{start=e.touches.length===1?e.touches[0]:null;},{passive:true});
     box.addEventListener('touchend',e=>{
@@ -166,35 +166,25 @@ export function renderBattle(dialog,row,close,history,request,gm) {
   const r=row.report||{},e=row.events||{};
   const win=row.reason==='enemies_defeated',fled=row.reason==='party_fled';
   const result=win?'Hjältarna segrade':fled?'Hjältarna flydde':r.enemyVictory?'Fienderna segrade':row.reason==='interrupted'?'Striden avbröts':'Striden avslutades';
-  const reason=win?'Fienderna nedkämpade':fled?'Gruppen drog sig ur striden':'';
   const frame=el('div','frame'),scroll=el('div','scroll'),head=el('div','head');
   const x=button('×',close,'close');
   x.setAttribute('aria-label','Stäng stridsrapporten');
   title.className='br-ribbon';
   head.append(title,el('div','place',r.title||new Date(row.closed).toLocaleString('sv-SE',{dateStyle:'medium',timeStyle:'short'})),
-    el('div','result',result),el('div','reason',reason));
+    el('div','result',result));
   const stats=el('dl','stats');
   for (const [label,value] of [['Ronder',row.rounds],['Kombattanter',r.participants],['Nedkämpade',r.defeated],['Anfall',e.attacks],
     ['Besvärjelser',e.spells],['Skada (KP)',e.damage],['Läkning (KP)',e.healing]]) {
     const cell=el('div','panel');
     cell.append(el('dt','',label),el('dd','',String(value??'–'))); stats.append(cell);
   }
-  const columns=el('div','columns'),roster=el('div','panel'),events=el('div','panel');
-  roster.append(el('h3','','Deltagare och slutstatus'));
-  for (const [index,p] of (r.heroes||[]).entries()) {
-    const person=el('div','person');
-    person.style.setProperty('--shield','var(--br-shield-'+['swords','flame','tree'][index%3]+')');
-    person.append(el('strong','',[p.name,statuses[p.status]].filter(Boolean).join(' · ')),el('span','',(p.kp??'–')+'/'+(p.max??'–')+' KP'));
-    roster.append(person);
-  }
-  if (!r.heroes?.length) roster.append(el('p','','Inga synliga hjältar.'));
-  if (r.defeated) roster.append(el('p','fallen',r.defeated+(r.defeated===1?' fiende nedkämpad':' fiender nedkämpade')));
-  events.append(el('h3','','Viktiga händelser'));
-  for (const h of row.highlights) events.append(el('div','event',eventText(h)));
-  if (!row.highlights.length) events.append(el('p','','Inga registrerade händelser.'));
-  events.append(logPanel(request));
-  columns.append(roster,events);
-  scroll.append(head,honours(row.awards,dialog),stats,columns);
+  const columns=el('div','columns'), events=el('section','panel');
+  events.append(el('h3','','Stridens höjdpunkter'));
+  const highlights=(row.highlights||[]).slice(0,3);
+  for (const h of highlights) events.append(el('div','event',eventText(h)));
+  if (!highlights.length) events.append(el('p','','Inga registrerade händelser.'));
+  columns.append(events,honours(row.awards||[]));
+  scroll.append(head,stats,columns,characterCards(r.heroes||[],request),logPanel(request));
   if (gm) scroll.append(logPanel(request,true));
   const foot=el('div','foot');
   foot.append(button('Alla avslut',history),button('Stäng',close,'done'));

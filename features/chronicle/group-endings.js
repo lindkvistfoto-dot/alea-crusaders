@@ -68,7 +68,12 @@ function installGroupEndings() {
     current = row;
     start(title(row));
     if (row.kind === 'battle') {
-      renderBattle(dialog,row,close,()=>openHistory(),(action,offset)=>request(action,row.id,offset),
+      const shownScope=scope;
+      renderBattle(dialog,row,close,()=>openHistory(),async(action,offset)=>{
+        const value=await request(action,row.id,offset);
+        if(current!==row||shownScope!==context())throw Error('Rapporten har bytts');
+        return value;
+      },
         !!activeUser()?.admin || centralCampaignRole==='gm');
       return;
     }
