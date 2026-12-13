@@ -1616,3 +1616,11 @@
   order:1;width:100%;
  }
 }
+
+/* Pending GM feedback stays visually separate from the confirmed result. */
+#combatPage .combat-shell-live .combat-miss-pending{
+ box-sizing:border-box;width:100%;padding:8px 10px;border:1px solid #aa844e;
+ border-radius:7px;background:#302219;color:#ffe1a3;font-size:13px;
+ line-height:1.4;font-weight:650;overflow-wrap:anywhere
+}
+#combatPage .combat-shell-live .combat-confirm-attack[hidden]{display:none!important}

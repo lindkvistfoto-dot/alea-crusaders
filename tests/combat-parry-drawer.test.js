@@ -298,3 +298,24 @@ describe('Responsive parry reaction outside the attack panel',()=>{
   expect(runtime).toContain('async function declineCombatParry(');
  });
 });
+
+describe('DEV overlapping defense choice',()=>{
+ for(const kind of ['parry','take-hit'])it('starts '+kind+' during retraction and keeps the lock through both completions',async()=>{
+  const calls=[],ticks=[],pending=Promise.withResolvers(),choices=[{disabled:false},{disabled:true}];
+  const drawer={isConnected:true,classList:{add(){},remove(){}},setAttribute(){},removeAttribute(){},querySelectorAll:()=>choices};
+  const api=harness(sample(),{
+   combatCanManage:()=>true,
+   chooseCombatParry:()=>{calls.push('parry');return pending.promise},
+   declineCombatParry:()=>{calls.push('take-hit');return pending.promise},
+   setTimeout:(cb,ms)=>ticks.push({cb,ms}),
+   window:{ALEA_SUPABASE_CONFIG:{name:'development'},matchMedia:()=>({matches:false})}
+  });
+  const click=()=>api.choose({closest:()=>drawer},kind,'def-1','attack-42','weapon:blade');
+  click();click();expect(calls).toEqual([kind]);expect(ticks.map(t=>t.ms)).toEqual([240]);
+  if(kind==='parry')pending.resolve();else ticks[0].cb();
+  await Promise.resolve();click();expect(calls).toEqual([kind]);expect(choices[0].disabled).toBe(true);
+  if(kind==='parry')ticks[0].cb();else pending.resolve();
+  await new Promise(resolve=>setTimeout(resolve,0));
+  expect(choices.map(c=>c.disabled)).toEqual([false,true]);
+ });
+});
