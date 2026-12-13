@@ -2030,7 +2030,7 @@ async function combatResolveHitLocation(actor,target,attackMode='melee',defenseM
  const resolved=combatHitLocationRule(profile,tableKey,roll);
  if(!resolved)return null;
  progress?.location(resolved.row.label);
- if(typeof window!=='undefined')window.aleaShareCombatRoll?.({kind:'body',roller:actor,target},'outcome',[],resolved.row.key);
+ if(typeof window!=='undefined')window.aleaShareCombatRoll?.({kind:'body',roller:actor,target},'outcome',[],resolved.row.key,rolled.rolls);
  // Illustration is visual only; combat dice, hit table and armor are unchanged.
  const declaredAnatomy=String(target?.state?.anatomy_profile||target?.state?.hit_location_profile||'').trim();
  const figureRace=String(target?.state?.race_name||target?.state?.race||'Människa');
@@ -4301,11 +4301,12 @@ async function combatExpertRoll(label,fv,description=null){
  let resolution=typeof expertSkillInitialResolution==='function'
   ?expertSkillInitialResolution(ctx,roll)
   :{outcome:(roll!==20&&roll<=fv)?'success':'fail'};
- let confirmationRoll=null,outcome=resolution.outcome;
+ let confirmationRoll=null,outcome=resolution.outcome,settled=first;
  if(!outcome&&resolution.confirm){
   ctx.skillConfirmKind=resolution.confirm;
   await new Promise(resolve=>setTimeout(resolve,520));
   const confirm=await combatRollDice([{qty:1,sides:20}],label+' · kontrollslag',description?{...description,confirmation:true}:null);
+  settled=confirm;
   confirmationRoll=Number(confirm?.rolls?.[0]?.value);
   if(!Number.isInteger(confirmationRoll))throw new Error('Kontrollslaget gav inget giltigt T20-resultat.');
   outcome=typeof expertSkillConfirmationResolution==='function'
@@ -4313,7 +4314,7 @@ async function combatExpertRoll(label,fv,description=null){
    :resolution.fallback
  }
  progress?.roll(description,outcome,roll,fv,confirmationRoll);
- if(description&&typeof window!=='undefined')window.aleaShareCombatRoll?.(description,'outcome',[],outcome);
+ if(description&&typeof window!=='undefined')window.aleaShareCombatRoll?.(description,'outcome',[],outcome,settled.rolls);
  return{
   roll,confirmation_roll:confirmationRoll,outcome,
   success:['success','special','perfect'].includes(outcome)

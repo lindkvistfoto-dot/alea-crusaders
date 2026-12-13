@@ -154,6 +154,10 @@ it('filters paths and dice at write and read, rejects forged rolls and isolates 
   expect(await feed()).toBeNull();
   await db.exec('update campaign_maps set fully_revealed=true');
   expect((await feed()).events).toHaveLength(2);
+  await db.exec(roll.replace('false,null','true,\'perfect\''));
+  const joint=(await feed()).events;
+  expect(joint).toHaveLength(3);
+  expect(joint.at(-1).data).toMatchObject({stage:'result',faces:[[20,7]],confirmation:true,outcome:'perfect'});
   await db.exec("update game_sessions set status='closed'");
   expect(await feed()).toBeNull();
  }finally{await db.close();}
