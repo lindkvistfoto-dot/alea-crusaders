@@ -1316,8 +1316,12 @@ function combatActionDefinition(action){
  return COMBAT_PRIMARY_ACTIONS.find(item=>item.key===key)||
   COMBAT_PRIMARY_ACTIONS.find(item=>item.type===action.action_type)||null
 }
+const combatSavingMisses=new Set();
+function combatMissPending(actor){
+ return combatSavingMisses.size>0&&!!actor&&combatSavingMisses.has(combatChosenAction(actor)?.id)
+}
 function combatCanChoosePrimaryAction(combatant){
- if(globalThis.aleaCombatFeedback?.locked)return false;
+ if(globalThis.aleaCombatFeedback?.locked||combatMissPending(combatant))return false;
  return (combatCanManage()||globalThis.aleaPlayerTurns?.can(combatant))&&combatIsActiveTurn(combatant)&&!combatCannotAct(combatant)&&activeCombat?.status==='active'
 }
 async function chooseCombatPrimaryAction(combatantId,actionKey,{remote=false}={}){
@@ -2317,6 +2321,67 @@ function combatStartMeleeFx(actor,target,weapon=null){
  };
 }
 
+const combatRollingAttacks=new Set();
+function combatMissCurrent(fight,actor,target,action){
+ return activeCombat===fight&&fight.status==='active'&&fight.campaign_id===centralCampaignId&&
+  combatCanManage()&&combatIsActiveTurn(actor)&&combatChosenAction(actor)===action&&
+  action.status==='planned'&&combatSelectedTargetId===target.id
+}
+// Local presentation only. Never put tentative results into combatActions,
+// shared dice, KP, or the durable log. Keep the original controls for rollback.
+function combatPreviewMiss(fight,actor,target,action,result){
+ if(window.ALEA_SUPABASE_CONFIG?.name!=='live'||!combatMissCurrent(fight,actor,target,action))return;
+ const panel=$('combatActionPanel'),button=panel?.querySelector('.combat-confirm-attack');
+ if(!button?.isConnected)return;
+ const note=document.createElement('div');
+ note.className='combat-miss-pending';
+ note.setAttribute('role','status');
+ note.textContent='Preliminärt · Misslyckat slag · T20 '+result.roll+' mot FV '+result.fv+' · Sparar…';
+ const hidden=button.hidden;
+ button.before(note);
+ button.hidden=true;
+ return ()=>{note.remove();button.hidden=hidden}
+}
+function combatMatchingMiss(rows,action,target,result){
+ const saved=rows?.length===1?rows[0]:null;
+ return saved?.id===action.id&&saved.status==='resolved'&&saved.target_combatant_id===target.id&&
+  saved.result?.resolution_id===result.resolution_id&&saved.result.outcome==='fail'&&
+  saved.result.roll===result.roll&&saved.result.fv===result.fv&&saved.result.success===false&&
+  saved.result.awaiting_parry===false&&saved.result.hit_resolved===true
+}
+async function combatSaveMiss(fight,actor,target,action,result,path,options){
+ let restore;
+ combatSavingMisses.add(action.id);
+ try{
+  try{restore=combatPreviewMiss(fight,actor,target,action,result)}
+  catch(error){console.warn('Visar resultatet efter sparandet',error)}
+  try{return await dbJson(path,options)}
+  catch(error){
+   // A lost response may hide a successful write. Reconcile this exact roll
+   // before offering one conditional retry. Never rerun dice or award ERF.
+   if(!(error instanceof TypeError||error?.name==='TimeoutError'||[408,502,503,504].includes(error?.status))||
+      !combatMissCurrent(fight,actor,target,action))throw error;
+   const check=await dbJson('combat_actions?id=eq.'+encodeURIComponent(action.id)+
+    '&combat_id=eq.'+encodeURIComponent(fight.id)+'&select=id,status,target_combatant_id,result');
+   if(combatMatchingMiss(check,action,target,result))return check;
+   if(check?.length!==1||check[0].id!==action.id||check[0].status!=='planned')return [];
+   if(!combatMissCurrent(fight,actor,target,action)||typeof askConfirm!=='function'||
+      !await askConfirm('Sparandet avbröts','Försöka spara samma tärningsslag igen?','Spara samma slag')||
+      !combatMissCurrent(fight,actor,target,action))throw error;
+   return await dbJson(path,options)
+  }
+ }finally{
+  combatSavingMisses.delete(action.id);
+  restore?.()
+ }
+}
+function combatShowConfirmedMiss(fight,actor,target,action,saved){
+ if(!combatMissCurrent(fight,actor,target,action))return;
+ Object.assign(action,{status:saved.status,target_combatant_id:saved.target_combatant_id,result:saved.result});
+ const panel=$('combatActionPanel');
+ if(panel?.querySelector('.combat-confirm-attack'))panel.innerHTML=combatAttackPanelHtml()
+}
+
 async function combatResolveAttackAction(actor,target,action,weapon,attackMode='melee'){
  const fight=activeCombat;
  const fv=combatAttackFv(weapon,actor);
@@ -2396,12 +2461,23 @@ async function combatResolveAttackAction(actor,target,action,weapon,attackMode='
   }
   if(erf)result.erf=erf.item_key?await combatAwardAttackErf(actor,weapon,outcome,false,erf):erf;
  }
- await dbJson('combat_actions?id=eq.'+encodeURIComponent(action.id),{
-  method:'PATCH',headers:{'Prefer':'return=minimal'},
+ const fastMiss=attackMode==='melee'&&outcome==='fail'&&!success;
+ const fields=fastMiss?'&status=eq.planned&select=id,status,target_combatant_id,result':'';
+ const path='combat_actions?id=eq.'+encodeURIComponent(action.id)+fields;
+ const options={
+  method:'PATCH',headers:{'Prefer':fastMiss?'return=representation':'return=minimal'},
   body:JSON.stringify({
    target_combatant_id:target.id,status:'resolved',result,updated_at:new Date().toISOString()
   })
- });
+ };
+ if(!fastMiss)await dbJson(path,options);
+ else{
+  const saved=await combatSaveMiss(fight,actor,target,action,result,path,options);
+  // A concurrent decision can leave the conditional PATCH with no matching row.
+  if(!combatMatchingMiss(saved,action,target,result))return null;
+  try{combatShowConfirmedMiss(fight,actor,target,action,saved[0])}
+  catch(error){console.warn('Visar anfallsresultatet vid ordinarie omläsning',error)}
+ }
  await dbJson('combat_log',{method:'POST',headers:{'Prefer':'return=minimal'},body:JSON.stringify(attackLog)});
  if(outcome!=='fumble')combatHideMagicResultPopup();
  return result
@@ -2417,9 +2493,11 @@ async function rollCombatAttack(actorId,targetId){
  if(!weapon)return;
  const possible=combatPossibleAttackTargets(actor,mode,weapon),info=possible.get(String(target.id));
  if(!info)return;
+ const projectileKey=info.mode==='ranged'?combatWeaponProjectileKey(weapon):'';
+ if(combatRollingAttacks.has(action.id))return;
  if(globalThis.aleaCombatFeedback?.current)return;
  const progress=globalThis.aleaCombatFeedback?.begin(action);
- const projectileKey=info.mode==='ranged'?combatWeaponProjectileKey(weapon):'';
+ combatRollingAttacks.add(action.id);
  let consumed=false;
  try{
   if(info.mode==='ranged'&&!projectileKey&&['projectile','thrown'].includes(combatWeaponCategory(weapon)))
@@ -2443,9 +2521,14 @@ async function rollCombatAttack(actorId,targetId){
     if(refunded===true)await combatReloadAmmoCharacter(actor)
    }catch(refundError){console.error('Kunde inte återställa projektil efter avbruten attack',refundError)}
   }
+  if(action.status==='resolved'&&action.result?.outcome==='fail'&&info.mode==='melee'){
+   console.warn('Anfallet är sparat men logg eller omläsning misslyckades',error);
+   alert('Anfallet är sparat. Kontrollera stridsloggen innan du går vidare.');
+   return
+  }
   console.error('Kunde inte slå attack',error);
   alert('Attackslaget kunde inte genomföras: '+(error?.message||error))
- }finally{progress?.finish()}
+ }finally{progress?.finish();combatRollingAttacks.delete(action.id)}
 }
 function combatAttackExecutionHtml(target){
  const actor=combatActiveActor(),action=combatChosenAction(actor),def=combatActionDefinition(action);
@@ -3156,6 +3239,7 @@ async function combatAttackButton(event,combatantId){
  combatMovementPlan=null;
  combatCloseRowActionMenu();
  const chosen=combatChosenAction(combatant),chosenDef=combatActionDefinition(chosen);
+ if(chosen&&combatRollingAttacks.has(chosen.id))return;
  if(chosenDef?.key==='attack'&&chosen?.status==='planned'){
   const selectedTargetId=String(combatSelectedTargetId||'');
   const validTargets=combatCurrentAttackTargets();
@@ -3246,7 +3330,7 @@ function combatTurnOrderIds(){
   .map(row=>String(row.id))
 }
 function combatCanEndTurn(combatant){
- if(globalThis.aleaCombatFeedback?.locked)return false;
+ if(globalThis.aleaCombatFeedback?.locked||combatMissPending(combatant))return false;
  return !!combatant&&(combatCanManage()||globalThis.aleaPlayerTurns?.can(combatant))&&combatIsActiveTurn(combatant)&&activeCombat?.status==='active'&&(!combatIsMovementPlanning(combatant)||combatCannotMove(combatant))&&!combatPendingParryOpportunity()&&!combatPendingAntimagic()
 }
 let combatRoundClosePrompt=false;
@@ -3354,7 +3438,10 @@ async function endCombatTurn(event,combatantId){
    method:'PATCH',headers:{'Prefer':'return=minimal'},
    body:JSON.stringify({active_actor_id:nextActorId,active_responder_id:null,round_number:round,phase:'movement',updated_at:new Date().toISOString()})
   });
-  await loadActiveCombat(combatId);
+  if(window.aleaGmBattle&&!newRound){
+   const fresh=await window.aleaGmBattle.reload(combatId,{actor:nextActorId});
+   if(fresh?.id!==combatId||fresh.round_number!==round||fresh.active_actor_id!==nextActorId)return;
+  }else await loadActiveCombat(combatId);
   try{await window.combatUndoAfterTurnAdvanced?.(undoSnapshot)}catch(undoError){console.warn('Kunde inte uppdatera ångra-checkpoint efter turbyte',undoError)}
  }catch(error){
   // A lost receipt may mean the server already advanced. Reconcile once
@@ -3386,7 +3473,8 @@ async function loadActiveCombat(combatId=null,{preserveSelectedTarget=false,atta
    ?'combat_instances?id=eq.'+encodeURIComponent(combatId)+'&campaign_id=eq.'+encodeURIComponent(centralCampaignId)+'&select=*&limit=1'
    :'combat_instances?campaign_id=eq.'+encodeURIComponent(centralCampaignId)+'&status=in.(setup,active,paused)&select=*&order=updated_at.desc&limit=1';
   const snapshot=attackBoard&&combatCanManage()&&attackBoard.fight.id===combatId&&
-    attackBoard.fight.campaign_id===centralCampaignId?attackBoard:null;
+    attackBoard.fight.campaign_id===centralCampaignId?attackBoard:
+    combatId&&!combatCanManage()&&window.aleaReadEncounterBoard?await window.aleaReadEncounterBoard(combatId):null;
   const confirmed=playerFight&&!combatCanManage()&&playerFight.id===combatId&&
     playerFight.campaign_id===centralCampaignId&&playerFight.status==='active';
   let rows=snapshot?[snapshot.fight]:confirmed?[playerFight]:await dbJson(instanceQuery);
@@ -3422,11 +3510,15 @@ async function loadActiveCombat(combatId=null,{preserveSelectedTarget=false,atta
    combatIndicatorSnapshot=data[6]&&['active','paused'].includes(activeCombat.status)
     ?combatObserveIndicatorRows(activeCombat,combatants,data[6],combatCanManage(),combatIndicatorSnapshot):null;
    if(snapshot){
+    if(!combatEffectRegistry.length){
+     const registry=await dbJson('rule_effects?select=*&order=name.asc');
+     if(activeCombat!==snapshot.fight)return null;
+     combatEffectRegistry=Array.isArray(registry)?registry:[];
+    }
     combatActiveEffects=snapshot.effects;combatAreaEffects=snapshot.areas;
-    combatAmmoSpends=snapshot.ammo;
+    combatAmmoSpends=snapshot.ammo||[];
    }else{
-    await combatLoadEffects();
-    await combatLoadAmmoSpends();
+    await Promise.all([combatLoadEffects(),combatLoadAmmoSpends()]);
    }
    await combatExpireElapsedEffects();
    const sameTurn=retain&&turnBeforeLoad.id===activeCombat.id&&turnBeforeLoad.active_actor_id===activeCombat.active_actor_id&&
@@ -3440,7 +3532,10 @@ async function loadActiveCombat(combatId=null,{preserveSelectedTarget=false,atta
    await loadCombatRuntimeBackground()
    await window.aleaRoundGallery?.activate?.(activeCombat,combatActiveActor())
   }
- }catch(e){console.error('Kunde inte läsa strid',e);clearBoard()}
+ }catch(e){
+  if(e?.name==='AbortError'&&window.aleaReadEncounterBoard&&!combatCanManage())return null;
+  console.error('Kunde inte läsa strid',e);clearBoard()
+ }
  if(!activeCombat)combatIndicatorSnapshot=null;
  renderCombat();renderCombatGmControls();return activeCombat
 }
@@ -3454,6 +3549,10 @@ async function combatPollPlayerView(force=false,early=null){
  combatPlayerSyncBusy=true;
  const reload=combatPlayerRefreshPending;combatPlayerRefreshPending=false;
  try{
+  if(window.aleaReadEncounterBoard&&activeCombat?.status==='active'&&activeCombat.campaign_id===centralCampaignId){
+   if(reload){await loadActiveCombat(activeCombat.id,{preserveSelectedTarget:true});return;}
+   if(window.aleaEncounterHealthy?.())return;
+  }
   if(reload&&early){
    const playerFight=await early();
    if(playerFight===false)return; // The view was closed or the account changed.
@@ -3521,7 +3620,7 @@ function closeCombat(){
  else{$('home').classList.remove('hidden');renderCards()}
 }
 function selectCombatTarget(id){
- if(globalThis.aleaCombatFeedback?.locked)return;
+ if(globalThis.aleaCombatFeedback?.locked||(typeof combatMissPending==='function'&&combatMissPending(combatActiveActor())))return;
  if(combatActionMenuId&&String(combatActionMenuId)!==String(id||''))combatActionMenuId=null;
  const actor=combatActiveActor(),action=combatChosenAction(actor),def=combatActionDefinition(action);
  if(actor&&(def?.type==='attack'||action?.source_data?.test_fireball===true||
@@ -3677,7 +3776,7 @@ function combatIsMovementPlanning(combatant){
  return !!combatant&&String(combatMovementPlan?.combatantId||'')===String(combatant.id)
 }
 function combatCanPlanMovement(combatant){
- if(globalThis.aleaCombatFeedback?.locked)return false;
+ if(globalThis.aleaCombatFeedback?.locked||combatMissPending(combatant))return false;
  return !!combatant&&(combatCanManage()||globalThis.aleaPlayerTurns?.can(combatant))&&combatIsActiveTurn(combatant)&&activeCombat?.status==='active'&&activeCombat?.phase==='movement'&&!combatCannotMove(combatant)&&combatMovementBudget(combatant)>0
 }
 function combatMovementOccupied(combatant,q,r,facing=combatFootprintFacing(combatant)){
@@ -4025,8 +4124,12 @@ async function combatReloadAmmoCharacter(combatant){
 }
 async function combatLoadAmmoSpends(){
  if(!activeCombat||!combatCanManage()){combatAmmoSpends=[];return}
- try{combatAmmoSpends=await dbJson('combat_ammunition_spends?combat_id=eq.'+encodeURIComponent(activeCombat.id)+'&select=*&order=created_at.asc')||[]}
- catch(error){combatAmmoSpends=[];console.warn('Kunde inte läsa projektilförbrukning',error)}
+ const fight=activeCombat;
+ try{
+  const rows=await dbJson('combat_ammunition_spends?combat_id=eq.'+encodeURIComponent(fight.id)+'&select=*&order=created_at.asc');
+  if(fight===activeCombat&&combatCanManage())combatAmmoSpends=rows||[]
+ }
+ catch(error){if(fight===activeCombat)combatAmmoSpends=[];console.warn('Kunde inte läsa projektilförbrukning',error)}
 }
 function combatAmmoSummaryHtml(){
  if(!activeCombat||!combatCanManage())return '';
@@ -5397,11 +5500,12 @@ async function commitCombatMovementPlan(){
   actor.q=Number(moved.q);actor.r=Number(moved.r);actor.movement_remaining=Number(moved.movement_remaining);
   actor.current_kp=moved.current_kp;actor.status=moved.status;
   if(actor.status!=='dead'&&combatMovementHasUsedMoreThanHalf(actor))await combatRecordFullMoveAction(actor);
-  combatMovementAnimation={combatantId:String(actor.id),fromQ,fromR,toQ:actor.q,toR:actor.r};
+  combatMovementAnimation=window.aleaGmBattle?.played(moved)?null:{combatantId:String(actor.id),fromQ,fromR,toQ:actor.q,toR:actor.r};
   combatMovementPlan=null;
   if(moved.interrupted)route.path=route.path.slice(0,route.path.findIndex(h=>h.q===actor.q&&h.r===actor.r)+1);
   await combatTriggerHexEvents(actor,route.path,fromQ,fromR);
-  await loadActiveCombat();
+  if(window.aleaGmBattle&&!moved.interrupted)await window.aleaGmBattle.reload(actor.combat_id,{actor:actor.id,move:moved});
+  else await loadActiveCombat();
   if(moved.interrupted)alert('Förflyttningen avbröts eftersom kombatanten nedkämpades i ett effektområde.');
   return true
  }catch(error){
@@ -5556,7 +5660,7 @@ function combatMapResetView(){
 function combatMapCombatantCenters(g=combatMapViewGeometry()){
  if(!g)return[];
  return (combatants||[]).filter(c=>c&&c.status!=='removed').map(c=>{
-  const isPlanning=combatIsMovementPlanning(c);
+  const isPlanning=combatIsMovementPlanning(c)&&!globalThis.aleaGmBattle?.keepOrigin;
   const q=isPlanning&&combatMovementPlan?Number(combatMovementPlan.q):Number(c.q);
   const r=isPlanning&&combatMovementPlan?Number(combatMovementPlan.r):Number(c.r);
   if(!Number.isFinite(q)||!Number.isFinite(r))return null;
@@ -5848,7 +5952,7 @@ function renderCombatMap(){
   return clip+img;
  }).join('');
  const tokenRows=mapActors.map(c=>{
-  const isPlanning=combatIsMovementPlanning(c);
+  const isPlanning=combatIsMovementPlanning(c)&&!globalThis.aleaGmBattle?.keepOrigin;
   const displayQ=isPlanning&&combatMovementPlan?Number(combatMovementPlan.q):Number(c.q)||0;
   const displayR=isPlanning&&combatMovementPlan?Number(combatMovementPlan.r):Number(c.r)||0;
   const key=displayQ+','+displayR;
@@ -7050,9 +7154,11 @@ function combatSubmitDefenseChoice(button,kind,defenderId,attackActionId,parryKe
   });
  }
  const reduced=typeof window!=='undefined'&&window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
- // Allow the panel to slide out of the map before dice and state updates begin.
+ // Start the decision while the drawer retracts. Hold the lock through both.
  const delay=reduced?0:240;
- setTimeout(async()=>{
+ const overlap=typeof window!=='undefined'&&window.ALEA_SUPABASE_CONFIG?.name==='live';
+ const sliding=delay&&overlap?new Promise(r=>setTimeout(r,delay)):null;
+ const submit=async()=>{
   try{
    if(kind==='parry')await chooseCombatParry(defenderId,attackActionId,parryKey);
    else await declineCombatParry(defenderId,attackActionId);
@@ -7060,6 +7166,7 @@ function combatSubmitDefenseChoice(button,kind,defenderId,attackActionId,parryKe
    console.error('Kunde inte genomföra försvarsreaktionen',error);
    alert('Försvarsreaktionen misslyckades: '+(error?.message||error));
   }finally{
+   if(sliding)await sliding;
    combatDefenseChoiceBusy=false;
    // If the underlying roll failed the reaction remains pending; restore
    // this drawer so the GM can choose again without a forced page refresh.
@@ -7069,7 +7176,9 @@ function combatSubmitDefenseChoice(button,kind,defenderId,attackActionId,parryKe
     drawer.querySelectorAll('button').forEach(choice=>{choice.disabled=originalDisabled.get(choice)===true});
    }
   }
- },delay);
+ };
+ if(overlap)void submit();
+ else setTimeout(submit,sliding?0:delay);
 }
 function combatTogglePortraitTargetPicker(){
  const actor=combatActiveActor(),action=combatChosenAction(actor);
@@ -7562,17 +7671,16 @@ async function combatTickAreaStay(combatant,round){
  })
 }
 async function combatLoadEffects(){
- const registry=await dbJson('rule_effects?select=*&order=name.asc');
+ const fight=activeCombat,cid=fight&&encodeURIComponent(fight.id);
+ const [registry,assigned,areas]=await Promise.all([
+  dbJson('rule_effects?select=*&order=name.asc'),
+  fight?dbJson('combatant_effects?combat_id=eq.'+cid+'&select=*&order=created_at.asc'):[],
+  fight?dbJson('combat_area_effects?combat_id=eq.'+cid+'&select=*&order=created_at.asc'):[]
+ ]);
+ if(fight!==activeCombat)return;
  combatEffectRegistry=Array.isArray(registry)?registry:[];
- if(activeCombat){
-  const cid=encodeURIComponent(activeCombat.id);
-  const [assigned,areas]=await Promise.all([
-   dbJson('combatant_effects?combat_id=eq.'+cid+'&select=*&order=created_at.asc'),
-   dbJson('combat_area_effects?combat_id=eq.'+cid+'&select=*&order=created_at.asc')
-  ]);
-  combatActiveEffects=Array.isArray(assigned)?assigned:[];
-  combatAreaEffects=Array.isArray(areas)?areas:[]
- }else{combatActiveEffects=[];combatAreaEffects=[]}
+ combatActiveEffects=Array.isArray(assigned)?assigned:[];
+ combatAreaEffects=Array.isArray(areas)?areas:[]
 }
 function combatEffectDefinition(row){return combatEffectRegistry.find(def=>def.id===row.effect_id)}
 function combatEffectIsActive(row,round=Number(activeCombat?.round_number)||1,now=Date.now()){

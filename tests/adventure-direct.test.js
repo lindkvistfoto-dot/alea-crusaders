@@ -63,3 +63,41 @@ it('authenticates before joining, refreshes the token and closes on logout',asyn
     expect(calls.slice(3)).toEqual(['second','leave','end']);
   }finally{close();vi.useRealTimers();}
 });
+it('ignores repeated damage IDs and delayed older turn markers',async()=>{
+  const deliver=vi.fn(),reader=liveReader({deliver,available:()=>true,reload:vi.fn(),wake:vi.fn(),
+    read:async()=>({revision:0,state:0,events:[]})});
+  await reader.start();
+  reader.push({kind:'loss',cueId:'a'});
+  reader.push({kind:'loss',cueId:'a'});
+  reader.push({kind:'turn',cueId:'b',sentAt:200});
+  reader.push({kind:'turn',cueId:'c',sentAt:100});
+  expect(deliver.mock.calls.map(([e])=>e.cueId)).toEqual(['a','b']);
+});
+
+it('defers only the next painted event while preserving the ordered cursor across missed events',async()=>{
+  const read=vi.fn().mockResolvedValueOnce({revision:2,state:1,events:[]})
+    .mockResolvedValueOnce({revision:5,state:1,events:[cue(3),cue(4),cue(5)]});
+  const deliver=vi.fn();
+  const reader=liveReader({read,deliver,reload:vi.fn(),available:()=>true});
+  await reader.start();
+  expect(reader.alreadyShown({revision:3,state:1})).toBe(false);
+  reader.push(cue(3,2));
+  expect(reader.alreadyShown({revision:3,state:1})).toBe(true);
+  expect(reader.alreadyShown({revision:3,state:2})).toBe(false);
+  expect(reader.alreadyShown({revision:3})).toBe(false);
+  expect(reader.alreadyShown({revision:5,state:1})).toBe(false);
+  reader.push(cue(5,4));
+  await Promise.resolve();
+  expect(read.mock.calls.map(args=>args[0])).toEqual([null,2]);
+  expect(deliver.mock.calls.map(([e])=>e.revision)).toEqual([3,4,5]);
+  reader.stop();
+});
+it('does not defer an event that could not be painted',async()=>{
+  const reader=liveReader({read:async()=>({revision:10,state:7,events:[]}),
+    deliver:()=>false,reload:vi.fn(),available:()=>true});
+  await reader.start();
+  reader.push(cue(11,10));
+  expect(reader.alreadyShown({revision:11,state:7})).toBe(false);
+  expect(reader.missingCue({revision:11,state:7})).toBe(true);
+  reader.stop();
+});

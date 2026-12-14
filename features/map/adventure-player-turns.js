@@ -172,7 +172,7 @@ export function installPlayerTurns(context,rpc,socket){
     while(generation===epoch&&enabled()&&combatPlayerSyncBusy&&Date.now()<until)await delay(16);
     if(generation!==epoch||!enabled()||combatPlayerSyncBusy)throw Error('Stridsvyn uppdateras fortfarande.');
   }
-  async function read(generation,initial=false){
+  async function read(generation,initial=false,supplied){
     // Leave the initial player read available before the first board arrives.
     if(!initial&&socket.quickFeedback&&((activeCombat?.id===id&&activeCombat.status==='completed')||
        (gm&&typeof combatStopBusy!=='undefined'&&combatStopBusy)))return;
@@ -190,7 +190,7 @@ export function installPlayerTurns(context,rpc,socket){
         }
         return;
       }
-      const next=await call('state');
+      const next=supplied||await call('state');
       if(!next?.version||!Array.isArray(next.owned)||!Array.isArray(next.summons))throw Error('Stridsdata saknas.');
       if(!enabled()||generation!==epoch)return;
       const before=state;
@@ -202,7 +202,8 @@ export function installPlayerTurns(context,rpc,socket){
         // Read a complete board once after the GM's last write. Never mark
         // intermediate states seen just because a dice or motion cue arrived.
         message='';
-        await combatPollPlayerView(true);
+        if(supplied){socket.reload();loadedBoard=key;}
+        else await combatPollPlayerView(true);
         if(!document.hidden&&activeCombat?.id===id&&!combatPlayerSyncBusy)loadedBoard=key;
       }
       if(changed||before?.busy!==next.busy||String(before?.owned)!==String(next.owned))renderCombat();
@@ -329,7 +330,9 @@ export function installPlayerTurns(context,rpc,socket){
     epoch++;started=false;state=null;loadedBoard=null;reading=null;again=false;
     clearInterval(timer);close?.();close=null;
   }
-  const api={can,owns,paint,refresh,stop,get summons(){return state?.summons||[];},
+  const api={can,owns,paint,refresh,stop,get currentState(){return state;},
+    accept:(next,before)=>!gm&&!working&&!reading&&enabled()&&state===before&&read(epoch,false,next),
+    get summons(){return state?.summons||[];},
     async other(actor){
       if(!gm)return window.chooseCombatPrimaryAction(actor,'other');
       const row=combatActiveActor();if(row?.id!==actor||working||localBusy)return;
@@ -340,8 +343,8 @@ export function installPlayerTurns(context,rpc,socket){
     },
     async start(){
       stop();started=true;
-      if(gm)try{close=directChannel({...socket,id,receive:()=>{},reconcile:refresh,turn:refresh});}catch{/* polling */}
-      timer=setInterval(()=>void refresh(),gm?3500:7000);
+      if(gm)try{close=directChannel({...socket,id,receive:socket.receive||(()=>{}),reconcile:refresh,turn:refresh});}catch{/* polling */}
+      timer=setInterval(()=>{if(gm||!socket.healthy?.())void refresh();},gm?3500:7000);
       if(!gm)await refresh(true);
     }
   };

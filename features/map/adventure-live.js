@@ -67,14 +67,27 @@ export function liveTravel({now=()=>performance.now(),reduced=()=>false,motion,a
   };
 }
 
+// Only an ordered read can cover a later row notification. A reconnect,
+// an incomplete hint or a safety tick always requests an unconditional read.
+function mergeHint(pending,hint){
+  if(pending===true||!Number.isSafeInteger(hint?.revision)||hint.revision<0||
+     !Number.isSafeInteger(hint?.state)||hint.state<0)return true;
+  return pending?{revision:Math.max(pending.revision,hint.revision),state:Math.max(pending.state,hint.state)}:hint;
+}
+
 // Private cues can paint immediately. The ordered reader reconciles missed
 // events and board state and skips history when first joining a fight.
-export function liveReader({read,deliver,reload,available,ready=()=>true,canRetry=()=>true,prepareMove}){
-  const gate=cueGate(deliver);
-  let generation=0,cursor=null,state=null,busy=false,again=false,started=false,retry,moveRevision=null;
-  async function refresh(recovering=false){
+export function liveReader({read,deliver,reload,available,wake,prepareMove,ready=()=>true,responsive=false,canRetry=()=>true}){
+  const gate=cueGate(deliver),markers=new Set();
+  let moveRevision=null,latestTurn=-Infinity;
+  let generation=0,cursor=null,state=null,busy=false,again=false,started=false,retry;
+  const covered=hint=>hint!==true&&Number.isSafeInteger(cursor)&&Number.isSafeInteger(state)&&
+    cursor>=hint.revision&&state>=hint.state;
+  async function refresh(hint,recovering=false){
     if(!started||!available())return;
-    if(busy){again=true;return;}
+    const request=mergeHint(false,hint);
+    if(covered(request))return;
+    if(busy){again=mergeHint(again,request);return;}
     clearTimeout(retry);
     const current=generation;
     busy=true;
@@ -90,54 +103,134 @@ export function liveReader({read,deliver,reload,available,ready=()=>true,canRetr
         if(cursor!==null){
           for(const event of batch.events)gate.accept(event,'read');
           if(state!==batch.state){
-            // A private cue is not proof of movement. The ordered response
-            // must include the same visible movement at the exact revision.
             if(early&&batch.revision===move&&batch.events.some(e=>e.kind==='move'&&e.revision===move))reload(early);
+            else if(responsive)reload(batch);
             else reload();
           }
         }
         cursor=batch.revision;state=batch.state;gate.commit(cursor);
-      }while(again);
+      }while(again&&!covered(again));
     }catch(error){
       console.warn('Stridens direktsynk försöker igen',error);
+      // One early catch-up per failed read cycle. Keep the durable cursor
+      // and the usual safety tick. Never replay a command or retry denial.
       if(current===generation&&cursor!==null&&!recovering&&
-         (error?.name==='TimeoutError'||error instanceof TypeError||error?.status===503)){
+        (error?.name==='TimeoutError'||error instanceof TypeError||error?.status===503)){
         retry=setTimeout(()=>{
-          if(current===generation&&started&&available()&&ready()&&canRetry()&&!busy)void refresh(true);
+          if(current===generation&&started&&available()&&ready()&&canRetry()&&!busy)void refresh(null,true);
         },350);
       }
     }
     finally{if(current===generation)busy=false;}
   }
-  return {refresh,get reading(){return busy;},push(event){
+  return {refresh,
+    get reading(){return busy;},
+    boardAhead(signal){
+      return Number.isSafeInteger(cursor)&&Number.isSafeInteger(state)&&
+        Number.isSafeInteger(signal?.revision)&&signal.revision>cursor&&
+        Number.isSafeInteger(signal.state)&&signal.state>state;
+    },
+    // With batched hints verify every intervening revision.
+    // Keep the durable cursor and the independent safety deadline intact.
+    alreadyShown(signal){
+      return Number.isSafeInteger(cursor)&&Number.isSafeInteger(state)&&signal?.state===state&&
+        (responsive?gate.contiguous(signal.revision):signal.revision===cursor+1&&!gate.needsRead(signal.revision));
+    },
+    // A newer event with an unchanged board can be a missed dice push.
+    // Ask the ordered reader immediately. Never play from a revision alone.
+    missingCue(signal){
+      return Number.isSafeInteger(state)&&signal?.state===state&&
+        Number.isSafeInteger(signal.revision)&&gate.needsRead(signal.revision);
+    },
+    push(event){
       if(!started||!available())return;
       if(event.kind==='dice'||event.kind==='move'){
         if(gate.needsRead(event.previous)){void refresh();return;}
-        if(gate.accept(event,'push')&&event.kind==='move')
-          moveRevision=Math.max(moveRevision??0,event.revision);
-      }else if(event.kind==='loss'||event.kind==='turn')deliver(event,'push');
+        if(gate.accept(event,'push')&&event.kind==='move')moveRevision=event.revision;
+      }else if(event.kind==='loss'||event.kind==='turn'){
+        if(event.cueId&&markers.has(event.cueId))return;
+        if(event.kind==='turn'&&event.sentAt<latestTurn)return;
+        if(deliver(event,'push')!==false){
+          if(event.kind==='turn'&&Number.isFinite(event.sentAt))latestTurn=event.sentAt;
+          if(event.cueId)markers.add(event.cueId);
+          if(markers.size>200)markers.delete(markers.values().next().value);
+        }
+      }
       // Keep authoritative state moving even if the change subscription fails.
-      if(event.kind!=='dice')void refresh();
+      if(event.kind!=='dice'){
+        if(responsive&&wake)wake(null,true);
+        else void (wake||refresh)();
+      }
     },start(){started=true;return refresh();},
-    stop(){clearTimeout(retry);moveRevision=null;gate.reset();generation++;started=busy=again=false;cursor=state=null;}};
+    stop(){clearTimeout(retry);retry=null;gate.reset();markers.clear();moveRevision=null;latestTurn=-Infinity;generation++;started=busy=again=false;cursor=state=null;}};
 }
 
-export function encounterStream({id,read,deliver,reload,available,token,url,key,user,status,ready,turn,prepareMove}){
-  let owner,bridge,session=0,running=false,offline=false,subscribed=false;
-  const current=()=>running&&owner&&owner===user?.()&&token();
-  const reader=liveReader({read,deliver,reload,available,ready,prepareMove,canRetry:current});
-  function cancelBridge(){session++;clearTimeout(bridge);}
+export function encounterStream({id,read,deliver,reload,available,token,url,key,user,status,ready,turn,responsive=false}){
+  // The push, log trigger and row signal often describe one transaction.
+  // Never delay painting. Collapse only the subsequent authoritative reads.
+  let pending,deadline,timer,close,running=false,hint=false;
+  // A signal read also serves as the safety read. Never postpone the next
+  // check by more than five seconds, even after errors or a hidden tab.
+  function schedule(){
+    clearTimeout(timer);
+    if(running)timer=setTimeout(()=>{schedule();wake();},5000);
+  }
+  function flush(){
+    pending=null;
+    const request=hint;hint=false;
+    void reader.refresh(request);
+  }
+  let ahead=null;
+  function wake(signal,privateChange=false){
+    if(responsive&&signal&&reader.alreadyShown(signal))return;
+    const board=responsive&&reader.boardAhead(signal);
+    if(board)ahead=Math.max(ahead??0,signal.state);
+    const urgent=responsive&&(board||privateChange);
+    const quick=32;
+    hint=mergeHint(hint,signal);
+    if(signal&&reader.missingCue(signal)){
+      clearTimeout(pending);
+      flush();
+    }else if(pending){
+      // A move can arrive inside the 220 ms safety/rejoin window.
+      // Keep the unconditional read, but never make it wait longer.
+      if(urgent&&deadline>performance.now()+quick){
+        clearTimeout(pending);
+        deadline=performance.now()+quick;
+        pending=setTimeout(flush,quick);
+      }
+    }else{
+      // When a board change arrives first, a player may have missed the
+      // private cue. Only wait a few frames for sibling row notifications.
+      const delay=urgent?quick:220;
+      deadline=performance.now()+delay;
+      pending=setTimeout(flush,delay);
+    }
+  }
+  const reader=liveReader({read:cursor=>{
+    schedule();
+    const state=ahead;
+    ahead=null;
+    return responsive?read(cursor,state):read(cursor);
+  },deliver,reload,available,ready,wake,responsive,canRetry:()=>owner&&owner===user?.()&&token()});
+  const socket=createMapRealtime({
+    getCampaign:()=>id,getToken:token,isAuthenticated:()=>Boolean(token()),
+    supabaseUrl:url,publishableKey:key,signalTable:'adventure_live_signals',scopeColumn:'encounter_id',
+    onRefresh:wake,onRevision:responsive?wake:undefined
+  });
+  // HTTP often returns before the private inbox and row subscription.
+  // Bridge only an observed outage, without restarting either socket or
+  // replaying an action. Keep the ordinary cursor and frame deduplication.
+  let offline=false,owner,bridge,session=0,subscribed=false;
+  function cancelBridge(){
+    session++;
+    clearTimeout(bridge);
+  }
   function channelStatus(value){
     subscribed=value==='SUBSCRIBED';
     if(subscribed)cancelBridge();
     status?.(value);
   }
-  const socket=createMapRealtime({
-    getCampaign:()=>id,getToken:token,isAuthenticated:()=>Boolean(token()),
-    supabaseUrl:url,publishableKey:key,signalTable:'adventure_live_signals',scopeColumn:'encounter_id',
-    onRefresh:reader.refresh
-  });
-  let timer,close;
   return {
     offline(){
       if(!running)return;
@@ -149,25 +242,25 @@ export function encounterStream({id,read,deliver,reload,available,token,url,key,
       const serial=session,until=Date.now()+5000;
       let budget=12;
       async function check(){
-        if(serial!==session||!current()||subscribed||socket.connected()||!available()||Date.now()>=until)return;
-        if(!reader.reading)await reader.refresh();
+        if(serial!==session||!running||subscribed||socket.connected()||!available()||
+           !owner||owner!==user?.()||!token()||Date.now()>=until)return;
+        if(!reader.reading&&!pending)await reader.refresh();
         if(serial===session&&--budget>0)bridge=setTimeout(check,180);
       }
       bridge=setTimeout(check,350);
     },
     async start(){
-      cancelBridge();offline=false;subscribed=false;owner=user?.();running=true;
-      clearInterval(timer);
-      timer=setInterval(reader.refresh,5000);
+      cancelBridge();offline=false;subscribed=false;owner=user?.();
+      running=true;schedule();
       close?.();
-      if(user?.()&&token())try{
+      if(owner&&token())try{
         close=directChannel({url,key,token,user,id,status:channelStatus,turn,receive:reader.push,reconcile:reader.refresh});
       }catch{status?.('FALLBACK');}
       socket.start();
       await reader.start();
     },
     refresh:reader.refresh,
-    stop(){cancelBridge();running=false;clearInterval(timer);close?.();close=null;socket.stop();reader.stop();}
+    stop(){cancelBridge();running=false;clearTimeout(pending);pending=null;hint=false;ahead=null;clearTimeout(timer);close?.();close=null;socket.stop();reader.stop();}
   };
 }
 

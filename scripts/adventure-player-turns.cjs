@@ -60,7 +60,7 @@ async function page(role){
    frame.style='position:fixed;inset:0;width:100vw;height:100vh;z-index:9999';
    window.aleaAdventureEncounterContext=child=>child===frame.contentWindow?{
      id:f,active:true,presented:true,gm:role==='gm',map:{id:f,name:'Test',width:900,height:600,pixels_per_meter:33.333,image_url:air?location.origin+'/dev-tests/party-panel/scene/kryptan.webp':''},
-     scope:'campaign_id=eq.'+f,visibleFigures:()=>[a,c],drawFigure:air?undefined:()=>'',refresh:()=>{},height:()=>{},finishing:()=>{}
+     scope:'campaign_id=eq.'+f+'&session_id=eq.'+f+'&map_id=eq.'+f,visibleFigures:()=>[a,c],drawFigure:air?undefined:()=>'',refresh:()=>{},height:()=>{},finishing:()=>{}
    }:null;
    document.body.append(frame);frame.src='?view=adventure-encounter';
  },{f,role,a,c,air});
@@ -80,6 +80,19 @@ async function page(role){
      const moved=await airTest.move(JSON.parse(opt.body));rev++;return moved;
    }
    if(air&&role!=='gm'&&path.startsWith('combatants?'))return tables.combatants.filter(x=>x.visible_to_players);
+   if(path==='rpc/encounter_sync'){
+     const state={operation:'state',args:{}};
+     const turns=server?await server.rpc(role,state):transport(null,state);
+     return {revision:rev,state:rev,events:[],clock:Date.now(),turns,accepted:true};
+   }
+   if(path==='rpc/encounter_board'){
+     const params=JSON.parse(opt.body);
+     assert.equal(role==='gm',false);
+     for(const key of ['f','campaign','board_map','game'])assert.equal(params[key],f);
+     return {fight:{...tables.combat_instances[0],map_id:f,session_id:f,campaign_id:f},
+       actors:tables.combatants.filter(x=>x.visible_to_players!==false),hexes:tables.combat_hexes||[],objects:tables.combat_battlefield_objects||[],
+       actions:tables.combat_actions,log:tables.combat_log,areas:tables.combat_area_effects||[],effects:tables.combatant_effects||[],poses:[],tags:{},changed:[]};
+   }
    if(path==='rpc/adventure_player_turn')return server?server.rpc(role,JSON.parse(opt.body)):transport(null,JSON.parse(opt.body));
    if(role!=='gm'&&opt.method&&opt.method!=='GET'&&!path.startsWith('rpc/read_'))throw Error('player write '+path);
    return db(path,opt);
