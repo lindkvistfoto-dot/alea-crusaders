@@ -1649,6 +1649,7 @@ async function combatResolveAntimagic(actionId,mageId=null,targetId=null,eg=1){
    }
    antimagic={mage_id:mage.id,target_id:String(targetId),effect_grade:eg,success:rolled.success,outcome:rolled.outcome,roll:rolled.roll,confirmation_roll:rolled.confirmation_roll,fv,psy_cost:cost,resistance,reflected:rolled.success&&!!resistance&&!resistance.penetrates};
    const erf=await combatAwardSpellErf(mage,{source_data:{spell_name:spell.name,spell_id:spell.rule_id}},rolled.outcome);if(erf)antimagic.erf=erf;
+   if(antimagic.outcome==='fumble')await globalThis.aleaMishaps?.resolve(mage,payload.source_data,antimagic);
    await dbJson('combat_actions?id=eq.'+encodeURIComponent(reactionId),{method:'PATCH',headers:{'Prefer':'return=minimal'},body:JSON.stringify({status:'resolved',result:antimagic,updated_at:new Date().toISOString()})});
    await dbJson('combat_log',{method:'POST',headers:{'Prefer':'return=minimal'},body:JSON.stringify({combat_id:activeCombat.id,campaign_id:centralCampaignId,round_number:Number(activeCombat.round_number)||1,phase:'reaction',actor_id:mage.id,target_id:caster.id,event_type:'antimagic',message:mage.name_snapshot+' kastar Antimagi · '+combatOutcomeLabel(rolled.outcome)+(resistance?(resistance.penetrates?' · magin går igenom':' · magin studsar tillbaka'):''),details:antimagic,player_visible:true})});
    if(typeof combatHideMagicResultPopup==='function')combatHideMagicResultPopup();
@@ -5167,6 +5168,7 @@ async function combatCastManualSpell(actor,action,target=null){
   healing_pending:healing&&rolled.success,healing_amount:null,healing_restored:null,
   gm_resolution_required:rolled.success,ritual:data.magic_binding.ritual===true};
  if(erf)result.erf=erf;
+ if(result.outcome==='fumble')await globalThis.aleaMishaps?.resolve(actor,action.source_data,result);
  if(healing&&rolled.success){
   result.barrier=await combatResolveBeskyddarePassage(actor,target,eg);
   if(result.barrier.blocked){result.blocked_by_beskyddare=true;result.gm_resolution_required=false;result.healing_pending=false}
@@ -5271,6 +5273,7 @@ async function combatCastStatusSpell(actor,target,action){
  const resisted=rolled.success&&action.source_data.magic_binding.requires_resistance&&action.source_data.resistance_decision==='resisted';
  const result={cast_round:Number(activeCombat.round_number)||1,success:rolled.success,outcome:rolled.outcome,roll:rolled.roll,confirmation_roll:rolled.confirmation_roll,fv,effect_grade:eg,psy_cost:cost,spell_name:spellName,target_id:target.id,resisted,manual_resistance:action.source_data.magic_binding.requires_resistance};
  if(erf)result.erf=erf;
+ if(result.outcome==='fumble')await globalThis.aleaMishaps?.resolve(actor,action.source_data,result);
  if(rolled.success&&!resisted){
   result.barrier=await combatResolveBeskyddarePassage(actor,target,eg);
   if(result.barrier.blocked)result.blocked_by_beskyddare=true
@@ -5329,6 +5332,7 @@ async function combatCastAreaSpell(actor,action){
   outcome:rolled.outcome,roll:rolled.roll,confirmation_roll:rolled.confirmation_roll,fv,
   effect_grade:eg,psy_cost:cost,spell_name:data.spell_name,area_center:center,area_radius:radius};
  if(erf)result.erf=erf;
+ if(result.outcome==='fumble')await globalThis.aleaMishaps?.resolve(actor,action.source_data,result);
  if(typeof combatHideMagicResultPopup==='function')combatHideMagicResultPopup();
  (typeof window!=='undefined'?window.aleaAudio:null)?.spellResult(data.spell_name,rolled.outcome);
  if(rolled.success){
@@ -5387,6 +5391,7 @@ async function combatResolveTestFireball(actor,target,action){
  await combatPayForSpell(actor,result.psy_cost,action);
  const erf=await combatAwardSpellErf(actor,action,rolled.outcome);
  if(erf)result.erf=erf;
+ if(result.outcome==='fumble')await globalThis.aleaMishaps?.resolve(actor,action.source_data,result);
  if(!success)globalThis.aleaEld?.play(action,actor,actor,'fail',eg);
  if(success){
   const allocations=combatMagicTargetAllocations(action);
@@ -6859,7 +6864,7 @@ function combatSpellResultHtml(action){
  const success=result.success===true,kind=data.magic_binding?.kind||'manual';
  let note;
  if(result.interrupted)note='Förberedelsen avbröts. Besvärjelsen får ingen effekt.';
- else if(result.outcome==='fumble')note='Ingen magisk effekt tilldelas. Snedtändning. SL slår på snedtändningstabellen.';
+ else if(result.outcome==='fumble')note=result.mishap?.text||'Ingen magisk effekt tilldelas automatiskt. SL slår på snedtändningstabellen.';
  else if(result.opening)note=result.opening.message+(result.opening.die?' · Motståndsslag T20 '+result.opening.die:'');
  else if(result.awaiting_antimagic)note='Kastet lyckades. Målet kan fortfarande reagera med Antimagi.';
  else if(result.antimagic?.reflected)note='Antimagi har reflekterat besvärjelsen. SL avgör eventuell återverkan.';
@@ -6881,8 +6886,10 @@ function combatSpellResultHtml(action){
    '<div class="combat-spell-effect-surface">'+
     (artPath?'<div class="combat-spell-effect-artwork" data-spell-art-path="'+escAttr(artPath)+'"'+
       ' data-focus-x="'+artX+'" data-focus-y="'+artY+'" data-zoom="'+artZoom+'" aria-hidden="true"><img alt="" hidden></div>':'')+
-    '<div class="combat-spell-effect-label"><span aria-hidden="true">✦</span> EFFEKT</div>'+ 
+    '<div class="combat-spell-effect-label"><span aria-hidden="true">✦</span> '+escAttr(result.mishap?.heading||'EFFEKT')+'</div>'+
+   (result.mishap?.follow?'<div class="combat-spell-rule-note">'+escAttr(result.mishap.follow)+'</div>':'')+
    '<div class="combat-spell-outcome-note">'+escAttr(note)+'</div>'+
+   (result.mishap&&result.mishap.kind!=='manual'?'<div class="combat-spell-rule-note">SL tillämpar följderna.</div>':'')+
    (Number.isSafeInteger(result.cast_round)?'<div class="combat-spell-rule-note" aria-label="Slag och PSY">'+escAttr(combatSpellRollDetail(action))+'</div>':'')+
    (result.healing_target_id?'<div class="combat-spell-heal-result"><b>HELA · '+escAttr(result.target_name||combatants.find(c=>String(c.id)===String(result.healing_target_id))?.name_snapshot||'—')+'</b>'+
     (result.healing_applied?'<div class="combat-heal-total">+'+escAttr(result.healing_restored??0)+' KP återställda</div>'+
@@ -8879,6 +8886,7 @@ async function combatCastOpening(actor,action){
   await combatPayForSpell(actor,result.psy_cost,action);
   const erf=await combatAwardSpellErf(actor,action,attempt.outcome);
   if(erf)result.erf=erf;
+  if(result.outcome==='fumble')await globalThis.aleaMishaps?.resolve(actor,action.source_data,result);
   const receipt=()=>dbJson('rpc/resolve_open_spell',{method:'POST',body:JSON.stringify({
    p_action:action.id,p_object:object.id,p_version:object.version,p_result:result,p_die:die
   })});

@@ -1,3 +1,4 @@
+import {resolve} from '../features/combat/spell-mishaps.js';
 import {describe,test,expect} from 'vitest';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
@@ -55,7 +56,7 @@ describe('Manuellt kast: färdighetsslag, PSY, logg – inga påhittade effekter
   const actor={id:'actor',name_snapshot:'Eldra Rödglöd',current_psy:99};
   const action={id:'action1',source_data:{spell_name:'FINNA VATTEN',
    spell_fv:15,effect_grade:2,magic_binding:{kind:'manual',supported:true}}};
-  const env={activeCombat:{id:'combat1',round_number:3},centralCampaignId:'campaign1',
+  const env={aleaMishaps:{resolve:(a,d,r)=>resolve(a,d,r,async()=>3)},activeCombat:{id:'combat1',round_number:3},centralCampaignId:'campaign1',
    combatCannotAct:()=>false,combatElementalSummonDefinition:()=>null,
    combatExpertRoll:async(label,fv)=>{expect(fv).toBe(13);return {outcome,success,roll:7,confirmation_roll:null}},
    combatSpendMagicPsy:async(_actor,cost)=>spent.push(cost),
@@ -85,10 +86,12 @@ describe('Manuellt kast: färdighetsslag, PSY, logg – inga påhittade effekter
   expect(writes[0].body.result).toMatchObject({success:false,effect_applied:false,
    gm_resolution_required:false,psy_cost:1});
  });
- test('fummel kostar full PSY och ger ingen effekt',async()=>{
+ test('fummel kostar full PSY och sparar halv effekt för SL när T20 + EG är 5',async()=>{
   const {writes,spent}=await simulate('fumble',false);
   expect(spent).toEqual([2]);
-  expect(writes[0].body.result).toMatchObject({success:false,psy_cost:2,effect_applied:false});
+  expect(writes[0].body.result).toMatchObject({success:false,psy_cost:2,effect_applied:false,
+   gm_resolution_required:true,mishap:{kind:'half',eg:2,roll:3,sum:5,reduced:1}});
+  expect(writes[1].body.details.mishap).toEqual(writes[0].body.result.mishap);
  });
  test('perfekt kast använder halverad PSY-kostnad',async()=>{
   const {writes,spent}=await simulate('perfect',true);

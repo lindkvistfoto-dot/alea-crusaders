@@ -18,6 +18,7 @@ it('breaks a pending cast once on damage, respects visibility, and flags fumbles
    ${table('combat_log')}
    alter table combat_log alter column id add generated always as identity;
    ${sql('20261214153002_dev_concentration_break')}
+   ${sql('20261214171700_dev_spell_mishaps')}
    insert into combat_instances values(gen_random_uuid(),gen_random_uuid(),3,'active');
    insert into combatants select gen_random_uuid(),id,campaign_id,10,6,'active',false from combat_instances;
    insert into combat_actions(combat_id,campaign_id,combatant_id,round_number,phase,action_type,slot_key,source_data)
@@ -54,5 +55,13 @@ it('breaks a pending cast once on damage, respects visibility, and flags fumbles
     update combat_actions set result=result,status='resolved';`);
   await check(10,6,'resolved',1);
   expect(await row('select event_type,player_visible from combat_log')).toEqual({event_type:'spell_fumble',player_visible:false});
+  expect((await row('select message from combat_log')).message).toContain('SL slår');
+  await db.exec(`update combatants set visible_to_players=true;
+    update combat_actions set status='resolving',result='{}',source_data='{"action_key":"antimagic_reaction"}';
+    update combat_actions set status='resolved',result='{"outcome":"fumble","psy_cost":3,"mishap":{"sum":19,"message":"Snedtändning · T20 (16) + EG 3 = 19"}}';
+    update combat_actions set result=result,status='resolved';`);
+  await check(10,6,'resolved',2);
+  expect(await row('select message,details from combat_log where player_visible')).toMatchObject({
+    message:'Snedtändning · T20 (16) + EG 3 = 19',details:{psy_cost:3,mishap:{sum:19}}});
  }finally{await db.close()}
 },30000);

@@ -1,3 +1,4 @@
+import '../features/combat/spell-mishaps.js';
 import '../features/combat/spell-grades.js';
 import '../features/combat/spell-grades.css';
 import '../features/combat/stone-wall.js';
