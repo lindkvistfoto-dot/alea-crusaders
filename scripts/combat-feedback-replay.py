@@ -35,11 +35,21 @@ Object.assign(window,{
  combatHitLocationProfile:()=>'humanoid',combatHitLocationTableKey:()=>'A',
  loadActiveCombat:async()=>{},combatHideMagicResultPopup:()=>{}
 });
-window.run=async kind=>{
+window.run=async ([kind,fast])=>{
  let started,first,errors=0,rolls=0,writes=0,paid=0,seen=new Set(),paidAt,confirmedAt;
- const attack={id:'action',round_number:2,status:'planned',action_type:'attack',source_data:{}};
+ const attack={id:'action',combat_id:'fight',combatant_id:'a',round_number:2,status:'planned',action_type:'attack',source_data:{}};
  if(kind==='magic')Object.assign(attack,{action_type:'spell',source_data:{spell_prepared:true,casting_spell:true,
    spell_key:'spell',spell_name:'Test',spell_fv:12,magic_binding:{kind:'manual'}}});
+ if(fast&&kind!=='attack')Object.assign(attack,{status:'resolved',result:{resolution_id:'r',attack_mode:'melee',awaiting_parry:true}});
+ activeCombat.phase='movement';
+ window.aleaMeleeDecision=fast?createMeleeDecision({active:true,id:'fight'},async(name,body)=>{
+   writes++;await wait(180);
+   const result=body.p_result;
+   if(name!=='melee_decision'||body.p_action!=='action'||!result.resolution_id)throw Error('Incorrect action');
+   if(kind==='conflict')throw Error('Conflict');
+   if(result.damage)confirmedAt=performance.now();
+   return {id:'b',status:'active',current_kp:result.damage?.kp_after??9,result};
+ },()=>activeCombat):null;
  target.current_kp=9;combatActions=[attack];
  window.alert=()=>{errors++;if(panel.querySelector('[role=status]'))throw Error('Stale status on error')};
  window.combatRollDice=async(spec,label,d)=>{
@@ -77,11 +87,12 @@ window.run=async kind=>{
  await task;
  if(panel.querySelector('[role=status]')||panel.querySelector('button').inert||aleaCombatFeedback.current)throw Error('Cleanup');
  const expected={attack:[1,2],magic:[1,3],parry:[1,4],failed:[2,6],damage:[1,3],conflict:[1,1]}[kind];
+ if(fast)expected[1]={attack:1,parry:3,failed:3,damage:1,conflict:1}[kind];
  if(first==null||rolls!==expected[0]||writes!==expected[1]||paid!==Number(kind==='magic')||
     errors!==Number(kind==='conflict')||Boolean(confirmedAt)!==['damage','failed'].includes(kind))
     throw Error(JSON.stringify({kind,first,errors,rolls,writes,paid,seen:[...seen]}));
  if(kind==='failed'&&![...seen].some(x=>x.includes('Misslyckat')))throw Error('Missing parry outcome');
- return {kind,first,seen:[...seen]};
+ return {kind,fast,writes,first,seen:[...seen]};
 };
 """
 with sync_playwright() as pw:
@@ -95,8 +106,10 @@ with sync_playwright() as pw:
         for css in ['src/styles/app.css']+['features/combat/'+k+'.css' for k in ['attack-participants','desktop-tight','duel-frames']]:
             page.add_style_tag(content=re.sub(r'url\([^)]*\)','none',Path(css).read_text()))
         page.add_script_tag(content=src)
+        page.add_script_tag(content=Path('features/map/melee-decision.js').read_text().replace('export function ', 'function '))
         page.add_script_tag(content=ui+'\n'+fixture)
         for kind in ['attack','parry','failed','damage','magic','conflict']:
-            print(width,page.evaluate('k=>window.run(k)',kind),flush=True)
+            for fast in ([False] if kind=='magic' else [False, True]):
+                print(width,page.evaluate('k=>window.run(k)',[kind,fast]),flush=True)
         context.close()
     browser.close()

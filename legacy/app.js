@@ -318,7 +318,12 @@ async function submitGroupEnding(path,options){
   return dbJson(path,options);
  }
 }
-async function dbJson(path,options={}){let r=await authFetch('/rest/v1/'+path,{...options,headers:dbHeaders(options.headers||{})});let text=await r.text(),data=text?JSON.parse(text):null;if(!r.ok)throw new Error((data&&data.message)||('Databasfel '+r.status));return data}
+async function dbJson(path,options={}){let r=await authFetch('/rest/v1/'+path,{...options,headers:dbHeaders(options.headers||{})});let text=await r.text(),data=text?JSON.parse(text):null;if(!r.ok){
+ const error=new Error((data&&data.message)||('Databasfel '+r.status));
+ // Only a missing RPC in the schema cache is safe to route to the older write path.
+ if(r.status===404&&data?.code==='PGRST202')error.status=r.status;
+ throw error
+}return data}
 const RULE_REGISTRY_DEFS={
  skills:{label:'Färdigheter',table:'rule_skills',countId:'adminCountSkills',section:'skills',load:()=>loadRuleSkills(),render:()=>renderAdminSkills(),count:()=>ruleSkills.length},
  spells:{label:'Besvärjelser',table:'rule_spells',countId:'adminCountSpells',section:'spells',load:()=>loadRuleMagicRegistry(),render:()=>{renderAdminSpells();renderAdminMagicSchools()},count:()=>ruleSpells.length},
