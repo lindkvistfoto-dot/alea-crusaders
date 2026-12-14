@@ -7826,6 +7826,7 @@ body:has(#home:not(.hidden)) #aleaSoundboard{display:none!important}
 .combat-dice-tag[data-landed]{visibility:visible}
 .combat-dice-tag.hero,.combat-roll-plaque.hero{--plaque-accent:#99ad79}
 .combat-dice-tag.enemy,.combat-roll-plaque.enemy{--plaque-accent:#ca8b72}
+.combat-dice-tag.npc,.combat-roll-plaque.npc{--plaque-accent:#7fadcf}
 .combat-dice-tag::before,.combat-roll-plaque::before{
  content:"✦" / "";margin-inline-end:5px;color:var(--plaque-accent);font-size:.77em;
 }
