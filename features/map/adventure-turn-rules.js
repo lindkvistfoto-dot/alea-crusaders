@@ -96,14 +96,15 @@ export async function playDecision(fight,{actor:id,command:c,visible,owned}){
   }
   requireChoice(data.action_key==='spell_cast'&&!combatShieldReactionUsed(actor));
   const binding=data.magic_binding||{};
-  if(['grade','radius','duration'].includes(c.kind))requireChoice([-1,1].includes(c.delta));
+  if(c.kind==='grade'&&c.allocation)requireChoice(c.delta===0&&globalThis.aleaGrades?.valid(data,c.allocation));
+  else if(['grade','radius'].includes(c.kind))requireChoice([-1,1].includes(c.delta));
   switch(c.kind){
     case 'spell':
       requireChoice(!data.spell_locked&&combatSpellOptions(actor).some(s=>combatSpellKey(s)===c.key));
       return chooseCombatPreparedSpell(id,c.key);
-    case 'grade':requireChoice(data.spell_prepared&&!data.item_magic);return stepCombatSpellEffect(id,c.delta);
+    case 'grade':requireChoice(data.spell_prepared&&!data.item_magic);return stepCombatSpellEffect(id,c.delta,c.allocation);
     case 'attribute':requireChoice(binding.attribute_spell&&COMBAT_ATTRIBUTE_SPELL_ATTRIBUTES.includes(c.key));return combatChooseSpellAttribute(id,c.key);
-    case 'duration':requireChoice(['status','area'].includes(binding.kind));return combatSetMagicDuration(id,c.delta);
+    // Only the GM may override duration in rounds. Players buy time via grade.
     case 'radius':requireChoice(binding.kind==='area');return combatSetMagicAreaRadius(id,c.delta);
     case 'center':
       requireChoice(binding.kind==='area'&&data.casting_spell&&Number.isInteger(c.q)&&Number.isInteger(c.r));

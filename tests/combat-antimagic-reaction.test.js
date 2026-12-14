@@ -1,3 +1,4 @@
+import {resolve} from '../features/combat/spell-mishaps.js';
 import {describe,test,expect} from 'vitest';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
@@ -60,6 +61,17 @@ describe('Antimagi som reaktion',()=>{
   await api.combatChooseAntimagic('target','spell','target');
   expect(spent).toEqual([cost]);
  });
+ test('snedtändning i Antimagi hör till reaktionen och använder försvararens EG',async()=>{
+  const {env,api,writes}=harness();
+  const dice=[16,2];
+  env.document.getElementById=()=>({value:'3'});
+  env.aleaMishaps={resolve:(actor,d,r)=>resolve(actor,d,r,async()=>dice.shift())};
+  env.combatExpertRoll=async()=>({outcome:'fumble',success:false,roll:20});
+  await api.combatChooseAntimagic('target','spell','target');
+  const reaction=writes.find(w=>w.path.includes('id=eq.new-reaction')&&w.body.status==='resolved');
+  expect(reaction.body.result).toMatchObject({psy_cost:3,mishap:{kind:'brain_injury',sum:19,loss:2}});
+  expect(dice).toEqual([]);
+ });
  test('motstånd använder EG mot EG och kan reflektera',()=>{
   const a=harness().api;
   expect(a.combatAntimagicEgResistance(2,2,12)).toMatchObject({target:10,penetrates:false});
@@ -86,4 +98,17 @@ describe('Antimagi som reaktion',()=>{
   expect(source).toContain("await combatDeferForAntimagic(actor,action,result,affected,'area')");
   expect(source).toContain("await combatDeferForAntimagic(actor,action,result,accepted.map(t=>t.target_id),'damage')");
  });
+});
+
+test('ÖKA retains the chosen attribute and extended duration when Antimagi is declined',async()=>{
+ const {env,action,writes,api}=harness();
+ env.combatEffectRegistry=[{code:'spell_oka',id:'increase',active:true}];
+ env.combatSpellDurationRounds=()=>null;
+ action.source_data={spell_name:'ÖKA',spell_fv:13,effect_grade:2,duration_eg:1,
+  effect_attribute:'STY',magic_binding:{attribute_spell:true,code:'spell_oka'}};
+ Object.assign(action.result,{antimagic_kind:'status',target_id:'target'});
+ await api.combatDeclineAntimagic('spell');
+ const effect=writes.find(x=>x.path==='combatant_effects').body;
+ expect(effect).toMatchObject({strength:2,parameters:{attribute:'STY',points_per_eg:1},expires_round:null});
+ expect(writes.find(x=>x.body?.status==='resolved').body.result).toMatchObject({duration_seconds:390,attribute_delta:2});
 });

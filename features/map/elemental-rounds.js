@@ -5,7 +5,8 @@ import {arrivalMs} from './salamander-arrival.js';
 export function elementalRounds(action){
   const source=action?.source_data;
   const raw=action?.result?.summon_rounds??source?.spell_fv;
-  const rounds=typeof raw==='string'&&/^\d+$/.test(raw.trim())?Number(raw):raw;
+  const base=typeof raw==='string'&&/^\d+$/.test(raw.trim())?Number(raw):raw;
+  const rounds=action?.result?.summon_rounds==null&&Number.isSafeInteger(base)?base*(1+(source?.duration_eg??0)):base;
   if(Number.isSafeInteger(rounds)&&rounds>=1&&rounds<=9999)return {rounds};
   return {error:'Giltigt FV saknas för '+(source?.spell_name||'besvärjelsen')+'. Kontrollera besvärjelsens FV före kastet.'};
 }

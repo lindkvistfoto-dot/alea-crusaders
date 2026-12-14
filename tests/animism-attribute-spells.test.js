@@ -17,7 +17,7 @@ describe("Animism ÖKA/MINSKA Expert restore",()=>{
   expect(s).toContain("function combatChooseSpellAttribute(actorId,attribute)");
   expect(s).toContain("['STY','FYS','STO','SMI','KAR']");
   expect(s).toContain("parameters:attributeSpell?{attribute,points_per_eg:1}:{}");
-  expect(s).toContain("eg*15000");
+  expect(s).toContain("Number(action.source_data.spell_fv)*15*(1+(action.source_data.duration_eg??0))");
  });
  test("MINSKA never reduces a basic attribute below one",()=>{
   const s=read("features/combat/runtime.js");
