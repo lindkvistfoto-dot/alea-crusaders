@@ -22,8 +22,8 @@ try{
    status:'active',q:i+1,r:2,current_kp:10,max_kp:10,movement_max:8,movement_remaining:8,
    state:{smi:10},sort_order:i
   }));
-  const expectedColors=Object.fromEntries(actors.filter(a=>a.visible_to_players).map(a=>a.id).sort()
-   .map((id,index)=>[id,['#d7544d','#4f86c6'][index]]));
+  const expectedColors=['#0b3522','#641b1d'];
+  const errors=[];
   let commits=0,logs=[];
   const gm=await mount(true),player=await mount(false);
   try{
@@ -33,33 +33,64 @@ try{
    await gm.frame.waitForFunction(()=>activeCombat?.phase==='movement');
    assert.equal(commits,1);
    await player.frame.evaluate(()=>loadActiveCombat());
-   await Promise.all([gm,player].map(async role=>{
-    await role.frame.waitForFunction(()=>window.__recordedFaces?.length===2||window.__replayError);
-    const result=await role.frame.evaluate(()=>({
-     faces:window.__recordedFaces,error:window.__replayError,random:window.__randomCalls,canvas:window.__recordedCanvas
-    }));
-    assert.deepEqual(result,{faces:[10,5],error:undefined,random:0,canvas:true});
-    const palette=await role.frame.evaluate(()=>({
-     textures:[...window.__drawnInitiativeColors].sort(),
-     legend:Object.fromEntries([...document.querySelectorAll('#combatInitiativeLegend .combat-initiative-chip')].map(chip=>
-      [chip.dataset.combatantId,chip.style.getPropertyValue('--initiative-color')]))
-    }));
-    assert.deepEqual(palette.textures,Object.values(expectedColors).sort());
-    assert.deepEqual(palette.legend,expectedColors);
-    const legend=role.frame.locator('#combatInitiativeLegend');
-    assert.equal(await legend.getByText('Dolt skelett').count(),0);
-    assert.equal(await legend.getByText(/T10 10/).count(),1);
-    assert.equal(await legend.getByText(/T10 5/).count(),1);
+   const stage='#combatRecordedInitiativeDice';
+   const readList=frame=>frame.evaluate(()=>({
+    label:document.querySelector('.combat-participant-list .combat-target-note')?.textContent,
+    rows:[...document.querySelectorAll('.combat-participant-list .combatant-card')].map(row=>[
+     row.querySelector('.combatant-name-text').textContent,row.querySelector('.combat-order-number').textContent,
+     row.querySelector('.combat-row-init b')?.textContent
+    ]), announced:document.querySelector('#combatRecordedInitiativeDice')?.textContent
    }));
-   for(const role of [gm,player]){
-    await role.frame.locator('#combatRecordedInitiativeDice').waitFor({state:'detached'});
-    await role.frame.locator('#combatInitiativeLegend.show').waitFor({state:'detached'});
+   const waitForWinner=(frame,name)=>frame.waitForFunction(name=>{
+    const row=document.querySelector('.combat-participant-list .combatant-card');
+    return row?.querySelector('.combatant-name-text').textContent===name&&
+     row.querySelector('.combat-order-number').textContent==='1';
+   },name);
+   await Promise.all([gm,player].map(async role=>{
+    const overlay=role.frame.locator(stage+'.painted');
+    await overlay.locator('canvas.arcane-initiative-dice').waitFor({state:'visible',timeout:4300});
+    const result=await role.frame.evaluate(()=>({
+     random:window.__randomCalls,colors:[...window.__drawnInitiativeColors].sort(),
+     summary:document.getElementById('combatRecordedInitiativeDice').textContent,
+     busy:combatDiceBusy,initiative:activeCombat.round_number
+    }));
+    assert.equal(result.random,0);
+    assert.deepEqual(result.colors,expectedColors);
+    assert.equal(result.busy,false);
+    assert.equal(result.initiative,1);
+    assert.equal(result.summary,'Slår initiativ …');
+    const before=await readList(role.frame);
+    assert.equal(before.label,'Slår initiativ …');
+    assert.deepEqual(before.rows.slice(0,2),[['Astrid','—','—'],['Skelettvakt','—','—']]);
+    assert.doesNotMatch(result.summary,/Dolt skelett/);
+    assert.equal(await overlay.evaluate(el=>getComputedStyle(el).pointerEvents),'none');
+   }));
+   if(process.env.ALEA_CAPTURE){
+    await gm.page.waitForTimeout(490);
+    await gm.page.screenshot({path:process.env.ALEA_CAPTURE+'/start-'+viewport.width+'.png'});
+    await player.page.screenshot({path:process.env.ALEA_CAPTURE+'/roll-'+viewport.width+'.png'});
    }
+   await player.frame.evaluate(()=>document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})));
+   assert.equal(await player.frame.locator(stage).count(),0);
+   await player.frame.evaluate(()=>loadActiveCombat());
+   assert.equal(await player.frame.locator(stage).count(),0);
+   await Promise.all([gm,player].map(role=>waitForWinner(role.frame,'Skelettvakt')));
+   assert.match(await gm.frame.locator(stage).textContent(),/1\. Skelettvakt .*T10 10 = 20.*2\. Astrid .*T10 5 = 15/);
+   await gm.frame.locator(stage).waitFor({state:'detached'});
    const colored=await gm.frame.evaluate(async()=>{
     const [hero,foe]=combatants;
+    const assertHidden=tag=>{if(getComputedStyle(tag).visibility!=='hidden')throw Error('Label visible before landing');};
     window.alea3dCombatRoll=async specs=>{
      window.__last3d=specs;
-     window.__whileRolling=document.getElementById('combatDiceTag')?.textContent;
+     const tag=document.getElementById('combatDiceTag');
+     window.__whileRolling=tag?.textContent;
+     assertHidden(tag);
+     const host=document.getElementById('combatDiceHost');
+     const c=host.querySelector('canvas')||host.appendChild(document.createElement('canvas'));
+     c.width=390;c.height=390;
+     const ctx=c.getContext('2d');
+     ctx.fillStyle='#956531';ctx.fillRect(268,35,34,32);
+     ctx.fillRect(318,48,30,31);
      return [{sides:20,value:12}]
     };
     const labels=[];
@@ -67,6 +98,16 @@ try{
     for(const [kind,roller,target] of [['attack',hero,foe],['body',hero,foe],['damage',hero,foe],['shield',foe,hero]]){
      const result=await combatRollDice([{qty:1,sides:20}],'Prov',{kind,roller,target});
      const now=performance.now();
+     await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+     const tag=document.getElementById('combatDiceTag');
+     const canvas=document.querySelector('#combatDiceHost canvas').getBoundingClientRect();
+     const plaque=tag.getBoundingClientRect();
+     const left=canvas.left+268/390*canvas.width,right=canvas.left+348/390*canvas.width;
+     const top=canvas.top+35/390*canvas.height,bottom=canvas.top+79/390*canvas.height;
+     if(!tag.hasAttribute('data-landed')||plaque.left<0||plaque.right>innerWidth||
+      plaque.top<0||plaque.bottom>innerHeight||
+      (plaque.left<right&&plaque.right>left&&plaque.top<bottom&&plaque.bottom>top))
+       throw Error('Plaque is offscreen, detached or overlapping the settled dice: '+JSON.stringify({plaque,canvas,innerWidth,innerHeight}));
      labels.push([document.getElementById('combatDiceTag').textContent,window.__whileRolling,window.__last3d[0].themeColor,result.total,prior==null||now-prior>=700]);
      prior=now;
     }
@@ -79,25 +120,95 @@ try{
     ['Sköldparering · Skelettvakt','Sköldparering · Skelettvakt','#6d2723',12,true]
    ]);
    await gm.frame.locator('#combatDiceTag').waitFor({state:'detached'});
-   await gm.frame.evaluate(()=>{
-    const diceHost=document.getElementById('combatDiceHost');
-    window.alea3dCombatClear=async()=>{diceHost.replaceChildren()};
-    window.alea3dCombatRoll=async specs=>{
-     window.__laterNotation=specs;
-     diceHost.append(document.createElement('canvas'));
-     return specs.map((spec,groupId)=>({sides:spec.sides,groupId,value:9-groupId}));
-    };
+   await gm.frame.evaluate(async()=>{
+    window.alea3dCombatRoll=undefined;
+    await combatRollDice([{qty:1,sides:20}],'Reservprov',{kind:'attack',roller:combatants[0]});
    });
-   for(let i=0;i<2;i++)await gm.frame.evaluate(()=>endCombatTurn(null,activeCombat.active_actor_id));
+   assert.equal(await gm.frame.locator('#combatDiceTag[data-landed]').count(),0);
+   assert.match(await gm.frame.locator('#combatDiceReadout').textContent(),/Reservprov/);
+   await gm.frame.locator('#combatDiceTag').waitFor({state:'detached'});
+   await gm.frame.evaluate(()=>{
+    let count=0;
+    window.combatRollD10=()=>{window.__tens=++count;return 10-count;};
+    window.alea3dCombatRoll=()=>{window.__randomCalls++;throw Error('unexpected roll')};
+   });
+   await gm.frame.evaluate(()=>endCombatTurn(null,activeCombat.active_actor_id));
+   assert.equal(await gm.frame.locator(stage).count(),0);
+   // Measure inside the frame from a real click. Exclude Playwright's own
+   // polling, screenshots and the other client's controlled transport.
+   const endButton=gm.frame.locator('.combat-row-end:visible:not(:disabled)').first();
+   await gm.frame.evaluate(()=>{
+    document.addEventListener('click',event=>{
+     if(!event.target.closest('.combat-row-end'))return;
+     const start=performance.now();
+     const check=()=>{
+      const button=document.querySelector('.combat-row-end:not(:disabled)');
+      if(activeCombat?.round_number===2&&combatCanEndTurn(combatActiveActor())&&
+          !combatDiceBusy&&button?.getClientRects().length){
+       window.__turnReady=Math.round(performance.now()-start);
+      }else requestAnimationFrame(check);
+     };
+     requestAnimationFrame(check);
+    },{capture:true,once:true});
+   });
+   await endButton.click();
+   await gm.frame.waitForFunction(()=>Number.isFinite(window.__turnReady));
+   const ready=await gm.frame.evaluate(()=>window.__turnReady);
    assert.equal(encounter.round_number,2);
    assert.deepEqual(encounter.initiative.results.map(result=>result.die),[9,8]);
-   const later=await gm.frame.evaluate(()=>({
-    notation:window.__laterNotation.map(spec=>spec.themeColor),
-    participants:[...combatInitiativeVisuals.values()].map(entry=>entry.combatant_id)
-   }));
-   assert.deepEqual(later.notation,later.participants.map(id=>expectedColors[id]));
-   await gm.frame.locator('#combatDiceHost canvas').waitFor({state:'detached'});
-   console.log(viewport.width+': Play committed once; real WebGL matched [10,5] and both die textures; private actor absent; matching later-round colors, cleanup and sided attack/defense labels passed');
+   assert.equal(await gm.frame.evaluate(()=>window.__tens),2);
+   assert.equal(await gm.frame.evaluate(()=>window.__randomCalls),0);
+   const winner=actors.find(a=>a.id===encounter.active_actor_id).name_snapshot;
+   assert.equal(winner,'Astrid','fixture must reverse the round order');
+   await player.frame.evaluate(()=>loadActiveCombat());
+   for(const role of [gm,player]){
+    const held=await readList(role.frame);
+    assert.equal(held.label,'Föregående runda');
+    assert.deepEqual(held.rows.slice(0,2),[['Skelettvakt','1','20'],['Astrid','2','15']]);
+    assert.equal(held.announced,'Slår initiativ …');
+    assert.equal(await role.frame.evaluate(()=>combatDiceBusy),false);
+   }
+   await player.frame.evaluate(()=>document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})));
+   await waitForWinner(player.frame,'Astrid');
+   const before=encounter.active_actor_id;
+   await endButton.click();
+   await gm.frame.waitForFunction(id=>activeCombat?.active_actor_id&&activeCombat.active_actor_id!==id,before);
+   assert.equal(await gm.frame.locator(stage).count(),0);
+   await waitForWinner(gm.frame,'Astrid');
+   assert.equal(encounter.round_number,2);
+   assert.equal(await gm.frame.evaluate(()=>window.__tens),2);
+   // Reuse the same renderer with a larger party, including an allied SLP.
+   for(const [name,side,type] of [
+    ['Lyra','heroes','character'],['Evalin','heroes','character'],
+    ['Gravgast','enemies','monster'],['Väktare','heroes','npc']
+   ]){
+    actors.push({...actors[0],name_snapshot:name,side,source_type:type,id:randomUUID(),
+      source_id:randomUUID(),source_instance_key:randomUUID(),q:actors.length+1,sort_order:actors.length});
+   }
+   const visible=actors.filter(a=>a.visible_to_players);
+   encounter.round_number=3;
+   encounter.active_actor_id=visible[0].id;
+   encounter.initiative={status:'resolved',order:visible.map(a=>a.id)};
+   visible.forEach((a,i)=>logs.push({combat_id:encounter.id,round_number:3,actor_id:a.id,
+    event_type:'initiative',player_visible:true,created_at:new Date().toISOString(),
+    details:{rank:i+1,smi:10,die:10-i,total:20-i}}));
+   await gm.frame.evaluate(()=>loadActiveCombat());
+   const crowd=gm.frame.locator(stage+'.painted[data-renderer="threejs"]');
+   await crowd.waitFor({state:'visible'});
+   await gm.frame.waitForFunction(()=>document.querySelector('#combatRecordedInitiativeDice span')?.textContent.includes('6. Väktare'));
+   assert.match(await crowd.textContent(),/6\. Väktare \(SLP\) · SMI 10 \+ T10 5 = 15/);
+   await player.page.emulateMedia({reducedMotion:'reduce'});
+   await player.frame.evaluate(()=>loadActiveCombat());
+   await player.frame.locator(stage+'.painted[data-renderer="fallback"]').waitFor({state:'visible'});
+   assert.equal(await player.frame.locator('canvas.arcane-initiative-dice').count(),0);
+   assert.doesNotMatch(await player.frame.locator(stage).textContent(),/Dolt skelett/);
+   assert.deepEqual(await gm.frame.evaluate(()=>[...window.__drawnInitiativeColors].sort()),['#0b3522','#102e52','#641b1d']);
+   if(process.env.ALEA_CAPTURE){
+    await gm.page.waitForTimeout(410);
+    await crowd.screenshot({path:process.env.ALEA_CAPTURE+'/group-'+viewport.width+'.png'});
+   }
+   assert.deepEqual(errors,[]);
+   console.log(viewport.width+': GM + player, WebGL, reduced motion, hidden actor, single Play, saved faces, colors, attacks, skip, ordinary turns and round 2 passed. GM click to usable controls (local fixture): '+ready+' ms');
   }finally{await Promise.all([gm.ctx.close(),player.ctx.close()])}
 
   async function mount(gm){
@@ -108,6 +219,7 @@ try{
     return url.origin===origin?route.continue():route.abort();
    });
    await ctx.exposeFunction('diceFixtureTransport',(key,options={})=>{
+    if(key.startsWith('rpc/read_adventure_live'))return {events:[],revision:0,state:'fixture'};
     if(key.startsWith('rpc/roll_prepared_adventure_opening_initiative')){
      assert.equal(gm,true);
      assert.equal(++commits,1);
@@ -141,12 +253,14 @@ try{
      return actors.filter(a=>gm||a.visible_to_players);
     }
     if(key.startsWith('combat_log')){
-     if(options.method==='POST')logs.push(...[JSON.parse(options.body)].flat());
+     if(options.method==='POST')logs.push(...[JSON.parse(options.body)].flat().map(x=>({...x,created_at:new Date().toISOString()})));
      return logs;
     }
     return [];
    });
    const page=await ctx.newPage();
+   page.on('pageerror',err=>errors.push(err.message));
+   page.on('console',msg=>{if(msg.text().includes('Visar sparad'))errors.push(msg.text())});
    page.setDefaultTimeout(16000);
    await page.goto(origin);
    await page.waitForFunction(()=>window.aleaAdventureInitializer);
@@ -186,23 +300,11 @@ try{
     window.alea3dCombatPrepare=()=>{};
     window.__randomCalls=0;
     window.alea3dCombatRoll=()=>{window.__randomCalls++;throw Error('played random dice during authoritative replay')};
-    const play=window.aleaPlayRecordedInitiative;
-    window.aleaPlayRecordedInitiative=async(...args)=>{
-     const context=CanvasRenderingContext2D.prototype;
-     const fill=context.fillRect;
-     window.__drawnInitiativeColors=new Set();
-     const wanted=new Set(args[2]);
-     context.fillRect=function(...rect){
-      if(wanted.has(this.fillStyle))window.__drawnInitiativeColors.add(this.fillStyle);
-      return fill.apply(this,rect);
-     };
-     try{
-      const faces=await play(...args);
-      window.__recordedCanvas=!!document.querySelector('#combatRecordedInitiativeDice[data-renderer="threejs"] canvas');
-      return window.__recordedFaces=faces;
-     }
-     catch(e){window.__replayError=e.message;throw e}
-     finally{context.fillRect=fill}
+    const context=CanvasRenderingContext2D.prototype,fill=context.fillRect;
+    window.__drawnInitiativeColors=new Set();
+    context.fillRect=function(...rect){
+     if(['#0b3522','#641b1d','#102e52'].includes(this.fillStyle))window.__drawnInitiativeColors.add(this.fillStyle);
+     return fill.apply(this,rect);
     };
     await window.aleaEnterEmbeddedEncounter();
    },{campaign,gm});

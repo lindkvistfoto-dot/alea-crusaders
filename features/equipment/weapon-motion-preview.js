@@ -3,6 +3,8 @@ import '../../src/styles/weapon-motion-preview.css';
 const WIDTH=480, HEIGHT=230, ORIGIN=[135,135], TAU=Math.PI*2;
 const MOTIONS={sweep:'Svep',thrust:'Stöt',projectile:'Projektil'};
 const hints=Object.freeze({
+ // Astrid's equipped Dödsbringaren override (720 × 900), not the master sword.
+ 'd656cb9b-833a-4ac9-a422-1b589dfaec23.webp':{grip:[.835,.178],tip:[.060,.988]},
  // Verified 900 px DEV catalogue art: grip mid-point to blade tip.
  'c000389b-68f2-4148-b1c5-577571941666.webp':{grip:[.853,.144],tip:[.042,.988]},
  'c227ddb4-478f-401e-84eb-fe00ec8ff5cb.webp':{grip:[.837,.170],tip:[.070,.985]},
@@ -10,6 +12,9 @@ const hints=Object.freeze({
  'eca455e5-3685-4f0b-b7a9-e2c0c0e6c315.webp':{grip:[.848,.167],tip:[.022,.968],edge:-1},
  'cc441df1-4137-4351-b477-69f0df42f303.webp':{grip:[.913,.093],tip:[.012,.981],edge:-1},
  '3db4c7b7-99fc-4e65-b75f-c6906d82ef93.webp':{grip:[.917,.125],tip:[.009,.99],edge:-1},
+ // Near-combat spears: actual shaft and tip positions on their 900 px cutouts.
+ '10503f15-48f7-4b6e-b5e6-9652bf756b22.webp':{grip:[.461,.557],tip:[.984,.019],hexThrust:true},
+ '090c6c61-c8f2-47b7-b3a2-c558a829de60.webp':{grip:[.410,.625],tip:[.986,.012],hexThrust:true},
  'e74d6a89-f895-4877-93c4-b832484ebb16.webp':{grip:[.218,.767],tip:[.813,.137],edge:1,head:true},
  '01b381d4-359e-4aac-a048-7cf89c2fc505.webp':{grip:[.223,.754],tip:[.740,.165],edge:1,head:true}
 });

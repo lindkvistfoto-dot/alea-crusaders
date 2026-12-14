@@ -139,6 +139,7 @@ export function liveDice(layer,reduced){
     card=document.createElement('div');card.setAttribute('role','status');
     card.style.cssText='position:absolute;left:50%;bottom:9%;transform:translateX(-50%);max-width:90%;width:max-content;padding:10px 18px;text-align:center;color:#fff0cd;background:#17130ff5;border:1px solid #ba9653;border-radius:8px;box-shadow:0 4px 20px #000b;font:600 15px/1.45 system-ui';
     const title=document.createElement('div'),dice=document.createElement('div'),result=document.createElement('div');
+    title.className='combat-roll-plaque '+presentation.tone;
     title.textContent=presentation.label+' · '+presentation.name+(target?' → '+target.name_snapshot:'');
     dice.style.cssText='display:flex;flex-wrap:wrap;justify-content:center;gap:6px;margin:6px 0';
     const rolling=d.stage==='rolling';

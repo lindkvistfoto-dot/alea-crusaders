@@ -791,7 +791,7 @@ describe("application architecture smoke checks", () => {
     expect(combat).not.toContain("else if(!reset&&activeCombat?.id)return");
     expect(combat).toContain("replacementCombatId=await combatCreateRuntimeFromScene");
     expect(combat).toContain("activeCombat&&!combatIsResetReadyForPlay(scene)");
-    expect(combat).toContain("function combatantCard(c,index=0)");
+    expect(combat).toContain("function combatantCard(c,index=0,initiativeDisplay=null)");
     expect(combat).toContain("function combatRowPortraitUrl");
     expect(combat).toContain("function combatRowPortraitHtml");
     expect(combat).toContain("combat-row-portrait");
