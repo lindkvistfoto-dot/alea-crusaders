@@ -1519,7 +1519,7 @@ function combatAntimagicOptions(caster,ids){
    if(combatChosenAction(mage)?.source_data?.casting_spell===true)continue;
    const spell=combatSpellOptions(mage).find(s=>String(s.name||'').toLocaleUpperCase('sv').replace(/\s*\([^)]*\)/g,'').trim()==='ANTIMAGI');
    if(!spell||Number(mage.current_psy)<1)continue;
-   const reach=combatSpellRangeHexes(mage,{source_data:{range_text:spell.range_text,effect_grade:1}});
+   const reach=combatSpellRangeHexes(mage,{source_data:{range_text:spell.range_text,spell_fv:spell.fv}});
    if(combatFootprintDistance(mage,target)>reach||!combatHasLineOfSight(mage,target))continue;
    options.push({mage,target,spell,maxGrade:Math.max(1,Math.min(Number(spell.school_fv)||1,Number(mage.current_psy)||1))})
   }
@@ -2870,8 +2870,9 @@ function combatSpellDurationRounds(action){
  return combatSpellRuleDurationRounds(action)
 }
 function combatMagicPsyCost(outcome,eg){
- return !['success','special','perfect'].includes(outcome)?1:
-  outcome==='perfect'?Math.max(1,Math.ceil(eg/2)):eg
+ // Magi pp. 4–5. A fumble spends the full cost even though the spell fails.
+ if(outcome==='perfect')return Math.max(1,Math.floor(eg/2));
+ return ['success','special','fumble'].includes(outcome)?eg:1
 }
 function combatSpellActualPsyCost(action,outcome,eg){
  const source=action?.source_data?.item_magic;
@@ -3231,8 +3232,7 @@ async function chooseCombatPreparedSpell(combatantId,spellKey){
   if(!globalThis.aleaOpenSpell)sourceData.magic_binding={kind:'manual',supported:true};
  }
  if(sourceData.magic_binding.code==='area_stenvagg'){
-  const school=Number(spell.school_fv??spell.school_skill_value);
-  Object.assign(sourceData,{wall_axis:0,wall_s:Number.isInteger(school)&&school>0&&school<=99?school:16,
+  Object.assign(sourceData,{wall_axis:0,
    area_center:null,area_radius:0,effect_duration_rounds:null,range_text:'S/2 rutor',duration_text:'S/4 minuter'});
  }
  await dbJson('combat_actions?id=eq.'+encodeURIComponent(action.id),{method:'PATCH',headers:{'Prefer':'return=minimal'},body:JSON.stringify({source_data:sourceData,updated_at:new Date().toISOString()})});
@@ -4805,11 +4805,25 @@ function combatPossibleAttackTargets(actor,mode='auto',weapon=null){
  return out
 }
 function combatSpellRangeHexes(actor,action){
- if(action?.source_data?.magic_binding?.code==='area_stenvagg')return action.source_data.wall_s/2;
- const text=String(action?.source_data?.range_text||'').trim(),eg=Math.max(1,Number(action?.source_data?.effect_grade)||1);
+ const data=action?.source_data||{},text=String(data.range_text||'').trim();
+ if(data.magic_binding?.code==='area_stenvagg')return globalThis.aleaStoneWall.metrics(data)?.range??-1;
+ if(/^personlig$/i.test(text))return 0;
  if(/berör|kontakt|touch/i.test(text))return 1;
- const scaled=/^S\s*[x×*]\s*(\d+)\s*rutor?$/i.exec(text);
- if(scaled)return eg*Number(scaled[1]);
+ // Magi pp. 6–7. S is the unmodified spell FV, including a fixed item FV.
+ // Keep fractional kilometres until the final conversion to whole hexes.
+ const scaled=/^S\s*([x×*\/])\s*(\d+)\s*(ruta|rutor|km|kilometer)$/i.exec(text);
+ if(scaled){
+  const raw=data.spell_fv;
+  const fv=typeof raw==='string'&&/^\d+$/.test(raw.trim())?Number(raw):raw;
+  const factor=Number(scaled[2]);
+  if(!Number.isSafeInteger(fv)||fv<1||!Number.isSafeInteger(factor)||factor<1)return -1;
+  const reach=scaled[1]==='/'?fv/factor:fv*factor;
+  if(/^k/i.test(scaled[3])){
+   const hexM=Number(activeCombat?.settings?.hex_m);
+   return Math.floor(reach*1000/(Number.isFinite(hexM)&&hexM>0?hexM:1.5));
+  }
+  return Math.floor(reach);
+ }
  return Math.max(1,combatWeaponRangeHexes({range:text||'30 m'},actor)||20)
 }
 function combatFireballTargets(actor=combatActiveActor(),action=combatChosenAction(actor)){
@@ -8002,6 +8016,7 @@ function combatStonePlan(actor,data,cells=combatRuntimeHexCells()){
 function combatStoneChooser(actor,action,durationHtml){
  const data=action.source_data,n=2*data.effect_grade+1,axis=data.wall_axis||0;
  const {reason}=combatStonePlan(actor,data);
+ const metrics=globalThis.aleaStoneWall.metrics(data);
  const buttons=['Vågrätt','Nordväst till sydost','Sydväst till nordost'].map((direction,i)=>{
   const delta=(i-axis+3)%3;
   const icon='<svg width="40" height="34" viewBox="-20 -17 40 34" aria-hidden="true" fill="none" stroke="currentColor">'+
@@ -8014,23 +8029,9 @@ function combatStoneChooser(actor,action,durationHtml){
  return '<div class="combat-spell-choice"><b>Stenvägg · '+n+' hexar · '+n*45+' KP</b>'+
   '<div class="combat-spell-effect">'+buttons.join(' ')+'</div>'+
   '<small>'+escAttr(reason||'Mitthex vald. Kontrollera att underlaget är mark eller stengolv.')+'</small>'+
-  '<div class="combat-spell-effect"><label>S <input type="number" value="'+Number(data.wall_s)+'" min="1" max="99" style="width:4em" '+
-  (combatCanManage()?'onchange="combatStoneScale(\''+actor.id+'\',this.value)"':'disabled')+'></label> · '+
-  String(data.wall_s/2).replace('.',',')+' hex · '+String(data.wall_s/4).replace('.',',')+' min</div>'+
-  '<small>SL anger S och avslutar när tiden gått ut, eller väljer antal SR.</small>'+durationHtml+'</div>';
-}
-async function combatStoneScale(id,value){
- if(!combatCanManage()||!activeCombat)return;
- const actor=combatActiveActor(),action=combatChosenAction(actor),s=Number(value);
- if(actor?.id!==id||action?.status!=='planned'||action.source_data?.magic_binding?.code!=='area_stenvagg')return;
- if(!Number.isInteger(s)||s<1||s>99){renderCombat();return}
- const source_data={...action.source_data,wall_s:s};
- try{
-  await dbJson('combat_actions?id=eq.'+encodeURIComponent(action.id)+'&status=eq.planned',{
-   method:'PATCH',headers:{Prefer:'return=minimal'},body:JSON.stringify({source_data,updated_at:new Date().toISOString()})
-  });
-  action.source_data=source_data;renderCombat()
- }catch(e){alert('Kunde inte spara S. '+e.message)}
+  (metrics?'<div class="combat-spell-effect">FV '+metrics.fv+' · '+metrics.range+' hex · '+
+   String(metrics.seconds/60).replace('.',',')+' min</div>':'')+
+  '<small>SL avslutar när tiden gått ut eller väljer antal SR.</small>'+durationHtml+'</div>';
 }
 function combatStoneAdmin(rows){
  if(!rows.some(a=>a.parameters?.shape==='stenvagg'))return '';

@@ -7,7 +7,9 @@ const start=source.indexOf('function combatAntimagicOptions('),end=source.indexO
 if(start<0||end<start)throw Error('Antimagic helpers missing');
 const helperStart=source.indexOf('function combatItemMagicMultiplier(');
 const helperEnd=source.indexOf('async function combatRecordItemMagicUse(',helperStart);
-const code=source.slice(helperStart,helperEnd)+'\n'+source.slice(start,end);
+const code=source.slice(source.indexOf('function combatSpellRangeHexes('),source.indexOf('function combatFireballTargets('))+
+ source.slice(source.indexOf('function combatMagicPsyCost('),source.indexOf('function combatSpellActualPsyCost('))+
+ source.slice(helperStart,helperEnd)+'\n'+source.slice(start,end);
 function harness(known=true,spent=false){
  const caster={id:'caster',name_snapshot:'Eldra',side:'enemies',status:'active',q:0,r:0},
   target={id:'target',name_snapshot:'Nox',side:'heroes',status:'active',q:1,r:0,current_psy:20};
@@ -20,9 +22,9 @@ function harness(known=true,spent=false){
  const env={activeCombat:{id:'fight',round_number:2},centralCampaignId:'camp',
   combatants:[caster,target],combatActions:[action],combatActiveEffects:[],combatEffectRegistry:[],
   combatSpellOptions:()=>known?[spell]:[],combatCannotReact:()=>false,combatHasUnusedAction:()=>!spent,
-  combatChosenAction:()=>null,combatSpellRangeHexes:()=>10,combatAxialDistance:()=>1,combatHasLineOfSight:()=>true,
+  combatChosenAction:()=>null,combatAxialDistance:()=>1,combatHasLineOfSight:()=>true,
   combatMagicCastPreflight:()=>({valid:true}),combatExpertRoll:async()=>({success:true,outcome:'success',roll:7}),
-  combatMagicPsyCost:()=>1,combatSpendMagicPsy:async()=>{},combatAwardSpellErf:async()=>null,
+  combatSpendMagicPsy:async()=>{},combatAwardSpellErf:async()=>null,
   combatRollDice:async()=>({rolls:[{value:12}]}),combatOutcomeLabel:s=>s,combatShowOutcomeOverlay:()=>{},
   combatMagicTargetAllocations:()=>[],combatMagicDamageFormula:()=> '2T6',
   combatPlaySpellAnimation:()=>{},combatItemMagicAutomatedCount:()=>1,
@@ -40,6 +42,23 @@ describe('Antimagi som reaktion',()=>{
   expect(harness().api.combatPendingAntimagic().options).toHaveLength(1);
   expect(harness(false).api.combatPendingAntimagic().options).toHaveLength(0);
   expect(harness(true,true).api.combatPendingAntimagic().options).toHaveLength(0);
+ });
+ test('försvararens eget FV styr räckvidd till en allierad även vid reaktion',()=>{
+  const {env,api,target,caster}=harness();
+  const mage={...target,id:'mage',q:151};
+  env.combatants.push(mage);
+  env.combatSpellOptions=actor=>actor===mage?[{name:'ANTIMAGI',fv:15,school_fv:5,range_text:'Sx10 rutor'}]:[];
+  expect(api.combatAntimagicOptions(caster,[target.id])).toHaveLength(1);
+  mage.q=152;
+  expect(api.combatAntimagicOptions(caster,[target.id])).toHaveLength(0);
+ });
+ test.each([['perfect',1],['fumble',3],['fail',1]])('Antimagi vid EG 3 och %s kostar %i PSY',async(outcome,cost)=>{
+  const {env,api}=harness(),spent=[];
+  env.document.getElementById=()=>({value:'3'});
+  env.combatExpertRoll=async()=>({outcome,success:outcome==='perfect',roll:outcome==='perfect'?1:20});
+  env.combatSpendMagicPsy=async(_,amount)=>spent.push(amount);
+  await api.combatChooseAntimagic('target','spell','target');
+  expect(spent).toEqual([cost]);
  });
  test('motstånd använder EG mot EG och kan reflektera',()=>{
   const a=harness().api;
