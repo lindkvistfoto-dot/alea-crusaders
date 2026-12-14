@@ -1,3 +1,4 @@
+import {elementalRounds} from '../features/map/elemental-rounds.js';
 import {describe,it,expect} from 'vitest';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
@@ -101,12 +102,14 @@ describe('Eldsalamander – SL creates creature after Expert summon',()=>{
   expect(migration).toContain("source_instance_key like 'summon:%'")
  });
  it('creates four separate reserved creatures at EG 1 for an enchanted item with ×4',async()=>{
-  const x=setup();
+  const x=setup({aleaElementals:{duration:elementalRounds}});
+  x.combatActions[0].source_data.spell_fv=5;
   x.combatActions[0].source_data.item_magic={effect_multiplier:4,item_name:'Dödsbringaren'};
   x.combatActions[0].result.effect_grade=1;
   await x.api.create('spell-1');
   const creatures=x.writes.filter(w=>w.path.startsWith('combatants?select=id')).map(w=>w.body);
   expect(creatures).toHaveLength(4);
+  expect(creatures.map(c=>c.state.summon_last_round)).toEqual([8,8,8,8]);
   expect(creatures.map(row=>row.source_instance_key)).toEqual([
    'summon:spell-1','summon:spell-1:2','summon:spell-1:3','summon:spell-1:4']);
   expect(creatures.every(row=>row.state.effect_grade===1)).toBe(true);
@@ -129,4 +132,21 @@ describe('Eldsalamander – SL creates creature after Expert summon',()=>{
   expect(x.writes).toHaveLength(0);
   expect(x.api.html()).toBe('');
  });
+});
+
+it.each([1,5])('counts the casting round and starts at half movement for S=%i',async rounds=>{
+ const x=setup({aleaElementals:{duration:()=>({rounds})},combatSpellDurationRounds:()=>99});
+ x.combatActions[0].result.cast_round=4;
+ await x.api.create('spell-1');
+ expect(x.combatants.at(-1)).toMatchObject({movement_remaining:5,movement_max:10,
+  state:{in_reserve:true,summon_first_round:4,summon_last_round:4+rounds-1,effect_grade:3}});
+});
+it('never creates an expired summon or falls back to EG for a missing school',async()=>{
+ for(const duration of [{rounds:1},{error:'Giltigt FV saknas för Eld'}]){
+  const x=setup({aleaElementals:{duration:()=>duration},combatSpellDurationRounds:()=>99});
+  x.env.activeCombat.round_number=5;
+  expect(await x.api.create('spell-1')).toBe(false);
+  expect(x.writes).toHaveLength(0);
+  expect(x.alerts[0]).toMatch(/löpt ut|FV saknas/);
+ }
 });

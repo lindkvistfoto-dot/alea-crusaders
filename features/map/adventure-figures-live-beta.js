@@ -1,3 +1,5 @@
+import {syncFire} from './salamander-fire.js';
+import {fireGrade,firePose,fireLight} from './salamander.js';
 import {withSceneFootprints,battleDraftRows,toBattleDraft,battleStartBlock,createBattleMapPicker} from './adventure-battle-setup.js';
 import {createCampaignFigureSources} from './campaign-figure-sources.js';
 import {currentEncounter,startEncounter,startPreparedEncounter,separateEncounterBoard,displayEncounter,finishPausedEncounter,syncEncounterCamera,transitionMessage} from './adventure-encounter.js';
@@ -117,7 +119,7 @@ function startBlock(v){
 function tokenArt(row, width, prefix) {
   const companion=view?.companions?.find(c=>c.id===row.id&&c.here);
   if(companion){
-    const pose=art()?.renderEncounterSummon?.(companion.pose,width);
+    const pose=firePose(art()?.renderEncounterSummon,companion.pose,width,fireGrade(companion.template,companion.grade));
     if(pose)return pose;
     // Use the published spell emblem until this NPC has a standard figure.
     const spell=(typeof ruleSpells==='undefined'?[]:ruleSpells||[]).find(s=>
@@ -171,16 +173,20 @@ function renderPieces(v, landingId) {
   const rows=v.draftMode?pieces.map(row=>({...row,cells:combatFootprintCells(row)})):pieces;
   v.hexLayer.actors(rows,v.selected,v.hex.dispositions);
   const grid=figureGrid(v);
-  if (!grid) { v.pieces.replaceChildren();return; }
+  if (!grid) { syncFire(null,[]);window.aleaKartakademin?.setFire?.(v.map.id,false,[]);v.pieces.replaceChildren();return; }
+  const fire=[];
   const remaining=new Map([...v.pieces.children].map(el=>[el.dataset.pieceKey,el]));
   let previous=null;
   // Depth order and stable DOM identity survive the server acknowledgement,
   // including the first hero upsert where the server allocates its row ID.
   for (const row of rows.slice().sort((a,b)=>a.r-b.r || a.q-b.q)) {
-    const cells=row.cells||[row];
+    const companion=v.companions?.find(c=>c.id===row.id&&c.here);
+    const cells=row.cells||(companion?.footprint?combatFootprintCells({...row,footprint:companion.footprint}):[row]);
     const q=cells.reduce((sum,c)=>sum+c.q,0)/cells.length;
     const r=cells.reduce((sum,c)=>sum+c.r,0)/cells.length;
-    const [x,y]=hexCenter(grid,q,r), w=grid.width*(row.footprint?.shape==='triangle3'?Math.sqrt(3):1);
+    const grade=fireGrade(companion?.template,companion?.grade);
+    const [x,y]=hexCenter(grid,q,r), w=grid.width*(!grade&&row.footprint?.shape==='triangle3'?Math.sqrt(3):1);
+    if(grade&&companion.pose&&(v.gm||row.player_visible!==false))fire.push(fireLight(row.id,[x,y],grid.width,grade));
     const key=row.character_id||row.id;
     const overview=Boolean(row.character_id && v.overview);
     const drawing=overview?'':tokenArt(row,w,row.character_id?'hero':'map');
@@ -210,6 +216,8 @@ function renderPieces(v, landingId) {
     if(row.id===landingId && !overview)landFigure(piece.querySelector('[data-face]'));
   }
   for(const el of remaining.values())el.remove();
+  window.aleaKartakademin?.setFire?.(v.map.id,false,fire);
+  syncFire(v.pieces,v.encounter?[]:fire,v.hex.prefs.motion);
 }
 function toolPanel(v) {
   if (v.session===undefined) return '<p>Läser spelmötet…</p>';
@@ -377,6 +385,8 @@ function zoomTo(mode){
 }
 document.getElementById('adventureZoomPreset').addEventListener('change',e=>{zoomTo(e.target.value);e.target.value='';});
 function close(resetSetup=true) {
+  syncFire(null,[]);
+  if(view)window.aleaKartakademin?.setFire?.(view.map.id,false,[]);
   if(resetSetup){battleSetup.close();separateMaps.clear();}
   cancel();
   clearInterval(view?.encounterTimer);

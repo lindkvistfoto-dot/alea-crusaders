@@ -76,9 +76,11 @@ describe('LEJON – behavior-tested Expert magic across real cast flows',()=>{
   expect(api.combatMagicCastingRules({name:'DIMMA'},2)).toMatchObject({quick:false,resolve_round_offset:1});
   expect(runtime).toContain('ready_round:currentRound+(castRules.quick?0:1)');
  });
- test('Sx1 SR uses EG; manually assigned SR overrides automatic duration',()=>{
+ test('Sx1 SR uses unmodified spell FV; manually assigned SR overrides automatic duration',()=>{
   const {api}=harness();
-  expect(api.combatSpellRuleDurationRounds(statusAction().source_data?statusAction():{})).toBe(3);
+  expect(api.combatSpellRuleDurationRounds(statusAction())).toBe(14);
+  expect(api.combatSpellRuleDurationRounds(statusAction({duration_text:'S × 2 SR',spell_fv:'5'}))).toBe(10);
+  expect(api.combatSpellRuleDurationRounds(statusAction({spell_fv:null}))).toBeNull();
   expect(api.combatSpellDurationRounds(statusAction({effect_duration_rounds:5}))).toBe(5);
   expect(api.combatSpellDurationRounds(areaAction())).toBeNull();
   expect(api.combatSpellDurationRounds(areaAction({effect_duration_rounds:4}))).toBe(4);
@@ -91,13 +93,13 @@ describe('LEJON – behavior-tested Expert magic across real cast flows',()=>{
   expect(magicWrites(x.calls,'combatant_effects')).toHaveLength(0);
   expect(magicWrites(x.calls,'combat_actions')[0].body.result.resisted).toBe(true);
  });
- test('successful condition control persists for exactly EG SR',async()=>{
+ test('successful condition control persists for S rounds and keeps EG as strength',async()=>{
   const x=harness(),action=statusAction();
   await x.api.combatCastStatusSpell(x.actor,x.target,action);
   const effect=magicWrites(x.calls,'combatant_effects')[0].body;
-  expect(effect).toMatchObject({combatant_id:'target',applied_round:5,expires_round:7,strength:3});
-  expect(x.api.combatEffectIsActive({status:'active',applied_round:5,expires_round:7},7)).toBe(true);
-  expect(x.api.combatEffectIsActive({status:'active',applied_round:5,expires_round:7},8)).toBe(false);
+  expect(effect).toMatchObject({combatant_id:'target',applied_round:5,expires_round:18,strength:3});
+  expect(x.api.combatEffectIsActive({status:'active',applied_round:5,expires_round:18},18)).toBe(true);
+  expect(x.api.combatEffectIsActive({status:'active',applied_round:5,expires_round:18},19)).toBe(false);
   expect(x.actor.current_psy).toBe(6);
  });
  test.each([['fail',1],['fumble',1],['perfect',2]])('%s status costs %i PSY',async(outcome,cost)=>{

@@ -9,7 +9,7 @@ const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
 (async()=>{
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH,args:['--no-sandbox','--disable-gpu']});
 try{
-const f=id(1),a=id(2),b=id(3),c=id(4),spell={id:id(8),name:'FRAMMANA/SKICKA BORT ELEMENTAR – LUFT (F)',duration_text:'Sx1 SR',kvick:true,school_fv:12,fv:12};
+const f=id(1),a=id(2),b=id(3),c=id(4),spell={id:id(8),name:'FRAMMANA/SKICKA BORT ELEMENTAR – LUFT (F)',duration_text:'Sx1 SR',kvick:true,fv:12};
 const tables={combat_instances:[{id:f,campaign_id:f,active_actor_id:a,status:'active',round_number:1,phase:'movement',map_id:f,session_id:f,rows:12,settings:{origin:'adventure',rows:12},initiative:{order:[a,b,c],status:'resolved'}}],combatants:[a,b,c].map((id,i)=>({id,combat_id:f,campaign_id:f,name_snapshot:['Magikern','Sylfen','Fienden'][i],source_type:i?'npc':'character',source_id:id,source_instance_key:i===1?'summon:existing':id,side:i===2?'enemies':'heroes',status:'active',visible_to_players:true,q:[3,5,6][i],r:3,current_kp:12,max_kp:12,current_psy:14,max_psy:14,movement_max:8,movement_remaining:8,state:{initiative_rank:i+1,smi:10,attack_profile:{spells:[spell],weapons:i===1?[{name:'Vind',fv:12,damage:'1T4'}]:[]},...(i===1?{summoner_id:a,summoner_name:'Magikern'}:{})}})),campaign_npcs:[{id:id(70),npc_key:'sylf_frammanad',active:true,name:'Sylf',attributes:{KP:10,SMI:12,PSY:7,STO:9,FYS:10,FORFLYTTNING:8}}],
 combat_actions:[],combat_log:[]};
 let mail={},rev=0,num=100,gm;
@@ -128,6 +128,8 @@ await click('.combat-confirm-magic');await done('prepare');
 await click('.combat-confirm-magic');await done('cast');
 assert.equal(tables.combatants.length,4);
 const fresh=tables.combatants.at(-1);
+assert.equal(fresh.state.summon_first_round,2);
+assert.equal(fresh.state.summon_last_round,13);
 assert.equal(fresh.source_type,'npc');assert.equal(fresh.state.summoner_id,a);assert.equal(fresh.current_kp,10);assert.notEqual(fresh.id,b);
 assert.deepEqual(errors,[]);
 console.log('PASS');

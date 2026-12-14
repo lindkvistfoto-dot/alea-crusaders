@@ -2615,11 +2615,19 @@ async function combatAwardSpellErf(actor,action,outcome){
 /* LEJON: convert verified Expert SR durations only. Hours and minutes remain
    SL-controlled so effects do not expire while a session is paused. */
 function combatSpellRuleDurationRounds(action){
+ if(globalThis.aleaElementals){
+  const duration=globalThis.aleaElementals.duration(action);
+  if(duration)return duration.rounds??null;
+ }
  const text=String(action?.source_data?.duration_text||'').trim();
  const match=/^S\s*[x×*]\s*(\d+)\s*SR$/i.exec(text);
  if(!match)return null;
- const eg=Number(action?.source_data?.effect_grade),factor=Number(match[1]),rounds=eg*factor;
- return Number.isSafeInteger(eg)&&eg>=1&&Number.isSafeInteger(rounds)&&rounds>=1&&rounds<=9999?rounds:null
+ // S is the spell FV at selection, before EG modifies the casting roll.
+ const raw=action.source_data.spell_fv;
+ const fv=typeof raw==='string'&&/^\d+$/.test(raw.trim())?Number(raw):raw;
+ if(!Number.isSafeInteger(fv)||fv<1)return null;
+ const rounds=fv*Number(match[1]);
+ return Number.isSafeInteger(rounds)&&rounds>=1&&rounds<=9999?rounds:null
 }
 function combatSpellDurationRounds(action){
  const custom=action?.source_data?.effect_duration_rounds;
@@ -2866,6 +2874,8 @@ async function combatMagicButton(event,combatantId){
    alert('Den förberedda besvärjelsen finns inte längre i registret. Välj en annan.');
    await loadActiveCombat(null,{preserveSelectedTarget:true});return
   }
+  const summon=globalThis.aleaElementals?.duration(action);
+  if(summon?.error){alert(summon.error);return}
   if(data.casting_spell){
    if(globalThis.aleaCombatFeedback?.current)return;
    if(data.item_magic){
@@ -3160,7 +3170,11 @@ function combatTurnOrderIds(){
  const valid=new Set((combatants||[]).filter(row=>combatInitiativeEligible(row)&&
   row.state?.initiative_rank!=null).map(row=>String(row.id)));
  const ordered=fromInitiative.filter(id=>valid.has(id));
- // A reinforcement placed during the round awaits next round's initiative roll.
+ // Only a newly cast elemental may join an already rolled initiative.
+ if(globalThis.aleaElementals){
+  const fresh=globalThis.aleaElementals.firstTurns(combatants.filter(combatInitiativeEligible),activeCombat.round_number);
+  for(const row of fresh)if(!ordered.includes(String(row.id)))ordered.push(String(row.id));
+ }
  if(initiative.status==='resolved'||fromInitiative.length)return ordered;
  return (combatants||[]).filter(combatInitiativeEligible)
   .slice().sort((a,b)=>(combatNumber(a.state?.initiative_rank,999)-combatNumber(b.state?.initiative_rank,999))||(Number(a.sort_order)||0)-(Number(b.sort_order)||0))
@@ -3227,7 +3241,7 @@ async function endCombatTurn(event,combatantId){
   if(choice==='finish'){await window.combatFinishAndRecover();return}
   if(choice!=='continue')return;
  }
- const closing=newRound&&!!window.aleaRoundTransition;
+ const closing=newRound&&!!(window.aleaRoundTransition||globalThis.aleaElementals);
  if(closing)combatRoundClosePrompt=true;
  try{
   const undoSnapshot=await window.combatUndoBeforeActorAction?.();
@@ -3240,6 +3254,11 @@ async function endCombatTurn(event,combatantId){
    details:{next_actor_id:nextActorId,new_round:newRound,round_number:round},player_visible:true
   })});
   if(newRound){
+   if(globalThis.aleaElementals){
+    await globalThis.aleaElementals.depart(currentRound);
+    if(activeCombat?.id!==combatId||activeCombat.round_number!==currentRound||
+       activeCombat.status!=='active'||activeCombat.active_actor_id!==actor.id)return;
+   }
    const transition=window.aleaRoundTransition;
    const grouped=transition&&await transition.begin(activeCombat,actor.id);
    if(!grouped){
@@ -3585,6 +3604,17 @@ function combatFootprintCanStand(actor,q,r,facing=combatFootprintFacing(actor),t
  terrain=terrain||new Map(combatRuntimeHexCells().map(cell=>[cell.key,cell]));
  const flight=combatFlightCapabilities(actor);
  const footprint=combatFootprintCells(actor,q,r,facing);
+ // A wall between occupied cells can leave every individual centre passable.
+ // Only the GM has the complete edge geometry. Player travel uses authorised edges.
+ const ground=globalThis.aleaAdventureCombatTerrain;
+ if(actor.state?.summon_template_key==='eldsalamander_frammanad'&&ground&&combatCanManage()){
+  if(ground.unavailable)return false;
+  for(const a of footprint)for(const b of footprint){
+   const dx=b.q-a.q,dy=b.r-a.r;
+   if((dx>0||(!dx&&dy>0))&&Math.max(Math.abs(dx),Math.abs(dy),Math.abs(dx+dy))===1&&
+      !ground.step(a.q,a.r,b.q,b.r))return false;
+  }
+ }
  return footprint.length>0&&footprint.every(cell=>{
   const found=terrain.get(combatFootprintKey(cell));
   return found&&!found.adventure_movement_blocked&&!combatTerrainIsWall(found)&&(found.movement_mode!=='blocked'||flight.ignore_terrain)
@@ -4645,6 +4675,8 @@ function combatMagicTargetChooserHtml(actor,action){
    '<small>Vid lyckat slag anger SL läkningen i resultatkortet. KP före och efter visas där.</small></div>'
  }
  if(action.source_data.magic_binding?.kind==='manual'){
+  if(globalThis.aleaElementals&&combatElementalSummonDefinition(action.source_data.spell_name))
+   return '<div class="combat-spell-choice"><b>Framkallning</b><small>SL placerar elementaren. Den får agera sist med en halvrörelse förbrukad.</small></div>';
   const ritual=action.source_data.magic_binding.ritual===true;
   return '<div class="combat-spell-choice"><b>'+escAttr(action.source_data.spell_name||'Besvärjelse')+'</b>'+
    '<small>'+ (ritual?'Ritual: SL avgör när förberedelsen är färdig.':'Effekten avgörs av SL och påverkar inte stridsvärden automatiskt.')+'</small>'+
@@ -4725,6 +4757,8 @@ function combatSpellEffectTargets(actor,action){
   combatFootprintDistance(actor,target)<=(touch?1:maxRange)&&combatHasLineOfSight(actor,target))
 }
 async function combatCastManualSpell(actor,action,target=null){
+ const summon=globalThis.aleaElementals?.duration(action);
+ if(summon?.error)throw Error(summon.error);
  if(combatCannotAct(actor))throw new Error('Kombatanten kan inte kasta besvärjelser under detta tillstånd.');
  const data=action?.source_data||{},healing=data.magic_binding?.kind==='heal';
  if(!healing&&data.magic_binding?.kind!=='manual')throw new Error('Endast besvärjelser med SL-styrd effekt kan hanteras manuellt.');
@@ -4739,6 +4773,7 @@ async function combatCastManualSpell(actor,action,target=null){
  const erf=await combatAwardSpellErf(actor,action,rolled.outcome);
  const result={cast_round:Number(activeCombat.round_number)||1,success:rolled.success,outcome:rolled.outcome,roll:rolled.roll,
   confirmation_roll:rolled.confirmation_roll,fv,effect_grade:eg,psy_cost:cost,
+  ...(summon?.rounds?{summon_rounds:summon.rounds}:{}),
   spell_name:spellName,manual_effect:true,effect_applied:false,
   target_id:target?.id||null,target_name:target?.name_snapshot||null,
   healing_target_id:healing?target.id:null,healing_applied:false,
@@ -5653,6 +5688,7 @@ function renderCombatMap(){
   const centroid=points.length?{x:points.reduce((n,p)=>n+p.x,0)/points.length,y:points.reduce((n,p)=>n+p.y,0)/points.length}:cell;
   return{c,isPlanning,cell:centroid,footprint,points}
  }).sort((a,b)=>a.cell.y-b.cell.y);
+ globalThis.aleaEncounterLights?.(tokenRows,g.xPitch);
  const tokens=tokenRows.map(({c,isPlanning,cell,footprint,points})=>{
   const side=c.side==='enemies'?'enemy':c.source_type==='npc'?'neutral':c.side==='heroes'?'hero':'neutral',selected=combatSelectedTargetId===c.id?' selected':'',turn=combatIsActiveTurn(c)?' active-turn':'';
   const attack=attackTargets.get(String(c.id)),targetClass=attack?' attack-target':'',planningClass=isPlanning?' movement-planning':'',defeated=c.status==='dead';
@@ -5670,6 +5706,9 @@ function renderCombatMap(){
    visual=window.aleaCombatPaperDollMap.render(visual,c,cell,g,selected+turn+targetClass+planningClass);
   else if(typeof window!=='undefined'&&window.aleaAstridPaperDoll)
    visual=window.aleaAstridPaperDoll.render(visual,c,cell,g,selected+turn+targetClass+planningClass);
+  if(readability&&c.state?.summon_template_key==='eldsalamander_frammanad'){
+   visual=points.map(p=>'<polygon fill="transparent" points="'+combatHexPoints(p.x,p.y,g.size*.96)+'"/>').join('')+visual;
+  }
   const footprintVisual=readability?readability.outline(c,points.map(p=>combatHexPoints(p.x,p.y,g.size*.97)),Boolean(turn)):footprint.length>1?points.map(p=>'<polygon class="combat-footprint-hex" points="'+combatHexPoints(p.x,p.y,g.size*.94)+'" fill="'+(side==='hero'?'#4fa86d':side==='enemy'?'#cb5e52':'#739ec0')+'" fill-opacity="'+(isPlanning?'.4':'.24')+'" stroke="'+(attack?'#f5cb69':side==='hero'?'#79d9a0':side==='enemy'?'#ff9a86':'#9bc9e3')+'" stroke-width="'+(selected||turn?'3':'1.8')+'"/>').join(''):'';
   // Turmarkeringen ligger UTANFÖR lagfärgad porträttram och fungerar även
   // för generiska cirkeltokens. Alltid förankrad i karthexens centrum.
@@ -6666,6 +6705,14 @@ function combatSpellCastPanelHtml(){
   instruction=kind==='manual'?'Tryck ✦ för att kasta. SL avgör effekten efter slaget.':
    kind==='area'?'Tryck ✦ för att kasta på det valda området.':
    'Målet är valt. Tryck ✦ igen för att kasta.';
+ }
+ if(!resolved&&globalThis.aleaElementals&&(combatCanManage()||globalThis.aleaPlayerTurns?.owns(actor))){
+  const summon=globalThis.aleaElementals.duration(action);
+  if(summon?.error){label='FV saknas';detail='Kontrollera besvärjelsens FV';instruction=summon.error}
+  else if(summon){
+   detail+=' · '+summon.rounds+' SR inklusive framkallningsronden';
+   if(state==='ready')instruction='Tryck ✦ för att kasta. SL placerar elementaren efter ett lyckat slag.';
+  }
  }
  const carousel=(!casting&&!resolved)?combatSpellCarouselHtml(actor,action):'';
  // HERMES: in preparation mode the bronze cryptex has its own real DOM layer
@@ -8004,7 +8051,9 @@ async function combatChooseGmHex(event,q,r){
  if(!row||!hex||hex.movement_mode==='blocked'||combatTerrainIsWall(hex))return alert('Välj en tillgänglig, passerbar hex.');
  if(!combatFootprintCanStand(row,q,r))return alert('Hela varelsens hexavtryck måste rymmas på fri mark utan andra kombatanter.');
  try{
-  await dbJson('combatants?id=eq.'+encodeURIComponent(row.id)+'&combat_id=eq.'+encodeURIComponent(activeCombat.id),{method:'PATCH',headers:{'Prefer':'return=minimal'},body:JSON.stringify({q,r,status:'active',state:{...Object.fromEntries(Object.entries(row.state||{}).filter(([k])=>!combatGmIsReserve(row)||!['initiative_rank','initiative_roll','initiative_total'].includes(k))),in_reserve:false},updated_at:new Date().toISOString()})});
+  await dbJson('combatants?id=eq.'+encodeURIComponent(row.id)+'&combat_id=eq.'+encodeURIComponent(activeCombat.id),{method:'PATCH',headers:{'Prefer':'return=minimal'},body:JSON.stringify({q,r,status:'active',
+   ...(combatGmIsReserve(row)&&row.state?.summon_first_round<activeCombat.round_number?{movement_remaining:row.movement_max}:{}),
+   state:{...Object.fromEntries(Object.entries(row.state||{}).filter(([k])=>!combatGmIsReserve(row)||!['initiative_rank','initiative_roll','initiative_total'].includes(k))),in_reserve:false},updated_at:new Date().toISOString()})});
   combatGmPlacementId=null;
   await loadActiveCombat(null,{preserveSelectedTarget:true})
  }catch(e){alert('Kunde inte placera kombatanten: '+e.message)}
@@ -8053,7 +8102,7 @@ function combatSummonPanelHtml(){
   Object.values(ELEMENTAL_SUMMON_TEMPLATES).some(template=>template.key===c.state?.summon_template_key));
  return '<details class="combat-effects-admin combat-summon-admin"><summary>Framkallade elementarer ('+
   spawned.filter(c=>!c.state?.summon_dismissed).length+')</summary>'+
-  '<p class="combat-action-note">Varje framkallad SLP får en egen figur i reserv. SL sätter ut den på en ledig hex. Elementaren tillhör och styrs av magikern och får eget initiativ nästa stridsrunda. Återstående tid följer med till utforskningen.</p>'+
+  '<p class="combat-action-note">Varje framkallad SLP får en egen figur i reserv. SL sätter ut den på en ledig hex. '+(globalThis.aleaElementals?'Elementaren agerar sist i framkallningsronden med en halvrörelse förbrukad. Därefter slår den eget initiativ.':'Elementaren tillhör och styrs av magikern och får eget initiativ nästa stridsrunda.')+' Återstående tid följer med till utforskningen.</p>'+
   (candidates.length?candidates.map(action=>{
    const def=combatElementalSummonDefinition(action.source_data?.spell_name||action.result?.spell_name);
    const actor=combatants.find(c=>String(c.id)===String(action.combatant_id));
@@ -8097,9 +8146,12 @@ async function combatCreateElementalFromSpell(actionId,{skipReload=false,silent=
   if(!Number.isFinite(stats.max_kp)||stats.max_kp<1)throw Error(def.name+' saknar giltiga KP.');
   let lastId=null,createdCount=0;
   const names=new Set(combatants.map(c=>c.name_snapshot));
-  const duration=typeof combatSpellDurationRounds==='function'?combatSpellDurationRounds(action):null;
+  const summon=globalThis.aleaElementals?.duration(action);
+  if(summon?.error)throw Error(summon.error);
+  const duration=summon?.rounds??(typeof combatSpellDurationRounds==='function'?combatSpellDurationRounds(action):null);
   const castRound=Number(action.result?.cast_round||action.round_number||activeCombat.round_number);
-  if(duration&&castRound+duration<Number(activeCombat.round_number))throw Error('Framkallningen har redan löpt ut.');
+  const lastRound=castRound+duration-(summon?1:0);
+  if(duration&&lastRound<Number(activeCombat.round_number))throw Error('Framkallningen har redan löpt ut.');
   for(let instanceIndex=1;instanceIndex<=multiplier;instanceIndex++){
   const sourceKey='summon:'+action.id+(instanceIndex>1?':'+instanceIndex:'');
   if(combatants.some(c=>String(c.source_instance_key)===sourceKey))continue;
@@ -8113,16 +8165,21 @@ async function combatCreateElementalFromSpell(actionId,{skipReload=false,silent=
    controller_user_id:caster.controller_user_id||null,q:Number(caster.q)||0,r:Number(caster.r)||0,
    flying:stats.flying===true,visible_to_players:true,
    current_kp:stats.current_kp,max_kp:stats.max_kp,current_psy:stats.current_psy,max_psy:stats.max_psy,
-   movement_max:stats.movement_max,movement_remaining:stats.movement_remaining,
+   movement_max:stats.movement_max,movement_remaining:summon&&castRound===activeCombat.round_number?
+    stats.movement_max-Math.floor(stats.movement_max/2):stats.movement_remaining,
    status:'removed',action_plan:[],
    state:{in_reserve:true,smi:stats.smi,sty:stats.sty,sto:stats.sto,race_name:stats.race_name,gender:stats.gender,
     attributes:stats.attributes,attack_profile:stats.attack_profile,
     portrait_image_path:stats.portrait_image_path||null,combat_icon_path:stats.combat_icon_path||null,
+    ...(def.element==='eld'?{footprint:{
+     shape:Number(action.result.effect_grade)>=4?'diamond4':Number(action.result.effect_grade)>=3?'triangle3':'single',facing:0
+    }}:{}),
     summon_template_key:def.key,summon_element:def.element,summoning_action_id:action.id,
     summoner_id:caster.id,summoner_name:caster.name_snapshot,summon_controller:'summoner',
     summon_instance_index:instanceIndex,effect_multiplier:multiplier,
     effect_grade:Number(action.result.effect_grade)||1,
-    ...(duration?{summon_last_round:castRound+duration}:{}),
+    ...(summon?{summon_first_round:castRound}:{}),
+    ...(duration?{summon_last_round:lastRound}:{}),
     summon_duration_note:'SL anger förfluten speltid under fri utforskning.'},
    sort_order:Math.max(0,...combatants.map(c=>Number(c.sort_order)||0))+1};
   const saved=await dbJson('combatants?select=id',{method:'POST',headers:{Prefer:'return=representation'},body:JSON.stringify(row)});
@@ -8218,6 +8275,7 @@ function renderCombat(){
   if(nextSpellList)nextSpellList.scrollTop=magicScrollTop;
  }
  window.aleaLiveBoardRendered?.(combatants);
+ globalThis.aleaEncounterFire?.(body);
  globalThis.aleaEld?.sync(body,activeCombat,combatants,combatLogRows,gm);
  renderCombatGmControls();
  requestAnimationFrame(()=>requestAnimationFrame(()=>{combatMapApplyView();combatPositionDiceLayer();combatAnimateCommittedMovement()}))

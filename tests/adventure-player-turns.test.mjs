@@ -1,13 +1,36 @@
+import {runInNewContext} from 'node:vm';
+import {readFileSync} from 'node:fs';
 import {beforeAll,afterAll,beforeEach,it,expect} from 'vitest';
 import {id,turnDatabase} from './fixtures/player-server.mjs';
 let db;
 const fight=id(1),player=id(2),gm=id(3),other=id(4),hero=id(5),pet=id(6),enemy=id(7);
-beforeAll(async()=>{db=await turnDatabase();},30000);
+const sql=name=>readFileSync(new URL('../supabase/migrations/'+name+'.sql',import.meta.url),'utf8');
+beforeAll(async()=>{
+ db=await turnDatabase();
+ const geometry=sql('20261124220311_adventure_living_hex');
+ const footprints=readFileSync('supabase/legacy-migrations/pre-baseline/20261009163000_combat_multihex_footprints.sql','utf8');
+ const vitals=sql('20261214115747_live_shared_vitals_initiative');
+ await db.exec(`
+   alter table campaign_maps add width int default 1000,add height int default 600,
+      add objects_initialized_at timestamptz,add pixels_per_meter numeric default 30;
+   create table campaign_map_academy(map_id uuid,configuration jsonb);
+   create table campaign_map_objects(map_id uuid,object_definition_id uuid,live bool,movement_blocking bool,
+      x float8,y float8,rotation numeric,scale_factor numeric);
+   create table arcane_object_definitions(id uuid,width_m numeric,depth_m numeric);
+   drop function private.adventure_check_path(campaign_maps,adventure_map_figures,jsonb);
+   ${geometry.slice(geometry.indexOf('create function private.adventure_check_path'),geometry.indexOf('create function public.command_adventure_hex'))}
+   ${footprints.slice(0,footprints.indexOf('create or replace function public.alea_move_multhex'))}
+   ${vitals.slice(vitals.indexOf('create or replace function public.play_prepared_adventure_encounter'),vitals.indexOf('end $install$;'))}
+ `);
+ await db.exec(sql('20261214130637_live_salamander_rounds'));
+},30000);
 afterAll(()=>db.close());
 beforeEach(async()=>db.exec(`truncate private.adventure_turn_mail,combat_actions,private.adventure_summons,adventure_map_figures,adventure_hex_state,combat_log;
+ truncate campaign_map_academy,combat_hexes;
+ update campaign_npcs set npc_key='sylf_frammanad';
  delete from combatants where id not in ('${hero}','${pet}','${enemy}');
  delete from combat_instances where id<>'${fight}';
- update combatants set state=state-'summon_dismissed'-'summon_expired'-'summon_last_round',current_kp=10;
+ update combatants set state=state-'summon_dismissed'-'summon_expired'-'summon_last_round'-'summon_first_round'-'footprint'-'effect_grade',current_kp=10;
 
  update combat_instances set active_actor_id='${hero}',round_number=1,status='active',settings='{"origin":"adventure","position_scope":"battle"}';
  update characters set owner_id='${player}';
@@ -138,4 +161,86 @@ it('keeps simultaneous instances of one template separate and never revives a di
  await expect(companions(gm,'place',{id:pet,q:4,r:4})).rejects.toThrow();
  await companions(gm,'advance',{rounds:3});
  expect(await companions(player)).toEqual([]);
+});
+
+it('matches all six footprint rotations in SQL and the client',async()=>{
+ const env={};runInNewContext(readFileSync(new URL('../features/combat/footprint.js',import.meta.url),'utf8'),env);
+ for(const shape of ['triangle3','diamond4'])for(let facing=0;facing<6;facing++){
+  const actor={q:1,r:2,state:{footprint:{shape,facing}}};
+  const cells=env.combatFootprintCells(actor);
+  expect(cells).toHaveLength(shape==='triangle3'?3:4);
+  expect(new Set(cells.map(c=>c.r)).size).toBeGreaterThan(1);
+  expect((await db.query("select * from alea_footprint_cells(1,2,alea_footprint_shape($1,''),$2)",[JSON.stringify(actor.state),facing])).rows).toEqual(cells);
+ }
+});
+it('carries fire grade and facing into exploration under the existing visibility and lifetime rules',async()=>{
+ await cast();
+ await db.exec(`update campaign_npcs set npc_key='eldsalamander_frammanad';
+ update combatants set state=state||'{"effect_grade":4,"summon_template_key":"eldsalamander_frammanad","footprint":{"shape":"diamond4","facing":2}}' where id='${pet}';
+ update combat_instances set status='completed';`);
+ expect(await companions(player)).toMatchObject([{grade:4,owned:true,template:'eldsalamander_frammanad'}]);
+ expect((await companions(player))[0].footprint).toEqual({shape:'diamond4',facing:2});
+ await db.exec(`update adventure_map_figures set player_visible=false where id='${pet}'`);
+ expect(await companions(player)).toEqual([]);
+ expect(await companions(gm)).toMatchObject([{grade:4}]);
+ await companions(gm,'advance',{rounds:4});
+ expect(await companions(gm)).toEqual([]);
+});
+
+it('counts the unfinished casting round once when returning to exploration',async()=>{
+ await cast();
+ await db.exec(`update combatants set state=state||'{"summon_first_round":1}' where id='${pet}';
+  update combat_instances set status='completed'`);
+ expect(await companions(player)).toMatchObject([{id:pet,remaining:4}]);
+});
+it('expires S=1 before the next initiative, only once',async()=>{
+ await cast();
+ await db.exec(`update combatants set state=state||'{"summon_first_round":1,"summon_last_round":1}' where id='${pet}';
+  update combat_instances set round_number=2;
+  update combat_instances set round_number=3`);
+ expect((await db.query('select status,state from combatants where id=$1',[pet])).rows[0])
+   .toMatchObject({status:'removed',state:{summon_expired:true}});
+ expect((await db.query("select * from combat_log where event_type='summon_expired'")).rows).toHaveLength(1);
+});
+
+it('protects secondary hexes against overlaps, map edges and a wall between two cells',async()=>{
+ await cast();
+ await db.exec(`update campaign_npcs set npc_key='eldsalamander_frammanad';
+ update combatants set state=state||'{"effect_grade":4,"summon_template_key":"eldsalamander_frammanad","footprint":{"shape":"diamond4","facing":0}}' where id='${pet}';
+ update combat_instances set status='completed';`);
+ const place=(q,r)=>companions(gm,'place',{id:pet,q,r});
+ await place(5,5);
+ await expect(db.exec(`update adventure_map_figures set q=6,r=6 where id='${hero}'`)).rejects.toThrow('blockerad');
+ await expect(place(1,1)).rejects.toThrow('blockerad');
+ await expect(place(16,3)).rejects.toThrow('blockerad');
+ await db.exec(`insert into campaign_map_academy values ('${fight}','{"geometry":[{"points":[[230,130],[230,140]],"movement":true,"closed":false}]}')`);
+ await expect(place(2,3)).rejects.toThrow('blockerad');
+ expect((await db.query('select q,r from adventure_map_figures where id=$1',[pet])).rows).toEqual([{q:5,r:5}]);
+});
+it('does not expose the new helpers through player permissions',async()=>{
+ const rows=await db.query(`select proname from pg_proc where proname in ('salamander_ground','salamander_clearance')
+    and (has_function_privilege('authenticated',oid,'execute') or has_function_privilege('anon',oid,'execute'))`);
+ expect(rows.rows).toEqual([]);
+});
+it('checks the outer hexes during a battle move before attempting the write',async()=>{
+ await cast();
+ await db.exec(`update combatants set q=15,r=3,state=state||'{"effect_grade":4,"summon_template_key":"eldsalamander_frammanad","footprint":{"shape":"diamond4","facing":0}}' where id='${pet}'`);
+ const action="select public.move_adventure_combatant($1,15,3,2,'[{\"q\":16,\"r\":3}]') result";
+ await expect(as(player,action,[pet])).rejects.toThrow('Endast SL');
+ await expect(as(gm,action,[pet])).rejects.toThrow('blockerad');
+ expect((await db.query('select q,r from combatants where id=$1',[pet])).rows).toEqual([{q:15,r:3}]);
+ await db.exec(`update combatants set r=1 where id='${pet}'`);
+});
+it('tries another side of the caster if a secondary cell is blocked on the new board',async()=>{
+ await cast();
+ await db.exec(`update campaign_npcs set npc_key='eldsalamander_frammanad';
+ update combatants set state=state||'{"effect_grade":4,"summon_template_key":"eldsalamander_frammanad","footprint":{"shape":"diamond4","facing":0}}' where id='${pet}';
+ update combat_instances set status='completed';
+ insert into combat_instances select '${id(40)}',campaign_id,map_id,session_id,'active',settings,'${id(41)}',1,phase,now() from combat_instances;
+ insert into combatants(id,combat_id,campaign_id,source_type,source_id,state,status,visible_to_players,q,r)
+ values ('${id(41)}','${id(40)}','${fight}','character','${hero}','{}','active',true,3,3);
+ insert into combat_hexes values ('${id(40)}',5,4,'blocked')`);
+ await as(gm,"select public.play_prepared_adventure_encounter($1,$1,$1,1,null,'[]',$2) result",[fight,{[id(41)]:11}]);
+ const next=(await db.query("select * from combatants where combat_id=$1 and source_type='npc'",[id(40)])).rows[0];
+ expect(next).toMatchObject({q:3,r:4,status:'active',state:{summon_bond:pet,footprint:{shape:'diamond4'}}});
 });
