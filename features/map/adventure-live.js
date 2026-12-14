@@ -77,17 +77,18 @@ function mergeHint(pending,hint){
 
 // Private cues can paint immediately. The ordered reader reconciles missed
 // events and board state and skips history when first joining a fight.
-export function liveReader({read,deliver,reload,available,wake,ready=()=>true,responsive=false}){
+export function liveReader({read,deliver,reload,available,wake,ready=()=>true,responsive=false,canRetry=()=>true}){
   const gate=cueGate(deliver),markers=new Set();
   let latestTurn=-Infinity;
-  let generation=0,cursor=null,state=null,busy=false,again=false,started=false;
+  let generation=0,cursor=null,state=null,busy=false,again=false,started=false,retry;
   const covered=hint=>hint!==true&&Number.isSafeInteger(cursor)&&Number.isSafeInteger(state)&&
     cursor>=hint.revision&&state>=hint.state;
-  async function refresh(hint){
+  async function refresh(hint,recovering=false){
     if(!started||!available())return;
     const request=mergeHint(false,hint);
     if(covered(request))return;
     if(busy){again=mergeHint(again,request);return;}
+    clearTimeout(retry);
     const current=generation;
     busy=true;
     try{
@@ -102,7 +103,17 @@ export function liveReader({read,deliver,reload,available,wake,ready=()=>true,re
         }
         cursor=batch.revision;state=batch.state;gate.commit(cursor);
       }while(again&&!covered(again));
-    }catch(error){console.warn('Stridens direktsynk försöker igen',error);}
+    }catch(error){
+      console.warn('Stridens direktsynk försöker igen',error);
+      // One early catch-up per failed read cycle. Keep the durable cursor
+      // and the usual safety tick. Never replay a command or retry denial.
+      if(responsive&&current===generation&&cursor!==null&&!recovering&&
+        (error?.name==='TimeoutError'||error instanceof TypeError||error?.status===503)){
+        retry=setTimeout(()=>{
+          if(current===generation&&started&&available()&&ready()&&canRetry()&&!busy)void refresh(null,true);
+        },350);
+      }
+    }
     finally{if(current===generation)busy=false;}
   }
   return {refresh,
@@ -144,7 +155,7 @@ export function liveReader({read,deliver,reload,available,wake,ready=()=>true,re
         else void (wake||refresh)();
       }
     },start(){started=true;return refresh();},
-    stop(){gate.reset();markers.clear();latestTurn=-Infinity;generation++;started=busy=again=false;cursor=state=null;}};
+    stop(){clearTimeout(retry);retry=null;gate.reset();markers.clear();latestTurn=-Infinity;generation++;started=busy=again=false;cursor=state=null;}};
 }
 
 export function encounterStream({id,read,deliver,reload,available,token,url,key,user,status,ready,turn,decision,round,fastSignals=false,earlyMove,responsive=false}){
@@ -195,7 +206,7 @@ export function encounterStream({id,read,deliver,reload,available,token,url,key,
     const state=ahead;
     ahead=null;
     return responsive?read(cursor,state):read(cursor);
-  },deliver,reload,available,ready,wake,responsive});
+  },deliver,reload,available,ready,wake,responsive,canRetry:()=>owner&&owner===user?.()&&token()});
   const socket=createMapRealtime({
     getCampaign:()=>id,getToken:token,isAuthenticated:()=>Boolean(token()),
     supabaseUrl:url,publishableKey:key,signalTable:'adventure_live_signals',scopeColumn:'encounter_id',
@@ -216,7 +227,7 @@ export function encounterStream({id,read,deliver,reload,available,token,url,key,
   }
   return {
     offline(){
-      if(!running||!fastSignals)return;
+      if(!running||!(fastSignals||responsive))return;
       cancelBridge();offline=true;subscribed=false;
     },
     online(){

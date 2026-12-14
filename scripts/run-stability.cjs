@@ -6,6 +6,10 @@ const {resolve}=require('node:path');
 const assert=require('node:assert/strict');
 
 async function run(){
+  const {profile,isolatedChecks}=await import('./encounter-control.mjs');
+  const mode=profile(process.argv.includes('--step26'),readFileSync(resolve(__dirname,'../ops/latency/endurance-run.txt'),'utf8'));
+  const control=mode==='control';
+  const checks=control?isolatedChecks():undefined;
   const url='https://wkiuyklzzroavclnsxna.supabase.co';
   const config=readFileSync(resolve(__dirname,'../legacy/supabase-environment.js'),'utf8');
   const [,host,apikey]=config.match(/development:\{name:"development",url:"([^"]+)",key:"([^"]+)"/);
@@ -47,8 +51,8 @@ async function run(){
     args:[...(process.env.HTTPS_PROXY?['--proxy-server='+process.env.HTTPS_PROXY,'--proxy-bypass-list=127.0.0.1;localhost']:[]),'--disable-background-timer-throttling','--disable-renderer-backgrounding','--disable-backgrounding-occluded-windows']});
   try{
 
-    const test=process.argv.includes('--step26')?await import('./step26.mjs'):await import('./stability.mjs');
-    await test.verifyLiveEncounter(browser,'http://127.0.0.1:4173',fixture);
+    const test=mode==='comparison'?await import('./step26.mjs'):await import('./stability.mjs');
+    await test.verifyLiveEncounter(browser,'http://127.0.0.1:4173',{...fixture,control,checks});
   }finally{await browser.close();}
 }
 run().catch(error=>{console.error(error.message);process.exitCode=1;});

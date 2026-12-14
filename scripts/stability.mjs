@@ -3,22 +3,38 @@ const delay=ms=>new Promise(resolve=>setTimeout(resolve,Math.max(0,ms)));
 import {verifyLiveEncounter as openBoard} from './adventure-live-acceptance.mjs';
 import {matchFrame,prepareTurns} from './encounter-turn-probe.mjs';
 import {stats} from './encounter-latency.mjs';
+import {writeFileSync} from 'node:fs';
+import {watchBoards,faultAt,deliveryTiming,rapidMoves,movementDetail,confirmedBoard,phaseStats} from './encounter-control.mjs';
 
 export async function verifyLiveEncounter(browser,origin,fixture){
-  const {sessions,renew,...ids}=fixture;
-  const count=Number(process.env.ALEA_PROBE_COUNT||1000);
+  const {sessions,renew,control=false,checks,...ids}=fixture;
+  const count=control?72:Number(process.env.ALEA_PROBE_COUNT||1000);
   if(!Number.isSafeInteger(count)||count<1)throw Error("Invalid sample count");
-  const spacing=Number(process.env.SPACING||7200),faults=process.env.FAULTS==='1';
+  const spacing=control?7200:Number(process.env.SPACING||7200),faults=control||process.env.FAULTS==='1';
   if(!Number.isSafeInteger(spacing)||spacing<1000)throw Error('Invalid spacing');
   return openBoard(browser,origin,{...ids,faults,async run(open,actors){
     const gm=await open(true,sessions.sl),players=[];
-    const traffic={},errors={};
+    const traffic={},errors={},requests=[],edges=new Set();
+    function observe(frame){
+      frame.page().on('response',r=>{
+        const path=new URL(r.url()).pathname;
+        if(!path.startsWith('/rest/v1/'))return;
+        const edge=r.headers()['cf-ray']?.match(/-([A-Z]{3})$/)?.[1];
+        if(edge)edges.add(edge);
+        const timing=r.request().timing();
+        if(timing.responseStart>=0)requests.push({at:timing.startTime,ms:Math.round(timing.responseStart),
+          board:path==='/rest/v1/rpc/encounter_board',sync:path==='/rest/v1/rpc/encounter_sync'});
+      });
+    }
+    observe(gm);
     for(const role of Object.keys(sessions).slice(1)){
       console.error("open",role);
       const f=await open(false,sessions[role]);
       await f.waitForFunction(()=>window.aleaEncounterTiming?.snapshot().status==='SUBSCRIBED',null,{timeout:60000});
       f.page().on('request',r=>{if(r.url().includes('/rest/v1/')){const k=r.url().split('?')[0].split('/').pop();traffic[k]=(traffic[k]||0)+1}});
       f.page().on('response',r=>{if(r.status()>=400&&r.url().includes('/rest/v1/'))errors[r.status()]=(errors[r.status()]||0)+1});
+      observe(f);
+      await f.evaluate(watchBoards);
       players.push(f);
     }
     await gm.evaluate(ids=>probeRequest('combat_instances?id=eq.'+ids.fight,{method:'PATCH',
@@ -29,6 +45,11 @@ export async function verifyLiveEncounter(browser,origin,fixture){
     const clients=[gm,...players],roles=Object.keys(sessions),samples=[],failures=[];
     const nextRefresh=clients.map((_,i)=>Date.now()+32*60000+i*30000);
     const fail=(i,why)=>{failures.push({i,why});console.log('FAIL',i,why);};
+    if(players.length!==6)throw Error('Six players required');
+    const rapid=control?await rapidMoves(gm,players,ids,'before',fail):[];
+    const mixed=[];
+    for(const k in traffic)delete traffic[k];
+    if(checks&&!checks.every(x=>x.ok))fail(-1,'isolated checks');
     const startTime=Date.now();
     let groupStart=startTime;
     const kinds=['dice','move','loss','turn'];
@@ -39,8 +60,9 @@ export async function verifyLiveEncounter(browser,origin,fixture){
           nextRefresh[j]=Date.now()+35*60000;
           console.log('renewed',j);
         }
-        const kind=kinds[i%4],phase=i%200;
-        const fault=!faults?null:phase===8?'disconnect':phase===13?'503':phase===16?'hidden':null;
+        requests.length=0;
+        const kind=kinds[i%4];
+        const fault=faults?faultAt(i,control):null;
         const victim=players[Math.floor(i/200)%players.length],ctx=victim.page().context();
         let recovered=Promise.resolve(),injected=false;
         if(fault==='disconnect'){
@@ -54,13 +76,19 @@ export async function verifyLiveEncounter(browser,origin,fixture){
             document.dispatchEvent(new Event('visibilitychange'));});
           recovered=delay(1300).then(()=>victim.evaluate(()=>{delete document.hidden;
             document.dispatchEvent(new Event('visibilitychange'));}));
+        }else if(fault==='slowTurn'){
+          await ctx.route('**/rest/v1/rpc/encounter_board',async route=>{
+            injected=true;
+            await delay(2000);
+            await route.continue();
+          },{times:1});
         }else if(fault==='503'){
           await ctx.route('**/rest/v1/rpc/encounter_board',route=>{
             injected=true;return route.fulfill({status:503,contentType:'application/json',body:'{}'});
           },{times:1});
         }
-        let start,logId,turn,requestMs;
-        try{({start,logId,turn,requestMs}=await gm.evaluate(async({ids,kind,actors,i})=>{
+        let start,logId,turn,requestMs,move;
+        try{({start,logId,turn,requestMs,move}=await gm.evaluate(async({ids,kind,actors,i})=>{
           if(kind==='dice'){
             const start=Date.now();
             window.aleaShareCombatRoll({kind:'attack',roller:actors[0],target:actors[1]},'result',[{sides:20,value:i%20+1}]);
@@ -85,18 +113,26 @@ export async function verifyLiveEncounter(browser,origin,fixture){
           }
           const at=Date.now();
           const result=await probeRequest(path,{method,headers:kind==='loss'?{Prefer:'return=representation'}:{},body:JSON.stringify(data)});
-          return {start:at,requestMs:Date.now()-at,turn:data.active_actor_id,logId:kind==='loss'?Number(result[0].id):null};
+          return {start:at,requestMs:Date.now()-at,turn:data.active_actor_id,move:kind==='move'?result:null,
+            logId:kind==='loss'?Number(result[0].id):null};
         },{ids,kind,actors,i}));}
-        catch(error){await recovered;fail(i,'write '+error.message.slice(0,80));await delay(startTime+(i+1)*spacing-Date.now());continue;}
+        catch{await recovered;fail(i,'write failed');await delay(startTime+(i+1)*spacing-Date.now());continue;}
         const delivery=await Promise.all(players.map(async f=>{
           try{
             const handle=await f.waitForFunction(matchFrame,{start,kind,logId,turn},{timeout:fault?12500:5500});
-            const t=await handle.jsonValue();await handle.dispose();return {ms:t.frame-start,source:t.source,
-              serverToFrame:Number.isFinite(t.serverFrame)&&Number.isFinite(t.sentAt)?t.serverFrame-t.sentAt:null};
+            const sample=await handle.jsonValue();await handle.dispose();
+            return await f.evaluate(deliveryTiming,{sample,start});
           }catch{return null;}
         }));
         const timesForEvent=delivery.map(t=>t?.ms??null);
         await recovered;
+        let detail;
+        if(kind==='move'){
+          detail=await movementDetail(gm,players,{start,move,requestMs});
+          if(!fault)mixed.push({...detail,requestMs,lastMs:timesForEvent.includes(null)?null:Math.max(...timesForEvent),
+            skewMs:timesForEvent.includes(null)?null:Math.max(...timesForEvent)-Math.min(...timesForEvent)});
+        }
+        const settled=kind==='turn'?confirmedBoard(players,{start,turn}):null;
         if(timesForEvent.some(t=>t===null))fail(i,'missing frame');
         if(fault==='503'&&!injected)await delay(900);
         if(fault==='503'&&!injected)fail(i,'503 not exercised');
@@ -123,6 +159,12 @@ export async function verifyLiveEncounter(browser,origin,fixture){
           }
           if(check.some(c=>!c.board||c.frames!==1))fail(i,'convergence '+JSON.stringify(check));
         }
+        if(settled){
+          const times=await settled;
+          detail={savedMs:times.includes(null)?null:Math.max(...times)};
+          if(fault==='slowTurn'&&!injected)fail(i,'slow turn not exercised');
+        }
+        if(detail&&detail.savedMs===null)fail(i,'board not confirmed within 5500 ms');
         if(kind==='turn'){
           const counts=await Promise.all(players.map(f=>f.evaluate(since=>{
             const samples=window.aleaEncounterTiming.snapshot().samples;
@@ -132,11 +174,13 @@ export async function verifyLiveEncounter(browser,origin,fixture){
           if(counts.some(row=>row.some(n=>n!==1)))fail(i,'frame counts '+JSON.stringify(counts));
           groupStart=Date.now();
         }
-        samples.push({kind,fault,timesForEvent});
+        samples.push({i,kind,fault,timesForEvent,delivery,detail});
         const health=await gm.evaluate(()=>{const h=window.aleaEncounterHealth;
           return h&&[h.connected,h.players.map(p=>[p.ms,p.missing,p.problem,p.rejoins])];});
         if(i>2&&(!health?.[0]||health[1].length!==players.length))fail(i,'missing GM telemetry');
-        console.log(JSON.stringify({i,kind,fault,requestMs,timesForEvent,delivery,traffic,errors,health,elapsed:Date.now()-startTime}));
+        const timings=k=>requests.filter(r=>r[k]&&r.at>=start).map(r=>r.ms);
+        console.log(JSON.stringify({i,kind,fault,requestMs,timesForEvent,delivery,detail,
+          boardTtfb:timings('board'),syncTtfb:timings('sync'),traffic,errors,health,elapsed:Date.now()-startTime}));
         await delay(startTime+(i+1)*spacing-Date.now());
     }
     const results={};
@@ -147,7 +191,24 @@ export async function verifyLiveEncounter(browser,origin,fixture){
       results[kind]={last,skew};
       if(!last.n||last.p50>150||last.p95>300||skew.p95>100)fail(count,kind+' target missed');
     }
-    console.log(JSON.stringify({results,failures,traffic,errors,elapsed:Date.now()-startTime}));
+    const elapsed=Date.now()-startTime,normalTraffic={...traffic};
+    if(control)rapid.push(...await rapidMoves(gm,players,ids,'after',fail));
+    const comparison={mixed:phaseStats(mixed),rapid:control?phaseStats(rapid):undefined};
+    if(control){
+      const timing=kinds.map(kind=>{
+        const complete=samples.filter(s=>s.kind===kind&&!s.fault&&!s.timesForEvent.includes(null));
+        const calibrated=complete.filter(s=>s.delivery.every(d=>Number.isFinite(d.serverToFrame)));
+        const slowest=(rows,metric)=>stats(rows.map(s=>Math.max(...s.delivery.map(metric))));
+        return {kind,first:stats(complete.map(s=>Math.min(...s.timesForEvent))),...results[kind],
+          estimateBeforeDispatch:slowest(calibrated,d=>d.ms-d.serverToFrame),
+          estimateAfterDispatch:slowest(calibrated,d=>d.serverToFrame),
+          render:slowest(complete,d=>d.renderMs),board:stats(complete.map(s=>s.detail?.savedMs).filter(Number.isFinite))};
+      });
+      writeFileSync('results/timing.txt',JSON.stringify({timing,comparison,
+        faults:samples.filter(s=>s.fault).map(({i,fault,timesForEvent,detail})=>({i,fault,timesForEvent,detail}))},null,2));
+    }
+    console.log(JSON.stringify({results,failures,traffic:normalTraffic,errors,elapsed,players:players.length,
+      comparison,checks,edges:[...edges],totalElapsed:Date.now()-startTime}));
     if(failures.length)throw Error('Stability acceptance failed');
   }});
 }
