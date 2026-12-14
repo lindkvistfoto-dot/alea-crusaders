@@ -34,7 +34,7 @@ function playerHandlers(send){
       const data=current(id)?.source_data;
       if(data?.action_key!=='spell_cast')return select(id,'spell_cast');
       if(!data.spell_prepared){combatActionMenuId=id;combatActionMenuKind='magic';renderCombat();return;}
-      const missing=globalThis.aleaElementals?.duration(combatants.find(a=>a.id===id),current(id))?.error;
+      const missing=globalThis.aleaElementals?.duration(current(id))?.error;
       if(missing){alert(missing);return;}
       if(!data.casting_spell)return send(id,{kind:'prepare'});
       const targeted=['status','damage','heal'].includes(data.magic_binding?.kind);

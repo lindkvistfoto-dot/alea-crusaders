@@ -6,7 +6,7 @@ Eldsalamandern använder den publicerade standardposen. Graderna 1–4 upptar 1,
 
 [Husregeln](../rules/framkallade-elementarer.md) gäller eld, luft, jord och vatten i äventyrsstrid. Framkallningsronden ingår i tiden. Elementaren agerar sist med halvrörelse förbrukad och slår eget initiativ från nästa rond. SL behöver fortfarande hantera magi och placering. Reducerad rörelse hoppar över den animerade övergången.
 
-Skolvärdet styr tiden. Ett magiskt föremål kan ange en fast tid i SR. Varken FV för slaget eller effektgraden avgör varaktigheten. Om giltig tid saknas stoppas kastet före slag och kostnad. Inga spelvärden fylls i vid installationen.
+För S × 1 SR används besvärjelsens FV före avdrag för EG. Det gäller även föremålets fasta FV. Den generella beräkningen för S × n SR följer samma regel. Saknas giltigt FV stoppas framkallningen före slag och kostnad. Tid som redan sparats på ett avslutat kast bevaras. Inga spelvärden fylls i vid installationen.
 
 ## Databas och publicering
 
@@ -16,4 +16,4 @@ Skolvärdet styr tiden. Ett magiskt föremål kan ange en fast tid i SR. Varken 
 
 ## Prov
 
-Kör Vitest och LIVE-bygget. Lokala webbläsarprov använder simulerade kampanjdata. Kör `scripts/eldsalamander-pose-acceptance.mjs` med lokal webbadress och den publicerade WebP-filen. Kör också `scripts/adventure-player-turns.cjs` både med och utan `--server`. Kontrollera SL, spelare, omladdning, dolda figurer, återgång till utforskning och utebliven repris. Ett verkligt kast med rollpersonernas egna värden återstår tills giltig varaktighet finns.
+Kör Vitest och LIVE-bygget. Lokala webbläsarprov använder simulerade kampanjdata. Kör `scripts/eldsalamander-pose-acceptance.mjs` med lokal webbadress och den publicerade WebP-filen. Kör också `scripts/adventure-player-turns.cjs` både med och utan `--server`. Kontrollera SL, spelare, omladdning, dolda figurer, återgång till utforskning och utebliven repris. Ett verkligt kast med rollpersonernas egna värden återstår.

@@ -2616,14 +2616,18 @@ async function combatAwardSpellErf(actor,action,outcome){
    SL-controlled so effects do not expire while a session is paused. */
 function combatSpellRuleDurationRounds(action){
  if(globalThis.aleaElementals){
-  const duration=globalThis.aleaElementals.duration(combatants.find(c=>c.id===action?.combatant_id),action);
+  const duration=globalThis.aleaElementals.duration(action);
   if(duration)return duration.rounds??null;
  }
  const text=String(action?.source_data?.duration_text||'').trim();
  const match=/^S\s*[x×*]\s*(\d+)\s*SR$/i.exec(text);
  if(!match)return null;
- const eg=Number(action?.source_data?.effect_grade),factor=Number(match[1]),rounds=eg*factor;
- return Number.isSafeInteger(eg)&&eg>=1&&Number.isSafeInteger(rounds)&&rounds>=1&&rounds<=9999?rounds:null
+ // S is the spell FV at selection, before EG modifies the casting roll.
+ const raw=action.source_data.spell_fv;
+ const fv=typeof raw==='string'&&/^\d+$/.test(raw.trim())?Number(raw):raw;
+ if(!Number.isSafeInteger(fv)||fv<1)return null;
+ const rounds=fv*Number(match[1]);
+ return Number.isSafeInteger(rounds)&&rounds>=1&&rounds<=9999?rounds:null
 }
 function combatSpellDurationRounds(action){
  const custom=action?.source_data?.effect_duration_rounds;
@@ -2870,7 +2874,7 @@ async function combatMagicButton(event,combatantId){
    alert('Den förberedda besvärjelsen finns inte längre i registret. Välj en annan.');
    await loadActiveCombat(null,{preserveSelectedTarget:true});return
   }
-  const summon=globalThis.aleaElementals?.duration(combatant,action);
+  const summon=globalThis.aleaElementals?.duration(action);
   if(summon?.error){alert(summon.error);return}
   if(data.casting_spell){
    if(globalThis.aleaCombatFeedback?.current)return;
@@ -4753,7 +4757,7 @@ function combatSpellEffectTargets(actor,action){
   combatFootprintDistance(actor,target)<=(touch?1:maxRange)&&combatHasLineOfSight(actor,target))
 }
 async function combatCastManualSpell(actor,action,target=null){
- const summon=globalThis.aleaElementals?.duration(actor,action);
+ const summon=globalThis.aleaElementals?.duration(action);
  if(summon?.error)throw Error(summon.error);
  if(combatCannotAct(actor))throw new Error('Kombatanten kan inte kasta besvärjelser under detta tillstånd.');
  const data=action?.source_data||{},healing=data.magic_binding?.kind==='heal';
@@ -6703,8 +6707,8 @@ function combatSpellCastPanelHtml(){
    'Målet är valt. Tryck ✦ igen för att kasta.';
  }
  if(!resolved&&globalThis.aleaElementals&&(combatCanManage()||globalThis.aleaPlayerTurns?.owns(actor))){
-  const summon=globalThis.aleaElementals.duration(actor,action);
-  if(summon?.error){label='Skolvärde saknas';detail='Kontrollera magiskolan';instruction=summon.error}
+  const summon=globalThis.aleaElementals.duration(action);
+  if(summon?.error){label='FV saknas';detail='Kontrollera besvärjelsens FV';instruction=summon.error}
   else if(summon){
    detail+=' · '+summon.rounds+' SR inklusive framkallningsronden';
    if(state==='ready')instruction='Tryck ✦ för att kasta. SL placerar elementaren efter ett lyckat slag.';
@@ -8142,7 +8146,7 @@ async function combatCreateElementalFromSpell(actionId,{skipReload=false,silent=
   if(!Number.isFinite(stats.max_kp)||stats.max_kp<1)throw Error(def.name+' saknar giltiga KP.');
   let lastId=null,createdCount=0;
   const names=new Set(combatants.map(c=>c.name_snapshot));
-  const summon=globalThis.aleaElementals?.duration(caster,action);
+  const summon=globalThis.aleaElementals?.duration(action);
   if(summon?.error)throw Error(summon.error);
   const duration=summon?.rounds??(typeof combatSpellDurationRounds==='function'?combatSpellDurationRounds(action):null);
   const castRound=Number(action.result?.cast_round||action.round_number||activeCombat.round_number);

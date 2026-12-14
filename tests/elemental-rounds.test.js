@@ -1,15 +1,21 @@
 import {it,expect,vi} from 'vitest';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
-import {schoolRounds,firstTurns,expiring,playDepartures} from '../features/map/elemental-rounds.js';
+import {elementalRounds,firstTurns,expiring,playDepartures} from '../features/map/elemental-rounds.js';
 const runtime=readFileSync('features/combat/runtime.js','utf8');
 const body=(a,b)=>runtime.slice(runtime.indexOf(a),runtime.indexOf(b,runtime.indexOf(a)));
 const spirit=(id,sort_order,state={})=>({id,sort_order,status:'active',visible_to_players:true,q:0,r:1,current_kp:3,
  state:{summon_first_round:2,summon_last_round:2,summon_element:'eld',summoning_action_id:'cast',...state}});
-it('selects only the relevant school and never substitutes the effect grade',()=>{
- const source={effect_grade:4,spell_fv:13,effect_duration_rounds:10};
- expect(schoolRounds({magicSchools:[]},'Elementarmagi',source).error).toContain('Elementarmagi');
- expect(schoolRounds({magicSchools:[{name:'Annan',fv:11},{name:' elementarmagi ',fv:'5'}]},'Elementarmagi',source)).toEqual({rounds:5});
+it('uses the unmodified spell FV for S, independent of school, EG, CL and number of creatures',()=>{
+ const source_data={spell_fv:12,school_fv:7,school_value:9,effect_grade:4};
+ expect(elementalRounds({source_data,result:{fv:6}})).toEqual({rounds:12});
+ const item={item_magic:{effect_multiplier:4},spell_fv:'5',effect_grade:1};
+ expect(elementalRounds({source_data:item})).toEqual({rounds:5});
+ expect(elementalRounds({source_data:item,result:{summon_rounds:3}})).toEqual({rounds:3});
+});
+it.each([undefined,null,0,-1,'',true,1.5,'12abc',10000])('rejects invalid spell FV %s without guessing from EG or school',spell_fv=>{
+ const source_data={spell_name:'Eld',spell_fv,effect_grade:4,school_fv:12};
+ expect(elementalRounds({source_data}).error).toContain('FV saknas för Eld');
 });
 it('appends deployed summons once in cast order and then uses ordinary initiative',()=>{
  const a=spirit('a',1),b=spirit('b',2),old=spirit('old',0,{summon_bond:'earlier'}),
@@ -61,9 +67,4 @@ it('waits once for departures before the new initiative, including double clicks
  expect(events).toEqual(['combat_log','exit 2']);
  gate.resolve();await first;
  expect(events).toEqual(['combat_log','exit 2','combatants','combat_instances','initiative']);
-});
-it('never treats item FV or the number of summons as a duration',()=>{
- const source={item_magic:true,fixed_fv:5,effect_multiplier:4,effect_grade:1};
- expect(schoolRounds({},'Elementarmagi',source).error).toContain('Skolvärde saknas');
- expect(schoolRounds({},'Elementarmagi',{...source,effect_duration_rounds:3})).toEqual({rounds:3});
 });
