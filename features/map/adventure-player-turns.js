@@ -98,7 +98,7 @@ export function installPlayerTurns(context,rpc,socket){
   const call=(operation,args={})=>rpc('adventure_player_turn',{fight_id:id,operation,args});
   let state=null,started=false,timer,close,working=false,reading=null,again=false,message='',epoch=0;
   let checkingTurn=0,localBusy=0,loadedBoard=null,wakeDecision=null,receiptEpoch=0;
-  let feedback='';
+  let feedback='',lastCommit=null;
   const pendingText={attack:'Anfall',parry:'Parering',pass:'Ta smällen',cast:'Magi',
     counter:'Antimagi',declineCounter:'Avstå antimagi'};
   const shortRoutes=Boolean(!gm&&socket.serverStep&&socket.shortRoutes);
@@ -473,10 +473,14 @@ export function installPlayerTurns(context,rpc,socket){
     try{
       if(gm){
         if(!context.presented||working||localBusy)return;
-        const {ticket}=await call('watch');
+        const {ticket,committed}=await call('watch');
         if(enabled()&&generation===epoch){
           if(ticket)await handle(ticket);
-          else await socket.checkStep?.();
+          else if(socket.serverTurns&&committed&&committed!==lastCommit){
+            // A private wake-up only asks for a read. Retry missed updates on
+            // the ordinary watch interval, without replaying the command.
+            if(!localBusy&&!working&&await socket.syncCommitted?.()&&generation===epoch)lastCommit=committed;
+          }else await socket.checkStep?.();
         }
         return;
       }
@@ -551,13 +555,16 @@ export function installPlayerTurns(context,rpc,socket){
     if(command.kind==='select'&&command.key==='other'&&/[<>]/.test(command.note)){
       message='Skriv handlingen utan vinkelparenteser.';paint();return false;
     }
-    if(tempo&&command.kind==='end'&&!combatCanEndTurn(who))return false;
+    if((tempo||socket.serverTurns)&&command.kind==='end'&&!combatCanEndTurn(who))return false;
     draft?.clear();
     const action=combatChosenAction(who)?.id??null;
     const generation=epoch,version=state.version;
     let renderedRoll=false,updateActors=false;
     if(socket.quickFeedback&&Object.hasOwn(pendingText,command.kind))
       feedback=pendingText[command.kind]+' · Inväntar bekräftelse från SL …';
+    const direct=socket.serverTurns&&who.source_type==='character'&&
+      (['move','end'].includes(command.kind)||(command.kind==='select'&&command.key==='other'));
+    if(direct)feedback='Servern kontrollerar handlingen …';
     working=true;message='';paint();
     try{
       if(serverRolls&&who.source_type==='character'&&
@@ -677,7 +684,32 @@ export function installPlayerTurns(context,rpc,socket){
         }
         return enabled()&&generation===epoch;
       }
-      const {ticket}=await call('send',{actor,version,command:{action,...command}});
+      const order={actor,version,command:{action,...command}};
+      if(direct)order.server=true;
+      const {ticket,committed}=await call('send',order);
+      if(!enabled()||generation!==epoch)return false;
+      if(direct&&ticket&&committed===true){
+        // A later player's turn may already have replaced our mailbox.
+        // Our own committed reply is authoritative, never resend on a lost read.
+        feedback='Handlingen är sparad …';
+        await refresh();
+        if(!enabled()||generation!==epoch)return false;
+        await waitForBoard(generation);
+        if(!enabled()||generation!==epoch)return false;
+        // A board read already in flight can finish with the old position.
+        // Reconcile just the read, and only while this is our latest receipt.
+        const position=command.kind==='move'&&combatants.find(a=>a.id===actor);
+        if(position&&state?.ticket===ticket&&(position.q!==command.q||position.r!==command.r)){
+          loadedBoard=null;
+          await refresh();
+          await waitForBoard(generation);
+          if(!enabled()||generation!==epoch)return false;
+        }
+        if(command.kind==='select')combatSelectedTargetId=null;
+        combatCloseRowActionMenu();
+        return true;
+      }
+      if(direct){feedback='Handlingen behöver SL:s stridsvy …';paint();}
       const deadline=Date.now()+125000;
       let poll=true;
       do{
@@ -794,7 +826,7 @@ export function installPlayerTurns(context,rpc,socket){
     }catch{ /* The durable reader still works if no private version is available. */ }
   }
   function stop(){
-    feedback='';inbox?.clear();pendingAttack=null;
+    feedback='';lastCommit=null;inbox?.clear();pendingAttack=null;
     handed=null;priorTurn=null;projectedTurn=null;lastDecision=null;draft?.clear();wakeDecision?.();epoch++;checkingTurn=0;started=false;state=null;loadedBoard=null;reading=null;again=false;
     clearInterval(timer);close?.();close=null;
   }
