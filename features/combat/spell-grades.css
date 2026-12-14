@@ -1,0 +1,22 @@
+dialog.spell-allocation {
+  margin:auto; width:min(24rem,94vw); max-height:90dvh; padding:1.2rem;
+  color:#fff1cf; background:linear-gradient(145deg,#222c38,#10141c);
+  border:1px solid #bc9456; border-radius:14px; box-shadow:0 12px 44px #000b;
+}
+.spell-allocation::backdrop {background:#080910b8}
+.spell-allocation h3 {margin:0 0 .85rem; font-size:1.1rem; color:#f2d394}
+.spell-allocation .allocation-row {
+  display:grid; grid-template-columns:1fr 42px 2em 42px; align-items:center;
+  gap:.25rem; padding:.55rem 0; border-top:1px solid #ae955b55;
+}
+.spell-allocation :is(b,output) {text-align:center}
+.spell-allocation small {display:block; color:#d5c6ae}
+.spell-allocation output {display:block; padding:1rem 0; color:#ffd98b}
+.spell-allocation footer {display:flex; justify-content:space-between; gap:.5rem}
+.spell-allocation button,.combat-magic-footer button.spell-split {
+  border-radius:8px; border:1px solid #a58751; color:#ffedc5; min-height:40px;
+  background:#262735; cursor:pointer; padding:.4rem .65rem; font:inherit;
+}
+.spell-allocation button:disabled {opacity:.4; cursor:default}
+.spell-allocation footer button:last-child {color:#261706; background:#eac484}
+.combat-magic-footer button.spell-split {font-size:.83rem; white-space:nowrap}

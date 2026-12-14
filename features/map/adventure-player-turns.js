@@ -74,9 +74,9 @@ function playerHandlers(send,serverStep=false,shortRoutes=false,draft=null){
     },
     chooseCombatPreparedSpell:(id,key)=>send(id,{kind:'spell',key}),
     combatCancelPreparedSpell:id=>interrupt(id,{kind:'cancelSpell'}),
-    stepCombatSpellEffect:(id,delta)=>send(id,{kind:'grade',delta}),
+    stepCombatSpellEffect:(id,delta,allocation)=>send(id,{kind:'grade',delta,...(allocation?{allocation}:{})}),
     combatSetMagicAreaRadius:(id,delta)=>send(id,{kind:'radius',delta}),
-    combatSetMagicDuration:(id,delta)=>send(id,{kind:'duration',delta}),
+    combatSetMagicDuration:()=>{}, // GM override only
     combatChooseSpellAttribute:(id,key)=>send(id,{kind:'attribute',key}),
     combatSetMagicAreaCenter:(id,q,r)=>send(id,{kind:'center',q,r}),
     combatAddMagicTarget:(id,target)=>send(id,{kind:'add',target}),
