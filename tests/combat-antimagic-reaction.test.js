@@ -1,3 +1,4 @@
+import {resolve} from '../features/combat/spell-mishaps.js';
 import {describe,test,expect} from 'vitest';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
@@ -59,6 +60,17 @@ describe('Antimagi som reaktion',()=>{
   env.combatSpendMagicPsy=async(_,amount)=>spent.push(amount);
   await api.combatChooseAntimagic('target','spell','target');
   expect(spent).toEqual([cost]);
+ });
+ test('snedtändning i Antimagi hör till reaktionen och använder försvararens EG',async()=>{
+  const {env,api,writes}=harness();
+  const dice=[16,2];
+  env.document.getElementById=()=>({value:'3'});
+  env.aleaMishaps={resolve:(actor,d,r)=>resolve(actor,d,r,async()=>dice.shift())};
+  env.combatExpertRoll=async()=>({outcome:'fumble',success:false,roll:20});
+  await api.combatChooseAntimagic('target','spell','target');
+  const reaction=writes.find(w=>w.path.includes('id=eq.new-reaction')&&w.body.status==='resolved');
+  expect(reaction.body.result).toMatchObject({psy_cost:3,mishap:{kind:'brain_injury',sum:19,loss:2}});
+  expect(dice).toEqual([]);
  });
  test('motstånd använder EG mot EG och kan reflektera',()=>{
   const a=harness().api;
