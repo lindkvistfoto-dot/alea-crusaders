@@ -151,6 +151,9 @@ export function installPlayerTurns(context,rpc,socket){
     if(generation!==epoch||!enabled()||combatPlayerSyncBusy)throw Error('Stridsvyn uppdateras fortfarande.');
   }
   async function read(generation,initial=false){
+    // Leave the initial player read available before the first board arrives.
+    if(!initial&&socket.quickFeedback&&((activeCombat?.id===id&&activeCombat.status==='completed')||
+       (gm&&typeof combatStopBusy!=='undefined'&&combatStopBusy)))return;
     try{
       if(gm){
         if(!context.presented||working||localBusy)return;

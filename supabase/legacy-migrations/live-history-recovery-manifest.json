@@ -83,7 +83,8 @@
   "20261214072635_live_battle_reports_and_steps.sql",
   "20261214093258_live_player_turns.sql",
   "20261214113500_live_server_turns.sql",
-  "20261214115747_live_shared_vitals_initiative.sql"
+  "20261214115747_live_shared_vitals_initiative.sql",
+  "20261214122538_live_combat_decisions.sql"
  ],
  "historical_migrations": [
   {
