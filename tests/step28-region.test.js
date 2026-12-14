@@ -46,3 +46,28 @@ describe('European Kandra route',()=>{
     expect(read()).toMatchObject({valid:false,invalid:1,reads:2});
   });
 });
+
+it('requires a verified route for the full mixed series including dice and damage',async()=>{
+  const {followMatrix}=await import('../scripts/encounter-matrix-region.mjs');
+  const {profile}=await import('../scripts/encounter-control.mjs');
+  expect(profile(true,'mode=step28\nseries=europe40')).toBe('europe40');
+  expect(()=>profile(true,'mode=step26\nseries=europe40')).toThrow();
+  expect(()=>profile(false,'mode=step28\nseries=europe40')).toThrow();
+  const page=new EventEmitter(),gm=followMatrix(page,devOrigin(),true),player=followMatrix(page,devOrigin(),false);
+  function send(path,method='POST',ray='af-ARN'){
+    const request={url:()=>devOrigin()+'/rest/v1/'+path,method:()=>method};
+    page.emit('response',{request:()=>request,headers:()=>({'cf-ray':ray}),ok:()=>true});
+  }
+  for(let i=0;i<32;i++)send('rpc/move_adventure_combatant');
+  for(let i=0;i<12;i++){
+    send('rpc/share_adventure_roll');send('combat_instances?id=eq.example','PATCH');send('combat_log');
+  }
+  expect(gm().valid).toBe(true);
+  expect(player().valid).toBe(false);
+  send('rpc/encounter_sync');
+  expect(player().valid).toBe(true);
+  send('rpc/encounter_board','POST','aa-MSP');
+  send('combat_log','POST','bb-MSP');
+  expect(gm().invalid).toBe(1);
+  expect(player().valid).toBe(false);
+});

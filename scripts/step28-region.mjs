@@ -17,6 +17,8 @@ function endpoint(ray){
   return typeof ray==='string'?ray.match(/^[a-f\d]+-([A-Z]{3})$/i)?.[1]?.toUpperCase()??null:null;
 }
 
+export const isEuropeanRay=ray=>edges.has(endpoint(ray));
+
 export function followRegion(page,role,origin){
   const locations=new Set();
   let moves=0,reads=0,invalid=0;

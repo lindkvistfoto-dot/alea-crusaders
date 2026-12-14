@@ -9,6 +9,10 @@ import {savedPosition} from './encounter-position-probe.mjs';
 
 export function profile(short,marker){
   const [mode,series]=marker.split(/\r?\n/);
+  if(series==='series=europe40'){
+    if(!short||mode!=='mode=step28')throw Error('European matrix requires the location check');
+    return 'europe40';
+  }
   if(series==='series=matrix40'){
     if(!short||mode!=='mode=step30')throw Error('Matrix requires the short staged job');
     return 'matrix';

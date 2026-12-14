@@ -1,6 +1,8 @@
 // Use only the disposable DEV fixture from docs/testing/ENCOUNTER-LATENCY.md.
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,Math.max(0,ms)));
 import {verifyLiveEncounter as openBoard} from './adventure-live-acceptance.mjs';
+import {followMatrix} from './encounter-matrix-region.mjs';
+import {devOrigin} from './step28-region.mjs';
 import {matchFrame,prepareTurns} from './encounter-turn-probe.mjs';
 import {stats} from './encounter-latency.mjs';
 import {writeFileSync} from 'node:fs';
@@ -46,6 +48,8 @@ export async function verifyLiveEncounter(browser,origin,fixture){
     const nextRefresh=clients.map((_,i)=>Date.now()+32*60000+i*30000);
     const fail=(i,why)=>{failures.push({i,why});console.log('FAIL',i,why);};
     if(players.length!==6)throw Error('Six players required');
+    const routes=matrix&&process.env.KANDRA_EUROPE==='1'?
+      clients.map(f=>followMatrix(f.page(),devOrigin(),f===gm)):[];
     const rapid=control?await rapidMoves(gm,players,ids,'before',fail):[];
     const mixed=[];
     for(const k in traffic)delete traffic[k];
@@ -194,6 +198,8 @@ export async function verifyLiveEncounter(browser,origin,fixture){
     }
     const elapsed=Date.now()-startTime,normalTraffic={...traffic};
     if(control)rapid.push(...await rapidMoves(gm,players,ids,'after',fail));
+    const location=routes.map(read=>read());
+    if(location.some(r=>!r.valid))fail(count,'unverified European matrix route');
     const comparison={mixed:phaseStats(mixed),rapid:control?phaseStats(rapid):undefined};
     if(control){
       const timing=kinds.map(kind=>{
@@ -209,7 +215,7 @@ export async function verifyLiveEncounter(browser,origin,fixture){
         faults:samples.filter(s=>s.fault).map(({i,fault,timesForEvent,detail})=>({i,fault,timesForEvent,detail}))},null,2));
     }
     console.log(JSON.stringify({results,failures,traffic:normalTraffic,errors,elapsed,players:players.length,
-      comparison,checks,edges:[...edges],totalElapsed:Date.now()-startTime}));
+      comparison,checks,location,edges:[...edges],totalElapsed:Date.now()-startTime}));
     if(failures.length)throw Error('Stability acceptance failed');
   }});
 }
