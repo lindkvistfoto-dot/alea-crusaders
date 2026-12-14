@@ -1,3 +1,5 @@
+import '../features/combat/stone-wall.js';
+import '../features/map/icarus.js';
 import '../features/combat/spell-grades.js';
 import '../features/combat/spell-grades.css';
 import '../features/combat/spell-mishaps.js';

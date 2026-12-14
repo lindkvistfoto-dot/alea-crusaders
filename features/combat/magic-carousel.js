@@ -503,10 +503,14 @@ function combatBindSpellCarousel(root){
   track.removeEventListener('keydown',onKey);
  }};
 }
-async function combatCancelPreparedSpell(actorId){
+async function combatCancelPreparedSpell(actorId,consent){
  const actor=combatants.find(row=>String(row.id)===String(actorId)),action=combatChosenAction(actor);
  if(!actor||!combatCanChoosePrimaryAction(actor)||action?.status!=='planned'||
     action.source_data?.action_key!=='spell_cast'||action.source_data?.casting_spell!==true||combatMagicCancelBusy)return;
+ const key=combatBreakKey(action);
+ if(consent!==undefined&&consent!==key)throw Error('Förberedelsen har ändrats.');
+ if(consent===undefined&&!await combatConfirmBreak(action,'cancel'))return;
+ if(!combatCanChoosePrimaryAction(actor)||combatBreakKey(combatChosenAction(actor))!==key)return;
  combatMagicCancelBusy=true;
  try{
   // Cancel old prepared action, then reuse the current SR's ONE primary

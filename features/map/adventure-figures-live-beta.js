@@ -1,3 +1,4 @@
+import {throughWalls} from './wall-passages.js';
 import {syncFire} from './salamander-fire.js';
 import {fireGrade,firePose,fireLight} from './salamander.js';
 import {withSceneFootprints,battleDraftRows,toBattleDraft,battleStartBlock,createBattleMapPicker} from './adventure-battle-setup.js';
@@ -386,6 +387,7 @@ function zoomTo(mode){
 document.getElementById('adventureZoomPreset').addEventListener('change',e=>{zoomTo(e.target.value);e.target.value='';});
 function close(resetSetup=true) {
   syncFire(null,[]);
+  if(view?.passages?.length)window.aleaKartakademin?.setPassages?.(view.map.id,[]);
   if(view)window.aleaKartakademin?.setFire?.(view.map.id,false,[]);
   if(resetSetup){battleSetup.close();separateMaps.clear();}
   cancel();
@@ -418,6 +420,12 @@ function sync(map) {
     v.encounterTimer=setInterval(()=>void followPlayerEncounter(v),5000);
   }
   v.objects=createObjectEditor({map,parent:bounds,before:lights,live:true,manager:gm,areas:()=>campaignMapAreas,
+    onPassages:passages=>{
+      if(view!==v)return;
+      v.passages=passages;
+      if(v.grid)setGeometry(v.map,v.config,true);
+      window.aleaKartakademin?.setPassages?.(v.map.id,passages);
+    },
     getScale:()=>Number(v.config?.pixelsPerMeter)||Number(v.map.pixels_per_meter)||0,onEnter:cancel,
     onPick:()=>viewport.scrollIntoView({block:'nearest'})});
   syncCamera();renderBoard(view);
@@ -437,13 +445,14 @@ function syncCamera() {
   if (!width || !height) return;
   view.layer.setAttribute('viewBox', [-x/scale,-y/scale,width/scale,height/scale].join(' '));
   if(updateOverviewMarker(view,scale))renderPieces(view);
+  view.objects?.syncEyes();
   syncEncounterCamera();
   updatePointer();
 }
-function setGeometry(map,config) {
+function setGeometry(map,config,force=false) {
   if (view?.map.id!==map.id) return;
-  if (view.grid && view.config===config && view.scale===map.pixels_per_meter) return;
-  view.config=config; view.scale=map.pixels_per_meter; view.grid=adventureGrid(map,config);
+  if (!force && view.grid && view.config===config && view.scale===map.pixels_per_meter) return;
+  view.config=config; view.scale=map.pixels_per_meter; view.grid=adventureGrid(map,throughWalls(map,config,view.passages,'movement'));
   view.hexLayer.update(view);view.objects.updateScale();renderPieces(view);renderBoard(view);updatePointer();
 }
 function geometryError(map) {
@@ -962,6 +971,7 @@ document.addEventListener('pointerdown',e=>{
   if(e.button!==0)return;
   if(!e.isPrimary){if(drag||press){cancel();swallowClick=true;e.preventDefault();e.stopPropagation();}return;}
   swallowClick=false;
+  if(e.target.closest('[data-secret-eye]'))return;
   const v=view;
   if(!v?.ready || (v.objects?.active&&viewport.contains(e.target)))return;
   const point={clientX:e.clientX,clientY:e.clientY};

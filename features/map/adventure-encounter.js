@@ -1,3 +1,6 @@
+import {installOpening} from './open-spell.js';
+import {earthRoutes,earthGraph} from './jordvag.js';
+import {earthVisuals} from './jordvag-fx.js';
 import {playerTurnPreview} from './player-turn-preview.js';
 import {createRoundTransition} from './round-transition.js';
 import {createMeleeDecision} from './melee-decision.js';
@@ -318,6 +321,11 @@ export async function finishPausedEncounter(view){
     if(mounted===entry&&entry.paused&&!entry.report)dispose();
   }
 }
+window.addEventListener?.('alea-map-doors-changed',event=>{
+  if(!mounted||mounted.paused)return;
+  const map=mounted.view.separateBoard?.map||mounted.view.map;
+  if(map?.id===event.detail)void mounted.frame.contentWindow?.aleaOpenSpell?.refreshDoors();
+});
 export function syncEncounterCamera(){mounted?.applyCamera?.();}
 // The child can only attach to the frame created for this map and session.
 window.aleaAdventureEncounterContext=child=>{
@@ -446,7 +454,10 @@ export async function enterEmbeddedEncounter(){
     const lights=encounterLights(rows,width,summonPoses,context.gm,activeCombat?.round_number);
     fire=lights;
     if(context.separateBattle){
-      separateLighting??=window.aleaKartakademin?.battleLighting(context.map,context.gm);
+      if(!separateLighting){
+        separateLighting=window.aleaKartakademin?.battleLighting(context.map,context.gm);
+        separateLighting?.setPassages(window.aleaAdventureCombatTerrain?.passages||[]);
+      }
       separateLighting?.(lights);
     }else context.fire?.(lights);
   };
@@ -510,6 +521,15 @@ export async function enterEmbeddedEncounter(){
        Number(activeCombat.round_number)===round)combatRefreshInitiativeSidebar();
   });
   const initiativeView=roundPresentation(reduced,refreshSidebar);
+  // A passage never sends a shared track. Only the player who submitted
+  // this path can replay it, once, after the server confirms the endpoint.
+  let pendingEarth=null;
+  function rememberEarth(actor,path){
+    const proposal={id:actor.id,cue:actor.state?.jordvag?.cue,round:activeCombat.round_number,
+      cells:[[actor.q,actor.r],...path]};
+    pendingEarth=proposal;
+    return ()=>{if(pendingEarth===proposal)pendingEarth=null;};
+  }
   const travel=liveTravel({reduced,motion:()=>context.motion,alignToCue:true});
   const dice=liveDice(document.getElementById('combatDiceLayer'),reduced);
   let roster=new Map(),stream,refreshTimer,preview,readyForLive=false,viewEpoch=0;
@@ -625,6 +645,13 @@ export async function enterEmbeddedEncounter(){
         token:document.querySelector('[data-token-id="'+CSS.escape(r.id)+'"]')}));
       displayGrid=combatRuntimeGeometry();
       displayRound=Number(activeCombat?.round_number)||1;
+      if(pendingEarth){
+        const {id,cue,round,cells}=pendingEarth,actor=roster.get(id);
+        const next=actor?.state?.jordvag?.cue;
+        const [q,r]=cells.at(-1);
+        if(actor&&next&&next!==cue&&round===displayRound&&actor.q===q&&actor.r===r&&!document.hidden)travel.move(id,cells);
+        if(!actor||cue!==next||round!==displayRound||actor.q!==cells[0][0]||actor.r!==cells[0][1])pendingEarth=null;
+      }
       travel.render(tokens,displayGrid);
       const turn=preview.rendered(activeCombat,displayRound,roster);
       if(turn)directMarker(turn);
@@ -725,20 +752,89 @@ export async function enterEmbeddedEncounter(){
     window.addEventListener('online',()=>stream.online());
     window.addEventListener('pagehide',()=>{viewEpoch++;preview.clear();stream.stop();travel.clear();dice.clear();clearTimeout(refreshTimer);});
   }
+  // Ask for passable, discovered edges only while the owner plans. Fail closed
+  // during the read and discard replies from a previous turn or closed map.
+  let edgeRequest=0,earth=null;
+  const visuals=earthVisuals(()=>context.motion===0||reduced());
+  window.aleaJordvag={
+    remember:rememberEarth,
+    enabled:actor=>Boolean(actor?.state?.jordvag?.inside||combatJordvag(actor)),
+    routes:(actor,...args)=>earthRoutes(actor,combatJordvag(actor)?earth:null,...args),
+    sync:(body,rows)=>visuals.sync(body,rows,combatJordvag)
+  };
+  window.aleaPrepareMovement=async actor=>{
+    const seq=++edgeRequest;
+    earth=null;
+    if(window.aleaJordvag.enabled(actor)){
+      if(!combatJordvag(actor))return;
+      try{
+        const data=await rpc('adventure_jordvag_edges',{p_actor:actor.id});
+        if(!context.active||seq!==edgeRequest)return;
+        earth=earthGraph(data);
+        if(combatMovementPlanningActor()?.id===actor.id)renderCombat();
+      }catch(error){
+        if(context.active&&seq===edgeRequest)alert('Jordväg kunde inte kontrolleras. Öppna förflyttning igen.');
+      }
+      return;
+    }
+    if(context.gm){
+      await loadMovementTerrain();
+      if(context.active&&seq===edgeRequest)renderCombat();
+      return;
+    }
+    const edges=new Set();
+    window.aleaAdventureCombatTerrain={stand:()=>true,step:(...edge)=>edges.has(edge.join(','))};
+    try{
+      const rows=await rpc('adventure_movement_edges',{p_actor:actor.id});
+      for(const [x,y,a,b] of rows){
+        edges.add([x,y,a,b].join(','));edges.add([a,b,x,y].join(','));
+      }
+    }catch(error){
+      edges.clear();
+      if(context.active&&seq===edgeRequest)alert('Kunde inte kontrollera vägen. Öppna förflyttning igen.');
+    }
+    if(context.active&&seq===edgeRequest&&combatMovementPlanningActor()?.id===actor.id)renderCombat();
+  };
   // Only SL can commit tactical movement. Do not fetch or expose unfiltered
   // floor layouts or solid objects to players sitting in the encounter.
+  window.aleaOpenSpell=installOpening(context,rpc,async()=>{
+    const actor=context.active&&activeCombat?.id===context.id&&combatMovementPlanningActor();
+    await Promise.all([
+      actor&&window.aleaPrepareMovement(actor),
+      (!actor||window.aleaJordvag.enabled(actor))&&loadMovementTerrain(),
+      !context.gm&&separateLighting?.reload()
+    ]);
+  });
+  let terrainRequest=0;
   async function loadMovementTerrain(){
     if(!context.gm)return;
+    const seq=++terrainRequest;
     const mapId=encodeURIComponent(context.map.id);
+    const objectsUrl='campaign_map_objects?map_id=eq.'+mapId;
+    const dimensions='x,y,rotation,scale_factor,live,movement_blocking,object_definition:arcane_object_definitions(width_m,depth_m)';
+    async function obstacles(){
+      try{
+        return await original(objectsUrl+'&or=(movement_blocking.eq.true,secret_door.eq.true)'+
+          '&select=light_blocking,secret_door,player_visible,opening,passage_depth_m,'+dimensions,{headers});
+      }catch(error){
+        // Keep ordinary movement available during a staggered DB rollout.
+        if(error.status!==400||!/passage_depth_m|secret_door/.test(error.message))throw error;
+        return original(objectsUrl+'&movement_blocking=eq.true&select='+dimensions,{headers});
+      }
+    }
     try{
       const [maps,academy,objects]=await Promise.all([
         original('campaign_maps?id=eq.'+mapId+'&select=id,width,height,pixels_per_meter,objects_initialized_at',{headers}),
         original('campaign_map_academy?map_id=eq.'+mapId+'&select=configuration',{headers}),
-        original('campaign_map_objects?map_id=eq.'+mapId+'&movement_blocking=eq.true&select=x,y,rotation,scale_factor,live,movement_blocking,object_definition:arcane_object_definitions(width_m,depth_m)',{headers})
+        obstacles()
       ]);
+      if(seq!==terrainRequest)return;
       if(![maps,academy,objects].every(Array.isArray))throw Error('Kartans terräng kunde inte bekräftas.');
       window.aleaAdventureCombatTerrain=adventureCombatTerrain(maps[0]||context.map,academy[0]?.configuration,objects);
+      separateLighting?.setPassages(window.aleaAdventureCombatTerrain.passages);
     }catch(error){
+      if(seq!==terrainRequest)return;
+      separateLighting?.setPassages([]);
       window.aleaAdventureCombatTerrain={unavailable:true,stand:()=>true,step:()=>false};
       console.warn('Kunde inte läsa stridskartans rörelseytor.',error);
     }
@@ -792,7 +888,8 @@ export async function enterEmbeddedEncounter(){
         throw error;
       }
       const args=JSON.parse(options.body);
-      committedRoute={id:args.p_combatant_id,path:args.p_path};
+      const steps=args.p_path;
+      committedRoute={id:args.p_combatant_id,path:moved?.interrupted?steps.slice(0,steps.findIndex(h=>h.q===moved.q&&h.r===moved.r)+1):steps};
       void context.refresh();
       return moved;
     }
@@ -1014,11 +1111,11 @@ export async function enterEmbeddedEncounter(){
     resize.observe(document.getElementById('combatBody'));
     window.addEventListener('pagehide',()=>resize.disconnect(),{once:true});
   }
-  const suspend=()=>{viewEpoch++;preview?.clear();arrivals=trackArrivals();syncFire(null,[]);progress?.stop();turns.stop();initiativeView.stop();readyForLive=false;stream?.stop();clearTimeout(refreshTimer);refreshTimer=null;travel.clear();dice.clear();combatStopPlayerSync();combatHideInitiativeLegend();combatClearDiceTag();combatFadeInitiativeDice();document.getElementById('combatPage').classList.add('hidden');};
+  const suspend=()=>{visuals.clear();pendingEarth=null;earth=null;edgeRequest++;terrainRequest++;viewEpoch++;preview?.clear();arrivals=trackArrivals();syncFire(null,[]);progress?.stop();turns.stop();initiativeView.stop();readyForLive=false;stream?.stop();clearTimeout(refreshTimer);refreshTimer=null;travel.clear();dice.clear();combatStopPlayerSync();combatHideInitiativeLegend();combatClearDiceTag();combatFadeInitiativeDice();document.getElementById('combatPage').classList.add('hidden');};
   const resume=async()=>{
     document.getElementById('combatPage').classList.remove('hidden');
     if(stream)await Promise.race([stream.start(),new Promise(resolve=>setTimeout(resolve,1200))]);
-    await Promise.all([loadMovementTerrain(),turns.start()]);
+    await Promise.all([loadMovementTerrain(),turns.start(),window.aleaOpenSpell.refresh()]);
     const fight=await loadActiveCombat(context.id,{preserveSelectedTarget:true});
     if(!fight || (context.finishingPaused ? fight.status!=='paused' :
       fight.status!=='active' || !document.querySelector('.combat-board .combat-map-svg')))throw Error('Stridsdata saknas.');

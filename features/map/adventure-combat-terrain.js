@@ -1,3 +1,4 @@
+import {throughWalls,wallPassages} from './wall-passages.js';
 import {blockers,isBlocked} from './kartakademin-geometry.js';
 
 // The prepared encounter commit validates against private.adventure_check_path,
@@ -40,8 +41,11 @@ export function adventureCombatTerrain(map,config,objects=[]){
  if(!(width>0&&height>0&&ppm>0))throw Error('Kartans skala saknas.');
  const pitch=1.5*ppm,hexWidth=Math.sqrt(3)*ppm;
  const world=(q,r)=>[hexWidth*(q+r/2),pitch*r];
+ const active=objects.filter(row=>row.live===Boolean(map.objects_initialized_at));
+ const passages=wallPassages(active,row=>row.object_definition);
+ config=throughWalls(map,config,passages,'movement');
  const shapes=[...(config?.geometry||[]).filter(shape=>shape.movement===true),
-  ...objects.filter(row=>row.movement_blocking===true&&row.live===Boolean(map.objects_initialized_at))
+  ...active.filter(row=>row.movement_blocking===true)
    .map(row=>objectOutline(row,ppm)).filter(Boolean)];
  const edges=blockers(shapes,'movement'),floor=floorCoverage(config?.freeSight);
  function hasFloor(a,b){
@@ -67,5 +71,5 @@ export function adventureCombatTerrain(map,config,objects=[]){
   const a=world(q,r),b=world(nextQ,nextR);
   return !edges.some(([c,d])=>segmentHits(a,b,c,d))&&hasFloor(a,b);
  }
- return {stand,step};
+ return {stand,step,passages};
 }
