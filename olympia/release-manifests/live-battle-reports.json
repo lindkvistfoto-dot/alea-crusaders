@@ -1,0 +1,145 @@
+{
+  "schema": "olympia-image-promotion/v1",
+  "images": [
+    {
+      "asset_key": "arcane-report-button",
+      "webp_path": "hermes/system-asset/arcane-report-button/ed8295c41684a2d566c4dd798c77b4ecd6b5a78f33cdadc3b972d7cbf183b603.webp",
+      "webp_sha256": "ed8295c41684a2d566c4dd798c77b4ecd6b5a78f33cdadc3b972d7cbf183b603",
+      "webp_bytes": 43996,
+      "width": 1180,
+      "height": 212,
+      "alpha": true,
+      "target_kind": "system"
+    },
+    {
+      "asset_key": "arcane-report-close",
+      "webp_path": "hermes/system-asset/arcane-report-close/5cf6d3a02b80521ba8b0471f559d827ef047518a8be65e2dc20a71d1ec8ca990.webp",
+      "webp_sha256": "5cf6d3a02b80521ba8b0471f559d827ef047518a8be65e2dc20a71d1ec8ca990",
+      "webp_bytes": 19068,
+      "width": 264,
+      "height": 264,
+      "alpha": true,
+      "target_kind": "system"
+    },
+    {
+      "asset_key": "arcane-report-honours",
+      "webp_path": "hermes/system-asset/arcane-report-honours/379f3c9acbde04512380cf495cdc0d0a582aeee5b26120fb7f8d2d0b3fb12f90.webp",
+      "webp_sha256": "379f3c9acbde04512380cf495cdc0d0a582aeee5b26120fb7f8d2d0b3fb12f90",
+      "webp_bytes": 201780,
+      "width": 2152,
+      "height": 344,
+      "alpha": true,
+      "target_kind": "system"
+    },
+    {
+      "asset_key": "arcane-report-laurel",
+      "webp_path": "hermes/system-asset/arcane-report-laurel/dcf2e653a393ce23e90f38226342387a5dcf7a42ae738849a88337470e44a925.webp",
+      "webp_sha256": "dcf2e653a393ce23e90f38226342387a5dcf7a42ae738849a88337470e44a925",
+      "webp_bytes": 31636,
+      "width": 240,
+      "height": 416,
+      "alpha": true,
+      "target_kind": "system"
+    },
+    {
+      "asset_key": "arcane-report-line",
+      "webp_path": "hermes/system-asset/arcane-report-line/62d7dcb41ab46c0d915e4740eb1073a3fb972ce52dcd764686fc5e9918d6de54.webp",
+      "webp_sha256": "62d7dcb41ab46c0d915e4740eb1073a3fb972ce52dcd764686fc5e9918d6de54",
+      "webp_bytes": 4288,
+      "width": 432,
+      "height": 32,
+      "alpha": true,
+      "target_kind": "system"
+    },
+    {
+      "asset_key": "arcane-report-next",
+      "webp_path": "hermes/system-asset/arcane-report-next/9842fb0f831aa1b62821e03d87dad50c5cc8d96da50aec15e5187d096ab142c5.webp",
+      "webp_sha256": "9842fb0f831aa1b62821e03d87dad50c5cc8d96da50aec15e5187d096ab142c5",
+      "webp_bytes": 11932,
+      "width": 204,
+      "height": 264,
+      "alpha": true,
+      "target_kind": "system"
+    },
+    {
+      "asset_key": "arcane-report-ornament",
+      "webp_path": "hermes/system-asset/arcane-report-ornament/0dd897531c6a4db2dad45bbf85fe505ab0a44a1642014244af6cd6ca37629699.webp",
+      "webp_sha256": "0dd897531c6a4db2dad45bbf85fe505ab0a44a1642014244af6cd6ca37629699",
+      "webp_bytes": 9692,
+      "width": 480,
+      "height": 112,
+      "alpha": true,
+      "target_kind": "system"
+    },
+    {
+      "asset_key": "arcane-report-panel",
+      "webp_path": "hermes/system-asset/arcane-report-panel/1fc6d56c8acf7d83f69f75119b1a40ee33096797ade5da231f37c8f6dd91f786.webp",
+      "webp_sha256": "1fc6d56c8acf7d83f69f75119b1a40ee33096797ade5da231f37c8f6dd91f786",
+      "webp_bytes": 48888,
+      "width": 1146,
+      "height": 345,
+      "alpha": true,
+      "target_kind": "system"
+    },
+    {
+      "asset_key": "arcane-report-ruins",
+      "webp_path": "hermes/system-asset/arcane-report-ruins/638c54307aaabfbf432398d49b1030787142b3496e52db435364796588d97f78.webp",
+      "webp_sha256": "638c54307aaabfbf432398d49b1030787142b3496e52db435364796588d97f78",
+      "webp_bytes": 490208,
+      "width": 2172,
+      "height": 724,
+      "alpha": true,
+      "target_kind": "system"
+    },
+    {
+      "asset_key": "arcane-report-shield-flame",
+      "webp_path": "hermes/system-asset/arcane-report-shield-flame/79d72b44d935fc3791b442d7e148e8a4efb58c510fb91b96543c8973ead46121.webp",
+      "webp_sha256": "79d72b44d935fc3791b442d7e148e8a4efb58c510fb91b96543c8973ead46121",
+      "webp_bytes": 147714,
+      "width": 552,
+      "height": 664,
+      "alpha": true,
+      "target_kind": "system"
+    },
+    {
+      "asset_key": "arcane-report-shield-swords",
+      "webp_path": "hermes/system-asset/arcane-report-shield-swords/c544c6c514e4b4fa1c3b9cdc094b779aad23adae07a51bfeb30091eb6a599d07.webp",
+      "webp_sha256": "c544c6c514e4b4fa1c3b9cdc094b779aad23adae07a51bfeb30091eb6a599d07",
+      "webp_bytes": 144696,
+      "width": 552,
+      "height": 664,
+      "alpha": true,
+      "target_kind": "system"
+    },
+    {
+      "asset_key": "arcane-report-shield-tree",
+      "webp_path": "hermes/system-asset/arcane-report-shield-tree/39952c84037abbeb51255319c713bceccecd291d44bc7b33f8935c39df2ec31a.webp",
+      "webp_sha256": "39952c84037abbeb51255319c713bceccecd291d44bc7b33f8935c39df2ec31a",
+      "webp_bytes": 147578,
+      "width": 552,
+      "height": 664,
+      "alpha": true,
+      "target_kind": "system"
+    },
+    {
+      "asset_key": "arcane-report-star",
+      "webp_path": "hermes/system-asset/arcane-report-star/8cd74e5b813f9bdf925ab81e66601162ec22be940b7fabf8fd529b6c71e7020b.webp",
+      "webp_sha256": "8cd74e5b813f9bdf925ab81e66601162ec22be940b7fabf8fd529b6c71e7020b",
+      "webp_bytes": 21586,
+      "width": 328,
+      "height": 328,
+      "alpha": true,
+      "target_kind": "system"
+    },
+    {
+      "asset_key": "arcane-report-window",
+      "webp_path": "hermes/system-asset/arcane-report-window/dc34a057ec5191763832478f9ea4456b6754ba414a9f0a1b0ec94e0a1653c178.webp",
+      "webp_sha256": "dc34a057ec5191763832478f9ea4456b6754ba414a9f0a1b0ec94e0a1653c178",
+      "webp_bytes": 303208,
+      "width": 1536,
+      "height": 1024,
+      "alpha": true,
+      "target_kind": "system"
+    }
+  ]
+}

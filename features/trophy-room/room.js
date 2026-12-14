@@ -185,40 +185,12 @@ function badgeMotifAperture(frameKey,assetId,frameAssets,allowOverhang){
   Array.isArray(fullBleedAssetIds) && fullBleedAssetIds.includes(assetId)
   ? BADGE_APERTURES.get(frameKey) : undefined;
 }
-async function renderBadges(){
- const wall=byId('trophyRoomBadgeWall'),picker=byId('trophyRoomCharacter');if(!wall||!picker)return;
- const seq=++badgeSequence;wall.replaceChildren();wall.hidden=true;
- const character=availableCharacters().find(c=>String(c.id)===picker.value);
- const dbId=character?._dbId||character?.dbId||character?.data?.id||character?.id;
- if(!dbId||typeof root.dbJson!=='function')return;
- try{
-  const [grants,definitions,variants]=await Promise.all([
-   root.dbJson('arcane_trophy_public_grants?select=honor_id,character_id,earned_gold_stars,award_tier&character_id=eq.'+encodeURIComponent(dbId)),
-   root.dbJson('arcane_trophy_public_definitions?select=id,name,description,category,status,visibility,published_variant_id,image_asset_id,badge_frame_assets&category=eq.badge'),
-   root.dbJson('arcane_trophy_public_variants?select=id,honor_id,status,allow_overhang,image_asset_id')
-  ]);
-  if(seq!==badgeSequence)return;
-  const grantByHonor=new Map((grants||[]).map(g=>[String(g.honor_id),g]));
-  const variantsById=new Map((variants||[]).map(v=>[String(v.id),v]));
-  const awarded=(definitions||[]).filter(d=>grantByHonor.has(String(d.id))&&d.category==='badge'&&d.status==='active'&&d.visibility==='public').sort((a,b)=>String(a.name).localeCompare(String(b.name),'sv')).slice(0,9);
-  const tierFrames={bronze:'arcane-badge-frame-patinated-bronze',silver:'arcane-badge-frame-polished-silver',gold:'arcane-badge-frame-gold'};
-  const badgeFrameKey=d=>tierFrames[grantByHonor.get(String(d.id))?.award_tier]||d.badge_frame_assets?.[d.published_variant_id];
-  const urls=await trophyImageUrls(awarded.flatMap(d=>[
-   variantsById.get(String(d.published_variant_id))?.image_asset_id||d.image_asset_id,
-   badgeFrameKey(d), STAR_KEY
-  ]));
-  if(seq!==badgeSequence)return;
-  // Reserve nine positions; render each awarded badge only once.
-  for(let index=0;index<9;index++){
-   // Fill each row right-to-left, while preserving the nine fixed perspective slots.
-   const row=Math.floor(index/3),column=index%3;
-   const d=awarded[row*3+(2-column)];
-   const slot=document.createElement('div');slot.className='trophy-room-badge-slot';
-   if(!d){slot.classList.add('trophy-room-badge-empty');slot.setAttribute('aria-hidden','true');wall.append(slot);continue}
-   slot.title=d.name;
-   const selected=d.published_variant_id;
-   const variant=variantsById.get(String(selected));
-   const frameKey=badgeFrameKey(d);
+function badgeFrame(d,tier){
+ const tierFrames={bronze:'arcane-badge-frame-patinated-bronze',silver:'arcane-badge-frame-polished-silver',gold:'arcane-badge-frame-gold'};
+ return tierFrames[tier]||d.badge_frame_assets?.[d.published_variant_id];
+}
+function mountBadge(slot,d,variant,tier,count,urls){
+   const frameKey=badgeFrame(d,tier);
    const motifKey=variant?.image_asset_id||d.image_asset_id;
    const reliefUrl=urls.get(motifKey);
    const frameUrl=urls.get(frameKey);
@@ -237,13 +209,48 @@ async function renderBadges(){
    else{const fallback=document.createElement('span');fallback.className='trophy-room-badge-label';fallback.textContent=d.name;art.append(fallback)}
    if(frameUrl){const img=document.createElement('img');img.className='trophy-room-badge-frame';img.src=frameUrl;img.alt='';art.append(img)}
    slot.append(art);
-   const stars=earnedGoldStars(grantByHonor.get(String(d.id))?.earned_gold_stars);
+   const stars=earnedGoldStars(count);
    const starUrl=urls.get(STAR_KEY);
    if(stars){
     const marker=makeElement('span','trophy-room-badge-stars');
     root.ArcaneAwardRenderer.mountStars(marker,stars,starUrl);
     slot.append(marker);
    }
+   return {art,stars,starUrl};
+}
+root.aleaTrophyBadge={mountBadge,badgeFrame,starKey:STAR_KEY};
+async function renderBadges(){
+ const wall=byId('trophyRoomBadgeWall'),picker=byId('trophyRoomCharacter');if(!wall||!picker)return;
+ const seq=++badgeSequence;wall.replaceChildren();wall.hidden=true;
+ const character=availableCharacters().find(c=>String(c.id)===picker.value);
+ const dbId=character?._dbId||character?.dbId||character?.data?.id||character?.id;
+ if(!dbId||typeof root.dbJson!=='function')return;
+ try{
+  const [grants,definitions,variants]=await Promise.all([
+   root.dbJson('arcane_trophy_public_grants?select=honor_id,character_id,earned_gold_stars,award_tier&character_id=eq.'+encodeURIComponent(dbId)),
+   root.dbJson('arcane_trophy_public_definitions?select=id,name,description,category,status,visibility,published_variant_id,image_asset_id,badge_frame_assets&category=eq.badge'),
+   root.dbJson('arcane_trophy_public_variants?select=id,honor_id,status,allow_overhang,image_asset_id')
+  ]);
+  if(seq!==badgeSequence)return;
+  const grantByHonor=new Map((grants||[]).map(g=>[String(g.honor_id),g]));
+  const variantsById=new Map((variants||[]).map(v=>[String(v.id),v]));
+  const awarded=(definitions||[]).filter(d=>grantByHonor.has(String(d.id))&&d.category==='badge'&&d.status==='active'&&d.visibility==='public').sort((a,b)=>String(a.name).localeCompare(String(b.name),'sv')).slice(0,9);
+  const badgeFrameKey=d=>badgeFrame(d,grantByHonor.get(String(d.id))?.award_tier);
+  const urls=await trophyImageUrls(awarded.flatMap(d=>[
+   variantsById.get(String(d.published_variant_id))?.image_asset_id||d.image_asset_id,
+   badgeFrameKey(d), STAR_KEY
+  ]));
+  if(seq!==badgeSequence)return;
+  // Reserve nine positions; render each awarded badge only once.
+  for(let index=0;index<9;index++){
+   // Fill each row right-to-left, while preserving the nine fixed perspective slots.
+   const row=Math.floor(index/3),column=index%3;
+   const d=awarded[row*3+(2-column)];
+   const slot=document.createElement('div');slot.className='trophy-room-badge-slot';
+   if(!d){slot.classList.add('trophy-room-badge-empty');slot.setAttribute('aria-hidden','true');wall.append(slot);continue}
+   slot.title=d.name;
+   const grant=grantByHonor.get(String(d.id));
+   const {art,stars,starUrl}=mountBadge(slot,d,variantsById.get(String(d.published_variant_id)),grant.award_tier,grant.earned_gold_stars,urls);
    activateHonorSlot(slot,'badge',{name:d.name,description:d.description,stars,starUrl,tier:grantByHonor.get(String(d.id))?.award_tier,art});
    wall.append(slot);
   }

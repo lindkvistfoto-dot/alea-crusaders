@@ -33,7 +33,7 @@ describe('Stop combat and after-action report', () => {
     expect(runtime).toContain('id="combatStopBtn"');
     expect(runtime).toContain('onclick="combatFinishAndRecover()"');
     expect(runtime).toContain('id="combatStopBtn"');
-    expect(runtime).toContain("await dbJson('rpc/combat_finish_and_recover_with_reason'");
+    expect(runtime).toContain("await submitGroupEnding('rpc/combat_finish_and_recover_with_reason'");
     expect(runtime).toContain("await window.combatPersistFinishedSummary(combatId,result)");
     expect(runtime).toContain("if(activeCombat.status==='completed')");
   });

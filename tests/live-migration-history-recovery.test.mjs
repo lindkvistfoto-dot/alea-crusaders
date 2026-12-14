@@ -33,7 +33,7 @@ describe('LIVE migration history recovery', () => {
     const historical = new Set(manifest.historical_migrations.map((migration) => migration.active_marker.split('/').at(-1)));
     const expected = [...historical, ...manifest.pending_candidate_migrations].sort();
     expect(activeFiles).toEqual(expected);
-    expect(manifest.pending_candidate_migrations).toHaveLength(75);
+    expect(manifest.pending_candidate_migrations).toHaveLength(76);
     const serviceColumns = await readFile(resolve(migrationsDir, '20261208063031_adventure_raster_service_columns.sql'));
     expect(createHash('sha256').update(serviceColumns).digest('hex')).toBe('be1e5ca8977049f5da8989a9dab3a569d2bbcbb7dd6b925f2276f6f72b5350ae');
     const combat = await readFile(resolve(root, 'ops/ares/SHA256SUMS'), 'utf8');
@@ -46,6 +46,7 @@ describe('LIVE migration history recovery', () => {
       expect(createHash('sha256').update(await readFile(resolve(root, path))).digest('hex')).toBe(sha);
     }
     const productMigrations = [
+      ['20261214060000_live_battle_reports_and_steps.sql', '452caf9f34b7bb605d663762433259b8ed55e4ca6507f2299d6444c2990e1f30'],
       ['20261214051842_rule_registry_news_ingress.sql', 'b026964cca9d9e68d48f89a3181a67eb0cbba6c21bfeaea92d9c5b48ef357c68'],
       ['20261209003000_visible_encounter_art.sql', 'b913222c6d2aa9c974a704cc345adc8ed08d7e076b52e711296019e0244bc2db'],
       ['20261208203000_encounter_live_motion.sql', '9182fe6e91a811ea0d90dd58e8e875876f9d5909d09d4cf9abfe8ce28b7748c6'],

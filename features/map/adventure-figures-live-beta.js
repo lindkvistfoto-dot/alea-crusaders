@@ -491,6 +491,7 @@ async function readRows(v,knownEncounter) {
     v.lastEncounterRead=performance.now();
     v.panelTurn=turn;
     v.preparedOccupancy=null;
+    if(!encounter && (v.encounter||v.pausedEncounter))window.aleaGroupEndings?.refresh();
     v.pausedEncounter=encounter?.status==='paused'?encounter.id:null;
     v.encounter=v.pausedEncounter?null:encounter?.id;
     v.gathered=isGatheredBattle(encounter);
@@ -683,8 +684,10 @@ function persist() {
   if(v.draftMode){
     const rows=[...v.rows.filter(r=>r.id!==record.id),record];
     void change(v,()=>saveDraft(v,rows));
-  } else if(row.id)void change(v,()=>hexCommand(v,'move',{id:row.id,from:[row.q,row.r],path:route.map(c=>[c.q,c.r])}),record,{row,path:route});
-  else {
+  } else if(row.id){
+    const request_id=crypto.randomUUID();
+    void change(v,()=>hexCommand(v,'move',{id:row.id,from:[row.q,row.r],path:route.map(c=>[c.q,c.r]),request_id}),record,{row,path:route});
+  } else {
     const body={...row,...position,campaign_id:v.campaign,session_id:v.session,map_id:v.map.id};
     // Omit id and visibility on hero upsert. A second GM dragging the
     // same hero preserves its existing identity and visibility.
