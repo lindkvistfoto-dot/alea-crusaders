@@ -1970,7 +1970,10 @@ async function combatResolveHitLocation(actor,target,attackMode='melee',defenseM
   target?.state?.hit_illustration_profile||
   (declaredAnatomy&&declaredAnatomy!=='humanoid'?declaredAnatomy:'humanoid_male')
  ).trim()||'humanoid_male';
- return{profile,figure_profile:figureProfile,race:figureRace,gender:figureGender,table:tableKey,table_label:table.label,die:'1T'+table.die,roll,key:resolved.row.key,label:resolved.row.label,defense_mode:defenseMode}
+ const location={profile,figure_profile:figureProfile,race:figureRace,gender:figureGender,table:tableKey,table_label:table.label,die:'1T'+table.die,roll,key:resolved.row.key,label:resolved.row.label,defense_mode:defenseMode}
+ // Start the resolved illustration while damage and the action are being processed.
+ void globalThis.aleaHitFigures?.warm?.(location);
+ return location
 }
 let combatHitMaskSeq=0;
 const COMBAT_HIT_CAMERA={

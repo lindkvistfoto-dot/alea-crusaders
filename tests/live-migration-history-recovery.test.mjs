@@ -46,7 +46,7 @@ describe('LIVE migration history recovery', () => {
       expect(createHash('sha256').update(await readFile(resolve(root, path))).digest('hex')).toBe(sha);
     }
     const productMigrations = [
-      ['20261211062237_rule_registry_news_ingress.sql', 'b026964cca9d9e68d48f89a3181a67eb0cbba6c21bfeaea92d9c5b48ef357c68'],
+      ['20261214051842_rule_registry_news_ingress.sql', 'b026964cca9d9e68d48f89a3181a67eb0cbba6c21bfeaea92d9c5b48ef357c68'],
       ['20261209003000_visible_encounter_art.sql', 'b913222c6d2aa9c974a704cc345adc8ed08d7e076b52e711296019e0244bc2db'],
       ['20261208203000_encounter_live_motion.sql', '9182fe6e91a811ea0d90dd58e8e875876f9d5909d09d4cf9abfe8ce28b7748c6'],
       ['20261208190000_campaign_location_clips.sql', 'a64cd97b19a680df7e86f1cbb18994184380ab4b6b9536320f6afdc589e21c85'],
