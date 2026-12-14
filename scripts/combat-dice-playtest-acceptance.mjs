@@ -77,6 +77,45 @@ try{
    await Promise.all([gm,player].map(role=>waitForWinner(role.frame,'Skelettvakt')));
    assert.match(await gm.frame.locator(stage).textContent(),/1\. Skelettvakt .*T10 10 = 20.*2\. Astrid .*T10 5 = 15/);
    await gm.frame.locator(stage).waitFor({state:'detached'});
+   // Exercise the same ELD renderer on the LIVE geometry and filtered player log.
+   const fx='.combat-map-svg .combat-eld canvas';
+   const cast={id:501,combat_id:encounter.id,round_number:1,phase:'magic',actor_id:actors[0].id,
+    target_id:actors[1].id,event_type:'spell_attack',player_visible:true,created_at:new Date().toISOString(),
+    details:{spell_name:'ELD (F)',success:true,effect_grade:2,target_results:[{target_id:actors[1].id,effect_grade:2}]}};
+   logs.push(cast);
+   // Inspect the short-lived effect inside each frame, before the next browser
+   // round trip. A slow test runner can otherwise sample it after it has ended.
+   await Promise.all([gm,player].map(async role=>{
+    const checked=await role.frame.evaluate(async({cast,fx,manage})=>{
+     if(manage){
+      const actor=id=>combatants.find(row=>row.id===id);
+      if(!window.aleaEld.play({source_data:cast.details},actor(cast.actor_id),actor(cast.target_id),'hit',2))
+       throw Error('ELD did not launch');
+     }else await loadActiveCombat();
+     const deadline=performance.now()+6500;
+     const canvas=async()=>{
+      while(!document.querySelector(fx)&&performance.now()<deadline)await new Promise(requestAnimationFrame);
+      const all=document.querySelectorAll(fx);
+      if(all.length!==1||all[0].parentNode.getAttribute('pointer-events')!=='none')
+       throw Error('Expected one non-interactive ELD canvas');
+      return all[0];
+     };
+     const first=await canvas();
+     renderCombat();
+     const second=await canvas();
+     if(!manage){
+      combatants=combatants.filter(c=>c.id!==cast.target_id);
+      renderCombat();
+      if(document.querySelector(fx))throw Error('Effect survived hidden target');
+     }
+     return first===second;
+    },{cast,fx,manage:role===gm});
+    assert.equal(checked,true);
+   }));
+   await player.frame.evaluate(()=>loadActiveCombat());
+   await player.frame.waitForTimeout(140);
+   assert.equal(await player.frame.locator(fx).count(),0);
+   await gm.frame.locator(fx).waitFor({state:'detached',timeout:4000});
    const colored=await gm.frame.evaluate(async()=>{
     const [hero,foe]=combatants;
     const assertHidden=tag=>{if(getComputedStyle(tag).visibility!=='hidden')throw Error('Label visible before landing');};
@@ -208,7 +247,7 @@ try{
     await crowd.screenshot({path:process.env.ALEA_CAPTURE+'/group-'+viewport.width+'.png'});
    }
    assert.deepEqual(errors,[]);
-   console.log(viewport.width+': GM + player, WebGL, reduced motion, hidden actor, single Play, saved faces, colors, attacks, skip, ordinary turns and round 2 passed. GM click to usable controls (local fixture): '+ready+' ms');
+   console.log(viewport.width+': GM + player, WebGL, reduced motion, hidden actor, single Play, saved faces, colors, ELD, attacks, skip, ordinary turns and round 2 passed. GM click to usable controls (local fixture): '+ready+' ms');
   }finally{await Promise.all([gm.ctx.close(),player.ctx.close()])}
 
   async function mount(gm){
@@ -260,7 +299,7 @@ try{
    });
    const page=await ctx.newPage();
    page.on('pageerror',err=>errors.push(err.message));
-   page.on('console',msg=>{if(msg.text().includes('Visar sparad'))errors.push(msg.text())});
+   page.on('console',msg=>{if(/Visar sparad|Eldeffekten kunde inte ritas/.test(msg.text()))errors.push(msg.text())});
    page.setDefaultTimeout(16000);
    await page.goto(origin);
    await page.waitForFunction(()=>window.aleaAdventureInitializer);

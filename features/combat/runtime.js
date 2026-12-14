@@ -1491,7 +1491,8 @@ async function combatFinalizeAntimagicSpell(caster,action){
    const original=combatants.find(c=>String(c.id)===String(allocation.target_id));if(!original)throw new Error('Magimålet saknas.');
    const victim=bounce&&String(original.id)===protectedId?caster:original;
    const formula=combatMagicDamageFormula(data,allocation.eg);if(!formula)throw new Error('Skadeformeln saknar regelstöd.');
-   combatPlaySpellAnimation(caster,victim,action);
+   if(!globalThis.aleaEld?.play(action,caster,original,victim===caster?'reflect':'hit',allocation.eg))
+    combatPlaySpellAnimation(caster,victim,action);
    const repetitions=combatItemMagicAutomatedCount(action);
    for(let index=1;index<=repetitions;index++){
     const damage=await combatResolveDamage(caster,victim,{name:data.spell_name,damage:formula,damage_kind:/^ELD/i.test(data.spell_name)?'fire':'magic',_spell_damage:true},result.full_damage===true,null,result.outcome==='perfect');
@@ -3984,14 +3985,16 @@ function combatDamageBonusSpec(combatant){
  const qty=avg<=40?2:avg<=50?3:avg<=70?4:avg<=90?5:5+Math.ceil((avg-90)/20);
  return{qty,sides:6,modifier:0,formula:qty+'T6'}
 }
-function combatArmorAbsorption(combatant){
+function combatArmorAbsorption(combatant,hitLocation=null){
  const profile=combatAttackProfile(combatant),all=Array.isArray(profile.armor)?profile.armor:[];
- let items=all;
- if(combatant?.source_type==='character'&&profile.currentEquipment){
-  const refs=['head','torso','arms','legs'].map(slot=>profile.currentEquipment?.[slot])
-   .filter(ref=>ref?.kind==='armor'&&ref.itemId);
-  const ids=new Set(refs.map(ref=>String(ref.itemId)));
-  items=ids.size?all.filter(item=>item?.equipId&&ids.has(String(item.equipId))):[]
+ // NPCs and monsters have a general armor value. Spells without a hit
+ // location still use the strongest protection the character is wearing.
+ let items=all,uncovered=false;
+ if(combatant?.source_type==='character'){
+  const slot={head:'head',chest:'torso',abdomen:'torso',
+   right_arm:'arms',left_arm:'arms',right_leg:'legs',left_leg:'legs'}[hitLocation?.key];
+  items=combatWornArmor(profile).filter(entry=>!hitLocation?.key||entry.slot===slot).map(entry=>entry.item);
+  uncovered=Boolean(hitLocation?.key)&&items.length===0
  }
  let absorption=0,names=[];
  items.forEach(item=>{
@@ -3999,11 +4002,11 @@ function combatArmorAbsorption(combatant){
   if(value>absorption)absorption=value;
   if(item?.name)names.push(item.name)
  });
- return{absorption,names:[...new Set(names)]}
+ return{absorption,names:[...new Set(names)],uncovered}
 }
 async function combatResolveDamage(actor,target,weapon,fullDamage=false,hitLocation=null,ignoreArmor=false){
  const {damageRolls,weaponSpec,bonusSpec,weaponValue,bonusValue,gross}=await combatRollGrossDamage(actor,target,weapon,fullDamage);
- const armor=combatArmorAbsorption(target),ward=combatProtectionValue(target,weapon?.damage_kind||'physical');
+ const armor=combatArmorAbsorption(target,hitLocation),ward=combatProtectionValue(target,weapon?.damage_kind||'physical');
  // Perfect attacks inflict full damage without mundane armor absorption.
  // Magical protection wards remain effective and are accounted for separately.
  const effectiveArmor=ignoreArmor===true?0:armor.absorption;
@@ -4033,6 +4036,7 @@ async function combatResolveDamage(actor,target,weapon,fullDamage=false,hitLocat
   armor_absorption:effectiveArmor,
   armor_original_absorption:armor.absorption,
   armor_ignored:ignoreArmor===true,
+  armor_uncovered:armor.uncovered===true,
   armor_names:armor.names,
   effect_protection:ward.points,protection_names:ward.names,
   net_damage:net,
@@ -4045,7 +4049,7 @@ async function combatResolveDamage(actor,target,weapon,fullDamage=false,hitLocat
   combat_id:activeCombat.id,campaign_id:centralCampaignId,round_number:Number(activeCombat.round_number)||1,
   phase:'damage',actor_id:actor.id,target_id:target.id,event_type:defeated?'defeated':'damage',
   message:actor.name_snapshot+' träffar '+(hitLocation?.label||'målet')+' och gör '+net+' KP skada på '+target.name_snapshot+
-   ' ('+weaponValue+(weapon?._spell_damage?'':' + '+bonusValue)+' − ABS '+effectiveArmor+(ignoreArmor===true?' [ingen rustning]':'')+' − Skydd '+ward.points+' = '+net+') · KP '+before+' → '+after+(defeated?' · NEDKÄMPAD':''),
+   ' ('+weaponValue+(weapon?._spell_damage?'':' + '+bonusValue)+' − ABS '+effectiveArmor+(ignoreArmor===true?' [ingen rustning]':armor.uncovered?' [utan rustning här]':'')+' − Skydd '+ward.points+' = '+net+') · KP '+before+' → '+after+(defeated?' · NEDKÄMPAD':''),
   details:result,player_visible:true
  })});
  // Result details live in the attack/magic panel; the floating dice readout is transient.
@@ -4116,7 +4120,7 @@ function combatDamageResultHtml(damage,spellDamage=false,showKp=true){
   }
  }
  const armor=Math.max(0,Number(damage.armor_absorption)||0),ward=Math.max(0,Number(damage.effect_protection)||0),net=Math.max(0,Number(damage.net_damage)||0);
- const armorText=damage.armor_ignored===true?'Ignorerad':Array.isArray(damage.armor_names)&&damage.armor_names.length?damage.armor_names.join(', '):'ABS';
+ const armorText=damage.armor_ignored===true?'Ignorerad':damage.armor_uncovered?'Ingen här':Array.isArray(damage.armor_names)&&damage.armor_names.length?damage.armor_names.join(', '):'ABS';
  return '<div class="combat-damage-result'+(damage.defeated?' defeated':'')+'">'+
   '<div class="combat-damage-grid">'+
    '<div class="combat-damage-col"><span>Skada</span><b>'+weaponValue+'</b><small>'+escAttr(weaponFormula)+'</small></div>'+
@@ -4803,6 +4807,7 @@ async function combatResolveTestFireball(actor,target,action){
  await combatPayForSpell(actor,result.psy_cost,action);
  const erf=await combatAwardSpellErf(actor,action,rolled.outcome);
  if(erf)result.erf=erf;
+ if(!success)globalThis.aleaEld?.play(action,actor,actor,'fail',eg);
  if(success){
   const allocations=combatMagicTargetAllocations(action);
   const targets=allocations.length?allocations:[{target_id:target.id,eg}];
@@ -4814,6 +4819,7 @@ async function combatResolveTestFireball(actor,target,action){
    if(gate.checks.length){
     (result.barrier_checks||(result.barrier_checks=[])).push({target_id:victim.id,...gate});
     if(gate.blocked){
+     globalThis.aleaEld?.play(action,actor,victim,'block',allocation.eg,gate.checks);
      result.blocked_target_ids.push(String(victim.id));
      result.target_results.push({target_id:victim.id,effect_grade:allocation.eg,blocked_by_beskyddare:true});
     }
@@ -4827,7 +4833,8 @@ async function combatResolveTestFireball(actor,target,action){
    if(!victim)throw new Error('Målet saknas vid kastet.');
    const formula=combatMagicDamageFormula(action.source_data,allocation.eg);
    if(!formula)throw new Error('Skadeformeln är inte verifierad för vald effektgrad.');
-   combatPlaySpellAnimation(actor,victim,action);
+   if(!globalThis.aleaEld?.play(action,actor,victim,'hit',allocation.eg))
+    combatPlaySpellAnimation(actor,victim,action);
    const pseudoWeapon={name:spellName,damage:formula,damage_kind:/^ELD/i.test(spellName)?'fire':'magic',_spell_damage:true};
    const repetitions=combatItemMagicAutomatedCount(action);
    for(let index=1;index<=repetitions;index++){
@@ -5529,7 +5536,7 @@ function renderCombatMap(){
    ?'<g class="combat-flight-status" transform="translate('+(cell.x+g.size*.57)+' '+(cell.y-g.size*.35)+') scale('+(g.size/42).toFixed(3)+')" pointer-events="none" aria-label="Flygande">'+
     '<circle r="12"/><path d="M -8 5 Q -2 -11 9 -7 Q 6 2 -5 7 M -5 7 L 5 -4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>'+ 
     '<title>Flygande</title></g>':'';
-  return '<g class="combat-token-group'+(turn?' active-turn':'')+planningClass+(defeated?' defeated':'')+'" data-token-id="'+escAttr(c.id)+'" onclick="combatTokenClick(event,\''+c.id+'\')" '+(isPlanning&&!defeated?'onpointerdown="combatMovementDragStart(event,\''+c.id+'\')"':'')+'>'+footprintVisual+turnHalo+visual+turnBadge+flightBadge+status+'<title>'+escAttr(c.name_snapshot)+(turn?' · på tur':'')+' · '+footprint.length+' hex'+targetTitle+(defeated?' · nedkämpad':'')+(isPlanning?' · dra för att planera förflyttning':'')+'</title></g>'
+  return '<g class="combat-token-group'+(turn?' active-turn':'')+planningClass+(defeated?' defeated':'')+'" data-token-id="'+escAttr(c.id)+'" data-x="'+cell.x+'" data-y="'+cell.y+'" data-size="'+g.size+'" onclick="combatTokenClick(event,\''+c.id+'\')" '+(isPlanning&&!defeated?'onpointerdown="combatMovementDragStart(event,\''+c.id+'\')"':'')+'>'+footprintVisual+turnHalo+visual+turnBadge+flightBadge+status+'<title>'+escAttr(c.name_snapshot)+(turn?' · på tur':'')+' · '+footprint.length+' hex'+targetTitle+(defeated?' · nedkämpad':'')+(isPlanning?' · dra för att planera förflyttning':'')+'</title></g>'
  }).join('');
  // Cues are rendered once, not repeated by map-layout or portrait refreshes.
  indicator?.floats.clear();
@@ -6818,7 +6825,7 @@ function combatTurnActionState(combatant){
  return{key:'none',label:'Redo'}
 }
 /* Real master artwork for the active combatant: equipped weapons, shield,
-   chest armor and the ammunition for currently equipped ranged weapons only. */
+   worn armor and the ammunition for currently equipped ranged weapons only. */
 function combatTurnEquipmentHtml(combatant){
  const profile=combatAttackProfile(combatant),eq=profile.currentEquipment||{};
  const weapons=Array.isArray(profile.weapons)?profile.weapons:[];
@@ -6841,7 +6848,7 @@ function combatTurnEquipmentHtml(combatant){
   const quadrant=master?.combat_crop_quadrant||item?.combat_crop_quadrant||'top-right';
   return ['top-right','top-left','bottom-right','bottom-left','full'].includes(quadrant)?quadrant:'top-right';
  };
- const imageTile=(kind,label,item,path,wide=false,count=null,crop='top-right')=>{
+ const imageTile=(kind,label,item,path,wide=false,count=null,crop='top-right',description='')=>{
   const img=srcImg(path,'combat-turn-art');
   const magical=magicalItem(item);
   const magicBadge=magical?'<span class="alea-magic-item-dot" aria-hidden="true"><img src="./features/character/assets/alea-magic-item-sigil.png" alt="" loading="lazy"></span>':'';
@@ -6850,7 +6857,7 @@ function combatTurnEquipmentHtml(combatant){
    '<span>'+escAttr(label)+'</span>'+
    '<div class="combat-turn-art-frame">'+(img||'<b class="combat-turn-art-empty">—</b>')+
     (count===null?'':'<b class="combat-turn-ammo-count" title="'+count+' facklor kvar">'+count+'</b>')+magicBadge+'</div>'+
-   '<small title="'+escAttr(name)+'">'+escAttr(name)+'</small></div>';
+   '<small title="'+escAttr(description||name)+'">'+escAttr(name)+'</small></div>';
  };
  const left=eq.leftHand,right=eq.rightHand;
  const merged=!!(left?.kind==='weapon'&&right?.kind==='weapon'&&left.itemId&&
@@ -6888,18 +6895,17 @@ function combatTurnEquipmentHtml(combatant){
    hands=imageTile('weapon','Båda händerna',item,item.imageOverridePath||rule?.image_path||item.image_path,true,null,'top-right');
   }else hands=separateHands();
  }else hands=separateHands();
- // Older NPCs/enemies may have no selected hand slots at all.
- // In that case only display armor; never invent a loadout for the HUD.
- const torsoRef=eq.torso||eq.body;
- const torsoItem=torsoRef?.kind==='armor'?itemForRef(torsoRef,'armor'):null;
- const worn=torsoItem||armor.find(item=>['torso','body','chest'].includes(
-  String(item.slot||item.zone||'').toLowerCase()))||armor[0]||null;
+ const pieces=combatWornArmor(profile);
+ const worn=pieces[0]?.item||(combatant?.source_type==='character'?null:
+  armor.find(item=>['torso','body','chest'].includes(String(item.slot||item.zone||'').toLowerCase()))||armor[0]||null);
  const armorRule=worn?(typeof ruleArmorTypes!=='undefined'?ruleArmorTypes:[]).find(r=>
   String(r.id)===String(worn.armorTypeId||worn.armor_type_id||'')||
   (worn.armorTypeKey&&r.type_key===worn.armorTypeKey)||
   String(r.name||'').localeCompare(String(worn.name||''),'sv',{sensitivity:'base'})===0):null;
- const armorArt=armorRule?.image_torso_path||armorRule?.image_path||worn?.image_torso_path||worn?.image_path;
- const armorHtml=imageTile('armor','Rustning',worn,armorArt,false,null,cropValue(armorRule,worn));
+ const artField='image_'+(pieces[0]?.slot||'torso')+'_path';
+ const armorArt=armorRule?.[artField]||worn?.[artField]||armorRule?.image_path||worn?.image_path;
+ const coverage=pieces.map(p=>p.label+' · '+p.item.name).join(' / ');
+ const armorHtml=imageTile('armor','Rustning',worn,armorArt,false,null,cropValue(armorRule,worn),coverage);
  const projectileEntries=[],projectileKeys=new Set();
  for(const {item,rule} of shownWeapons){
   const category=rule?.category||item.weaponCategory||item.category;
@@ -6935,6 +6941,17 @@ function combatTurnEquipmentHtml(combatant){
   '<small title="'+escAttr(description||'Inga projektiler valda')+'">'+
   escAttr(projectileEntries.map(row=>row.name).join(' / ')||'Inga')+'</small></div>';
  return hands+armorHtml+projectileHtml;
+}
+function combatWornArmor(profile){
+ const eq=profile.currentEquipment||{},armor=Array.isArray(profile.armor)?profile.armor:[];
+ const pieces=[];
+ for(const [slot,label] of Object.entries({torso:'Kropp',head:'Huvud',arms:'Armar',legs:'Ben'})){
+  const ref=slot==='torso'&&!Object.hasOwn(eq,'torso')?eq.body:eq[slot];
+  if(ref?.kind!=='armor'||!ref.itemId)continue;
+  const item=armor.find(a=>String(a?.equipId||a?.id||'')===String(ref.itemId));
+  if(item)pieces.push({slot,label,item})
+ }
+ return pieces
 }
 function combatTurnVitalPercent(current,maximum){
  const value=Number(current),max=Number(maximum);
@@ -7974,11 +7991,13 @@ function renderCombat(){
  let body=$('combatBody'),sub=$('combatSubtitle');if(!body)return;
  const magicScrollTop=body.querySelector('.combat-spell-catalog')?.scrollTop||0;
  if(combatSceneSelectionIsPreview()){
+  globalThis.aleaEld?.clear();
   const scene=combatSceneFromId(combatSelectedSceneId);
   if(!combatScenePreviewLoading&&combatScenePreviewSceneId!==String(scene.id))void loadCombatScenePreview(scene);
   renderCombatScenePreview(scene);return
  }
  if(!activeCombat){
+  globalThis.aleaEld?.clear();
   if(sub)sub.textContent='Ingen aktiv strid';
   combatantDetailCombatantId=null;
   body.innerHTML='<div class="combat-shell combat-shell-idle"><aside class="combat-panel combat-participants"><h3>Turordning</h3><div class="combat-participant-list"><div class="combat-target-note">Ingen aktiv strid.</div></div><div id="combatGmControls" class="combat-gm-controls hidden"></div></aside><div class="combat-empty"><h3>Ingen aktiv strid</h3><div class="combat-foundation-note">Välj en stridsscen. Tryck <b>Förbered</b> för att justera positioner och reserver före <b>Play</b>, som sedan slår initiativ.</div><div class="combat-quick-note"><b>Reset</b> återställer den aktiva striden till stridsscenens sparade startpositioner, terräng och grundvärden.</div></div></div>';
@@ -7986,6 +8005,7 @@ function renderCombat(){
  }
  if(sub)sub.textContent=activeCombat.name||'Aktiv strid';
  if(activeCombat.status==='completed'){
+  globalThis.aleaEld?.clear();
   const returnToAdventure=typeof window.aleaCloseEncounterReport==='function';
   const closeLabel=returnToAdventure?'Tillbaka till utforskning':'Stäng stridsvyn';
   const closeAction=returnToAdventure?'aleaCloseEncounterReport()':'closeCombat()';
@@ -8018,6 +8038,7 @@ function renderCombat(){
   if(nextSpellList)nextSpellList.scrollTop=magicScrollTop;
  }
  window.aleaLiveBoardRendered?.(combatants);
+ globalThis.aleaEld?.sync(body,activeCombat,combatants,combatLogRows,gm);
  renderCombatGmControls();
  requestAnimationFrame(()=>requestAnimationFrame(()=>{combatMapApplyView();combatPositionDiceLayer();combatAnimateCommittedMovement()}))
  void window.aleaRoundGallery?.activate?.(activeCombat,combatActiveActor());

@@ -8,6 +8,7 @@ export function adventureTacticalReadability(context={}){
  let started;
  const visible=actor=>actor && actor.status!=='removed' && (gm||actor.visible_to_players!==false);
  return {
+  get still(){return context.motion===0;},
   terrainKind,
   terrainOverlay(fields,g,planning){
    const now=performance.now();
