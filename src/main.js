@@ -1,3 +1,4 @@
+import '../features/combat/defeat-coin.js';
 import '../features/combat/stone-wall.js';
 import '../features/combat/eld.js';
 import '../features/chronicle/group-endings.js';

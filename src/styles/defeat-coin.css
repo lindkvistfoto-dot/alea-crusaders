@@ -1,0 +1,53 @@
+/* The board and next action never wait for this finite decorative layer. */
+.defeat-coin-fall,.defeat-coin-drop,.defeat-coin-spin{
+  transform-box:fill-box;
+  pointer-events:none;
+}
+.defeat-coin-fall{
+  transform-origin:50% 85%;
+  animation:alea-defeat-fall 650ms var(--defeat-age,0ms) cubic-bezier(.36,.03,.72,.95) both;
+}
+.defeat-coin-drop{
+  animation:alea-defeat-drop 650ms var(--defeat-age,0ms) cubic-bezier(.65,.02,.98,.85) both;
+}
+.defeat-coin-spin{
+  transform-origin:center;
+  animation:alea-defeat-spin 650ms var(--defeat-age,0ms) linear both;
+}
+.defeat-coin-wave{
+  fill:none;
+  stroke:#d89b53;
+  stroke-linejoin:round;
+  vector-effect:non-scaling-stroke;
+  opacity:0;
+  animation:alea-defeat-wave 245ms var(--defeat-age,0ms) ease-out both;
+}
+.defeat-coin-wave[data-ring="0"]{stroke-width:2.4;--wave-light:.9;animation-delay:calc(650ms + var(--defeat-age,0ms))}
+.defeat-coin-wave[data-ring="1"]{stroke-width:1.75;--wave-light:.68;animation-delay:calc(690ms + var(--defeat-age,0ms))}
+.defeat-coin-wave[data-ring="2"]{stroke-width:1.15;--wave-light:.46;animation-delay:calc(742ms + var(--defeat-age,0ms))}
+@keyframes alea-defeat-fall{
+  0% { transform:rotate(0) scaleY(1);opacity:1 }
+  65% { transform:rotate(-67deg) scaleY(.42);opacity:.86 }
+  88% { transform:rotate(-80deg) scaleY(.28);opacity:.55 }
+  100% { transform:rotate(-82deg) scaleY(.22);opacity:0 }
+}
+@keyframes alea-defeat-drop{
+  0%,32% { transform:translateY(-154%);opacity:0 }
+  45% { opacity:1 }
+  100% { transform:translateY(0);opacity:1 }
+}
+@keyframes alea-defeat-spin{
+  0%,32% { transform:scaleX(-.83) }
+  62% { transform:scaleX(.06) }
+  100% { transform:scaleX(1) }
+}
+@keyframes alea-defeat-wave{
+  0% { opacity:0 }
+  14% { opacity:var(--wave-light,.6) }
+  55% { opacity:calc(var(--wave-light,.6) * .32) }
+  62%,100% { opacity:0 }
+}
+@media (prefers-reduced-motion: reduce){
+  .defeat-coin-fall,.defeat-coin-wave{display:none}
+  .defeat-coin-drop,.defeat-coin-spin{animation:none}
+}
