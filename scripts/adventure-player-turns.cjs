@@ -82,17 +82,17 @@ async function page(role){
    if(op==='claim'){mail.result='running';return {...mail,visible:[a,b,c],owned:[a,b]};}
    if(op==='finish'){mail.result=args.ok&&rev>mail.start?'done':'failed';console.log('ACK',mail.result);return {};}
  }
- await p.evaluate(async ({f,role,spell})=>{
+ await p.evaluate(async ({f,role,spell,source})=>{
    const reveal=()=>{document.querySelector('#loginScreen').classList.add('hidden');document.querySelector('main').classList.remove('hidden');};
    reveal();
    new MutationObserver(()=>{if(document.querySelector('main').classList.contains('hidden'))reveal();}).observe(document.querySelector('main'),{attributes:true,attributeFilter:['class']});
-   supabaseSession={user:{id:f}};centralCampaignId=f;centralCampaignRole=role==='gm'?'gm':'player';chars=[];ruleSpells=[spell];
+   supabaseSession={user:{id:f}};centralCampaignId=f;centralCampaignRole=role==='gm'?'gm':'player';chars=[{_dbId:source,magicSchools:[{name:'Elementarmagi',fv:8}]}];ruleSpells=[spell];
    window.dbJson=window.mockDB;window.activeUser=()=>({id:f,admin:role==='gm'});
    window.combatUndoBeforeActorAction=undefined;window.combatUndoAfterTurnAdvanced=undefined;
    window.combatExpertRoll=async(label,fv,d)=>d.kind==='magic'?{success:true,outcome:'success',roll:5}:{success:false,outcome:'fail',roll:18};
    window.combatAwardSpellErf=async()=>null;
    await window.aleaEnterEmbeddedEncounter();
- },{f,role,spell});
+ },{f,role,spell,source:tables.combatants[0].source_id});
  console.log(role,await p.locator('[data-turn-status]').allTextContents());
  return p;
 }

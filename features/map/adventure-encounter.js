@@ -6,6 +6,10 @@ import {attackRefresh,readAttackBoard} from './attack-refresh.js';
 import {installPlayerTurns} from './adventure-player-turns.js';
 import {frameTrace} from './adventure-direct.js';
 import {encounterStream,liveTravel,liveDice} from './adventure-live.js';
+import {syncFire} from './salamander-fire.js';
+import {schoolRounds,firstTurns,expiring,playDepartures} from './elemental-rounds.js';
+import {trackArrivals} from './salamander-arrival.js';
+import {fireGrade,firePose,encounterLights} from './salamander.js';
 import {connectEncounterCamera} from './adventure-encounter-camera.js';
 import {adventureTacticalReadability} from './adventure-tactical-readability.js';
 import {figureTravel,landFigure} from './living-hex.js';
@@ -209,6 +213,7 @@ export function transitionMessage(message,retry){
   if(retry)show();else feedbackTimer=setTimeout(show,160);
 }
 function conceal(entry){
+  if(!entry.view.separateBoard)window.aleaKartakademin?.setFire?.(entry.view.map.id,true,null);
   entry.frame.hidden=true;entry.frame.inert=true;
   work.classList.remove('encounter-active','encounter-on-separate-map','encounter-report');
   work.style.removeProperty('--encounter-height');
@@ -222,6 +227,7 @@ function dispose(){
 }
 function reveal(entry){
   if(mounted!==entry || !entry.view.encounter)return;
+  if(!entry.view.separateBoard)window.aleaKartakademin?.setFire?.(entry.view.map.id,true,entry.fire||[]);
   entry.frame.hidden=false;entry.frame.inert=false;
   work.classList.add('encounter-active');
   work.classList.toggle('encounter-on-separate-map',Boolean(entry.view.separateBoard));
@@ -320,6 +326,11 @@ window.aleaAdventureEncounterContext=child=>{
   const battleMap=()=>view.separateBoard?.map||view.map;
   return {id,viewport,observeEncounter:view.observeEncounter,reportOpening:view.reportOpening,
     get separateBattle(){return Boolean(view.separateBoard);},
+    fire(lights){
+      if(mounted!==entry||view.separateBoard)return;
+      entry.fire=lights;
+      if(!frame.hidden)window.aleaKartakademin?.setFire?.(view.map.id,true,lights);
+    },
     get presented(){return !frame.hidden&&!frame.inert;},
     async confirm(...args){
       const available=()=>mounted===entry &&
@@ -393,6 +404,54 @@ export async function enterEmbeddedEncounter(){
   attachedEncounter=context.id;
   const art=window.aleaCombatPaperDollMap;
   let committedRoute,summonPoses=new Map(),summonPoseRequest;
+  let separateLighting,fire=[];
+  let arrivals=trackArrivals();
+  {
+    let playing,lastRound;
+    window.aleaElementals={
+      firstTurns,
+      duration(actor,action){
+        const source=action?.source_data;
+        if(!combatElementalSummonDefinition(source?.spell_name))return null;
+        if(action.result?.summon_rounds>0)return {rounds:action.result.summon_rounds};
+        const rule=ruleSpells.find(s=>s.id===source.spell_id||s.name===source.spell_name);
+        return schoolRounds(combatCharacterSource(actor),spellSchoolLabel(rule),source);
+      },
+      depart(round){
+        if(lastRound===round)return playing;
+        const active=()=>context.active&&context.presented&&activeCombat?.id===context.id&&
+          activeCombat.status==='active'&&activeCombat.round_number===round&&!document.hidden&&
+          context.motion!==0&&!matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if(!active())return;
+        const rows=expiring(combatants,round);
+        if(!rows.length)return;
+        lastRound=round;
+        const root=document.getElementById('combatBody');
+        playing=playDepartures(rows,root,active,row=>{
+          if(!fire.some(light=>light.id==='summon:'+row.id))return false;
+          syncFire(root,fire,context.motion,new Map([[row.id,{start:performance.now(),q:row.q,r:row.r}]]));
+          return true;
+        }).catch(error=>console.warn('Kunde inte visa elementarens avslut',error));
+        return playing;
+      }
+    };
+  }
+
+  window.aleaEncounterFire=body=>{
+    const visible=context.active?fire:[];
+    const cues=arrivals(combatants,visible,performance.now(),
+      context.active&&activeCombat?.status==='active'&&context.motion!==0&&!document.hidden);
+    syncFire(body,visible,context.motion,cues);
+  };
+  window.aleaEncounterLights=(rows,width)=>{
+    if(!context.active)return;
+    const lights=encounterLights(rows,width,summonPoses,context.gm,activeCombat?.round_number);
+    fire=lights;
+    if(context.separateBattle){
+      separateLighting??=window.aleaKartakademin?.battleLighting(context.map,context.gm);
+      separateLighting?.(lights);
+    }else context.fire?.(lights);
+  };
   let artRoster,sharedArt=new Map(),retryArtAt=0;
   function refreshArt(rows){
     if(!context.loadFigureArt)return;
@@ -418,7 +477,9 @@ export async function enterEmbeddedEncounter(){
     let figure;
     try {
       const pose=summonPoses.get(String(actor.id));
-      figure=(pose && art?.renderEncounterSummon?.(pose,w)) ||
+      figure=(pose && firePose(art?.renderEncounterSummon,pose,
+        actor.state?.summon_template_key==='eldsalamander_frammanad'?grid.xPitch:w,
+        fireGrade(actor.state?.summon_template_key,actor.state?.effect_grade))) ||
         (context.drawFigure?context.drawFigure(actor,w):art?.renderAdventureToken?.(actor,w));
       if(!pose&&actor.source_type==='npc'&&String(actor.source_instance_key||'').startsWith('summon:')&&
         (!figure||figure.includes('adventure-initials')))return classic;
@@ -832,6 +893,11 @@ export async function enterEmbeddedEncounter(){
   }
   window.renderCombatGmControls=()=>{
     turns.paint();
+    if(!context.gm&&window.aleaElementals&&activeCombat?.phase==='movement'){
+      const last=combatLogRows?.findLast(row=>['turn_end','turn_undo'].includes(row.event_type));
+      if(last?.event_type==='turn_end'&&last.details?.new_round&&last.round_number===activeCombat.round_number)
+        void window.aleaElementals.depart(last.round_number);
+    }
     presentOpening();
     if(activeCombat?.id===context.id)context.reportOpening?.(context.id,Boolean(pendingOpening()));
     document.getElementById('preparedBattleOpening')?.remove();
@@ -921,7 +987,7 @@ export async function enterEmbeddedEncounter(){
     resize.observe(document.getElementById('combatBody'));
     window.addEventListener('pagehide',()=>resize.disconnect(),{once:true});
   }
-  const suspend=()=>{progress?.stop();turns.stop();initiativeView.stop();readyForLive=false;stream?.stop();clearTimeout(refreshTimer);travel.clear();dice.clear();combatStopPlayerSync();combatHideInitiativeLegend();combatClearDiceTag();combatFadeInitiativeDice();document.getElementById('combatPage').classList.add('hidden');};
+  const suspend=()=>{arrivals=trackArrivals();syncFire(null,[]);progress?.stop();turns.stop();initiativeView.stop();readyForLive=false;stream?.stop();clearTimeout(refreshTimer);travel.clear();dice.clear();combatStopPlayerSync();combatHideInitiativeLegend();combatClearDiceTag();combatFadeInitiativeDice();document.getElementById('combatPage').classList.add('hidden');};
   const resume=async()=>{
     document.getElementById('combatPage').classList.remove('hidden');
     if(stream)await Promise.race([stream.start(),new Promise(resolve=>setTimeout(resolve,1200))]);
