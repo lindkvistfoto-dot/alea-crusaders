@@ -8,7 +8,7 @@ Avsluta drag går vidare i initiativordningen. Sista draget startar ordinarie ro
 
 Varje lyckad framkallning skapar en ny SLP från kampanjens aktiva elementarmall. Varje individ får eget ID, KP, PSY, position och egen tur. SL placerar nya figurer från reserven under Stridande. Framkallarens nuvarande ägare styr figuren. En publicerad standardpose används när den finns. Reservbilden är SLP-bilden i strid och besvärjelsens symbol under utforskning.
 
-För S×1 SR räknas en hel rond per effektgrad från första initiativronden efter kastet. En påbörjad kvarvarande rond följer med vid stridsslut. Okänd varaktighet hanteras av SL. I fri utforskning använder SL **Framkallade SLP → Räkna av tid** för förfluten speltid i kampanjen. Om kartans rundräkning används räknas dess rondbyten automatiskt. Ingen tid löper medan spelet står stilla.
+För S×1 SR räknas en rond per FV i besvärjelsen. Framkallningsronden räknas som rond 1. En påbörjad kvarvarande rond följer med vid stridsslut. Om besvärjelsen saknar giltigt FV stoppas framkallningen. I fri utforskning använder SL **Framkallade SLP → Räkna av tid** för förfluten speltid i kampanjen. Om kartans rundräkning används räknas dess rondbyten automatiskt. Ingen tid löper medan spelet står stilla.
 
 På gemensam karta stannar figuren på sin hex. Efter en separat strid återgår den till utforskningen, i första hand vid framkallaren om den saknar tidigare position. Finns ingen lämplig plats kan SL använda **Placera här**. På en ny separat stridskarta följer den med sin framkallare. Om grannhexarna är upptagna hamnar den i reserv. Under utforskning kan ägaren använda **Flytta en hex** och välja en synlig grannhex.
 
