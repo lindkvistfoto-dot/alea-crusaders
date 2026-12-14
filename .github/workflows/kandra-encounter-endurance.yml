@@ -37,6 +37,7 @@ jobs:
           if [[ "$GITHUB_EVENT_NAME" == push ]]; then
             case "$(head -n1 ops/latency/endurance-run.txt)" in
               mode=step28) profile=europe ;;
+              mode=step30) profile=stages ;;
               mode=step26) profile=short ;;
             esac
           elif [[ "$EUROPE" == true ]]; then
@@ -68,7 +69,8 @@ jobs:
         run: |
           set -euo pipefail
           mode=0
-          if [[ "$PROFILE" == short || "$PROFILE" == europe ]]; then mode=1; fi
+          if [[ "$PROFILE" == short || "$PROFILE" == europe || "$PROFILE" == stages ]]; then mode=1; fi
+          if [[ "$PROFILE" == stages ]]; then echo "KANDRA_STAGES=1" >> "$GITHUB_ENV"; fi
           echo "STEP26=$mode" >> "$GITHUB_ENV"
           echo "short=$mode" >> "$GITHUB_OUTPUT"
           echo "KANDRA_AUTH_FILE=$RUNNER_TEMP/encounter-credentials.json" >> "$GITHUB_ENV"
@@ -123,6 +125,9 @@ jobs:
             mkdir -p results
             db -f ops/latency/step26.sql | grep '^{' | jq -se 'map(select(type=="object" and .pairs==30)) | select(length==1) | .[0]' >results/database.json
           fi
+          if [[ "${KANDRA_STAGES:-0}" == 1 ]]; then
+            db -1 -c "set local kandra.step30_mode='install'" -f ops/latency/step30.sql
+          fi
       - name: Measure six player views
         run: |
           set -euo pipefail
@@ -136,6 +141,14 @@ jobs:
             exit 0
           fi
           FAULTS=1 ALEA_PROBE_COUNT=1000 SPACING=7200 node scripts/run-stability.cjs | tee "$RUNNER_TEMP/probe.log" | awk '/^FAIL|^renewed|^Board|^\{"results"/ || NR%50==1 {print;fflush()}'
+      - name: Restore and verify DEV movement functions
+        if: always() && needs.mode.outputs.profile == 'stages' && steps.fixture.outputs.owned == '1'
+        env:
+          PGURL: ${{ secrets.ALEA_DEVELOPMENT_DATABASE_URL }}
+        run: |
+          set -euo pipefail
+          db() { psql -XqAt "$PGURL" -v ON_ERROR_STOP=1 "$@"; }
+          db -1 -c "set local kandra.step30_mode='restore'" -f ops/latency/step30.sql
       - name: Preserve measurements even if a target was missed
         if: always()
         run: |
