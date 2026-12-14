@@ -1,5 +1,5 @@
 import {PGlite} from '@electric-sql/pglite';
-import {readFileSync} from 'node:fs';
+import {readFileSync,readdirSync} from 'node:fs';
 import {beforeAll,afterAll,beforeEach,it,expect} from 'vitest';
 const sql=name=>readFileSync(new URL('../supabase/migrations/'+name+'.sql',import.meta.url),'utf8');
 const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
@@ -55,7 +55,11 @@ beforeAll(async()=>{
  create function public.roll_prepared_adventure_opening_initiative(uuid,jsonb) returns void language plpgsql as $$
  begin if (select count(*) from jsonb_object_keys($2))<>2 then raise exception 'missing initiative';end if;end $$;
  `);
- const turns=sql('20261214063000_live_player_turns');await db.exec(turns.slice(turns.indexOf('-- A summon has no adventure_map_figures')));
+ const folder=new URL('../supabase/migrations/',import.meta.url);
+ const candidates=readdirSync(folder).filter(file=>file.endsWith('_live_player_turns.sql'));
+ expect(candidates).toHaveLength(1);
+ const turns=readFileSync(new URL(candidates[0],folder),'utf8');
+ await db.exec(turns.slice(turns.indexOf('-- A summon has no adventure_map_figures')));
 },30000);
 afterAll(()=>db.close());
 beforeEach(async()=>db.exec(`truncate private.adventure_turn_mail,combat_actions,private.adventure_summons,adventure_map_figures,adventure_hex_state,combat_log;
