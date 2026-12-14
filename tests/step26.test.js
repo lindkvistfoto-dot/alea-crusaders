@@ -14,7 +14,7 @@ describe('step 26',()=>{
     }
   });
   it('separates clocks and keeps the response independent of the last viewer',()=>{
-    expect(measure(input())).toMatchObject({dbToCueMs:140,lastMs:250,skewMs:50,savedMs:260,requestMs:241});
+    expect(measure(input())).toMatchObject({transactionMs:8000,dbToCueMs:140,lastMs:250,skewMs:50,savedMs:260,requestMs:241});
     const v=input(); v.transaction=8200;
     expect(measure(v).dbToCueMs).toBeNull();
     v.transaction=8000;v.frames[0][0].cueId='another';

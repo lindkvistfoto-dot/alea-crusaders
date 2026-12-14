@@ -1,3 +1,3 @@
 mode=step26
-2026-12-14 · DEV · Compare one-hex movement on the reviewed development merge only.
+2026-12-14 · Step 27 uses the same short six-player protocol. Observe DEV activity separately.
 Replace this file, including the mode line, for the next standard endurance run.

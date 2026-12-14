@@ -42,7 +42,8 @@ export function measure({arm,start,requestMs,frames,confirmed,transaction}){
   const offsets=pushed&&frames.every(([f])=>Number.isFinite(f.serverFrame))?
     frames.map(([f])=>f.serverFrame-f.frame).sort((a,b)=>a-b):[];
   const toTx=offsets.length===6&&dbMs!==null&&dbMs>=0?transaction-start-(offsets[2]+offsets[3])/2:null;
-  return {arm,requestMs,estimatedToTxMs:toTx,clockSpreadMs:offsets.length===6?offsets[5]-offsets[0]:null,
+  // Join server observations without exporting any identity or SQL text.
+  return {arm,requestMs,transactionMs:Number.isFinite(transaction)?transaction:null,estimatedToTxMs:toTx,clockSpreadMs:offsets.length===6?offsets[5]-offsets[0]:null,
     dbToCueMs:dbMs!==null&&dbMs>=0?dbMs:null,
     lastMs:clean?Math.max(...times):null,skewMs:clean?Math.max(...times)-Math.min(...times):null,
     savedMs:confirmed.every(Number.isFinite)?Math.max(...confirmed):null,
