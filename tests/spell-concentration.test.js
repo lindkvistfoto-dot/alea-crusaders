@@ -15,7 +15,7 @@ it('breaks a pending cast once on damage, respects visibility, and flags fumbles
     created_at timestamptz default now(),updated_at timestamptz);
    create table combat_log(id bigserial,combat_id uuid,campaign_id uuid,round_number int,phase text,
     actor_id uuid,event_type text,message text,details jsonb,player_visible boolean);
-   ${sql('20261214193000_live_spell_concentration_mishaps')}
+   ${sql('20261214192547_live_spell_concentration_mishaps')}
    insert into combat_instances values(gen_random_uuid(),gen_random_uuid(),3,'active');
    insert into combatants select gen_random_uuid(),id,campaign_id,10,6,'active',false from combat_instances;
    insert into combat_actions(combat_id,campaign_id,combatant_id,round_number,phase,action_type,slot_key,source_data)
@@ -67,7 +67,7 @@ it('installs only between fights and projects one loss to both combat and the ch
  const {prepareRounds}=await import('./fixtures/live-round-journey.mjs');
  const {turnDatabase,id}=await import('./fixtures/player-server.mjs');
  const db=await turnDatabase();
- const migration=sql('20261214193000_live_spell_concentration_mishaps');
+ const migration=sql('20261214192547_live_spell_concentration_mishaps');
  try{
   await db.exec('begin');
   await prepareRounds({db,sql,id,fight:id(1),player:id(2),gm:id(3),hero:id(5),pet:id(6),enemy:id(7)});
