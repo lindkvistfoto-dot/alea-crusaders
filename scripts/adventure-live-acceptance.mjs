@@ -125,7 +125,7 @@ export async function verifyLiveEncounter(browser,origin,probe=null){
         window.dbJson=async(path,options={})=>{
           if(!['rpc/share_adventure_roll','rpc/read_adventure_live','rpc/move_adventure_combatant',
             'rpc/adventure_player_turn','rpc/read_adventure_eldsalamander_poses','rpc/encounter_sync','rpc/kandra_sync_board','rpc/encounter_board','combatants','combat_instances','combat_log'].includes(path.split('?')[0]))return window.fixtureRead(path,options);
-          const r=await fetch(SUPABASE_URL+'/rest/v1/'+path,{method:options.method||'GET',
+          const r=await fetch(SUPABASE_URL+'/rest/v1/'+path,{method:options.method||'GET',signal:options.signal,
             headers:{...options.headers,apikey:SUPABASE_KEY,'x-client-info':'alea-adventure-combat',
               Authorization:'Bearer '+supabaseSession.access_token,'Content-Type':'application/json'},body:options.body});
           if(!r.ok)throw Object.assign(Error('DEV RPC '+r.status),{status:r.status});

@@ -194,3 +194,33 @@ it('discharges only requests that precede a successful render of this exact figh
   q.loaded(fight,q.begin());q.request();
   expect(q.rendered(fight)).toBe(false);
 });
+
+it.each(['match','newer','missing','dice','owner'])('checks a private move against ordered sync (%s)',async mode=>{
+  const read=vi.fn(async()=>({actors:[]}));
+  let current=view();
+  const d=boardDelivery(()=>current,read);
+  d.begin(null,10);
+  expect(read).toHaveBeenCalledOnce();
+  const event={revision:10,kind:mode==='dice'?'dice':'move'};
+  if(mode==='owner')current={key:'other'};
+  const sync={...batch,revision:mode==='newer'?11:10,events:mode==='missing'?[]:[event]};
+  let board;
+  expect(d.use(sync,()=>{board=d.take();})).toBe(mode==='match');
+  if(mode==='match')expect(await board).toEqual({actors:[]});
+  else expect(board).toBeUndefined();
+  expect(d.take()).toBeNull();
+});
+it.each(['recover','persist','deny','leave','overtaken'])('bounds retries of transient sync failures (%s)',async mode=>{
+  const f=await fixture(),err=Object.assign(Error('failed'),{status:mode==='deny'?403:503});
+  f.read.mockRejectedValueOnce(err);
+  if(mode==='persist')f.read.mockRejectedValueOnce(err);
+  wire.signal({revision:3,state:2});
+  await vi.advanceTimersByTimeAsync(32);
+  if(mode==='leave')f.stop();
+  if(mode==='overtaken')wire.signal({revision:4,state:3});
+  await vi.advanceTimersByTimeAsync(1100);
+  expect(f.read).toHaveBeenCalledTimes(['leave','deny'].includes(mode)?2:3);
+  expect(f.reload).toHaveBeenCalledTimes(['recover','overtaken'].includes(mode)?1:0);
+  if(mode==='recover')expect(f.read.mock.calls[2]).toEqual([2,null]);
+  f.stop();
+});

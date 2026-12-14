@@ -153,3 +153,20 @@ it.each([[true,20,48],[true,200,20],[false,20,200]])(
     stop();
   }
 );
+
+it('bridges an ordinary DEV outage without reading for another player',async()=>{
+  for(const changed of [false,true]){
+    let owner='a';
+    const read=vi.fn(async()=>({revision:1,state:1,events:[]}));
+    const stream=encounterStream({read,deliver:vi.fn(),reload:vi.fn(),available:()=>true,
+      token:()=>1,user:()=>owner,responsive:true});
+    await stream.start();
+    stream.offline();stream.online();
+    if(changed)owner='b';
+    await vi.advanceTimersByTimeAsync(350);
+    setup.status('SUBSCRIBED');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(read).toHaveBeenCalledTimes(changed?1:2);
+    stream.stop();
+  }
+});

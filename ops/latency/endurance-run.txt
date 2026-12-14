@@ -1,2 +1,4 @@
-2026-12-14 · Step 32 · Kandra DEV two-hour endurance after #1297 and #1299.
-Standard test with six players and GM, 1,000 events and scheduled fault recovery.
+mode=step26
+series=control39
+2026-12-14 · Kandra DEV steps 34–39 · short comparison only
+72 mixed events at 7.2 s, 2 × 10 close moves, six players and GM.

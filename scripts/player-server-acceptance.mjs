@@ -35,27 +35,38 @@ export async function serverGame(tables){
     async run(page){
       try{
         const p=await page('player');
+        const arm=frame=>frame.evaluate(()=>{
+          document.addEventListener('click',()=>{window.orderClick=performance.now();},{capture:true});
+        });
+        const elapsed=frame=>frame.evaluate(()=>Math.round(performance.now()-window.orderClick));
+        await arm(p);
         assert.equal(await p.evaluate(()=>window.ALEA_SUPABASE_CONFIG?.name),'development');
         const click=s=>p.locator(s).first().click({timeout:5000});
         await click('.combat-row-move');
         await p.waitForFunction(()=>combatSetMovementPreview(4,5,{render:false}),null,{timeout:6000});
         await click('.combat-row-move');
         await p.waitForFunction(()=>combatActiveActor()?.q===4&&aleaPlayerTurns.can(combatActiveActor()),null,{timeout:6000});
+        const moveReadyMs=await elapsed(p);
         await click('.combat-row-action');
         await p.locator('#turnOtherNote').fill('Vinkar',{timeout:5000});
         await click('[onclick^="aleaPlayerTurns.other"]');
         await p.waitForFunction(()=>combatActions.some(a=>a.result?.description==='Vinkar')&&aleaPlayerTurns.can(combatActiveActor()),null,{timeout:6000});
         await click('.combat-row-end');
         await p.waitForFunction(()=>combatActiveActor()?.name_snapshot==='B',null,{timeout:6000});
+        const endMs=await elapsed(p);
         const other=await page('other');
+        await arm(other);
         assert.equal(await other.locator('.combat-row-end').isEnabled(),true);
         await other.locator('.combat-row-end').first().click({timeout:5000});
         await other.waitForFunction(()=>combatActiveActor()?.name_snapshot==='Vakt',null,{timeout:6000});
+        const secondEndMs=await elapsed(other);
         assert.deepEqual(sent,['move','select','end','end']);
         assert.deepEqual(await read('select steps from walks'),[{steps:1}]);
         const gm=await page('gm');
         assert.equal(await gm.evaluate(()=>combatActiveActor()?.name_snapshot),'Vakt');
         assert.equal(await gm.evaluate(()=>combatants.find(a=>a.name_snapshot==='Lyra').q),4);
+        assert.ok([moveReadyMs,endMs,secondEndMs].every(x=>Number.isFinite(x)&&x>=0));
+        console.log('UI_METRICS '+JSON.stringify({moveReadyMs,endMs,secondEndMs}));
         console.log('PASS two players, late GM, single walk, orders',sent);
       }finally{await db.close();}
     }

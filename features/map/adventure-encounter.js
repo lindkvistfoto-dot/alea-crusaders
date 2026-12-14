@@ -574,7 +574,7 @@ export async function enterEmbeddedEncounter(){
   let confirmedRevision=0,lastMotion=0;
   // The host already owns the campaign map and gathering subscriptions.
   if(serverStep)window.aleaStepFrame=true;
-  const travel=liveTravel({reduced,motion:()=>context.motion,alignToCue:serverStep});
+  const travel=liveTravel({reduced,motion:()=>context.motion,alignToCue:serverStep||responsive});
   // A passage never sends a shared track. Only the player who submitted
   // this path can replay it, once, after the server confirms the endpoint.
   let pendingEarth=null;
@@ -880,7 +880,7 @@ export async function enterEmbeddedEncounter(){
       reports.board(false);reports.fail();clearTimeout(retryTimer);
       retryTimer=setTimeout(()=>{if(readyForLive&&context.active)refreshBoard();},Math.min(8000,500*2**Math.min(4,retries++)));
     };
-    let observedRevision,signalCount=0;
+    let observedRevision,moveRevision,signalCount=0;
     const boardParams=keys=>({f:context.id,campaign:field('campaign_id'),game:field('session_id'),
       board_map:field('map_id'),figures:keys,known:tags});
     const delivery=responsive?boardDelivery(()=>{
@@ -947,7 +947,10 @@ export async function enterEmbeddedEncounter(){
         try{
           const beforeReceipt=confirmedRevision,priorTurn=turns.revision;
           const args={f:context.id,after_revision:after,report:sent.report};
-          delivery?.begin(after!=null&&ahead>observedRevision&&!refreshTimer?ahead:null);
+          const canOverlap=after!=null&&!refreshTimer;
+          delivery?.begin(canOverlap&&ahead>observedRevision?ahead:null,
+            canOverlap&&moveRevision>after?moveRevision:null);
+          moveRevision=null;
           const batch=await (movement?movement.read(args):rpc('encounter_sync',args));
           if(epoch!==generation||!context.active||owner!==supabaseSession?.user?.id)return null;
           if(batch?.turns){
@@ -1065,6 +1068,8 @@ export async function enterEmbeddedEncounter(){
             lastMotion=Math.max(lastMotion,event.revision);
           }
           painted=travel.move(event.actor,event.data);
+          if(delivery&&painted&&source==='push'&&Number.isSafeInteger(event.revision))
+            moveRevision=Math.max(moveRevision??0,event.revision);
         }
         if(event.kind==='turn'&&event.data>=displayRound){
           preview.show(event,generation);

@@ -6,9 +6,13 @@ export function boardDelivery(view,read){
   function reset(){pending=offered=null;}
   return {
     reset,
-    begin(state){
+    begin(state,moveRevision=null){
       reset();
-      if(reading||!Number.isSafeInteger(state)||state<1)return;
+      if(reading)return;
+      // Private movement often arrives before postgres_changes. A move
+      // revision is not a state counter. Match the exact durable event.
+      if(Number.isSafeInteger(state)&&state>0)moveRevision=null;
+      else if(!Number.isSafeInteger(moveRevision)||moveRevision<1)return;
       const before=view();
       if(!before)return;
       // The sync may fail or the viewer may leave before this settles.
@@ -16,12 +20,16 @@ export function boardDelivery(view,read){
       const promise=read(before.params).then(value=>({value}),error=>({error}))
         .finally(()=>{reading=false;});
       reading=true;
-      pending={state,key:before.key,promise};
+      pending={state,moveRevision,key:before.key,promise};
     },
     use(batch,render){
       const request=pending;
       reset();
-      if(!request||!batch.turns||request.state!==batch.state||request.key!==view()?.key)return false;
+      if(!request||!batch.turns||request.key!==view()?.key)return false;
+      if(request.moveRevision==null){
+        if(request.state!==batch.state)return false;
+      }else if(batch.revision!==request.moveRevision||
+        !batch.events?.some(e=>e.kind==='move'&&e.revision===request.moveRevision))return false;
       offered=request;
       try{
         render();
