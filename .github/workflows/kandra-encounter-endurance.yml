@@ -4,11 +4,6 @@ on:
     branches: [development]
     paths: ['ops/latency/endurance-run.txt']
   workflow_dispatch:
-    inputs:
-      step26:
-        description: 'Short isolated SQL, REST and GM movement comparison instead of endurance'
-        type: boolean
-        default: false
 permissions:
   contents: read
 concurrency:
@@ -19,8 +14,6 @@ jobs:
     if: github.repository == 'lindkvistfoto-dot/alea-crusaders' && github.ref == 'refs/heads/development'
     runs-on: ubuntu-24.04
     timeout-minutes: 165
-    env:
-      STEP26: ${{ github.event_name == 'workflow_dispatch' && inputs.step26 && '1' || '0' }}
     defaults:
       run:
         shell: bash
@@ -32,6 +25,16 @@ jobs:
         with:
           node-version: 24
           cache: npm
+      - name: Select a short comparison only on an explicit marker push
+        id: mode
+        run: |
+          set -euo pipefail
+          mode=0
+          if [[ "$GITHUB_EVENT_NAME" == push && "$(head -n1 ops/latency/endurance-run.txt)" == 'mode=step26' ]]; then
+            mode=1
+          fi
+          echo "STEP26=$mode" >> "$GITHUB_ENV"
+          echo "short=$mode" >> "$GITHUB_OUTPUT"
       - name: Build trusted DEV client
         run: |
           set -euo pipefail
@@ -58,8 +61,10 @@ jobs:
           db() { psql -XqAt "$PGURL" -v ON_ERROR_STOP=1 "$@"; }
           db -c 'select kandra.assert_dev(kandra.campaign())'
           if [[ "$(db -c "select count(*) from public.campaigns where id=kandra.id('latency-campaign')")" == 0 ]]; then
-            db -f ops/latency/setup.sql -f ops/latency/verify.sql -f ops/latency/extra.sql
+            db -f ops/latency/setup.sql
             echo 'owned=1' >> "$GITHUB_OUTPUT"
+            db -f ops/latency/verify.sql -f ops/latency/extra.sql
+            echo 'extra=1' >> "$GITHUB_OUTPUT"
           elif [[ "$STEP26" == 1 ]]; then
             echo "An existing fixture must not be changed by this comparison." >&2
             exit 1
@@ -110,7 +115,7 @@ jobs:
           path: results/
           retention-days: 30
       - name: Remove completed endurance fixture or owned comparison fixture
-        if: always() && !cancelled() && (env.STEP26 == '0' || steps.fixture.outputs.owned == '1')
+        if: always() && !cancelled() && (steps.mode.outputs.short == '0' || steps.fixture.outputs.owned == '1')
         env:
           PGURL: ${{ secrets.ALEA_DEVELOPMENT_DATABASE_URL }}
         run: |
@@ -119,4 +124,4 @@ jobs:
             test -s results/summary.json || exit 0
             jq -e '.elapsed >= 7200000' results/summary.json >/dev/null
           fi
-          { echo 'begin;'; cat ops/latency/remove-extra.sql; tail -n +2 ops/latency/cleanup.sql; } | psql -XqAt "$PGURL" -v ON_ERROR_STOP=1
+          { echo 'begin;'; if [[ "$STEP26" == 0 || "${{ steps.fixture.outputs.extra }}" == 1 ]]; then cat ops/latency/remove-extra.sql; fi; tail -n +2 ops/latency/cleanup.sql; } | psql -XqAt "$PGURL" -v ON_ERROR_STOP=1
