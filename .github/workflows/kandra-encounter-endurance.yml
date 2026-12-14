@@ -25,6 +25,16 @@ jobs:
         with:
           node-version: 24
           cache: npm
+      - name: Select a short comparison only on an explicit marker push
+        id: mode
+        run: |
+          set -euo pipefail
+          mode=0
+          if [[ "$GITHUB_EVENT_NAME" == push && "$(head -n1 ops/latency/endurance-run.txt)" == 'mode=step26' ]]; then
+            mode=1
+          fi
+          echo "STEP26=$mode" >> "$GITHUB_ENV"
+          echo "short=$mode" >> "$GITHUB_OUTPUT"
       - name: Build trusted DEV client
         run: |
           set -euo pipefail
@@ -36,6 +46,7 @@ jobs:
           command -v psql || (sudo apt-get update && sudo apt-get install -y postgresql-client)
           sha256sum dist/assets/index-*.js
       - name: Verify isolated DEV fixture and resolve test identities
+        id: fixture
         env:
           PGURL: ${{ secrets.ALEA_DEVELOPMENT_DATABASE_URL }}
         run: |
@@ -50,13 +61,23 @@ jobs:
           db() { psql -XqAt "$PGURL" -v ON_ERROR_STOP=1 "$@"; }
           db -c 'select kandra.assert_dev(kandra.campaign())'
           if [[ "$(db -c "select count(*) from public.campaigns where id=kandra.id('latency-campaign')")" == 0 ]]; then
-            db -f ops/latency/setup.sql -f ops/latency/verify.sql -f ops/latency/extra.sql
+            db -f ops/latency/setup.sql
+            echo 'owned=1' >> "$GITHUB_OUTPUT"
+            db -f ops/latency/verify.sql -f ops/latency/extra.sql
+            echo 'extra=1' >> "$GITHUB_OUTPUT"
+          elif [[ "$STEP26" == 1 ]]; then
+            echo "An existing fixture must not be changed by this comparison." >&2
+            exit 1
           fi
           db -f ops/latency/verify-stability.sql -f ops/latency/verify-cached-access.sql >/dev/null
           db -c "select jsonb_object_agg(substr(name,11),decrypted_secret) from vault.decrypted_secrets where name in ('kandra-v1-sl','kandra-v1-magiker','kandra-v1-tjuv','kandra-v1-anka','kandra-v1-probe4','kandra-v1-probe5','kandra-v1-probe6')" > "$KANDRA_AUTH_FILE"
           jq -e 'length==7' "$KANDRA_AUTH_FILE" >/dev/null
           db -c "select count(*) as initial_damage_rows from public.combat_log where combat_id=kandra.id('latency-fight-v54') and phase='damage'"
-      - name: Run two hours with six players
+          if [[ "$STEP26" == 1 ]]; then
+            mkdir -p results
+            db -f ops/latency/step26.sql | grep '^{' | jq -se 'map(select(type=="object" and .pairs==30)) | select(length==1) | .[0]' >results/database.json
+          fi
+      - name: Measure six player views
         run: |
           set -euo pipefail
           mkdir -p results
@@ -64,6 +85,10 @@ jobs:
           pid=$!
           trap 'kill "$pid" || true' EXIT
           curl --retry 8 --retry-connrefused -fsS http://127.0.0.1:4173/ >/dev/null
+          if [[ "$STEP26" == 1 ]]; then
+            node scripts/run-stability.cjs --step26 | tee "$RUNNER_TEMP/probe.log"
+            exit 0
+          fi
           FAULTS=1 ALEA_PROBE_COUNT=1000 SPACING=7200 node scripts/run-stability.cjs | tee "$RUNNER_TEMP/probe.log" | awk '/^FAIL|^renewed|^Board|^\{"results"/ || NR%50==1 {print;fflush()}'
       - name: Preserve measurements even if a target was missed
         if: always()
@@ -75,6 +100,10 @@ jobs:
             grep '^{"results"' results/events.jsonl > results/summary.json || true
             if [[ -s results/summary.json ]]; then
               echo '### Kandra DEV' >> "$GITHUB_STEP_SUMMARY"
+              if [[ "$STEP26" == 1 ]]; then
+                jq -s '.' results/database.json results/summary.json | sed 's/^/    /' >> "$GITHUB_STEP_SUMMARY"
+                exit 0
+              fi
               jq '{results,traffic,errors,elapsed,failures:(.failures|length)}' results/summary.json | sed 's/^/    /' >> "$GITHUB_STEP_SUMMARY"
               python3 ops/latency/summarize.py results/events.jsonl | tee results/timing.txt
             fi
@@ -85,12 +114,14 @@ jobs:
           name: encounter-${{ github.sha }}
           path: results/
           retention-days: 30
-      - name: Remove only the disposable fixture after a complete run
-        if: always() && !cancelled()
+      - name: Remove completed endurance fixture or owned comparison fixture
+        if: always() && !cancelled() && (steps.mode.outputs.short == '0' || steps.fixture.outputs.owned == '1')
         env:
           PGURL: ${{ secrets.ALEA_DEVELOPMENT_DATABASE_URL }}
         run: |
           set -euo pipefail
-          test -s results/summary.json || exit 0
-          jq -e '.elapsed >= 7200000' results/summary.json >/dev/null
-          { echo 'begin;'; cat ops/latency/remove-extra.sql; tail -n +2 ops/latency/cleanup.sql; } | psql -XqAt "$PGURL" -v ON_ERROR_STOP=1
+          if [[ "$STEP26" == 0 ]]; then
+            test -s results/summary.json || exit 0
+            jq -e '.elapsed >= 7200000' results/summary.json >/dev/null
+          fi
+          { echo 'begin;'; if [[ "$STEP26" == 0 || "${{ steps.fixture.outputs.extra }}" == 1 ]]; then cat ops/latency/remove-extra.sql; fi; tail -n +2 ops/latency/cleanup.sql; } | psql -XqAt "$PGURL" -v ON_ERROR_STOP=1

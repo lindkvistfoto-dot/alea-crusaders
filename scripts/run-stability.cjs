@@ -47,7 +47,7 @@ async function run(){
     args:[...(process.env.HTTPS_PROXY?['--proxy-server='+process.env.HTTPS_PROXY,'--proxy-bypass-list=127.0.0.1;localhost']:[]),'--disable-background-timer-throttling','--disable-renderer-backgrounding','--disable-backgrounding-occluded-windows']});
   try{
 
-    const test=await import('./stability.mjs');
+    const test=process.argv.includes('--step26')?await import('./step26.mjs'):await import('./stability.mjs');
     await test.verifyLiveEncounter(browser,'http://127.0.0.1:4173',fixture);
   }finally{await browser.close();}
 }

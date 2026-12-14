@@ -1,2 +1,3 @@
-2026-12-13 · DEV only · Step 22 · Kandra load and endurance check after #1276–#1279 (5c4dd50).
-Change this marker deliberately to request a new run on a reviewed development merge.
+mode=step26
+2026-12-14 · DEV · Compare one-hex movement on the reviewed development merge only.
+Replace this file, including the mode line, for the next standard endurance run.
