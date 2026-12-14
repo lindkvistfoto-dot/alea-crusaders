@@ -439,6 +439,14 @@ export async function enterEmbeddedEncounter(){
   let roster=new Map(),stream,refreshTimer,readyForLive=false;
   const rpc=(name,body)=>original('rpc/'+name,{method:'POST',headers,body:JSON.stringify(body)});
   const turns=installPlayerTurns(context,rpc,{
+    serverTurns:true,
+    async syncCommitted(){
+      if(!readyForLive||!context.active||!context.presented||document.hidden||!context.gm||
+         activeCombat?.id!==context.id||combatMovementCommitting||combatDiceBusy||combatMovementPlan||
+         combatRoundClosePrompt||combatDefenseChoiceBusy||window.combatWeaponSwitchIsOpen?.()||!combatCanManage())return false;
+      const fight=await loadActiveCombat(context.id,{preserveSelectedTarget:true});
+      return context.active&&fight?.id===context.id;
+    },
     url:SUPABASE_URL,key:SUPABASE_KEY,token:()=>supabaseSession?.access_token||'',user:()=>supabaseSession?.user?.id
   });
   if(context.gm){
