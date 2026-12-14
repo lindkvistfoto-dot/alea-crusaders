@@ -2,15 +2,29 @@
 // Never return raw player, actor, session, event or campaign identifiers.
 import {spawnSync} from 'node:child_process';
 import {setTimeout as wait} from 'node:timers/promises';
+import {serverStages} from './step30.mjs';
 import {stats} from './encounter-latency.mjs';
 import {sendStep,measure} from './step26.mjs';
 import {savedPosition} from './encounter-position-probe.mjs';
 
 export function profile(short,marker){
   const [mode,series]=marker.split(/\r?\n/);
+  if(series==='series=matrix40'){
+    if(!short||mode!=='mode=step30')throw Error('Matrix requires the short staged job');
+    return 'matrix';
+  }
   if(series!=='series=control39')return short?'comparison':'endurance';
   if(!short||mode!=='mode=step26')throw Error('Control requires the short comparison job');
   return 'control';
+}
+
+// The same actor sees each predecessor twice, once in each half.
+// Keep turns last so the visible badge still closes each group of four.
+export function matrixAt(i){
+  const group=Math.floor(i/4);
+  const orders=[['dice','move','loss'],['loss','move','dice'],['move','dice','loss']];
+  const kind=orders[group%3][i%4]??'turn';
+  return {kind,firstActor:group%2===0,previous:i===0?null:i%4===0?'turn':orders[group%3][i%4-1]};
 }
 
 export function faultAt(i,control){
@@ -72,7 +86,8 @@ export async function movementDetail(gm,players,{start,move,requestMs}){
     confirmedBoard(players,{start,move})
   ]);
   const {estimatedToTxMs,clockSpreadMs,dbToCueMs,savedMs}=measure({start,requestMs,frames,confirmed,transaction});
-  return {estimatedToTxMs,clockSpreadMs,dbToCueMs,savedMs};
+  return {estimatedToTxMs,clockSpreadMs,dbToCueMs,savedMs,
+    ...(process.env.KANDRA_STAGES==='1'?{transactionMs:transaction,stages:serverStages(move._k30)}:{})};
 }
 
 // Same GM write and six listeners, interleaved with two matched blocks.

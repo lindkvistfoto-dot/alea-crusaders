@@ -33,10 +33,10 @@ begin
    if md5(original)<>f.fingerprint or not p.prosecdef or p.proconfig is distinct from array['search_path=""']
       or p.proowner<>current_user::regrole then raise exception 'Unexpected DEV function version or security settings';end if;
    candidate=original;
-   -- Each addition is removable byte for byte. Only the assigned disposable actor is measured.
+   -- Each addition is removable byte for byte. Only the two disposable actors can return timings.
    for patch in select * from (values
     (1,' v_actor record;', $s$
- k30 boolean:=p_combatant_id=@actor@::uuid;
+ k30 boolean:=p_combatant_id in (@actor@::uuid,@second@::uuid);
  k30_t timestamptz; k30_hex interval:=interval '0'; k30_write interval:=interval '0';
 $s$),
     (1,'  v_cost:=private.icarus_step', $s$  if k30 then k30_t=clock_timestamp();end if;
@@ -54,7 +54,7 @@ $s$),
  end if;
 $s$),
     (2,' c public.combatants;', $s$
- k30 boolean:=p_combatant_id=@actor@::uuid;
+ k30 boolean:=p_combatant_id in (@actor@::uuid,@second@::uuid);
  k30_start timestamptz; k30_board timestamptz; k30_core timestamptz; k30_sync timestamptz;
  k30_visible timestamptz; k30_send timestamptz; k30_stop timestamptz; k30_parts jsonb;
 $s$),
@@ -90,7 +90,7 @@ $s$),
 $s$)
    ) edits(layer,anchor,extra) where layer=f.layer loop
      if cardinality(string_to_array(candidate,patch.anchor))<>2 then raise exception 'Step 30 marker mismatch';end if;
-     candidate=replace(candidate,patch.anchor,'/*K30*/'||replace(patch.extra,'@actor@',quote_literal(actor))||'/*END30*/'||patch.anchor);
+     candidate=replace(candidate,patch.anchor,'/*K30*/'||replace(replace(patch.extra,'@actor@',quote_literal(actor)),'@second@',quote_literal(kandra.id('latency-2')))||'/*END30*/'||patch.anchor);
    end loop;
    if regexp_replace(candidate,marker,'','g')<>original then raise exception 'Invalid reversible probe';end if;
    if mode='install' and p.prosrc<>original then raise exception 'Probe already installed';end if;

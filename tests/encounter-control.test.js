@@ -43,3 +43,23 @@ it('measures the visible badge, and rejects ambiguous clock estimates',()=>{
   expect(deliveryTiming({sample,start:100}).serverToFrame).toBeNull();
   expect(phaseStats([{lastMs:null},{lastMs:412}]).lastMs).toMatchObject({n:1,p95:412});
 });
+
+it('balances the predecessor for each actor and half without changing the last turn',async()=>{
+  const {matrixAt}=await import('../scripts/encounter-control.mjs');
+  const marker='mode=step30\nseries=matrix40\n';
+  expect(profile(true,marker)).toBe('matrix');
+  expect(()=>profile(false,marker)).toThrow();
+  expect(()=>profile(true,marker.replace('30','26'))).toThrow();
+  const events=Array.from({length:48},(_,i)=>matrixAt(i));
+  for(const [i,e] of events.entries()){
+    if(i>0)expect(e.previous).toBe(events[i-1].kind);
+    if(i%4===3)expect(e.kind).toBe('turn');
+    expect(e.firstActor).toBe(i%8<4);
+  }
+  for(const half of [events.slice(0,24),events.slice(24)]){
+    for(const a of [true,false]){
+      const moves=half.filter(e=>e.firstActor===a&&e.kind==='move');
+      expect(moves.map(e=>e.previous).sort()).toEqual(['dice','loss','turn']);
+    }
+  }
+});
