@@ -6,7 +6,7 @@ const same=(a,b)=>a&&b&&a[0]===b[0]&&a[1]===b[1];
 
 // Keep the animation on the same timeline when the authoritative board
 // replaces its SVG halfway through a move. Never interpolate a missing leg.
-export function liveTravel({now=()=>performance.now(),reduced=()=>false,motion}){
+export function liveTravel({now=()=>performance.now(),reduced=()=>false,motion,alignToCue=false}){
   const tracks=new Map();
   let anchors=new Map(),grid;
   function paint(id){
@@ -20,8 +20,14 @@ export function liveTravel({now=()=>performance.now(),reduced=()=>false,motion})
     const settled=same(base.cell,track.cells.at(-1));
     if(elapsed>=track.duration&&settled){tracks.delete(id);return;}
     track.token=base.token;track.drawn=track.cells.length;
+    // The opted-in step starts on receipt of the authorised cue, including
+    // when it arrives between paints. Never backdate it to the input event.
+    if(track.quickStart)frames[0].easing='ease-out';
     const animation=base.token.animate(frames,{duration:track.duration,easing:'linear',fill:settled?'none':'forwards'});
-    track.animation=animation;animation.currentTime=Math.max(0,elapsed);
+    track.animation=animation;
+    if(track.quickStart&&animation.timeline===base.token.ownerDocument?.timeline&&
+       Number.isFinite(animation.timeline?.currentTime))animation.startTime=track.start;
+    else animation.currentTime=Math.max(0,elapsed);
     animation.finished.then(()=>{
       if(track.animation!==animation||tracks.get(id)!==track)return;
       const face=base.token.querySelector('[data-face]');
@@ -48,7 +54,7 @@ export function liveTravel({now=()=>performance.now(),reduced=()=>false,motion})
       if(!t&&!same(base.cell,cells[0]))return false;
       if(!t||now()>=t.start+t.duration){
         t?.animation?.cancel();
-        t={start:now(),duration:0,cells:[cells[0]],times:[0]};
+        t={start:now(),duration:0,cells:[cells[0]],times:[0],quickStart:alignToCue&&cells.length<=3};
         tracks.set(id,t);
       }
       const {step}=figureTravel(cells,motion());
@@ -63,43 +69,69 @@ export function liveTravel({now=()=>performance.now(),reduced=()=>false,motion})
 
 // Private cues can paint immediately. The ordered reader reconciles missed
 // events and board state and skips history when first joining a fight.
-export function liveReader({read,deliver,reload,available,ready=()=>true}){
+export function liveReader({read,deliver,reload,available,ready=()=>true,canRetry=()=>true,prepareMove}){
   const gate=cueGate(deliver);
-  let generation=0,cursor=null,state=null,busy=false,again=false,started=false;
-  async function refresh(){
+  let generation=0,cursor=null,state=null,busy=false,again=false,started=false,retry,moveRevision=null;
+  async function refresh(recovering=false){
     if(!started||!available())return;
     if(busy){again=true;return;}
+    clearTimeout(retry);
     const current=generation;
     busy=true;
     try{
       do{
         again=false;
+        const move=moveRevision;
+        moveRevision=null;
+        const early=move!==null&&move>cursor?prepareMove?.():null;
         const batch=await read(cursor);
         if(current!==generation||!available()||!batch)return;
         if(cursor!==null&&!ready())return;
         if(cursor!==null){
           for(const event of batch.events)gate.accept(event,'read');
-          if(state!==batch.state)reload();
+          if(state!==batch.state){
+            // A private cue is not proof of movement. The ordered response
+            // must include the same visible movement at the exact revision.
+            if(early&&batch.revision===move&&batch.events.some(e=>e.kind==='move'&&e.revision===move))reload(early);
+            else reload();
+          }
         }
         cursor=batch.revision;state=batch.state;gate.commit(cursor);
       }while(again);
-    }catch(error){console.warn('Stridens direktsynk försöker igen',error);}
+    }catch(error){
+      console.warn('Stridens direktsynk försöker igen',error);
+      if(current===generation&&cursor!==null&&!recovering&&
+         (error?.name==='TimeoutError'||error instanceof TypeError||error?.status===503)){
+        retry=setTimeout(()=>{
+          if(current===generation&&started&&available()&&ready()&&canRetry()&&!busy)void refresh(true);
+        },350);
+      }
+    }
     finally{if(current===generation)busy=false;}
   }
-  return {refresh,push(event){
+  return {refresh,get reading(){return busy;},push(event){
       if(!started||!available())return;
       if(event.kind==='dice'||event.kind==='move'){
         if(gate.needsRead(event.previous)){void refresh();return;}
-        gate.accept(event,'push');
+        if(gate.accept(event,'push')&&event.kind==='move')
+          moveRevision=Math.max(moveRevision??0,event.revision);
       }else if(event.kind==='loss'||event.kind==='turn')deliver(event,'push');
       // Keep authoritative state moving even if the change subscription fails.
       if(event.kind!=='dice')void refresh();
     },start(){started=true;return refresh();},
-    stop(){gate.reset();generation++;started=busy=again=false;cursor=state=null;}};
+    stop(){clearTimeout(retry);moveRevision=null;gate.reset();generation++;started=busy=again=false;cursor=state=null;}};
 }
 
-export function encounterStream({id,read,deliver,reload,available,token,url,key,user,status,ready,turn}){
-  const reader=liveReader({read,deliver,reload,available,ready});
+export function encounterStream({id,read,deliver,reload,available,token,url,key,user,status,ready,turn,prepareMove}){
+  let owner,bridge,session=0,running=false,offline=false,subscribed=false;
+  const current=()=>running&&owner&&owner===user?.()&&token();
+  const reader=liveReader({read,deliver,reload,available,ready,prepareMove,canRetry:current});
+  function cancelBridge(){session++;clearTimeout(bridge);}
+  function channelStatus(value){
+    subscribed=value==='SUBSCRIBED';
+    if(subscribed)cancelBridge();
+    status?.(value);
+  }
   const socket=createMapRealtime({
     getCampaign:()=>id,getToken:token,isAuthenticated:()=>Boolean(token()),
     supabaseUrl:url,publishableKey:key,signalTable:'adventure_live_signals',scopeColumn:'encounter_id',
@@ -107,18 +139,35 @@ export function encounterStream({id,read,deliver,reload,available,token,url,key,
   });
   let timer,close;
   return {
+    offline(){
+      if(!running)return;
+      cancelBridge();offline=true;subscribed=false;
+    },
+    online(){
+      if(!running||!offline)return;
+      offline=false;
+      const serial=session,until=Date.now()+5000;
+      let budget=12;
+      async function check(){
+        if(serial!==session||!current()||subscribed||socket.connected()||!available()||Date.now()>=until)return;
+        if(!reader.reading)await reader.refresh();
+        if(serial===session&&--budget>0)bridge=setTimeout(check,180);
+      }
+      bridge=setTimeout(check,350);
+    },
     async start(){
+      cancelBridge();offline=false;subscribed=false;owner=user?.();running=true;
       clearInterval(timer);
       timer=setInterval(reader.refresh,5000);
       close?.();
       if(user?.()&&token())try{
-        close=directChannel({url,key,token,user,id,status,turn,receive:reader.push,reconcile:reader.refresh});
+        close=directChannel({url,key,token,user,id,status:channelStatus,turn,receive:reader.push,reconcile:reader.refresh});
       }catch{status?.('FALLBACK');}
       socket.start();
       await reader.start();
     },
     refresh:reader.refresh,
-    stop(){clearInterval(timer);close?.();close=null;socket.stop();reader.stop();}
+    stop(){cancelBridge();running=false;clearInterval(timer);close?.();close=null;socket.stop();reader.stop();}
   };
 }
 

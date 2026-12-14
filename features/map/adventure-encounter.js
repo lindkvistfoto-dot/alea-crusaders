@@ -510,9 +510,9 @@ export async function enterEmbeddedEncounter(){
        Number(activeCombat.round_number)===round)combatRefreshInitiativeSidebar();
   });
   const initiativeView=roundPresentation(reduced,refreshSidebar);
-  const travel=liveTravel({reduced,motion:()=>context.motion});
+  const travel=liveTravel({reduced,motion:()=>context.motion,alignToCue:true});
   const dice=liveDice(document.getElementById('combatDiceLayer'),reduced);
-  let roster=new Map(),stream,refreshTimer,preview,readyForLive=false;
+  let roster=new Map(),stream,refreshTimer,preview,readyForLive=false,viewEpoch=0;
   const rpc=(name,body)=>original('rpc/'+name,{method:'POST',headers,body:JSON.stringify(body)});
   const samples=[];
   const measure=(kind,ms)=>{
@@ -647,7 +647,29 @@ export async function enterEmbeddedEncounter(){
         }
       }
     };
+    // LIVE has separate filtered REST reads. Overlap only the first one,
+    // leaving the roster, log and action filters on their ordinary path.
+    let moveRead=false;
+    const moveScope=()=>readyForLive&&context.active&&context.presented&&!document.hidden&&
+      !combatPlayerSyncBusy&&!refreshTimer&&activeCombat?.id===context.id&&
+      performance.now()-lastReload>=1000&&supabaseSession?.user?.id;
     stream=encounterStream({
+      prepareMove(){
+        const owner=moveScope(),epoch=viewEpoch,campaign=centralCampaignId;
+        if(!owner||!campaign||moveRead)return;
+        moveRead=true;
+        const rows=dbJson('combat_instances?campaign_id=eq.'+encodeURIComponent(campaign)+
+          '&status=in.(setup,active,paused)&select=*&order=updated_at.desc&limit=1')
+          .catch(()=>null).finally(()=>{moveRead=false;});
+        return async()=>{
+          const fight=(await rows)?.[0];
+          if(epoch!==viewEpoch||!context.active||!context.presented||!readyForLive||
+             document.hidden||owner!==supabaseSession?.user?.id||campaign!==centralCampaignId)return false;
+          if(fight?.id!==context.id||fight.campaign_id!==campaign||fight.status!=='active')return null;
+          void context.observeEncounter?.({id:fight.id,status:fight.status,updated_at:fight.updated_at});
+          return fight;
+        };
+      },
       id:context.id,url:SUPABASE_URL,key:SUPABASE_KEY,token:()=>supabaseSession?.access_token||'',
       user:()=>supabaseSession?.user?.id,status:trace.status,turn:turns.refresh,ready:()=>readyForLive,
       available:()=>context.active&&!document.hidden,
@@ -677,12 +699,18 @@ export async function enterEmbeddedEncounter(){
         if(painted)trace.record(event,source,at);
         return painted;
       },
-      reload(){
+      reload(early){
         void turns.refresh();
+        if(early&&moveScope()){
+          lastReload=performance.now();
+          void combatPollPlayerView(true,early);
+          return;
+        }
         clearTimeout(refreshTimer);
         // Combine bursts without postponing reconciliation indefinitely.
         const wait=Math.max(65,lastReload+1000-performance.now());
         refreshTimer=setTimeout(()=>{
+          refreshTimer=null;
           if(!readyForLive||!context.active)return;
           lastReload=performance.now();
           void combatPollPlayerView(true);
@@ -690,10 +718,12 @@ export async function enterEmbeddedEncounter(){
       }
     });
     document.addEventListener('visibilitychange',()=>{
-      if(document.hidden){dice.clear();travel.clear();}
+      if(document.hidden){viewEpoch++;dice.clear();travel.clear();}
       else if(readyForLive){void stream.refresh();void combatPollPlayerView(true);}
     });
-    window.addEventListener('pagehide',()=>{preview.clear();stream.stop();travel.clear();dice.clear();clearTimeout(refreshTimer);});
+    window.addEventListener('offline',()=>{viewEpoch++;stream.offline();});
+    window.addEventListener('online',()=>stream.online());
+    window.addEventListener('pagehide',()=>{viewEpoch++;preview.clear();stream.stop();travel.clear();dice.clear();clearTimeout(refreshTimer);});
   }
   // Only SL can commit tactical movement. Do not fetch or expose unfiltered
   // floor layouts or solid objects to players sitting in the encounter.
@@ -984,7 +1014,7 @@ export async function enterEmbeddedEncounter(){
     resize.observe(document.getElementById('combatBody'));
     window.addEventListener('pagehide',()=>resize.disconnect(),{once:true});
   }
-  const suspend=()=>{preview?.clear();arrivals=trackArrivals();syncFire(null,[]);progress?.stop();turns.stop();initiativeView.stop();readyForLive=false;stream?.stop();clearTimeout(refreshTimer);travel.clear();dice.clear();combatStopPlayerSync();combatHideInitiativeLegend();combatClearDiceTag();combatFadeInitiativeDice();document.getElementById('combatPage').classList.add('hidden');};
+  const suspend=()=>{viewEpoch++;preview?.clear();arrivals=trackArrivals();syncFire(null,[]);progress?.stop();turns.stop();initiativeView.stop();readyForLive=false;stream?.stop();clearTimeout(refreshTimer);refreshTimer=null;travel.clear();dice.clear();combatStopPlayerSync();combatHideInitiativeLegend();combatClearDiceTag();combatFadeInitiativeDice();document.getElementById('combatPage').classList.add('hidden');};
   const resume=async()=>{
     document.getElementById('combatPage').classList.remove('hidden');
     if(stream)await Promise.race([stream.start(),new Promise(resolve=>setTimeout(resolve,1200))]);

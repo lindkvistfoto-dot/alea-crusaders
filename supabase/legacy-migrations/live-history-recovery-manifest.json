@@ -86,7 +86,8 @@
   "20261214115747_live_shared_vitals_initiative.sql",
   "20261214122538_live_combat_decisions.sql",
   "20261214130637_live_salamander_rounds.sql",
-  "20261214192547_live_spell_concentration_mishaps.sql"
+  "20261214192547_live_spell_concentration_mishaps.sql",
+  "20261214201544_live_motion_and_cue_plans.sql"
  ],
  "historical_migrations": [
   {
