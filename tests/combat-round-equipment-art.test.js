@@ -17,7 +17,7 @@ const ruleWeapons=[
  {id:'axe',category:'thrown',name:'Kastyxa',projectile_key:'throwing_axe',image_path:'weapon/axe.webp'}
 ];
 const shields=[{id:'shield',name:'Rundsköld',image_path:'shield/round.webp'}];
-const armorTypes=[{id:'leather',name:'Nitläder',image_torso_path:'armor/torso/leather.webp',image_path:'armor/old.webp'}];
+const armorTypes=[{id:'leather',name:'Nitläder',image_torso_path:'armor/torso/leather.webp',image_arms_path:'armor/arms/leather.webp',image_path:'armor/old.webp'}];
 const ammo=[
  {projectile_key:'arrow',name:'Pilar',image_path:'projectile/arrow.webp'},
  {projectile_key:'bolt',name:'Skäktor',image_path:'projectile/bolt.webp'},
@@ -57,6 +57,17 @@ describe('Rundans utrustning använder riktiga masterbilder',()=>{
   expect(render()).not.toContain('shield/round.webp');
   action.status='cancelled';
   expect(render()).toContain('shield/round.webp');
+ });
+ it('never presents stored armor as worn and uses the covered body part for the image',()=>{
+  const {combatant,render}=setup();
+  const eq=combatant.profile.currentEquipment;
+  eq.torso=null;
+  expect(render()).not.toContain('Nitläder');
+  expect(render()).not.toContain('armor/torso/leather.webp');
+  eq.arms=ref('armor','leather');
+  expect(render()).toContain('armor/arms/leather.webp');
+  expect(render()).toContain('Armar · Nitläder');
+  expect(render()).not.toContain('armor/torso/leather.webp');
  });
  it('shows equipped sword, shield and the chest/torso illustration instead of generic SVG icons',()=>{
   const {combatant,render}=setup();
