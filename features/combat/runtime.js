@@ -1299,9 +1299,9 @@ function combatActionDefinition(action){
   COMBAT_PRIMARY_ACTIONS.find(item=>item.type===action.action_type)||null
 }
 function combatCanChoosePrimaryAction(combatant){
- return combatCanManage()&&combatIsActiveTurn(combatant)&&!combatCannotAct(combatant)&&activeCombat?.status==='active'
+ return (combatCanManage()||globalThis.aleaPlayerTurns?.can(combatant))&&combatIsActiveTurn(combatant)&&!combatCannotAct(combatant)&&activeCombat?.status==='active'
 }
-async function chooseCombatPrimaryAction(combatantId,actionKey){
+async function chooseCombatPrimaryAction(combatantId,actionKey,{remote=false}={}){
  const combatant=combatants.find(row=>String(row.id)===String(combatantId));
  const def=COMBAT_PRIMARY_ACTIONS.find(item=>item.key===actionKey);
  if(!combatant||!def||def.automatic||def.reactive||!combatCanChoosePrimaryAction(combatant)||window.combatWeaponSwitchIsOpen?.())return;
@@ -1343,7 +1343,7 @@ async function chooseCombatPrimaryAction(combatantId,actionKey){
    await dbJson('combat_actions',{method:'POST',headers:{'Prefer':'return=minimal'},body:JSON.stringify(body)})
   }
   await loadActiveCombat(null,{preserveSelectedTarget:def.type==='attack'});
-  if(def.key==='weapon_switch'){
+  if(def.key==='weapon_switch'&&!remote){
    const refreshed=combatants.find(row=>String(row.id)===String(combatant.id)),reserved=combatChosenAction(refreshed);
    if(!refreshed||!reserved||reserved.source_data?.action_key!=='weapon_switch'||!await window.aleaBeginCombatWeaponSwitch?.(refreshed,reserved))throw new Error('Utrustningspanelen kunde inte öppnas för den aktiva rollpersonen.')
   }
@@ -2958,8 +2958,8 @@ function combatActionChooserHtml(combatant){
   const active=combatants.find(row=>String(row.id)===String(activeCombat?.active_actor_id||''));
   return '<div class="combat-action-box waiting"><b>Inte den här kombatantens tur</b><span>Aktuell tur: '+escAttr(active?.name_snapshot||'—')+'</span></div>'
  }
- if(!combatCanManage()){
-  return '<div class="combat-action-box waiting"><b>Din tur</b><span>Actionval hanteras av SL i den här utvecklingsversionen.</span></div>'
+ if(!combatCanManage()&&!globalThis.aleaPlayerTurns?.can(combatant)){
+  return '<div class="combat-action-box waiting"><b>Aktuell tur</b><span>Inväntar handling.</span></div>'
  }
  if(combatMovementHasUsedMoreThanHalf(combatant)){
   return '<div class="combat-action-box waiting full-move"><b>Full förflyttning</b><span>Mer än halva förflyttningsförmågan är använd. Actionen är förbrukad och resten av turen avvaktas.</span></div>'
@@ -3094,7 +3094,7 @@ function combatTurnOrderIds(){
   .map(row=>String(row.id))
 }
 function combatCanEndTurn(combatant){
- return !!combatant&&combatCanManage()&&combatIsActiveTurn(combatant)&&activeCombat?.status==='active'&&(!combatIsMovementPlanning(combatant)||combatCannotMove(combatant))&&!combatPendingParryOpportunity()&&!combatPendingAntimagic()
+ return !!combatant&&(combatCanManage()||globalThis.aleaPlayerTurns?.can(combatant))&&combatIsActiveTurn(combatant)&&activeCombat?.status==='active'&&(!combatIsMovementPlanning(combatant)||combatCannotMove(combatant))&&!combatPendingParryOpportunity()&&!combatPendingAntimagic()
 }
 let combatRoundClosePrompt=false;
 async function endCombatTurn(event,combatantId){
@@ -3204,7 +3204,7 @@ async function loadActiveCombat(combatId=null,{preserveSelectedTarget=false}={})
    await combatLoadAmmoSpends();
    await combatExpireElapsedEffects();
    const selectedTargetStillExists=selectedTargetBeforeLoad==null||combatants.some(row=>String(row.id)===String(selectedTargetBeforeLoad));
-   if(combatGmPlacementId&&!combatants.some(row=>String(row.id)===String(combatGmPlacementId)))combatGmPlacementId=null;
+   if(combatGmPlacementId&&!combatants.some(row=>String(row.id)===String(combatGmPlacementId)&&!row.state?.summon_dismissed))combatGmPlacementId=null;
    combatSelectedTargetId=preserveSelectedTarget&&selectedTargetStillExists?selectedTargetBeforeLoad:(activeCombat.active_actor_id||null);
    if(combatMovementPlan&&String(combatMovementPlan.combatantId)!==String(activeCombat.active_actor_id||''))combatMovementPlan=null;
    if(combatActionMenuId&&String(combatActionMenuId)!==String(activeCombat.active_actor_id||''))combatCloseRowActionMenu();
@@ -3439,7 +3439,7 @@ function combatIsMovementPlanning(combatant){
  return !!combatant&&String(combatMovementPlan?.combatantId||'')===String(combatant.id)
 }
 function combatCanPlanMovement(combatant){
- return !!combatant&&combatCanManage()&&combatIsActiveTurn(combatant)&&activeCombat?.status==='active'&&activeCombat?.phase==='movement'&&!combatCannotMove(combatant)&&combatMovementBudget(combatant)>0
+ return !!combatant&&(combatCanManage()||globalThis.aleaPlayerTurns?.can(combatant))&&combatIsActiveTurn(combatant)&&activeCombat?.status==='active'&&activeCombat?.phase==='movement'&&!combatCannotMove(combatant)&&combatMovementBudget(combatant)>0
 }
 function combatMovementOccupied(combatant,q,r,facing=combatFootprintFacing(combatant)){
  const proposal={...combatant,q,r,state:{...(combatant?.state||{}),footprint:{shape:combatFootprintShape(combatant),facing}}};
@@ -4618,12 +4618,12 @@ async function combatCastManualSpell(actor,action,target=null){
    (rolled.success?(result.blocked_by_beskyddare?' · Beskyddare stoppar magin':healing?' · inväntar läkning i resultatkortet':' · SL avgör effekten'):' · ingen automatisk effekt'),
   details:result,player_visible:true
  })});
- // One summoned template per action is supported today. Never silently create
- // only one creature for an artifact explicitly configured with multiplier > 1.
+ // Each successful summon gets its own NPC instance and figure.
  if(result.success&&!result.blocked_by_beskyddare&&
   combatElementalSummonDefinition(spellName)){
   action.status='resolved';action.result=result;
-  await combatCreateElementalFromSpell(action.id,{skipReload:true,silent:true});
+  const created=await combatCreateElementalFromSpell(action.id,{skipReload:true,silent:true});
+  if(!created&&globalThis.aleaPlayerTurns)alert('Kastet lyckades men varelsen kunde inte skapas. Kontrollera SLP-mallen under Stridande.');
  }
  await loadActiveCombat(null,{preserveSelectedTarget:true})
 }
@@ -5597,24 +5597,26 @@ function combatObserveIndicatorRows(instance,actors,rows,gm,previous=null){
   ?new Set(instance.initiative.order.map(String)):null;
  const damage=new Map(),finished=new Set(),floats=new Map(),batch=new Set();
  const seen=new Set(same?previous.seen:[]);
+ const previewed=new Set(same?previous.previewed:[]),floatIds=new Map();
  const rollback=rows.some(row=>row.event_type==='turn_undo'&&!seen.has(combatIndicatorNumber(row.id)));
  for(const row of rows){
   const key=combatIndicatorNumber(row.id);
   if(key===null||batch.has(key))continue;
   const fresh=!seen.has(key);
   batch.add(key);seen.add(key);
+  const alreadyShown=previewed.delete(key);
   const target=String(row.target_id||''),actor=String(row.actor_id||'');
   if(!gm&&(row.player_visible===false||(actor&&!visible.has(actor))||(target&&!visible.has(target))))continue;
   if(row.event_type==='turn_end'&&Number(row.round_number)===round&&visible.has(actor))finished.add(actor);
   const delta=combatIndicatorLoss(row);
   if(!delta||!visible.has(target))continue;
   damage.set(target,(damage.get(target)||0)+delta);
-  if(same&&!rollback&&fresh&&previous.visible.has(target)&&(!actor||previous.visible.has(actor))){
+  if(same&&!rollback&&fresh&&!alreadyShown&&previous.visible.has(target)&&(!actor||previous.visible.has(actor))){
    const losses=floats.get(target)||[];
-   losses.push(delta);floats.set(target,losses)
+   losses.push(delta);floats.set(target,losses);floatIds.set(key,target)
   }
  }
- return {id,gm,visible,round,seen,damage,finished,floats,eligible}
+ return {id,gm,visible,round,seen,damage,finished,floats,eligible,previewed,floatIds}
 }
 function combatIndicatorStatusMarkup(actor,cell,size,{gm=false,turn=false,defeated=false,snapshot=null}={}){
  if(!combatIndicatorActorVisible(actor,gm)||!Number.isFinite(size)||size<=0)return '';
@@ -5647,12 +5649,14 @@ function combatIndicatorStatusMarkup(actor,cell,size,{gm=false,turn=false,defeat
  const accessibility=labels.length?' tabindex="0" role="button" aria-label="'+escAttr(labels.join(' · '))+'" aria-expanded="false" onclick="combatToggleIndicatorHelp(event)" onpointerdown="event.stopPropagation()" onkeydown="if(event.key===\'Enter\'||event.key===\' \'||event.key===\'Escape\')combatToggleIndicatorHelp(event)"':'';
  const controls=labels.length&&(bar||diamond||eye)?'<g class="combat-indicator-status" transform="translate('+cell.x+' '+(cell.y+size*.30)+') scale('+(size/42)+')"'+accessibility+'>'+
   '<rect x="-20" y="-3" width="'+(hidden?53:40)+'" height="25" fill="transparent"/>'+bar+diamond+eye+tip+'</g>':'';
- const losses=snapshot?.floats.get(id)||[];
+ return controls+combatLossMarkup(cell,size,snapshot?.floats.get(id)||[])
+}
+function combatLossMarkup(cell,size,losses){
  // Avoid a wall of simultaneous text; all overflow contributes to the last cue.
  const cues=losses.length>3?[...losses.slice(0,2),losses.slice(2).reduce((sum,n)=>sum+n,0)]:losses;
  const float=cues.length?'<g class="combat-indicator-loss-anchor" transform="translate('+cell.x+' '+(cell.y-size*.55)+') scale('+(size/42)+')" pointer-events="none">'+
   cues.map((lost,index)=>'<text class="combat-indicator-loss" y="'+(-12*index)+'" text-anchor="middle" aria-hidden="true">−'+lost+' KP</text>').join('')+'</g>':'';
- return controls+float
+ return float
 }
 function combatToggleIndicatorHelp(event){
  event.stopPropagation();
@@ -6284,7 +6288,7 @@ function combatMagicFactsHtml(data,action){
  const spent=action.status==='resolved'?action.result?.psy_cost:null;
  const actor=combatants.find(row=>String(row.id)===String(action.combatant_id));
  const canEdit=action.status==='planned'&&data.spell_prepared&&!data.item_magic&&
-  !!actor&&typeof combatCanManage==='function'&&combatCanManage()&&
+  !!actor&&typeof combatCanManage==='function'&&(combatCanManage()||globalThis.aleaPlayerTurns?.can(actor))&&
   typeof combatIsActiveTurn==='function'&&combatIsActiveTurn(actor);
  const egValue=canEdit?
   '<div class="combat-magic-fact combat-magic-eg-control"><span>EG · Effektgrad</span>'+
@@ -6644,7 +6648,7 @@ function combatDefenseReactionHtml(pending){
 let combatDefenseChoiceBusy=false;
 function combatSubmitDefenseChoice(button,kind,defenderId,attackActionId,parryKey=''){
  const pending=combatPendingParryOpportunity();
- if(combatDefenseChoiceBusy||!combatCanManage()||!pending||
+ if(combatDefenseChoiceBusy||(!combatCanManage()&&!globalThis.aleaPlayerTurns?.owns(pending?.defender))||!pending||
     String(pending.defender.id)!==String(defenderId)||
     String(pending.attack.id)!==String(attackActionId)||
     (kind!=='parry'&&kind!=='take-hit')||
@@ -6734,6 +6738,17 @@ function combatOtherPanelHtml(){
  const actor=combatActiveActor(),chosen=combatChosenAction(actor),def=combatActionDefinition(chosen);
  const open=!!actor&&((String(combatActionMenuId||'')===String(actor.id)&&combatActionMenuKind==='other')||def?.key==='other');
  if(!open||combatIsMovementPlanning(actor))return '';
+ if(globalThis.aleaPlayerTurns){
+  const done=def?.key==='other'&&chosen?.status==='resolved';
+  const canAct=combatCanUseActionMenu(actor)&&!combatShieldReactionUsed(actor);
+  return '<section class="combat-mini-attack combat-other-panel" aria-label="Annan handling">'+
+   (done?'<b>Handling utförd</b><p>'+escAttr(chosen.result?.description||'Annan handling')+'</p>':
+    canAct?'<label>Annan handling <input id="turnOtherNote" maxlength="160" placeholder="Vad gör du?"></label>'+
+     '<p>Handlingen sparas i stridsloggen. SL avgör effekten.</p>'+
+     '<button type="button" class="btn" onclick="aleaPlayerTurns.other(\''+actor.id+'\')">Utför handling</button>'+
+     (actor.source_type==='character'?'<button type="button" class="btn" onclick="chooseCombatPrimaryAction(\''+actor.id+'\',\'weapon_switch\')">Byt eller dra vapen</button>':''):'')+
+   '</section>';
+ }
  const selected=def?.key==='other'&&chosen?.status==='planned';
  return '<section class="combat-mini-attack combat-action-placeholder combat-other-panel" aria-label="Annan handling">'+
   '<div class="combat-action-placeholder-label"><span aria-hidden="true">⚙</span><b>Annan handling</b></div>'+
@@ -6745,6 +6760,7 @@ function combatOtherPanelHtml(){
 }
 function combatAttackPanelHtml(){
  const antimagic=combatAntimagicPromptHtml();if(antimagic)return antimagic;
+ if(globalThis.aleaPlayerTurns&&combatActionMenuKind==='other'&&combatActionMenuId===combatActiveActor()?.id&&!combatPendingParryOpportunity())return combatOtherPanelHtml();
  const magic=combatSpellCastPanelHtml();if(magic)return magic;
  const pending=combatPendingParryOpportunity();
  if(pending){
@@ -7077,7 +7093,7 @@ function combatTurnPanelHtml(){
  return '<div class="combat-topbar combat-turn-panel">'+combatOrnateFrameCorners+combatRoundArtLayer+head+
   '<div class="combat-turn-actor">'+
    '<div class="combat-mount-portrait-group">'+combatTurnPortraitHtml(actor)+'</div>'+
-   '<div class="combat-turn-identity"><span>AKTIV KOMBATTANT</span><b>'+escAttr(actor.name_snapshot)+'</b>'+(actor.state?.summoner_id?'<small>Styrs av '+escAttr(combatSummonerName(actor))+'</small>':'')+(combatMentalStatusLabel(actor)?'<small>'+escAttr(combatMentalStatusLabel(actor))+'</small>':'')+'</div>'+
+   '<div class="combat-turn-identity"><span>AKTIV KOMBATTANT</span><b>'+escAttr(actor.name_snapshot)+'</b>'+(actor.state?.summoning_action_id?'<small>SLP · Styrs av '+escAttr(combatSummonerName(actor))+'</small>':'')+(combatMentalStatusLabel(actor)?'<small>'+escAttr(combatMentalStatusLabel(actor))+'</small>':'')+'</div>'+
    '<div class="combat-turn-vitals">'+
     '<div><span>Förflyttning</span><b>'+spent+'/'+maximum+'</b><div class="combat-vital-meter"><i class="combat-vital-fill move" style="width:'+combatTurnVitalPercent(remaining,maximum)+'%"></i></div></div>'+
     (showVitals?'<div><span>KP</span><b>'+kpCurrent+'/'+kpMax+'</b><div class="combat-vital-meter"><i class="combat-vital-fill kp" style="width:'+combatTurnVitalPercent(kpCurrent,kpMax)+'%"></i></div></div>'+
@@ -7834,6 +7850,7 @@ async function combatChooseGmHex(event,q,r){
  if(!combatCanManage()||!activeCombat||!combatGmPlacementId)return;
  const row=combatants.find(c=>String(c.id)===String(combatGmPlacementId));
  const hex=combatRuntimeHexCells().find(c=>c.q===q&&c.r===r);
+ if(row?.state?.summon_dismissed)return;
  if(!row||!hex||hex.movement_mode==='blocked'||combatTerrainIsWall(hex))return alert('Välj en tillgänglig, passerbar hex.');
  if(!combatFootprintCanStand(row,q,r))return alert('Hela varelsens hexavtryck måste rymmas på fri mark utan andra kombatanter.');
  try{
@@ -7882,11 +7899,11 @@ function combatSummonActionCandidates(){
 function combatSummonPanelHtml(){
  if(!combatCanManage()||!activeCombat)return '';
  const candidates=combatSummonActionCandidates();
- const spawned=combatants.filter(c=>String(c.source_instance_key||'').startsWith('summon:')&&
+ const spawned=combatants.filter(c=>c.state?.summoning_action_id&&
   Object.values(ELEMENTAL_SUMMON_TEMPLATES).some(template=>template.key===c.state?.summon_template_key));
  return '<details class="combat-effects-admin combat-summon-admin"><summary>Framkallade elementarer ('+
   spawned.filter(c=>!c.state?.summon_dismissed).length+')</summary>'+
-  '<p class="combat-action-note">Efter ett lyckat kast skapas den fasta SLP-mallen i reserv. SL sätter ut den på en ledig hex. Elementaren tillhör och styrs av magikern och får eget initiativ nästa stridsrunda. Kontrollera varaktighet och egenskaper mot Expert.</p>'+
+  '<p class="combat-action-note">Varje framkallad SLP får en egen figur i reserv. SL sätter ut den på en ledig hex. Elementaren tillhör och styrs av magikern och får eget initiativ nästa stridsrunda. Återstående tid följer med till utforskningen.</p>'+
   (candidates.length?candidates.map(action=>{
    const def=combatElementalSummonDefinition(action.source_data?.spell_name||action.result?.spell_name);
    const actor=combatants.find(c=>String(c.id)===String(action.combatant_id));
@@ -7902,7 +7919,7 @@ function combatSummonPanelHtml(){
   }).join(''):'<p class="combat-action-note">Inga lyckade elementarframbesvärjelser under de senast inlästa rundorna.</p>')+
   (spawned.length?'<h4>Frammanade elementarer</h4>'+spawned.map(c=>
    '<div class="combat-gm-placement-row"><span><b>'+escAttr(c.name_snapshot)+'</b><small>Styrs av '+
-   escAttr(combatSummonerName(c))+' · '+
+   escAttr(combatSummonerName(c))+(c.state?.summon_last_round?' · t.o.m. SR '+Number(c.state.summon_last_round):'')+' · '+
    (c.state?.summon_dismissed?'Bortskickad':combatGmIsReserve(c)?'Reserv – sätt ut via Uppställning':'Finns i striden')+
    '</small></span>'+(c.state?.summon_dismissed?'':'<button type="button" class="smallbtn" onclick="combatDismissElemental(\''+
    escAttr(c.id)+'\')">Skicka bort</button>')+'</div>').join(''):'')+'</details>'
@@ -7929,13 +7946,20 @@ async function combatCreateElementalFromSpell(actionId,{skipReload=false,silent=
    npcs:new Map([[template.id,template]]),characters:new Map(),monsters:new Map()});
   if(!Number.isFinite(stats.max_kp)||stats.max_kp<1)throw Error(def.name+' saknar giltiga KP.');
   let lastId=null,createdCount=0;
+  const names=new Set(combatants.map(c=>c.name_snapshot));
+  const duration=typeof combatSpellDurationRounds==='function'?combatSpellDurationRounds(action):null;
+  const castRound=Number(action.result?.cast_round||action.round_number||activeCombat.round_number);
+  if(duration&&castRound+duration<Number(activeCombat.round_number))throw Error('Framkallningen har redan löpt ut.');
   for(let instanceIndex=1;instanceIndex<=multiplier;instanceIndex++){
   const sourceKey='summon:'+action.id+(instanceIndex>1?':'+instanceIndex:'');
   if(combatants.some(c=>String(c.source_instance_key)===sourceKey))continue;
-  const nextId=crypto.randomUUID();
+  const nextId=crypto.randomUUID(),baseName=template.name||def.name;
+  let name=baseName;
+  for(let n=2;names.has(name);n++)name=baseName+' '+n;
+  names.add(name);
   const row={id:nextId,combat_id:activeCombat.id,campaign_id:centralCampaignId,
    source_type:'npc',source_id:template.id,source_instance_key:sourceKey,
-   name_snapshot:template.name||def.name,side:caster.side||'neutral',
+   name_snapshot:name,side:caster.side||'neutral',
    controller_user_id:caster.controller_user_id||null,q:Number(caster.q)||0,r:Number(caster.r)||0,
    flying:stats.flying===true,visible_to_players:true,
    current_kp:stats.current_kp,max_kp:stats.max_kp,current_psy:stats.current_psy,max_psy:stats.max_psy,
@@ -7943,11 +7967,13 @@ async function combatCreateElementalFromSpell(actionId,{skipReload=false,silent=
    status:'removed',action_plan:[],
    state:{in_reserve:true,smi:stats.smi,sty:stats.sty,sto:stats.sto,race_name:stats.race_name,gender:stats.gender,
     attributes:stats.attributes,attack_profile:stats.attack_profile,
+    portrait_image_path:stats.portrait_image_path||null,combat_icon_path:stats.combat_icon_path||null,
     summon_template_key:def.key,summon_element:def.element,summoning_action_id:action.id,
     summoner_id:caster.id,summoner_name:caster.name_snapshot,summon_controller:'summoner',
     summon_instance_index:instanceIndex,effect_multiplier:multiplier,
     effect_grade:Number(action.result.effect_grade)||1,
-    summon_duration_note:'SL avgör antal SR enligt Expert-reglerna.'},
+    ...(duration?{summon_last_round:castRound+duration}:{}),
+    summon_duration_note:'SL anger förfluten speltid under fri utforskning.'},
    sort_order:Math.max(0,...combatants.map(c=>Number(c.sort_order)||0))+1};
   const saved=await dbJson('combatants?select=id',{method:'POST',headers:{Prefer:'return=representation'},body:JSON.stringify(row)});
   if(!Array.isArray(saved)||saved.length!==1)throw Error('Kunde inte skapa '+def.name+' i striden.');
@@ -7955,7 +7981,7 @@ async function combatCreateElementalFromSpell(actionId,{skipReload=false,silent=
    combat_id:activeCombat.id,campaign_id:centralCampaignId,
    round_number:Number(activeCombat.round_number)||1,phase:'magic',
    actor_id:caster.id,target_id:nextId,event_type:'summon_elemental',
-   message:caster.name_snapshot+' frammanar '+(template.name||def.name)+' · SL placerar varelsen',
+   message:caster.name_snapshot+' frammanar '+name+' · SL placerar varelsen',
    details:{action_id:action.id,effect_grade:row.state.effect_grade,element:def.element,
     summoner_id:caster.id,controller_user_id:row.controller_user_id,source_id:template.id,source_key:sourceKey},
    player_visible:true})}).catch(error=>console.warn('Elementar skapad men loggningen misslyckades',error));
