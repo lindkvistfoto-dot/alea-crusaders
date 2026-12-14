@@ -24,8 +24,7 @@ export function leadBackground(storyId) {
   return squareKeys[score('arcane-news-square', storyId) % squareKeys.length];
 }
 
-// Paused desks remain in the catalogue. Runtime expansion requires reviewed,
-// player-facing articles; rules rows and raw artwork are not articles.
+// Keep one slot per published desk; an unavailable registry contributes no slot.
 export const activeNewsDesks = Object.freeze(['Personer', 'Vapen', 'Besvärjelser', 'Färdigheter', 'Utmärkelser']);
 const cycleIndex = (day, length) => ((day % length) + length) % length;
 
