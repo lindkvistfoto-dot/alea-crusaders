@@ -3720,6 +3720,7 @@ async function openCombat(){
  combatStartPlayerSync()
 }
 function closeCombat(){
+ globalThis.aleaDefeatCoin?.clear();
  combatStopPlayerSync();
  combatHideInitiativeLegend();
  combatClearDiceTag();
@@ -6081,7 +6082,10 @@ function renderCombatMap(){
   return{c,isPlanning,cell:centroid,footprint,points}
  }).sort((a,b)=>a.cell.y-b.cell.y);
  globalThis.aleaEncounterLights?.(tokenRows,g.xPitch);
- const tokens=tokenRows.map(row=>combatMapTokenHtml(row,g,gm,indicator,readability,attackTargets)).join('');
+ const defeat=globalThis.aleaDefeatCoin;
+ const defeats=defeat?.begin(activeCombat,mapActors,gm);
+ const tokens=tokenRows.map(row=>combatMapTokenHtml(row,g,gm,indicator,readability,attackTargets,
+   defeat&&{effect:defeat,elapsed:defeats?.get(row.c.id),at:(q,r)=>byCoord.get(q+','+r)})).join('');
  // Cues are rendered once, not repeated by map-layout or portrait refreshes.
  indicator?.floats.clear();
  // Invisible click layer ABOVE miniatures; ensures the preview cannot swallow
@@ -6094,7 +6098,7 @@ function renderCombatMap(){
  return '<svg class="combat-map-svg'+(combatMapView.zoom>1.001?' zoomed':'')+'" viewBox="'+mapView.x+' '+mapView.y+' '+mapView.width+' '+mapView.height+'" preserveAspectRatio="xMidYMid meet" aria-label="Hexkarta med bakgrund" onwheel="combatMapWheel(event)" ontouchstart="combatMapTouchGate(event)" ontouchmove="combatMapTouchGate(event)" onpointerdown="combatMapPointerDown(event)" onpointermove="combatMapPointerMove(event)" onpointerup="combatMapPointerEnd(event)" onpointercancel="combatMapPointerEnd(event)" ondblclick="combatMapDoubleClick(event)">'+combatMiniatureDefs()+image+terrain+roadLine+areasOverlay+battlefieldObjectsOverlay+tokens+movementHitTargets+'</svg>'
 }
 
-function combatMapTokenHtml({c,isPlanning,cell,footprint,points},g,gm,indicator,readability,attackTargets){
+function combatMapTokenHtml({c,isPlanning,cell,footprint,points},g,gm,indicator,readability,attackTargets,pilot){
   const side=c.side==='heroes'?'hero':c.side==='enemies'?'enemy':'neutral',selected=combatSelectedTargetId===c.id?' selected':'',turn=combatIsActiveTurn(c)?' active-turn':'';
   const attack=attackTargets.get(String(c.id)),targetClass=attack?' attack-target':'',planningClass=isPlanning?' movement-planning':'',defeated=c.status==='dead';
   const targetTitle=attack?' · möjligt mål · '+attack.distance+' hex':'';
@@ -6111,6 +6115,21 @@ function combatMapTokenHtml({c,isPlanning,cell,footprint,points},g,gm,indicator,
    visual=window.aleaCombatPaperDollMap.render(visual,c,cell,g,selected+turn+targetClass+planningClass);
   else if(typeof window!=='undefined'&&window.aleaAstridPaperDoll)
    visual=window.aleaAstridPaperDoll.render(visual,c,cell,g,selected+turn+targetClass+planningClass);
+  if(defeated&&pilot&&footprint.length===1){
+   const {effect,elapsed,at}=pilot;
+   let figure='',wave='';
+   if(elapsed!=null){
+    const original={...c,status:'active'};
+    const classic=combatPlayerMiniatureSvg(original,cell,g)||
+      '<circle class="combat-token enemy" cx="'+cell.x+'" cy="'+cell.y+'" r="'+(g.size*.48)+'"/>';
+    figure=globalThis.aleaCombatPaperDollMap?.render(classic,original,cell,g)||classic;
+    wave=effect.rings(Number(c.q),Number(c.r),at,g).map((cells,ring)=>cells.map(p=>
+      '<polygon class="defeat-coin-wave" data-ring="'+ring+'" points="'+combatHexPoints(p.x,p.y,g.size*.96)+'"/>'
+    ).join('')).join('');
+   }
+   const coin=effect.marker(c,cell,g.size,elapsed,figure,wave);
+   if(coin)visual='<circle class="combat-token defeated combat-defeated-hit'+selected+'" cx="'+cell.x+'" cy="'+cell.y+'" r="'+(g.size*.52)+'"></circle>'+coin;
+  }
   if(readability&&c.state?.summon_template_key==='eldsalamander_frammanad'){
    visual=points.map(p=>'<polygon fill="transparent" points="'+combatHexPoints(p.x,p.y,g.size*.96)+'"/>').join('')+visual;
   }
@@ -8733,6 +8752,7 @@ function renderCombat(){
   renderCombatScenePreview(scene);return
  }
  if(!activeCombat){
+  globalThis.aleaDefeatCoin?.clear();
   globalThis.aleaEld?.clear();
   if(sub)sub.textContent='Ingen aktiv strid';
   combatantDetailCombatantId=null;
@@ -8741,6 +8761,7 @@ function renderCombat(){
  }
  if(sub)sub.textContent=activeCombat.name||'Aktiv strid';
  if(activeCombat.status==='completed'){
+  globalThis.aleaDefeatCoin?.clear();
   globalThis.aleaEld?.clear();
   const returnToAdventure=typeof window.aleaCloseEncounterReport==='function';
   const closeLabel=returnToAdventure?'Tillbaka till utforskning':'Stäng stridsvyn';
