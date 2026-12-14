@@ -219,6 +219,7 @@ try{
     return url.origin===origin?route.continue():route.abort();
    });
    await ctx.exposeFunction('diceFixtureTransport',(key,options={})=>{
+    if(key.startsWith('rpc/read_adventure_live'))return {events:[],revision:0,state:'fixture'};
     if(key.startsWith('rpc/roll_prepared_adventure_opening_initiative')){
      assert.equal(gm,true);
      assert.equal(++commits,1);

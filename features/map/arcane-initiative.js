@@ -1,3 +1,4 @@
+import * as scene from '../../src/features/dice/initiative/scene.js';
 import {recordedOpening} from './adventure-opening-replay.js';
 
 const palette={
@@ -40,7 +41,9 @@ export function arrangeInitiative(results,visible){
 export function roundPresentation(reduced,onReveal){
   let current=null;
   // Load the art in the encounter frame, outside the Play / turn action.
-  const ready=import('../../src/features/dice/initiative/scene.js').then(scene=>{
+  // Keep the 2D scene with the encounter. A second preload of the versioned
+  // Pages stylesheet can fail when external fonts are blocked. WebGL stays lazy.
+  const ready=Promise.resolve().then(()=>{
     scene.prepare(reduced());
     return scene;
   }).catch(()=>null);
