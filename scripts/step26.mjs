@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import {setTimeout as wait} from 'node:timers/promises';
 import {verifyLiveEncounter as openBoard} from './adventure-live-acceptance.mjs';
+import {devOrigin,followRegion} from './step28-region.mjs';
 import {stats} from './encounter-latency.mjs';
 import {savedPosition} from './encounter-position-probe.mjs';
 
@@ -70,10 +71,13 @@ export async function verifyLiveEncounter(browser,origin,fixture){
   assert.equal(Object.keys(sessions).length,7);
   return openBoard(browser,origin,{...fixture,separateBattle:true,async run(open){
     const gm=await open(true,sessions.sl),players=[];
+    const europe=process.env.KANDRA_EUROPE==='1';
+    const routes=europe?[followRegion(gm.page(),'gm',devOrigin())]:[];
     for(const [role,session] of Object.entries(sessions)){
       if(role==='sl')continue;
       const frame=await open(false,session);
       await frame.waitForFunction(()=>window.aleaEncounterTiming?.snapshot().status==='SUBSCRIBED');
+      if(europe)routes.push(followRegion(frame.page(),'player',devOrigin()));
       players.push(frame);
     }
     assert.equal(players.length,6);
@@ -102,7 +106,9 @@ export async function verifyLiveEncounter(browser,origin,fixture){
       if(positions.some(p=>p.confirmed===null&&p.late===null))throw Error('Unconfirmed move');
     }
     const results=summarize(rows);
-    console.log(JSON.stringify({results,players:players.length,measured:rows.length}));
+    const location=europe?routes.map(read=>read()):undefined;
+    console.log(JSON.stringify({results,players:players.length,measured:rows.length,location}));
+    if(europe)assert.ok(location.length===7&&location.every(x=>x.valid),'Unverified European route');
     assert.ok(Object.values(results).every(a=>a.pass&&a.dbToCue.n===a.n&&a.estimatedToTx.n===a.n),'Target missed or incomplete timing');
   }});
 }

@@ -4,15 +4,51 @@ on:
     branches: [development]
     paths: ['ops/latency/endurance-run.txt']
   workflow_dispatch:
+    inputs:
+      europe:
+        description: Require Europe for the short six-player comparison
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
   group: kandra-dev-reference
   cancel-in-progress: false
 jobs:
-  endurance:
+  mode:
     if: github.repository == 'lindkvistfoto-dot/alea-crusaders' && github.ref == 'refs/heads/development'
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      profile: ${{ steps.select.outputs.profile }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: ops/latency
+      - name: Choose the requested scope before allocating the test runner
+        id: select
+        env:
+          EUROPE: ${{ inputs.europe }}
+        run: |
+          set -euo pipefail
+          profile=endurance
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            case "$(head -n1 ops/latency/endurance-run.txt)" in
+              mode=step28) profile=europe ;;
+              mode=step26) profile=short ;;
+            esac
+          elif [[ "$EUROPE" == true ]]; then
+            profile=europe
+          fi
+          echo "profile=$profile" >> "$GITHUB_OUTPUT"
+  endurance:
+    needs: mode
+    if: github.repository == 'lindkvistfoto-dot/alea-crusaders' && github.ref == 'refs/heads/development'
+    # The optional label is configured only by repository admins. The
+    # standard runner is also subject to the location check, never assumed EU.
+    runs-on: ${{ needs.mode.outputs.profile == 'europe' && vars.KANDRA_EU_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 165
     defaults:
       run:
@@ -25,16 +61,23 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - name: Select a short comparison only on an explicit marker push
+      - name: Configure the short comparison
         id: mode
+        env:
+          PROFILE: ${{ needs.mode.outputs.profile }}
         run: |
           set -euo pipefail
           mode=0
-          if [[ "$GITHUB_EVENT_NAME" == push && "$(head -n1 ops/latency/endurance-run.txt)" == 'mode=step26' ]]; then
-            mode=1
-          fi
+          if [[ "$PROFILE" == short || "$PROFILE" == europe ]]; then mode=1; fi
           echo "STEP26=$mode" >> "$GITHUB_ENV"
           echo "short=$mode" >> "$GITHUB_OUTPUT"
+          echo "KANDRA_AUTH_FILE=$RUNNER_TEMP/encounter-credentials.json" >> "$GITHUB_ENV"
+      - name: Require European egress and a European DEV edge before login
+        if: needs.mode.outputs.profile == 'europe'
+        run: |
+          set -euo pipefail
+          node scripts/step28-region.mjs
+          echo "KANDRA_EUROPE=1" >> "$GITHUB_ENV"
       - name: Build trusted DEV client
         run: |
           set -euo pipefail
@@ -42,8 +85,11 @@ jobs:
           ALEA_BUILD_ENV=development npm run build
           npm install --no-save --package-lock=false playwright@1.56.1
           echo "CHROME_BIN=$(command -v google-chrome)" >> "$GITHUB_ENV"
-          echo "KANDRA_AUTH_FILE=$RUNNER_TEMP/encounter-credentials.json" >> "$GITHUB_ENV"
-          command -v psql || (sudo apt-get update && sudo apt-get install -y postgresql-client)
+          if [[ "${{ runner.environment }}" == self-hosted ]]; then
+            command -v psql
+          else
+            command -v psql || (sudo apt-get update && sudo apt-get install -y postgresql-client)
+          fi
           sha256sum dist/assets/index-*.js
       - name: Verify isolated DEV fixture and resolve test identities
         id: fixture
@@ -93,7 +139,11 @@ jobs:
       - name: Preserve measurements even if a target was missed
         if: always()
         run: |
-          rm -f "$KANDRA_AUTH_FILE"
+          if [[ -f results/region.json ]]; then
+            echo '### Kandra · European route' >> "$GITHUB_STEP_SUMMARY"
+            jq . results/region.json | sed 's/^/    /' >> "$GITHUB_STEP_SUMMARY"
+          fi
+          rm -f "$RUNNER_TEMP/encounter-credentials.json"
           mkdir -p results
           if [[ -f "$RUNNER_TEMP/probe.log" ]]; then
             grep '^{' "$RUNNER_TEMP/probe.log" > results/events.jsonl || true
