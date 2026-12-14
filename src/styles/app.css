@@ -7826,6 +7826,7 @@ body:has(#home:not(.hidden)) #aleaSoundboard{display:none!important}
 /* Saved KP/readiness indicators on the battle map. */
 .combat-map-svg .combat-indicator-status{cursor:help;outline:none}
 .combat-map-svg .combat-indicator-bar-track{fill:#15120d;stroke:#ead3a2;stroke-width:.7;vector-effect:non-scaling-stroke}
+.combat-dice-tag.npc,.combat-roll-plaque.npc{--plaque-accent:#7fadcf}
 .combat-map-svg .combat-indicator-status:focus-visible .combat-indicator-bar-track{stroke:#fff4ce;stroke-width:1.75}
 .combat-map-svg .combat-indicator-bar-fill.high{fill:#97d584}
 .combat-map-svg .combat-indicator-bar-fill.middle{fill:#f1ce6b}

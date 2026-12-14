@@ -25,6 +25,15 @@ describe('embedded tactical map presentation',()=>{
   expect(s).toContain('#8cdda0');
   expect(player.outline({...pc,side:'enemies'},hexes,false)).toContain('#ff795f');
   expect(player.outline({...pc,side:'neutral'},hexes,false)).toContain('#7ec9ff');
+  const salamander={...pc,source_type:'npc',state:{summon_template_key:'eldsalamander_frammanad'}};
+  for(const view of [player,adventureTacticalReadability({gm:true})]){
+   for(const count of [1,3,4]){
+    const outline=view.outline(salamander,Array(count).fill(vertices),false);
+    expect(outline.match(/#7ec9ff/g)).toHaveLength(count);
+    expect(outline).not.toContain('#8cdda0');
+   }
+   expect(view.outline({...salamander,side:'enemies'},hexes,false)).toContain('#ff795f');
+  }
   expect(player.outline(pc,hexes,true)).toBe('');
   expect(player.outline({...pc,visible_to_players:false},hexes,false)).toBe('');
   expect(player.outline({...pc,status:'dead'},hexes,false)).toBe('');

@@ -55,8 +55,8 @@ function combatDicePresentation({kind,roller,target,confirmation=false}={},manag
  if(!label||!roller)return null;
  const publicRoll=roller.visible_to_players!==false&&target?.visible_to_players!==false;
  if(!publicRoll&&!manage)return {hidden:true};
- const tone=roller.side==='enemies'?'enemy':roller.side==='heroes'&&roller.source_type==='character'?'hero':'neutral';
- const themeColor={hero:'#24543d',enemy:'#6d2723',neutral:'#d8bd82'}[tone];
+ const tone=roller.side==='enemies'?'enemy':roller.source_type==='npc'?'npc':roller.side==='heroes'&&roller.source_type==='character'?'hero':'neutral';
+ const themeColor={hero:'#24543d',enemy:'#6d2723',npc:'#102e52',neutral:'#d8bd82'}[tone];
  return {label:label+(confirmation?' · kontroll':''),name:roller.name_snapshot||'Kombatant',tone,themeColor,publicRoll}
 }
 let combatDiceLanding=null;
@@ -638,10 +638,15 @@ function combatIsOnBattlefield(row){
 function combatInitiativeEligible(row){
  return combatIsOnBattlefield(row)&&row.visible_to_players!==false
 }
-// Tie the palette to actor identity instead of initiative rank or input order.
+// Tie the fallback palette to actor identity instead of initiative rank or input order.
+function combatInitiativeNpcColor(row){
+ return row.side!=='enemies'&&row.source_type==='npc'?'#102e52':null
+}
 function combatInitiativeColors(rows){
- const ids=[...new Set((rows||[]).map(row=>String(row.combatant_id??row.id)))].sort();
- return new Map(ids.map((id,index)=>[id,COMBAT_INITIATIVE_COLORS[index%COMBAT_INITIATIVE_COLORS.length]]))
+ const byId=new Map((rows||[]).map(row=>[String(row.combatant_id??row.id),row]));
+ return new Map([...byId.keys()].sort().map((id,index)=>[
+  id,combatInitiativeNpcColor(byId.get(id))||COMBAT_INITIATIVE_COLORS[index%COMBAT_INITIATIVE_COLORS.length]
+ ]))
 }
 function combatBuildInitiative(rows,dieByCombatant=new Map(),colorByCombatant=new Map()){
  const visible=(rows||[]).filter(combatInitiativeEligible);
@@ -652,7 +657,7 @@ function combatBuildInitiative(rows,dieByCombatant=new Map(),colorByCombatant=ne
    combatant_id:row.id,
    name:row.name_snapshot,
    smi,die,total:smi+die,
-   color:colorByCombatant.get(String(row.id))||COMBAT_INITIATIVE_COLORS[index%COMBAT_INITIATIVE_COLORS.length],
+   color:combatInitiativeNpcColor(row)||colorByCombatant.get(String(row.id))||COMBAT_INITIATIVE_COLORS[index%COMBAT_INITIATIVE_COLORS.length],
    original_sort:Number(row.sort_order)||index
   }
  }).sort((a,b)=>b.total-a.total||b.smi-a.smi||a.original_sort-b.original_sort||String(a.name).localeCompare(String(b.name),'sv'));
@@ -5558,7 +5563,7 @@ function renderCombatMap(){
   return{c,isPlanning,cell:centroid,footprint,points}
  }).sort((a,b)=>a.cell.y-b.cell.y);
  const tokens=tokenRows.map(({c,isPlanning,cell,footprint,points})=>{
-  const side=c.side==='heroes'?'hero':c.side==='enemies'?'enemy':'neutral',selected=combatSelectedTargetId===c.id?' selected':'',turn=combatIsActiveTurn(c)?' active-turn':'';
+  const side=c.side==='enemies'?'enemy':c.source_type==='npc'?'neutral':c.side==='heroes'?'hero':'neutral',selected=combatSelectedTargetId===c.id?' selected':'',turn=combatIsActiveTurn(c)?' active-turn':'';
   const attack=attackTargets.get(String(c.id)),targetClass=attack?' attack-target':'',planningClass=isPlanning?' movement-planning':'',defeated=c.status==='dead';
   const targetTitle=attack?' · möjligt mål · '+attack.distance+' hex':'';
   let visual='';
