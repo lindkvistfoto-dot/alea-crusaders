@@ -1,3 +1,5 @@
+import '../features/combat/spell-grades.js';
+import '../features/combat/spell-grades.css';
 import '../features/combat/stone-wall.js';
 import '../features/combat/eld.js';
 import '../features/chronicle/group-endings.js';

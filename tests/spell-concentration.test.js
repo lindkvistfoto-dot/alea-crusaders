@@ -1,0 +1,58 @@
+import {it,expect} from 'vitest';
+import {readFileSync} from 'node:fs';
+import {PGlite} from '@electric-sql/pglite';
+const sql=name=>readFileSync('supabase/migrations/'+name+'.sql','utf8');
+const baseline=sql('20261030091654_development_schema_baseline');
+function table(name){
+ const start=baseline.indexOf('CREATE TABLE IF NOT EXISTS "public"."'+name+'"');
+ return baseline.slice(start,baseline.indexOf('\n);',start)+3);
+}
+it('breaks a pending cast once on damage, respects visibility, and flags fumbles without a second charge',async()=>{
+ const db=new PGlite();
+ try{
+  await db.exec(`
+   create role anon;create role authenticated;create schema private;
+   create table combat_instances(id uuid,campaign_id uuid,round_number int,status text);
+   create table combatants(id uuid,combat_id uuid,campaign_id uuid,current_kp int,current_psy int,status text,visible_to_players boolean);
+   ${table('combat_actions')}
+   ${table('combat_log')}
+   alter table combat_log alter column id add generated always as identity;
+   ${sql('20261214153002_dev_concentration_break')}
+   insert into combat_instances values(gen_random_uuid(),gen_random_uuid(),3,'active');
+   insert into combatants select gen_random_uuid(),id,campaign_id,10,6,'active',false from combat_instances;
+   insert into combat_actions(combat_id,campaign_id,combatant_id,round_number,phase,action_type,slot_key,source_data)
+    select combat_id,campaign_id,id,2,'magic','spell','primary','{"action_key":"spell_cast","casting_spell":true,"effect_grade":3}' from combatants;
+  `);
+  const row=async sql=>(await db.query(sql)).rows[0];
+  const check=async(kp,psy,status,count)=>{
+   expect(await row('select current_kp,current_psy,a.status,(select count(*)::int from combat_log) as n from combatants c, combat_actions a'))
+    .toEqual({current_kp:kp,current_psy:psy,status,n:count});
+  };
+  await db.exec('update combatants set current_kp=10;');
+  await check(10,6,'planned',0);
+  for(const sql of [
+   "update combat_actions set source_data=source_data||'{\"magic_casting\":{\"quick\":true}}'",
+   "update combat_actions set source_data=source_data||'{\"casting_spell\":false}'",
+   "update combat_instances set status='paused'",
+   "update combat_actions set status='resolving'",
+   "update combat_actions set campaign_id=gen_random_uuid()"
+  ]){
+   await db.exec('begin;'+sql+';update combatants set current_kp=9;');
+   await check(9,6,sql.includes('resolving')?'resolving':'planned',0);
+   await db.exec('rollback;');
+  }
+  await db.exec("begin;update combatants set status='dead',current_kp=0;");
+  await check(0,6,'resolved',1);
+  await db.exec(`rollback;begin;update combat_actions set source_data=source_data||'{"item_magic":{"psy_source":"artifact"}}';
+   update combatants set current_kp=7;`);
+  await check(7,6,'resolved',1);
+  await db.exec('rollback;begin;update combatants set current_kp=8;update combatants set current_kp=7;');
+  await check(7,5,'resolved',1);
+  expect(await row('select player_visible,details from combat_log')).toMatchObject({player_visible:false,
+   details:{cast_round:3,interrupted:true,effect_applied:false,psy_cost:1,success:false}});
+  await db.exec(`rollback;update combat_actions set status='resolved',result='{"outcome":"fumble","psy_cost":3}';
+    update combat_actions set result=result,status='resolved';`);
+  await check(10,6,'resolved',1);
+  expect(await row('select event_type,player_visible from combat_log')).toEqual({event_type:'spell_fumble',player_visible:false});
+ }finally{await db.close()}
+},30000);

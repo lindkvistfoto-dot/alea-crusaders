@@ -16,7 +16,7 @@ export function metrics(data){
  const raw=data.spell_fv;
  const fv=typeof raw==='string'&&/^\d+$/.test(raw.trim())?Number(raw):raw;
  if(!Number.isSafeInteger(fv)||fv<1)return null;
- return {fv,range:Math.floor(fv/2),seconds:fv*15};
+ return {fv,range:Math.floor(fv/2)*(1+(data.range_eg??0)),seconds:fv*15*(1+(data.duration_eg??0))};
 }
 export function plan(data,board,occupied,distance,geometry){
  const path=cells(data);
