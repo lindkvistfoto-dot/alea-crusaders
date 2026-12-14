@@ -4,7 +4,7 @@ Utgåvan bygger på #1322. Den samlar parallella läsningar och försvarsval fr�
 
 ## Installation
 
-1. Kontrollera projekt wbmosmkirsitkonejzpg. Från version 20261214215747 ska torrkörningen bara visa [den nya migreringen](../../supabase/migrations/20261214234500_live_encounter_sync.sql). Kör den före klientbytet. Transaktionen låser stridstabellen kort och avbryter vid aktiv eller pausad strid eller ändrad funktionskod.
+1. Kontrollera projekt wbmosmkirsitkonejzpg. Från version 20261214215747 ska torrkörningen bara visa [den nya migreringen](../../supabase/migrations/20261214233426_live_encounter_sync.sql). Kör den före klientbytet. Transaktionen låser stridstabellen kort och avbryter vid aktiv eller pausad strid eller ändrad funktionskod.
 2. Jämför registrerad kontrollsumma, grants och speldata. Kontrollera att anonyma anrop är spärrade. Kontrollera att nästa torrkörning är tom före merge.
 3. Verifiera den publicerade klienten med två konton i en separat kampanj. Kontrollera att spelaren ser rätt figurer före och efter återanslutning. Gå ett steg, gör ett slag, pröva försvar, KP-förlust och turbyte. Bekräfta samma position och tur på båda skärmarna. SL:s snabbare rörelse gäller separat stridskarta när steget bekräftats utan avbrott. Övriga fall använder ordinarie omläsning.
 
