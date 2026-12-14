@@ -8,8 +8,9 @@ const assert=require('node:assert/strict');
 async function run(){
   const {profile,isolatedChecks}=await import('./encounter-control.mjs');
   const mode=profile(process.argv.includes('--step26'),readFileSync(resolve(__dirname,'../ops/latency/endurance-run.txt'),'utf8'));
-  const matrix=mode==='matrix';
-  if(matrix)assert.equal(process.env.KANDRA_STAGES,'1','Staged DEV profile required');
+  const matrix=mode==='matrix'||mode==='europe40';
+  if(mode==='europe40')assert.equal(process.env.KANDRA_EUROPE,'1','European route required');
+  if(mode==='matrix')assert.equal(process.env.KANDRA_STAGES,'1','Staged DEV profile required');
   const control=matrix||mode==='control';
   const checks=control?isolatedChecks():undefined;
   const url='https://wkiuyklzzroavclnsxna.supabase.co';

@@ -15,3 +15,11 @@ På en granskad ändring till development väljer exakt `mode=step28` på först
 Kontrollera `region.json` först. Ett avslag är ett placeringshinder och säger inget om spelprestanda. Under provet granskas nodkoden i varje förflyttningssvar och klienternas API-svar. Godkänd rutt kräver 64 förflyttningssvar och minst ett verifierat svar per spelare. Se `location` i summary.json. Rapportera en ofullständig eller blandad rutt separat. Ingen platsinformation från testerna ska användas för att identifiera spelare.
 
 Nodkoderna avser HTTP-trafiken. De bevisar varken fysisk serverplacering i en viss stad eller vilken nod varje WebSocket använde. Jämför först med Supabases aggregerade DEV-logg för provets tider. Jämför därefter median, p95, skillnad mellan spelare och bortfall. Samla aldrig hela nätverksspår eller anropshuvuden i testartefakterna.
+
+## Blandat kontrollprov 40F
+
+Med `mode=step28` och `series=europe40` på de två första raderna körs samma inledande platskontroll. Efter godkänd kontroll används två block med tio täta rörelser och tolv grupper med fyra handlingar, en av varje sort. Varje figur går efter slag, skada och turbyte lika många gånger under båda halvorna. Tidsmålen är oförändrade. Inga simulerade nätfel ingår.
+
+Kräv 32 flyttar, 12 tärningsslag, 12 skadehändelser och 12 turbyten från SL samt giltig väg för synk eller kartläsning från alla sex spelare. En missad, okänd eller icke-europeisk mätväg under körningen underkänner platskontrollen. Kontrollera `location` separat från tidsmålen. En skaderad här visar en KP-indikator. Den mäter inte hela regelkedjan för en attack.
+
+Jämför med `mode=step30` och `series=matrix40` för tidsmätning av databasens delmoment i den vanliga testmiljön. Den körningen har inga geografiska krav. Den tillfälliga instrumenteringen återställs av jobbet. Jämför först täta och blandade händelser inom varje körning. Skillnader mellan körmiljöerna kan inte ensamma tillskrivas ändrad kod.

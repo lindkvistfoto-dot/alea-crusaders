@@ -1,3 +1,3 @@
-mode=step30
-series=matrix40
-2026-12-14 Kandra DEV 40A-C. 48 mixed events and 20 rapid controls.
+mode=step28
+series=europe40
+2026-12-14 Kandra DEV 40F. Require European origin and DEV edge before login.
