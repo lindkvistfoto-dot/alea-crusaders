@@ -1,3 +1,5 @@
+import {installVitals} from '../features/character/vitals.js';
+window.aleaVitals=installVitals();
 import '../features/chronicle/group-endings.js';
 import "../features/ui/arcane-paper-doll-assets.js";
 import "./features/dice/dice3d.js?v=0.35.218";
