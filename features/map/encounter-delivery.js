@@ -61,3 +61,45 @@ export function refreshCoverage(){
     }
   };
 }
+
+// Visual feedback only. A cue never changes the active actor or the permissions
+// used by the controls. Bind confirmation to the start of the actual RPC, even
+// when boardDelivery starts it speculatively and consumes it after a later cue.
+export function playerTurnPreview(hold,recheck){
+  let pending=null,timer;
+  const confirmations=new WeakMap();
+  function clear(){
+    clearTimeout(timer);
+    pending=null;
+  }
+  return {
+    get current(){return pending;},
+    clear,
+    show(event,epoch){
+      clear();
+      const cue={event,epoch,until:hold?null:performance.now()+1500};
+      pending=cue;
+      if(hold)timer=setTimeout(()=>{
+        if(pending===cue)recheck(epoch);
+      },1500);
+    },
+    async read(request){
+      const cue=pending;
+      const board=await request();
+      if(hold&&cue&&pending===cue&&board?.fight)confirmations.set(board.fight,cue);
+      return board;
+    },
+    rendered(fight,round,roster,epoch,legacy){
+      if(!pending)return;
+      const {event,until}=pending;
+      if((until!=null&&performance.now()>=until)||!roster.has(event.actor)||round>event.data||
+         (hold&&(epoch!==pending.epoch||fight?.status!=='active'||legacy))||
+         confirmations.get(fight)===pending||
+         (fight?.active_actor_id===event.actor&&round===event.data)){
+        clear();
+        return;
+      }
+      return event;
+    }
+  };
+}

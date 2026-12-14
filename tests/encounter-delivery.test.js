@@ -1,5 +1,5 @@
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
-import {boardDelivery,artDue,refreshCoverage} from '../features/map/encounter-delivery.js';
+import {boardDelivery,artDue,refreshCoverage,playerTurnPreview} from '../features/map/encounter-delivery.js';
 import {encounterStream} from '../features/map/adventure-live.js';
 import {summarizeDelivery} from '../scripts/encounter-delivery-probe.mjs';
 
@@ -76,6 +76,76 @@ it('never runs a pending board read after leaving',async()=>{
 });
 const batch={state:3,turns:{}};
 const view=()=>({key:'same',params:{figures:['visible']}});
+const roster=new Set(['a','b','c']);
+const turn=Object.freeze({kind:'turn',actor:'b',data:1});
+const original=Object.freeze({status:'active',active_actor_id:'a'});
+it('keeps the visual handoff through a slow read without granting the next turn',async()=>{
+  const check=vi.fn(),preview=playerTurnPreview(true,check),wait=Promise.withResolvers();
+  preview.show(turn,7);
+  const response=preview.read(()=>wait.promise);
+  await vi.advanceTimersByTimeAsync(1499);
+  expect(check).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(7501);
+  expect(check.mock.calls).toEqual([[7]]);
+  expect(preview.current.until).toBeNull();
+  expect(preview.rendered(original,1,roster,7)).toBe(turn);
+  expect(original.active_actor_id).toBe('a');
+  wait.resolve({fight:{...original,active_actor_id:'b'}});
+  const board=await response;
+  expect(preview.rendered(original,1,roster,7)).toBe(turn);
+  expect(preview.rendered(board.fight,1,roster,7)).toBeUndefined();
+  expect(preview.current).toBeNull();
+});
+it('rejects a pre-cue projection taken after the cue and accepts a fresh correction',async()=>{
+  const preview=playerTurnPreview(true,vi.fn()),wait=Promise.withResolvers();
+  const d=boardDelivery(view,()=>preview.read(()=>wait.promise));
+  d.begin(3);
+  preview.show(turn,7);
+  let response;
+  expect(d.use(batch,()=>{response=d.take();})).toBe(true);
+  wait.resolve({fight:original});
+  expect(preview.rendered((await response).fight,1,roster,7)).toBe(turn);
+  const board=await preview.read(async()=>({fight:{...original,active_actor_id:'c'}}));
+  expect(preview.rendered({...board.fight},1,roster,7)).toBe(turn);
+  expect(preview.rendered(board.fight,1,roster,7)).toBeUndefined();
+  expect(board.fight.active_actor_id).toBe('c');
+});
+it('isolates successive handoffs and retains the latest through a failed read',async()=>{
+  const check=vi.fn(),preview=playerTurnPreview(true,check),wait=Promise.withResolvers();
+  preview.show(turn,7);
+  const old=preview.read(()=>wait.promise),next={...turn,actor:'c'};
+  await vi.advanceTimersByTimeAsync(1000);
+  preview.show(next,7);
+  wait.resolve({fight:{...original,active_actor_id:'b'}});
+  expect(preview.rendered((await old).fight,1,roster,7)).toBe(next);
+  await expect(preview.read(async()=>{throw Error('503');})).rejects.toThrow('503');
+  await vi.advanceTimersByTimeAsync(600);
+  expect(check).not.toHaveBeenCalled();
+  expect(preview.rendered(original,1,roster,7)).toBe(next);
+  const board=await preview.read(async()=>({fight:{...original}}));
+  expect(preview.rendered(board.fight,1,roster,7)).toBeUndefined();
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(check).not.toHaveBeenCalled();
+});
+it.each(['hidden','round','closed','epoch','fallback','leave'])('retires the preview on %s',async reason=>{
+  const check=vi.fn(),preview=playerTurnPreview(true,check);
+  preview.show(turn,7);
+  if(reason==='leave')preview.clear();
+  const fight=reason==='closed'?{...original,status:'completed'}:original;
+  expect(preview.rendered(fight,reason==='round'?2:1,reason==='hidden'?new Set():roster,
+    reason==='epoch'?8:7,reason==='fallback')).toBeUndefined();
+  await vi.advanceTimersByTimeAsync(1500);
+  expect(check).not.toHaveBeenCalled();
+  expect(preview.current).toBeNull();
+});
+it('preserves the timed preview outside the DEV paths',async()=>{
+  const check=vi.fn(),preview=playerTurnPreview(false,check);
+  preview.show(turn,7);
+  expect(preview.current.until).toBe(performance.now()+1500);
+  await vi.advanceTimersByTimeAsync(1500);
+  expect(preview.rendered(original,1,roster,7)).toBeUndefined();
+  expect(check).not.toHaveBeenCalled();
+});
 it('uses the same in-flight projection exactly once after ordered sync',async()=>{
   const wait=Promise.withResolvers(),read=vi.fn(()=>wait.promise);
   const d=boardDelivery(view,read);d.begin(3);let result;
