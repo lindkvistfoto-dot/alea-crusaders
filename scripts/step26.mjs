@@ -6,6 +6,8 @@ import {devOrigin,followRegion} from './step28-region.mjs';
 import {stats} from './encounter-latency.mjs';
 import {savedPosition} from './encounter-position-probe.mjs';
 
+import {serverStages,stageSummary} from './step30.mjs';
+
 export const armAt=i=>['rest','client','client','rest'][i%4];
 
 // This function also runs inside the actual GM frame. Start after the state
@@ -82,6 +84,7 @@ export async function verifyLiveEncounter(browser,origin,fixture){
     }
     assert.equal(players.length,6);
     await wait(2500);
+    const profile=process.env.KANDRA_STAGES==='1';
     const rows=[];
     // Both arms have the same six listeners. ABBA balances direction and order.
     for(let i=0;i<64;i++){
@@ -100,6 +103,7 @@ export async function verifyLiveEncounter(browser,origin,fixture){
         return Date.parse(row.updated_at);
       },{actor,fight,move});
       const row=measure({arm,start,requestMs,frames,transaction,confirmed:positions.map(x=>x.confirmed)});
+      if(profile)row.stages=serverStages(move._k30);
       console.log(JSON.stringify({step:i,warmup:i<4,...row}));
       if(i<4)assert.ok(!row.missing&&!row.extra&&row.savedMs!==null,'Warmup failed');
       else rows.push(row);
@@ -107,7 +111,8 @@ export async function verifyLiveEncounter(browser,origin,fixture){
     }
     const results=summarize(rows);
     const location=europe?routes.map(read=>read()):undefined;
-    console.log(JSON.stringify({results,players:players.length,measured:rows.length,location}));
+    const stages=profile?stageSummary(rows,stats):undefined;
+    console.log(JSON.stringify({results,players:players.length,measured:rows.length,location,stages}));
     if(europe)assert.ok(location.length===7&&location.every(x=>x.valid),'Unverified European route');
     assert.ok(Object.values(results).every(a=>a.pass&&a.dbToCue.n===a.n&&a.estimatedToTx.n===a.n),'Target missed or incomplete timing');
   }});
