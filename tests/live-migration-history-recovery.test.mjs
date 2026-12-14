@@ -46,7 +46,7 @@ describe('LIVE migration history recovery', () => {
       expect(createHash('sha256').update(await readFile(resolve(root, path))).digest('hex')).toBe(sha);
     }
     const productMigrations = [
-      ['20261214212000_live_motion_and_cue_plans.sql', '7bedcebc02e61c7df5419db1375473b162a59cb9e63e67c6bd4f5b303e138e9f'],
+      ['20261214201544_live_motion_and_cue_plans.sql', '7bedcebc02e61c7df5419db1375473b162a59cb9e63e67c6bd4f5b303e138e9f'],
       ['20261214192547_live_spell_concentration_mishaps.sql', '0e6038f9bc23f99d77c1eed3091d7e637c17c3b0c01e84f7b1c1a17e8744d1cc'],
       ['20261214093258_live_player_turns.sql', '1f20f740e3d131db93738ccce666037cc6f468a71003a77b273bb32f48cedc4d'],
       ['20261214113500_live_server_turns.sql', 'ec768fb34ef92ea4025f80084bf45d300395367b79cac98ef285faf8ea27a762'],

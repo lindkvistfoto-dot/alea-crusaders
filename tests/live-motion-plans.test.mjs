@@ -2,7 +2,7 @@ import {it,expect} from 'vitest';
 import {PGlite} from '@electric-sql/pglite';
 import {readFileSync} from 'node:fs';
 const sql=name=>readFileSync('supabase/migrations/'+name+'.sql','utf8');
-const candidate=sql('20261214212000_live_motion_and_cue_plans');
+const candidate=sql('20261214201544_live_motion_and_cue_plans');
 const slice=(file,a,b)=>{const s=sql(file);return s.slice(s.indexOf(a),s.indexOf(b,s.indexOf(a)))};
 const map=crypto.randomUUID(),actor=crypto.randomUUID(),player=crypto.randomUUID();
 it('compares LIVE ground before and after the cache and verifies private cues, revisions and rollback',async()=>{
