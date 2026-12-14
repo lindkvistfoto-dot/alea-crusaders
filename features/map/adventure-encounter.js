@@ -2,7 +2,7 @@ import {createRoundTransition} from './round-transition.js';
 import {createMeleeDecision} from './melee-decision.js';
 import {combatRollPublisher} from './combat-roll-publisher.js';
 import {combatFeedback} from './combat-feedback.js';
-import {boardDelivery,artDue,refreshCoverage} from './encounter-delivery.js';
+import {boardDelivery,artDue,refreshCoverage,playerTurnPreview} from './encounter-delivery.js';
 import {gmBattle} from './gm-battle.js';
 import {moveSync} from './kandra-move-sync.js';
 import {roundTrial,roundBoardReads,roundRecovery} from './kandra-round.js';
@@ -678,7 +678,7 @@ export async function enterEmbeddedEncounter(){
       marker.setAttribute('transform','translate('+x+' '+(y-g.size*.76)+') scale('+g.size/42+')');
       marker.innerHTML='<g class="combat-active-turn-badge"><rect x="-18" y="-10" width="36" height="18" rx="6"/><text x="0" y="0" text-anchor="middle">TUR</text></g>';
       token.append(marker);
-      // The Kandra player replaces the overlay with a confirmed board.
+      // DEV players replace the overlay with a confirmed board.
       // Removing it on a timer would expose the previous actor underneath.
       if(until!=null)setTimeout(()=>marker.remove(),Math.max(0,until-performance.now()));
       return true;
@@ -855,7 +855,11 @@ export async function enterEmbeddedEncounter(){
   }else{
     // A background reload temporarily clears activeCombat and map metadata.
     // Position incoming cues against the SVG that is still on screen.
-    let melee,displayGrid,displayRound,pendingTurn,lastReload=-Infinity;
+    let melee,displayGrid,displayRound,lastReload=-Infinity;
+    const preview=playerTurnPreview(fastSignals||responsive,epoch=>{
+      if(generation===epoch&&readyForLive&&context.active&&!document.hidden&&!combatPlayerSyncBusy)refreshBoard();
+    });
+    const readBoard=params=>preview.read(()=>rpc('encounter_board',params));
     const losses=new Map(),trace=frameTrace(e=>{if(readyForLive&&context.active&&context.presented)reports.frame(e);},reports.serverTime);
     let boardRead=0,tags={},indicators=[],lastFigures='',lastArtCheck=0;
     const scope=new URLSearchParams(context.scope);
@@ -865,7 +869,9 @@ export async function enterEmbeddedEncounter(){
     const coverage=responsive?refreshCoverage():null;
     window.aleaEncounterRendered=ok=>{
       reports.board(ok);
-      if(ok&&coverage?.rendered(activeCombat)&&refreshTimer){
+      // A projection started before the cue cannot cover its confirmation.
+      if(ok&&responsive&&preview.current)refreshBoard();
+      else if(ok&&coverage?.rendered(activeCombat)&&refreshTimer){
         clearTimeout(refreshTimer);refreshTimer=null;
       }
     };
@@ -884,9 +890,9 @@ export async function enterEmbeddedEncounter(){
          turns.deciding||Date.now()<legacyUntil||performance.now()-lastReload<400)return null;
       const keys=figures();
       return {key:JSON.stringify([user,generation,boardRead,context.scope,keys]),params:boardParams(keys)};
-    },params=>rpc('encounter_board',params)):null;
+    },readBoard):null;
     const movement=fastSignals&&!serverStep?moveSync(rpc,()=>{
-      if(context.testMoveSync===false||!readyForLive||!context.active||!context.presented||document.hidden||pendingTurn||
+      if(context.testMoveSync===false||!readyForLive||!context.active||!context.presented||document.hidden||preview.current||
          combatPlayerSyncBusy||turns.deciding||activeCombat?.id!==context.id||!supabaseSession?.user?.id)return null;
       const keys=figures();
       if(!keys.length||keys.length>64)return null;
@@ -907,14 +913,7 @@ export async function enterEmbeddedEncounter(){
       const owner=supabaseSession?.user?.id,ticket=coverage?.begin();
       let board;
       try{
-        const read=async()=>{
-          // A request already in flight when a cue arrived can still return
-          // the old actor. Only a later request can supersede that cue.
-          const cue=fastSignals&&pendingTurn;
-          const result=await (delivery?.take()??rpc('encounter_board',boardParams(keys)));
-          if(cue&&pendingTurn===cue)cue.confirmed=result?.fight;
-          return result;
-        };
+        const read=()=>delivery?.take()??readBoard(boardParams(keys));
         board=movement?.take(id)??receipts?.consume()??await (playerReads?playerReads.read(read):read());
       }catch(e){
         if(playerReads&&e.name==='AbortError')refreshBoard();
@@ -1009,7 +1008,7 @@ export async function enterEmbeddedEncounter(){
       }
       // A transient cue only. Turn ownership and controls remain authoritative.
       if(event.kind!=='turn'||event.data<displayRound)return false;
-      return showTurnMarker(token,x,y,g,pendingTurn.until);
+      return showTurnMarker(token,x,y,g,preview.current.until);
     }
     window.aleaLiveBoardRendered=rows=>{
       roster=new Map(rows.filter(r=>r.visible_to_players&&!r.state?.in_reserve&&r.status!=='removed').map(r=>[r.id,r]));
@@ -1026,14 +1025,8 @@ export async function enterEmbeddedEncounter(){
         if(!actor||cue!==next||round!==displayRound||actor.q!==cells[0][0]||actor.r!==cells[0][1])pendingEarth=null;
       }
       travel.render(tokens,displayGrid);
-      if(pendingTurn){
-        const {event,until}=pendingTurn;
-        if((until!=null&&performance.now()>=until)||!roster.has(event.actor)||displayRound>event.data||
-           (fastSignals&&(generation!==pendingTurn.epoch||activeCombat?.status!=='active'||Date.now()<legacyUntil))||
-           (pendingTurn.confirmed&&activeCombat===pendingTurn.confirmed)||
-           (activeCombat?.active_actor_id===event.actor&&displayRound===event.data))pendingTurn=null;
-        else directMarker(event);
-      }
+      const turn=preview.rendered(activeCombat,displayRound,roster,generation,Date.now()<legacyUntil);
+      if(turn)directMarker(turn);
       const pending=combatIndicatorSnapshot?.floatIds;
       if(pending)for(const [logId,id] of pending){
         if(!tokenFor(id)?.querySelector('.combat-indicator-loss-anchor'))continue;
@@ -1074,12 +1067,7 @@ export async function enterEmbeddedEncounter(){
           painted=travel.move(event.actor,event.data);
         }
         if(event.kind==='turn'&&event.data>=displayRound){
-          const cue={event,epoch:generation,until:fastSignals?null:performance.now()+1500};
-          pendingTurn=cue;
-          if(fastSignals)setTimeout(()=>{
-            if(pendingTurn===cue&&generation===cue.epoch&&readyForLive&&context.active&&
-               !document.hidden&&!combatPlayerSyncBusy)refreshBoard();
-          },1500);
+          preview.show(event,generation);
         }
         if(event.kind==='loss'||event.kind==='turn')painted=directMarker(event);
         if(event.kind==='dice'&&event.data?.trialRoll&&serverRolls){
@@ -1137,7 +1125,7 @@ export async function enterEmbeddedEncounter(){
         void combatPollPlayerView(true);
       },Math.max(responsive?16:45,lastReload+400-performance.now()));
     };
-    window.addEventListener('pagehide',()=>{delivery?.reset();clearTimeout(refreshTimer);refreshTimer=null;});
+    window.addEventListener('pagehide',()=>{preview.clear();delivery?.reset();clearTimeout(refreshTimer);refreshTimer=null;});
     const recover=()=>{if(readyForLive&&context.active){void stream.refresh();refreshBoard();}};
     window.addEventListener('offline',()=>stream.offline());
     window.addEventListener('online',()=>{stream.online();recover();});
