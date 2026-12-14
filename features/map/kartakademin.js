@@ -1,3 +1,4 @@
+import {throughWalls} from './wall-passages.js';
 import {createObjectEditor} from './object-library.js';
 import './kartakademin.css';
 import { mountPolygonStudio } from './polygon-studio.js';
@@ -68,7 +69,21 @@ function clearCampaign() {
 }
 
 // Transient sources never enter the editor, saved configuration or player RPC.
-const fireByMap=new Map();
+const fireByMap=new Map(),passagesByMap=new Map();
+function setPassages(id,passages){
+  if(passages.length)passagesByMap.set(id,passages);
+  else passagesByMap.delete(id);
+  if(current?.manager&&current.map.id===id)paintCampaign(current);
+}
+// Keep the projected mask stable when a light moves or an elemental flickers.
+function litMap(state,passages){
+  const source=state.data.config;
+  if(!passages?.length)return source;
+  if(state.projected?.source!==source||state.projected.passages!==passages){
+    state.projected={source,passages,config:throughWalls(state.map,source,passages,'light')};
+  }
+  return state.projected.config;
+}
 function withFire(config,extra){
   const lights=extra.map(({radiusPixels,...light})=>({...light,range:radiusPixels/config.pixelsPerMeter}));
   return {...config,lights:[...config.lights,...lights]};
@@ -77,7 +92,7 @@ function paintCampaign(state){
   if(!state?.view?.renderer||!state.data?.config)return;
   const fire=fireByMap.get(state.map.id);
   const extra=fire?.battle??fire?.exploration??[];
-  const config=state.data.config;
+  const config=litMap(state,state.manager&&passagesByMap.get(state.map.id));
   state.view.renderer.update(withFire(config,extra),state.areas,state.data.positions,
     state.manager ? !state.areas.length : window.isAdventurePlayerRaster?.(state.map) === true);
 }
@@ -89,6 +104,13 @@ function setFire(map,battle,lights){
   else fireByMap.set(map,fire);
   if(current?.map.id===map&&before!==JSON.stringify(fire.battle??fire.exploration??[]))paintCampaign(current);
 }
+
+// The player's raster URL can stay identical across a door edit. Request the
+// freshly clipped light mask, never GM geometry or undiscovered door rows.
+window.addEventListener?.('alea-map-doors-changed',event=>{
+  if(current&&!current.manager&&current.map.id===event.detail)
+    void syncCampaign(current.map,current.areas,true);
+});
 
 async function syncCampaign(map, areas, refresh = false) {
   const host = document.getElementById('mapViewport');
@@ -255,6 +277,7 @@ async function openEditor(map, areas, imageUrl, roomData) {
         <label><input name="light" type="checkbox" checked> Blockerar ljus</label>
         <label><input name="sight" type="checkbox" checked> Blockerar sikt</label>
         <label><input name="movement" type="checkbox" checked> Blockerar rörelse</label>
+        <label title="Vanlig sten och trä kan passeras. Markera bara undantag."><input name="earthBlocked" type="checkbox"> Stoppar Jordväg (järn, bly eller magi)</label>
         <button type="button" class="btn" data-undo>Ångra punkt</button>
         <button type="button" class="btn" data-finish>Slutför form</button>
       </div>
@@ -361,6 +384,7 @@ async function openEditor(map, areas, imageUrl, roomData) {
   const rulerLayer = node('g', { 'data-ruler-layer': '', 'aria-hidden': 'true' });
   academyLayer.after(tokenLayer, rulerLayer);
   state.objects=createObjectEditor({map,parent:svg,before:tokenLayer,live:false,manager:true,
+    onPassages:passages=>{state.passages=passages;if(editor===state&&state.loaded)draw();},
     getScale:()=>state.objectScaleKnown ? state.config.pixelsPerMeter : 0});
   toolPanel.append(state.objects.panel);
   state.objects.panel.hidden=true;
@@ -560,7 +584,7 @@ async function openEditor(map, areas, imageUrl, roomData) {
     else if (tool.value === 'surface') elements = state.config.geometry
       .filter(shape => shape.light && !shape.closed && shape.points.length === 2)
       .map((shape, i) => option(shape.id, (shape.face ? 'Väggyta ' : 'Ljusblockerande sträcka ') + (i + 1)));
-    else if (tool.value === 'geometry') elements = state.config.geometry.map((shape, i) => option(shape.id, 'Form ' + (i + 1)));
+    else if (tool.value === 'geometry') elements = state.config.geometry.map((shape, i) => option(shape.id, 'Form ' + (i + 1) + (shape.movement && shape.earthBlocked ? ' · stoppar Jordväg' : '')));
     else elements = roster.map(c => option(c._dbId, c.name || c.identity?.namn || c._dbId));
     menu.replaceChildren(option('', tool.value === 'position' ? 'Välj rollperson' : 'Ny'), ...elements);
     menu.value = state.selected;
@@ -641,7 +665,7 @@ async function openEditor(map, areas, imageUrl, roomData) {
     get('input[name=edgeSoftness]').value = light?.edgeSoftness ?? (light?.type === 'manljus' ? 45 : 25);
     get('select[name=beam]').value = light?.beam ?? '';
     const shape = state.config.geometry.find(item => item.id === state.selected);
-    for (const field of geoForm.querySelectorAll('input')) field.checked = shape?.[field.name] ?? true;
+    for (const field of geoForm.querySelectorAll('input')) field.checked = shape?.[field.name] ?? (field.name !== 'earthBlocked');
   }
 
   state.updateAreas = next => {
@@ -712,7 +736,8 @@ async function openEditor(map, areas, imageUrl, roomData) {
     board.classList.toggle('kartakademin-light-only', lightOnly);
     state.objects.show(state.layers.objects && !lightOnly);
     state.objects.updateScale();
-    state.view?.renderer?.update(state.config, areas, state.positions, lightOnly || !discovery, moving);
+    const lighting=throughWalls(map,state.config,state.passages,'light');
+    state.view?.renderer?.update(lighting, areas, state.positions, lightOnly || !discovery, moving);
     get('[data-map-scale]').textContent = `${state.config.pixelsPerMeter.toLocaleString('sv-SE', { maximumFractionDigits: 2 })} px/m`;
     updateMaskOverlay();
     const roomGroup = svg.querySelector('#mapAreaRoomLayer');
@@ -782,9 +807,9 @@ async function openEditor(map, areas, imageUrl, roomData) {
       academyLayer.append(markerNode);
     }
     const observer = state.positions.find(p => p.character_id === state.selected);
-    const freeSight = prepareFreeSight(map.width, map.height, state.config.freeSight);
-    if (tool.value === 'position' && observer && freeSight && isFree(freeSight, observer.position) && !isBlocked(state.config.geometry, observer.position, 'sight')) {
-      const sight = visibilityPolygon(observer.position, Math.hypot(map.width, map.height), blockers(state.config.geometry, 'sight'), 0, 360, freeSight);
+    const freeSight = prepareFreeSight(map.width, map.height, lighting.freeSight);
+    if (tool.value === 'position' && observer && freeSight && isFree(freeSight, observer.position) && !isBlocked(lighting.geometry, observer.position, 'sight')) {
+      const sight = visibilityPolygon(observer.position, Math.hypot(map.width, map.height), blockers(lighting.geometry, 'sight'), 0, 360, freeSight);
       academyLayer.prepend(node('polygon', { points: sight.map(p => p.join(',')).join(' '), fill: '#66d8ff22', stroke: '#66d8ff', 'stroke-width': 1 }));
     }
   }
@@ -799,7 +824,8 @@ async function openEditor(map, areas, imageUrl, roomData) {
 
   function moveCharacter(id, point) {
     const origin = state.positions.find(position => position.character_id === id)?.position;
-    if (!canMove(state.config.geometry, origin, point)) return false;
+    const floor=throughWalls(map,state.config,state.passages,'movement');
+    if (!canMove(floor.geometry, origin, point)) return false;
     if (origin?.[0] === point[0] && origin?.[1] === point[1]) return true;
     state.positions = [...state.positions.filter(position => position.character_id !== id), { character_id: id, position: point }];
     state.changedPositions.add(id);
@@ -960,7 +986,7 @@ async function openEditor(map, areas, imageUrl, roomData) {
       if (input.name === 'name' || input.name === 'type' || input.name === 'on' || input.name === 'beam') refreshList();
     } else if (geoForm.contains(input)) {
       const shape = state.config.geometry.find(item => item.id === state.selected);
-      if (shape && input.name !== 'closed') { shape[input.name] = input.checked; markDirty(); }
+      if (shape && input.name !== 'closed') { shape[input.name] = input.checked; markDirty(); if (input.name === 'earthBlocked') refreshList(); }
     }
     draw();
   };
@@ -1539,7 +1565,7 @@ async function openEditor(map, areas, imageUrl, roomData) {
 function openObjects(mapId){
   if(editor?.objects?.map.id===mapId)return editor.openObjects?.();
 }
-window.aleaKartakademin = { setFire, openEditor, openObjects, closeEditor, syncCampaign, clearCampaign, syncCamera: () => current?.view?.renderer?.syncCamera(), getEditMode: () => editor?.mode ?? null, getTool: () => editor?.tool ?? null, isLayerVisible: name => editor?.layers?.[name] ?? true, setLayer: (name, visible) => editor?.setLayer?.(name, visible), updateEditorAreas: areas => editor?.updateAreas?.(areas), hasPendingChanges: () => Boolean(editor?.dirty || editor?.saving || editor?.studio?.pending), isSaving: () => Boolean(editor?.saving || editor?.studio?.busy) };
+window.aleaKartakademin = { setPassages, setFire, openEditor, openObjects, closeEditor, syncCampaign, clearCampaign, syncCamera: () => current?.view?.renderer?.syncCamera(), getEditMode: () => editor?.mode ?? null, getTool: () => editor?.tool ?? null, isLayerVisible: name => editor?.layers?.[name] ?? true, setLayer: (name, visible) => editor?.setLayer?.(name, visible), updateEditorAreas: areas => editor?.updateAreas?.(areas), hasPendingChanges: () => Boolean(editor?.dirty || editor?.saving || editor?.studio?.pending), isSaving: () => Boolean(editor?.saving || editor?.studio?.busy) };
 
 // A separate battle has its own fully released raster and SVG camera.
 // Keep the canvas in map coordinates below terrain, indicators and controls.
@@ -1551,24 +1577,41 @@ window.aleaKartakademin.battleLighting=function(map,gm){
   const host=document.createElement('div');
   host.style.cssText='position:relative;width:100%;height:100%';
   layer.append(host);
-  let view,data,closed=false,lights=[],previous='';
+  const state={map};
+  let view,closed=false,lights=[],previous='',passages=[],request=0;
   function draw(){
     const image=document.querySelector('.combat-map-svg .combat-map-background');
     if(!view?.renderer||!image||closed)return;
     image.after(layer);
     const key=JSON.stringify(lights);
     if(key===previous)return;
-    const config=data.config;
-    view.renderer.update(withFire(config,lights),[],data.positions,true);
+    const config=litMap(state,passages);
+    view.renderer.update(withFire(config,lights),[],state.data.positions,true);
     previous=key;
   }
-  load(map,gm).then(async result=>{
-    if(closed||!result.config?.freeSight)return;
-    data=result;
-    view=mount(host,map);
-    await view.ready;
-    draw();
-  }).catch(error=>{layer.remove();console.warn('Stridskartans ljus kunde inte visas',error);});
+  async function reload(){
+    const seq=++request;
+    try{
+      const data=await load(map,gm);
+      if(closed||seq!==request)return;
+      if(!data.config?.freeSight){dispose(view);view=null;layer.remove();return;}
+      state.data=data;previous='';
+      view??=mount(host,map);
+      await view.ready;
+      if(seq===request)draw();
+    }catch(error){
+      if(seq!==request)return;
+      dispose(view);view=null;layer.remove();
+      console.warn('Stridskartans ljus kunde inte visas',error);
+    }
+  }
+  void reload();
   window.addEventListener('pagehide',()=>{closed=true;dispose(view);},{once:true});
-  return sources=>{lights=sources;queueMicrotask(draw);};
+  const update=sources=>{lights=sources;queueMicrotask(draw);};
+  update.reload=reload;
+  update.setPassages=next=>{
+    if(!gm||JSON.stringify(next)===JSON.stringify(passages))return;
+    passages=next;previous='';draw();
+  };
+  return update;
 };

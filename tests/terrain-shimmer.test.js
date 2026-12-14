@@ -39,7 +39,7 @@ describe('sammanhängande terräng',()=>{
   expect(terrainKind({movement_mode:'blocked'},false)).toBe('blocked');
   expect(terrainKind({movement_mode:'difficult'},false)).toBe('difficult');
   for(const movement_mode of ['blocked','difficult']){
-   expect(terrainKind({movement_mode},false,true)).toBe('');
+   expect(terrainKind({movement_mode},false,true)).toBe(movement_mode==='blocked'?'blocked':'');
    expect(terrainKind({movement_mode},true,true)).toBe('blocked');
    expect(terrainKind({movement_mode,adventure_movement_blocked:true},false,true)).toBe('blocked');
   }

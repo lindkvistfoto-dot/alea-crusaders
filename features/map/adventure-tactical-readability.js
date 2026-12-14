@@ -18,7 +18,7 @@ export function adventureTacticalReadability(context={}){
   },
   terrainKey(overfly){
    return '<div class="terrain-key"><span><b class="blocked">×</b> Blockerat</span>'+
-    (overfly?'':'<span><b class="difficult">2</b> Svår terräng · två steg</span>')+'</div>';
+    (overfly?'<span>↝ Endast passage</span>':'<span><b class="difficult">2</b> Svår terräng · två steg</span>')+'</div>';
   },
   outline(actor,points,turn){
    if(!visible(actor)||actor.status==='dead'||turn||!points.length)return '';

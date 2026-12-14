@@ -1257,11 +1257,15 @@ function combatRuntimeHexCells(){
    const areaTerrain=combatAreaTerrainForHex(q,r);
    const baseMovement=placedObject?(placedObject.properties?.movement_mode||'blocked'):terrain?.movement_mode||'free',baseSight=placedObject?(placedObject.properties?.sight_mode||'blocked'):terrain?.sight_mode||'clear';
    const adventure_movement_blocked=adventureTerrain?.stand(q,r)===false;
-   const movement_mode=adventure_movement_blocked||baseMovement==='blocked'||areaTerrain.movement==='blocked'?'blocked':
-    baseMovement==='difficult'||areaTerrain.movement==='difficult'?'difficult':'free';
+   const movement_mode=adventure_movement_blocked||terrain?.movement_mode==='blocked'||baseMovement==='blocked'||areaTerrain.movement==='blocked'?'blocked':
+    terrain?.movement_mode==='difficult'||baseMovement==='difficult'||areaTerrain.movement==='difficult'?'difficult':'free';
    const sight_mode=baseSight==='blocked'||areaTerrain.sight==='blocked'?'blocked':
     baseSight==='obscuring'||areaTerrain.sight==='obscuring'?'obscuring':'clear';
-   cells.push({q,r,x,y,key,movement_mode,sight_mode,adventure_movement_blocked,
+   cells.push({q,r,x,y,key,movement_mode,sight_mode,adventure_movement_blocked,stone:areaTerrain.stone,
+    earth_tile_blocked:terrain?.movement_mode==='blocked'&&!/^(wall|vägg|mur)$/i.test(String(terrain.notes||'').trim()),
+    earth_obstructed:areaTerrain.movement==='blocked'||(!!placedObject&&baseMovement==='blocked'),
+    earth_difficult:terrain?.movement_mode==='difficult'||baseMovement==='difficult'||areaTerrain.movement==='difficult',
+    air_obstructed:areaTerrain.movement==='blocked'||!!placedObject,
     movement_cost:movement_mode==='difficult'?2:Number(terrain?.movement_cost)||1,notes:terrain?.notes||'',object:placedObject})
   }
  }
@@ -1277,6 +1281,9 @@ const COMBAT_PRIMARY_ACTIONS=[
 ];
 function combatIsActiveTurn(combatant){
  return combatIsOnBattlefield(combatant)&&String(activeCombat?.active_actor_id||'')===String(combatant.id)
+}
+function combatPreparing(action){
+ return action?.status==='planned'&&action.source_data?.casting_spell===true&&action.source_data?.magic_casting?.quick!==true
 }
 function combatChosenAction(combatant){
  if(!combatant||!activeCombat)return null;
@@ -1611,7 +1618,24 @@ function combatChooseAntimagic(mageId,actionId,targetId){
 function combatDeclineAntimagic(actionId){return combatResolveAntimagic(actionId)}
 
 let combatParryConfirmBusy=false;
-async function chooseCombatParry(defenderId,attackActionId,parryKey=''){
+function combatBreakKey(action){
+ return action?.status==='planned'&&action.source_data?.casting_spell===true?
+  JSON.stringify([action.id,action.updated_at,action.source_data.spell_key,action.source_data.preparation_round]):null
+}
+async function combatConfirmBreak(action,kind){
+ const key=combatBreakKey(action);
+ if(!key)return true;
+ if(combatParryConfirmBusy)return false;
+ combatParryConfirmBusy=true;
+ const name=action.source_data.spell_name||'besvärjelsen';
+ const parry=kind==='parry';
+ try{
+  return await askConfirm(parry?'Parera och avbryta förberedelsen av '+name+'?':'Avbryta '+name+'?',
+   parry?'Om du parerar avbryts den förberedda besvärjelsen.':'Förberedelsen går förlorad. Fortsätta?',
+   parry?'Parera och avbryt förberedelsen':'Ja, avbryt besvärjelsen')
+ }finally{combatParryConfirmBusy=false}
+}
+async function chooseCombatParry(defenderId,attackActionId,parryKey='',consent){
  const opportunity=combatPendingParryOpportunity();
  if(!opportunity||String(opportunity.defender.id)!==String(defenderId)||String(opportunity.attack.id)!==String(attackActionId))return;
  const defender=opportunity.defender,attack=opportunity.attack,attacker=opportunity.attacker;
@@ -1620,15 +1644,12 @@ async function chooseCombatParry(defenderId,attackActionId,parryKey=''){
   opportunity.options.length===1?opportunity.options[0]:null;
  if(!option)return;
  const existing=option.slot==='primary'?combatChosenAction(defender):null;
- if(existing?.status==='planned'&&existing.source_data?.spell_prepared){
-  combatParryConfirmBusy=true;
-  const name=existing.source_data.spell_name||'besvärjelsen';
-  let confirmed;
-  try{confirmed=await askConfirm('Parera och avbryta förberedelsen av '+name+'?',
-   'Om du parerar avbryts den förberedda besvärjelsen.','Parera och avbryt förberedelsen')}
-  finally{combatParryConfirmBusy=false}
+ const key=combatBreakKey(existing);
+ if(consent!==undefined&&consent!==key)throw Error('Förberedelsen har ändrats.');
+ if(key&&consent===undefined){
+  if(!await combatConfirmBreak(existing,'parry'))return;
   const current=combatPendingParryOpportunity();
-  if(!confirmed||current?.attack.id!==attack.id||combatChosenAction(defender)?.id!==existing.id||
+  if(current?.attack.id!==attack.id||combatBreakKey(combatChosenAction(defender))!==key||
     !current.options.some(row=>row.key===option.key&&row.slot===option.slot))return;
  }
  const parryId=existing?.id||crypto.randomUUID();
@@ -2553,6 +2574,10 @@ function combatMagicCastPreflight(combatant,spell,effectGrade){
 // Casting mechanics are independent of effect automation. Unknown effects are resolved by SL.
 function combatMagicBinding(spell){
  const name=String(spell?.name||'').toUpperCase().replace(/\s*\([^)]*\)/g,'').trim();
+ // The spell registry binds a successful cast. Movement only reads active effects.
+ if(spell?.spell_key==='oppna'||name==='ÖPPNA')return {kind:'object',code:'spell_oppna',supported:true,requires_resistance:false};
+ if(spell?.spell_key==='jordvag'||name==='JORDVÄG')return {kind:'status',code:'spell_jordvag',supported:true,requires_resistance:false};
+ if(spell?.spell_key==='luftvag'||name==='LUFTVÄG')return {kind:'status',code:'spell_luftvag',supported:true,requires_resistance:false};
  const effects={'FLYGA':'spell_flyga','FÖRROLLAD SÖMN':'condition_sleep',
  'PARALYSERING':'condition_paralysis','FÖRVIRRA':'condition_confusion',
  'PANIK':'condition_panic','RÄDSLA':'condition_fear','KONTROLLERA VARELSE':'condition_control'};
@@ -2562,6 +2587,7 @@ function combatMagicBinding(spell){
   return {kind:'manual',supported:true,ritual:true,reason:'Ritual · SL avgör tid och effekt'};
  if(name==='ÖKA'||name==='MINSKA')return {kind:'status',code:name==='ÖKA'?'spell_oka':'spell_minska',supported:true,requires_resistance:name==='MINSKA',attribute_spell:true};
  if(effects[name])return {kind:'status',code:effects[name],supported:true,requires_resistance:effects[name]!=='spell_flyga'};
+ if(spell?.spell_key==='stenvagg'||name==='STENVÄGG')return {kind:'area',code:'area_stenvagg',supported:true,requires_resistance:false};
  if(name==='DIMMA')return {kind:'area',code:'area_fog',supported:true,requires_resistance:false};
  if(['ELD','BLIXT','ENERGISTRÅLE','FROST'].includes(name)&&
   /^\s*\d+T\d+\s+per\s+EG\s*$/i.test(String(spell?.damage_text||'')))
@@ -2622,6 +2648,7 @@ async function combatAwardSpellErf(actor,action,outcome){
 /* LEJON: convert verified Expert SR durations only. Hours and minutes remain
    SL-controlled so effects do not expire while a session is paused. */
 function combatSpellRuleDurationRounds(action){
+ if(action?.source_data?.magic_binding?.code==='spell_jordvag')return null;
  if(globalThis.aleaElementals){
   const duration=globalThis.aleaElementals.duration(action);
   if(duration)return duration.rounds??null;
@@ -2898,6 +2925,9 @@ async function combatMagicButton(event,combatantId){
    }
    if((Number(activeCombat?.round_number)||1)<(Number(data.ready_round)||1)){alert('Besvärjelsen förbereds. Klar i SR '+data.ready_round+'.');return}
    const targetId=String(combatSelectedTargetId||''),statusSpell=combatSupportedStatusSpell(action);
+   if(data.magic_binding?.code==='spell_oppna'){
+     await combatCastOpening(combatant,action);return
+    }
    if(data.magic_binding?.kind==='manual'||data.magic_binding?.kind==='heal'){
     const healing=data.magic_binding?.kind==='heal';
     const target=healing?combatHealingTarget(combatant,action,targetId):null;
@@ -2916,6 +2946,10 @@ async function combatMagicButton(event,combatantId){
    }
    if(data.magic_binding?.kind==='area'){
     if(data.magic_binding?.cube&&!data.beskyddare_ritual_confirmed){combatActionMenuId=String(combatantId);combatActionMenuKind='magic';renderCombat();return}
+    if(data.magic_binding.code==='area_stenvagg'){
+     const problem=combatStonePlan(combatant,data).reason;
+     if(problem){alert(problem);return}
+    }
     if(!data.area_center){combatActionMenuId=String(combatantId);combatActionMenuKind='magic';renderCombat();return}
     const progress=globalThis.aleaCombatFeedback?.begin(action);
     try{
@@ -2998,6 +3032,15 @@ async function chooseCombatPreparedSpell(combatantId,spellKey){
   spell_image_focus_x:combatSpellArtNumber(spell.effect_focus_x??spell.image_focus_x,50),
   spell_image_focus_y:combatSpellArtNumber(spell.effect_focus_y??spell.image_focus_y,50),
   damage_text:spell.damage_text||'',range_text:spell.range_text||'',duration_text:spell.duration_text||'',attack_magic:spell.attack_magic===true,combat_effect:preflight.rule,effect_grade:grade,item_magic:item?{group:item.group,item_id:item.item_id,power_id:item.power_id,psy_source:item.psy_source,effect_multiplier:item.effect_multiplier,recharge_rule:item.recharge_rule,item_name:item.item_name,battery:item.battery===true,battery_spell_id:item.battery_spell_id}:null,spell_prepared:true,casting_spell:false,test_fireball:false,magic_binding:combatMagicBinding(spell)};
+ if(sourceData.magic_binding.code==='spell_oppna'){
+  Object.assign(sourceData,{range_text:'Beröring',duration_text:'Omedelbar'});
+  // Legacy scenes without adventure objects keep their manual resolution.
+  if(!globalThis.aleaOpenSpell)sourceData.magic_binding={kind:'manual',supported:true};
+ }
+ if(sourceData.magic_binding.code==='area_stenvagg'){
+  Object.assign(sourceData,{wall_axis:0,
+   area_center:null,area_radius:0,effect_duration_rounds:null,range_text:'S/2 rutor',duration_text:'S/4 minuter'});
+ }
  await dbJson('combat_actions?id=eq.'+encodeURIComponent(action.id),{method:'PATCH',headers:{'Prefer':'return=minimal'},body:JSON.stringify({source_data:sourceData,updated_at:new Date().toISOString()})});
  action.source_data=sourceData;renderCombat()
 }
@@ -3329,8 +3372,14 @@ async function endCombatTurn(event,combatantId){
  }
 }
 async function loadActiveCombat(combatId=null,{preserveSelectedTarget=false,attackBoard=null,playerFight=null}={}){
- const selectedTargetBeforeLoad=combatSelectedTargetId;
- activeCombat=null;combatants=[];combatHexes=[];combatBattlefieldObjects=[];combatHexTriggers=[];combatActions=[];combatLogRows=[];combatActiveEffects=[];combatAreaEffects=[];combatSelectedTargetId=null;combatRuntimeMapUrl='';combatRuntimeMapMeta=null;combatRuntimeMapError='';
+ const selectedTargetBeforeLoad=combatSelectedTargetId,turnBeforeLoad=activeCombat;
+ // Keep the current turn selectable while a refresh reads the same encounter.
+ const retain=preserveSelectedTarget&&combatId&&turnBeforeLoad?.id===combatId&&
+  centralCampaignId&&turnBeforeLoad.campaign_id===centralCampaignId;
+ const clearBoard=()=>{
+  activeCombat=null;combatants=[];combatHexes=[];combatBattlefieldObjects=[];combatHexTriggers=[];combatActions=[];combatLogRows=[];combatActiveEffects=[];combatAreaEffects=[];combatSelectedTargetId=null;combatRuntimeMapUrl='';combatRuntimeMapMeta=null;combatRuntimeMapError='';
+ };
+ if(!retain)clearBoard();
  if(!centralCampaignId){renderCombat();return null}
  try{
   const instanceQuery=combatId
@@ -3345,6 +3394,7 @@ async function loadActiveCombat(combatId=null,{preserveSelectedTarget=false,atta
   if(!combatId&&(!Array.isArray(rows)||!rows.length)&&combatCanManage()){
    rows=await dbJson('combat_instances?campaign_id=eq.'+encodeURIComponent(centralCampaignId)+'&status=eq.completed&select=*&order=updated_at.desc&limit=1');
   }
+  if(retain&&rows?.[0]?.id!==combatId)clearBoard();
   activeCombat=rows?.[0]||null;
   if(activeCombat){
    const activeSceneId=combatActiveSceneId();
@@ -3379,15 +3429,18 @@ async function loadActiveCombat(combatId=null,{preserveSelectedTarget=false,atta
     await combatLoadAmmoSpends();
    }
    await combatExpireElapsedEffects();
-   const selectedTargetStillExists=selectedTargetBeforeLoad==null||combatants.some(row=>String(row.id)===String(selectedTargetBeforeLoad));
+   const sameTurn=retain&&turnBeforeLoad.id===activeCombat.id&&turnBeforeLoad.active_actor_id===activeCombat.active_actor_id&&
+    turnBeforeLoad.round_number===activeCombat.round_number;
+   const selectedTarget=sameTurn?combatSelectedTargetId:selectedTargetBeforeLoad;
+   const selectedTargetStillExists=selectedTarget==null||combatants.some(row=>String(row.id)===String(selectedTarget));
    if(combatGmPlacementId&&!combatants.some(row=>String(row.id)===String(combatGmPlacementId)&&!row.state?.summon_dismissed))combatGmPlacementId=null;
-   combatSelectedTargetId=preserveSelectedTarget&&selectedTargetStillExists?selectedTargetBeforeLoad:(activeCombat.active_actor_id||null);
+   combatSelectedTargetId=preserveSelectedTarget&&selectedTargetStillExists?selectedTarget:(activeCombat.active_actor_id||null);
    if(combatMovementPlan&&String(combatMovementPlan.combatantId)!==String(activeCombat.active_actor_id||''))combatMovementPlan=null;
    if(combatActionMenuId&&String(combatActionMenuId)!==String(activeCombat.active_actor_id||''))combatCloseRowActionMenu();
    await loadCombatRuntimeBackground()
    await window.aleaRoundGallery?.activate?.(activeCombat,combatActiveActor())
   }
- }catch(e){console.error('Kunde inte läsa strid',e);activeCombat=null}
+ }catch(e){console.error('Kunde inte läsa strid',e);clearBoard()}
  if(!activeCombat)combatIndicatorSnapshot=null;
  renderCombat();renderCombatGmControls();return activeCombat
 }
@@ -3631,10 +3684,22 @@ function combatMovementOccupied(combatant,q,r,facing=combatFootprintFacing(comba
  const proposal={...combatant,q,r,state:{...(combatant?.state||{}),footprint:{shape:combatFootprintShape(combatant),facing}}};
  return combatants.some(row=>row.status!=='removed'&&String(row.id)!==String(combatant?.id||'')&&combatFootprintOverlaps(proposal,row))
 }
-function combatFootprintCanStand(actor,q,r,facing=combatFootprintFacing(actor),terrain=null){
+function combatJordvag(actor){
+ return !!actor&&combatActiveEffects.some(e=>e.combatant_id===actor.id&&combatEffectIsActive(e)&&
+  combatEffectDefinition(e)?.active&&combatEffectDefinition(e).code==='spell_jordvag')
+}
+function combatJordvagRemaining(actor){
+ const travel=actor?.state?.jordvag;
+ return travel?.round===activeCombat?.round_number?Math.max(0,3-travel.used):3
+}
+function combatAirCorridor(cell){
+ // A positive declaration covers just this terrain layer. Unknown notes,
+ // overlapping objects, walls, masks and blocking spell areas stay solid.
+ return !cell.air_obstructed&&!cell.object&&['air-floor','air-roof'].includes(cell.notes)
+}
+function combatFootprintCanStand(actor,q,r,facing=combatFootprintFacing(actor),terrain=null,transit=false){
  if(!actor)return false;
  terrain=terrain||new Map(combatRuntimeHexCells().map(cell=>[cell.key,cell]));
- const flight=combatFlightCapabilities(actor);
  const footprint=combatFootprintCells(actor,q,r,facing);
  // A wall between occupied cells can leave every individual centre passable.
  // Only the GM has the complete edge geometry. Player travel uses authorised edges.
@@ -3649,15 +3714,15 @@ function combatFootprintCanStand(actor,q,r,facing=combatFootprintFacing(actor),t
  }
  return footprint.length>0&&footprint.every(cell=>{
   const found=terrain.get(combatFootprintKey(cell));
-  return found&&!found.adventure_movement_blocked&&!combatTerrainIsWall(found)&&(found.movement_mode!=='blocked'||flight.ignore_terrain)
+  return found&&!found.adventure_movement_blocked&&!combatTerrainIsWall(found)&&(found.movement_mode!=='blocked'||(transit&&combatAirCorridor(found)))
  })&&!combatMovementOccupied(actor,q,r,facing)
 }
 function combatSetMovementPreview(q,r,{render=true}={}){
  const actor=combatMovementPlanningActor();if(!actor)return false;
  q=Number(q);r=Number(r);
  const key=q+','+r,reachable=combatReachableHexes(actor),cost=reachable.get(key);
- if(cost==null||!combatFootprintCanStand(actor,q,r))return false;
- combatMovementPlan={...combatMovementPlan,q,r,cost:Number(cost)||0};
+ if(cost==null||(!reachable.routes&&!combatFootprintCanStand(actor,q,r)))return false;
+ combatMovementPlan={...combatMovementPlan,q,r,cost:Number(cost)||0,overflight:combatFlightCapabilities(actor,true).ignore_terrain};
  if(render)renderCombat();
  return true
 }
@@ -3689,6 +3754,7 @@ function combatMovementButton(event,combatantId){
    q:Number(actor.q)||0,r:Number(actor.r)||0,cost:0
   };
   combatSelectedTargetId=actor.id;
+  globalThis.aleaPrepareMovement?.(actor);
   renderCombat();
   return
  }
@@ -3791,13 +3857,19 @@ function combatHexLine(a,b){
  }
  return out
 }
-function combatFlightCapabilities(combatant){
+// Preserve ÖRN's melee and vision semantics. A movement-only effect never
+// grants those capabilities, even while sharing the flight presentation.
+function combatFlightCapabilities(combatant,movement=false){
  const state={flying:combatant?.flying===true,ignore_terrain:combatant?.flying===true,ignore_obscuring_intermediate:combatant?.flying===true};
  if(!combatant)return state;
  for(const effect of combatActiveEffects){
   if(String(effect.combatant_id)!==String(combatant.id)||!combatEffectIsActive(effect))continue;
   const def=combatEffectDefinition(effect);
-  if(!def?.active||def.modifiers?.type!=='flight')continue;
+  if(!def?.active)continue;
+  if(movement&&def.modifiers?.type==='air_passage'){
+   state.flying=true;state.ignore_terrain=true;continue
+  }
+  if(def.modifiers?.type!=='flight')continue;
   state.flying=true;
   state.ignore_terrain ||= def.modifiers.ignore_terrain===true;
   state.ignore_obscuring_intermediate ||= def.modifiers.ignore_obscuring_intermediate===true
@@ -3806,6 +3878,7 @@ function combatFlightCapabilities(combatant){
 }
 function combatIsFlying(combatant){return combatFlightCapabilities(combatant).flying}
 function combatTerrainIsWall(cell){
+ if(cell?.stone)return true;
  // Explicit wall markers are stronger than either terrain or sight mode.
  return /(?:^|[\s,;|])(?:wall|vägg|mur)(?:$|[\s,;|])/i.test(String(cell?.notes||''))
 }
@@ -3825,9 +3898,11 @@ function combatIgnoresSightObstacle(actor,cell){
 }
 function combatHasLineOfSight(actor,target){
  if(!actor||!target)return false;
+ if(actor.id!==target.id&&(actor.state?.jordvag?.inside||target.state?.jordvag?.inside))return false;
  const terrain=new Map(combatRuntimeHexCells().map(cell=>[cell.key,cell]));
  const flight=combatFlightCapabilities(actor);
  return combatFootprintCells(actor).some(a=>combatFootprintCells(target).some(b=>{
+  if(globalThis.aleaOpenSpell?.obscures(a,b,combatRuntimeGeometry()))return false;
   const line=combatHexLine(a,b);
   for(let i=1;i<line.length-1;i++){
    const cell=terrain.get(line[i].q+','+line[i].r);
@@ -4488,6 +4563,7 @@ function combatPossibleAttackTargets(actor,mode='auto',weapon=null){
 }
 function combatSpellRangeHexes(actor,action){
  const data=action?.source_data||{},text=String(data.range_text||'').trim();
+ if(data.magic_binding?.code==='area_stenvagg')return globalThis.aleaStoneWall.metrics(data)?.range??-1;
  if(/^personlig$/i.test(text))return 0;
  if(/berör|kontakt|touch/i.test(text))return 1;
  // Magi pp. 6–7. S is the unmodified spell FV, including a fixed item FV.
@@ -4668,7 +4744,10 @@ async function combatSetMagicAreaRadius(actorId,delta){
  const actor=combatants.find(row=>String(row.id)===String(actorId)),action=combatChosenAction(actor);
  if(!actor||action?.status!=='planned'||action.source_data?.magic_binding?.kind!=='area')return;
  const radius=Math.max(0,Math.min(15,Number(action.source_data.area_radius||0)+Number(delta||0)));
- const sourceData={...action.source_data,area_radius:radius,area_center:null};
+ // A wall uses the same signed area adjustment from the player, rotating around its fixed center.
+ const sourceData=action.source_data.magic_binding.code==='area_stenvagg'?
+  {...action.source_data,wall_axis:((action.source_data.wall_axis||0)+Number(delta)+3)%3,area_radius:0}:
+  {...action.source_data,area_radius:radius,area_center:null};
  await dbJson('combat_actions?id=eq.'+encodeURIComponent(action.id),{
   method:'PATCH',headers:{'Prefer':'return=minimal'},
   body:JSON.stringify({source_data:sourceData,updated_at:new Date().toISOString()})
@@ -4711,6 +4790,7 @@ function combatMagicTargetChooserHtml(actor,action){
  if(!action?.source_data?.casting_spell)return '';
  if((Number((typeof activeCombat!=='undefined'?activeCombat:null)?.round_number)||Number(action.source_data.ready_round)||1)<(Number(action.source_data.ready_round)||1))
   return '<div class="combat-spell-choice"><b>Förbereder besvärjelse</b><small>Klar att kasta i SR '+escAttr(action.source_data.ready_round)+'.</small></div>';
+ if(action.source_data.magic_binding?.code==='spell_oppna')return globalThis.aleaOpenSpell?.chooser(actor,action)||'';
  if(action.source_data.magic_binding?.kind==='heal'){
   const targets=combatSpellEffectTargets(actor,action);
   const alone=!targets.some(row=>String(row.id)!==String(actor.id));
@@ -4736,11 +4816,13 @@ function combatMagicTargetChooserHtml(actor,action){
  const manualDuration=Number(action.source_data?.effect_duration_rounds)||0;
  const ruleDuration=combatSpellRuleDurationRounds(action);
  const duration=manualDuration||ruleDuration||0;
- const durationLabel=manualDuration?'SL: '+duration+' SR':ruleDuration?'Expert: '+duration+' SR':'SL avgör – avslutas manuellt';
+ const airDuration=action.source_data.magic_binding?.code==='spell_jordvag'?'S × 1 minuter · beröring · högst 3 steg genom materia per SR':['spell_luftvag','spell_flyga'].includes(action.source_data.magic_binding?.code)&&action.source_data.duration_text;
+ const durationLabel=manualDuration?'SL: '+duration+' SR':ruleDuration?'Expert: '+duration+' SR':airDuration?escAttr(airDuration)+' · SL avslutar effekten':'SL avgör – avslutas manuellt';
  const durationHtml=action.source_data.duration_eg?'<small>'+escAttr(globalThis.aleaGrades.measure(action.source_data,'duration'))+(ruleDuration?'':' · SL avslutar effekten')+'</small>':typeof combatCanManage==='function'&&!combatCanManage()?'<small>'+durationLabel+'</small>':'<div class="combat-spell-effect"><span>Varaktighet: '+durationLabel+'</span>'+
   '<button type="button" onclick="combatSetMagicDuration(\''+actor.id+'\',-1)">−</button>'+
   '<button type="button" onclick="combatSetMagicDuration(\''+actor.id+'\',1)">+</button></div>';
  if(action.source_data?.magic_binding?.kind==='area'){
+  if(action.source_data.magic_binding.code==='area_stenvagg')return combatStoneChooser(actor,action,durationHtml);
   if(action.source_data.magic_binding.cube){
    const d=combatBeskyddareDimensions(action.source_data);
    const confirmed=action.source_data.beskyddare_ritual_confirmed===true;
@@ -4798,7 +4880,7 @@ function combatSupportedStatusSpell(action){
 }
 function combatSpellEffectTargets(actor,action){
  const range=String(action?.source_data?.range_text||'').toLowerCase();
- const touch=/berör|kontakt|touch/.test(range);
+ const touch=action?.source_data?.magic_binding?.code==='spell_jordvag'||/berör|kontakt|touch/.test(range);
  const maxRange=touch?1:combatSpellRangeHexes(actor,action);
  return combatants.filter(target=>!['dead','removed'].includes(target.status)&&
   (target.visible_to_players!==false||combatCanManage())&&
@@ -4970,6 +5052,11 @@ async function combatCastAreaSpell(actor,action){
  if(combatCannotAct(actor))throw new Error('Kan inte kasta under detta tillstånd.');
  const data=action.source_data||{},binding=data.magic_binding;
  const center=data.area_center,radius=Number(data.area_radius??0),eg=Math.max(1,Number(data.effect_grade)||1);
+ const stone=binding?.code==='area_stenvagg';
+ if(stone){
+  const check=combatStonePlan(actor,data);
+  if(check.reason)throw Error(check.reason);
+ }
  if(binding?.kind!=='area'||!binding.supported||!center||
   !Number.isInteger(radius)||radius<0||radius>15||
   !combatRuntimeHexCells().some(c=>c.q===Number(center.q)&&c.r===Number(center.r)))
@@ -4997,18 +5084,21 @@ async function combatCastAreaSpell(actor,action){
  if(rolled.success&&!result.blocked_by_beskyddare){
   const cubeArea=data.magic_binding?.cube?{effect_id:effect.id,center_q:center.q,center_r:center.r,
     parameters:combatBeskyddareAreaParameters(data,action.id)}:null;
-   const affected=combatants.filter(row=>!['dead','removed'].includes(row.status)&&
+   // The line may only occupy empty ground, so no creature is a target.
+   const affected=stone?[]:combatants.filter(row=>!['dead','removed'].includes(row.status)&&
     (cubeArea?combatFootprintCells(row).some(cell=>combatBeskyddareContains(cubeArea,cell)):combatFootprintIntersectsRadius(row,center,radius))).map(row=>row.id);
   if(await combatDeferForAntimagic(actor,action,result,affected,'area')){
    await loadActiveCombat(null,{preserveSelectedTarget:true});return
   }
   const duration=combatSpellDurationRounds(action);
-  await dbJson('combat_area_effects',{method:'POST',headers:{'Prefer':'return=minimal'},
-   body:JSON.stringify({combat_id:activeCombat.id,campaign_id:centralCampaignId,
+  const area={combat_id:activeCombat.id,campaign_id:centralCampaignId,
     effect_id:effect.id,source_combatant_id:actor.id,center_q:Number(center.q),center_r:Number(center.r),
     radius,applied_round:round,expires_round:data.magic_binding?.cube?null:Number.isSafeInteger(duration)&&duration>0?round+duration-1:null,
-    parameters:data.magic_binding?.cube?combatBeskyddareAreaParameters(data,action.id):{damage_on_enter:0,damage_on_stay:0,damage_on_exit:0,source_action_id:action.id}})
-  });
+    parameters:data.magic_binding?.cube?combatBeskyddareAreaParameters(data,action.id):{damage_on_enter:0,damage_on_stay:0,damage_on_exit:0,source_action_id:action.id}};
+  // A bulk PostgREST insert is one transaction for the whole wall.
+  const body=stone?globalThis.aleaStoneWall.sections(data,area):area;
+  await dbJson('combat_area_effects',{method:'POST',headers:{'Prefer':'return=minimal'},body:JSON.stringify(body)});
+  if(stone)result.wall_sections=body.length;
   result.area_applied=true
  }
  await dbJson('combat_actions?id=eq.'+encodeURIComponent(action.id),{method:'PATCH',
@@ -5166,7 +5256,15 @@ function combatReachableHexes(combatant){
  out.predecessors=predecessors;
  if(!combatant||combatCannotMove(combatant)||activeCombat?.phase!=='movement')return out;
  const startQ=Number(combatant.q)||0,startR=Number(combatant.r)||0,startKey=startQ+','+startR;
- const budget=combatMovementAllowance(combatant),flight=combatFlightCapabilities(combatant);
+ const budget=combatMovementAllowance(combatant),flight=combatFlightCapabilities(combatant,true);
+ if(globalThis.aleaJordvag?.enabled(combatant)){
+  return globalThis.aleaJordvag.routes(combatant,cellByKey,budget,flight.ignore_terrain,{
+   round:activeCombat.round_number,remaining:combatJordvagRemaining(combatant),neighbors:combatHexNeighbors,
+   occupied:combatMovementOccupied,mental:combatMentalMovementAllowed,cells:combatFootprintCells,air:combatAirCorridor
+  });
+ }
+ // Keep transit nodes in the search tree, but never offer them as destinations.
+ const distances=new Map([[startKey,0]]);
  if(!cellByKey.has(startKey))return out;
  const frontier=[{key:startKey,cost:0}];
  out.set(startKey,0);
@@ -5174,11 +5272,11 @@ function combatReachableHexes(combatant){
  while(frontier.length){
   frontier.sort((a,b)=>a.cost-b.cost);
   const current=frontier.shift();
-  if(current.cost!==out.get(current.key))continue;
+  if(current.cost!==distances.get(current.key))continue;
   const [q,r]=current.key.split(',').map(Number);
   for(const [nq,nr] of combatHexNeighbors(q,r)){
    const key=nq+','+nr,cell=cellByKey.get(key);
-   if(!cell||!combatFootprintCanStand(combatant,nq,nr,undefined,cellByKey))continue;
+   if(!cell||!combatFootprintCanStand(combatant,nq,nr,undefined,cellByKey,flight.ignore_terrain))continue;
    const footprint=combatFootprintCells(combatant,nq,nr);
    // Each occupied hex crosses an edge, including the ones away from the anchor.
    if(adventureTerrain&&footprint.some(c=>adventureTerrain.step(c.q+q-nq,c.r+r-nr,c.q,c.r)===false))continue;
@@ -5186,9 +5284,10 @@ function combatReachableHexes(combatant){
    const stepCost=flight.ignore_terrain?1:footprint.some(c=>cellByKey.get(combatFootprintKey(c))?.movement_mode==='difficult')?2:1;
    const nextCost=current.cost+stepCost;
    if(nextCost>budget)continue;
-   const known=out.get(key);
+   const known=distances.get(key);
    if(known==null||nextCost<known){
-    out.set(key,nextCost);
+    distances.set(key,nextCost);
+    if(!footprint.some(c=>cellByKey.get(combatFootprintKey(c)).movement_mode==='blocked'))out.set(key,nextCost);
     predecessors.set(key,current.key);
     frontier.push({key,cost:nextCost})
    }
@@ -5200,6 +5299,7 @@ function combatMovementHexPath(combatant,q,r){
  const reachable=combatReachableHexes(combatant),start=(Number(combatant.q)||0)+','+(Number(combatant.r)||0);
  const goal=Number(q)+','+Number(r);
  if(!reachable.has(goal)||goal===start)return null;
+ if(reachable.routes)return reachable.routes.get(goal)||null;
  const keys=[],seen=new Set();
  let key=goal;
  while(key!==start){
@@ -5277,9 +5377,11 @@ async function commitCombatMovementPlan(){
  const actor=combatMovementPlanningActor(),plan=combatMovementPlan;
  if(combatMovementCommitting||!actor||!plan||!combatCanPlanMovement(actor))return;
  const q=Number(plan.q),r=Number(plan.r),cost=Number(plan.cost)||0;
- if(cost<=0||!combatFootprintCanStand(actor,q,r))return;
+ if(cost<=0||(!globalThis.aleaJordvag?.enabled(actor)&&!combatFootprintCanStand(actor,q,r)))return;
  const route=combatMovementHexPath(actor,q,r);
- if(!route||route.cost!==cost)throw new Error('Förflyttningens väg stämmer inte längre. Försök igen.');
+ if(!route||route.cost!==cost||plan.overflight!==combatFlightCapabilities(actor,true).ignore_terrain){
+  alert('Förflyttningen har ändrats. Välj målet igen.');return false
+ }
  const fromQ=Number(actor.q)||0,fromR=Number(actor.r)||0;
  combatMovementCommitting=true;
  try{
@@ -5287,7 +5389,8 @@ async function commitCombatMovementPlan(){
   const moved=await dbJson('rpc/alea_move_multhex',{
    method:'POST',headers:{'Prefer':'return=representation'},
    body:JSON.stringify({p_combatant_id:actor.id,p_from_q:fromQ,p_from_r:fromR,
-    p_expected_remaining:combatMovementBudget(actor),p_path:route.path})
+    p_expected_remaining:combatMovementBudget(actor),
+    p_path:route.path.map((h,i)=>i===0?{...h,overflight:plan.overflight,expected_cost:cost}:h)})
   });
   if(!moved||String(moved.id)!==String(actor.id))
    throw new Error('Kombatanten har redan flyttats eller fått ändrad förflyttning. Ladda om striden.');
@@ -5296,9 +5399,11 @@ async function commitCombatMovementPlan(){
   if(actor.status!=='dead'&&combatMovementHasUsedMoreThanHalf(actor))await combatRecordFullMoveAction(actor);
   combatMovementAnimation={combatantId:String(actor.id),fromQ,fromR,toQ:actor.q,toR:actor.r};
   combatMovementPlan=null;
+  if(moved.interrupted)route.path=route.path.slice(0,route.path.findIndex(h=>h.q===actor.q&&h.r===actor.r)+1);
   await combatTriggerHexEvents(actor,route.path,fromQ,fromR);
   await loadActiveCombat();
-  if(moved.interrupted)alert('Förflyttningen avbröts eftersom kombatanten nedkämpades i ett effektområde.')
+  if(moved.interrupted)alert('Förflyttningen avbröts eftersom kombatanten nedkämpades i ett effektområde.');
+  return true
  }catch(error){
   console.error('Kunde inte låsa förflyttning',error);
   alert('Kunde inte låsa förflyttningen: '+(error?.message||error))
@@ -5651,20 +5756,26 @@ function renderCombatMap(){
  const battlefieldObjectPlaceMode=typeof combatBattlefieldObjectPlacementKey!=='undefined'&&!!combatBattlefieldObjectPlacementKey&&combatCanManage();
  const currentMagic=actor&&combatChosenAction(actor);
  const spellAreaMode=currentMagic?.status==='planned'&&currentMagic.source_data?.casting_spell===true&&currentMagic.source_data.magic_binding?.kind==='area';
+ const stonePreview=spellAreaMode&&currentMagic.source_data.magic_binding.code==='area_stenvagg'?
+   combatStonePlan(actor,currentMagic.source_data,cells):null;
+ const stoneKeys=stonePreview&&new Set(stonePreview.path.map(p=>p.q+','+p.r));
  const cubePreview=spellAreaMode&&currentMagic.source_data?.magic_binding?.cube&&currentMagic.source_data?.area_center?
    {center_q:currentMagic.source_data.area_center.q,center_r:currentMagic.source_data.area_center.r,
     effect_id:combatEffectRegistry.find(d=>d.code==='area_beskyddare'&&d.active)?.id,
     parameters:combatBeskyddareAreaParameters(currentMagic.source_data,currentMagic.id)}:null;
- const fields={blocked:[],difficult:[]};
- const overfly=!!(readability&&planningActor&&combatFlightCapabilities(planningActor).ignore_terrain);
+ const fields={blocked:[],difficult:[],passage:[]};
+ const overfly=!!(readability&&planningActor&&combatFlightCapabilities(planningActor,true).ignore_terrain);
  const hexes=cells.map(cell=>{
   const cls=['combat-hex'];
   const moveCost=reachable.get(cell.key);
   const wall=combatTerrainIsWall(cell);
-  const kind=readability?readability.terrainKind(cell,wall,overfly):cell.movement_mode;
+  const earth=reachable.earth?.has(cell.key);
+  const kind=earth?'':overfly&&!wall&&!cell.adventure_movement_blocked&&cell.movement_mode==='blocked'&&combatAirCorridor(cell)?
+   'passage':readability?readability.terrainKind(cell,wall,overfly):cell.movement_mode;
   if(kind==='difficult')cls.push('difficult');
   if(kind==='blocked')cls.push('move-blocked');
-  if(wall)cls.push('wall');
+  if(wall&&!earth)cls.push('wall');
+  if(earth)cls.push('earth-route');
   if(readability&&kind){
    // The geometry includes a margin of off-board cells. Its clipped floor
    // must not produce an artificial glowing ring around the entire map.
@@ -5684,7 +5795,7 @@ function renderCombatMap(){
   const triggerSelected=combatHexTriggerSelected.includes(cell.key);
   if(combatHexTriggerPlacement)cls.push('hex-trigger-selectable');
   if(triggerSelected)cls.push('hex-trigger-selected');
-  const terrainLabel=readability?(kind==='blocked'?'blockerad':kind==='difficult'?'svår (två steg)':'fri'):cell.movement_mode;
+  const terrainLabel=earth?'Jordväg · '+reachable.routes.get(cell.key).earth+' steg genom materia':readability?(kind==='blocked'?'blockerad':kind==='difficult'?'svår (två steg)':'fri'):cell.movement_mode;
   const reachText=moveCost!=null
    ?' · kostnad '+moveCost+(combatDestinationKeepsAction(actor,moveCost)?' · handling kvar':' · full rörelse')
    :'';
@@ -5693,11 +5804,13 @@ function renderCombatMap(){
   if(previewKey&&cell.key===previewKey&&cell.key!==originKey)cls.push('move-preview');
   if(gmPlaceMode&&!occupied&&cell.movement_mode!=='blocked'&&combatFootprintCanStand(combatants.find(c=>String(c.id)===String(combatGmPlacementId)),cell.q,cell.r))cls.push('gm-placement-hex');
   if(battlefieldPlaceMode||battlefieldObjectPlaceMode)cls.push('battlefield-placement-hex');
-  const clickable=combatHexTriggerPlacement||gmPlaceMode||battlefieldPlaceMode||battlefieldObjectPlaceMode||spellAreaMode||areaMode||!!planningActor&&moveCost!=null&&moveCost>0&&!occupied;
+  const section=gm&&!planningActor&&cell.stone&&combatAreasForHex(cell.q,cell.r).find(a=>a.parameters?.shape==='stenvagg');
+  const clickable=section||combatHexTriggerPlacement||gmPlaceMode||battlefieldPlaceMode||battlefieldObjectPlaceMode||spellAreaMode||areaMode||!!planningActor&&moveCost!=null&&moveCost>0&&!occupied;
   const click=combatHexTriggerPlacement?'onclick="combatHexTriggerPick(event,'+cell.q+','+cell.r+')"':gmPlaceMode?'onclick="combatChooseGmHex(event,'+cell.q+','+cell.r+')"':battlefieldObjectPlaceMode?'onclick="combatPlaceBattlefieldObject(event,'+cell.q+','+cell.r+')"':battlefieldPlaceMode?'onclick="combatApplyBattlefieldPreset(event,'+cell.q+','+cell.r+')"':spellAreaMode?'onclick="combatSetMagicAreaCenter(\''+actor.id+'\','+cell.q+','+cell.r+','+(Number(currentMagic.source_data.area_radius)||0)+')"':
    areaMode?'onclick="combatChooseAreaCenter(event,'+cell.q+','+cell.r+')"':
+   section?'onclick="combatStoneChange(\''+section.id+'\')"':
    clickable?'onclick="previewCombatMovementToHex(event,'+cell.q+','+cell.r+')"':'';
-  return '<polygon class="'+cls.join(' ')+'" data-q="'+cell.q+'" data-r="'+cell.r+'" data-move-cost="'+(moveCost==null?'':moveCost)+'" '+click+' points="'+combatHexPoints(cell.x,cell.y,g.size*.97)+'"><title>Hex '+cell.q+','+cell.r+' · rörelse '+terrainLabel+' · sikt '+cell.sight_mode+reachText+(occupied?' · upptagen':'')+(combatHexTriggerPlacement?' · välj för händelseutlösare':'')+(triggerSelected?' · vald för händelseutlösare':'')+'</title></polygon>'
+  return '<polygon class="'+cls.join(' ')+'" data-q="'+cell.q+'" data-r="'+cell.r+'" data-move-cost="'+(moveCost==null?'':moveCost)+'" '+click+' points="'+combatHexPoints(cell.x,cell.y,g.size*.97)+'"><title>Hex '+cell.q+','+cell.r+' · rörelse '+terrainLabel+' · sikt '+cell.sight_mode+(section?' · Stenvägg '+Number(section.parameters.hp)+' KP · ge skada':'')+reachText+(occupied?' · upptagen':'')+(combatHexTriggerPlacement?' · välj för händelseutlösare':'')+(triggerSelected?' · vald för händelseutlösare':'')+'</title></polygon>'
  }).join('');
  const terrain=hexes+(readability?.terrainOverlay(fields,g,!!planningActor)||'');
  // Visual guide only: the exact server-validated route, never a straight shortcut.
@@ -5710,7 +5823,12 @@ function renderCombatMap(){
   const areas=combatAreasForHex(cell.q,cell.r);
   const preview=combatAreaDraftCenter&&cell.q===combatAreaDraftCenter.q&&cell.r===combatAreaDraftCenter.r;
   const cubeSelected=cubePreview&&combatBeskyddareContains(cubePreview,cell);
-  if(!areas.length&&!preview&&!cubeSelected)return '';
+  const stoneSelected=stoneKeys?.has(cell.key);
+  if(!areas.length&&!preview&&!cubeSelected&&!stoneSelected)return '';
+  if(stoneSelected){
+   const color=stonePreview.reason?'#ed735a':'#ffd491',mid=cell.q===currentMagic.source_data.area_center.q&&cell.r===currentMagic.source_data.area_center.r;
+   return '<polygon data-wall-preview pointer-events="none" fill="'+color+'" fill-opacity="'+(mid?.55:.28)+'" stroke="'+color+'" stroke-width="2" points="'+combatHexPoints(cell.x,cell.y,g.size*.93)+'"/>';
+  }
   const codes=areas.map(area=>combatEffectDefinition({effect_id:area.effect_id})?.code||'');
   const color=cubeSelected||codes.some(x=>x==='area_beskyddare')?'#b68bff':
    codes.some(x=>x==='area_fire')?'#fa7045':
@@ -5718,7 +5836,7 @@ function renderCombatMap(){
    codes.some(x=>x==='area_fog')?'#aec9dc':'#e1b759';
   const names=areas.map(area=>{const name=combatEffectDefinition({effect_id:area.effect_id})?.name||'Område';return combatIsBeskyddareArea(area)?name+' '+Array(3).fill(combatBeskyddareStoredSideCells(area.parameters)).join('×')+' rutor':name}).join(', ');
   return '<polygon class="combat-area-hex" pointer-events="none" fill="'+color+'" fill-opacity="'+(preview||cubeSelected?'.36':'.24')+'" stroke="'+color+'" stroke-opacity=".85" stroke-width="'+(preview||cubeSelected?2.5:1)+'" points="'+combatHexPoints(cell.x,cell.y,g.size*.93)+'"><title>'+escAttr(cubeSelected?'Förhandsvisning: Beskyddares kub':names||'Valt centrum')+'</title></polygon>'
- }).join('');
+ }).join('')+'<g data-stone-layer="" pointer-events="none"></g>';
  const battlefieldObjects=typeof combatBattlefieldObjects==='undefined'?[]:combatBattlefieldObjects;
  const artPaths=typeof combatBattlefieldArtPaths==='undefined'?new Map():combatBattlefieldArtPaths;
  const battlefieldObjectsOverlay=(battlefieldObjects||[]).filter(row=>row.visible_to_players!==false||combatCanManage()).map(row=>{
@@ -5774,13 +5892,13 @@ function renderCombatMap(){
     '<rect x="-18" y="-10" width="36" height="18" rx="6"/><text x="0" y="0" text-anchor="middle">TUR</text></g>'
    :'';
   const status=combatIndicatorStatusMarkup(c,cell,g.size,{gm,turn:Boolean(turn),defeated,snapshot:indicator});
-  // ICARUS V1: presentation-only placeholder for existing flight capability.
-  // Uses the same effect/innate-flight resolver as movement rules.
-  const flightBadge=!defeated&&combatIsFlying(c)
-   ?'<g class="combat-flight-status" transform="translate('+(cell.x+g.size*.57)+' '+(cell.y-g.size*.35)+') scale('+(g.size/42).toFixed(3)+')" pointer-events="none" aria-label="Flygande">'+
-    '<circle r="12"/><path d="M -8 5 Q -2 -11 9 -7 Q 6 2 -5 7 M -5 7 L 5 -4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>'+ 
-    '<title>Flygande</title></g>':'';
-  return '<g class="combat-token-group'+(turn?' active-turn':'')+planningClass+(defeated?' defeated':'')+'" data-token-id="'+escAttr(c.id)+'" data-x="'+cell.x+'" data-y="'+cell.y+'" data-size="'+g.size+'" onclick="combatTokenClick(event,\''+c.id+'\')" '+(isPlanning&&!defeated?'onpointerdown="combatMovementDragStart(event,\''+c.id+'\')"':'')+'>'+footprintVisual+turnHalo+visual+turnBadge+flightBadge+status+'<title>'+escAttr(c.name_snapshot)+(turn?' · på tur':'')+' · '+footprint.length+' hex'+targetTitle+(defeated?' · nedkämpad':'')+(isPlanning?' · dra för att planera förflyttning':'')+'</title></g>'
+  const cast=combatChosenAction(c);
+  const airborne=!defeated&&combatFlightCapabilities(c,true).flying;
+  const preparing=!defeated&&combatPreparing(cast)&&(gm||cast.player_visible!==false);
+  const castingAttrs=preparing?' data-casting-id="'+escAttr(cast.id)+'" data-casting-ready="'+
+   Number(Number(activeCombat.round_number)>=Number(cast.source_data.ready_round||1))+'"':'';
+  visual='<g data-icarus="'+(airborne?'air':'ground')+'" data-preparing="'+Number(preparing)+'"'+castingAttrs+' data-x="'+cell.x+'" data-y="'+cell.y+'" data-size="'+g.size+'">'+visual+'</g>';
+  return '<g class="combat-token-group'+(turn?' active-turn':'')+planningClass+(defeated?' defeated':'')+'" data-token-id="'+escAttr(c.id)+'" data-x="'+cell.x+'" data-y="'+cell.y+'" data-size="'+g.size+'" onclick="combatTokenClick(event,\''+c.id+'\')" '+(isPlanning&&!defeated?'onpointerdown="combatMovementDragStart(event,\''+c.id+'\')"':'')+'>'+footprintVisual+turnHalo+visual+turnBadge+status+'<title>'+escAttr(c.name_snapshot)+(turn?' · på tur':'')+' · '+footprint.length+' hex'+targetTitle+(defeated?' · nedkämpad':'')+(isPlanning?' · dra för att planera förflyttning':'')+'</title></g>'
  }).join('');
  // Cues are rendered once, not repeated by map-layout or portrait refreshes.
  indicator?.floats.clear();
@@ -6098,6 +6216,7 @@ function combatantCard(c,index=0,initiativeDisplay=null){
   (Number(activeCombat?.round_number)<Number(spellData.ready_round)?
    'Förbereder '+(spellData.spell_name||'magi')+' · mål i SR '+spellData.ready_round:
    (spellData.spell_name||'Magi')+' klar · mål väljs på egen tur'):'';
+ const earth=globalThis.aleaJordvag?.enabled(c)?(combatJordvag(c)?' · Jordväg '+combatJordvagRemaining(c)+'/3'+(c.state?.jordvag?.inside?' · i väggen':''):' · I väggen – SL avgör'):'';
  const mental=combatMentalStatusLabel(c);
  const planning=combatIsMovementPlanning(c);
  const effectCount=combatActiveEffects.filter(e=>String(e.combatant_id)===String(c.id)&&combatEffectIsActive(e)).length;
@@ -6106,7 +6225,7 @@ function combatantCard(c,index=0,initiativeDisplay=null){
   combatRowPortraitHtml(c,roleClass)+
   '<div class="combatant-card-copy">'+
    '<div class="name"><span class="combatant-name-text">'+escAttr(c.name_snapshot)+'</span>'+(turn?'<span class="combat-turn-now-label">PÅ TUR</span>':'')+'</div>'+
-   '<div class="meta">'+roleLabel+(spellNote?' · '+escAttr(spellNote):'')+(c.state?.summoner_id?' · Styrs av '+escAttr(combatSummonerName(c)):'')+' · Förfl. '+remaining+'/'+maximum+(combatIsFlying(c)?' · Flyger':'')+(mental?' · '+escAttr(mental):'')+(effectCount?' · '+effectCount+' effekter':'')+(defeated?' · Nedkämpad':'')+'</div>'+
+   '<div class="meta">'+roleLabel+(spellNote?' · '+escAttr(spellNote):'')+(c.state?.summoner_id?' · Styrs av '+escAttr(combatSummonerName(c)):'')+' · Förfl. '+remaining+'/'+maximum+earth+(combatFlightCapabilities(c,true).flying?' · Flyger':'')+(mental?' · '+escAttr(mental):'')+(effectCount?' · '+effectCount+' effekter':'')+(defeated?' · Nedkämpad':'')+'</div>'+
    ((combatPublicVitals(c)||(typeof combatCanManage==='function'&&combatCanManage()))?'<div class="combat-row-inline-vitals"><span>KP <b>'+kp+'</b></span><i></i><span>PSY <b>'+psy+'</b></span></div>':'')+
   '</div>'+
   (defeated?combatDefeatedInitiativeHtml():'<div class="combat-row-init"><b>'+(total!=null?total:'—')+'</b>'+(smi!=null&&die!=null?'<small>SMI '+smi+' + '+die+'</small>':'<small>'+initiativeLabel+'</small>')+'</div>')+
@@ -6329,7 +6448,7 @@ function combatantDetailsPopupHtml(){
    '<header class="combat-detail-header">'+combatRowPortraitHtml(c,roleClass)+
     '<div class="combat-detail-identity"><small>'+escAttr(role)+' · '+escAttr(combatSideLabel(c.side))+'</small>'+
      '<h2 id="combatantDetailsTitle">'+escAttr(c.name_snapshot)+'</h2>'+
-     '<span>'+(c.status==='dead'?'Nedkämpad':c.status==='removed'?'Borttagen':'Aktiv')+(combatIsFlying(c)?' · Flyger':'')+'</span></div>'+
+     '<span>'+(c.status==='dead'?'Nedkämpad':c.status==='removed'?'Borttagen':'Aktiv')+(combatFlightCapabilities(c,true).flying?' · Flyger':'')+'</span></div>'+
     '<button id="combatantDetailsClose" type="button" class="combat-detail-close" aria-label="Stäng kombatantdetaljer" onclick="combatCloseCombatantDetails(event)">×</button>'+
    '</header>'+
    '<div class="combat-detail-content">'+combatNpcQuickEditorHtml(c)+
@@ -6478,6 +6597,7 @@ function combatSpellResultHtml(action){
  let note;
  if(result.interrupted)note='Förberedelsen avbröts. Besvärjelsen får ingen effekt.';
  else if(result.outcome==='fumble')note=result.mishap?.text||'Ingen magisk effekt tilldelas automatiskt. SL slår på snedtändningstabellen.';
+ else if(result.opening)note=result.opening.message+(result.opening.die?' · Motståndsslag T20 '+result.opening.die:'');
  else if(result.awaiting_antimagic)note='Kastet lyckades. Målet kan fortfarande reagera med Antimagi.';
  else if(result.antimagic?.reflected)note='Antimagi har reflekterat besvärjelsen. SL avgör eventuell återverkan.';
  else if(result.blocked_by_beskyddare)note='Beskyddares kub stoppade magin vid gränsen. Besvärjelsen trängde inte igenom.';
@@ -6555,7 +6675,7 @@ function combatMagicFactsHtml(data,action){
 function combatMagicHeaderHtml(actor,target,data,canChooseTarget=false,artwork=null,preparing=false,cutout=null){
  const kind=data.magic_binding?.kind||'manual';
  const area=kind==='area',needsTarget=['damage','status','heal'].includes(kind);
- const placeholder=area?(data.area_center?'Område valt':'Välj område'):
+ const placeholder=kind==='object'?'Kartföremål':area?(data.area_center?'Område valt':'Välj område'):
    needsTarget?'Välj mål':kind==='manual'?'Inget särskilt mål':'Själv / omgivning';
  const description=area?'Områdesbesvärjelse':kind==='heal'?'Läkning':
    kind==='status'?'Magisk effekt':kind==='damage'?'Besvärjelsens mål':'';
@@ -6585,13 +6705,13 @@ function combatMagicHeaderHtml(actor,target,data,canChooseTarget=false,artwork=n
  const emptyPortrait=mobileChoice?
   '<button type="button" class="combat-duelist-portrait combat-portrait-target-button" onclick="combatToggleMagicTargetPicker()" aria-expanded="'+((typeof combatMobileMagicTargetPickerOpen!=='undefined'&&combatMobileMagicTargetPickerOpen)?'true':'false')+'" aria-controls="combatMagicTargetMenu" aria-label="Välj besvärjelsens mål"><span class="combat-magic-target-glyph">✧</span><span class="combat-portrait-pick-label">Välj mål</span></button>':
   '<div class="combat-duelist-portrait" aria-hidden="true"><span class="combat-magic-target-glyph">✧</span></div>';
- const targetCard=preparing?preparationCard:!area&&target?
+ const targetCard=preparing?preparationCard:kind!=='object'&&!area&&target?
   combatMiniParticipantHtml('MÅL',target,description,canChooseTarget):
   '<div class="combat-mini-side combat-duelist-card defender magic-empty-target">'+
     emptyPortrait+
     '<div class="combat-duelist-copy"><span class="combat-duelist-role">'+escAttr(area?'OMRÅDE':needsTarget?'MÅL':'EFFEKT')+'</span>'+
       '<b class="combat-duelist-name">'+escAttr(placeholder)+'</b>'+
-      '<small class="combat-duelist-meta">'+escAttr(area?'Markera centrum på kartan':needsTarget?(mobileChoice?'Tryck på porträttet för att välja mål':'Välj kombattant'):'Inget individuellt mål')+'</small>'+
+      '<small class="combat-duelist-meta">'+escAttr(kind==='object'?'Beröring':area?'Markera centrum på kartan':needsTarget?(mobileChoice?'Tryck på porträttet för att välja mål':'Välj kombattant'):'Inget individuellt mål')+'</small>'+
     '</div></div>';
  return '<div class="combat-mini-title combat-magic-heading">'+
   '<span class="combat-magic-eyebrow">MAGI'+(data.item_magic?' · FÖREMÅL':'')+' · '+escAttr(data.spell_name||'Besvärjelse')+'</span></div>'+
@@ -6678,8 +6798,10 @@ function combatMagicConfirmHtml(actor,action,casting,readyRound,currentRound){
  const healing=kind==='heal'&&casting&&!waiting&&
   typeof combatHealingTarget==='function'&&!!combatHealingTarget(actor,action,selected);
  const area=kind==='area'&&!!data.area_center&&
+  (data.magic_binding.code!=='area_stenvagg'||!combatStonePlan(actor,data).reason)&&
   (!data.magic_binding?.cube||data.beskyddare_ritual_confirmed===true);
- const ready=!waiting&&(!casting||kind==='manual'||area||healing||
+ const opening=kind==='object'&&!!globalThis.aleaOpenSpell?.selected(actor,action);
+ const ready=!waiting&&(!casting||kind==='manual'||area||healing||opening||
   (['damage','status'].includes(kind)&&validTarget));
  const caption=!casting?(data.magic_casting?.quick?'Starta kvick besvärjelse':'Förbered besvärjelse'):
   waiting?'Klar i SR '+readyRound:'✦ Bekräfta kast';
@@ -6733,6 +6855,7 @@ function combatSpellCastPanelHtml(){
   (kind==='status'&&data.magic_binding?.requires_resistance&&!!target&&
    (data.resistance_target_id!==String(target.id)||
     !['resisted','affected'].includes(data.resistance_decision)))||
+  kind==='object'||data.magic_binding?.code==='area_stenvagg'||
   (kind==='area'&&data.magic_binding?.cube&&data.beskyddare_ritual_confirmed!==true)||
   (typeof combatActionMenuKind!=='undefined'&&combatActionMenuKind==='magic'&&
    typeof combatActionMenuId!=='undefined'&&String(combatActionMenuId||'')===String(actor.id)));
@@ -6752,6 +6875,10 @@ function combatSpellCastPanelHtml(){
  }else if(currentRound<readyRound){
   label='Förbereder besvärjelse';detail='Klar i SR '+readyRound;state='preparing';
   instruction='Vänta till SR '+readyRound+' innan du kastar.';
+ }else if(kind==='object'){
+  const obj=globalThis.aleaOpenSpell?.selected(actor,action);
+  label=obj?'Klar att kasta':'Välj lås';detail=obj?.name||'Beröring';state=obj?'ready':'target';
+  instruction=obj?'Tryck ✦ för att kasta på valt föremål.':'Välj en låst dörr, kista eller låda inom räckhåll.';
  }else if(kind==='area'&&data.magic_binding?.cube&&!data.beskyddare_ritual_confirmed){
   label='Väntar på SL';detail='Ritualen måste bekräftas';state='preparing';
   instruction='SL bekräftar ritualen innan besvärjelsen kastas.';
@@ -6981,7 +7108,7 @@ function combatMovementPanelHtml(){
  return '<section class="combat-mini-attack combat-action-placeholder combat-movement-panel" aria-label="Förflyttning">'+
   '<div class="combat-action-placeholder-label"><span aria-hidden="true">➜</span><b>Förflyttning</b></div>'+
   '<p class="combat-action-placeholder-copy">'+escAttr(destination)+' · kvar '+escAttr(remaining)+'</p>'+
-  (globalThis.aleaAdventureTacticalReadability?.terrainKey(combatFlightCapabilities(actor).ignore_terrain)||'')+
+  (globalThis.aleaAdventureTacticalReadability?.terrainKey(combatFlightCapabilities(actor,true).ignore_terrain)||'')+
   '<div class="combat-action-confirm">'+
    '<button type="button" class="btn combat-confirm-movement" onclick="combatMovementButton(event,\''+escAttr(actor.id)+'\')"'+
    (!cost?' disabled':'')+'>Bekräfta förflyttning</button>'+
@@ -7414,16 +7541,17 @@ function combatAreasForHex(q,r,round=Number(activeCombat?.round_number)||1){
 }
 function combatAreaTerrainForHex(q,r){
  const areas=combatAreasForHex(q,r);
- let movement='free',sight='clear';
+ let movement='free',sight='clear',stone=false;
  for(const area of areas){
   const def=combatEffectDefinition({effect_id:area.effect_id}),mod=def?.modifiers||{};
   if(mod.type!=='area_terrain')continue;
+  if(def.code==='area_stenvagg')stone=true;
   if(mod.movement_mode==='blocked')movement='blocked';
   else if(mod.movement_mode==='difficult'&&movement==='free')movement='difficult';
   if(mod.sight_mode==='blocked')sight='blocked';
   else if(mod.sight_mode==='obscuring'&&sight==='clear')sight='obscuring'
  }
- return {movement,sight}
+ return stone?{movement,sight,stone}:{movement,sight}
 }
 async function combatTickAreaStay(combatant,round){
  if(!combatant||!combatCanManage()||!activeCombat)return [];
@@ -7632,9 +7760,83 @@ function combatEffectSelect(id,values,selected){
  return '<select id="'+id+'">'+values.map(v=>'<option value="'+v+'" '+(v===selected?'selected':'')+'>'+v+'</option>').join('')+'</select>'
 }
 // HAJ: GM-created areas are independent of a combatant's personal effects.
+function combatStonePlan(actor,data,cells=combatRuntimeHexCells()){
+ const occupied=new Set();
+ for(const c of combatants){
+  if(c.status==='removed'||c.state?.in_reserve)continue;
+  for(const p of combatFootprintCells(c))occupied.add(p.q+','+p.r);
+ }
+ const check=globalThis.aleaStoneWall.plan(data,cells,occupied,p=>combatFootprintDistance(actor,p),combatRuntimeGeometry());
+ if(globalThis.aleaAdventureCombatTerrain?.unavailable)check.reason='Kan inte kontrollera marken. Läs in kartan igen.';
+ if(!check.reason&&!combatHasLineOfSight(actor,data.area_center))check.reason='Mitthexen är utom synhåll.';
+ if(!combatEffectRegistry.some(e=>e.active&&e.code==='area_stenvagg'))check.reason='Stenvägg saknas i effektregistret. Ladda om striden.';
+ return check;
+}
+function combatStoneChooser(actor,action,durationHtml){
+ const data=action.source_data,n=2*data.effect_grade+1,axis=data.wall_axis||0;
+ const {reason}=combatStonePlan(actor,data);
+ const metrics=globalThis.aleaStoneWall.metrics(data);
+ const buttons=['Vågrätt','Nordväst till sydost','Sydväst till nordost'].map((direction,i)=>{
+  const delta=(i-axis+3)%3;
+  const icon='<svg width="40" height="34" viewBox="-20 -17 40 34" aria-hidden="true" fill="none" stroke="currentColor">'+
+   [-1,0,1].map(j=>'<polygon points="'+combatHexPoints(11*j*Math.cos(i*Math.PI/3),11*j*Math.sin(i*Math.PI/3),5.7)+
+    '" fill="currentColor" fill-opacity="'+(j===0?1:.27)+'"/>').join('')+'</svg>';
+  return '<button type="button" class="btn" aria-label="'+direction+'" title="'+direction+
+   '" aria-pressed="'+(i===axis)+'" style="padding:2px 6px;min-height:44px;'+(i===axis?'opacity:1;color:#ffdd97;outline:1px solid #e6b369;':'')+
+   '" '+(i===axis?'disabled':'onclick="combatSetMagicAreaRadius(\''+actor.id+'\','+(delta===1?1:-1)+')"')+'>'+icon+'</button>';
+ });
+ return '<div class="combat-spell-choice"><b>Stenvägg · '+n+' hexar · '+n*45+' KP</b>'+
+  '<div class="combat-spell-effect">'+buttons.join(' ')+'</div>'+
+  '<small>'+escAttr(reason||'Mitthex vald. Kontrollera att underlaget är mark eller stengolv.')+'</small>'+
+  (metrics?'<div class="combat-spell-effect">FV '+metrics.fv+' · '+metrics.range+' hex · '+
+   String(metrics.seconds/60).replace('.',',')+' min</div>':'')+
+  '<small>SL avslutar när tiden gått ut eller väljer antal SR.</small>'+durationHtml+'</div>';
+}
+function combatStoneAdmin(rows){
+ if(!rows.some(a=>a.parameters?.shape==='stenvagg'))return '';
+ return [...globalThis.aleaStoneWall.groups(rows).values()].map(group=>{
+  const first=group[0],p=first.parameters;
+  const time=first.expires_round==null?String(p.seconds/60).replace('.',',')+' min · SL avslutar':'till SR '+first.expires_round;
+  return '<div><b>Stenvägg · '+group.length+' hexar · '+escAttr(time)+'</b> '+
+   group.map(a=>'<button type="button" title="Ge skada" onclick="combatStoneChange(\''+a.id+'\')">'+
+    a.center_q+','+a.center_r+' · '+Number(a.parameters.hp)+' KP</button>').join(' ')+
+   ' <button type="button" onclick="combatStoneChange(\''+first.id+'\',true)">Låt muren sjunka</button></div>';
+ }).join('');
+}
+async function combatStoneChange(id,end=false){
+ if(!combatCanManage()||!activeCombat)return;
+ const row=combatAreaEffects.find(a=>a.id===id&&a.combat_id===activeCombat.id&&combatAreaActive(a)&&a.parameters?.shape==='stenvagg');
+ if(!row)return;
+ const {hp,source_action_id}=row.parameters;
+ let change,filter;
+ if(end){
+  if(!confirm('Låt hela stenväggen sjunka tillbaka i marken?'))return;
+  change={status:'removed'};filter='effect_id=eq.'+row.effect_id+'&parameters->>source_action_id=eq.'+encodeURIComponent(source_action_id);
+ }else{
+  const loss=Number(prompt('Stenvägg på '+row.center_q+','+row.center_r+' · '+hp+' av 45 KP. Ange skada.'));
+  if(!loss)return;
+  if(!Number.isSafeInteger(loss)||loss<1)return alert('Ange ett positivt heltal.');
+  change=globalThis.aleaStoneWall.damage(row,loss);
+  filter='id=eq.'+row.id+'&parameters->>hp=eq.'+hp;
+ }
+ try{
+  await window.combatUndoBeforeActorAction?.();
+  const result=await dbJson('combat_area_effects?combat_id=eq.'+row.combat_id+'&status=eq.active&'+filter+'&select=id',{
+   method:'PATCH',headers:{Prefer:'return=representation'},body:JSON.stringify({...change,updated_at:new Date().toISOString()})
+  });
+  if(!result?.length)throw Error('Muren har redan ändrats. Kontrollera den nya hållfastheten.');
+  await dbJson('combat_log',{method:'POST',headers:{Prefer:'return=minimal'},body:JSON.stringify({
+   combat_id:row.combat_id,campaign_id:row.campaign_id,round_number:activeCombat.round_number,phase:'magic',
+   actor_id:row.source_combatant_id,event_type:'spell_area',player_visible:true,details:{source_action_id},
+   message:end?'Stenväggen sjunker tillbaka.':'Stenvägg på '+row.center_q+','+row.center_r+' · '+change.parameters.hp+' KP kvar.'
+  })});
+ }catch(e){alert('Stenvägg · '+e.message)}
+ finally{await loadActiveCombat(null,{preserveSelectedTarget:true})}
+}
+
 function combatAreasAdminHtml(){
  if(!combatCanManage()||!activeCombat)return '';
- const center=combatAreaDraftCenter,defs=combatEffectRegistry.filter(d=>d.active&&['area','hex'].includes(d.target_type));
+ const center=combatAreaDraftCenter,defs=combatEffectRegistry.filter(d=>d.active&&d.code!=='area_stenvagg'&&['area','hex'].includes(d.target_type));
  const rows=combatAreaEffects.filter(row=>combatAreaActive(row));
  return '<details class="combat-effects-admin"><summary>Områden i striden ('+rows.length+')</summary>'+
   '<div><b>Skapa område</b> <select id="combatAreaRule">'+defs.map(d=>
@@ -7652,7 +7854,7 @@ function combatAreasAdminHtml(){
     '<option value="'+escAttr(c.id)+'">'+escAttr(c.name_snapshot)+'</option>').join('')+'</select>'+
   '<button type="button" '+(!center||!defs.length?'disabled':'')+' onclick="combatCreateAreaEffect()">Placera område</button></div>'+
   '<div class="combat-action-note">Skadevärdena anges av SL. Dimma och svår terräng har ingen automatisk skada. Effekter räknas vid in- och utträde samt vid slutet av kombatantens drag.</div>'+
-  '<div>'+rows.map(a=>{
+  combatStoneAdmin(rows)+'<div>'+rows.filter(a=>a.parameters?.shape!=='stenvagg').map(a=>{
    const d=combatEffectDefinition({effect_id:a.effect_id}),end=a.expires_round!=null?' · till SR '+a.expires_round:' · tills vidare';
    const params=a.parameters||{};
    const shape=combatIsBeskyddareArea(a)?('kub '+Array(3).fill(combatBeskyddareStoredSideCells(params)).join('×')+' rutor'):'radie '+a.radius;
@@ -8113,7 +8315,11 @@ async function combatChooseGmHex(event,q,r){
  if(!row||!hex||hex.movement_mode==='blocked'||combatTerrainIsWall(hex))return alert('Välj en tillgänglig, passerbar hex.');
  if(!combatFootprintCanStand(row,q,r))return alert('Hela varelsens hexavtryck måste rymmas på fri mark utan andra kombatanter.');
  try{
-  await dbJson('combatants?id=eq.'+encodeURIComponent(row.id)+'&combat_id=eq.'+encodeURIComponent(activeCombat.id),{method:'PATCH',headers:{'Prefer':'return=minimal'},body:JSON.stringify({q,r,status:'active',
+  if(row.state?.jordvag?.inside){
+   if(combatJordvag(row))return alert('Jordväg pågår. Använd förflyttning eller avsluta effekten först.');
+   if(!confirm('Jordväg har upphört. Placera '+row.name_snapshot+' på vald fri hex enligt SL:s beslut?'))return;
+   await dbJson('rpc/resolve_jordvag',{method:'POST',body:JSON.stringify({p_actor:row.id,p_q:q,p_r:r})});
+  }else await dbJson('combatants?id=eq.'+encodeURIComponent(row.id)+'&combat_id=eq.'+encodeURIComponent(activeCombat.id),{method:'PATCH',headers:{'Prefer':'return=minimal'},body:JSON.stringify({q,r,status:'active',
    ...(combatGmIsReserve(row)&&row.state?.summon_first_round<activeCombat.round_number?{movement_remaining:row.movement_max}:{}),
    state:{...Object.fromEntries(Object.entries(row.state||{}).filter(([k])=>!combatGmIsReserve(row)||!['initiative_rank','initiative_roll','initiative_total'].includes(k))),in_reserve:false},updated_at:new Date().toISOString()})});
   combatGmPlacementId=null;
@@ -8338,6 +8544,11 @@ function renderCombat(){
  }
  window.aleaLiveBoardRendered?.(combatants);
  globalThis.aleaEncounterFire?.(body);
+ globalThis.aleaJordvag?.sync(body,combatants);
+ globalThis.aleaOpenSpell?.sync(body,activeCombat,combatActions,combatRuntimeGeometry());
+ globalThis.aleaStoneWall?.sync(body,activeCombat.id,combatAreaEffects.filter(row=>combatAreaActive(row)),combatRuntimeGeometry());
+ globalThis.aleaIcarus?.sync(body,activeCombat.id,combatActiveEffects,()=>renderCombat(),globalThis.aleaAdventureTacticalReadability?.still,combatActions);
+
  globalThis.aleaEld?.sync(body,activeCombat,combatants,combatLogRows,gm);
  renderCombatGmControls();
  requestAnimationFrame(()=>requestAnimationFrame(()=>{combatMapApplyView();combatPositionDiceLayer();combatAnimateCommittedMovement()}))
@@ -8368,3 +8579,54 @@ window.addEventListener('scroll',repositionVisibleCombatDice,{passive:true});
 
 /* v0.33.82 — never allow the active combatant to be an attack target */
 
+
+// A player requests a specific map object. As with other actions, only the GM
+// document claims the action, runs the dice engine and writes the receipt.
+async function combatCastOpening(actor,action){
+ if(!combatCanManage()||!globalThis.aleaOpenSpell||combatCannotAct(actor))return;
+ const fight=activeCombat.id,data=action.source_data,eg=Number(data.effect_grade);
+ const fv=Math.max(1,(Number(data.spell_fv)||10)-2*((globalThis.aleaGrades?.total(data)??eg)-1)),spell=data.spell_name;
+ const path='combat_actions?id=eq.'+encodeURIComponent(action.id)+'&combat_id=eq.'+encodeURIComponent(fight);
+ const patch=(from,to)=>dbJson(path+'&status=eq.'+from+'&select=id',{
+  method:'PATCH',headers:{Prefer:'return=representation'},body:JSON.stringify({status:to,updated_at:new Date().toISOString()})
+ });
+ let claimed=false,paying=false;
+ try{
+  const object=await globalThis.aleaOpenSpell.verify(actor,action);
+  if(!object||activeCombat?.id!==fight||!combatIsActiveTurn(actor))throw Error('Välj ett synligt lås inom beröringsavstånd.');
+  if((await patch('planned','resolving'))?.length!==1)throw Error('Handlingen hanteras redan.');
+  claimed=true;action.status='resolving';
+  window.aleaAudio?.play('magic.cast');
+  const attempt=await combatExpertRoll(spell+' · '+actor.name_snapshot,fv,{kind:'magic',roller:actor});
+  const result={...attempt,fv,spell_name:spell,psy_cost:combatSpellActualPsyCost(action,attempt.outcome,eg)};
+  let die=null;
+  if(attempt.success){
+   result.barrier=await combatResolveBeskyddarePassage(actor,object,eg);
+   result.blocked_by_beskyddare=result.barrier.blocked;
+   if(object.sealed&&!result.barrier.blocked){
+    const roll=await combatRollDice([{qty:1,sides:20}],'Öppna mot Försegla',{kind:'resist',roller:actor});
+    die=Number(roll?.rolls?.[0]?.value);
+    if(!Number.isInteger(die)||die<1||die>20)throw Error('Ogiltigt motståndsslag.');
+   }
+  }
+  if(actor.current_psy!=null&&Number(actor.current_psy)<result.psy_cost)throw Error('Otillräcklig PSY för kastet.');
+  paying=true;
+  await combatPayForSpell(actor,result.psy_cost,action);
+  const erf=await combatAwardSpellErf(actor,action,attempt.outcome);
+  if(erf)result.erf=erf;
+  if(result.outcome==='fumble')await globalThis.aleaMishaps?.resolve(actor,action.source_data,result);
+  const receipt=()=>dbJson('rpc/resolve_open_spell',{method:'POST',body:JSON.stringify({
+   p_action:action.id,p_object:object.id,p_version:object.version,p_result:result,p_die:die
+  })});
+  // The RPC recognises the original action on retry. Never reroll or charge twice.
+  const resolved=await receipt().catch(()=>receipt());
+  action.status='resolved';action.result=resolved;
+  if(!attempt.success||result.blocked_by_beskyddare)window.aleaAudio?.spellResult(spell,attempt.outcome);
+  renderCombat();
+ }catch(e){
+  if(claimed&&!paying)await patch('resolving','planned').catch(()=>{});
+  alert('Öppna · '+e.message+(paying?' Kontrollera PSY och stridsloggen innan du fortsätter.':''));
+ }finally{
+  if(activeCombat?.id===fight)await loadActiveCombat(fight,{preserveSelectedTarget:true});
+ }
+}
