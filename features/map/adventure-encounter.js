@@ -1,3 +1,5 @@
+import {installPlayerTurns} from './adventure-player-turns.js';
+import {frameTrace} from './adventure-direct.js';
 import {encounterStream,liveTravel,liveDice} from './adventure-live.js';
 import {connectEncounterCamera} from './adventure-encounter-camera.js';
 import {adventureTacticalReadability} from './adventure-tactical-readability.js';
@@ -436,6 +438,9 @@ export async function enterEmbeddedEncounter(){
   const dice=liveDice(document.getElementById('combatDiceLayer'),reduced);
   let roster=new Map(),stream,refreshTimer,readyForLive=false;
   const rpc=(name,body)=>original('rpc/'+name,{method:'POST',headers,body:JSON.stringify(body)});
+  const turns=installPlayerTurns(context,rpc,{
+    url:SUPABASE_URL,key:SUPABASE_KEY,token:()=>supabaseSession?.access_token||'',user:()=>supabaseSession?.user?.id
+  });
   if(context.gm){
     // Preserve roll order without delaying the authoritative game action.
     let sending=Promise.resolve();
@@ -447,14 +452,73 @@ export async function enterEmbeddedEncounter(){
       sending=sending.then(()=>rpc('share_adventure_roll',body)).catch(error=>console.warn('Slaget kunde inte delas',error));
     };
   }else{
-    let melee;
-    const losses=new Map();
+    // A background reload temporarily clears activeCombat and map metadata.
+    // Position incoming cues against the SVG that is still on screen.
+    let melee,displayGrid,displayRound,pendingTurn,lastReload=-Infinity;
+    const losses=new Map(),trace=frameTrace();
+    window.aleaEncounterTiming=trace.api;
+    const tokenFor=id=>document.querySelector('[data-token-id="'+CSS.escape(id)+'"]');
+    function directMarker(event){
+      const loss=event.kind==='loss',id=loss?event.target:event.actor;
+      const actor=roster.get(id),token=actor&&tokenFor(id),g=displayGrid;
+      if(!token||!g||!Number.isSafeInteger(event.data))return false;
+      const x=g.xPitch*(actor.q+actor.r/2)+g.offsetX,y=g.rowPitch*actor.r+g.offsetY;
+      if(loss){
+        const snap=combatIndicatorSnapshot,key=event.logId;
+        if((snap&&snap.id!==context.id)||!Number.isSafeInteger(key)||snap?.seen.has(key)||snap?.previewed.has(key)||event.data<=0)return false;
+        // Reuse the board's SVG. The subsequent log read still computes the
+        // authoritative total, but must not replay this particular float.
+        const tmp=document.createElementNS('http://www.w3.org/2000/svg','g');
+        tmp.innerHTML=combatLossMarkup({x,y},g.size,[event.data]);
+        const node=tmp.querySelector('.combat-indicator-loss-anchor');
+        if(!node)return false;
+        const old=token.querySelector('.combat-indicator-loss-anchor');
+        if(old){
+          const labels=Array.from(old.children).slice(-2);
+          labels.forEach((label,i)=>{label.setAttribute('y',-12*(i+1));node.append(label);});
+          old.remove();
+        }
+        // Leave seen untouched so polling still reconciles saved damage.
+        token.append(node);snap?.previewed.add(key);
+        losses.set(id,{node,at:performance.now()});
+        return true;
+      }
+      // A transient cue only. Turn ownership and controls remain authoritative.
+      if(event.kind!=='turn'||event.data<displayRound)return false;
+      const svg=token.ownerSVGElement;
+      const prior=svg.querySelector('[data-direct-turn]');
+      prior?.remove();
+      // Moving back to the underlying turn restores its hidden badge.
+      if(token.querySelector('.combat-active-turn-badge'))return Boolean(prior);
+      const marker=document.createElementNS(svg.namespaceURI,'g');
+      marker.dataset.directTurn='';marker.setAttribute('pointer-events','none');
+      marker.setAttribute('transform','translate('+x+' '+(y-g.size*.76)+') scale('+g.size/42+')');
+      marker.innerHTML='<g class="combat-active-turn-badge"><rect x="-18" y="-10" width="36" height="18" rx="6"/><text x="0" y="0" text-anchor="middle">TUR</text></g>';
+      token.append(marker);
+      const remaining=pendingTurn.until-performance.now();
+      setTimeout(()=>marker.remove(),Math.max(0,remaining));
+      return true;
+    }
     window.aleaLiveBoardRendered=rows=>{
       roster=new Map(rows.filter(r=>r.visible_to_players&&!r.state?.in_reserve&&r.status!=='removed').map(r=>[r.id,r]));
       dice.restrict(roster);
       const tokens=[...roster.values()].map(r=>({id:r.id,cell:[r.q,r.r],
         token:document.querySelector('[data-token-id="'+CSS.escape(r.id)+'"]')}));
-      travel.render(tokens,combatRuntimeGeometry());
+      displayGrid=combatRuntimeGeometry();
+      displayRound=Number(activeCombat?.round_number)||1;
+      travel.render(tokens,displayGrid);
+      if(pendingTurn){
+        const {event,until}=pendingTurn;
+        if(performance.now()>=until||!roster.has(event.actor)||displayRound>event.data||
+           (activeCombat?.active_actor_id===event.actor&&displayRound===event.data))pendingTurn=null;
+        else directMarker(event);
+      }
+      const pending=combatIndicatorSnapshot?.floatIds;
+      if(pending)for(const [logId,id] of pending){
+        if(!tokenFor(id)?.querySelector('.combat-indicator-loss-anchor'))continue;
+        trace.record({kind:'loss',logId},'board',Date.now());
+        pending.delete(logId);
+      }
       // A turn update can replace the SVG while a loss is still floating.
       const now=performance.now();
       for(const id of losses.keys())if(!roster.has(id)||now-losses.get(id).at>=1150)losses.delete(id);
@@ -470,12 +534,17 @@ export async function enterEmbeddedEncounter(){
     };
     stream=encounterStream({
       id:context.id,url:SUPABASE_URL,key:SUPABASE_KEY,token:()=>supabaseSession?.access_token||'',
+      user:()=>supabaseSession?.user?.id,status:trace.status,turn:turns.refresh,ready:()=>readyForLive,
       available:()=>context.active&&!document.hidden,
       read:after=>rpc('read_adventure_live',{p_encounter:context.id,p_after:after}),
-      deliver(event){
-        if(!readyForLive)return;
+      deliver(event,source){
+        if(!readyForLive||(event.actor&&!roster.has(event.actor))||(event.target&&!roster.has(event.target)))return false;
+        const at=Date.now();
+        let painted=false;
         if(event.kind==='move'||event.kind==='dice')initiativeView.stop();
-        if(event.kind==='move')travel.move(event.actor,event.data);
+        if(event.kind==='move')painted=travel.move(event.actor,event.data);
+        if(event.kind==='turn'&&event.data>=displayRound)pendingTurn={event,until:performance.now()+1500};
+        if(event.kind==='loss'||event.kind==='turn')painted=directMarker(event);
         if(event.kind==='dice'){
           combatPositionDiceLayer();
           const d=event.data,actor=roster.get(event.actor),target=roster.get(event.target);
@@ -487,13 +556,22 @@ export async function enterEmbeddedEncounter(){
                 if(d.kind==='ranged')window.aleaAnimations?.play('ranged.attack',{target});
               }else if(d.stage==='outcome'){melee?.finish(d.outcome);melee=null;}
             }
-            dice.show({...event,data:{...d,kind:'attack'}},roster,combatDicePresentation);
-          }else dice.show(event,roster,combatDicePresentation);
+            painted=dice.show({...event,data:{...d,kind:'attack'}},roster,combatDicePresentation);
+          }else painted=dice.show(event,roster,combatDicePresentation);
         }
+        if(painted)trace.record(event,source,at);
+        return painted;
       },
       reload(){
+        void turns.refresh();
         clearTimeout(refreshTimer);
-        refreshTimer=setTimeout(()=>{if(readyForLive&&context.active)void combatPollPlayerView(true);},65);
+        // Combine bursts without postponing reconciliation indefinitely.
+        const wait=Math.max(65,lastReload+1000-performance.now());
+        refreshTimer=setTimeout(()=>{
+          if(!readyForLive||!context.active)return;
+          lastReload=performance.now();
+          void combatPollPlayerView(true);
+        },wait);
       }
     });
     document.addEventListener('visibilitychange',()=>{
@@ -537,6 +615,8 @@ export async function enterEmbeddedEncounter(){
     return next.size!==summonPoses.size||[...next].some(([id,path])=>summonPoses.get(id)!==path);
   };
   function visibleActorFilter(visible,summons){
+    visible=visible.filter(key=>!String(key).startsWith('summon:'));
+    summons=new Map([...summons,...turns.summons.map(id=>[id,true])]);
     const mapIds=visible.length?'source_instance_key.in.('+visible.join(',')+')':'';
     const summonIds=summons.size?'id.in.('+[...summons.keys()].join(',')+')':'';
     if(!summonIds)return mapIds?'&visible_to_players=eq.true&source_instance_key=in.('+visible.join(',')+')':'';
@@ -617,7 +697,15 @@ export async function enterEmbeddedEncounter(){
       }
       if(path.startsWith('combat_battlefield_objects?'))path+='&visible_to_players=eq.true';
     }
-    const result=await original(path,{...options,headers:{...options.headers,...headers}});
+    const request=()=>original(path,{...options,headers:{...options.headers,...headers}});
+    let result;
+    try{result=await request();}
+    catch(error){
+      if(context.gm||!read||!path.startsWith('combat_log?')||!(error instanceof TypeError))throw error;
+      await new Promise(resolve=>setTimeout(resolve,150+Math.random()*150));
+      if(!context.active)throw error;
+      return request();
+    }
     if(fullRoster)refreshArt(result);
     return result;
   };
@@ -684,6 +772,7 @@ export async function enterEmbeddedEncounter(){
     try{sessionStorage.setItem(openingStorageKey(round),'1')}catch(_){}
   }
   window.renderCombatGmControls=()=>{
+    turns.paint();
     presentOpening();
     if(activeCombat?.id===context.id)context.reportOpening?.(context.id,Boolean(pendingOpening()));
     document.getElementById('preparedBattleOpening')?.remove();
@@ -772,11 +861,11 @@ export async function enterEmbeddedEncounter(){
     resize.observe(document.getElementById('combatBody'));
     window.addEventListener('pagehide',()=>resize.disconnect(),{once:true});
   }
-  const suspend=()=>{initiativeView.stop();readyForLive=false;stream?.stop();clearTimeout(refreshTimer);travel.clear();dice.clear();combatStopPlayerSync();combatHideInitiativeLegend();combatClearDiceTag();combatFadeInitiativeDice();document.getElementById('combatPage').classList.add('hidden');};
+  const suspend=()=>{turns.stop();initiativeView.stop();readyForLive=false;stream?.stop();clearTimeout(refreshTimer);travel.clear();dice.clear();combatStopPlayerSync();combatHideInitiativeLegend();combatClearDiceTag();combatFadeInitiativeDice();document.getElementById('combatPage').classList.add('hidden');};
   const resume=async()=>{
     document.getElementById('combatPage').classList.remove('hidden');
     if(stream)await Promise.race([stream.start(),new Promise(resolve=>setTimeout(resolve,1200))]);
-    await loadMovementTerrain();
+    await Promise.all([loadMovementTerrain(),turns.start()]);
     const fight=await loadActiveCombat(context.id,{preserveSelectedTarget:true});
     if(!fight || (context.finishingPaused ? fight.status!=='paused' :
       fight.status!=='active' || !document.querySelector('.combat-board .combat-map-svg')))throw Error('Stridsdata saknas.');

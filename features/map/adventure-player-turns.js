@@ -1,0 +1,262 @@
+import {directChannel} from './adventure-direct.js';
+import {playDecision,recordOther} from './adventure-turn-rules.js';
+
+const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+
+// Selection, panning, targeting and previews stay in this document. Only
+// explicit decisions go to the inbox. Ordinary SL commands keep their handlers.
+function playerHandlers(send){
+  const selected=()=>combatants.find(a=>a.id===combatSelectedTargetId)?.id||null;
+  const current=id=>combatChosenAction(combatants.find(a=>a.id===id));
+  const select=(id,key)=>send(id,{kind:'select',key,note:key==='other'?document.getElementById('turnOtherNote')?.value||'':undefined});
+  return {
+    chooseCombatPrimaryAction:select,
+    endCombatTurn:(_,id)=>send(id,{kind:'end'}),
+    async commitCombatMovementPlan(){
+      const plan=combatMovementPlan,actor=combatMovementPlanningActor();
+      if(!plan||!actor||plan.cost<=0)return;
+      const {q,r,cost}=plan,route=combatMovementHexPath(actor,q,r);
+      if(!route||route.cost!==cost)return;
+      if(await send(actor.id,{kind:'move',q,r,cost,path:route.path.map(h=>[h.q,h.r])})){
+        combatMovementPlan=null;renderCombat();
+      }
+    },
+    combatAttackButton(_,id){
+      combatMovementPlan=null;
+      if(current(id)?.action_type!=='attack')return select(id,'attack');
+      const target=selected();
+      return send(id,target&&target!==id?{kind:'attack',target}:{kind:'cancelAttack'});
+    },
+    rollCombatAttack:(id,target)=>send(id,{kind:'attack',target}),
+    chooseCombatAttackWeapon:(id,key)=>send(id,{kind:'weapon',key}),
+    combatMagicButton(_,id){
+      combatMovementPlan=null;
+      const data=current(id)?.source_data;
+      if(data?.action_key!=='spell_cast')return select(id,'spell_cast');
+      if(!data.spell_prepared){combatActionMenuId=id;combatActionMenuKind='magic';renderCombat();return;}
+      if(!data.casting_spell)return send(id,{kind:'prepare'});
+      const targeted=['status','damage','heal'].includes(data.magic_binding?.kind);
+      return send(id,{kind:'cast',target:targeted?selected():null});
+    },
+    chooseCombatPreparedSpell:(id,key)=>send(id,{kind:'spell',key}),
+    combatCancelPreparedSpell:id=>send(id,{kind:'cancelSpell'}),
+    stepCombatSpellEffect:(id,delta)=>send(id,{kind:'grade',delta}),
+    combatSetMagicAreaRadius:(id,delta)=>send(id,{kind:'radius',delta}),
+    combatSetMagicDuration:(id,delta)=>send(id,{kind:'duration',delta}),
+    combatChooseSpellAttribute:(id,key)=>send(id,{kind:'attribute',key}),
+    combatSetMagicAreaCenter:(id,q,r)=>send(id,{kind:'center',q,r}),
+    combatAddMagicTarget:(id,target)=>send(id,{kind:'add',target}),
+    combatRemoveMagicTarget:(id,target)=>send(id,{kind:'remove',target}),
+    chooseCombatParry:(id,action,key)=>send(id,{kind:'parry',action,key}),
+    declineCombatParry:(id,action)=>send(id,{kind:'pass',action}),
+    combatResolveAntimagic(action,id,target,grade){
+      if(id)return send(id,{kind:'counter',action,target,grade});
+      return send(combatPendingAntimagic()?.options[0]?.mage.id,{kind:'declineCounter',action});
+    },
+    combatCommitWeaponSwitch:s=>send(s.combatantId,{kind:'equip',action:s.actionId,
+      hands:{leftHand:s.newEquipment.leftHand??null,rightHand:s.newEquipment.rightHand??null}}),
+    combatCancelWeaponSwitch:s=>send(s.combatantId,{kind:'cancelEquip',action:s.actionId})
+  };
+}
+
+export function installPlayerTurns(context,rpc,socket){
+  const {id,gm}=context;
+  const call=(operation,args={})=>rpc('adventure_player_turn',{fight_id:id,operation,args});
+  let state=null,started=false,timer,close,working=false,reading=null,again=false,message='',epoch=0;
+  let localBusy=0,loadedBoard=null;
+  const enabled=()=>started&&context.active;
+  const owns=actor=>Boolean(enabled()&&actor&&state?.owned.includes(actor.id)&&
+    activeCombat?.id===id&&Number(activeCombat.round_number)===state.round);
+  const can=actor=>owns(actor)&&actor.id===state.active&&!state.busy&&!working;
+  const busy=()=>working||state?.busy;
+  function paint(){
+    const panel=document.querySelector('.combat-turn-panel');
+    if(!panel)return;
+    const actor=combatActiveActor(),parry=combatPendingParryOpportunity(),counter=combatPendingAntimagic();
+    const reacting=parry?owns(parry.defender):counter?.options.some(o=>owns(o.mage));
+    let label=panel.querySelector('[data-turn-status]');
+    if(!label){
+      label=document.createElement('div');label.dataset.turnStatus='';label.setAttribute('role','status');
+      label.style.cssText='padding:5px 10px;text-align:center;color:#f3d48b;font-size:14px;line-height:1.35';
+      panel.querySelector('.combat-turn-head')?.after(label);
+    }
+    const turn=reacting?'Din reaktion':parry||counter?'Inväntar försvar':
+      owns(actor)&&actor.id===state.active?'Din tur · '+actor.name_snapshot:'';
+    label.textContent=message||(gm?(working?'Genomför spelarens handling …':''):
+      !state?'Spelarstyrning saknar kontakt. SL kan fortfarande spela.':
+      busy()?'Väntar på stridsvyn hos SL …':turn);
+    label.hidden=!label.textContent;
+    if(gm)return;
+    const action=document.getElementById('combatActionPanel');
+    if(action){
+      action.inert=Boolean(busy()||!(parry||counter?reacting:can(actor)));
+      for(const b of action.querySelectorAll('[onclick^="combatSetMagicResistance("],[onclick^="combatConfirmBeskyddareRitual("]')){
+        b.disabled=true;b.title='Avgörs av SL';
+      }
+      if(counter){
+        const choices=action.querySelectorAll('.combat-antimagic-choice');
+        choices.forEach((el,k)=>{el.inert=!owns(counter.options[k]?.mage);});
+        const pass=action.querySelector('.combat-take-hit-btn');
+        if(pass)pass.disabled=!counter.options.every(o=>owns(o.mage));
+      }
+    }
+    const row=panel.querySelector('.combat-turn-actions');
+    if(row)row.inert=Boolean(busy()||parry||counter||!can(actor));
+  }
+  async function handle(ticket){
+    if(working||localBusy||combatDiceBusy||combatMovementCommitting||combatRoundClosePrompt||
+       combatWeaponSwitchIsOpen()||combatDefenseChoiceBusy||!context.presented)return;
+    working=true;message='';paint();
+    let claimed=false,ok=false;
+    const root=document.getElementById('combatBody');
+    // Keep parent confirmation dialogs available while serialising local input.
+    if(root)root.inert=true;
+    try{
+      await loadActiveCombat(id,{preserveSelectedTarget:true});
+      if(!enabled()||activeCombat?.id!==id||localBusy)return;
+      const decision=await call('claim',{ticket});
+      if(decision.ticket!==ticket)return;
+      claimed=true;
+      if(!enabled()||!context.presented)return;
+      combatMovementPlan=null;combatCloseRowActionMenu();
+      await playDecision(id,decision);
+      ok=true;
+    }catch(error){
+      console.warn('Spelarens handling kunde inte genomföras',error);
+      message='Kontrollera spelarens handling i stridsloggen.';
+    }finally{
+      if(root)root.inert=false;
+      working=false;
+      if(claimed){
+        try{await call('finish',{ticket,ok});}
+        catch{message='Kvittot saknas. Kontrollera stridsloggen innan ni fortsätter.';}
+        if(enabled())renderCombat();
+      }
+      paint();
+    }
+  }
+  async function read(generation,initial=false){
+    try{
+      if(gm){
+        if(!context.presented||working||localBusy)return;
+        const {ticket}=await call('watch');
+        if(enabled()&&generation===epoch&&ticket)await handle(ticket);
+        return;
+      }
+      const next=await call('state');
+      if(!next?.version||!Array.isArray(next.owned)||!Array.isArray(next.summons))throw Error('Stridsdata saknas.');
+      if(!enabled()||generation!==epoch)return;
+      const before=state;
+      state=next;
+      const key=next.board+'/'+next.summons.join(',');
+      if(initial){loadedBoard=key;return;}
+      const changed=loadedBoard!==key&&!next.busy;
+      if(changed){
+        // Read a complete board once after the GM's last write. Never mark
+        // intermediate states seen just because a dice or motion cue arrived.
+        message='';
+        await combatPollPlayerView(true);
+        if(!document.hidden&&activeCombat?.id===id&&!combatPlayerSyncBusy)loadedBoard=key;
+      }
+      if(changed||before?.busy!==next.busy||String(before?.owned)!==String(next.owned))renderCombat();
+      paint();
+    }catch{
+      if(generation!==epoch)return;
+      state=null;
+      if(!gm&&!initial&&activeCombat?.id===id){renderCombat();paint();}
+    }
+  }
+  function refresh(initial=false){
+    if(!enabled())return;
+    if(reading){again=true;return reading;}
+    const generation=epoch;
+    reading=(async()=>{
+      do{again=false;await read(generation,initial);initial=false;}while(again&&enabled()&&epoch===generation);
+    })().finally(()=>{if(generation===epoch)reading=null;});
+    return reading;
+  }
+  async function send(actor,command){
+    const who=combatants.find(a=>a.id===actor);
+    if(!owns(who)||busy())return false;
+    const reaction=['parry','pass','counter','declineCounter'].includes(command.kind);
+    if(!reaction&&!can(who))return false;
+    if(command.kind==='select'&&command.key==='other'&&/[<>]/.test(command.note)){
+      message='Skriv handlingen utan vinkelparenteser.';paint();return false;
+    }
+    const action=combatChosenAction(who)?.id??null;
+    const generation=epoch,version=state.version;
+    working=true;message='';paint();
+    try{
+      const {ticket}=await call('send',{actor,version,command:{action,...command}});
+      const deadline=Date.now()+125000;
+      do{
+        await refresh();
+        if(!enabled()||generation!==epoch)return false;
+        if(!state||state.ticket!==ticket)throw Error('Kontrollera stridsloggen innan du försöker igen.');
+        if(state.result==='done'){
+          // A concurrent live-board refresh can defer the forced read.
+          while(combatPlayerSyncBusy&&enabled()&&Date.now()<deadline)await delay(35);
+          if(['select','prepare','cancelSpell'].includes(command.kind))combatSelectedTargetId=null;
+          combatCloseRowActionMenu();
+          return true;
+        }
+        if(state.result==='expired')throw Error('Tiden gick ut. Be SL öppna stridsvyn och kontrollera loggen.');
+        if(state.result==='failed')throw Error('Handlingen kunde inte bekräftas. Kontrollera tur, mål och stridslogg.');
+        await delay(400);
+      }while(Date.now()<deadline);
+      throw Error('Svar saknas. Kontrollera stridsloggen med SL.');
+    }catch(error){
+      await refresh();
+      message=error.message||'Handlingen kunde inte bekräftas.';
+      return false;
+    }finally{
+      working=false;
+      if(enabled()){renderCombat();paint();}
+    }
+  }
+  if(!gm){
+    const handlers=playerHandlers(send);
+    // These are classic-script globals in the dedicated encounter iframe.
+    Object.assign(window,handlers);
+    window.chooseCombatPrimaryAction=async(actor,key)=>{
+      const done=await handlers.chooseCombatPrimaryAction(actor,key);
+      if(done&&key==='weapon_switch'){
+        const row=combatActiveActor();
+        if(!window.aleaBeginCombatWeaponSwitch?.(row,combatChosenAction(row))){
+          message='Kunde inte öppna utrustningen. Välj handling på nytt eller be SL hjälpa till.';paint();
+        }
+      }
+      return done;
+    };
+  }else{
+    // Do not pick up a remote request in the middle of a manual GM action.
+    for(const name of Object.keys(playerHandlers(send))){
+      const original=window[name];
+      if(typeof original!=='function')continue;
+      window[name]=async(...args)=>{localBusy++;try{return await original(...args);}finally{localBusy--;}};
+    }
+  }
+  function stop(){
+    epoch++;started=false;state=null;loadedBoard=null;reading=null;again=false;
+    clearInterval(timer);close?.();close=null;
+  }
+  const api={can,owns,paint,refresh,stop,get summons(){return state?.summons||[];},
+    async other(actor){
+      if(!gm)return window.chooseCombatPrimaryAction(actor,'other');
+      const row=combatActiveActor();if(row?.id!==actor||working||localBusy)return;
+      localBusy++;
+      try{await recordOther(row,document.getElementById('turnOtherNote')?.value||'');}
+      catch{message='Kontrollera handlingen och stridsloggen.';paint();}
+      finally{localBusy--;}
+    },
+    async start(){
+      stop();started=true;
+      if(gm)try{close=directChannel({...socket,id,receive:()=>{},reconcile:refresh,turn:refresh});}catch{/* polling */}
+      timer=setInterval(()=>void refresh(),gm?3500:7000);
+      if(!gm)await refresh(true);
+    }
+  };
+  window.aleaPlayerTurns=api;
+  window.addEventListener('pagehide',stop);
+  return api;
+}
