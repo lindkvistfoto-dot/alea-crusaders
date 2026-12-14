@@ -1,3 +1,6 @@
+import {combatFeedback} from './combat-feedback.js';
+import {combatRollPublisher} from './combat-roll-publisher.js';
+import {attackRefresh,readAttackBoard} from './attack-refresh.js';
 import {installPlayerTurns} from './adventure-player-turns.js';
 import {frameTrace} from './adventure-direct.js';
 import {encounterStream,liveTravel,liveDice} from './adventure-live.js';
@@ -168,6 +171,18 @@ function encounterActors(figures,sources,pool){
 }
 
 let mounted;
+// In the host only, scope optional reads to a verified, visible encounter.
+// Report, pause, failure and account changes immediately restore normal polling.
+if(window.parent===window){
+  window.aleaCombatForeground=()=>{
+    const entry=mounted;
+    return !!(entry?.backgroundOwner&&entry.backgroundOwner===supabaseSession?.user?.id&&
+      entry.view.campaign===centralCampaignId&&entry.view.session===entry.session&&
+      entry.view.ready&&entry.view.encounter===entry.id&&!entry.paused&&!entry.report&&!entry.finishing&&
+      entry.frame.isConnected&&!entry.frame.hidden&&!entry.frame.inert&&
+      document.getElementById('mapPage')?.classList.contains('hidden')===false);
+  };
+}
 const work=document.querySelector('#mapPage .mapworkarea');
 const viewport=document.getElementById('mapViewport');
 const feedback=document.createElement('div');
@@ -438,12 +453,39 @@ export async function enterEmbeddedEncounter(){
   const dice=liveDice(document.getElementById('combatDiceLayer'),reduced);
   let roster=new Map(),stream,refreshTimer,readyForLive=false;
   const rpc=(name,body)=>original('rpc/'+name,{method:'POST',headers,body:JSON.stringify(body)});
+  const samples=[];
+  const measure=(kind,ms)=>{
+    if(!context.active||!Number.isFinite(ms))return;
+    samples.push({kind,ms:Math.round(ms)});
+    if(samples.length>200)samples.shift();
+  };
+  if(context.gm)window.aleaEncounterTiming={snapshot:()=>({samples:samples.map(s=>({...s}))})};
+  const afterAttack=context.gm?attackRefresh({
+    context,current:()=>activeCombat,
+    owner:()=>readyForLive&&combatCanManage()&&supabaseSession?.user?.id,
+    simple:()=>!combatActiveEffects.length&&!combatAreaEffects.length,
+    async read(fight){
+      const board=await readAttackBoard(path=>original(path,{headers,signal:AbortSignal.timeout(6000)}),context,fight);
+      if(!board||board.actors.some(a=>a.state?.summoning_action_id||a.source_instance_key?.startsWith('summon:')))return null;
+      if(context.active&&activeCombat===fight)refreshArt(board.actors);
+      return board;
+    },
+    load:(id,options)=>loadActiveCombat(id,options)
+  }):null;
+  const progress=context.gm?combatFeedback(()=>{
+    if(!context.active||!context.presented||document.hidden||activeCombat?.id!==context.id||
+       activeCombat.campaign_id!==centralCampaignId||!combatCanManage())return null;
+    return {fight:activeCombat,owner:supabaseSession?.user?.id,actions:combatActions,
+      panel:document.getElementById('combatActionPanel')};
+  },{afterAttack,timing:measure}):null;
+  if(progress)window.aleaCombatFeedback=progress;
   const turns=installPlayerTurns(context,rpc,{
+    quickFeedback:true,
     serverTurns:true,
     async syncCommitted(){
       if(!readyForLive||!context.active||!context.presented||document.hidden||!context.gm||
          activeCombat?.id!==context.id||combatMovementCommitting||combatDiceBusy||combatMovementPlan||
-         combatRoundClosePrompt||combatDefenseChoiceBusy||window.combatWeaponSwitchIsOpen?.()||!combatCanManage())return false;
+         combatRoundClosePrompt||combatDefenseChoiceBusy||progress?.current||window.combatWeaponSwitchIsOpen?.()||!combatCanManage())return false;
       const fight=await loadActiveCombat(context.id,{preserveSelectedTarget:true});
       return context.active&&fight?.id===context.id;
     },
@@ -451,14 +493,9 @@ export async function enterEmbeddedEncounter(){
   });
   if(context.gm){
     // Preserve roll order without delaying the authoritative game action.
-    let sending=Promise.resolve();
-    window.aleaShareCombatRoll=(description,stage,rolls=[],outcome=null)=>{
-      const {roller,target,kind,confirmation=false}=description;
-      if(!roller?.id||!context.active||roller.visible_to_players===false||target?.visible_to_players===false)return;
-      const body={p_encounter:context.id,p_actor:roller.id,p_target:target?.id||null,p_kind:kind==='attack'&&['melee','ranged'].includes(description.attackMode)?description.attackMode:kind,
-        p_stage:stage,p_faces:rolls.map(r=>[r.sides,r.value]),p_confirmation:confirmation,p_outcome:outcome};
-      sending=sending.then(()=>rpc('share_adventure_roll',body)).catch(error=>console.warn('Slaget kunde inte delas',error));
-    };
+    window.aleaBatchCombatAudio=()=>context.active&&combatCanManage();
+    window.aleaShareCombatRoll=combatRollPublisher(context,body=>rpc('share_adventure_roll',body),true,
+      (queue,request)=>{measure('queue',queue);measure('roll',request);});
   }else{
     // A background reload temporarily clears activeCombat and map metadata.
     // Position incoming cues against the SVG that is still on screen.
@@ -562,7 +599,7 @@ export async function enterEmbeddedEncounter(){
                 melee?.stop();
                 melee=d.kind==='melee'?combatStartMeleeFx(actor,target):null;
                 if(d.kind==='ranged')window.aleaAnimations?.play('ranged.attack',{target});
-              }else if(d.stage==='outcome'){melee?.finish(d.outcome);melee=null;}
+              }else if(d.stage==='outcome'||(d.stage==='result'&&d.outcome)){melee?.finish(d.outcome);melee=null;}
             }
             painted=dice.show({...event,data:{...d,kind:'attack'}},roster,combatDicePresentation);
           }else painted=dice.show(event,roster,combatDicePresentation);
@@ -869,7 +906,7 @@ export async function enterEmbeddedEncounter(){
     resize.observe(document.getElementById('combatBody'));
     window.addEventListener('pagehide',()=>resize.disconnect(),{once:true});
   }
-  const suspend=()=>{turns.stop();initiativeView.stop();readyForLive=false;stream?.stop();clearTimeout(refreshTimer);travel.clear();dice.clear();combatStopPlayerSync();combatHideInitiativeLegend();combatClearDiceTag();combatFadeInitiativeDice();document.getElementById('combatPage').classList.add('hidden');};
+  const suspend=()=>{progress?.stop();turns.stop();initiativeView.stop();readyForLive=false;stream?.stop();clearTimeout(refreshTimer);travel.clear();dice.clear();combatStopPlayerSync();combatHideInitiativeLegend();combatClearDiceTag();combatFadeInitiativeDice();document.getElementById('combatPage').classList.add('hidden');};
   const resume=async()=>{
     document.getElementById('combatPage').classList.remove('hidden');
     if(stream)await Promise.race([stream.start(),new Promise(resolve=>setTimeout(resolve,1200))]);
@@ -879,7 +916,8 @@ export async function enterEmbeddedEncounter(){
       fight.status!=='active' || !document.querySelector('.combat-board .combat-map-svg')))throw Error('Stridsdata saknas.');
     if(context.active===false)suspend();else {combatStartPlayerSync();readyForLive=true;void stream?.refresh();}
   };
-  context.attach?.({layout,applyCamera:window.combatMapApplyView,mask:window.aleaUpdateTacticalDiscovery,resume,suspend,presentOpening});
+  const backgroundOwner=window.aleaHostedCombatFrame?supabaseSession?.user?.id:null;
+  context.attach?.({backgroundOwner,layout,applyCamera:window.combatMapApplyView,mask:window.aleaUpdateTacticalDiscovery,resume,suspend,presentOpening});
   try {
     await resume();
     if(context.gm)window.aleaReturnToExploration=()=>window.combatFinishAndRecover();

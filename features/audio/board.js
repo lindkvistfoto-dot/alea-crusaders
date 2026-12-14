@@ -1,7 +1,6 @@
+import {combatCues} from './combat-cues.js';
 /* Alea Crusaders v0.35.25 – GM soundboard + player audio synchronization. */
 import {createAudioRealtime} from './realtime.js?v=0.35.23';
-const AUDIO_URL='https://wkiuyklzzroavclnsxna.supabase.co';
-const AUDIO_KEY='sb_publishable_LEWEgrZpK5hktEw6UPCAog_zB2R83et';
 const AMBIENCES=[
  ['ambience.rain','🌧 Regn'],['ambience.wind','🍃 Vind'],
  ['ambience.cave','🪨 Grotta'],['ambience.tavern','🍺 Värdshus'],
@@ -113,7 +112,7 @@ async function recentEvents(){
 }
 const sync=createAudioRealtime({
  getCampaign:campaign,getToken:token,isAuthenticated:authenticated,
- supabaseUrl:AUDIO_URL,publishableKey:AUDIO_KEY,
+ supabaseUrl:window.ALEA_SUPABASE_CONFIG.url,publishableKey:window.ALEA_SUPABASE_CONFIG.key,
  onEvent:acceptEvent,onState:acceptState,
  onConnected:()=>{store.connected=true;snapshot();getState().catch(()=>{});recentEvents().catch(()=>{})},
  onStatus:(label,connected)=>{store.connected=connected;store.lastStatus=label;snapshot()}
@@ -184,14 +183,18 @@ async function playLocation(locationId){
   return success
  }catch(error){notice('Kunde inte aktivera platsljud: '+error.message,true);return false}
 }
+const writeCues=rows=>dbJson('campaign_audio_events',{method:'POST',headers:{Prefer:'return=minimal'},body:JSON.stringify(rows)});
+const batchCues=combatCues((scope,owner)=>authenticated()&&isGM()&&scope===store.campaign&&
+  scope===campaign()&&owner===user()&&window.aleaBatchCombatAudio?.(),writeCues);
 async function broadcastCue(cueKey){
  if(!authenticated()||!isGM()||!audio()?.cues().some(c=>c.cue_key===cueKey))return false;
  const id=crypto.randomUUID(),scope=store.campaign;
  if(!scope)return false;
  markSeen(id);
+ const row={id,campaign_id:scope,cue_key:cueKey,created_by:user()};
+ if(!document.hidden&&window.aleaBatchCombatAudio?.())return batchCues(row);
  try{
-  await dbJson('campaign_audio_events',{method:'POST',headers:{Prefer:'return=minimal'},
-   body:JSON.stringify({id,campaign_id:scope,cue_key:cueKey,created_by:user()})});
+  await writeCues(row);
   return true
  }catch(error){console.warn('Kunde inte dela automatiskt stridsljud',error);return false}
 }

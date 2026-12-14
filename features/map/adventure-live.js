@@ -176,6 +176,7 @@ export function liveDice(layer,reduced){
       const line=document.createElement('small');line.style.display='block';line.textContent=entry.text;
       card.append(line);setTimeout(()=>line.remove(),entry.until-performance.now());
     }
+    if(d.stage==='result'&&outcome)result.textContent=outcome;
     card.append(result);layer.append(card);
     timer=setTimeout(clear,rolling?12000:3000);return true;
   }

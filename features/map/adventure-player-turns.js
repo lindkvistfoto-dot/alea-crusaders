@@ -64,6 +64,16 @@ export function installPlayerTurns(context,rpc,socket){
   const call=(operation,args={})=>rpc('adventure_player_turn',{fight_id:id,operation,args});
   let state=null,started=false,timer,close,working=false,reading=null,again=false,message='',epoch=0;
   let localBusy=0,loadedBoard=null,lastCommit=null,feedback='';
+  const pendingText={attack:'Anfall',parry:'Parering',pass:'Ta smällen',cast:'Magi',
+    counter:'Antimagi',declineCounter:'Avstå antimagi'};
+  let wakeDecision=null;
+  function waitForDecision(){
+    return new Promise(resolve=>{
+      const done=()=>{clearTimeout(timer);wakeDecision=null;resolve();};
+      const timer=setTimeout(done,400);
+      wakeDecision=done;
+    });
+  }
   const enabled=()=>started&&context.active;
   const owns=actor=>Boolean(enabled()&&actor&&state?.owned.includes(actor.id)&&
     activeCombat?.id===id&&Number(activeCombat.round_number)===state.round);
@@ -176,6 +186,8 @@ export function installPlayerTurns(context,rpc,socket){
       if(generation!==epoch)return;
       state=null;
       if(!gm&&!initial&&activeCombat?.id===id){renderCombat();paint();}
+    }finally{
+      if(generation===epoch&&state&&!state.busy)wakeDecision?.();
     }
   }
   function refresh(initial=false){
@@ -198,6 +210,8 @@ export function installPlayerTurns(context,rpc,socket){
     if(socket.serverTurns&&command.kind==='end'&&!combatCanEndTurn(who))return false;
     const action=combatChosenAction(who)?.id??null;
     const generation=epoch,version=state.version;
+    if(socket.quickFeedback&&Object.hasOwn(pendingText,command.kind))
+      feedback=pendingText[command.kind]+' · Inväntar bekräftelse från SL …';
     const direct=socket.serverTurns&&who.source_type==='character'&&
       (['move','end'].includes(command.kind)||(command.kind==='select'&&command.key==='other'));
     if(direct)feedback='Servern kontrollerar handlingen …';
@@ -230,8 +244,9 @@ export function installPlayerTurns(context,rpc,socket){
       }
       if(direct){feedback='Handlingen behöver SL:s stridsvy …';paint();}
       const deadline=Date.now()+125000;
+      let poll=true;
       do{
-        await refresh();
+        if(poll)await refresh();
         if(!enabled()||generation!==epoch)return false;
         if(!state||state.ticket!==ticket)throw Error('Kontrollera stridsloggen innan du försöker igen.');
         if(state.result==='done'){
@@ -243,7 +258,13 @@ export function installPlayerTurns(context,rpc,socket){
         }
         if(state.result==='expired')throw Error('Tiden gick ut. Be SL öppna stridsvyn och kontrollera loggen.');
         if(state.result==='failed')throw Error('Handlingen kunde inte bekräftas. Kontrollera tur, mål och stridslogg.');
-        await delay(400);
+        // Only a fresh state read can confirm this ticket. Realtime wakes
+        // the reader, and a missing notification still gets a timed poll.
+        if(socket.quickFeedback){
+          await waitForDecision();
+          if(!enabled()||generation!==epoch)return false;
+          poll=state?.ticket!==ticket||state.busy||!['done','failed','expired'].includes(state.result);
+        }else await delay(400);
       }while(Date.now()<deadline);
       throw Error('Svar saknas. Kontrollera stridsloggen med SL.');
     }catch(error){
@@ -279,7 +300,7 @@ export function installPlayerTurns(context,rpc,socket){
     }
   }
   function stop(){
-    feedback='';lastCommit=null;
+    wakeDecision?.();feedback='';lastCommit=null;
     epoch++;started=false;state=null;loadedBoard=null;reading=null;again=false;
     clearInterval(timer);close?.();close=null;
   }
