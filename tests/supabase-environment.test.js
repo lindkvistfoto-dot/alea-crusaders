@@ -34,6 +34,18 @@ describe('Supabase environment selection',()=>{
     expect(config.sessionKey).toBe('alea_supabase_session');
   });
 
+  it.each(['lindkvistfoto-dot.github.io','alea-crusaders.pages.dev','development.alea-crusaders.pages.dev'])(
+    'subscribes to audio in the same project as the current session on %s',hostname=>{
+      const config=selectForHost(hostname);
+      const board=read('features/audio/board.js');
+      let options;
+      runInNewContext(board.slice(board.indexOf('const AMBIENCES='),board.indexOf('async function loadLocations')),{
+        window:{ALEA_SUPABASE_CONFIG:config},createAudioRealtime:values=>{options=values;}
+      });
+      expect(options.supabaseUrl).toBe(config.url);
+      expect(options.publishableKey).toBe(config.key);
+    });
+
   it('uses one selected endpoint for Auth, REST, and Storage',()=>{
     const config=selectForHost('abc123.alea-crusaders.pages.dev');
     expect(config.endpoint('/auth/v1/token?grant_type=password')).toBe(config.url+'/auth/v1/token?grant_type=password');

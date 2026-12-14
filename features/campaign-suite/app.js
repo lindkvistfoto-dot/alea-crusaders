@@ -191,6 +191,7 @@ function render() {
   element('cb-spread').replaceChildren(left,right);
 }
 function sync() {
+  if(window.aleaHostedCombatFrame)return;
   const identity=readCampaignSuiteIdentity();campaignSuiteGate.tick(identity);
   const enabled=campaignSuiteGate.ready(identity),context=enabled?currentScope():null;
   document.documentElement.toggleAttribute('data-campaign-suite-ready',enabled);

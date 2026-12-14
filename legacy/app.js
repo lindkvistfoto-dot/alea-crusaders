@@ -108,6 +108,8 @@ async function enterPreparedAdventureFrame(context){
   const boot=context.bootstrap?.(activeUser()?.id);
   if(!boot||!boot.campaign)throw Error('Striden kunde inte verifieras för den inloggade användaren.');
   useAdventureEncounterBootstrap(boot);
+  // Only a parent-verified combat frame delegates campaign subscriptions.
+  window.aleaHostedCombatFrame=true;
   campaignMaps=[context.map];
   if(await setupAdventureRuntime()!=='prepared'||!canAttachAdventureFrame(context)||!window.aleaEnterEmbeddedEncounter)
    throw Error('Moderna stridskartan är inte tillgänglig.');
