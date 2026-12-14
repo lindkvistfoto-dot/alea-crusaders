@@ -1803,7 +1803,7 @@ async function openAdminSection(key='overview'){
  if($('adminPageTitle'))$('adminPageTitle').textContent=meta[0];
  if($('adminPageSubtitle'))$('adminPageSubtitle').textContent=meta[1];
  if($('adminOverviewBtn'))$('adminOverviewBtn').classList.toggle('hidden',isOverview);
- if(isOverview)renderAdminOverviewCounts();
+ if(isOverview){renderAdminOverviewCounts();void loadPlayCampaignPicker();}
  let ruleDef=adminRuleRegistryDef(activeAdminSection);
  if(ruleDef){await refreshAdminRuleRegistry(activeAdminSection);}
  if(activeAdminSection==='artifacts'){
@@ -1882,6 +1882,74 @@ async function openAdmin(){if(!activeUser()?.admin)return;
 async function closeAdmin(){if(!$('mapAreaEditor').classList.contains('hidden')&&!await leaveMapAreaEditor())return;clearAdminAccounts();activeAdminSection='overview';$('admin').classList.add('hidden');$('home').classList.remove('hidden');renderCards()}
 function renderAdmin(){let ct=$('campaignTable');ct.innerHTML=`<div class="ahead">Namn</div><div class="ahead">Spelare</div><div class="ahead slcol">SL</div><div class="ahead">Åtgärd</div>`+adminData.campaigns.map(c=>`<div>${escAttr(c.name||'—')}</div><div>${(c.players||[]).map(userName).map(escAttr).join(', ')||'—'}</div><div class="slcol">${(c.gms||[]).map(userName).map(escAttr).join(', ')||'—'}</div><div class="adminactions"><button class="smallbtn" onclick="editCampaign('${c.id}')">✎</button><button class="deletebtn" onclick="deleteCampaign('${c.id}')">×</button></div>`).join('');let dd=$('currentCampaign');dd.innerHTML=`<option value="">Ingen vald</option>`+adminData.campaigns.map(c=>`<option value="${escAttr(c.id)}" ${adminData.currentCampaignId===c.id?'selected':''}>${escAttr(c.name||'Namnlös kampanj')}</option>`).join('');renderCurrentCampaignGM();renderAdminMaps();renderAdminCampaignContent();renderAdminCombatSceneList();renderAdminSkills();renderAdminSpells();renderAdminMagicSchools();renderAdminProfessions();renderAdminRaces();renderAdminSocialStands();renderAdminWeapons();renderAdminArmors();renderAdminShields();renderAdminOverviewCounts()}function renderCurrentCampaignGM(){let el=$('currentCampaignGM');if(!el)return;let c=adminData.campaigns.find(x=>x.id===adminData.currentCampaignId);el.innerHTML=c?`SL: <b>${(c.gms||[]).map(userName).map(escAttr).join(', ')||'Ingen angiven'}</b>`:''}
 function setCurrentCampaign(id){adminData.currentCampaignId=id;saveAdmin();renderCurrentCampaignGM()}
+const playCampaignIdPattern=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+const DEV_ONLY_PLAY_CAMPAIGN='573a14eb-6ffe-4060-967f-f55354ce0495';
+let playCampaignPickerRead=0,playCampaignSwitching=false;
+async function readPlayableAdminCampaigns(){
+ const [campaigns,archived]=await Promise.all([
+  dbJson('campaigns?select=id,name&order=name.asc,id.asc'),
+  dbJson('campaign_admin_archive?select=campaign_id').catch(error=>{
+   // Older environments can lack this optional administrative marker table.
+   if(/could not find the table.*campaign_admin_archive|relation.*campaign_admin_archive.*does not exist/i.test(error?.message||''))return [];
+   throw error;
+  })
+ ]);
+ const hidden=new Set(archived.map(row=>row.campaign_id));
+ return campaigns.filter(row=>playCampaignIdPattern.test(row.id)&&
+  row.id!==DEV_ONLY_PLAY_CAMPAIGN&&!hidden.has(row.id));
+}
+async function loadPlayCampaignPicker(){
+ const picker=$('adminPlayCampaign'),status=$('adminPlayCampaignStatus'),button=$('adminPlayCampaignApply');
+ if(!picker||!activeUser()?.admin)return;
+ const account=activeUser().id,origin=centralCampaignId,read=++playCampaignPickerRead;
+ const valid=()=>read===playCampaignPickerRead&&activeAdminSection==='overview'&&activeUser()?.admin&&activeUser().id===account&&centralCampaignId===origin;
+ picker.replaceChildren();picker.disabled=true;button.disabled=true;
+ status.textContent='Hämtar kampanjer…';
+ try{
+  const rows=await readPlayableAdminCampaigns();
+  if(!valid())return;
+  const active=rows.find(row=>row.id===origin);
+  picker.append(new Option(active?'Välj en annan kampanj':'Välj kampanj',''));
+  for(const row of rows)if(row.id!==origin)picker.append(new Option(row.name||'Namnlös kampanj',row.id));
+  picker.disabled=picker.options.length<2;
+  status.textContent=(active?'Aktiv i den här fliken: '+active.name+'. ':'')+
+   (picker.disabled?'Inga andra tillgängliga kampanjer.':'Spelarna byter inte automatiskt.');
+ }catch(error){if(valid())status.textContent='Kampanjerna kunde inte läsas. Öppna Administration igen för att försöka på nytt.';}
+}
+function updatePlayCampaignButton(){
+ $('adminPlayCampaignApply').disabled=playCampaignSwitching||!$('adminPlayCampaign').value;
+}
+async function applyPlayCampaign(){
+ const picker=$('adminPlayCampaign'),status=$('adminPlayCampaignStatus'),id=picker.value;
+ const origin=centralCampaignId,account=activeUser()?.id;
+ const valid=()=>activeUser()?.admin&&activeUser().id===account&&centralCampaignId===origin&&
+  activeAdminSection==='overview'&&!$('admin').classList.contains('hidden')&&picker.value===id;
+ if(playCampaignSwitching||!valid()||!playCampaignIdPattern.test(id)||id===origin)return;
+ playCampaignSwitching=true;picker.disabled=true;updatePlayCampaignButton();
+ try{
+  const rows=await readPlayableAdminCampaigns();
+  if(!valid())return;
+  const target=rows.find(row=>row.id===id);
+  if(!target)throw Error('Kampanjen är inte längre tillgänglig för byte.');
+  if(!await askConfirm('Byt aktiv kampanj','Öppna '+target.name+' i den här fliken? Andra spelare behöver öppna samma kampanjlänk.','Byt kampanj')||!valid())return;
+  // Flush any queued character edits while they still belong to the old campaign.
+  if(centralReady&&origin){
+   clearTimeout(centralSaveTimer);
+   for(const character of chars){
+    if(!valid())return;
+    if(character._dbId)await syncCharacterToCentral(character);
+   }
+  }
+  if(!valid())return;
+  const url=new URL(window.location.href);
+  for(const key of ['view','map'])url.searchParams.delete(key);
+  url.searchParams.set('campaign',id);
+  url.hash='';
+  window.aleaRefreshLocation?.clear?.();
+  window.location.assign(url.href);
+ }catch(error){status.textContent='Kunde inte byta kampanj: '+error.message;}
+ finally{playCampaignSwitching=false;picker.disabled=picker.options.length<2;updatePlayCampaignButton();}
+}
 function closeAdminEditor(){
  window.aleaWeaponMotionPreview?.close();
  window.aleaSkillArt?.closeEditor();
