@@ -88,7 +88,7 @@
   "20261214130637_live_salamander_rounds.sql",
   "20261214192547_live_spell_concentration_mishaps.sql",
   "20261214201544_live_motion_and_cue_plans.sql",
-  "20261214220000_live_icarus.sql"
+  "20261214215747_live_icarus.sql"
  ],
  "historical_migrations": [
   {

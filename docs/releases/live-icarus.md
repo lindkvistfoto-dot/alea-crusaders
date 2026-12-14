@@ -4,7 +4,7 @@ Utgår från #1320. Paketet omfattar #1240, #1253, #1249, #1250, #1252, #1254, #
 
 ## Installation och kontroll
 
-1. Kontrollera att LIVE-projektet wbmosmkirsitkonejzpg har 261 migrationer till och med 20261214201544. Vid första torrkörningen ska endast [den nya migreringen](../../supabase/migrations/20261214220000_live_icarus.sql) visas. Kontrollsumman finns i testet för migrationshistoriken.
+1. Kontrollera att LIVE-projektet wbmosmkirsitkonejzpg har 261 migrationer till och med 20261214201544. Vid första torrkörningen ska endast [den nya migreringen](../../supabase/migrations/20261214215747_live_icarus.sql) visas. Kontrollsumman finns i testet för migrationshistoriken.
 2. Installera SQL före klienten efter godkännande och gröna kontroller. Transaktionen låser stridstabellen kort, avbryter vid aktiv eller pausad strid och jämför de berörda funktionsdefinitionerna med den granskade versionen. För befintliga objekt är de nya flaggorna avstängda och nya valfria värden tomma. Varken scener eller kampanjkartor märks om.
 3. Verifiera registrerad version, kontrollsumma, oförändrade speldata, begränsningar för anonyma anrop, radskydd för Jordväg och återanvändning av golvmasker och frågeplaner. Matcha den registrerade versionen i källträdet och kontrollera att nästa torrkörning är tom före merge.
 4. Kontrollera den publicerade klienten och prova [ICARUS](../icarus-air-passage.md), Jordväg, Stenvägg, ÖPPNA samt dolda, avslöjade och öppna dörrar med SL och spelare i en testkampanj. Jämför kartor, sikt och tur efter återanslutning. Mät svarstider på båda skärmarna.
