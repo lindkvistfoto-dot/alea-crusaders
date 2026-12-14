@@ -5,7 +5,7 @@ import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 import {createMeleeDecision} from '../../features/map/melee-decision.js';
 import {createRoundTransition} from '../../features/map/round-transition.js';
-import {schoolRounds,firstTurns,expiring} from '../../features/map/elemental-rounds.js';
+import {elementalRounds,firstTurns,expiring} from '../../features/map/elemental-rounds.js';
 import {encounterLights} from '../../features/map/salamander.js';
 const runtime=readFileSync('features/combat/runtime.js','utf8');
 function slice(start,end){
@@ -42,14 +42,14 @@ export async function prepareRounds({db,sql,id,fight,hero,gm,player,other,pet,en
    update combatants set visible_to_players=false,state='{}' where id='${enemy}';
    insert into combat_actions(id,combat_id,campaign_id,combatant_id,round_number,action_type,status,result,source_data)
      values ('${cast}','${fight}','${fight}','${hero}',1,'spell','resolving','{}',
-     '{"spell_name":"FRAMMANA/SKICKA BORT ELEMENTAR – ELD (F)","spell_fv":16,"effect_grade":1,"magic_binding":{"kind":"manual"}}');
+     '{"spell_name":"FRAMMANA/SKICKA BORT ELEMENTAR – ELD (F)","spell_fv":2,"effect_grade":1,"magic_binding":{"kind":"manual"}}');
    ${sql('20261213191305_dev_combat_resolve_hit')}
    ${sql('20261213194649_dev_round_transition')}
  `);
  const query=async(q,args=[])=>(await db.query(q,args)).rows;
  const one=async(q,args=[])=>(await query(q,args))[0];
  const events=[],writes=[],weapon={equipId:'w',name:'Test'};
- let dice=0,user=gm,school=0,lastFinish;
+ let dice=0,user=gm,lastFinish;
  const rpc=async(name,args)=>{
   writes.push(name);
   if(args.p_initiative)lastFinish=args;
@@ -88,11 +88,11 @@ export async function prepareRounds({db,sql,id,fight,hero,gm,player,other,pet,en
  const ctx={console,crypto,window:{aleaRoundTransition:createRoundTransition(context,rpc)},activeUser:()=>({id:gm}),
   centralCampaignId:fight,dbJson,loadActiveCombat:read,alert:msg=>{throw Error(msg)},combatCanManage:()=>true,
   combatCannotAct:()=>false,combatHideMagicResultPopup(){},combatOutcomeLabel:String,combatAwardSpellErf:()=>null,
-  combatExpertRoll:async(label,fv,d)=>d.kind==='parry'?{outcome:'fail',success:false,roll:19}:{outcome:'success',success:true,roll:5},
+  combatExpertRoll:async(label,fv,d)=>d.kind==='parry'?{outcome:'fail',success:false,roll:19}:{outcome:'success',success:true,roll:d.kind==='magic'?2:5},
   combatSourceStats:()=>({current_kp:9,max_kp:9,movement_max:10,movement_remaining:10,smi:10}),
   combatGmPlacementId:null,combatGmIsReserve:r=>r.state.in_reserve,combatRuntimeHexCells:()=>[{q:4,r:4}],
   combatTerrainIsWall:()=>false,combatFootprintCanStand:()=>true,
-  aleaElementals:{firstTurns,duration:()=>schoolRounds({magicSchools:[{name:'Elementarmagi',fv:school}]},'Elementarmagi'),
+  aleaElementals:{firstTurns,duration:elementalRounds,
    depart:round=>events.push(...expiring(ctx.combatants,round).map(r=>'exit '+r.id))},
   combatActiveActor:()=>actor(ctx.activeCombat.active_actor_id),combatCanEndTurn:()=>true,combatCloseRowActionMenu(){},
   document:{documentElement:{classList:{contains:()=>true}}},combatInitiativeVisuals:new Map(),
@@ -189,11 +189,11 @@ export async function prepareRounds({db,sql,id,fight,hero,gm,player,other,pet,en
   expect(await query("select * from combat_log where event_type='initiative'")).toHaveLength(7);
  }
  async function journey(){
-  const summon=()=>ctx.combatCastManualSpell(actor(hero),ctx.combatActions.find(a=>a.id===cast));
-  await expect(summon()).rejects.toThrow('Elementarmagi');
+  const action=ctx.combatActions.find(a=>a.id===cast);
+  const missing={...action,source_data:{...action.source_data,spell_fv:null,school_fv:16}};
+  await expect(ctx.combatCastManualSpell(actor(hero),missing)).rejects.toThrow('FV saknas');
   expect(writes).toEqual([]);
-  school=2;
-  await summon();
+  await ctx.combatCastManualSpell(actor(hero),action);
   const spirit=ctx.combatGmPlacementId;
   expect(actor(hero).current_psy).toBe(3);
   expect(actor(spirit)).toMatchObject({status:'removed',movement_remaining:5,state:{summon_last_round:2}});

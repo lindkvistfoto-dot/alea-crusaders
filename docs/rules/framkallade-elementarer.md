@@ -1,6 +1,6 @@
 # ALEA Crusaders • Framkallade elementarer
 
-Fastställd husregel den 13 december 2026. Gäller eld, luft, jord och vatten.
+Husregeln för första turen fastställdes den 13 december 2026. Tolkningen av S rättades den 14 december enligt Magi, s. 3–4 och 7. Gäller eld, luft, jord och vatten.
 
 ## Första turen
 
@@ -12,9 +12,9 @@ Från nästa stridsrond slår elementaren eget initiativ och har full förflyttn
 
 ## Varaktighet
 
-Framkallningsronden räknas som rond 1. Vid **S × 1 SR** varar besvärjelsen en stridsrond per poäng i framkallarens skolvärde för den aktuella magiskolan. Effektgraden (EG) ändrar inte den tiden.
+Framkallningsronden räknas som rond 1. Vid **S × 1 SR** varar besvärjelsen en stridsrond per poäng i besvärjelsens skicklighetsvärde (S). ALEA visar det som FV. Använd värdet före avdraget för effektgrad (EG). För en besvärjelse från ett föremål med fast FV används föremålets FV för besvärjelsen. Varje framkallad individ får hela tiden.
 
-**Sista aktiva rond = framkallningsrond + skolvärde − 1.** Vid slutet av den ronden försvinner elementaren innan nästa initiativ slås.
+**Sista aktiva rond = framkallningsrond + besvärjelsens FV − 1.** Vid slutet av den ronden försvinner elementaren innan nästa initiativ slås.
 
 | Exempel med framkallning i rond 2 | Första tur | Sista aktiva rond | Försvinner före initiativ i |
 |---|---|---|---|
@@ -32,6 +32,8 @@ Att striden tar slut avslutar inte i sig en pågående besvärjelse. Vid fortsat
 
 Visa förloppet bara för den som får se elementaren. Om flera försvinner samtidigt, visa dem i framkallningsordning och återställ kameran en gång efter den sista. Vid reducerad rörelse eller avbruten animation ska utgången ändå slutföras utan låst rond eller dubbla initiativslag.
 
-## Saknat skolvärde
+## FV och effektgrader
 
-Visa för SL och framkallaren att skolvärdet saknas och vilken magiskola som berörs. Använd aldrig EG som ersättning. Exemplen ovan anger inga värden för Lyra.
+Besvärjelsens skolvärde är förkunskapskravet. Magikerns FV i magiskolan sätter gränsen för EG. Båda skiljer sig från besvärjelsens eget FV. Om besvärjelsen saknar giltigt FV stoppas kastet före slag och kostnad.
+
+Enligt s. 7 lägger varje extra effektgrad som uttryckligen avsatts för varaktighet till en grundvaraktighet. Två sådana ger totalt 3 × S SR. Den nuvarande framkallningen använder grundtiden. Grad för storlek och antal individer räknas aldrig som extra tid.

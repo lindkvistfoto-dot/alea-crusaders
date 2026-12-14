@@ -1,15 +1,13 @@
 import {arrivalMs} from './salamander-arrival.js';
 
-// The four summon definitions share one school. A spell FV or EG is not S.
-export function schoolRounds(character,school,source={}){
-  const key=name=>String(name||'').trim().normalize('NFC').toLocaleLowerCase('sv-SE');
-  const label=school&&school!=='—'?school:'Elementarmagi';
-  const matches=(Array.isArray(character?.magicSchools)?character.magicSchools:[]).filter(s=>key(s.name)===key(label));
-  const value=Number(matches.length===1&&matches[0].fv);
-  const manual=Number(source.effect_duration_rounds);
-  if(source.item_magic&&Number.isSafeInteger(manual)&&manual>0&&manual<=9999)return {rounds:manual};
-  if(Number.isSafeInteger(value)&&value>0&&value<=9999)return {rounds:value};
-  return {error:'Skolvärde saknas för '+label+'. Ange FV under Magiskolor före kastet.'};
+// Expert, Magi pp. 3 and 7. S is the selected spell's unmodified FV.
+// Keep an already resolved duration stable across retries and sheet changes.
+export function elementalRounds(action){
+  const source=action?.source_data;
+  const raw=action?.result?.summon_rounds??source?.spell_fv;
+  const rounds=typeof raw==='string'&&/^\d+$/.test(raw.trim())?Number(raw):raw;
+  if(Number.isSafeInteger(rounds)&&rounds>=1&&rounds<=9999)return {rounds};
+  return {error:'Giltigt FV saknas för '+(source?.spell_name||'besvärjelsen')+'. Kontrollera besvärjelsens FV före kastet.'};
 }
 function ordered(rows){
   return rows.sort((a,b)=>String(a.created_at||'').localeCompare(String(b.created_at||''))||

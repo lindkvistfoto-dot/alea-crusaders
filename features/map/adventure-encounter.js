@@ -16,7 +16,7 @@ import {installPlayerTurns} from './adventure-player-turns.js';
 import {frameTrace} from './adventure-direct.js';
 import {encounterStream,liveTravel,liveDice} from './adventure-live.js';
 import {syncFire} from './salamander-fire.js';
-import {schoolRounds,firstTurns,expiring,playDepartures} from './elemental-rounds.js';
+import {elementalRounds,firstTurns,expiring,playDepartures} from './elemental-rounds.js';
 import {trackArrivals} from './salamander-arrival.js';
 import {fireGrade,firePose,encounterLights} from './salamander.js';
 import {connectEncounterCamera} from './adventure-encounter-camera.js';
@@ -538,12 +538,9 @@ export async function enterEmbeddedEncounter(){
     let playing,lastRound;
     window.aleaElementals={
       firstTurns,
-      duration(actor,action){
-        const source=action?.source_data;
-        if(!combatElementalSummonDefinition(source?.spell_name))return null;
-        if(action.result?.summon_rounds>0)return {rounds:action.result.summon_rounds};
-        const rule=ruleSpells.find(s=>s.id===source.spell_id||s.name===source.spell_name);
-        return schoolRounds(combatCharacterSource(actor),spellSchoolLabel(rule),source);
+      duration(action){
+        if(!combatElementalSummonDefinition(action?.source_data?.spell_name))return null;
+        return elementalRounds(action);
       },
       depart(round){
         if(lastRound===round)return playing;
