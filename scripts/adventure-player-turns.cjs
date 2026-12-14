@@ -2,7 +2,7 @@
 // run in three browser contexts. Only transport and random rolls are fixtures.
 const {chromium}=require('playwright');
 const assert=require('node:assert/strict');
-const origin=process.argv[2]||'http://127.0.0.1:5187';
+const origin=process.argv.slice(2).find(arg=>!arg.startsWith('--'))||'http://127.0.0.1:5187';
 assert.equal(new URL(origin).hostname,'127.0.0.1');
 const eld=process.argv.includes('--eld');
 const air=eld||process.argv.includes('--icarus');
@@ -15,6 +15,7 @@ const f=id(1),a=id(2),b=id(3),c=id(4),spell={id:id(8),name:'FRAMMANA/SKICKA BORT
 const tables={combat_instances:[{id:f,campaign_id:f,active_actor_id:a,status:'active',round_number:1,phase:'movement',map_id:f,session_id:f,rows:12,settings:{origin:'adventure',rows:12},initiative:{order:[a,b,c],status:'resolved'}}],combatants:[a,b,c].map((id,i)=>({id,combat_id:f,campaign_id:f,name_snapshot:['Magikern','Sylfen','Fienden'][i],source_type:i?'npc':'character',source_id:id,source_instance_key:i===1?'summon:existing':id,side:i===2?'enemies':'heroes',status:'active',visible_to_players:true,q:[3,5,6][i],r:3,current_kp:12,max_kp:12,current_psy:14,max_psy:14,movement_max:8,movement_remaining:8,state:{initiative_rank:i+1,smi:10,attack_profile:{spells:[spell],weapons:i===1?[{name:'Vind',fv:12,damage:'1T4'}]:[]},...(i===1?{summoner_id:a,summoner_name:'Magikern'}:{})}})),campaign_npcs:[{id:id(70),npc_key:'sylf_frammanad',active:true,name:'Sylf',attributes:{KP:10,SMI:12,PSY:7,STO:9,FYS:10,FORFLYTTNING:8}}],
 combat_actions:[],combat_log:[]};
 let mail={},rev=0,num=100,gm;
+const server=process.argv.includes('--server')?await (await import('./player-server-acceptance.mjs')).serverGame(tables):null;
 const airTest=eld?require('./eld-playtest.cjs')({tables,spell,id}):air?await require('./icarus-playtest.cjs')({tables,spell,id}):null;
 
 function db(path,opt={}){
@@ -61,12 +62,12 @@ async function page(role){
  await page.frameLocator('iframe[src="?view=adventure-encounter"]').locator('#loginScreen').waitFor({state:'attached'});
  const p=page.frames().find(frame=>frame.url().endsWith('?view=adventure-encounter'));
  await p.waitForFunction(()=>typeof window.aleaEnterEmbeddedEncounter==='function');
-  await page.exposeFunction('mockDB',async(path,opt={})=>{
-   if(path==='rpc/adventure_player_turn')return transport(null,JSON.parse(opt.body));
+ await page.exposeFunction('mockDB',async(path,opt={})=>{
+   if(path==='rpc/adventure_player_turn')return server?server.rpc(role,JSON.parse(opt.body)):transport(null,JSON.parse(opt.body));
    if(path==='rpc/encounter_sync')return {};
    if(path==='rpc/encounter_board')return {fight:tables.combat_instances[0],actors:tables.combatants.filter(x=>x.visible_to_players),
     actions:tables.combat_actions,hexes:tables.combat_hexes||[],effects:tables.combatant_effects||[],areas:[],objects:[],log:tables.combat_log,poses:[],tags:{},changed:[]};
-   if(path==='rpc/adventure_movement_edges')return air?airTest.edges():[[3,3,4,3]];
+   if(path==='rpc/adventure_movement_edges')return server?[[3,5,4,5]]:air?airTest.edges():[[3,3,4,3]];
    if(air&&path==='rpc/move_adventure_combatant'){
      assert.equal(role,'gm');
      const moved=await airTest.move(JSON.parse(opt.body));rev++;return moved;
@@ -82,21 +83,23 @@ async function page(role){
    if(op==='claim'){mail.result='running';return {...mail,visible:[a,b,c],owned:[a,b]};}
    if(op==='finish'){mail.result=args.ok&&rev>mail.start?'done':'failed';console.log('ACK',mail.result);return {};}
  }
- await p.evaluate(async ({f,role,spell,air})=>{
+ await p.evaluate(async ({f,role,spell,air,baseline})=>{
    const reveal=()=>{document.querySelector('#loginScreen').classList.add('hidden');document.querySelector('main').classList.remove('hidden');};
    reveal();
    new MutationObserver(()=>{if(document.querySelector('main').classList.contains('hidden'))reveal();}).observe(document.querySelector('main'),{attributes:true,attributeFilter:['class']});
    supabaseSession={user:{id:f}};centralCampaignId=f;centralCampaignRole=role==='gm'?'gm':'player';chars=air?[{id:'lyra',_dbId:'00000000-0000-4000-8000-000000000002',name:'Lyra Gråväv',heroClassProfile:'lyra'}]:[];ruleSpells=[spell];
+   if(baseline)chars=[{_dbId:'00000000-0000-4000-8000-000000000002',magicSchools:[{name:'Elementarmagi',fv:12}]}];
    window.dbJson=window.mockDB;window.activeUser=()=>({id:f,admin:role==='gm'});
    window.combatUndoBeforeActorAction=undefined;window.combatUndoAfterTurnAdvanced=undefined;
    window.combatExpertRoll=async(label,fv,d)=>d.kind==='magic'?{success:true,outcome:'success',roll:5}:{success:false,outcome:'fail',roll:18};
    window.combatAwardSpellErf=async()=>null;
    if(air)await window.aleaCombatPaperDollMap.load();
    await window.aleaEnterEmbeddedEncounter();
- },{f,role,spell,air});
+ },{f,role,spell,air,baseline:!air&&!server});
  console.log(role,await p.locator('[data-turn-status]').allTextContents());
  return p;
 }
+if(server){await server.run(page);assert.deepEqual(errors,[]);return;}
 gm=await page('gm');const p=await page('player');
 if(air){await airTest.run({gm,p,page,done,advance:()=>rev++});assert.deepEqual(errors,[]);return;}
 const o=await page('other');

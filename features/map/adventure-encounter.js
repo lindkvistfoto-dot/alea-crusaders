@@ -778,6 +778,13 @@ export async function enterEmbeddedEncounter(){
   }
   const playerReads=rounds&&!context.gm?roundBoardReads(()=>turns.revision):null;
   const turns=installPlayerTurns(context,rpc,{
+    serverTurns:responsive,
+    async syncCommitted(){
+      if(!canReadStep()||!context.gm||combatRoundClosePrompt||combatDefenseChoiceBusy||
+         combatWeaponSwitchIsOpen()||feedback?.locked||!combatCanManage())return false;
+      const fight=await loadActiveCombat(context.id,{preserveSelectedTarget:true});
+      return canReadStep()&&fight?.id===context.id;
+    },
     quickFeedback:responsive,waitingForBoard:playerReads?.waiting,stateSignal:recovery?.signal,
     // In the round trial a stationary turn need not compute movement
     // edges. Hover/focus still prefetches, and a direct tap reads on demand.
