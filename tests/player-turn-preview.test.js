@@ -1,0 +1,52 @@
+import {afterEach,beforeEach,expect,it,vi} from 'vitest';
+import {playerTurnPreview} from '../features/map/player-turn-preview.js';
+beforeEach(()=>vi.useFakeTimers());
+afterEach(()=>vi.useRealTimers());
+const roster=new Set(['a','b','c']);
+const turn=Object.freeze({kind:'turn',actor:'b',data:1});
+const original=Object.freeze({status:'active',active_actor_id:'a'});
+it('keeps the visual handoff through a slow read without granting the next turn',async()=>{
+  const check=vi.fn(),preview=playerTurnPreview(check),wait=Promise.withResolvers();
+  preview.show(turn);
+  const response=preview.read(()=>wait.promise);
+  await vi.advanceTimersByTimeAsync(1499);
+  expect(check).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(7501);
+  expect(check).toHaveBeenCalledTimes(1);
+  expect(preview.rendered(original,1,roster)).toBe(turn);
+  expect(original.active_actor_id).toBe('a');
+  wait.resolve([{...original,active_actor_id:'b'}]);
+  expect(preview.rendered((await response)[0],1,roster)).toBeUndefined();
+});
+it('does not accept stale reads, but allows a fresh correction',async()=>{
+  const preview=playerTurnPreview(vi.fn()),wait=Promise.withResolvers();
+  const response=preview.read(()=>wait.promise);
+  preview.show(turn);
+  wait.resolve([original]);
+  expect(preview.rendered((await response)[0],1,roster)).toBe(turn);
+  const [board]=await preview.read(async()=>[{...original,active_actor_id:'c'}]);
+  expect(preview.rendered({...board},1,roster)).toBe(turn);
+  expect(preview.rendered(board,1,roster)).toBeUndefined();
+});
+it('isolates successive handoffs and retains the latest through a failed read',async()=>{
+  const check=vi.fn(),preview=playerTurnPreview(check),wait=Promise.withResolvers();
+  preview.show(turn);
+  const old=preview.read(()=>wait.promise),next={...turn,actor:'c'};
+  await vi.advanceTimersByTimeAsync(1000);
+  preview.show(next);
+  wait.resolve([{...original,active_actor_id:'b'}]);
+  expect(preview.rendered((await old)[0],1,roster)).toBe(next);
+  await expect(preview.read(async()=>{throw Error('503');})).rejects.toThrow('503');
+  await vi.advanceTimersByTimeAsync(600);
+  expect(check).not.toHaveBeenCalled();
+  expect(preview.rendered(original,1,roster)).toBe(next);
+});
+it.each(['hidden','round','closed','leave'])('retires the preview on %s',async reason=>{
+  const check=vi.fn(),preview=playerTurnPreview(check);
+  preview.show(turn);
+  if(reason==='leave')preview.clear();
+  const fight=reason==='closed'?{...original,status:'completed'}:original;
+  expect(preview.rendered(fight,reason==='round'?2:1,reason==='hidden'?new Set():roster)).toBeUndefined();
+  await vi.advanceTimersByTimeAsync(1500);
+  expect(check).not.toHaveBeenCalled();
+});

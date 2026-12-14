@@ -1,3 +1,4 @@
+import {playerTurnPreview} from './player-turn-preview.js';
 import {createRoundTransition} from './round-transition.js';
 import {createMeleeDecision} from './melee-decision.js';
 import {combatFeedback} from './combat-feedback.js';
@@ -511,7 +512,7 @@ export async function enterEmbeddedEncounter(){
   const initiativeView=roundPresentation(reduced,refreshSidebar);
   const travel=liveTravel({reduced,motion:()=>context.motion});
   const dice=liveDice(document.getElementById('combatDiceLayer'),reduced);
-  let roster=new Map(),stream,refreshTimer,readyForLive=false;
+  let roster=new Map(),stream,refreshTimer,preview,readyForLive=false;
   const rpc=(name,body)=>original('rpc/'+name,{method:'POST',headers,body:JSON.stringify(body)});
   const samples=[];
   const measure=(kind,ms)=>{
@@ -571,7 +572,10 @@ export async function enterEmbeddedEncounter(){
   }else{
     // A background reload temporarily clears activeCombat and map metadata.
     // Position incoming cues against the SVG that is still on screen.
-    let melee,displayGrid,displayRound,pendingTurn,lastReload=-Infinity;
+    let melee,displayGrid,displayRound,lastReload=-Infinity;
+    preview=playerTurnPreview(()=>{
+      if(readyForLive&&context.active&&!document.hidden&&!combatPlayerSyncBusy)void combatPollPlayerView(true);
+    });
     const losses=new Map(),trace=frameTrace();
     window.aleaEncounterTiming=trace.api;
     const tokenFor=id=>document.querySelector('[data-token-id="'+CSS.escape(id)+'"]');
@@ -612,8 +616,6 @@ export async function enterEmbeddedEncounter(){
       marker.setAttribute('transform','translate('+x+' '+(y-g.size*.76)+') scale('+g.size/42+')');
       marker.innerHTML='<g class="combat-active-turn-badge"><rect x="-18" y="-10" width="36" height="18" rx="6"/><text x="0" y="0" text-anchor="middle">TUR</text></g>';
       token.append(marker);
-      const remaining=pendingTurn.until-performance.now();
-      setTimeout(()=>marker.remove(),Math.max(0,remaining));
       return true;
     }
     window.aleaLiveBoardRendered=rows=>{
@@ -624,12 +626,8 @@ export async function enterEmbeddedEncounter(){
       displayGrid=combatRuntimeGeometry();
       displayRound=Number(activeCombat?.round_number)||1;
       travel.render(tokens,displayGrid);
-      if(pendingTurn){
-        const {event,until}=pendingTurn;
-        if(performance.now()>=until||!roster.has(event.actor)||displayRound>event.data||
-           (activeCombat?.active_actor_id===event.actor&&displayRound===event.data))pendingTurn=null;
-        else directMarker(event);
-      }
+      const turn=preview.rendered(activeCombat,displayRound,roster);
+      if(turn)directMarker(turn);
       const pending=combatIndicatorSnapshot?.floatIds;
       if(pending)for(const [logId,id] of pending){
         if(!tokenFor(id)?.querySelector('.combat-indicator-loss-anchor'))continue;
@@ -660,7 +658,7 @@ export async function enterEmbeddedEncounter(){
         let painted=false;
         if(event.kind==='move'||event.kind==='dice')initiativeView.stop();
         if(event.kind==='move')painted=travel.move(event.actor,event.data);
-        if(event.kind==='turn'&&event.data>=displayRound)pendingTurn={event,until:performance.now()+1500};
+        if(event.kind==='turn'&&event.data>=displayRound)preview.show(event);
         if(event.kind==='loss'||event.kind==='turn')painted=directMarker(event);
         if(event.kind==='dice'){
           combatPositionDiceLayer();
@@ -695,7 +693,7 @@ export async function enterEmbeddedEncounter(){
       if(document.hidden){dice.clear();travel.clear();}
       else if(readyForLive){void stream.refresh();void combatPollPlayerView(true);}
     });
-    window.addEventListener('pagehide',()=>{stream.stop();travel.clear();dice.clear();clearTimeout(refreshTimer);});
+    window.addEventListener('pagehide',()=>{preview.clear();stream.stop();travel.clear();dice.clear();clearTimeout(refreshTimer);});
   }
   // Only SL can commit tactical movement. Do not fetch or expose unfiltered
   // floor layouts or solid objects to players sitting in the encounter.
@@ -795,8 +793,10 @@ export async function enterEmbeddedEncounter(){
       }
       if(path.startsWith('adventure_player_encounters?') && path.includes('select=*')){
         const safeColumns='id,name,map_id,campaign_id,session_id,status,round_number,phase,active_actor_id,active_responder_id,updated_at,rows:settings->rows,hex_scale:settings->hex_scale,opening_initiative:settings->opening_initiative,position_scope:settings->>position_scope';
-        const rows=await original(path.replace('select=*','select='+safeColumns),{...options,headers:{...options.headers,...headers}});
-        return rows.map(row=>({...row,settings:{rows:row.rows,hex_scale:row.hex_scale,opening_initiative:row.opening_initiative,position_scope:row.position_scope}}));
+        return preview.read(async()=>{
+          const rows=await original(path.replace('select=*','select='+safeColumns),{...options,headers:{...options.headers,...headers}});
+          return rows.map(row=>({...row,settings:{rows:row.rows,hex_scale:row.hex_scale,opening_initiative:row.opening_initiative,position_scope:row.position_scope}}));
+        });
       }
       if(path.includes('event_type=eq.gm_hex_trigger'))return [];
       if(path.startsWith('combat_log?') || path.startsWith('combat_actions?')){
@@ -984,7 +984,7 @@ export async function enterEmbeddedEncounter(){
     resize.observe(document.getElementById('combatBody'));
     window.addEventListener('pagehide',()=>resize.disconnect(),{once:true});
   }
-  const suspend=()=>{arrivals=trackArrivals();syncFire(null,[]);progress?.stop();turns.stop();initiativeView.stop();readyForLive=false;stream?.stop();clearTimeout(refreshTimer);travel.clear();dice.clear();combatStopPlayerSync();combatHideInitiativeLegend();combatClearDiceTag();combatFadeInitiativeDice();document.getElementById('combatPage').classList.add('hidden');};
+  const suspend=()=>{preview?.clear();arrivals=trackArrivals();syncFire(null,[]);progress?.stop();turns.stop();initiativeView.stop();readyForLive=false;stream?.stop();clearTimeout(refreshTimer);travel.clear();dice.clear();combatStopPlayerSync();combatHideInitiativeLegend();combatClearDiceTag();combatFadeInitiativeDice();document.getElementById('combatPage').classList.add('hidden');};
   const resume=async()=>{
     document.getElementById('combatPage').classList.remove('hidden');
     if(stream)await Promise.race([stream.start(),new Promise(resolve=>setTimeout(resolve,1200))]);
