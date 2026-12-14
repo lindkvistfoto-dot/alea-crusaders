@@ -1,5 +1,5 @@
 import { createHermesAleaClient } from '../hermes-alea/client.js?v=direct-storage-315';
-import { renderHonorsAdmin } from './honors-admin.js?v=20261130-honours';
+import { renderHonorsAdmin } from './honors-admin.js?v=20261209-ending';
 import { createHonorImageResolver, verifiedHonorImageUrl } from './honors-image-resolver.js';
 function browserImageClient(){
   return createHermesAleaClient({
@@ -214,7 +214,18 @@ window.openArcaneHonorsAdmin = async () => {
         method:'PATCH',body:JSON.stringify({status:'archived',updated_at:new Date().toISOString()})
       });
     };
-    const grant=async ({honorId,characterId,reason,earned_gold_stars,award_tier})=>{
+    const campaign=typeof centralCampaignId==='string'?centralCampaignId:null;
+    const endingScopes=[];
+    if(campaign){
+      const [session]=await window.dbJson('game_sessions?campaign_id=eq.'+encodeURIComponent(campaign)+'&status=eq.active&select=id,title&limit=1').catch(()=>[]);
+      if(session){
+        endingScopes.push({id:session.id,session:session.id,label:'Spelmöte · '+session.title});
+        const fights=await window.dbJson('combat_instances?campaign_id=eq.'+encodeURIComponent(campaign)+'&session_id=eq.'+encodeURIComponent(session.id)+'&status=in.(active,paused)&select=id,name&order=started_at.desc').catch(()=>[]);
+        for(const f of fights)endingScopes.push({id:f.id,session:session.id,fight:f.id,label:'Strid · '+f.name});
+      }
+    }
+    if(sequence!==openSequence)return;
+    const grant=async ({honorId,characterId,reason,earned_gold_stars,award_tier,endingScope})=>{
       const definition=(Array.isArray(definitions)?definitions:[]).find(d=>String(d.id)===String(honorId));
       if(!definition) throw Error('Utmärkelsen finns inte i ditt behörighetsområde.');
       if(definition.status!=='active') throw Error('Endast aktiva utmärkelser kan tilldelas.');
@@ -227,9 +238,13 @@ window.openArcaneHonorsAdmin = async () => {
       if(isBadge&&!earnedStarsAvailable) throw Error('Databasstödet för uppnådda stjärnor väntar på migreringen.');
       const stars=Number(earned_gold_stars||0);
       if(isBadge&&(!Number.isInteger(stars)||stars<0||stars>3)) throw Error('Välj 0–3 uppnådda guldstjärnor.');
+      const scope=endingScopes.find(item=>item.id===endingScope);
+      if(endingScope&&(!scope||centralCampaignId!==campaign||!characters.some(c=>c.id===characterId&&c.campaign_id===campaign)))
+        throw Error('Välj en rollperson och ett avslut från samma kampanj.');
       return window.dbJson('honor_grants',{
         method:'POST',body:JSON.stringify({
           honor_id:honorId,character_id:characterId,granted_by:user.id,
+          ...(scope?{ending_session_id:scope.session,ending_combat_id:scope.fight||null}:{}),
           reason:String(reason||'').trim()||null,
           ...(isBadge?{earned_gold_stars:stars}:{}),
           ...(isAward?{award_tier}:{})
@@ -238,6 +253,7 @@ window.openArcaneHonorsAdmin = async () => {
     };
 
     instance=renderHonorsAdmin(mount,{
+      endingScopes,
       definitions:Array.isArray(definitions)?definitions:[],
       grants:Array.isArray(grants)?grants:[],
       characters:Array.isArray(characters)?characters:[],
