@@ -1,3 +1,6 @@
+import {frameReports,healthMonitor,mergeIndicators} from './encounter-health.js';
+import {boardDelivery,refreshCoverage,artDue} from './encounter-delivery.js';
+import {gmBattle} from './gm-battle.js';
 import {installOpening} from './open-spell.js';
 import {earthRoutes,earthGraph} from './jordvag.js';
 import {earthVisuals} from './jordvag-fx.js';
@@ -533,24 +536,53 @@ export async function enterEmbeddedEncounter(){
   const travel=liveTravel({reduced,motion:()=>context.motion,alignToCue:true});
   const dice=liveDice(document.getElementById('combatDiceLayer'),reduced);
   let roster=new Map(),stream,refreshTimer,preview,readyForLive=false,viewEpoch=0;
-  const rpc=(name,body)=>original('rpc/'+name,{method:'POST',headers,body:JSON.stringify(body)});
+  const reports=frameReports(),monitor=healthMonitor(Date.now,context.gm);
+  let healthTimer,refreshBoard=()=>{},resetDelivery=()=>{};
+  const resources=new PerformanceObserver(list=>{
+    for(const entry of list.getEntries())if(entry.name.startsWith(SUPABASE_URL+'/rest/v1/'))reports.request();
+  });
+  resources.observe({type:'resource',buffered:true});
+  const rpc=(name,body)=>original('rpc/'+name,{method:'POST',headers,body:JSON.stringify(body),
+    ...(name.startsWith('encounter_')?{signal:AbortSignal.timeout(6000)}:{})});
+  function publishHealth(clear=false){
+    if(!context.gm)return;
+    const detail=clear?null:{...monitor.snapshot(),campaign:centralCampaignId,user:supabaseSession?.user?.id};
+    window.aleaEncounterHealth=detail;
+    window.parent.dispatchEvent(new window.parent.CustomEvent('alea-encounter-health',{detail}));
+  }
+  function stopHealth(){
+    reports.board(false);reports.fail();clearInterval(healthTimer);resetDelivery();
+    monitor.clear();publishHealth(true);
+  }
+  window.addEventListener('pagehide',()=>{stopHealth();resources.disconnect();});
   const samples=[];
   const measure=(kind,ms)=>{
     if(!context.active||!Number.isFinite(ms))return;
+    monitor.timing(kind,ms);
     samples.push({kind,ms:Math.round(ms)});
     if(samples.length>200)samples.shift();
   };
   if(context.gm)window.aleaEncounterTiming={snapshot:()=>({samples:samples.map(s=>({...s}))})};
+  async function readConfirmedBoard(fight){
+    const board=await readAttackBoard(path=>original(path,{headers,signal:AbortSignal.timeout(6000)}),context,fight);
+    if(!board||board.actors.some(a=>a.state?.summoning_action_id||a.source_instance_key?.startsWith('summon:')))return null;
+    if(context.active&&activeCombat===fight)refreshArt(board.actors);
+    return board;
+  }
+  const battle=gmBattle({environment:window.ALEA_SUPABASE_CONFIG?.name,context,travel,
+    current:()=>activeCombat,owner:()=>readyForLive&&combatCanManage()&&supabaseSession?.user?.id,
+    simple:()=>!combatActiveEffects.length&&!combatAreaEffects.length&&!combatActiveActor()?.state?.jordvag?.inside,
+    read:readConfirmedBoard,load:(id,options)=>loadActiveCombat(id,options)});
+  if(battle){
+    window.aleaGmBattle=battle;
+    window.aleaLiveBoardRendered=rows=>travel.render(rows.map(r=>({id:r.id,cell:[r.q,r.r],
+      token:document.querySelector('[data-token-id="'+CSS.escape(r.id)+'"]')})),combatRuntimeGeometry());
+  }
   const afterAttack=context.gm?attackRefresh({
     context,current:()=>activeCombat,
     owner:()=>readyForLive&&combatCanManage()&&supabaseSession?.user?.id,
     simple:()=>!combatActiveEffects.length&&!combatAreaEffects.length,
-    async read(fight){
-      const board=await readAttackBoard(path=>original(path,{headers,signal:AbortSignal.timeout(6000)}),context,fight);
-      if(!board||board.actors.some(a=>a.state?.summoning_action_id||a.source_instance_key?.startsWith('summon:')))return null;
-      if(context.active&&activeCombat===fight)refreshArt(board.actors);
-      return board;
-    },
+    read:readConfirmedBoard,
     load:(id,options)=>loadActiveCombat(id,options)
   }):null;
   const progress=context.gm?combatFeedback(()=>{
@@ -561,6 +593,8 @@ export async function enterEmbeddedEncounter(){
   },{afterAttack,timing:measure}):null;
   if(progress)window.aleaCombatFeedback=progress;
   const turns=installPlayerTurns(context,rpc,{
+    receive:e=>{if(readyForLive&&context.active&&context.presented)monitor.cue(e);},
+    receipt:monitor.receipt,status:monitor.status,healthy:()=>reports.healthy,reload:()=>refreshBoard(),
     quickFeedback:true,
     serverTurns:true,
     async syncCommitted(){
@@ -596,7 +630,102 @@ export async function enterEmbeddedEncounter(){
     preview=playerTurnPreview(()=>{
       if(readyForLive&&context.active&&!document.hidden&&!combatPlayerSyncBusy)void combatPollPlayerView(true);
     });
-    const losses=new Map(),trace=frameTrace();
+    const losses=new Map(),trace=frameTrace(e=>{
+      if(readyForLive&&context.active&&context.presented)reports.frame(e);
+    });
+    let boardRead=0,tags={},indicators=[],lastFigures='',lastCheck=0,legacyUntil=0,observedRevision,moveRevision;
+    const scope=new URLSearchParams(context.scope);
+    const field=k=>scope.get(k)?.replace(/^eq\./,'');
+    const figures=()=>context.visibleFigures().filter(x=>!String(x).startsWith('summon:'));
+    const fallback=e=>[404,405].includes(e.status)||/Could not find the function/.test(e.message);
+    const coverage=refreshCoverage();
+    window.aleaEncounterHealthy=()=>reports.healthy&&Date.now()-lastCheck<30000;
+    const boardParams=keys=>({f:context.id,campaign:field('campaign_id'),game:field('session_id'),
+      board_map:field('map_id'),figures:keys,known:tags});
+    async function readBoard(params){
+      let board;
+      await preview.read(async()=>{
+        board=await rpc('encounter_board',params);
+        return [board?.fight];
+      });
+      return board;
+    }
+    const delivery=boardDelivery(()=>{
+      const user=supabaseSession?.user?.id;
+      if(!user||!readyForLive||!context.active||!context.presented||document.hidden||
+         activeCombat?.id!==context.id||activeCombat.status!=='active'||combatPlayerSyncBusy||
+         Date.now()<legacyUntil||performance.now()-lastReload<400)return null;
+      const keys=figures();
+      return {key:JSON.stringify([user,viewEpoch,boardRead,context.scope,keys]),params:boardParams(keys)};
+    },readBoard);
+    resetDelivery=()=>{
+      delivery.reset();moveRevision=observedRevision=null;tags={};indicators=[];lastFigures='';lastCheck=0;
+    };
+    window.aleaReadEncounterBoard=async id=>{
+      if(id!==context.id||Date.now()<legacyUntil||!context.active||context.finishingPaused)return null;
+      const epoch=viewEpoch,serial=++boardRead,keys=figures(),oldRows=indicators;
+      const owner=supabaseSession?.user?.id,ticket=coverage.begin(),params=boardParams(keys);
+      if(!owner||params.campaign!==centralCampaignId)throw new DOMException('Kampanjen ändrades','AbortError');
+      let board;
+      try{
+        board=await (delivery.take()??readBoard(params));
+      }catch(e){
+        reports.fail();reports.board(false);
+        if(!fallback(e)&&![502,503,504].includes(e.status)&&e.name!=='TimeoutError'&&!(e instanceof TypeError))throw e;
+        legacyUntil=Date.now()+30000;
+      }
+      if(serial!==boardRead||epoch!==viewEpoch||owner!==supabaseSession?.user?.id||
+         params.campaign!==centralCampaignId||!context.active)throw new DOMException('Stridsvyn ändrades','AbortError');
+      if(!board?.fight){
+        reports.fail();reports.board(false);
+        if(board===null&&readyForLive)void context.observeEncounter?.(null);
+        return null;
+      }
+      const fight=board.fight;
+      if(fight.id!==id||fight.campaign_id!==params.campaign||fight.map_id!==params.board_map||
+         fight.session_id!==params.game||fight.status!=='active')throw Error('Fel stridskarta');
+      if(JSON.stringify(keys)!==JSON.stringify(figures())){
+        refreshBoard();
+        throw new DOMException('Figurerna ändrades','AbortError');
+      }
+      indicators=mergeIndicators(oldRows,board);tags=board.tags;
+      summonPoses=new Map(board.poses.map(p=>[p.combatant_id,p.image_path]));
+      refreshArt(board.actors);lastFigures=JSON.stringify(keys);lastCheck=Date.now();
+      coverage.loaded(fight,ticket);
+      void context.observeEncounter?.({id,status:fight.status,updated_at:fight.updated_at});
+      return {...board,indicators,triggers:[],ammo:[]};
+    };
+    async function readSync(after,ahead){
+      const epoch=viewEpoch,owner=supabaseSession?.user?.id;
+      if(Date.now()>=legacyUntil){
+        const sent=reports.prepare(),before=turns.currentState;
+        try{
+          const canOverlap=after!=null&&!refreshTimer;
+          delivery.begin(canOverlap&&ahead>observedRevision?ahead:null,
+            canOverlap&&moveRevision>after?moveRevision:null);
+          moveRevision=null;
+          const batch=await rpc('encounter_sync',{f:context.id,after_revision:after,report:sent.report});
+          if(epoch!==viewEpoch||!context.active||owner!==supabaseSession?.user?.id)return null;
+          if(batch?.turns&&Array.isArray(batch.events)){
+            observedRevision=batch.state;
+            sent.finish(batch);
+            if(readyForLive){
+              void turns.accept(batch.turns,before);
+              if(lastFigures!==JSON.stringify(figures())||artDue(lastCheck,Date.now()))refreshBoard();
+            }
+            return batch;
+          }
+          reports.fail();
+          if(batch===null&&readyForLive)void combatPollPlayerView();
+          legacyUntil=Date.now()+30000;
+        }catch(e){
+          reports.fail();
+          if(!fallback(e))throw e;
+          legacyUntil=Date.now()+60000;
+        }
+      }
+      return rpc('read_adventure_live',{p_encounter:context.id,p_after:after});
+    }
     window.aleaEncounterTiming=trace.api;
     const tokenFor=id=>document.querySelector('[data-token-id="'+CSS.escape(id)+'"]');
     function directMarker(event){
@@ -639,6 +768,8 @@ export async function enterEmbeddedEncounter(){
       return true;
     }
     window.aleaLiveBoardRendered=rows=>{
+      reports.board(activeCombat?.id===context.id);
+      if(coverage.rendered(activeCombat)&&refreshTimer){clearTimeout(refreshTimer);refreshTimer=null;}
       roster=new Map(rows.filter(r=>r.visible_to_players&&!r.state?.in_reserve&&r.status!=='removed').map(r=>[r.id,r]));
       dice.restrict(roster);
       const tokens=[...roster.values()].map(r=>({id:r.id,cell:[r.q,r.r],
@@ -674,33 +805,12 @@ export async function enterEmbeddedEncounter(){
         }
       }
     };
-    // LIVE has separate filtered REST reads. Overlap only the first one,
-    // leaving the roster, log and action filters on their ordinary path.
-    let moveRead=false;
-    const moveScope=()=>readyForLive&&context.active&&context.presented&&!document.hidden&&
-      !combatPlayerSyncBusy&&!refreshTimer&&activeCombat?.id===context.id&&
-      performance.now()-lastReload>=1000&&supabaseSession?.user?.id;
     stream=encounterStream({
-      prepareMove(){
-        const owner=moveScope(),epoch=viewEpoch,campaign=centralCampaignId;
-        if(!owner||!campaign||moveRead)return;
-        moveRead=true;
-        const rows=dbJson('combat_instances?campaign_id=eq.'+encodeURIComponent(campaign)+
-          '&status=in.(setup,active,paused)&select=*&order=updated_at.desc&limit=1')
-          .catch(()=>null).finally(()=>{moveRead=false;});
-        return async()=>{
-          const fight=(await rows)?.[0];
-          if(epoch!==viewEpoch||!context.active||!context.presented||!readyForLive||
-             document.hidden||owner!==supabaseSession?.user?.id||campaign!==centralCampaignId)return false;
-          if(fight?.id!==context.id||fight.campaign_id!==campaign||fight.status!=='active')return null;
-          void context.observeEncounter?.({id:fight.id,status:fight.status,updated_at:fight.updated_at});
-          return fight;
-        };
-      },
+      responsive:true,
       id:context.id,url:SUPABASE_URL,key:SUPABASE_KEY,token:()=>supabaseSession?.access_token||'',
-      user:()=>supabaseSession?.user?.id,status:trace.status,turn:turns.refresh,ready:()=>readyForLive,
+      user:()=>supabaseSession?.user?.id,status:s=>{trace.status(s);reports.status(s);},turn:turns.refresh,ready:()=>readyForLive,
       available:()=>context.active&&!document.hidden,
-      read:after=>rpc('read_adventure_live',{p_encounter:context.id,p_after:after}),
+      read:readSync,
       deliver(event,source){
         if(!readyForLive||(event.actor&&!roster.has(event.actor))||(event.target&&!roster.has(event.target)))return false;
         const at=Date.now();
@@ -723,29 +833,35 @@ export async function enterEmbeddedEncounter(){
             painted=dice.show({...event,data:{...d,kind:'attack'}},roster,combatDicePresentation);
           }else painted=dice.show(event,roster,combatDicePresentation);
         }
+        if(painted&&event.kind==='move'&&source==='push')moveRevision=event.revision;
         if(painted)trace.record(event,source,at);
         return painted;
       },
-      reload(early){
-        void turns.refresh();
-        if(early&&moveScope()){
+      reload(batch){
+        if(!reports.healthy)void turns.refresh();
+        if(delivery.use(batch,()=>combatPollPlayerView(true))){
+          clearTimeout(refreshTimer);refreshTimer=null;
           lastReload=performance.now();
-          void combatPollPlayerView(true,early);
-          return;
-        }
-        clearTimeout(refreshTimer);
-        // Combine bursts without postponing reconciliation indefinitely.
-        const wait=Math.max(65,lastReload+1000-performance.now());
-        refreshTimer=setTimeout(()=>{
-          refreshTimer=null;
-          if(!readyForLive||!context.active)return;
-          lastReload=performance.now();
-          void combatPollPlayerView(true);
-        },wait);
+        }else refreshBoard();
       }
     });
+    refreshBoard=()=>{
+      coverage.request();
+      if(refreshTimer)return;
+      const deadline=performance.now()+1500;
+      refreshTimer=setTimeout(function flushBoard(){
+        refreshTimer=null;
+        if(!readyForLive||!context.active||document.hidden)return;
+        if(combatPlayerSyncBusy&&performance.now()<deadline){
+          refreshTimer=setTimeout(flushBoard,50);
+          return;
+        }
+        lastReload=performance.now();
+        void combatPollPlayerView(true);
+      },Math.max(16,lastReload+400-performance.now()));
+    };
     document.addEventListener('visibilitychange',()=>{
-      if(document.hidden){viewEpoch++;dice.clear();travel.clear();}
+      if(document.hidden){viewEpoch++;resetDelivery();dice.clear();travel.clear();}
       else if(readyForLive){void stream.refresh();void combatPollPlayerView(true);}
     });
     window.addEventListener('offline',()=>{viewEpoch++;stream.offline();});
@@ -866,7 +982,7 @@ export async function enterEmbeddedEncounter(){
   }
 
   // Every reload, including implicit reloads after movement, stays pinned.
-  let allowedKey,allowedIds;
+  let allowedKey,allowedIds,rosterSequence=0;
   async function visibleActorIds(){
     const filter=visibleActorFilter(context.visibleFigures(),await readSummonPoses());
     if(filter!==allowedKey){
@@ -878,6 +994,8 @@ export async function enterEmbeddedEncounter(){
   }
   window.dbJson=async(path,options={})=>{
     if(path==='rpc/alea_move_multhex'){
+      const args=JSON.parse(options.body);
+      const confirmMove=battle?.prepare(args);
       let moved;
       try{moved=await original('rpc/move_adventure_combatant',{...options,headers:{...options.headers,...headers}});}
       catch(error){
@@ -887,10 +1005,9 @@ export async function enterEmbeddedEncounter(){
         }
         throw error;
       }
-      const args=JSON.parse(options.body);
       const steps=args.p_path;
       committedRoute={id:args.p_combatant_id,path:moved?.interrupted?steps.slice(0,steps.findIndex(h=>h.q===moved.q&&h.r===moved.r)+1):steps};
-      void context.refresh();
+      if(!confirmMove?.(moved))void context.refresh();
       return moved;
     }
     if(path.split('?')[0]==='combat_instances'){
@@ -899,13 +1016,18 @@ export async function enterEmbeddedEncounter(){
     }
     const read=!options.method||options.method==='GET';
     const fullRoster=read&&path.startsWith('combatants?combat_id=eq.'+context.id+'&')&&path.includes('&select=*');
-    if(fullRoster){
-      summonPoses=await readSummonPoses();
-      if(!context.gm){
-        const filter=visibleActorFilter(context.visibleFigures(),summonPoses);
-        if(!filter)return [];
-        path+=filter;
+    // A player's pose projection is part of the visibility filter. Never
+    // request a player roster first, even if the previous one had no summons.
+    const rosterRead=fullRoster?++rosterSequence:0;
+    let poses;
+    if(fullRoster&&!context.gm){
+      poses=await readSummonPoses();
+      const filter=visibleActorFilter(context.visibleFigures(),poses);
+      if(!filter){
+        if(rosterRead===rosterSequence)summonPoses=new Map();
+        return [];
       }
+      path+=filter;
     }else if(!context.gm&&read&&path.startsWith('combatants?')){
       const filter=visibleActorFilter(context.visibleFigures(),new Map());
       if(!filter)return [];
@@ -950,7 +1072,17 @@ export async function enterEmbeddedEncounter(){
       if(!context.active)throw error;
       return request();
     }
-    if(fullRoster)refreshArt(result);
+    if(fullRoster&&rosterRead===rosterSequence&&context.active){
+      if(context.gm){
+        const summoned=result.some(a=>a.state?.summoning_action_id!=null&&
+          !['dead','removed'].includes(a.status)&&a.state.in_reserve!==true);
+        poses=summoned?await readSummonPoses():new Map();
+      }
+      if(rosterRead===rosterSequence&&context.active){
+        summonPoses=poses;
+        refreshArt(result);
+      }
+    }
     return result;
   };
   if(context.confirm)window.askConfirm=context.confirm;
@@ -1111,7 +1243,7 @@ export async function enterEmbeddedEncounter(){
     resize.observe(document.getElementById('combatBody'));
     window.addEventListener('pagehide',()=>resize.disconnect(),{once:true});
   }
-  const suspend=()=>{visuals.clear();pendingEarth=null;earth=null;edgeRequest++;terrainRequest++;viewEpoch++;preview?.clear();arrivals=trackArrivals();syncFire(null,[]);progress?.stop();turns.stop();initiativeView.stop();readyForLive=false;stream?.stop();clearTimeout(refreshTimer);refreshTimer=null;travel.clear();dice.clear();combatStopPlayerSync();combatHideInitiativeLegend();combatClearDiceTag();combatFadeInitiativeDice();document.getElementById('combatPage').classList.add('hidden');};
+  const suspend=()=>{stopHealth();visuals.clear();pendingEarth=null;earth=null;edgeRequest++;terrainRequest++;viewEpoch++;preview?.clear();arrivals=trackArrivals();syncFire(null,[]);progress?.stop();turns.stop();initiativeView.stop();readyForLive=false;stream?.stop();clearTimeout(refreshTimer);refreshTimer=null;travel.clear();dice.clear();combatStopPlayerSync();combatHideInitiativeLegend();combatClearDiceTag();combatFadeInitiativeDice();document.getElementById('combatPage').classList.add('hidden');};
   const resume=async()=>{
     document.getElementById('combatPage').classList.remove('hidden');
     if(stream)await Promise.race([stream.start(),new Promise(resolve=>setTimeout(resolve,1200))]);
@@ -1119,6 +1251,7 @@ export async function enterEmbeddedEncounter(){
     const fight=await loadActiveCombat(context.id,{preserveSelectedTarget:true});
     if(!fight || (context.finishingPaused ? fight.status!=='paused' :
       fight.status!=='active' || !document.querySelector('.combat-board .combat-map-svg')))throw Error('Stridsdata saknas.');
+    if(context.gm){clearInterval(healthTimer);healthTimer=setInterval(()=>publishHealth(!context.active),1000);}
     if(context.active===false)suspend();else {combatStartPlayerSync();readyForLive=true;void stream?.refresh();}
   };
   const backgroundOwner=window.aleaHostedCombatFrame?supabaseSession?.user?.id:null;
