@@ -26,7 +26,7 @@ function harness({outcome='success',sight=true,distance=1,psy=9}={}){
    {id:'ctrl',code:'condition_control',active:true,default_duration_rounds:null,expiration_condition:'manual'},
    {id:'fog',code:'area_fog',active:true,default_duration_rounds:null,expiration_condition:'manual'}
   ],
-  combatRuntimeHexCells:()=>[{q:0,r:0,key:'0,0'},{q:1,r:0,key:'1,0'}],
+  combatRuntimeHexCells:()=>[{q:0,r:0,key:'0,0'},{q:distance,r:0,key:distance+',0'}],
   combatAxialDistance:()=>distance,combatHasLineOfSight:()=>sight,
   combatWeaponRangeHexes:()=>20,combatCanTargetHostile:()=>true,
   combatCannotAct:()=>false,combatMagicRuleProfile:()=>({}),
@@ -102,7 +102,7 @@ describe('LEJON – behavior-tested Expert magic across real cast flows',()=>{
   expect(x.api.combatEffectIsActive({status:'active',applied_round:5,expires_round:18},19)).toBe(false);
   expect(x.actor.current_psy).toBe(6);
  });
- test.each([['fail',1],['fumble',1],['perfect',2]])('%s status costs %i PSY',async(outcome,cost)=>{
+ test.each([['fail',1],['fumble',3],['perfect',1]])('%s status costs %i PSY',async(outcome,cost)=>{
   const x=harness({outcome}),action=statusAction();
   await x.api.combatCastStatusSpell(x.actor,x.target,action);
   expect(x.actor.current_psy).toBe(9-cost);
@@ -119,8 +119,21 @@ describe('LEJON – behavior-tested Expert magic across real cast flows',()=>{
   await x.api.combatCastAreaSpell(x.actor,action);
   expect(magicWrites(x.calls,'combat_area_effects')[0].body.expires_round).toBeNull();
  });
+ test('area centre at FV × 2 is in range regardless of EG',async()=>{
+  for(const effect_grade of [1,4]){
+   const x=harness({distance:24});
+   await x.api.combatCastAreaSpell(x.actor,areaAction({range_text:'Sx2 rutor',area_center:{q:24,r:0},effect_grade}));
+   expect(x.actor.current_psy).toBe(9-effect_grade);
+   expect(magicWrites(x.calls,'combat_area_effects')).toHaveLength(1);
+  }
+ });
+ test('status rechecks range before spending PSY',async()=>{
+  const x=harness({distance:25});
+  await expect(x.api.combatCastStatusSpell(x.actor,x.target,statusAction({spell_fv:12,range_text:'Sx2 rutor'}))).rejects.toThrow();
+  expect(x.calls).toHaveLength(0);
+ });
  test('area outside range or through wall is rejected before roll and PSY spending',async()=>{
-  for(const conditions of [{distance:21},{sight:false}]){
+  for(const conditions of [{distance:121},{sight:false}]){
    const x=harness(conditions);
    await expect(x.api.combatCastAreaSpell(x.actor,areaAction({area_center:{q:conditions.distance??1,r:0}}))).rejects.toThrow();
    expect(magicWrites(x.calls,'combatants')).toHaveLength(0);

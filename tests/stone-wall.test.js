@@ -1,9 +1,9 @@
 import {describe,it,expect} from 'vitest';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
-import {cells,plan,sections,groups,damage} from '../features/combat/stone-wall.js';
+import {cells,metrics,plan,sections,groups,damage} from '../features/combat/stone-wall.js';
 const runtime=readFileSync('features/combat/runtime.js','utf8');
-const data={effect_grade:1,wall_axis:0,wall_s:16,area_center:{q:3,r:5},magic_binding:{kind:'area',code:'area_stenvagg',supported:true}};
+const data={effect_grade:1,wall_axis:0,spell_fv:16,area_center:{q:3,r:5},magic_binding:{kind:'area',code:'area_stenvagg',supported:true}};
 const area={combat_id:'encounter',source_combatant_id:'lyra',effect_id:'wall',applied_round:4,expires_round:null,parameters:{source_action_id:'cast'}};
 const section=(start,end)=>runtime.slice(runtime.indexOf(start),runtime.indexOf(end,runtime.indexOf(start)));
 const board=cells({...data,effect_grade:2}).map(({q,r})=>({q,r,x:q,y:r,key:[q,r].join(',')}));
@@ -22,6 +22,19 @@ describe('Stenvägg',()=>{
     }
    }
   }
+ });
+ it('uses the spell FV for both reach and exact time, ignoring a stale school value',()=>{
+  const cast={...data,spell_fv:13,school_fv:10,wall_s:16};
+  const ready=(d,edge)=>plan(d,board,new Set(),h=>h.offset===1?edge:4,{width:20,height:20}).reason;
+  expect(metrics(cast)).toEqual({fv:13,range:6,seconds:195});
+  expect(ready(cast,6)).toBe('');
+  expect(ready(cast,7)).toMatch(/räckvidd/);
+  expect(sections(cast,area).map(row=>row.parameters.seconds)).toEqual([195,195,195]);
+  expect(ready({...cast,spell_fv:null},4)).toMatch(/FV/);
+  expect(()=>sections({...cast,spell_fv:0},area)).toThrow(/FV/);
+  const ctx={aleaStoneWall:globalThis.aleaStoneWall};
+  runInNewContext(section('function combatSpellRangeHexes(', 'function combatFireballTargets('),ctx);
+  expect(ctx.combatSpellRangeHexes({}, {source_data:cast})).toBe(6);
  });
  it('checks both ends before committing any area, including occupied multihex cells',()=>{
   const ready=(cells=board,occ=[],distance=p=>p.q)=>plan(data,cells,new Set(occ),distance,{width:20,height:20}).reason;

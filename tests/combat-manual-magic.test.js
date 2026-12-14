@@ -49,7 +49,7 @@ describe('Besvärjelser utan automatisk effekt i strid',()=>{
  });
 });
 describe('Manuellt kast: färdighetsslag, PSY, logg – inga påhittade effekter',()=>{
- const source=section('async function combatCastManualSpell(', 'async function combatCastStatusSpell(');
+ const source=section('function combatMagicPsyCost(', 'function combatItemMagicMultiplier(')+section('async function combatCastManualSpell(', 'async function combatCastStatusSpell(');
  async function simulate(outcome,success){
   const writes=[],spent=[],alerts=[];
   const actor={id:'actor',name_snapshot:'Eldra Rödglöd',current_psy:99};
@@ -58,9 +58,7 @@ describe('Manuellt kast: färdighetsslag, PSY, logg – inga påhittade effekter
   const env={activeCombat:{id:'combat1',round_number:3},centralCampaignId:'campaign1',
    combatCannotAct:()=>false,combatElementalSummonDefinition:()=>null,
    combatExpertRoll:async(label,fv)=>{expect(fv).toBe(13);return {outcome,success,roll:7,confirmation_roll:null}},
-   combatMagicPsyCost:(result,eg)=>result==='perfect'?Math.max(1,Math.ceil(eg/2)):success?eg:1,
    combatSpendMagicPsy:async(_actor,cost)=>spent.push(cost),
-   combatSpellActualPsyCost:(_action,outcome,eg)=>outcome==='perfect'?Math.max(1,Math.ceil(eg/2)):success?eg:1,
    combatPayForSpell:async(_actor,cost)=>spent.push(cost),
    combatAwardSpellErf:async()=>null,
    combatShowOutcomeOverlay:(...args)=>alerts.push(args),
@@ -86,6 +84,11 @@ describe('Manuellt kast: färdighetsslag, PSY, logg – inga påhittade effekter
   expect(spent).toEqual([1]);
   expect(writes[0].body.result).toMatchObject({success:false,effect_applied:false,
    gm_resolution_required:false,psy_cost:1});
+ });
+ test('fummel kostar full PSY och ger ingen effekt',async()=>{
+  const {writes,spent}=await simulate('fumble',false);
+  expect(spent).toEqual([2]);
+  expect(writes[0].body.result).toMatchObject({success:false,psy_cost:2,effect_applied:false});
  });
  test('perfekt kast använder halverad PSY-kostnad',async()=>{
   const {writes,spent}=await simulate('perfect',true);
