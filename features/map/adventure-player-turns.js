@@ -63,7 +63,7 @@ export function installPlayerTurns(context,rpc,socket){
   const {id,gm}=context;
   const call=(operation,args={})=>rpc('adventure_player_turn',{fight_id:id,operation,args});
   let state=null,started=false,timer,close,working=false,reading=null,again=false,message='',epoch=0;
-  let localBusy=0,loadedBoard=null;
+  let localBusy=0,loadedBoard=null,lastCommit=null,feedback='';
   const enabled=()=>started&&context.active;
   const owns=actor=>Boolean(enabled()&&actor&&state?.owned.includes(actor.id)&&
     activeCombat?.id===id&&Number(activeCombat.round_number)===state.round);
@@ -84,7 +84,7 @@ export function installPlayerTurns(context,rpc,socket){
       owns(actor)&&actor.id===state.active?'Din tur · '+actor.name_snapshot:'';
     label.textContent=message||(gm?(working?'Genomför spelarens handling …':''):
       !state?'Spelarstyrning saknar kontakt. SL kan fortfarande spela.':
-      busy()?'Väntar på stridsvyn hos SL …':turn);
+      busy()?(feedback||'Väntar på stridsvyn hos SL …'):turn);
     label.hidden=!label.textContent;
     if(gm)return;
     const action=document.getElementById('combatActionPanel');
@@ -135,12 +135,24 @@ export function installPlayerTurns(context,rpc,socket){
       paint();
     }
   }
+  async function waitForBoard(generation){
+    const until=Date.now()+6500;
+    while(generation===epoch&&enabled()&&combatPlayerSyncBusy&&Date.now()<until)await delay(16);
+    if(generation!==epoch||!enabled()||combatPlayerSyncBusy)throw Error('Stridsvyn uppdateras fortfarande.');
+  }
   async function read(generation,initial=false){
     try{
       if(gm){
         if(!context.presented||working||localBusy)return;
-        const {ticket}=await call('watch');
-        if(enabled()&&generation===epoch&&ticket)await handle(ticket);
+        const {ticket,committed}=await call('watch');
+        if(enabled()&&generation===epoch){
+          if(ticket)await handle(ticket);
+          else if(socket.serverTurns&&committed&&committed!==lastCommit){
+            // A private wake-up only asks for a read. Retry missed updates on
+            // the ordinary watch interval, without replaying the command.
+            if(!localBusy&&!working&&await socket.syncCommitted?.()&&generation===epoch)lastCommit=committed;
+          }
+        }
         return;
       }
       const next=await call('state');
@@ -183,11 +195,40 @@ export function installPlayerTurns(context,rpc,socket){
     if(command.kind==='select'&&command.key==='other'&&/[<>]/.test(command.note)){
       message='Skriv handlingen utan vinkelparenteser.';paint();return false;
     }
+    if(socket.serverTurns&&command.kind==='end'&&!combatCanEndTurn(who))return false;
     const action=combatChosenAction(who)?.id??null;
     const generation=epoch,version=state.version;
+    const direct=socket.serverTurns&&who.source_type==='character'&&
+      (['move','end'].includes(command.kind)||(command.kind==='select'&&command.key==='other'));
+    if(direct)feedback='Servern kontrollerar handlingen …';
     working=true;message='';paint();
     try{
-      const {ticket}=await call('send',{actor,version,command:{action,...command}});
+      const order={actor,version,command:{action,...command}};
+      if(direct)order.server=true;
+      const {ticket,committed}=await call('send',order);
+      if(!enabled()||generation!==epoch)return false;
+      if(direct&&ticket&&committed===true){
+        // A later player's turn may already have replaced our mailbox.
+        // Our own committed reply is authoritative, never resend on a lost read.
+        feedback='Handlingen är sparad …';
+        await refresh();
+        if(!enabled()||generation!==epoch)return false;
+        await waitForBoard(generation);
+        if(!enabled()||generation!==epoch)return false;
+        // A board read already in flight can finish with the old position.
+        // Reconcile just the read, and only while this is our latest receipt.
+        const position=command.kind==='move'&&combatants.find(a=>a.id===actor);
+        if(position&&state?.ticket===ticket&&(position.q!==command.q||position.r!==command.r)){
+          loadedBoard=null;
+          await refresh();
+          await waitForBoard(generation);
+          if(!enabled()||generation!==epoch)return false;
+        }
+        if(command.kind==='select')combatSelectedTargetId=null;
+        combatCloseRowActionMenu();
+        return true;
+      }
+      if(direct){feedback='Handlingen behöver SL:s stridsvy …';paint();}
       const deadline=Date.now()+125000;
       do{
         await refresh();
@@ -210,6 +251,7 @@ export function installPlayerTurns(context,rpc,socket){
       message=error.message||'Handlingen kunde inte bekräftas.';
       return false;
     }finally{
+      if(generation===epoch)feedback='';
       working=false;
       if(enabled()){renderCombat();paint();}
     }
@@ -237,6 +279,7 @@ export function installPlayerTurns(context,rpc,socket){
     }
   }
   function stop(){
+    feedback='';lastCommit=null;
     epoch++;started=false;state=null;loadedBoard=null;reading=null;again=false;
     clearInterval(timer);close?.();close=null;
   }

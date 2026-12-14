@@ -81,7 +81,8 @@
   "20261209003000_visible_encounter_art.sql",
   "20261214051842_rule_registry_news_ingress.sql",
   "20261214072635_live_battle_reports_and_steps.sql",
-  "20261214093258_live_player_turns.sql"
+  "20261214093258_live_player_turns.sql",
+  "20261214113500_live_server_turns.sql"
  ],
  "historical_migrations": [
   {

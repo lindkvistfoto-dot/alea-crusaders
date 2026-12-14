@@ -2,7 +2,7 @@
 // run in three browser contexts. Only transport and random rolls are fixtures.
 const {chromium}=require('playwright');
 const assert=require('node:assert/strict');
-const origin=process.argv[2]||'http://127.0.0.1:5187';
+const origin=process.argv.slice(2).find(arg=>!arg.startsWith('--'))||'http://127.0.0.1:5187';
 assert.equal(new URL(origin).hostname,'127.0.0.1');
 const errors=[];
 const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
@@ -13,6 +13,7 @@ const f=id(1),a=id(2),b=id(3),c=id(4),spell={id:id(8),name:'FRAMMANA/SKICKA BORT
 const tables={combat_instances:[{id:f,campaign_id:f,active_actor_id:a,status:'active',round_number:1,phase:'movement',map_id:f,session_id:f,rows:12,settings:{origin:'adventure',rows:12},initiative:{order:[a,b,c],status:'resolved'}}],combatants:[a,b,c].map((id,i)=>({id,combat_id:f,campaign_id:f,name_snapshot:['Magikern','Sylfen','Fienden'][i],source_type:i?'npc':'character',source_id:id,source_instance_key:i===1?'summon:existing':id,side:i===2?'enemies':'heroes',status:'active',visible_to_players:true,q:[3,5,6][i],r:3,current_kp:12,max_kp:12,current_psy:14,max_psy:14,movement_max:8,movement_remaining:8,state:{initiative_rank:i+1,smi:10,attack_profile:{spells:[spell],weapons:i===1?[{name:'Vind',fv:12,damage:'1T4'}]:[]},...(i===1?{summoner_id:a,summoner_name:'Magikern'}:{})}})),campaign_npcs:[{id:id(70),npc_key:'sylf_frammanad',active:true,name:'Sylf',attributes:{KP:10,SMI:12,PSY:7,STO:9,FYS:10,FORFLYTTNING:8}}],
 combat_actions:[],combat_log:[]};
 let mail={},rev=0,num=100,gm;
+const server=process.argv.includes('--server')?await (await import('./player-server-acceptance.mjs')).serverGame(tables):null;
 
 function db(path,opt={}){
  const [table,query]=path.replace(/^adventure_player_encounters\?/, 'combat_instances?').split('?'),params=new URLSearchParams(query),body=opt.body&&JSON.parse(opt.body),rows=tables[table]||[];
@@ -70,7 +71,7 @@ async function page(role){
  },f);
  await p.waitForFunction(()=>typeof window.aleaEnterEmbeddedEncounter==='function');
   await page.exposeFunction('mockDB',(path,opt={})=>{
-   if(path==='rpc/adventure_player_turn')return transport(null,JSON.parse(opt.body));
+   if(path==='rpc/adventure_player_turn')return server?server.rpc(role,JSON.parse(opt.body)):transport(null,JSON.parse(opt.body));
    if(role!=='gm'&&opt.method&&opt.method!=='GET'&&!path.startsWith('rpc/read_'))throw Error('player write '+path);
    return db(path,opt);
  });
@@ -95,6 +96,7 @@ async function page(role){
  console.log(role,await p.locator('[data-turn-status]').allTextContents());
  return p;
 }
+if(server){await server.run(page);assert.deepEqual(errors,[]);return;}
 gm=await page('gm');const p=await page('player'),o=await page('other');
 assert.equal(await o.locator('.combat-row-end').isDisabled(),true);
 assert.equal(await p.locator('.combat-row-end').isEnabled(),true);
