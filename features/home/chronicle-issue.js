@@ -30,27 +30,6 @@ export const stories = [
     "asset_path": "hermes/system-asset/arcane-banner-skymning/dfa9b612c292d519ce677ea053c05d30a3b6bcbb0ae6da42e1ec6b53246cbd49.webp"
   },
   {
-    "id": "antimagi",
-    "category": "Besvärjelser",
-    "title": "När magin slocknar",
-    "deck": "Antimagi upphäver annan magi.",
-    "body": [
-      "När Antimagi upphäver en besvärjelse upphör dess verkan. Magin skickas inte tillbaka till den som kastade den."
-    ],
-    "asset_path": "hermes/spell/antimagi/4f106315f37cd7f96d7e2c327f8a983a8c598b9c1feffe2aec6d0fe7b3ca9e74.webp"
-  },
-  {
-    "id": "Spåra",
-    "category": "Färdigheter",
-    "title": "Att läsa marken",
-    "deck": "Ett fotavtryck är början på en fråga.",
-    "body": [
-      "I mjuk jord syns kanske hela avtrycket. På sten kan det enda som återstår vara jord från en sula. Spåra låter en rollperson upptäcka och följa tecken efter både människor och djur.",
-      "Underlag, väder och spårens ålder påverkar svårigheten. För den som beskriver ett spår vid bordet ger det tre konkreta saker att börja med. Vad har foten lämnat efter sig, vad har regnet hunnit sudda ut och hur länge sedan passerade någon här?"
-    ],
-    "asset_path": "hermes/skill/spara/434616aa37212e71b25e0d9e9fca00fa69c567f23887fd1445142f4afc0cd246.webp"
-  },
-  {
     "id": "arcane-adventure-medal-svavelvinter-v1",
     "category": "Utmärkelser",
     "title": "Svavelvinter i medaljform",
@@ -72,30 +51,6 @@ export const stories = [
       "När en magiker beskrivs vid bordet hamnar besvärjelserna lätt i förgrunden. Här får Lyra Gråvävs gestalt stå för berättelsen. Betrakta figuren på nära håll och välj den detalj som först skulle fånga en medresenärs blick.",
       "Prova att presentera Lyra för någon som ännu inte sett henne kasta en besvärjelse. Vilket intryck ger hållningen? Vad avslöjar utrustningen? Det är en annan ingång till samma rollperson."
     ]
-  },
-  {
-    "id": "Grottorientering",
-    "category": "Färdigheter",
-    "title": "Vägen tillbaka",
-    "deck": "Under jord blir även återvägen en färdighet.",
-    "body": [
-      "Två gångar kan se helt olika ut på vägen in och nästan likadana på vägen ut. Grottorientering handlar om att hålla reda på riktningen genom grottor och komplexa tunnelsystem.",
-      "Vid nästa vägskäl kan gruppen stanna upp och blicka bakåt. Vilken detalj syns från det hållet? Ett utskjutande stenblock eller en ljus åder i berget ger rollpersonerna något konkret att känna igen."
-    ],
-    "asset_path": "hermes/skill/grottorientering/c003c2be2b64d1208a2029c0dc1eba8a7528d661d004c54785003d1df2ddacc3.webp"
-  },
-  {
-    "id": "morkervag",
-    "category": "Besvärjelser",
-    "title": "I utkanten av ljuskäglan",
-    "bannerTitle": "Mörkerväg",
-    "bannerDeck": "Skuggan dolde dem.",
-    "deck": "Mörkerväg låter den berörda smälta samman med mörkret.",
-    "body": [
-      "En magiker behöver röra vid den som ska döljas. I mörkret blir gestalten sedan svår att upptäcka. Nära en ljuskälla bryts effekten, vilket gör även en välkommen lykta till en komplikation.",
-      "Föreställ dig en patrull på väg genom en mörk passage. För den som förlitar sig på Mörkerväg blir den vandrande ljuskäglan minst lika viktig att hålla uppsikt över som den som bär lyktan."
-    ],
-    "asset_path": "hermes/spell/morkervag/f321efcd2028d1f4862a4e336f065f2b493f99ffe68ad1c917fc8dfc467e18f0.webp"
   },
   {
     "id": "arcane-trophy-room-v2.2",
