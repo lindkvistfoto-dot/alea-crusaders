@@ -23,6 +23,7 @@ it('keeps the same participant colors when turn order changes and omits hidden d
  const a={id:'a',q:1,r:2,state:{}},b={id:'b',q:2,r:3,state:{}},hidden={...a,id:'0',visible_to_players:false};
  expect(entries([b,hidden,a])).toEqual({a:'#d7544d',b:'#4f86c6'});
  expect(entries([b,hidden,a])).toEqual(entries([a,b]));
+ expect(entries([{...a,side:'heroes',source_type:'npc'},b]).a).toBe('#102e52');
 });
 
 it('tints by which side actually rolls, not attack versus defense, and hides private rolls',()=>{
@@ -31,6 +32,13 @@ it('tints by which side actually rolls, not attack versus defense, and hides pri
  const hero={name_snapshot:'Astrid',side:'heroes',source_type:'character',visible_to_players:true};
  const foe={name_snapshot:'Skelettvakt',side:'enemies',source_type:'monster',visible_to_players:true};
  const hidden={...foe,visible_to_players:false};
+ const summon={...hero,name_snapshot:'Eldsalamander',source_type:'npc',state:{summon_template_key:'eldsalamander_frammanad'}};
+ for(const kind of ['attack','damage','magic','parry']){
+  expect(env.combatDicePresentation({kind,roller:summon,target:foe})).toMatchObject({
+   tone:'npc',themeColor:'#102e52',publicRoll:true
+  });
+ }
+ expect(env.combatDicePresentation({kind:'attack',roller:{...summon,side:'enemies'},target:hero})).toMatchObject({tone:'enemy'});
  expect(env.combatDicePresentation({kind:'attack',roller:hero,target:foe})).toMatchObject({
   label:'Färdighetsslag',tone:'hero',themeColor:'#24543d',publicRoll:true
  });
@@ -49,6 +57,8 @@ it('does not evaluate a random fallback for a supplied initiative result',()=>{
  runInNewContext(range('const COMBAT_INITIATIVE_DICE_COLOR=', 'function combatInitiativeEntries('),ctx);
  const row={id:'a',q:1,r:2,state:{},name_snapshot:'Astrid'};
  expect(ctx.combatBuildInitiative([row],new Map([['a',10]])).results).toMatchObject([{die:10,total:22,rank:1}]);
+ expect(ctx.combatBuildInitiative([{...row,side:'heroes',source_type:'npc'}],new Map([['a',10]])).results)
+  .toMatchObject([{die:10,total:22,rank:1,color:'#102e52'}]);
 });
 
 

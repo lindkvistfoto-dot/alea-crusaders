@@ -22,7 +22,9 @@ export function adventureTacticalReadability(context={}){
   },
   outline(actor,points,turn){
    if(!visible(actor)||actor.status==='dead'||turn||!points.length)return '';
-   const color=Object.hasOwn(colors,actor.side)?colors[actor.side]:colors.neutral;
+   // A summoned NPC inherits its summoner's side for rules, not its player color.
+   const tone=actor.side==='enemies'?'enemies':actor.source_type==='npc'?'neutral':actor.side;
+   const color=Object.hasOwn(colors,tone)?colors[tone]:colors.neutral;
    return '<g class="adventure-combat-allegiance" pointer-events="none" aria-hidden="true">'+points.map(vertices=>
     '<polygon points="'+vertices+'" fill="none" stroke="#181411" stroke-opacity=".73" stroke-width="3.3" vector-effect="non-scaling-stroke"/>'+
     '<polygon points="'+vertices+'" fill="none" stroke="'+color+'" stroke-width="1.65" vector-effect="non-scaling-stroke"/>'
