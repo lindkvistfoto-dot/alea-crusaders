@@ -15,7 +15,7 @@ function makeRuntime() {
     chars:[{_dbId:'previous-hero',identity:{namn:'A Hero'}}],
     centralCampaignId:A,centralReady:true,centralCampaignRole:'gm',centralSaveTimer:null,
     campaignPlayerProfiles:[],centralCharacterSnapshots:new Map(),window:{},document:{getElementById:()=>null},
-    activeUser:()=>({id:account,admin:true}),kandraRoute:()=>false,KANDRA_CAMPAIGN:'kandra',
+    activeUser:()=>({id:account,admin:true}),requestedPlayCampaign:()=>null,kandraRoute:()=>false,KANDRA_CAMPAIGN:'kandra',
     clearTimeout,setTimeout,ensureEquipmentState:()=>{},refreshEquippedWeaponGrip:()=>false,
     syncCalculated:()=>{},preloadCharacterCombatIcons:()=>{},localStorage:{setItem:vi.fn()},
     canEditCharacter:()=>true,canManageCharacters:()=>true,supabaseSession:{user:{id:account}},
