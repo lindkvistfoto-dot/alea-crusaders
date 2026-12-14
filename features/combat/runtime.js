@@ -1452,7 +1452,7 @@ function combatAntimagicOptions(caster,ids){
    if(combatChosenAction(mage)?.source_data?.casting_spell===true)continue;
    const spell=combatSpellOptions(mage).find(s=>String(s.name||'').toLocaleUpperCase('sv').replace(/\s*\([^)]*\)/g,'').trim()==='ANTIMAGI');
    if(!spell||Number(mage.current_psy)<1)continue;
-   const reach=combatSpellRangeHexes(mage,{source_data:{range_text:spell.range_text,effect_grade:1}});
+   const reach=combatSpellRangeHexes(mage,{source_data:{range_text:spell.range_text,spell_fv:spell.fv}});
    if(combatFootprintDistance(mage,target)>reach||!combatHasLineOfSight(mage,target))continue;
    options.push({mage,target,spell,maxGrade:Math.max(1,Math.min(Number(spell.school_fv)||1,Number(mage.current_psy)||1))})
   }
@@ -2638,8 +2638,9 @@ function combatSpellDurationRounds(action){
  return combatSpellRuleDurationRounds(action)
 }
 function combatMagicPsyCost(outcome,eg){
- return !['success','special','perfect'].includes(outcome)?1:
-  outcome==='perfect'?Math.max(1,Math.ceil(eg/2)):eg
+ // Magi pp. 4–5. A fumble spends the full cost even though the spell fails.
+ if(outcome==='perfect')return Math.max(1,Math.floor(eg/2));
+ return ['success','special','fumble'].includes(outcome)?eg:1
 }
 function combatSpellActualPsyCost(action,outcome,eg){
  const source=action?.source_data?.item_magic;
@@ -4455,10 +4456,24 @@ function combatPossibleAttackTargets(actor,mode='auto',weapon=null){
  return out
 }
 function combatSpellRangeHexes(actor,action){
- const text=String(action?.source_data?.range_text||'').trim(),eg=Math.max(1,Number(action?.source_data?.effect_grade)||1);
+ const data=action?.source_data||{},text=String(data.range_text||'').trim();
+ if(/^personlig$/i.test(text))return 0;
  if(/berör|kontakt|touch/i.test(text))return 1;
- const scaled=/^S\s*[x×*]\s*(\d+)\s*rutor?$/i.exec(text);
- if(scaled)return eg*Number(scaled[1]);
+ // Magi pp. 6–7. S is the unmodified spell FV, including a fixed item FV.
+ // Keep fractional kilometres until the final conversion to whole hexes.
+ const scaled=/^S\s*([x×*\/])\s*(\d+)\s*(ruta|rutor|km|kilometer)$/i.exec(text);
+ if(scaled){
+  const raw=data.spell_fv;
+  const fv=typeof raw==='string'&&/^\d+$/.test(raw.trim())?Number(raw):raw;
+  const factor=Number(scaled[2]);
+  if(!Number.isSafeInteger(fv)||fv<1||!Number.isSafeInteger(factor)||factor<1)return -1;
+  const reach=scaled[1]==='/'?fv/factor:fv*factor;
+  if(/^k/i.test(scaled[3])){
+   const hexM=Number(activeCombat?.settings?.hex_m);
+   return Math.floor(reach*1000/(Number.isFinite(hexM)&&hexM>0?hexM:1.5));
+  }
+  return Math.floor(reach);
+ }
  return Math.max(1,combatWeaponRangeHexes({range:text||'30 m'},actor)||20)
 }
 function combatFireballTargets(actor=combatActiveActor(),action=combatChosenAction(actor)){

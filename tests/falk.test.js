@@ -47,12 +47,13 @@ describe('FALK – explicit spell bindings, costs and safe combat dispatch',()=>
   for(const [name,code] of Object.entries(cases))
    expect(binding({name})).toMatchObject({code,kind:'status',requires_resistance:true})
  });
- test('successful and special casts spend full EG, perfect half rounded up',()=>{
+ test('successful and special casts spend full EG, perfect half rounded down with a minimum of one',()=>{
   expect(psy('success',5)).toBe(5);expect(psy('special',3)).toBe(3);
-  expect(psy('perfect',5)).toBe(3);expect(psy('perfect',4)).toBe(2)
+  expect([1,2,3,4,5].map(eg=>psy('perfect',eg))).toEqual([1,1,1,2,2]);
  });
- test('failure and fumble spend exactly one PSY',()=>{
-  for(const type of ['fail','fumble',null])expect(psy(type,7)).toBe(1)
+ test('failure spends one PSY and fumble spends full EG',()=>{
+  for(const type of ['fail',null])expect(psy(type,7)).toBe(1);
+  expect(psy('fumble',7)).toBe(7);
  });
  test('status spells cannot resolve without saved adjudication, and resistance prevents effects',()=>{
   expect(src).toContain("!['resisted','affected'].includes(data.resistance_decision)");
@@ -83,10 +84,20 @@ describe('FALK – explicit spell bindings, costs and safe combat dispatch',()=>
   expect(src).toContain('combatSetMagicAreaCenter(');
   expect(src).toContain('combatSetMagicAreaRadius(');
  });
- test('spell reach scales SxN hexes by effect grade',()=>{
-  expect(src).toContain('function combatSpellRangeHexes(actor,action)');
-  expect(src).toContain('if(scaled)return eg*Number(scaled[1])');
-  expect(src).toContain('combatAxialDistance(actor,center)>range');
+ test('spell reach uses the spell FV before CL modifiers and never grants free range for EG',()=>{
+  const scope={activeCombat:{settings:{hex_m:2}}};
+  runInNewContext(src.slice(src.indexOf('function combatSpellRangeHexes('),src.indexOf('function combatFireballTargets(')),scope);
+  const reach=(range_text,spell_fv,effect_grade=1)=>scope.combatSpellRangeHexes({},{
+   source_data:{range_text,spell_fv,effect_grade,school_fv:7,school_value:3}});
+  expect(reach('Sx2 rutor',12)).toBe(24);
+  expect(reach('S × 2 rutor','12',4)).toBe(24);
+  expect(reach('S*10 rutor',5,4)).toBe(50);
+  expect(reach('S/2 rutor',13)).toBe(6);
+  expect(reach('S/4 km',13)).toBe(1625);
+  expect(reach('Sx1 kilometer',5)).toBe(2500);
+  expect(reach('Personlig',12)).toBe(0);
+  expect(reach('Beröring',12)).toBe(1);
+  for(const fv of [null,undefined,0,-2,true,2.5,'3a'])expect(reach('Sx10 rutor',fv)).toBeLessThan(0);
  });
  test('spell damage never adds physical-strength SB',()=>{
   expect(src).toContain("weapon?._spell_damage?{qty:0,sides:0,modifier:0,formula:'Ingen'}");
