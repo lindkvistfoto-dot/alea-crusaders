@@ -1,22 +1,23 @@
 // SVG-only presentation for the embedded combat map. Its parent discovery mask
 // and the existing hit targets still own visibility and interaction.
-const difficult='adventure-combat-terrain-difficult';
+import {terrainKind,terrainOverlay} from './terrain-shimmer.js';
 const colors={heroes:'#8cdda0',enemies:'#ff795f',neutral:'#7ec9ff'};
 
-export function adventureTacticalReadability({gm=false,isPlayerFigure=()=>false}={}){
+export function adventureTacticalReadability(context={}){
+ const {gm=false,isPlayerFigure=()=>false}=context;
+ let started;
  const visible=actor=>actor && actor.status!=='removed' && (gm||actor.visible_to_players!==false);
  return {
-  definitions(size){
-   if(!Number.isFinite(size)||size<=0)return '';
-   const unit=size*.18;
-   return '<defs>'+
-    '<pattern id="'+difficult+'" patternUnits="userSpaceOnUse" width="'+unit+'" height="'+unit+'">'+
-     '<circle cx="'+(unit*.5)+'" cy="'+(unit*.5)+'" r="'+(unit*.12)+'" fill="#f3bf62" fill-opacity=".73"/>'+
-    '</pattern></defs>';
+  terrainKind,
+  terrainOverlay(fields,g,planning){
+   const now=performance.now();
+   if(planning)started=undefined;
+   else started??=now;
+   return terrainOverlay(fields,g,{planning,motion:context.motion,glow:context.glow,now:now-(started??now)});
   },
-  terrain(cell,wall,points){
-   const key=!wall&&cell.movement_mode==='difficult'?difficult:null;
-   return key?'<polygon class="adventure-combat-terrain-pattern" points="'+points+'" fill="url(#'+key+')" pointer-events="none" aria-hidden="true"/>':'';
+  terrainKey(overfly){
+   return '<div class="terrain-key"><span><b class="blocked">×</b> Blockerat</span>'+
+    (overfly?'':'<span><b class="difficult">2</b> Svår terräng · två steg</span>')+'</div>';
   },
   outline(actor,points,turn){
    if(!visible(actor)||actor.status==='dead'||turn||!points.length)return '';

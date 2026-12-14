@@ -8,11 +8,23 @@ export function attackVector(a,b){
  return Number.isFinite(distance)&&distance>.01?{angle:Math.atan2(dy,dx),distance}:null;
 }
 
+// Match the point-up hex proportions on the rendered battle board.
+export function spearHexStroke(from,target,size){
+ const d=attackVector(from,target);
+ if(!d||!Number.isFinite(size)||size<=0)return null;
+ const normal=Math.round(d.angle/(Math.PI/3))*Math.PI/3;
+ const inset=(Math.sqrt(3)/2)*size/Math.cos(d.angle-normal);
+ if(d.distance<=inset)return null;
+ return {origin:{x:from.x+Math.cos(d.angle)*inset,y:from.y+Math.sin(d.angle)*inset},
+  angle:d.angle,reach:(d.distance-inset)*.84}
+}
+
 // Resolve the actual item first; never substitute different art for an uncalibrated override.
 export function weaponMotionModel(weapon,rule,profile,resolveReference,artUrl){
  if(!weapon||weapon._unarmed)return null;
  const reference=weapon.imageOverridePath||resolveReference?.(rule)||rule?.image_path||weapon.image_path;
- if(!weaponMotionArtHint(reference))return null;
+ const art=weaponMotionArtHint(reference);
+ if(!art)return null;
  const mode=motionForWeapon({
   category:rule?.category||weapon.weaponCategory||weapon.category,
   weaponClass:rule?.weapon_class||weapon.weaponType, name:rule?.name||weapon.name,
@@ -21,7 +33,8 @@ export function weaponMotionModel(weapon,rule,profile,resolveReference,artUrl){
  if(!['sweep','thrust'].includes(mode))return null;
  const url=artUrl?.(reference);
  if(!url)return null;
- return {reference,mode,url,hand:visualHand(profile,String(weapon.equipId||weapon.id||''))};
+ return {reference,mode,url,hand:visualHand(profile,String(weapon.equipId||weapon.id||'')),
+  ...(mode==='thrust'&&art.hexThrust?{hexThrust:true}:{})};
 }
 
 export function visualHand(profile={},id){
@@ -36,11 +49,14 @@ export function visualHand(profile={},id){
 
 // A separate Pixi canvas is positioned in combat-map coordinates. It does not own tokens,
 // time, hit resolution, sound, or combat-log state.
-function play({svg,a,b,mode,hand,url,reference,isCurrent,onWaiting,onFailure}){
+function play({svg,a,b,mode,hand,url,reference,hexThrust=false,fromHex,hexSize,isCurrent,onWaiting,onFailure}){
  if(!svg?.isConnected||!url||!['sweep','thrust'].includes(mode))return null;
  const direction=attackVector(a,b);
  if(!direction||direction.distance>600)return null;
- const {angle,distance}=direction,radius=Math.ceil(distance*1.35);
+ const spear=hexThrust&&fromHex?spearHexStroke(fromHex,b,hexSize):null;
+ if(hexThrust&&!spear)return null;
+ const {distance}=direction,angle=spear?.angle??direction.angle,origin=spear?.origin??a;
+ const radius=Math.ceil(distance*1.35);
  let app,texture,host,animation=0,cancelled=false,deadline=0,waiting=0;
  const release=()=>{
   if(cancelled)return;
@@ -75,7 +91,7 @@ function play({svg,a,b,mode,hand,url,reference,isCurrent,onWaiting,onFailure}){
   const span=distance*(mode==='sweep'?.83:.55),s=span/Math.max(1,Math.hypot(...axis));
   blade.anchor.set(...grip);blade.rotation=-reflection*Math.atan2(axis[1],axis[0]);blade.scale.set(s,reflection*s);
   const fo=document.createElementNS(NS,'foreignObject');
-  fo.setAttribute('x',String(a.x-radius));fo.setAttribute('y',String(a.y-radius));
+  fo.setAttribute('x',String(origin.x-radius));fo.setAttribute('y',String(origin.y-radius));
   fo.setAttribute('width',String(extent));fo.setAttribute('height',String(extent));
   fo.setAttribute('pointer-events','none');fo.setAttribute('aria-hidden','true');
   fo.setAttribute('class','combat-weapon-motion');
@@ -86,7 +102,7 @@ function play({svg,a,b,mode,hand,url,reference,isCurrent,onWaiting,onFailure}){
   let previous=-1,zero=null;
   function paint(frame){
    const t=Math.min(1,frame/(duration*FPS/1000)),p=motionPose(mode,t,hand);
-   rig.position.set(p.x*mult,p.y*mult);
+   rig.position.set(spear?p.x/82*spear.reach-span:p.x*mult,p.y*mult);
    rig.rotation=p.angle;rig.scale.set(1,squash);blade.alpha=Math.min(1,Math.max(0,(1-t)*9));
    trail.clear();
    if(mode==='sweep'&&t>=.4&&t<=.81){

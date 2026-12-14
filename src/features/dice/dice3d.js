@@ -1,3 +1,4 @@
+import {readPaintedDice,placeLandingLabel} from './landing-label.js';
 // Keep the map and its role checks available when the optional 3D CDN is offline.
 const loadDiceBox=()=>import("https://unpkg.com/@3d-dice/dice-box@1.1.4/dist/dice-box.es.min.js");
 let box=null,ready=null;
@@ -208,3 +209,5 @@ window.alea3dCombatRoll=async(notation)=>{
 window.alea3dCombatClear=async()=>{
  if(combatBox)await combatBox.clear()
 };
+
+window.aleaCombatDiceLanding={readPaintedDice,placeLandingLabel};

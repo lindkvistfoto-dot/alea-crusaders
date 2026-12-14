@@ -6,6 +6,7 @@ import {campaignEncounterQuery,desktopMapModes,isGatheredBattle} from './adventu
 import {createObjectEditor} from './object-library.js';
 import {readPreparedAdventureOccupancy,preparedAdventureOccupancyNotice} from './prepared-adventure-occupancy.js';
 import './adventure-figures-prepared.css';
+import './terrain-shimmer.css';
 import {adventureOverviewMarker} from './adventure-overview-marker.js';
 import {defaults,hexPanel,landFigure,livingHexLayer} from './living-hex.js';
 import { adventureCell, adventureGrid, hexCenter, nearestHex, adventureRoute } from './adventure-hex-prepared.js';
