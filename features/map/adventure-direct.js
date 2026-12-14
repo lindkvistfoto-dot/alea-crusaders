@@ -51,7 +51,9 @@ export function cueGate(deliver){
     accept(event,source){
       const n=event.revision;
       if(!Number.isSafeInteger(n)||n<=0||floor===null||n<=floor||pushed.has(n))return;
-      if(deliver(event,source)!==false)pushed.add(n);
+      if(deliver(event,source)===false)return false;
+      pushed.add(n);
+      return true;
     },
     commit(revision){
       floor=revision;

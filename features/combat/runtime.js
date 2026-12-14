@@ -3328,7 +3328,7 @@ async function endCombatTurn(event,combatantId){
   }
  }
 }
-async function loadActiveCombat(combatId=null,{preserveSelectedTarget=false,attackBoard=null}={}){
+async function loadActiveCombat(combatId=null,{preserveSelectedTarget=false,attackBoard=null,playerFight=null}={}){
  const selectedTargetBeforeLoad=combatSelectedTargetId;
  activeCombat=null;combatants=[];combatHexes=[];combatBattlefieldObjects=[];combatHexTriggers=[];combatActions=[];combatLogRows=[];combatActiveEffects=[];combatAreaEffects=[];combatSelectedTargetId=null;combatRuntimeMapUrl='';combatRuntimeMapMeta=null;combatRuntimeMapError='';
  if(!centralCampaignId){renderCombat();return null}
@@ -3338,7 +3338,9 @@ async function loadActiveCombat(combatId=null,{preserveSelectedTarget=false,atta
    :'combat_instances?campaign_id=eq.'+encodeURIComponent(centralCampaignId)+'&status=in.(setup,active,paused)&select=*&order=updated_at.desc&limit=1';
   const snapshot=attackBoard&&combatCanManage()&&attackBoard.fight.id===combatId&&
     attackBoard.fight.campaign_id===centralCampaignId?attackBoard:null;
-  let rows=snapshot?[snapshot.fight]:await dbJson(instanceQuery);
+  const confirmed=playerFight&&!combatCanManage()&&playerFight.id===combatId&&
+    playerFight.campaign_id===centralCampaignId&&playerFight.status==='active';
+  let rows=snapshot?[snapshot.fight]:confirmed?[playerFight]:await dbJson(instanceQuery);
   // Completed battles remain archived and the GM can reopen their report.
   if(!combatId&&(!Array.isArray(rows)||!rows.length)&&combatCanManage()){
    rows=await dbJson('combat_instances?campaign_id=eq.'+encodeURIComponent(centralCampaignId)+'&status=eq.completed&select=*&order=updated_at.desc&limit=1');
@@ -3392,13 +3394,21 @@ async function loadActiveCombat(combatId=null,{preserveSelectedTarget=false,atta
 // Spelarnas stridsvy följer SL:s Play/Reset utan att visa dolda, förberedda scener.
 let combatPlayerSyncTimer=null,combatPlayerSyncBusy=false;
 let combatPlayerRefreshPending=false;
-async function combatPollPlayerView(force=false){
+async function combatPollPlayerView(force=false,early=null){
  if(force===true)combatPlayerRefreshPending=true;
  if(combatCanManage()||!supabaseSession?.user?.id||!centralCampaignId||
     document.hidden||$('combatPage')?.classList.contains('hidden')||combatPlayerSyncBusy)return;
  combatPlayerSyncBusy=true;
  const reload=combatPlayerRefreshPending;combatPlayerRefreshPending=false;
  try{
+  if(reload&&early){
+   const playerFight=await early();
+   if(playerFight===false)return; // The view was closed or the account changed.
+   if(playerFight){
+    await loadActiveCombat(playerFight.id,{preserveSelectedTarget:true,playerFight});
+    return;
+   }
+  }
   const cid=encodeURIComponent(centralCampaignId);
   const rows=await dbJson('combat_instances?campaign_id=eq.'+cid+
    '&status=in.(setup,active,paused)&select=id,updated_at,status&order=updated_at.desc&limit=1');
