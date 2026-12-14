@@ -1,3 +1,2 @@
-mode=step30
-2026-12-14 · Step 31 after #1297. Repeat the six-player stage profile on DEV using the same short test as #1295.
-Replace this entire marker for a standard endurance run.
+2026-12-14 · Step 32 · Kandra DEV two-hour endurance after #1297 and #1299.
+Standard test with six players and GM, 1,000 events and scheduled fault recovery.
