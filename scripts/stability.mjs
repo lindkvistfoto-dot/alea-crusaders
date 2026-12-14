@@ -4,13 +4,13 @@ import {verifyLiveEncounter as openBoard} from './adventure-live-acceptance.mjs'
 import {matchFrame,prepareTurns} from './encounter-turn-probe.mjs';
 import {stats} from './encounter-latency.mjs';
 import {writeFileSync} from 'node:fs';
-import {watchBoards,faultAt,deliveryTiming,rapidMoves,movementDetail,confirmedBoard,phaseStats} from './encounter-control.mjs';
+import {matrixAt,watchBoards,faultAt,deliveryTiming,rapidMoves,movementDetail,confirmedBoard,phaseStats} from './encounter-control.mjs';
 
 export async function verifyLiveEncounter(browser,origin,fixture){
-  const {sessions,renew,control=false,checks,...ids}=fixture;
-  const count=control?72:Number(process.env.ALEA_PROBE_COUNT||1000);
+  const {sessions,renew,control=false,matrix=false,checks,...ids}=fixture;
+  const count=matrix?48:control?72:Number(process.env.ALEA_PROBE_COUNT||1000);
   if(!Number.isSafeInteger(count)||count<1)throw Error("Invalid sample count");
-  const spacing=control?7200:Number(process.env.SPACING||7200),faults=control||process.env.FAULTS==='1';
+  const spacing=control?7200:Number(process.env.SPACING||7200),faults=!matrix&&(control||process.env.FAULTS==='1');
   if(!Number.isSafeInteger(spacing)||spacing<1000)throw Error('Invalid spacing');
   return openBoard(browser,origin,{...ids,faults,async run(open,actors){
     const gm=await open(true,sessions.sl),players=[];
@@ -61,7 +61,8 @@ export async function verifyLiveEncounter(browser,origin,fixture){
           console.log('renewed',j);
         }
         requests.length=0;
-        const kind=kinds[i%4];
+        const plan=matrix?matrixAt(i):null;
+        const kind=plan?.kind??kinds[i%4];
         const fault=faults?faultAt(i,control):null;
         const victim=players[Math.floor(i/200)%players.length],ctx=victim.page().context();
         let recovered=Promise.resolve(),injected=false;
@@ -88,7 +89,7 @@ export async function verifyLiveEncounter(browser,origin,fixture){
           },{times:1});
         }
         let start,logId,turn,requestMs,move;
-        try{({start,logId,turn,requestMs,move}=await gm.evaluate(async({ids,kind,actors,i})=>{
+        try{({start,logId,turn,requestMs,move}=await gm.evaluate(async({ids,kind,actors,i,firstActor})=>{
           if(kind==='dice'){
             const start=Date.now();
             window.aleaShareCombatRoll({kind:'attack',roller:actors[0],target:actors[1]},'result',[{sides:20,value:i%20+1}]);
@@ -97,7 +98,7 @@ export async function verifyLiveEncounter(browser,origin,fixture){
           const {fight,actor,target}=ids;
           let path,method='POST',data;
           if(kind==='move'){
-            const mover=i%8===1?actor:target; const [a]=await probeRequest('combatants?id=eq.'+mover+'&select=q,r,movement_remaining');
+            const mover=firstActor?actor:target; const [a]=await probeRequest('combatants?id=eq.'+mover+'&select=q,r,movement_remaining');
             path='rpc/move_adventure_combatant';
             data={p_combatant_id:mover,p_from_q:a.q,p_from_r:a.r,p_expected_remaining:a.movement_remaining,
               p_path:[{q:mover===actor?(a.q===4?5:4):(a.q===8?9:8),r:a.r}]};
@@ -115,7 +116,7 @@ export async function verifyLiveEncounter(browser,origin,fixture){
           const result=await probeRequest(path,{method,headers:kind==='loss'?{Prefer:'return=representation'}:{},body:JSON.stringify(data)});
           return {start:at,requestMs:Date.now()-at,turn:data.active_actor_id,move:kind==='move'?result:null,
             logId:kind==='loss'?Number(result[0].id):null};
-        },{ids,kind,actors,i}));}
+        },{ids,kind,actors,i,firstActor:plan?.firstActor??(i%8===1)}));}
         catch{await recovered;fail(i,'write failed');await delay(startTime+(i+1)*spacing-Date.now());continue;}
         const delivery=await Promise.all(players.map(async f=>{
           try{
@@ -179,7 +180,7 @@ export async function verifyLiveEncounter(browser,origin,fixture){
           return h&&[h.connected,h.players.map(p=>[p.ms,p.missing,p.problem,p.rejoins])];});
         if(i>2&&(!health?.[0]||health[1].length!==players.length))fail(i,'missing GM telemetry');
         const timings=k=>requests.filter(r=>r[k]&&r.at>=start).map(r=>r.ms);
-        console.log(JSON.stringify({i,kind,fault,requestMs,timesForEvent,delivery,detail,
+        console.log(JSON.stringify({i,kind,previous:plan?.previous,fault,requestMs,timesForEvent,delivery,detail,
           boardTtfb:timings('board'),syncTtfb:timings('sync'),traffic,errors,health,elapsed:Date.now()-startTime}));
         await delay(startTime+(i+1)*spacing-Date.now());
     }

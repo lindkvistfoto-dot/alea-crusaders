@@ -1,4 +1,3 @@
-mode=step26
-series=control39
-2026-12-14 · Kandra DEV steps 34–39 · short comparison only
-72 mixed events at 7.2 s, 2 × 10 close moves, six players and GM.
+mode=step30
+series=matrix40
+2026-12-14 Kandra DEV 40A-C. 48 mixed events and 20 rapid controls.
