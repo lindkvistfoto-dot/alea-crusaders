@@ -124,12 +124,21 @@ tables.combat_instances[0].active_actor_id=a;tables.combat_instances[0].round_nu
 await p.evaluate(()=>aleaPlayerTurns.refresh());
 await click('.combat-row-magic');await done('select');
 await p.evaluate(()=>selectCombatPreparedSpell(combatActiveActor().id,combatSpellKey(combatSpellOptions(combatActiveActor())[0])));await done('spell');
+if(process.argv.includes('--grades')){
+ await click('.spell-split');
+ await click('[data-stat="duration_eg"] button:last-child');
+ assert.match(await p.locator('.spell-allocation output').textContent(),/Totalt 2 EG · CL 10 · 2 PSY/);
+ await click('.spell-allocation footer button:last-child');
+ await done('grade');
+ assert.equal(tables.combat_actions.at(-1).source_data.duration_eg,1);
+}
 await click('.combat-confirm-magic');await done('prepare');
 await click('.combat-confirm-magic');await done('cast');
 assert.equal(tables.combatants.length,4);
 const fresh=tables.combatants.at(-1);
 assert.equal(fresh.state.summon_first_round,2);
-assert.equal(fresh.state.summon_last_round,13);
+assert.equal(fresh.state.summon_last_round,process.argv.includes('--grades')?25:13);
+if(process.argv.includes('--grades'))assert.equal(tables.combat_actions.at(-1).result.psy_cost,2);
 assert.equal(fresh.source_type,'npc');assert.equal(fresh.state.summoner_id,a);assert.equal(fresh.current_kp,10);assert.notEqual(fresh.id,b);
 assert.deepEqual(errors,[]);
 console.log('PASS');

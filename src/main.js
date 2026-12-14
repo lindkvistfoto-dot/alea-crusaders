@@ -1,3 +1,6 @@
+import '../features/combat/spell-grades.js';
+import '../features/combat/spell-grades.css';
+import '../features/combat/spell-mishaps.js';
 import {installVitals} from '../features/character/vitals.js';
 window.aleaVitals=installVitals();
 import '../features/chronicle/group-endings.js';

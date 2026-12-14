@@ -1518,9 +1518,15 @@ async function combatFinalizeAntimagicSpell(caster,action){
    const victim=bounce?caster:original,def=combatEffectRegistry.find(e=>e.code===data.magic_binding?.code&&e.active);
    if(!def)throw new Error('Statuseffekten saknas.');
    const duration=combatSpellDurationRounds(action),defaultRound=def.default_duration_rounds;
-   const expiry=Number.isInteger(duration)&&duration>0?{expires_round:round+duration-1,expires_at:null}:defaultRound==null?combatEffectExpiry(def,round,eg):{expires_round:round+Math.max(1,Number(defaultRound))-1,expires_at:null};
-   const body={strength:eg,applied_round:round,...expiry,expiration_condition:def.expiration_condition||'duration',parameters:{},source_combatant_id:caster.id,source_action_id:action.id,updated_at:new Date().toISOString()};
-   const existing=combatActiveEffects.find(e=>e.combatant_id===victim.id&&e.effect_id===def.id&&e.status==='active');
+   const attributeSpell=data.magic_binding.attribute_spell===true,attribute=data.effect_attribute;
+   const seconds=Number(data.spell_fv)*15*(1+(data.duration_eg??0));
+   const expiry=attributeSpell?{expires_round:null,expires_at:new Date(Date.now()+seconds*1000).toISOString()}:
+    Number.isInteger(duration)&&duration>0?{expires_round:round+duration-1,expires_at:null}:defaultRound==null?combatEffectExpiry(def,round,eg):{expires_round:round+Math.max(1,Number(defaultRound))-1,expires_at:null};
+   const body={strength:eg,applied_round:round,...expiry,expiration_condition:def.expiration_condition||'duration',
+    parameters:attributeSpell?{attribute,points_per_eg:1}:{},source_combatant_id:caster.id,source_action_id:action.id,updated_at:new Date().toISOString()};
+   const existing=combatActiveEffects.find(e=>e.combatant_id===victim.id&&e.effect_id===def.id&&e.status==='active'&&
+    (!attributeSpell||e.parameters?.attribute===attribute));
+   if(attributeSpell){result.effect_attribute=attribute;result.attribute_delta=def.code==='spell_minska'?-eg:eg;result.duration_seconds=seconds}
    if(existing)await dbJson('combatant_effects?id=eq.'+encodeURIComponent(existing.id),{method:'PATCH',headers:{'Prefer':'return=minimal'},body:JSON.stringify(body)});
    else await dbJson('combatant_effects',{method:'POST',headers:{'Prefer':'return=minimal'},body:JSON.stringify({...body,combat_id:activeCombat.id,campaign_id:centralCampaignId,combatant_id:victim.id,effect_id:def.id})});
    result.effect_applied=true;result.effect_target_id=victim.id
@@ -1582,6 +1588,7 @@ async function combatResolveAntimagic(actionId,mageId=null,targetId=null,eg=1){
    }
    antimagic={mage_id:mage.id,target_id:String(targetId),effect_grade:eg,success:rolled.success,outcome:rolled.outcome,roll:rolled.roll,confirmation_roll:rolled.confirmation_roll,fv,psy_cost:cost,resistance,reflected:rolled.success&&!!resistance&&!resistance.penetrates};
    const erf=await combatAwardSpellErf(mage,{source_data:{spell_name:spell.name,spell_id:spell.rule_id}},rolled.outcome);if(erf)antimagic.erf=erf;
+   if(antimagic.outcome==='fumble')await globalThis.aleaMishaps?.resolve(mage,payload.source_data,antimagic);
    await dbJson('combat_actions?id=eq.'+encodeURIComponent(reactionId),{method:'PATCH',headers:{'Prefer':'return=minimal'},body:JSON.stringify({status:'resolved',result:antimagic,updated_at:new Date().toISOString()})});
    await dbJson('combat_log',{method:'POST',headers:{'Prefer':'return=minimal'},body:JSON.stringify({combat_id:activeCombat.id,campaign_id:centralCampaignId,round_number:Number(activeCombat.round_number)||1,phase:'reaction',actor_id:mage.id,target_id:caster.id,event_type:'antimagic',message:mage.name_snapshot+' kastar Antimagi · '+combatOutcomeLabel(rolled.outcome)+(resistance?(resistance.penetrates?' · magin går igenom':' · magin studsar tillbaka'):''),details:antimagic,player_visible:true})});
    if(typeof combatHideMagicResultPopup==='function')combatHideMagicResultPopup();
@@ -2626,7 +2633,7 @@ function combatSpellRuleDurationRounds(action){
  const raw=action.source_data.spell_fv;
  const fv=typeof raw==='string'&&/^\d+$/.test(raw.trim())?Number(raw):raw;
  if(!Number.isSafeInteger(fv)||fv<1)return null;
- const rounds=fv*Number(match[1]);
+ const rounds=fv*Number(match[1])*(1+(action.source_data.duration_eg??0));
  return Number.isSafeInteger(rounds)&&rounds>=1&&rounds<=9999?rounds:null
 }
 function combatSpellDurationRounds(action){
@@ -2644,7 +2651,7 @@ function combatMagicPsyCost(outcome,eg){
 }
 function combatSpellActualPsyCost(action,outcome,eg){
  const source=action?.source_data?.item_magic;
- return source&&source.psy_source!=='wearer'?0:combatMagicPsyCost(outcome,eg)
+ return source&&source.psy_source!=='wearer'?0:combatMagicPsyCost(outcome,eg+(action?.source_data?.range_eg??0)+(action?.source_data?.duration_eg??0))
 }
 /* A multiplier repeats discrete results, not EG, CL, PSY or casting time.
    Every item activation remains ONE action and ONE casting roll. */
@@ -2877,6 +2884,12 @@ async function combatMagicButton(event,combatantId){
   }
   const summon=globalThis.aleaElementals?.duration(action);
   if(summon?.error){alert(summon.error);return}
+  if(data.range_eg||data.duration_eg){
+   const spell=combatSpellOptions(combatant).find(row=>combatSpellKey(row)===data.spell_key);
+   if(!spell||!globalThis.aleaGrades.valid(data,data)){alert('Kontrollera fördelningen av effektgrader.');return}
+   const check=combatMagicCastPreflight(combatant,spell,globalThis.aleaGrades.total(data));
+   if(!check.valid){alert(check.errors.join(' · '));return}
+  }
   if(data.casting_spell){
    if(globalThis.aleaCombatFeedback?.current)return;
    if(data.item_magic){
@@ -2965,7 +2978,7 @@ async function chooseCombatPreparedSpell(combatantId,spellKey){
   preflight.valid=preflight.errors.length===0
  }
  if(!preflight.valid){alert(preflight.errors.join(' · '));return}
- const sourceData={...(action.source_data||{}),magic_rule:preflight.rule,magic_casting:preflight.casting,psy_cost:preflight.psy_cost,spell_key:combatSpellKey(spell),spell_id:spell.rule_id||null,spell_name:spell.name,spell_fv:Number(spell.fv)||0,spell_description:spell.description||'',
+ const sourceData={...(action.source_data||{}),range_eg:0,duration_eg:0,effect_duration_rounds:null,target_allocations:[],magic_rule:preflight.rule,magic_casting:preflight.casting,psy_cost:preflight.psy_cost,spell_key:combatSpellKey(spell),spell_id:spell.rule_id||null,spell_name:spell.name,spell_fv:Number(spell.fv)||0,spell_description:spell.description||'',
   // Art snapshots remain as a fallback; the live spell master controls UI.
   spell_icon_path:combatSpellArtPath(spell.icon_path!==undefined?spell.icon_path:spell.image_path)||null,
   spell_icon_focus_x:combatSpellArtNumber(spell.icon_focus_x??spell.image_focus_x,50),
@@ -2994,23 +3007,31 @@ async function selectCombatPreparedSpell(combatantId,spellKey){
  finally{renderCombat()}
 }
 let combatSpellEffectUpdating=false;
-async function stepCombatSpellEffect(combatantId,delta){
+async function stepCombatSpellEffect(combatantId,delta,allocation=null){
  const combatant=combatants.find(row=>String(row.id)===String(combatantId)),action=combatChosenAction(combatant);
  if(!combatant||!action||action.status!=='planned'||!action.source_data?.spell_prepared||
   action.source_data?.item_magic||combatCannotAct(combatant)||!combatCanManage()||
   !combatIsActiveTurn(combatant)||combatSpellEffectUpdating)return;
  if(action.source_data?.item_magic)return;
  const previous=Math.max(1,Number(action.source_data.effect_grade)||1);
- const effect=Math.max(1,previous+Number(delta||0));
- if(effect===previous)return;
+ if(allocation&&!globalThis.aleaGrades?.valid(action.source_data,allocation))return;
+ const effect=allocation?.effect_grade??Math.max(1,previous+Number(delta||0));
+ if(!allocation&&effect===previous)return;
+ const range_eg=allocation?.range_eg??action.source_data.range_eg??0;
+ const duration_eg=allocation?.duration_eg??action.source_data.duration_eg??0;
+ const total=effect+range_eg+duration_eg;
  const spell=combatSpellOptions(combatant).find(row=>combatSpellKey(row)===String(action.source_data?.spell_key));
- const check=spell?combatMagicCastPreflight(combatant,spell,effect):null;
+ if(!spell&&(allocation||range_eg||duration_eg))return;
+ const check=spell?combatMagicCastPreflight(combatant,spell,total):null;
  if(check&&!check.valid){alert(check.errors.join(' · '));return}
  // EG is adjustable until the actual casting roll. This never moves the
  // already established ready_round; only the cost/CL and target allocations change.
- const sourceData={...action.source_data,effect_grade:effect,
-  magic_casting:spell?combatMagicCastingRules(spell,effect):action.source_data?.magic_casting,
-  psy_cost:check?.psy_cost??effect,target_allocations:[]};
+ const sourceData={...action.source_data,effect_grade:effect,range_eg,duration_eg,
+  magic_casting:spell?combatMagicCastingRules(spell,total):action.source_data?.magic_casting,
+  psy_cost:check?.psy_cost??total,target_allocations:[]};
+ if(range_eg<(action.source_data.range_eg??0)){
+  Object.assign(sourceData,{area_center:null,resistance_target_id:null,resistance_decision:null});
+ }
  combatSpellEffectUpdating=true;
  try{
   await dbJson('combat_actions?id=eq.'+encodeURIComponent(action.id)+'&status=eq.planned',{
@@ -4467,12 +4488,13 @@ function combatSpellRangeHexes(actor,action){
   const fv=typeof raw==='string'&&/^\d+$/.test(raw.trim())?Number(raw):raw;
   const factor=Number(scaled[2]);
   if(!Number.isSafeInteger(fv)||fv<1||!Number.isSafeInteger(factor)||factor<1)return -1;
+  const multiplier=1+(data.range_eg??0);
   const reach=scaled[1]==='/'?fv/factor:fv*factor;
   if(/^k/i.test(scaled[3])){
    const hexM=Number(activeCombat?.settings?.hex_m);
-   return Math.floor(reach*1000/(Number.isFinite(hexM)&&hexM>0?hexM:1.5));
+   return Math.floor(reach*multiplier*1000/(Number.isFinite(hexM)&&hexM>0?hexM:1.5));
   }
-  return Math.floor(reach);
+  return Math.floor(reach)*multiplier;
  }
  return Math.max(1,combatWeaponRangeHexes({range:text||'30 m'},actor)||20)
 }
@@ -4646,6 +4668,7 @@ async function combatSetMagicAreaRadius(actorId,delta){
 async function combatSetMagicDuration(actorId,delta){
  const actor=combatants.find(row=>String(row.id)===String(actorId)),action=combatChosenAction(actor);
  if(!actor||action?.status!=='planned'||!['status','area'].includes(action.source_data?.magic_binding?.kind))return;
+ if(action.source_data.duration_eg)return;
  const duration=Math.max(0,Math.min(9999,Number(combatSpellDurationRounds(action)||0)+Number(delta||0)));
  const sourceData={...action.source_data,effect_duration_rounds:duration||null};
  await dbJson('combat_actions?id=eq.'+encodeURIComponent(action.id),{
@@ -4704,7 +4727,7 @@ function combatMagicTargetChooserHtml(actor,action){
  const ruleDuration=combatSpellRuleDurationRounds(action);
  const duration=manualDuration||ruleDuration||0;
  const durationLabel=manualDuration?'SL: '+duration+' SR':ruleDuration?'Expert: '+duration+' SR':'SL avgör – avslutas manuellt';
- const durationHtml='<div class="combat-spell-effect"><span>Varaktighet: '+durationLabel+'</span>'+
+ const durationHtml=action.source_data.duration_eg?'<small>'+escAttr(globalThis.aleaGrades.measure(action.source_data,'duration'))+(ruleDuration?'':' · SL avslutar effekten')+'</small>':typeof combatCanManage==='function'&&!combatCanManage()?'<small>'+durationLabel+'</small>':'<div class="combat-spell-effect"><span>Varaktighet: '+durationLabel+'</span>'+
   '<button type="button" onclick="combatSetMagicDuration(\''+actor.id+'\',-1)">−</button>'+
   '<button type="button" onclick="combatSetMagicDuration(\''+actor.id+'\',1)">+</button></div>';
  if(action.source_data?.magic_binding?.kind==='area'){
@@ -4734,7 +4757,7 @@ function combatMagicTargetChooserHtml(actor,action){
   const attributeHtml=attributeSpell?
    '<label class="combat-spell-effect"><span>Grundegenskap</span><select aria-label="Välj grundegenskap" onchange="combatChooseSpellAttribute(&quot;'+actor.id+'&quot;,this.value)"><option value="">Välj egenskap…</option>'+
    COMBAT_ATTRIBUTE_SPELL_ATTRIBUTES.map(attribute=>'<option value="'+attribute+'"'+(selectedAttribute===attribute?' selected':'')+'>'+attribute+'</option>').join('')+'</select></label>'+
-   '<small>1 poäng per EG · '+(statusSpell==='MINSKA'?'lägst 1 · ':'')+'varaktighet '+(Math.max(1,Number(action.source_data.effect_grade)||1)*15)+' sekunder (S/4 minuter).</small>':durationHtml;
+   '<small>1 poäng per EG · '+(statusSpell==='MINSKA'?'lägst 1 · ':'')+'varaktighet '+(Number(action.source_data.spell_fv)*15*(1+(action.source_data.duration_eg??0)))+' sekunder (S/4 minuter).</small>':durationHtml;
   return '<div class="combat-spell-choice">'+attributeHtml+'<b>'+escAttr(statusSpell)+' · välj mål</b><small>Välj målet på kartan eller i listan. Tryck sedan ✦ igen för att kasta.</small>'+
    candidates.map(target=>'<button type="button" class="combat-weapon-choice-btn'+(String(combatSelectedTargetId)===String(target.id)?' active':'')+'" onclick="combatSelectedTargetId=&quot;'+target.id+'&quot;;renderCombat()">'+escAttr(target.name_snapshot)+'</button>').join('')+
    (action.source_data.magic_binding?.requires_resistance&&candidates.some(c=>String(c.id)===String(combatSelectedTargetId))?
@@ -4780,7 +4803,7 @@ async function combatCastManualSpell(actor,action,target=null){
  if(healing&&(!target||!combatSpellEffectTargets(actor,action).some(row=>String(row.id)===String(target.id))))
   throw new Error('HELA kräver ett giltigt mål inom beröringsavstånd.');
  const spellName=data.spell_name||'Besvärjelse',eg=Math.max(1,Number(data.effect_grade)||1);
- const fv=Math.max(1,(Number(data.spell_fv)||10)-2*(eg-1));
+ const fv=Math.max(1,(Number(data.spell_fv)||10)-2*((globalThis.aleaGrades?.total(action.source_data)??eg)-1));
  (typeof window!=='undefined'?window.aleaAudio:null)?.play('magic.cast');
  const rolled=await combatExpertRoll(spellName+' · '+actor.name_snapshot,fv,{kind:'magic',roller:actor,target});
  const cost=combatSpellActualPsyCost(action,rolled.outcome,eg);
@@ -4795,6 +4818,7 @@ async function combatCastManualSpell(actor,action,target=null){
   healing_pending:healing&&rolled.success,healing_amount:null,healing_restored:null,
   gm_resolution_required:rolled.success,ritual:data.magic_binding.ritual===true};
  if(erf)result.erf=erf;
+ if(result.outcome==='fumble')await globalThis.aleaMishaps?.resolve(actor,action.source_data,result);
  if(healing&&rolled.success){
   result.barrier=await combatResolveBeskyddarePassage(actor,target,eg);
   if(result.barrier.blocked){result.blocked_by_beskyddare=true;result.gm_resolution_required=false;result.healing_pending=false}
@@ -4889,7 +4913,7 @@ async function combatCastStatusSpell(actor,target,action){
  const attribute=String(action.source_data.effect_attribute||'');
  if(attributeSpell&&(!COMBAT_ATTRIBUTE_SPELL_ATTRIBUTES.includes(attribute)||!Number.isFinite(combatBaseAttribute(target,attribute))))
   throw new Error('Välj en giltig grundegenskap som finns registrerad på målet.');
- const fv=Math.max(1,(Number(action.source_data.spell_fv)||10)-2*(eg-1));
+ const fv=Math.max(1,(Number(action.source_data.spell_fv)||10)-2*((globalThis.aleaGrades?.total(action.source_data)??eg)-1));
  (typeof window!=='undefined'?window.aleaAudio:null)?.play('magic.cast');
  const rolled=await combatExpertRoll(spellName+' · '+actor.name_snapshot+' → '+target.name_snapshot,fv,{kind:'magic',roller:actor,target});
  const cost=combatSpellActualPsyCost(action,rolled.outcome,eg);
@@ -4899,6 +4923,7 @@ async function combatCastStatusSpell(actor,target,action){
  const resisted=rolled.success&&action.source_data.magic_binding.requires_resistance&&action.source_data.resistance_decision==='resisted';
  const result={cast_round:Number(activeCombat.round_number)||1,success:rolled.success,outcome:rolled.outcome,roll:rolled.roll,confirmation_roll:rolled.confirmation_roll,fv,effect_grade:eg,psy_cost:cost,spell_name:spellName,target_id:target.id,resisted,manual_resistance:action.source_data.magic_binding.requires_resistance};
  if(erf)result.erf=erf;
+ if(result.outcome==='fumble')await globalThis.aleaMishaps?.resolve(actor,action.source_data,result);
  if(rolled.success&&!resisted){
   result.barrier=await combatResolveBeskyddarePassage(actor,target,eg);
   if(result.barrier.blocked)result.blocked_by_beskyddare=true
@@ -4913,8 +4938,9 @@ async function combatCastStatusSpell(actor,target,action){
   const existing=combatActiveEffects.find(e=>e.combatant_id===target.id&&e.effect_id===effect.id&&e.status==='active'&&
    (!attributeSpell||e.parameters?.attribute===attribute));
   const custom=combatSpellDurationRounds(action);
-  // Magiboken s. 9: S/4 minuter = EG × 15 sekunder; real-time expiration.
-  const spellExpiry=attributeSpell?{expires_round:null,expires_at:new Date(Date.now()+eg*15000).toISOString()}:
+  // Magi s. 7. S/4 minuter ger 15 sekunder per FV före förlängning.
+  const seconds=Number(action.source_data.spell_fv)*15*(1+(action.source_data.duration_eg??0));
+  const spellExpiry=attributeSpell?{expires_round:null,expires_at:new Date(Date.now()+seconds*1000).toISOString()}:
    Number.isSafeInteger(custom)&&custom>0?{expires_round:round+custom-1,expires_at:null}:
    duration==null?combatEffectExpiry(effect,round,eg):{expires_round:round+Math.max(1,Number(duration))-1,expires_at:null};
   const body={strength:eg,applied_round:round,...spellExpiry,expiration_condition:effect.expiration_condition||'duration',
@@ -4922,7 +4948,7 @@ async function combatCastStatusSpell(actor,target,action){
   if(existing)await dbJson('combatant_effects?id=eq.'+encodeURIComponent(existing.id),{method:'PATCH',headers:{'Prefer':'return=minimal'},body:JSON.stringify(body)});
   else await dbJson('combatant_effects',{method:'POST',headers:{'Prefer':'return=minimal'},body:JSON.stringify({...body,combat_id:activeCombat.id,campaign_id:centralCampaignId,combatant_id:target.id,effect_id:effect.id})});
   result.effect_applied=true;
-  if(attributeSpell){result.effect_attribute=attribute;result.attribute_delta=(spellName==='MINSKA'?-eg:eg);result.duration_seconds=eg*15}
+  if(attributeSpell){result.effect_attribute=attribute;result.attribute_delta=(spellName==='MINSKA'?-eg:eg);result.duration_seconds=seconds}
  }
  await dbJson('combat_actions?id=eq.'+encodeURIComponent(action.id),{method:'PATCH',headers:{'Prefer':'return=minimal'},body:JSON.stringify({status:'resolved',target_combatant_id:target.id,result,updated_at:new Date().toISOString()})});
  await dbJson('combat_log',{method:'POST',headers:{'Prefer':'return=minimal'},body:JSON.stringify({combat_id:activeCombat.id,campaign_id:centralCampaignId,round_number:round,phase:'magic',actor_id:actor.id,target_id:target.id,event_type:'spell_effect',message:actor.name_snapshot+' kastar '+spellName+' på '+target.name_snapshot+' · '+combatOutcomeLabel(rolled.outcome),details:result,player_visible:true})});
@@ -4942,7 +4968,7 @@ async function combatCastAreaSpell(actor,action){
 
  const effect=combatEffectRegistry.find(row=>row.code===binding.code&&row.active);
  if(!effect)throw new Error('Områdeseffekten finns inte i registret.');
- const fv=Math.max(1,(Number(data.spell_fv)||10)-2*(eg-1));
+ const fv=Math.max(1,(Number(data.spell_fv)||10)-2*((globalThis.aleaGrades?.total(action.source_data)??eg)-1));
  (typeof window!=='undefined'?window.aleaAudio:null)?.play('magic.cast');
  const rolled=await combatExpertRoll(data.spell_name+' · '+actor.name_snapshot,fv,{kind:'magic',roller:actor}),cost=combatSpellActualPsyCost(action,rolled.outcome,eg);
  await combatPayForSpell(actor,cost,action);
@@ -4951,6 +4977,7 @@ async function combatCastAreaSpell(actor,action){
   outcome:rolled.outcome,roll:rolled.roll,confirmation_roll:rolled.confirmation_roll,fv,
   effect_grade:eg,psy_cost:cost,spell_name:data.spell_name,area_center:center,area_radius:radius};
  if(erf)result.erf=erf;
+ if(result.outcome==='fumble')await globalThis.aleaMishaps?.resolve(actor,action.source_data,result);
  if(typeof combatHideMagicResultPopup==='function')combatHideMagicResultPopup();
  (typeof window!=='undefined'?window.aleaAudio:null)?.spellResult(data.spell_name,rolled.outcome);
  if(rolled.success){
@@ -4998,7 +5025,7 @@ function combatPlaySpellAnimation(caster,victim,action){
 }
 async function combatResolveTestFireball(actor,target,action){
  (typeof window!=='undefined'?window.aleaAudio:null)?.play('magic.cast');
- const spellName=action.source_data?.spell_name||'Eld',eg=Math.max(1,Number(action.source_data?.effect_grade)||1),fv=Math.max(1,(Number(action.source_data?.spell_fv)||10)-2*(eg-1)),rolled=await combatExpertRoll(spellName+' · '+actor.name_snapshot+' → '+target.name_snapshot,fv,{kind:'magic',roller:actor,target});
+ const spellName=action.source_data?.spell_name||'Eld',eg=Math.max(1,Number(action.source_data?.effect_grade)||1),fv=Math.max(1,(Number(action.source_data?.spell_fv)||10)-2*((globalThis.aleaGrades?.total(action.source_data)??eg)-1)),rolled=await combatExpertRoll(spellName+' · '+actor.name_snapshot+' → '+target.name_snapshot,fv,{kind:'magic',roller:actor,target});
  const outcome=rolled.outcome,success=rolled.success,fullDamage=outcome==='special'||outcome==='perfect';
  const result={cast_round:Number(activeCombat.round_number)||1,success,outcome,roll:rolled.roll,confirmation_roll:rolled.confirmation_roll,fv,effect_grade:eg,psy_cost:combatSpellActualPsyCost(action,outcome,eg),spell_name:spellName,attack_mode:'ranged',full_damage:fullDamage,damage_mode:fullDamage?'full':'roll',rule_engine:'expert_skill',hit_resolved:!success};
  if(typeof combatHideMagicResultPopup==='function')combatHideMagicResultPopup();
@@ -5006,6 +5033,7 @@ async function combatResolveTestFireball(actor,target,action){
  await combatPayForSpell(actor,result.psy_cost,action);
  const erf=await combatAwardSpellErf(actor,action,rolled.outcome);
  if(erf)result.erf=erf;
+ if(result.outcome==='fumble')await globalThis.aleaMishaps?.resolve(actor,action.source_data,result);
  if(!success)globalThis.aleaEld?.play(action,actor,actor,'fail',eg);
  if(success){
   const allocations=combatMagicTargetAllocations(action);
@@ -6438,7 +6466,9 @@ function combatSpellResultHtml(action){
  const artZoom=combatSpellArtNumber(data.spell_effect_zoom,100,100,300);
  const success=result.success===true,kind=data.magic_binding?.kind||'manual';
  let note;
- if(result.awaiting_antimagic)note='Kastet lyckades. Målet kan fortfarande reagera med Antimagi.';
+ if(result.interrupted)note='Förberedelsen avbröts. Besvärjelsen får ingen effekt.';
+ else if(result.outcome==='fumble')note=result.mishap?.text||'Ingen magisk effekt tilldelas automatiskt. SL slår på snedtändningstabellen.';
+ else if(result.awaiting_antimagic)note='Kastet lyckades. Målet kan fortfarande reagera med Antimagi.';
  else if(result.antimagic?.reflected)note='Antimagi har reflekterat besvärjelsen. SL avgör eventuell återverkan.';
  else if(result.blocked_by_beskyddare)note='Beskyddares kub stoppade magin vid gränsen. Besvärjelsen trängde inte igenom.';
  else if(result.blocked_target_ids?.length)note='Beskyddare stoppade magin mot vissa mål. Övriga mål påverkas normalt.';
@@ -6458,8 +6488,10 @@ function combatSpellResultHtml(action){
    '<div class="combat-spell-effect-surface">'+
     (artPath?'<div class="combat-spell-effect-artwork" data-spell-art-path="'+escAttr(artPath)+'"'+
       ' data-focus-x="'+artX+'" data-focus-y="'+artY+'" data-zoom="'+artZoom+'" aria-hidden="true"><img alt="" hidden></div>':'')+
-    '<div class="combat-spell-effect-label"><span aria-hidden="true">✦</span> EFFEKT</div>'+ 
+    '<div class="combat-spell-effect-label"><span aria-hidden="true">✦</span> '+escAttr(result.mishap?.heading||'EFFEKT')+'</div>'+
+   (result.mishap?.follow?'<div class="combat-spell-rule-note">'+escAttr(result.mishap.follow)+'</div>':'')+
    '<div class="combat-spell-outcome-note">'+escAttr(note)+'</div>'+
+   (result.mishap&&result.mishap.kind!=='manual'?'<div class="combat-spell-rule-note">SL tillämpar följderna.</div>':'')+
    (Number.isSafeInteger(result.cast_round)?'<div class="combat-spell-rule-note" aria-label="Slag och PSY">'+escAttr(combatSpellRollDetail(action))+'</div>':'')+
    (result.healing_target_id?'<div class="combat-spell-heal-result"><b>HELA · '+escAttr(result.target_name||combatants.find(c=>String(c.id)===String(result.healing_target_id))?.name_snapshot||'—')+'</b>'+
     (result.healing_applied?'<div class="combat-heal-total">+'+escAttr(result.healing_restored??0)+' KP återställda</div>'+
@@ -6486,27 +6518,28 @@ function combatMagicFactHtml(label,value,wide=false){
 }
 function combatMagicFactsHtml(data,action){
  const eg=Math.max(1,Number(data.effect_grade)||1),fv=Number(data.spell_fv);
- const cl=Number.isFinite(fv)&&fv>0?Math.max(1,fv-2*(eg-1)):'—';
+ const total=globalThis.aleaGrades?.total(data)??eg;
+ const cl=Number.isFinite(fv)&&fv>0?Math.max(1,fv-2*(total-1)):'—';
  const spent=action.status==='resolved'?action.result?.psy_cost:null;
  const actor=combatants.find(row=>String(row.id)===String(action.combatant_id));
  const canEdit=action.status==='planned'&&data.spell_prepared&&!data.item_magic&&
   !!actor&&typeof combatCanManage==='function'&&(combatCanManage()||globalThis.aleaPlayerTurns?.can(actor))&&
   typeof combatIsActiveTurn==='function'&&combatIsActiveTurn(actor);
  const egValue=canEdit?
-  '<div class="combat-magic-fact combat-magic-eg-control"><span>EG · Effektgrad</span>'+
+  '<div class="combat-magic-fact combat-magic-eg-control"><span>'+(eg===total?'EG · Effektgrad':'Styrka · '+total+' EG totalt')+'</span>'+
    '<div class="combat-magic-eg-actions">'+
     '<button type="button" aria-label="Minska effektgrad" onclick="stepCombatSpellEffect(\''+escAttr(actor.id)+'\',-1)"'+(eg===1?' disabled':'')+'>−</button>'+
     '<b aria-live="polite">'+escAttr(eg)+'</b>'+
     '<button type="button" aria-label="Öka effektgrad" onclick="stepCombatSpellEffect(\''+escAttr(actor.id)+'\',1)">+</button>'+
-   '</div></div>':combatMagicFactHtml('EG',eg);
+   '</div></div>':combatMagicFactHtml('EG',total);
  return '<div class="combat-magic-facts" aria-label="Besvärjelsens värden">'+
   combatMagicFactHtml('FV',data.spell_fv??'—')+
   egValue+
   combatMagicFactHtml('CL',cl)+
-  combatMagicFactHtml(action.status==='resolved'?'PSY använd':'PSY',spent??(data.item_magic&&data.item_magic.psy_source!=='wearer'?0:eg))+
+  combatMagicFactHtml(action.status==='resolved'?'PSY använd':'PSY',spent??(data.item_magic&&data.item_magic.psy_source!=='wearer'?0:total))+
   (data.item_magic?combatMagicFactHtml('Föremål',data.item_magic.item_name||'Magiskt föremål',true)+combatMagicFactHtml('Upprepningar','×'+(data.item_magic.effect_multiplier||1)):'')+
-  (data.range_text?combatMagicFactHtml('Räckvidd',data.range_text,true):'')+
-  (data.duration_text?combatMagicFactHtml('Varaktighet',data.duration_text,true):'')+
+  (data.range_text?combatMagicFactHtml('Räckvidd',data.range_eg?globalThis.aleaGrades.measure(data,'range'):data.range_text,true):'')+
+  (data.duration_text?combatMagicFactHtml('Varaktighet',data.duration_eg?globalThis.aleaGrades.measure(data,'duration'):data.duration_text,true):'')+
  '</div>'
 }
 function combatMagicHeaderHtml(actor,target,data,canChooseTarget=false,artwork=null,preparing=false,cutout=null){
@@ -6648,9 +6681,12 @@ function combatMagicConfirmHtml(actor,action,casting,readyRound,currentRound){
 }
 function combatSpellRollDetail(action){
  const result=action.result||{},fv=Number(action.source_data?.spell_fv)||10,eg=Number(result.effect_grade);
+ if(result.interrupted)return 'Avbruten · '+result.psy_cost+' PSY';
  if(!Number.isFinite(result.roll)||!Number.isFinite(result.fv)||!Number.isFinite(eg))return 'Färdighetsslag genomfört';
- const modifier=Math.max(0,2*(eg-1));
- return 'T20 '+result.roll+' mot '+result.fv+' · FV '+fv+(modifier?' − '+modifier:'')+' (EG '+eg+')'+
+ const total=globalThis.aleaGrades?.total(action.source_data)??eg;
+ const modifier=Math.max(0,2*(total-1));
+ return 'T20 '+result.roll+' mot '+result.fv+' · FV '+fv+(modifier?' − '+modifier:'')+' (EG '+total+')'+
+  (total>eg?' · styrka '+eg+' · '+[globalThis.aleaGrades.measure(action.source_data,'range'),globalThis.aleaGrades.measure(action.source_data,'duration')].filter(Boolean).join(' · '):'')+
   (Number.isFinite(result.psy_cost)?' · '+result.psy_cost+' PSY':'')+
   (result.resisted?' · Målet motstod':result.antimagic?.reflected?' · Reflekterad av Antimagi':
     result.blocked_by_beskyddare?' · Stoppad av Beskyddare':'');
@@ -6693,8 +6729,8 @@ function combatSpellCastPanelHtml(){
  let label='Vald besvärjelse',detail='',state='selected',instruction='';
  if(resolved){
   const outcomes={success:'Lyckat',special:'Särskilt',perfect:'Perfekt',fail:'Misslyckat',fumble:'Fummel'};
-  label=outcomes[action.result?.outcome]||'Genomförd';
-  detail='Färdighetsslag genomfört';state=String(action.result?.outcome||'resolved');
+  label=action.result?.interrupted?'Avbruten':outcomes[action.result?.outcome]||'Genomförd';
+  detail=action.result?.interrupted?'Koncentrationen bröts':'Färdighetsslag genomfört';state=String(action.result?.outcome||'resolved');
  }else if(action.status==='resolving'||action.status==='pending'){
   label='Kastas';detail=action.result?.awaiting_antimagic?'Väntar på Antimagi':'Väntar på resultat';state='resolving';
  }else if(!casting){
@@ -6743,6 +6779,7 @@ function combatSpellCastPanelHtml(){
    // Keep just the cast button below the gold-framed pictures. Optional
    // rule controls remain on the same compact footer row until opened.
    '<div class="combat-magic-footer">'+
+    (globalThis.aleaGrades?.button(actor,action)||'')+
     (casting&&currentRound>=readyRound?
      '<details class="combat-magic-extra"'+(autoOpenExtras?' open':'')+'><summary>Fler magival</summary>'+
       (typeof combatMagicTargetChooserHtml==='function'?combatMagicTargetChooserHtml(actor,action):'')+'</details>':'')+
