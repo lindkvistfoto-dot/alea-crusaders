@@ -45,7 +45,7 @@ export function rig(bytes){
  let ca,sa;
  return draw;
 
- function draw(k,raw,angle){
+ function draw(k,raw,angle,kit='right-shield'){
    ca=Math.cos(angle);sa=Math.sin(angle);
    const block=k==='parry'||k==='down';
    let t=raw;
@@ -60,9 +60,23 @@ export function rig(bytes){
      mat[i+14]*=1-fade;
      for(let n=0;n<12;n++)mat[i+n]*=1-.999*fade;
    }
+   // The chirality is fixed for the take, before world rotation and lighting.
+   // Slot 45 shares the guard's animated hand origin, including during the fall.
+   const side=kit.startsWith('left-')?-1:1,armed=kit.endsWith('-weapon');
+   if(armed){
+     const reach=ease((t-.75)/.50)*(1-ease((t-1.54)/.84));
+     const fall=k==='down'?ease((t-1.46)/.77):0;
+     const turn=-1.24+reach*1.52;
+     const pitch=(.53-.29*reach)*(1-fall);
+     const c=Math.cos(turn),s=Math.sin(turn),h=Math.cos(pitch),z=Math.sin(pitch);
+     const scale=1-.999*fade;
+     const prop=[-s,c,0,0,-c*z,-s*z,h,0,c*h,s*h,z,0];
+     for(let i=0;i<12;i++)mat[45*16+i]=prop[i]*scale;
+     for(let i=12;i<15;i++)mat[45*16+i]=mat[51*16+i];
+   }
    const [x,y,contact]=block?[.346,.524,1.30]:[.126,.529,1.343];
    const pulse=k!=='miss'&&t>=contact?Math.exp(-(t-contact)*23)*(block?1.16:.31):0;
-   return paint(t,x*ca-y*sa,x*sa+y*ca,pulse,fade);
+   return paint(side,armed,side*x*ca-y*sa,side*x*sa+y*ca,pulse,fade);
  }
 function pose(k,t){
  const ff=clamp(t*40,0,127.9999),ix=Math.floor(ff),f=ff-ix,step=58*8,offset=(K.indexOf(k)*129+ix)*step;
@@ -81,11 +95,11 @@ function pose(k,t){
 
  // Joint-space normals, orthographic camera 80 degrees above the board. The
  // second projection uses the same geometry to cast a directional shadow.
- function paint(time,fx,fy,flash,fade){
+ function paint(side,armed,fx,fy,flash,fade){
    const half=SIZE/2,unit=SIZE/5;
    for(let i=0;i<nv;i++){
      const joint=parts[i],d=joint*16,v=i*10,u=i*6;
-     if(joint>=40&&fade===1){
+     if(joint===(armed?44:45)||joint>=40&&fade===1){
        pos[u]=pos[u+3]=-100;
        continue;
      }
@@ -93,7 +107,7 @@ function pose(k,t){
      const a=mat[d]*x+mat[d+4]*y+mat[d+8]*z+mat[d+12];
      const b=mat[d+1]*x+mat[d+5]*y+mat[d+9]*z+mat[d+13];
      const h=mat[d+2]*x+mat[d+6]*y+mat[d+10]*z+mat[d+14];
-     const X=ca*a-sa*b,Y=sa*a+ca*b;
+     const X=ca*side*a-sa*b,Y=sa*side*a+ca*b;
      pos[u]=half+unit*X;
      pos[u+1]=half-unit*(Y+h*.17632698);
      pos[u+2]=h;
@@ -106,7 +120,7 @@ function pose(k,t){
      const B=mat[d+1]*nx+mat[d+5]*ny+mat[d+9]*nz;
      const C=mat[d+2]*nx+mat[d+6]*ny+mat[d+10]*nz;
      const l=1/Math.sqrt(A*A+B*B+C*C+.000001);
-     const F=(ca*A-sa*B)*l,G=(sa*A+ca*B)*l,H=C*l;
+     const F=(ca*side*A-sa*B)*l,G=(sa*side*A+ca*B)*l,H=C*l;
      const metal=mesh[v+9];
      const lit=Math.max(0,(-.52*F+.30*G+H)*.857);
      const specBase=Math.max(0,-.232*F+.046*G+.971*H);

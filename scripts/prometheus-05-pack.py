@@ -15,8 +15,19 @@ def pack(src):
     assert (parts == parts[:, :1]).all() and len(vertices) < 65536
     # Slot 45 formerly held the coin. The map already has its own artwork.
     keep = parts[:, 0] != 45
-    joints = parts[keep, 0]
-    sorted_faces = faces[keep][np.argsort(joints, kind='stable')]
+    # Reuse the studio geometry with a shorter silhouette and tarnished tint
+    # for the skeleton's alternate prop. Slot 45 follows its gauntlet.
+    source = np.flatnonzero(vertices[:, 10] == 28)
+    prop = vertices[source].copy()
+    prop[:, :3] *= [.74, .74, .66]
+    prop[:, 6:9] *= [.71, .78, .82]
+    prop[:, 10] = 45
+    extra = np.searchsorted(source, faces[parts[:, 0] == 28]) + len(vertices)
+    vertices = np.concatenate((vertices, prop))
+    assert len(vertices) < 65536
+    both = np.concatenate((faces[keep], extra))
+    joints = vertices[both[:, 0], 10].astype(int)
+    sorted_faces = both[np.argsort(joints, kind='stable')]
     used, indices = np.unique(sorted_faces, return_inverse=True)
     v = vertices[used]
     runs = np.bincount(joints) * 3

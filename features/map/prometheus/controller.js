@@ -3,10 +3,10 @@ import {layer,tokens} from './layer.js';
 
 // This controller is installed only in a normal DEV encounter frame. All
 // operations are best-effort, including the synchronous calls from runtime.
-export function prometheus({view,compatible,createWorker=()=>new Worker(
+export function prometheus({view,loadout,createWorker=()=>new Worker(
   new URL('./worker.js',import.meta.url),{type:'module',name:'PROMETHEUS 05'})}){
   let observe=observer(),worker,ready,disabled,canvas,ctx,rest;
-  let legacy,playing,request,serial=0,inFlight=false,buffer;
+  let legacy,warming,playing,request,serial=0,inFlight=false,buffer;
   function cancel(){
     cancelAnimationFrame(request);
     const old=playing;playing=null;
@@ -14,7 +14,7 @@ export function prometheus({view,compatible,createWorker=()=>new Worker(
   }
   function stop(){
     cancel();worker?.terminate();worker=null;ready=false;inFlight=false;
-    legacy=buffer=rest=ctx=canvas=null;observe=observer();
+    legacy=warming=buffer=rest=ctx=canvas=null;observe=observer();
   }
   function fail(){disabled=true;stop();}
   function safe(fn){
@@ -23,14 +23,17 @@ export function prometheus({view,compatible,createWorker=()=>new Worker(
   function put(bytes){
     ctx.putImageData(new ImageData(new Uint8ClampedArray(bytes),canvas.width),0,0);
   }
-  function prepare(){
-    if(worker||disabled)return;
+  function prepare(kit){
+    if(!kit||disabled||warming?.split('-')[0]===kit.split('-')[0])return;
+    warming=kit;ready=false;
+    if(worker){worker.postMessage({warm:kit});return;}
     const current=worker=createWorker();
     current.onerror=()=>{if(current===worker)fail();};
     current.onmessage=safe(({data})=>{
       if(current!==worker)return;
       if(data.failed)return fail();
       if(data.rest){
+        if(warming!==data.kit)return;
         canvas=document.createElement('canvas');
         canvas.width=canvas.height=data.size;
         ctx=canvas.getContext('2d');
@@ -42,6 +45,7 @@ export function prometheus({view,compatible,createWorker=()=>new Worker(
       if(!valid()||performance.now()-playing.sent>450)return cancel();
       put(buffer);playing.t=data.t;playing.layer.position(data.t);
     });
+    current.postMessage({warm:kit});
   }
   function valid(){
     const state=view();
@@ -76,7 +80,7 @@ export function prometheus({view,compatible,createWorker=()=>new Worker(
     if(inFlight&&now-p.sent>480)return fail();
     if(!inFlight&&now-p.sent>=1000/30){
       p.sent=performance.now();inFlight=true;
-      worker.postMessage({kind:p.kind,t,angle:p.angle,id:p.id,buffer},buffer?[buffer]:[]);
+      worker.postMessage({kind:p.kind,t,angle:p.angle,kit:p.kit,id:p.id,buffer},buffer?[buffer]:[]);
       buffer=null;
     }
     request=requestAnimationFrame(tick);
@@ -85,16 +89,18 @@ export function prometheus({view,compatible,createWorker=()=>new Worker(
     const s=view();
     if(!s)return stop();
     const cue=observe(s);
-    if(s.motion&&!worker&&s.actors.some(astrid)&&s.actors.some(c=>guard(c)&&c.status==='active'))prepare();
+    const a=s.actors.find(astrid),b=s.actors.find(c=>guard(c)&&c.status==='active');
+    if(s.motion&&a&&b&&!playing&&!cue)prepare(loadout(a,b));
     if(!s.enabled)return cancel();
     if(!cue||!ready)return rebind();
     cancel();
     if(legacy===cue.row.id)return;
-    if(!compatible(cue.a,cue.b,cue.row.result.weapon_key))return;
+    const kit=loadout(cue.a,cue.b,cue.row.result.weapon_key,null,cue.row.result.parry);
+    if(!kit||kit.split('-')[0]!==warming.split('-')[0])return;
     const i=(Math.round((cue.angle+Math.PI/2)*3/Math.PI)+6)%6;
-    put(rest[i]);
+    put(rest[kit][i]);
     const now=performance.now();
-    playing={...cue,id:++serial,start:now,t:0,sent:now,action:cue.row.id,round:cue.row.round_number,
+    playing={...cue,kit,id:++serial,start:now,t:0,sent:now,action:cue.row.id,round:cue.row.round_number,
       fight:cue.row.combat_id,resolution:cue.row.result.resolution_id};
     rebind();
     if(playing)request=requestAnimationFrame(tick);
@@ -103,7 +109,8 @@ export function prometheus({view,compatible,createWorker=()=>new Worker(
     if(playing)cancel();
     const s=ready&&view();
     const match=!!s?.enabled&&astrid(a)&&guard(b)&&b.status==='active'&&blade(weapon?.name)&&
-      direction(a,b)!==null&&compatible(a,b,null,weapon)&&!!tokens(s.root,a,b);
+      direction(a,b)!==null&&loadout(a,b,null,weapon)?.split('-')[0]===warming.split('-')[0]&&
+      !!tokens(s.root,a,b);
     // If the original effect started during warm-up, do not replay this
     // action when its result arrives after the worker becomes ready.
     legacy=match?null:action?.id;

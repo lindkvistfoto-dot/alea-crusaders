@@ -9,6 +9,26 @@ export const guard=c=>visible(c)&&['active','dead'].includes(c.status)&&c.side==
   c.source_type==='monster'&&named(c.name_snapshot,/^Skelettvakt(?:[ #–-]+\d+)?$/iu);
 export const blade=name=>named(name,/^Dödsbringaren$/iu);
 
+// The stored Astrid loadout in DEV is left-handed. Bind in local space once,
+// then rotate for any bearing. Never infer the hand from screen direction.
+export function rigLoadout(hero,enemy,key,parry,visualHand){
+  const eq=hero.currentEquipment||{};
+  const side=visualHand(hero,key);
+  const own=eq[side+'Hand'],other=eq[side==='left'?'rightHand':'leftHand'];
+  if(!own||own.kind!=='weapon'||String(own.itemId)!==key||other?.kind!=='shield')return null;
+  const slots=[enemy.currentEquipment?.leftHand,enemy.currentEquipment?.rightHand];
+  const shield=slots.some(slot=>slot?.kind==='shield')||
+    (!enemy.currentEquipment&&enemy.shields?.length>0);
+  const prop=parry?.item_kind||(shield?'shield':'weapon');
+  if(prop==='shield')return shield?side+'-shield':null;
+  if(prop!=='weapon')return null;
+  const active=enemy.weapons?.some(w=>named(w.name,/^Kortsvärd$/iu)&&
+    (!enemy.currentEquipment||slots.some(slot=>slot?.kind==='weapon'&&
+      [w.equipId,w.id,w.weapon_id].some(id=>id&&String(id)===String(slot.itemId)))));
+  if(!active||parry?.item_name&&!named(parry.item_name,/^Kortsvärd$/iu))return null;
+  return side+'-weapon';
+}
+
 export function direction(a,b){
   const q=b.q-a.q,r=b.r-a.r;
   if(Math.max(Math.abs(q),Math.abs(r),Math.abs(q+r))!==1)return null;
@@ -24,7 +44,7 @@ export function outcome(row,target){
     !r.parry_decision&&!r.parry_action_id?'miss':null;
   if(r.success!==true||!['success','special','perfect'].includes(r.outcome))return null;
   if(r.parry_decision==='parried')return alive&&r.parry?.success===true&&
-    r.parry.item_kind==='shield'&&!r.damage?'parry':null;
+    ['shield','weapon'].includes(r.parry.item_kind)&&!r.damage?'parry':null;
   if(r.parry_decision==='failed'){
     if(r.parry?.success!==false)return null;
   }else if(!['declined','unavailable'].includes(r.parry_decision)||r.parry||r.parry_action_id)return null;

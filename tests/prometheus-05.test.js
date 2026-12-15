@@ -2,7 +2,7 @@ import {test} from 'vitest';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {gunzipSync} from 'node:zlib';
-import {observer,direction,outcome} from '../features/map/prometheus/events.js';
+import {observer,direction,outcome,rigLoadout} from '../features/map/prometheus/events.js';
 import {rig,SIZE} from '../features/map/prometheus/renderer.js';
 
 const dirs=[[1,0],[0,1],[-1,1],[-1,0],[0,-1],[1,-1]];
@@ -86,6 +86,8 @@ test('failed or unavailable defense, absorbed hit and contradictory messages',()
   const m=board('miss');m.actions[0].result.outcome='fumble';
   assert.equal(outcome(m.actions[0],m.actors[1]),null);
   const p=board('parry');p.actions[0].result.parry.item_kind='weapon';
+  assert.equal(outcome(p.actions[0],p.actors[1]),'parry');
+  p.actions[0].result.parry.item_kind='unrecognised';
   assert.equal(outcome(p.actions[0],p.actors[1]),null);
 });
 test('shared 3D rig, fixed hand transform, six distinct contact silhouettes',()=>{
@@ -105,7 +107,26 @@ test('shared 3D rig, fixed hand transform, six distinct contact silhouettes',()=
     for(let i=0;i<frame.length;i++)if(frame[i]>>>24===255){sum+=i;count++;}
     assert.ok(count>1000);
     centres.add(sum);
+    const left=draw('parry',1.31,angle,'left-weapon').slice();
+    assert.notDeepEqual(left,frame);
+    assert.notDeepEqual(left,draw('parry',1.31,angle,'left-shield'));
     assert.notDeepEqual(frame,draw('down',2.52,angle));
   }
   assert.equal(centres.size,6);
+});
+
+test('DEV left-hand equipment and both guard configurations bind before rotation',()=>{
+  const hero={currentEquipment:{leftHand:{kind:'weapon',itemId:'one'},rightHand:{kind:'shield'}}};
+  const guard={currentEquipment:{rightHand:{kind:'weapon',itemId:'npc-weapon-0'}},
+    weapons:[{name:'Kortsvärd',equipId:'npc-weapon-0'}]};
+  const pick=parry=>rigLoadout(hero,guard,'one',parry,()=> 'left');
+  assert.equal(pick(),'left-weapon');
+  assert.equal(pick({item_kind:'weapon',item_name:'Kortsvärd'}),'left-weapon');
+  assert.equal(pick({item_kind:'shield'}),null);
+  guard.currentEquipment.leftHand={kind:'shield'};
+  assert.equal(pick({item_kind:'shield'}),'left-shield');
+  assert.equal(pick({item_kind:'weapon',item_name:'Kortsvärd'}),'left-weapon');
+  assert.equal(pick({item_kind:'weapon',item_name:'Annat'}),null);
+  hero.currentEquipment.leftHand.itemId='other';
+  assert.equal(pick(),null);
 });

@@ -1,3 +1,4 @@
+import {rigLoadout} from './prometheus/events.js';
 import {prometheus} from './prometheus/controller.js';
 import {visualHand} from '../combat/weapon-motion-dev.js';
 import {createRoundTransition} from './round-transition.js';
@@ -546,13 +547,12 @@ export async function enterEmbeddedEncounter(){
           root:document.getElementById('combatBody'),motion:context.motion!==0&&!reduced(),
           enabled:context.presented&&!document.hidden&&context.motion!==0&&!reduced()&&!combatMovementPlan};
       },
-      compatible(actor,target,key,weapon){
-        if(combatFootprintCells(actor).length!==1||combatFootprintCells(target).length!==1)return false;
-        const id=key||combatWeaponKey(weapon),profile=combatAttackProfile(actor);
-        const right=profile.currentEquipment?.rightHand,left=profile.currentEquipment?.leftHand;
-        return !!id&&visualHand(profile,String(id))==='right'&&
-          !(left?.kind==='weapon'&&String(left.itemId)===String(id))&&
-          (!right?.kind||right.kind==='weapon'&&String(right.itemId)===String(id));
+      loadout(actor,target,key,weapon,parry){
+        if(combatFootprintCells(actor).length!==1||combatFootprintCells(target).length!==1)return null;
+        const profile=combatAttackProfile(actor),eq=profile.currentEquipment||{};
+        const item=key||combatWeaponKey(weapon)||[eq.leftHand,eq.rightHand].find(h=>h?.kind==='weapon')?.itemId;
+        if(!item)return null;
+        return rigLoadout(profile,combatAttackProfile(target),String(item),parry,visualHand);
       }
     });
     let playing,lastRound;
