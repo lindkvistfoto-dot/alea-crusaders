@@ -1,10 +1,12 @@
 import {astrid,guard,blade,direction,cells,observer,outcome} from './events.js';
+import {adaptiveQuality} from './quality.js';
 import {layer,tokens} from './layer.js';
 
 // This controller is installed only in a normal DEV encounter frame. All
 // operations are best-effort, including the synchronous calls from runtime.
 export function prometheus({view,loadout,createWorker=()=>new Worker(
-  new URL('./worker.js',import.meta.url),{type:'module',name:'PROMETHEUS 05'})}){
+  new URL('./worker.js',import.meta.url),{type:'module',name:'PROMETHEUS 06'})}){
+  const quality=adaptiveQuality();
   let observe=observer(),worker,ready,disabled,canvas,ctx,rest;
   let legacy,warming,playing,request,serial=0,inFlight=false,buffer;
   function cancel(){
@@ -21,6 +23,9 @@ export function prometheus({view,loadout,createWorker=()=>new Worker(
     return (...args)=>{try{return fn(...args);}catch{fail();return false;}};
   }
   function put(bytes){
+    // Change the drawing buffer, never the SVG footprint or camera.
+    const width=Math.sqrt(bytes.byteLength/4);
+    if(canvas.width!==width)canvas.width=canvas.height=width;
     ctx.putImageData(new ImageData(new Uint8ClampedArray(bytes),canvas.width),0,0);
   }
   function prepare(kit){
@@ -38,11 +43,16 @@ export function prometheus({view,loadout,createWorker=()=>new Worker(
         canvas.width=canvas.height=data.size;
         ctx=canvas.getContext('2d');
         if(!ctx)return fail();
+        quality.warm(data.samples);
         rest=data.rest;ready=true;return;
       }
       inFlight=false;buffer=data.buffer;
       if(!playing||playing.id!==data.id)return;
-      if(!valid()||performance.now()-playing.sent>450)return cancel();
+      if(!valid())return cancel();
+      const elapsed=performance.now()-playing.sent;
+      quality.sample(data.render,elapsed,playing.gap);
+      playing.gap=0;
+      if(elapsed>450)return cancel();
       put(buffer);playing.t=data.t;playing.layer.position(data.t);
     });
     current.postMessage({warm:kit});
@@ -77,10 +87,16 @@ export function prometheus({view,loadout,createWorker=()=>new Worker(
     if(!valid())return cancel();
     const p=playing,t=(now-p.start)*.00165;
     if(t>=(p.kind==='down'?3.82:3.14))return cancel();
+    p.gap=Math.max(p.gap,now-p.last);
+    p.last=now;
     if(inFlight&&now-p.sent>480)return fail();
-    if(!inFlight&&now-p.sent>=1000/30){
+    if(!inFlight&&now+1>=p.due){
+      // A delayed worker may skip a sample. Preserve the contact pose once
+      // without changing the clock or queuing the missed frames.
+      const at=(p.kind==='parry'||p.kind==='down')&&p.t<1.30&&t>1.47&&t<1.75?1.34:t;
+      p.due=Math.max(now,p.due)+1000/30;
       p.sent=performance.now();inFlight=true;
-      worker.postMessage({kind:p.kind,t,angle:p.angle,kit:p.kit,id:p.id,buffer},buffer?[buffer]:[]);
+      worker.postMessage({kind:p.kind,t:at,width:quality.width,angle:p.angle,kit:p.kit,id:p.id,buffer},buffer?[buffer]:[]);
       buffer=null;
     }
     request=requestAnimationFrame(tick);
@@ -98,9 +114,10 @@ export function prometheus({view,loadout,createWorker=()=>new Worker(
     const kit=loadout(cue.a,cue.b,cue.row.result.weapon_key,null,cue.row.result.parry);
     if(!kit||kit.split('-')[0]!==warming.split('-')[0])return;
     const i=(Math.round((cue.angle+Math.PI/2)*3/Math.PI)+6)%6;
+    quality.begin();
     put(rest[kit][i]);
     const now=performance.now();
-    playing={...cue,kit,id:++serial,start:now,t:0,sent:now,action:cue.row.id,round:cue.row.round_number,
+    playing={...cue,kit,id:++serial,start:now,t:0,sent:now,last:now,due:now+28,gap:0,action:cue.row.id,round:cue.row.round_number,
       fight:cue.row.combat_id,resolution:cue.row.result.resolution_id};
     rebind();
     if(playing)request=requestAnimationFrame(tick);
@@ -116,5 +133,5 @@ export function prometheus({view,loadout,createWorker=()=>new Worker(
     legacy=match?null:action?.id;
     return match;
   }
-  return {confirmed:safe(confirmed),redraw:safe(rebind),handles:safe(handles),stop:safe(stop)};
+  return {stats:quality.snapshot,confirmed:safe(confirmed),redraw:safe(rebind),handles:safe(handles),stop:safe(stop)};
 }

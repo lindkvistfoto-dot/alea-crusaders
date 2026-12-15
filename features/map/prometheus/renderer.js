@@ -1,7 +1,8 @@
-// PROMETHEUS 05. 04 rig, 58 rigid joints, 40 Hz rotation / position / axial length.
+// PROMETHEUS 06. Original shells, 05 motion, 58 rigid joints, 40 Hz rotation / position / axial length.
 // One small z-buffer for the two figures. No map texture, DOM, WebGL or timer.
-export const SIZE=352;
-const tone=v=>Math.min(255,v/(.95+v*.00094));
+import {widths} from './quality.js';
+export const SIZE=widths[2];
+const tone=v=>v<190?v:255-4225/(v-125);
 const K=['parry','down','hit','miss'];
 const clamp=(v,l=0,h=1)=>Math.max(l,Math.min(h,v));
 const ease=x=>(x=clamp(x),x*x*(3-2*x));
@@ -37,15 +38,14 @@ export function rig(bytes){
    }
    mesh[i*10+9]=vertices.getUint8(i*14+13)/128;
  }
- const pos=new Float32Array(nv*6);
- const light=new Float32Array(nv*3);
- const depth=new Float32Array(SIZE**2);
- const shadow=new Float32Array(SIZE**2);
- const pixels=new Uint32Array(SIZE**2);
- let ca,sa;
- return draw;
 
- function draw(k,raw,angle,kit='right-shield'){
+ const models=[simplify(mesh,parts,faces,17),simplify(mesh,parts,faces,34),{mesh,parts,faces}];
+ const scratch=new Float32Array(nv*6);
+ const pixels=new Uint32Array(SIZE*SIZE),depth=new Float32Array(SIZE*SIZE);
+ const D=112,shade=new Float32Array(D*D),cover=new Float32Array(D*D),tmp=new Float32Array(D*D);
+ let ca,sa,side,guardSide;
+ return draw;
+ function draw(k,raw,angle,kit='right-shield',width=SIZE){
    ca=Math.cos(angle);sa=Math.sin(angle);
    const block=k==='parry'||k==='down';
    let t=raw;
@@ -60,100 +60,190 @@ export function rig(bytes){
      mat[i+14]*=1-fade;
      for(let n=0;n<12;n++)mat[i+n]*=1-.999*fade;
    }
-   // The chirality is fixed for the take, before world rotation and lighting.
-   // Slot 45 shares the guard's animated hand origin, including during the fall.
-   const side=kit.startsWith('left-')?-1:1,armed=kit.endsWith('-weapon');
-   if(armed){
+
+   // Choose the bind pose once in model space. Bearings never change hands.
+   side=kit.startsWith('left-')?-1:1;
+   const armed=kit.endsWith('-weapon'),dual=kit.endsWith('-dual');
+   guardSide=armed?side:-side;
+   // At rest use the original crown, head angle and wrist silhouette. Blend
+   // the two linked tracks identically before the animated weight transfer.
+   const rest=1-ease((t-.05)/.66)+ease((t-2.37)/.71);
+   for(const joint of [28,31])rotateZ(joint,-.46*rest);
+   const tilt=-.75*(1-(k==='down'?ease((t-1.42)/.92):0));
+   for(let i=42*16;i<42*16+3;i++){
+     const y=mat[i+4],z=mat[i+8];
+     mat[i+4]=y*Math.cos(tilt)+z*Math.sin(tilt);
+     mat[i+8]=z*Math.cos(tilt)-y*Math.sin(tilt);
+   }
+   if(!armed){
+     // Lift the carved face of the guard's disc into the key light.
+     const i=44*16;
+     const a=.23*rest,co=Math.cos(a),si=Math.sin(a);
+     for(const j of [i,i+4,i+8]){
+       const y=mat[j+1],z=mat[j+2];
+       mat[j+1]=y*co+z*si;mat[j+2]=-y*si+z*co;
+     }
+   }
+   if(!armed&&block){
+     // Turn the full chain around the shoulder, then pivot the disc about
+     // the hand. Both segment lengths and the palm offset stay fixed.
+     const reach=ease((t-.85)/.43)*(1-ease((t-1.355)/(k==='down' ? .12 : .49)));
+     for(const j of [49,50,51,44])pivot(j,49,-.18*reach);
+     pivot(44,51,-1.21*reach);
+   }
+   if(armed||dual){
      const reach=ease((t-.75)/.50)*(1-ease((t-1.54)/.84));
      const fall=k==='down'?ease((t-1.46)/.77):0;
-     const turn=-1.24+reach*1.52;
-     const pitch=(.53-.29*reach)*(1-fall);
+     const turn=dual?(-3.29+.48*reach):-1.24+reach*1.52;
+     const pitch=(dual ? .20+.48*reach : .53-.29*reach)*(1-fall);
      const c=Math.cos(turn),s=Math.sin(turn),h=Math.cos(pitch),z=Math.sin(pitch);
      const scale=1-.999*fade;
      const prop=[-s,c,0,0,-c*z,-s*z,h,0,c*h,s*h,z,0];
      for(let i=0;i<12;i++)mat[45*16+i]=prop[i]*scale;
-     for(let i=12;i<15;i++)mat[45*16+i]=mat[51*16+i];
+     for(let i=12;i<15;i++)mat[45*16+i]=mat[(dual?57:51)*16+i];
    }
    const [x,y,contact]=block?[.346,.524,1.30]:[.126,.529,1.343];
    const pulse=k!=='miss'&&t>=contact?Math.exp(-(t-contact)*23)*(block?1.16:.31):0;
-   return paint(side,armed,side*x*ca-y*sa,side*x*sa+y*ca,pulse,fade);
+   const level=width===SIZE?2:width===widths[1]?1:0;
+   return paint(models[level],widths[level],armed,dual,side*x*ca-y*sa,side*x*sa+y*ca,pulse,fade);
  }
-function pose(k,t){
- const ff=clamp(t*40,0,127.9999),ix=Math.floor(ff),f=ff-ix,step=58*8,offset=(K.indexOf(k)*129+ix)*step;
- for(let j=0;j<58;j++){
-   let p=offset+j*8,q=p+step,d=j*16;
-   let b=move[p]*move[q]+move[p+1]*move[q+1]+move[p+2]*move[q+2]+move[p+3]*move[q+3]<0?-f:f;
-   let x=move[p]*(1-f)+move[q]*b,y=move[p+1]*(1-f)+move[q+1]*b,z=move[p+2]*(1-f)+move[q+2]*b,w=move[p+3]*(1-f)+move[q+3]*b;
-   let v=2/(x*x+y*y+z*z+w*w),l=((1-f)*move[p+7]+move[q+7]*f)/8192;
-   mat[d]=1-v*(y*y+z*z);mat[d+1]=v*(x*y+w*z);mat[d+2]=v*(x*z-w*y);mat[d+3]=0;
-   mat[d+4]=v*(x*y-w*z);mat[d+5]=1-v*(x*x+z*z);mat[d+6]=v*(y*z+w*x);mat[d+7]=0;
-   mat[d+8]=l*v*(x*z+w*y);mat[d+9]=l*v*(y*z-w*x);mat[d+10]=l*(1-v*(x*x+y*y));mat[d+11]=0;
-   for(let a=0;a<3;a++)mat[d+12+a]=(move[p+4+a]*(1-f)+move[q+4+a]*f)/8192;
-   mat[d+15]=1;
+ function pose(k,t){
+  const ff=clamp(t*40,0,127.9999),ix=Math.floor(ff),f=ff-ix,step=58*8,offset=(K.indexOf(k)*129+ix)*step;
+  for(let j=0;j<58;j++){
+    let p=offset+j*8,q=p+step,d=j*16;
+    let b=move[p]*move[q]+move[p+1]*move[q+1]+move[p+2]*move[q+2]+move[p+3]*move[q+3]<0?-f:f;
+    let x=move[p]*(1-f)+move[q]*b,y=move[p+1]*(1-f)+move[q+1]*b,z=move[p+2]*(1-f)+move[q+2]*b,w=move[p+3]*(1-f)+move[q+3]*b;
+    let v=2/(x*x+y*y+z*z+w*w),l=((1-f)*move[p+7]+move[q+7]*f)/8192;
+    mat[d]=1-v*(y*y+z*z);mat[d+1]=v*(x*y+w*z);mat[d+2]=v*(x*z-w*y);mat[d+3]=0;
+    mat[d+4]=v*(x*y-w*z);mat[d+5]=1-v*(x*x+z*z);mat[d+6]=v*(y*z+w*x);mat[d+7]=0;
+    mat[d+8]=l*v*(x*z+w*y);mat[d+9]=l*v*(y*z-w*x);mat[d+10]=l*(1-v*(x*x+y*y));mat[d+11]=0;
+    for(let a=0;a<3;a++)mat[d+12+a]=(move[p+4+a]*(1-f)+move[q+4+a]*f)/8192;
+    mat[d+15]=1;
+  }
  }
-}
 
- // Joint-space normals, orthographic camera 80 degrees above the board. The
- // second projection uses the same geometry to cast a directional shadow.
- function paint(side,armed,fx,fy,flash,fade){
-   const half=SIZE/2,unit=SIZE/5;
-   for(let i=0;i<nv;i++){
+ function pivot(joint,origin,angle){
+   const p=joint*16+12,o=origin*16+12;
+   const x=mat[p]-mat[o],y=mat[p+1]-mat[o+1];
+   mat[p]=mat[o]+x*Math.cos(angle)-y*Math.sin(angle);
+   mat[p+1]=mat[o+1]+x*Math.sin(angle)+y*Math.cos(angle);
+   rotateZ(joint,angle);
+ }
+
+ function rotateZ(joint,angle){
+   const c=Math.cos(angle),s=Math.sin(angle);
+   for(let i=joint*16;i<joint*16+12;i+=4){
+     const x=mat[i],y=mat[i+1];
+     mat[i]=x*c-y*s;mat[i+1]=y*c+x*s;
+   }
+ }
+
+ // A low-resolution ground plane keeps soft contact shadows even in the
+ // lightest mode. No map data is ever transferred to the worker.
+ function contact(joint,radius,strength){
+   const d=joint*16+12,x=mat[d]*(joint<40?side:guardSide),y=mat[d+1];
+   const u=D*(.5+(ca*x-sa*y)/5),v=D*(.5-(sa*x+ca*y)/5);
+   const r=D*radius/5;
+   for(let j=Math.max(0,Math.floor(v-r));j<=Math.min(D-1,v+r);j++){
+     for(let i=Math.max(0,Math.floor(u-r));i<=Math.min(D-1,u+r);i++){
+       const q=Math.max(0,1-((u-i)**2+(v-j)**2)/(r*r)),p=j*D+i;
+       cover[p]=1-(1-cover[p])*(1-q*q*strength);
+     }
+   }
+ }
+
+ function ground(n,fade){
+   for(let p=D;p<D*D-D;p++)tmp[p]=.25*(cover[p-1]+cover[p+1])+.5*cover[p];
+   for(let p=D;p<D*D-D;p++)cover[p]=.25*(tmp[p-D]+tmp[p+D])+.5*tmp[p];
+   contact(0,.75,.73);contact(18,.27,.87);contact(23,.27,.87);
+   if(fade<1){
+     contact(40,.78,.70*(1-fade));contact(48,.265,.88*(1-fade));contact(54,.265,.88*(1-fade));
+     if(mat[42*16+14]<.6)contact(42,.38,.63*(1-fade));
+   }
+   const scale=(D-1)/n;
+   for(let y=0;y<n;y++){
+     const Y=y*scale,j=Y|0,b=Y-j;
+     for(let x=0;x<n;x++){
+       const X=x*scale,i=X|0,a=X-i,k=j*D+i;
+       const alpha=(1-b)*(cover[k]+a*(cover[k+1]-cover[k]))+
+                    b*(cover[k+D]+a*(cover[k+D+1]-cover[k+D]));
+       pixels[y*n+x]=alpha>.002?((alpha*248)<<24)|0x070405:0;
+     }
+   }
+ }
+
+ function paint(model,n,armed,dual,fx,fy,flash,fade){
+   const {mesh,parts,faces}=model;
+   const unit=n/5,half=n/2,pt=scratch;
+   shade.fill(-2);cover.fill(0);
+   for(let i=0;i<parts.length;i++){
      const joint=parts[i],d=joint*16,v=i*10,u=i*6;
-     if(joint===(armed?44:45)||joint>=40&&fade===1){
-       pos[u]=pos[u+3]=-100;
+     if(joint===44&&armed||joint===45&&!armed&&!dual||joint>=40&&fade===1){
+       pt[u]=-100;
        continue;
      }
+     const sign=joint<40?side:guardSide;
      const x=mesh[v],y=mesh[v+1],z=mesh[v+2];
-     const a=mat[d]*x+mat[d+4]*y+mat[d+8]*z+mat[d+12];
+     const a=sign*(mat[d]*x+mat[d+4]*y+mat[d+8]*z+mat[d+12]);
      const b=mat[d+1]*x+mat[d+5]*y+mat[d+9]*z+mat[d+13];
      const h=mat[d+2]*x+mat[d+6]*y+mat[d+10]*z+mat[d+14];
-     const X=ca*side*a-sa*b,Y=sa*side*a+ca*b;
-     pos[u]=half+unit*X;
-     pos[u+1]=half-unit*(Y+h*.17632698);
-     pos[u+2]=h;
-     pos[u+3]=half+unit*(X+.52*h);
-     pos[u+4]=half-unit*(Y-.30*h);
-     pos[u+5]=h;
+     const X=ca*a-sa*b,Y=sa*a+ca*b;
+     pt[u]=half+unit*X;
+     pt[u+1]=half-unit*(Y+h*.17632698);
+     pt[u+2]=h;
+     const sx=(D*(.5+(X+.55*h)/5))|0,sy=(D*(.5-(Y-.49*h)/5))|0;
+     if(sx>0&&sy>0&&sx<D-1&&sy<D-1){
+       const p=sx+sy*D;
+       if(h>shade[p])shade[p]=h;
+       const opacity=.42*(joint<40 ? 1 : 1-fade);
+       if(cover[p]<opacity){
+         for(let q=p-D;q<=p+D;q+=D){
+           cover[q]=Math.max(cover[q],opacity);
+           cover[q+1]=Math.max(cover[q+1],opacity*.76);
+           cover[q-1]=Math.max(cover[q-1],opacity*.76);
+         }
+       }
+     }
      const nx=mesh[v+3],ny=mesh[v+4];
      const nz=mesh[v+5]/Math.max(.000001,mat[d+8]**2+mat[d+9]**2+mat[d+10]**2);
-     const A=mat[d]*nx+mat[d+4]*ny+mat[d+8]*nz;
+     const A=sign*(mat[d]*nx+mat[d+4]*ny+mat[d+8]*nz);
      const B=mat[d+1]*nx+mat[d+5]*ny+mat[d+9]*nz;
      const C=mat[d+2]*nx+mat[d+6]*ny+mat[d+10]*nz;
      const l=1/Math.sqrt(A*A+B*B+C*C+.000001);
-     const F=(ca*side*A-sa*B)*l,G=(sa*side*A+ca*B)*l,H=C*l;
+     const F=(ca*A-sa*B)*l,G=(sa*A+ca*B)*l,H=C*l;
      const metal=mesh[v+9];
-     const lit=Math.max(0,(-.52*F+.30*G+H)*.857);
-     const specBase=Math.max(0,-.232*F+.046*G+.971*H);
-     const fourth=specBase*specBase*specBase*specBase;
-     const spec=fourth*fourth*fourth*fourth*fourth*fourth*(.32+metal);
-     const rimBase=Math.max(0,.35*F-.85*G+.39*H);
+
+     // Warm key from the upper left and a restrained cool edge opposite.
+     const lit=Math.max(0,-.496*F+.471*G+.73*H);
+     const rimBase=Math.max(0,.83*F+.42*G+.35*H);
      const rim=rimBase*rimBase*rimBase*rimBase;
-     const glint=flash>.02?flash*Math.max(0,1-1.6*((X-fx)**2+(Y-fy)**2)):0;
-     const shine=spec*141+glint*98;
-     const base=.49+lit*.83;
-     light[i*3]=mesh[v+6]*(base+.03)+shine+rim*37;
-     light[i*3+1]=mesh[v+7]*(base+.04-lit*.10)+shine*.92+rim*73;
-     light[i*3+2]=mesh[v+8]*(base+.20-lit*.29)+shine*.72+rim*108;
+     const specBase=Math.max(0,-.274*F+.167*G+.947*H);
+     const fourth=specBase*specBase*specBase*specBase;
+     const spec=fourth*fourth*fourth*fourth*fourth*fourth*fourth;
+     const flashLight=flash>.02?flash*Math.max(0,1-3*((X-fx)**2+(Y-fy)**2)):0;
+     const shine=spec*(61+metal*151)+flashLight*38;
+     const base=(joint===44 ? .34 : .204)+.785*lit+.074*Math.max(H,0);
+     const edge=rim*(.25+.75*metal);
+     pt[u+3]=mesh[v+6]*(base+.012)+shine+edge*62;
+     pt[u+4]=mesh[v+7]*(base+.028-.08*lit)+shine*.92+edge*74;
+     pt[u+5]=mesh[v+8]*(base+.06-.18*lit)+shine*.82+edge*108;
    }
-   shadow.fill(-1);depth.fill(-1);pixels.fill(0);
-   raster(3,shadow);
-   for(let i=0;i<pixels.length;i++)if(shadow[i]>0)pixels[i]=0x90090408;
-   raster(0,depth);
-   return pixels;
+   ground(n,fade);depth.fill(-1,0,n*n);
+   raster(faces,n);
+   return pixels.subarray(0,n*n);
  }
 
- // Screen-space barycentric interpolation. Both windings occur on the braids,
- // shield and cloth. Occlusion is resolved per pixel, never by actor sort order.
- function raster(offset,zbuf){
-   for(let p=0;p<ni;p+=3){
-     const u=faces[p]*6+offset,v=faces[p+1]*6+offset,w=faces[p+2]*6+offset;
-     const ax=pos[u],bx=pos[v],cx=pos[w];
+ function raster(faces,n){
+   const pt=scratch,scale=D/n;
+   for(let p=0;p<faces.length;p+=3){
+     const u=faces[p]*6,v=faces[p+1]*6,w=faces[p+2]*6;
+     const ax=pt[u],bx=pt[v],cx=pt[w];
      const left=Math.max(0,Math.ceil(Math.min(ax,bx,cx)));
-     const right=Math.min(SIZE-1,Math.floor(Math.max(ax,bx,cx)));
+     const right=Math.min(n-1,Math.floor(Math.max(ax,bx,cx)));
      if(left>right)continue;
-     const ay=pos[u+1],by=pos[v+1],cy=pos[w+1];
+     const ay=pt[u+1],by=pt[v+1],cy=pt[w+1];
      const top=Math.max(0,Math.ceil(Math.min(ay,by,cy)));
-     const bottom=Math.min(SIZE-1,Math.floor(Math.max(ay,by,cy)));
+     const bottom=Math.min(n-1,Math.floor(Math.max(ay,by,cy)));
      if(top>bottom)continue;
      const dx=bx-ax,dy=by-ay,ex=cx-ax,ey=cy-ay;
      const det=dx*ey-dy*ex;
@@ -163,18 +253,47 @@ function pose(k,t){
        if(b<0||b>1)continue;
        const c=((y-ay)*dx-(x-ax)*dy)/det,a=1-b-c;
        if(c<0||a<0)continue;
-       const z=a*pos[u+2]+b*pos[v+2]+c*pos[w+2],i=y*SIZE+x;
-       if(z<=zbuf[i])continue;
-       zbuf[i]=z;
-       if(offset)continue;
-       const k=u/2,m=v/2,n=w/2;
-       const cast=Math.round(x+z*SIZE*.104)+SIZE*Math.round(y+z*SIZE*.0952654);
-       const shade=shadow[cast]>z+.034 ? .65 : 1;
-       const red=shade*(a*light[k]+b*light[m]+c*light[n]);
-       const green=shade*(a*light[k+1]+b*light[m+1]+c*light[n+1]);
-       const blue=shade*(a*light[k+2]+b*light[m+2]+c*light[n+2]);
+       const z=a*pt[u+2]+b*pt[v+2]+c*pt[w+2],i=y*n+x;
+       if(z<=depth[i])continue;
+       depth[i]=z;
+       const cast=((x*scale+z*(.55*D/5))|0)+D*((y*scale+z*(.666327*D/5))|0);
+       const occlusion=shade[cast]>z+.095 ? .61 : 1;
+       const light=occlusion*(.69+.31*Math.min(1,z*2.7));
+       const red=light*(a*pt[u+3]+b*pt[v+3]+c*pt[w+3]);
+       const green=light*(a*pt[u+4]+b*pt[v+4]+c*pt[w+4]);
+       const blue=light*(a*pt[u+5]+b*pt[v+5]+c*pt[w+5]);
        pixels[i]=0xff000000|tone(red)|tone(green)<<8|tone(blue)<<16;
      }
    }
  }
+}
+
+// Build the two cheaper meshes once, preserving joints and material seams.
+// Only indices, vertices and image resolution change, never the sampled pose.
+function simplify(mesh,parts,faces,density){
+ const source=new Map(),vertices=new Float32Array(mesh.length);
+ const joints=new Uint8Array(parts.length),index=new Uint16Array(parts.length);
+ const count=new Uint16Array(parts.length);
+ for(let i=0;i<parts.length;i++){
+   const off=i*10,joint=parts[i];
+   const cells=joint===28||joint===45?density*4:joint===5||joint===34||joint===44?density*1.35:density;
+   let key=joint;
+   for(let a=0;a<3;a++)key=key*256+128+Math.round(mesh[off+a]*cells);
+   for(let a=6;a<9;a++)key=key*8+Math.round(mesh[off+a]/64);
+   let v=source.get(key);
+   if(v===undefined){
+     v=source.size;source.set(key,v);joints[v]=joint;
+   }
+   index[i]=v;count[v]++;
+   for(let a=0;a<10;a++)vertices[v*10+a]+=mesh[off+a];
+ }
+ for(let i=0;i<source.size;i++)for(let a=0;a<10;a++)vertices[i*10+a]/=count[i];
+ const tris=new Uint16Array(faces.length);
+ let length=0;
+ for(let p=0;p<faces.length;p+=3){
+   const u=index[faces[p]],v=index[faces[p+1]],w=index[faces[p+2]];
+   if(u===v||v===w||w===u)continue;
+   tris[length++]=u;tris[length++]=v;tris[length++]=w;
+ }
+ return {mesh:vertices.slice(0,source.size*10),parts:joints.slice(0,source.size),faces:tris.slice(0,length)};
 }

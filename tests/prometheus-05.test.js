@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 import {gunzipSync} from 'node:zlib';
 import {observer,direction,outcome,rigLoadout} from '../features/map/prometheus/events.js';
 import {rig,SIZE} from '../features/map/prometheus/renderer.js';
+import {adaptiveQuality,widths} from '../features/map/prometheus/quality.js';
 
 const dirs=[[1,0],[0,1],[-1,1],[-1,0],[0,-1],[1,-1]];
 function board(kind='miss',dir=0){
@@ -124,9 +125,62 @@ test('DEV left-hand equipment and both guard configurations bind before rotation
   assert.equal(pick({item_kind:'weapon',item_name:'Kortsvärd'}),'left-weapon');
   assert.equal(pick({item_kind:'shield'}),null);
   guard.currentEquipment.leftHand={kind:'shield'};
-  assert.equal(pick({item_kind:'shield'}),'left-shield');
+  assert.equal(pick({item_kind:'shield'}),'left-dual');
   assert.equal(pick({item_kind:'weapon',item_name:'Kortsvärd'}),'left-weapon');
   assert.equal(pick({item_kind:'weapon',item_name:'Annat'}),null);
   hero.currentEquipment.leftHand.itemId='other';
   assert.equal(pick(),null);
+});
+
+test('quality uses local samples, steps down under pressure, only upgrades at a cut',()=>{
+  const q=adaptiveQuality();
+  assert.equal(q.width,368);
+  q.warm([NaN,0,1]);
+  q.warm([7,100,8]);
+  q.warm([30,31,32]);
+  assert.equal(q.width,560);
+  q.sample(35,36,17);
+  q.sample(12,13,16);
+  q.sample(36,38,16);
+  q.sample(36,40,17);
+  assert.equal(q.width,560);
+  q.sample(36,38,17);
+  assert.equal(q.width,368);
+  q.sample(8,110,16);
+  assert.equal(q.width,256);
+  for(let i=0;i<23;i++)q.sample(7,8,17);
+  q.begin();
+  assert.equal(q.width,256);
+  q.sample(7,9,16);
+  assert.equal(q.width,256);
+  q.begin();
+  assert.equal(q.width,368);
+  for(let i=0;i<24;i++)q.sample(8,10,17);
+  assert.equal(q.width,368);
+  q.begin();
+  assert.equal(q.width,560);
+  q.sample(10,11,101);
+  assert.equal(q.width,368);
+  assert.equal(q.snapshot().changes,5);
+  const old=q.snapshot();
+  q.sample(NaN,1000,1);
+  assert.deepEqual(q.snapshot(),old);
+});
+
+test('three resolutions keep both actors on the same pair of hexes',()=>{
+  const data=gunzipSync(readFileSync('features/map/prometheus/astrid-05.bin'));
+  const draw=rig(data.buffer.slice(data.byteOffset,data.byteOffset+data.byteLength));
+  for(const kind of ['miss','hit','parry','down']){
+    const centres=widths.map(width=>{
+      const pixels=draw(kind,1.31,Math.PI/2,'left-dual',width);
+      assert.equal(pixels.length,width**2);
+      let count=0,x=0,y=0;
+      for(let i=0;i<pixels.length;i++)if(pixels[i]>>>24===255){
+        count++;x+=i%width;y+=Math.floor(i/width);
+      }
+      assert.ok(count>width*width*.015);
+      return [x/count/width,y/count/width];
+    });
+    for(const [x,y] of centres)assert.ok(Math.hypot(x-centres[2][0],y-centres[2][1])<.025);
+  }
 });

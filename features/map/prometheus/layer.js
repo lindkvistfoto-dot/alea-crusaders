@@ -15,6 +15,15 @@ export function tokens(root,a,b){
   return {map,from,to,x,y,u,v,r};
 }
 
+function hex(x,y,r){
+  let path='';
+  for(let i=0;i<6;i++){
+    const a=i*Math.PI/3;
+    path+=(i?'L':'M')+(x+r*Math.sin(a))+' '+(y-r*Math.cos(a));
+  }
+  return path+'Z';
+}
+
 // Hide only the artwork. Both original hit areas, the camera, indicators and
 // the active-turn halo remain owned by the map. Rebind after an SVG redraw.
 export function layer({map,from,to,x,y,u,v,r},canvas,kind){
@@ -27,20 +36,27 @@ export function layer({map,from,to,x,y,u,v,r},canvas,kind){
   fo.style.pointerEvents=ring.style.pointerEvents='none';
   canvas.style.cssText='width:100%;height:100%;display:block;pointer-events:none';
   fo.append(canvas);
+  const cells=svg('g');
+  cells.style.pointerEvents='none';
+  cells.setAttribute('aria-hidden','true');
+  for(const [a,b,color] of [[x,y,'#6ddea5'],[u,v,'#f26944']]){
+    const cell=svg('path');
+    cell.setAttribute('d',hex(a,b,r*.975));
+    cell.setAttribute('fill',color);cell.setAttribute('fill-opacity','.08');
+    cell.setAttribute('stroke',color);cell.setAttribute('stroke-opacity','.85');
+    cell.setAttribute('stroke-width',r*.017);
+    cells.append(cell);
+  }
+  map.append(cells);
   if(kind==='down'){
-    let path='';
-    for(let i=0;i<6;i++){
-      const a=i*Math.PI/3;
-      path+=(i?'L':'M')+(u+r*Math.sin(a))+' '+(v-r*Math.cos(a));
-    }
-    ring.setAttribute('d',path+'Z');ring.setAttribute('pathLength','6');
+    ring.setAttribute('d',hex(u,v,r));ring.setAttribute('pathLength','6');
     ring.setAttribute('stroke','#ffdb95');ring.setAttribute('stroke-width',r*.032);
     ring.setAttribute('fill','none');ring.style.opacity='0';
     map.append(ring);
   }
   map.append(fo);
   const remove=()=>{
-    fo.remove();ring.remove();
+    fo.remove();ring.remove();cells.remove();
     from.style.opacity=saved[0];to.style.opacity=saved[1];
     if(saved[2]==null)to.removeAttribute('transform');
     else to.setAttribute('transform',saved[2]);
@@ -49,7 +65,7 @@ export function layer({map,from,to,x,y,u,v,r},canvas,kind){
     const end=kind==='down'?3.82:3.14;
     const final=ease((t-end+.19)/.19);
     from.style.opacity=String(final);
-    fo.style.opacity=String(1-final);
+    cells.style.opacity=fo.style.opacity=String(1-final);
     if(kind!=='down'||t<2.61){
       to.style.opacity=String(kind==='down'?0:final);
       return;

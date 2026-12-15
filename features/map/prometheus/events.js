@@ -20,11 +20,11 @@ export function rigLoadout(hero,enemy,key,parry,visualHand){
   const shield=slots.some(slot=>slot?.kind==='shield')||
     (!enemy.currentEquipment&&enemy.shields?.length>0);
   const prop=parry?.item_kind||(shield?'shield':'weapon');
-  if(prop==='shield')return shield?side+'-shield':null;
-  if(prop!=='weapon')return null;
   const active=enemy.weapons?.some(w=>named(w.name,/^Kortsvärd$/iu)&&
     (!enemy.currentEquipment||slots.some(slot=>slot?.kind==='weapon'&&
       [w.equipId,w.id,w.weapon_id].some(id=>id&&String(id)===String(slot.itemId)))));
+  if(prop==='shield')return shield?side+(active?'-dual':'-shield'):null;
+  if(prop!=='weapon')return null;
   if(!active||parry?.item_name&&!named(parry.item_name,/^Kortsvärd$/iu))return null;
   return side+'-weapon';
 }
