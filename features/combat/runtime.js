@@ -3483,7 +3483,13 @@ async function loadActiveCombat(combatId=null,{preserveSelectedTarget=false,atta
    rows=await dbJson('combat_instances?campaign_id=eq.'+encodeURIComponent(centralCampaignId)+'&status=eq.completed&select=*&order=updated_at.desc&limit=1');
   }
   if(retain&&rows?.[0]?.id!==combatId)clearBoard();
-  activeCombat=rows?.[0]||null;
+  const nextFight=rows?.[0]||null;
+  if(nextFight?.settings?.place_undo_version&&combatCanManage()){
+   const cached=activeCombat?.id===nextFight.id&&activeCombat.settings?.place_undo_version===nextFight.settings.place_undo_version;
+   const undo=cached?activeCombat.settings:await dbJson('rpc/read_place_undo',{method:'POST',body:JSON.stringify({p_fight:nextFight.id})});
+   for(const key of ['turn_undo_current','turn_undo_last'])if(undo&&key in undo)nextFight.settings[key]=undo[key];
+  }
+  activeCombat=nextFight;
   if(activeCombat){
    const activeSceneId=combatActiveSceneId();
    if(activeSceneId&&!combatSceneFromId(combatSelectedSceneId)&&combatSceneFromId(activeSceneId))combatSelectedSceneId=activeSceneId;
@@ -3606,6 +3612,7 @@ async function openCombat(){
  combatStartPlayerSync()
 }
 function closeCombat(){
+ globalThis.aleaDefeatCoin?.clear();
  combatStopPlayerSync();
  combatHideInitiativeLegend();
  combatClearDiceTag();
@@ -5964,6 +5971,8 @@ function renderCombatMap(){
   return{c,isPlanning,cell:centroid,footprint,points}
  }).sort((a,b)=>a.cell.y-b.cell.y);
  globalThis.aleaEncounterLights?.(tokenRows,g.xPitch);
+ const defeat=globalThis.aleaDefeatCoin;
+ const defeats=defeat?.begin(activeCombat,mapActors,gm);
  const tokens=tokenRows.map(({c,isPlanning,cell,footprint,points})=>{
   const side=c.side==='enemies'?'enemy':c.source_type==='npc'?'neutral':c.side==='heroes'?'hero':'neutral',selected=combatSelectedTargetId===c.id?' selected':'',turn=combatIsActiveTurn(c)?' active-turn':'';
   const attack=attackTargets.get(String(c.id)),targetClass=attack?' attack-target':'',planningClass=isPlanning?' movement-planning':'',defeated=c.status==='dead';
@@ -5981,6 +5990,21 @@ function renderCombatMap(){
    visual=window.aleaCombatPaperDollMap.render(visual,c,cell,g,selected+turn+targetClass+planningClass);
   else if(typeof window!=='undefined'&&window.aleaAstridPaperDoll)
    visual=window.aleaAstridPaperDoll.render(visual,c,cell,g,selected+turn+targetClass+planningClass);
+  if(defeated&&defeat&&footprint.length===1){
+   const effect=defeat,elapsed=defeats?.get(c.id),at=(q,r)=>byCoord.get(q+','+r);
+   let figure='',wave='';
+   if(elapsed!=null){
+    const original={...c,status:'active'};
+    const classic=combatPlayerMiniatureSvg(original,cell,g)||
+      '<circle class="combat-token enemy" cx="'+cell.x+'" cy="'+cell.y+'" r="'+(g.size*.48)+'"/>';
+    figure=globalThis.aleaCombatPaperDollMap?.render(classic,original,cell,g)||classic;
+    wave=effect.rings(Number(c.q),Number(c.r),at,g).map((cells,ring)=>cells.map(p=>
+      '<polygon class="defeat-coin-wave" data-ring="'+ring+'" points="'+combatHexPoints(p.x,p.y,g.size*.96)+'"/>'
+    ).join('')).join('');
+   }
+   const coin=effect.marker(c,cell,g.size,elapsed,figure,wave);
+   if(coin)visual='<circle class="combat-token defeated combat-defeated-hit'+selected+'" cx="'+cell.x+'" cy="'+cell.y+'" r="'+(g.size*.52)+'"></circle>'+coin;
+  }
   if(readability&&c.state?.summon_template_key==='eldsalamander_frammanad'){
    visual=points.map(p=>'<polygon fill="transparent" points="'+combatHexPoints(p.x,p.y,g.size*.96)+'"/>').join('')+visual;
   }
@@ -8610,6 +8634,7 @@ function renderCombat(){
   renderCombatScenePreview(scene);return
  }
  if(!activeCombat){
+  globalThis.aleaDefeatCoin?.clear();
   globalThis.aleaEld?.clear();
   if(sub)sub.textContent='Ingen aktiv strid';
   combatantDetailCombatantId=null;
@@ -8618,6 +8643,7 @@ function renderCombat(){
  }
  if(sub)sub.textContent=activeCombat.name||'Aktiv strid';
  if(activeCombat.status==='completed'){
+  globalThis.aleaDefeatCoin?.clear();
   globalThis.aleaEld?.clear();
   const returnToAdventure=typeof window.aleaCloseEncounterReport==='function';
   const closeLabel=returnToAdventure?'Tillbaka till utforskning':'Stäng stridsvyn';

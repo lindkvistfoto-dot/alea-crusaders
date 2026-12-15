@@ -1,0 +1,15 @@
+{
+  "schema": "olympia-image-promotion/v1",
+  "images": [
+    {
+      "asset_key": "arcane-nedkampad-skull-coin-v1",
+      "webp_path": "hermes/system-asset/arcane-nedkampad-skull-coin-v1/876b9efc02cc710c72a325e96317b472fb20391bfe6839f87feeb2a792570d06.webp",
+      "webp_sha256": "876b9efc02cc710c72a325e96317b472fb20391bfe6839f87feeb2a792570d06",
+      "webp_bytes": 324698,
+      "width": 1254,
+      "height": 1254,
+      "alpha": true,
+      "target_kind": "system"
+    }
+  ]
+}

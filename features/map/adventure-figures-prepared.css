@@ -177,6 +177,12 @@ html.adventure-encounter-document body {overflow:clip;min-height:0}
 #mapPage .adventure-camera-dock {box-sizing:border-box;padding:.35rem 0 .45rem}
 #mapPage .adventure-camera-tools {justify-content:center;align-items:center;margin:0}
 #mapPage .encounter-active .adventure-camera-dock {position:relative;z-index:5}
+@media (min-width:1024px) {
+  #mapPage .encounter-active:has(> .adventure-encounter-frame[data-defense]:not([hidden])) .adventure-camera-dock {
+    visibility:hidden;
+    pointer-events:none;
+  }
+}
 #mapPage .adventure-camera-tools select {min-width:7rem}
 #mapPage .mapworkarea, #mapPage .mapmain {position:relative}
 #mapPage .mapworkarea.encounter-active {min-height:var(--encounter-height,0)}

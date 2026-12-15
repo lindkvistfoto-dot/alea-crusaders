@@ -89,7 +89,8 @@
   "20261214192547_live_spell_concentration_mishaps.sql",
   "20261214201544_live_motion_and_cue_plans.sql",
   "20261214215747_live_icarus.sql",
-  "20261214233426_live_encounter_sync.sql"
+  "20261214233426_live_encounter_sync.sql",
+  "20261215052000_live_place_battles.sql"
  ],
  "historical_migrations": [
   {

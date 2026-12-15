@@ -41,7 +41,7 @@ export function toBattleDraft(rows){
 export function battleStartBlock({current,separate,rows,rosterLoaded,draftError,revealed}){
   if(draftError)return 'Uppställningen kunde inte läsas. Läs om kartan före start.';
   if(!current)return 'Gör kartan aktuell före Play.';
-  if(separate&&revealed===false)return 'Lås upp hela stridskartan från SL Control Board före Play.';
+  if(separate&&revealed===false)return 'Dela stridsbakgrunden från SL Control Board före Play.';
   if(separate&&!rosterLoaded)return 'Figurregistret måste vara inläst före Play.';
   if(separate&&rows.some(r=>r.unavailable))return 'Kontrollera de markerade figurerna under Figurer före Play.';
   if(separate&&!rows.some(r=>r.character_id&&r.player_visible))return 'Placera minst en synlig rollperson före Play.';

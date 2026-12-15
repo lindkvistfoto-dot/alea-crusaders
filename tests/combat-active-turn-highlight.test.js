@@ -1,4 +1,5 @@
-import {describe,expect,it} from 'vitest';
+import {defeatCoin} from '../features/combat/defeat-coin.js';
+import {describe,expect,it,vi} from 'vitest';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 
@@ -15,8 +16,9 @@ if(mapStart<0||mapEnd<mapStart||cardStart<0||cardEnd<cardStart){
 
 const hero={id:'hero',name_snapshot:'Astrid',source_type:'character',side:'heroes',status:'active',q:0,r:0,state:{}};
 const enemy={id:'enemy',name_snapshot:'Skelettvakt',source_type:'monster',side:'enemies',status:'active',q:1,r:0,state:{}};
-function mapFor(rows,activeId){
+function mapFor(rows,activeId,extra={}){
  const ctx={
+  ...extra,
   combatRuntimeGeometry:()=>({size:42,width:500,height:400,xPitch:80,rowPitch:70,offsetX:0,offsetY:0}),
   combatMapEnsureView:()=>{},
   combatMapViewBox:()=>({x:0,y:0,width:500,height:400}),
@@ -106,4 +108,30 @@ describe('Aktiv kombatants tydliga turmarkering',()=>{
   expect(css).toContain('@media(prefers-reduced-motion:reduce)');
   expect(css).toContain('.combat-map-svg .combat-active-turn-aura{animation:none;opacity:1}');
  });
+});
+
+it('förladdar bara LIVE-myntet och visar en bekräftad nedkämpning en gång per synlig vakt',()=>{
+ const loaded=[];
+ const live='https://wbmosmkirsitkonejzpg.supabase.co';
+ const encounter={id:'fight',map_id:'map',status:'active',settings:{origin:'adventure'}};
+ const draw=(status,gm=false,visible=true)=>mapFor([hero,{...enemy,status,visible_to_players:visible}],hero.id,
+  {activeCombat:encounter,aleaDefeatCoin:defeatCoin,combatCanManage:()=>gm});
+ try{
+  vi.stubGlobal('ALEA_SUPABASE_CONFIG',{name:'live',url:live});
+  vi.stubGlobal('Image',class{set src(url){loaded.push(url);this.naturalWidth=1254;this.onload();}});
+  for(const gm of [true,false]){
+   expect(draw('active',gm)).not.toContain('defeat-coin-drop');
+   expect(draw('active',gm)).not.toContain('defeat-coin-drop');
+   const down=draw('dead',gm);
+   expect(down).toContain('defeat-coin-fall');
+   expect(down).toContain('defeat-coin-drop');
+   expect(down).toContain('defeat-coin-wave');
+   defeatCoin.clear();
+   expect(draw('dead',gm)).toContain('defeat-coin-plain');
+   expect(draw('dead',gm,false)).not.toContain('defeat-coin-');
+  }
+  expect(loaded).toHaveLength(1);
+  const manifest=JSON.parse(readFileSync(new URL('../olympia/release-manifests/live-defeat-coin.json',import.meta.url)));
+  expect(loaded[0]).toBe(live+'/storage/v1/object/public/alea-hermes-public/'+manifest.images[0].webp_path);
+ }finally{defeatCoin.clear();vi.unstubAllGlobals();}
 });
