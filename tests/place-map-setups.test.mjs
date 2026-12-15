@@ -4,7 +4,7 @@ import {it,expect,vi} from 'vitest';
 import {adventureGrid,adventureRoute,hexCenter} from '../features/map/adventure-hex-prepared.js';
 
 const read=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
-const release=read('supabase/migrations/20261215052000_live_place_battles.sql');
+const release=read('supabase/migrations/20261215050927_live_place_battles.sql');
 const sql=release.slice(release.indexOf('-- Opt in one map'));
 const shared=read('supabase/migrations/20261214115747_live_shared_vitals_initiative.sql');
 const vitals=shared.slice(0,shared.indexOf('create or replace function public.play_prepared'))+'end $install$;';

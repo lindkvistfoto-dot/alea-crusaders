@@ -1,7 +1,7 @@
 import {readFileSync} from 'node:fs';
 const migration=name=>readFileSync(new URL('../../supabase/migrations/'+name,import.meta.url),'utf8');
 
-const release=migration('20261215052000_live_place_battles.sql');
+const release=migration('20261215050927_live_place_battles.sql');
 export const applyPreparedBackground=db=>db.exec(release.slice(release.indexOf('-- Background sharing'),release.indexOf('-- Opt in one map')));
 
 export async function initializePreparedBattle(db,{campaign,overview,detail,session,hero,gm,monster,marker},{withBackground=true}={}){

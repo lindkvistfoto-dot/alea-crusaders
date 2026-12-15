@@ -90,7 +90,7 @@
   "20261214201544_live_motion_and_cue_plans.sql",
   "20261214215747_live_icarus.sql",
   "20261214233426_live_encounter_sync.sql",
-  "20261215052000_live_place_battles.sql"
+  "20261215050927_live_place_battles.sql"
  ],
  "historical_migrations": [
   {
