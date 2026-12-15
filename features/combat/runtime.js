@@ -2503,7 +2503,8 @@ async function combatResolveAttackAction(actor,target,action,weapon,attackMode='
  const fv=combatAttackFv(weapon,actor);
  if(fv==null)throw new Error((weapon?.name||'Vapnet')+' saknar ett giltigt FV.');
  const label=(weapon?.name||'Vapen')+' · '+actor.name_snapshot+' → '+target.name_snapshot;
- const meleeFx=attackMode==='melee'?combatStartMeleeFx(actor,target,weapon):null;
+ const directed=attackMode==='melee'&&globalThis.aleaPrometheus?.handles(actor,target,weapon,action);
+ const meleeFx=attackMode==='melee'&&!directed?combatStartMeleeFx(actor,target,weapon):null;
  // Visual-only HERMES cue: never await it and never alter dice or damage.
  if(attackMode==='melee'&&!combatDevelopmentWeaponSwing())window.aleaAnimations?.play('melee.attack',{target});
  else if(attackMode==='ranged')window.aleaAnimations?.play('ranged.attack',{target});
@@ -2514,7 +2515,7 @@ async function combatResolveAttackAction(actor,target,action,weapon,attackMode='
  catch(error){meleeFx?.stop();throw error}
  meleeFx?.finish(rolled.outcome);
  if(attackMode==='melee'&&!rolled.success){
-  window.aleaAnimations?.play(rolled.outcome==='fumble'?'melee.fumble':'melee.miss',{target});
+  if(!directed||rolled.outcome==='fumble')window.aleaAnimations?.play(rolled.outcome==='fumble'?'melee.fumble':'melee.miss',{target});
   (typeof window!=='undefined'?window.aleaAudio:null)?.play(rolled.outcome==='fumble'?'melee.fumble':'melee.miss');
   (typeof window!=='undefined'?window.aleaSoundboard:null)?.broadcastCue?.(rolled.outcome==='fumble'?'melee.fumble':'melee.miss');
  }
@@ -2550,7 +2551,7 @@ async function combatResolveAttackAction(actor,target,action,weapon,attackMode='
    result.hit_location=await combatResolveHitLocation(actor,target,attackMode,defenseMode);
    result.damage=await combatResolveDamage(actor,target,weapon,fullDamage,result.hit_location,outcome==='perfect');
    result.hit_resolved=true;
-   window.aleaAnimations?.play(attackMode==='melee'?'melee.hit':'ranged.hit',{target});
+   if(!directed)window.aleaAnimations?.play(attackMode==='melee'?'melee.hit':'ranged.hit',{target});
    if(attackMode==='melee'){
     (typeof window!=='undefined'?window.aleaAudio:null)?.play('melee.hit');
     (typeof window!=='undefined'?window.aleaSoundboard:null)?.broadcastCue?.('melee.hit')
@@ -3676,7 +3677,9 @@ async function loadActiveCombat(combatId=null,{preserveSelectedTarget=false,gmSt
   reset();
  }
  if(!activeCombat){reset();combatIndicatorSnapshot=null;}
- renderCombat();renderCombatGmControls();window.aleaEncounterRendered?.(Boolean(activeCombat));return activeCombat
+ renderCombat();renderCombatGmControls();
+ globalThis.aleaPrometheus?.confirmed();
+ window.aleaEncounterRendered?.(Boolean(activeCombat));return activeCombat
 }
 // Spelarnas stridsvy följer SL:s Play/Reset utan att visa dolda, förberedda scener.
 let combatPlayerSyncTimer=null,combatPlayerSyncBusy=false;
@@ -8815,6 +8818,7 @@ function renderCombat(){
   if(nextSpellList)nextSpellList.scrollTop=magicScrollTop;
  }
  window.aleaLiveBoardRendered?.(combatants);
+ globalThis.aleaPrometheus?.redraw();
  globalThis.aleaEncounterFire?.(body);
  globalThis.aleaJordvag?.sync(body,combatants);
  globalThis.aleaOpenSpell?.sync(body,activeCombat,combatActions,combatRuntimeGeometry());
