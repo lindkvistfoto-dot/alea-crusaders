@@ -1,0 +1,43 @@
+# PROMETHEUS 05–06 – Astrid i äventyrsvyn
+
+Det här är ett avgränsat DEV-prov av kartanimeringen. Den ordinarie inbäddade striden aktiverar provet på grenen när miljön är development. Snabbspåren för isolerade mätningar lämnas utanför. Inga nya tabeller, anrop till Supabase, spelregler eller turspärrar tillkommer.
+
+## Händelsekedja
+
+1. Efter ordinarie läsning av striden och omritning anropar `features/combat/runtime.js` funktionen `confirmed`. Vanliga omritningar kan bara återansluta ett pågående klipp. Första läsningen i en runda eller efter byte av användare sätter utgångsläget.
+2. `features/map/prometheus/events.js` granskar den synliga attackraden, aktuell aktör, kampanj, strid, runda, mål och resolution. En attack kan redan ha status `resolved` medan den väntar på parering. Om det finns en reaktionsreferens måste den stämma med den synliga pareringsraden. Ofullständiga eller motstridiga slutbesked spelas inte. Ingen slutsats dras av enbart ändrade KP.
+3. Provet omfattar Astrid Eldhjärta med Dödsbringaren och rundsköld och en angränsande skelettvakt. Båda ska vara synliga, markbundna och uppta varsin hex. Rigg och rörelse roteras tillsammans i sex riktningar. Astrids hand hämtas från utrustningen. I de kontrollerade DEV-resultaten var hon vänsterhänt och vakten bar kortsvärd. En bekräftad parering använder rätt rekvisita för kortsvärd eller sköld. Fummel och andra figurer har inget eget klipp. Beteckningarna jämförs med namn i stridens ögonblicksbild. Namnbyten kan därför göra att provet uteblir.
+4. `controller.js` skickar bara klippnamn, vinkel, hand, rekvisita, bildbredd, tid, lokalt löpnummer och återanvänd bildbuffert till en lokal Web Worker. Den laddar statisk geometri och poser när båda figurerna finns i vyn. Vid saknat stöd, avstängd rörelse, laddfel eller ännu inte färdig rigg fungerar den vanliga kartan. Inget bildarbete körs mellan klippen efter förladdning.
+5. `renderer.js` projicerar den ledade modellen i 80° med djupbuffert och skugga. Båda figurerna ryms i en kvadrat med transparens och fem hexradiers bredd. Två tunna konturer avgränsar de berörda rutorna. En bild i taget får vänta på svar. `layer.js` placerar den i befintlig kartgeometri med klick genom lagret. Vid nedkämpning använder landningen den befintliga kartmarkören efter fallet. Om ARCANE-bilden saknas används kartans ordinarie reservsymbol. När klippet slutar eller avbryts återställs de ursprungliga figurerna.
+
+## 06 – Utseende och prestanda
+
+Modellens originaldelar för hår, axlar, sköldar, huvud och föremål från Dubbelvy är bundna till samma 58 leder. Rörelsespåren från 05 är intakta. Vilopos, huvudets lutning, sköldens kontakt och ljussättning justeras vid visning. En vakt med både sköld och kortsvärd kan visa båda vid sköldparering. Vid parering med kortsvärd används kortsvärdsvarianten. En vakt utan sköld får aldrig en sköld från animeringen.
+
+Tre versioner av geometrin byggs av samma data vid förladdning. `quality.js` startar på 256, 368 eller 560 pixlar efter medianen av tre provbilder. Den följer lokal rittid, tiden till svar från arbetstråden och största mellanrum mellan webbläsarens bildrutor under arbetet. Tre sena bilder i rad eller en kraftig fördröjning sänker en nivå. Efter en nivåändring räknas tio bilder bort. Minst 14 lätta bilder i följd krävs för en höjning och den sker bara vid nästa klippstart. Inga mätvärden skickas vidare. Hälsomätning av nätverket styr inte grafiken.
+
+Under prov visar `window.aleaPrometheus.stats()` aktuell bredd, antal kvalitetsbyten, antal mottagna bilder och genomsnittlig rittid i millisekunder. Använd prestandabegränsning i webbläsaren för att prova nedväxling och släpp den inför nästa klipp. Bekräfta att en ny handling kan avbryta den gamla och att bildräknaren står still i vila.
+
+## Prov på betrodd DEV-kod
+
+Kör `npm test -- tests/prometheus-05.test.js` och `npm run build` med projektets vanliga beroenden. För ett inloggat tvåklientsprov används den godkända testmiljön enligt [Kandra](KANDRA.md). Det kräver en provuppställning med rätt figurer, utrustning och synlighet.
+
+- Jämför samma handling på SL-skärmen och spelarskärmen. Kontrollera att väntande parering inte utlöser animeringen. Kontrollera att samma sparade resolution bara visas en gång även vid omläsning.
+- Vid sköldparering ska klingan stanna mot skölden. Vid vapenparering med kortsvärd ska de två klingorna mötas. Vid miss ska vakten undvika slaget. Vid träff ska vakten stå kvar. Enbart vid bekräftad nedkämpning ska vakten falla och markören landa.
+- Prova flera riktningar. Byt tur, dölj målet, aktivera minskad rörelse, ladda om och klicka på en figur mitt under klippet. Kontrollera att kartan svarar och att inga markörer blir kvar dolda.
+- Kontrollera i nätverkspanelen att riggen laddas under förberedelsen och att ingen ny resurs krävs per attack. Jämför vanliga kartläsningar, bildtider och tid till nästa handling på en riktig mobil och dator. En lokalt renderad film mäter inte klientprestanda.
+
+## Bygg om riggen
+
+Kör `python guard.py` och `python export.py` i katalogen `PROMETHEUS_04/p4` från källpaket 04 med dess Python-beroenden och befintliga kataloger `data` och `build`. För 06 behövs även den ursprungliga `Dodsbringaren-Dubbelvy.html` och Three.js 0.143.0 i en separat arbetskatalog. Från projektroten kan dessa kommandon användas i ett POSIX-skal med sökvägarna `P4` och `DUBBELVY` satta till katalogen respektive originalfilen.
+
+```sh
+work=$(mktemp -d)
+npm install --prefix "$work" --ignore-scripts three@0.143.0
+NODE_PATH="$work/node_modules" node scripts/prometheus-06-export.cjs "$DUBBELVY" "$work/geometry.json"
+python scripts/prometheus-06-pack.py "$P4" "$work/geometry.json"
+```
+
+Exporten kontrollerar originalets SHA-256 innan den läser ut geometrin. All modellberedning körs separat. Vid spel behövs bara den färdiga binärfilen. `scripts/prometheus-05-pack.py` avser den äldre modellen utan originaldelarna.
+
+`astrid-05.bin` är gzip-komprimerade modell- och rörelsedata. Okomprimerat ligger två 32-bitars heltal för version och antal hörn först, följt av 58 indexantal, hörn om 14 byte, sorterade 16-bitars index och 4 × 129 × 58 transformationer om 16 byte. Varje transformation har en kvaternion, tre koordinater och axiell skala. Alla tal använder little-endian. De fyra spåren är parering, nedkämpning, träff och miss. Hand och föremål delar transformation på samtliga bildrutor.

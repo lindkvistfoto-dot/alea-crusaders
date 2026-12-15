@@ -1,3 +1,6 @@
+import {rigLoadout} from './prometheus/events.js';
+import {prometheus} from './prometheus/controller.js';
+import {visualHand} from '../combat/weapon-motion-dev.js';
 import {createRoundTransition} from './round-transition.js';
 import {createMeleeDecision} from './melee-decision.js';
 import {combatRollPublisher} from './combat-roll-publisher.js';
@@ -535,6 +538,23 @@ export async function enterEmbeddedEncounter(){
   // encounters can overlap the existing viewer-filtered reads instead.
   const responsive=window.ALEA_SUPABASE_CONFIG?.name==='development'&&!fastSignals&&!serverStep;
   if(responsive){
+    window.aleaPrometheus=prometheus({
+      view(){
+        const user=supabaseSession?.user?.id;
+        if(!context.active||!user||activeCombat?.id!==context.id||activeCombat.status!=='active'||
+           activeCombat.campaign_id!==centralCampaignId||window.ALEA_SUPABASE_CONFIG?.name!=='development')return null;
+        return {fight:activeCombat,actors:combatants,actions:combatActions,viewer:user+'/'+Boolean(context.gm),
+          root:document.getElementById('combatBody'),motion:context.motion!==0&&!reduced(),
+          enabled:context.presented&&!document.hidden&&context.motion!==0&&!reduced()&&!combatMovementPlan};
+      },
+      loadout(actor,target,key,weapon,parry){
+        if(combatFootprintCells(actor).length!==1||combatFootprintCells(target).length!==1)return null;
+        const profile=combatAttackProfile(actor),eq=profile.currentEquipment||{};
+        const item=key||combatWeaponKey(weapon)||[eq.leftHand,eq.rightHand].find(h=>h?.kind==='weapon')?.itemId;
+        if(!item)return null;
+        return rigLoadout(profile,combatAttackProfile(target),String(item),parry,visualHand);
+      }
+    });
     let playing,lastRound;
     window.aleaElementals={
       firstTurns,
@@ -624,6 +644,7 @@ export async function enterEmbeddedEncounter(){
     window.parent.dispatchEvent(new window.parent.CustomEvent('alea-encounter-health',{detail}));
   }
   function stopHealth(){
+    window.aleaPrometheus?.stop();
     feedback?.stop();
     clearTimeout(decisionTimer);decisionTimer=null;recovery?.stop();viewer?.stop();nearby?.clear();edgeRequest++;
     window.aleaTempoIdentities?.clear();presentation?.cancel();receipts?.clear();
