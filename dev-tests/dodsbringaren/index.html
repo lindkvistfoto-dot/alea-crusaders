@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0e1013">
+<title>Dödsbringaren · ALEA Crusaders</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="./stage.css">
+</head>
+<body>
+<main>
+<header>
+ <div class="brand"><svg viewBox="0 0 42 46" aria-hidden="true"><path d="M21 1 40 12v22L21 45 2 34V12Z M21 6l14 8v17l-14 9-14-9V14Z M11 31l10-20 10 20-10-6Z M21 11v22"/></svg>ALEA CRUSADERS</div>
+ <div class="dev">DEV <b>✧</b> ASTRA 6.3</div>
+</header>
+<div id="layout">
+ <section id="stage" aria-label="Stridskarta, 80 grader">
+  <canvas width="960" height="960" aria-label="Astrid Eldhjärta i grönt hex mot en skelettvakt i rött hex"></canvas>
+  <div id="loading" role="status">Förbereder bygatan …</div>
+  <div class="corners"></div>
+  <div class="marks" aria-hidden="true"><span>SKELETTBYN</span><span id="mapview">STRID</span></div>
+  <div class="transport">
+    <button id="pause" aria-label="Spela" title="Spela eller pausa"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="play" d="M7 4 20 12 7 20Z"/><path class="stop" d="M8 5v14m8-14v14"/></svg></button>
+    <input id="scrub" type="range" min="0" max="2060" value="0" step="1" aria-label="Tid i animationen">
+    <span id="time">0,00 s</span>
+    <button id="replay" aria-label="Spela om från början" title="Spela om"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10a8 8 0 1 1 1.8 7M4 4v6h6"/></svg></button>
+  </div>
+ </section>
+ <section class="panel" aria-label="Spelkontroller">
+  <div class="intro">
+    <h1>Dödsbringaren</h1>
+    <p>Astrid Eldhjärta <span>mot</span> Skelettvakt</p>
+  </div>
+  <div class="divider"><i></i></div>
+  <div class="outcomes" role="group" aria-label="Spela ett utfall">
+    <button data-k="miss"><svg viewBox="0 0 32 32"><path d="M3 25Q7 6 27 7M21 2l7 5-6 6M10 28q6-10 15-10" /></svg>Miss</button>
+    <button data-k="block" aria-pressed="true"><svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="13"/><circle cx="16" cy="16" r="10"/><circle cx="16" cy="16" r="4"/><path d="M6 16h6m8 0h6M16 6v6m0 8v6"/></svg>Parering</button>
+    <button data-k="hit"><svg viewBox="0 0 32 32"><path d="m6 24 16-19 6-1-2 6L8 26M4 20l9 9M9 24l-5 5m15-9 5 5m-8-3 1 7m5-13 7 1M9 14l-6-4m9 0-2-7"/></svg>Träff</button>
+    <button data-k="down"><svg viewBox="0 0 32 32"><path d="M9 23C1 21-1 4 16 3C32 4 31 21 23 23v5H9ZM13 28v-4m6 4v-4m-4-4 1-3 1 3"/><circle cx="10.5" cy="14" r="3"/><circle cx="21.5" cy="14" r="3"/></svg>Nedkämpning</button>
+  </div>
+  <div class="choice"><span>Utsnitt</span><div><button data-zoom="9" aria-pressed="true">Strid</button><button data-zoom="4">Person</button></div></div>
+  <div class="choice"><span>Hexriktning</span><div id="dirs" role="group" aria-label="Vaktens position">
+    <button data-d="0" aria-label="Öster" aria-pressed="true"><svg aria-hidden="true" viewBox="0 0 24 24"><path transform="rotate(0 12 12)" d="M3 12h18m-6-6 6 6-6 6"/></svg></button><button data-d="1" aria-label="Nordost"><svg aria-hidden="true" viewBox="0 0 24 24"><path transform="rotate(-60 12 12)" d="M3 12h18m-6-6 6 6-6 6"/></svg></button><button data-d="2" aria-label="Nordväst"><svg aria-hidden="true" viewBox="0 0 24 24"><path transform="rotate(-120 12 12)" d="M3 12h18m-6-6 6 6-6 6"/></svg></button><button data-d="3" aria-label="Väster"><svg aria-hidden="true" viewBox="0 0 24 24"><path transform="rotate(-180 12 12)" d="M3 12h18m-6-6 6 6-6 6"/></svg></button><button data-d="4" aria-label="Sydväst"><svg aria-hidden="true" viewBox="0 0 24 24"><path transform="rotate(-240 12 12)" d="M3 12h18m-6-6 6 6-6 6"/></svg></button><button data-d="5" aria-label="Sydost"><svg aria-hidden="true" viewBox="0 0 24 24"><path transform="rotate(-300 12 12)" d="M3 12h18m-6-6 6 6-6 6"/></svg></button>
+  </div></div>
+  <div class="choice"><span>Hastighet</span><div><button data-speed="0.5">0,5×</button><button data-speed="0.75">0,75×</button><button data-speed="1" aria-pressed="true">1×</button></div></div>
+  <div class="last"><button id="sound" aria-pressed="false">Ljud av</button><button id="detail">Spela repris <span>↻</span></button></div>
+  <details><summary>Jämför regi och försvar</summary>
+   <div class="choice"><span>Regi</span><div><button data-take="A">Kort</button><button data-take="B" aria-pressed="true">Med fotsteg</button></div></div>
+   <button id="bind">Spela parering med kortsvärd</button>
+   <p>Miss, kortsvärdsparering och fall bygger på sparade DEV-utfall. Sköldparering och vanlig träff är konstruerade provfall. Inga slag sparas.</p>
+  </details>
+ </section>
+</div>
+</main>
+<script type="module" src="./app.js"></script>
+</body></html>
