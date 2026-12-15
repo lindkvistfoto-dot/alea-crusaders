@@ -9,6 +9,12 @@ export function connectEncounterCamera(context) {
   const viewport=context.viewport;
   const cameraDock=viewport.parentElement?.querySelector('.adventure-camera-dock');
   const shell=document.getElementById('combatBody');
+  // The camera toolbar belongs to the parent, above the transparent frame.
+  // Release that strip while the defender's controls extend over the map.
+  const syncDefense=()=>window.frameElement?.toggleAttribute('data-defense',!!shell.querySelector('.combat-defense-drawer'));
+  const defense=new MutationObserver(syncDefense);
+  defense.observe(shell,{childList:true});
+  syncDefense();
   const geometry=combatRuntimeGeometry;
   window.combatRuntimeGeometry=()=>{
     const base=geometry(),grid=context.grid;
@@ -117,6 +123,6 @@ export function connectEncounterCamera(context) {
   const resize=new ResizeObserver(layout);
   resize.observe(viewport);resize.observe(shell);
   if(cameraDock)resize.observe(cameraDock);
-  window.addEventListener('pagehide',()=>resize.disconnect(),{once:true});
+  window.addEventListener('pagehide',()=>{resize.disconnect();defense.disconnect();},{once:true});
   return layout;
 }

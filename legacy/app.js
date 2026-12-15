@@ -4123,7 +4123,11 @@ function revokeMapImageUrls(){
  for(let x of mapImageCache.values())if(x?.url?.startsWith('blob:'))URL.revokeObjectURL(x.url);
  mapImageCache.clear();
 }
-function isUuid(v){return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(v||''))}
+function isUuid(v){
+ // Imported map and location IDs use the same canonical PostgreSQL format
+ // as campaign-figure-sources. Do not infer a generator from the version bits.
+ return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(v||''));
+}
 async function loadCampaignMapAreas(mapId,forEditor=false){
  if(!forEditor&&!adventureCanManage())return await dbJson('rpc/read_adventure_player_areas',{method:'POST',body:JSON.stringify({p_map_id:mapId})});
  const fields='id,location_id,shape_type,shape_data,sort_order';
@@ -4192,7 +4196,7 @@ async function activateViewedMap(){
 }
 async function revealEntireViewedMap(){
  if(!adventureCanManage()||!activeCampaignMap)return;
- let ok=await askConfirm('Lås upp hela kartan',`Alla kopplade platser på ${activeCampaignMap.name||'kartan'} sätts till Utforskad. Du kan sedan ändra tillbaka status på enskilda rum.`,'Lås upp');
+ let ok=await askConfirm('Utforska kopplade platser',`Alla kopplade platser på ${activeCampaignMap.name||'kartan'} sätts till Utforskad. Du kan sedan ändra tillbaka status på enskilda rum.`,'Utforska platser');
  if(!ok)return;
  try{
   let mapId=activeCampaignMap.id;
@@ -4279,7 +4283,7 @@ function renderAdminMaps(){
  if($('adminSiteDetailMeta'))$('adminSiteDetailMeta').textContent=(site.site_type||'struktur')+' · '+directMaps.length+' kartor · '+directLocs.length+' platser';
  if(st)st.textContent=directMaps.length?directMaps.length+' kartor i denna platsstruktur.':'Inga kartor i denna platsstruktur ännu.';
  if(mt)mt.innerHTML=directMaps.length?'<div class="ahead">Karta</div><div class="ahead">Status</div><div class="ahead">Åtgärd</div>'+directMaps.map(m=>'<div><b>'+escAttr(m.name||'Namnlös karta')+'</b><div class="muted" style="font-size:11px">'+m.width+'×'+m.height+'</div></div><div>'+(m.id===campaignActiveMapId?'<span class="admin-map-current">AKTUELL</span> ':'')+(m.player_visible?'<span class="admin-map-visible">SPELARE</span>':'<span class="admin-map-hidden">DOLD</span>')+'</div><div class="admin-map-actions"><button class="smallbtn" onclick="editCampaignMap(\''+m.id+'\')" title="Redigera karta">✎</button><button class="smallbtn" onclick="openMapAreaEditor(\''+m.id+'\')" title="Öppna Kartverkstad" aria-label="Öppna Kartverkstad">⬡</button><button class="smallbtn" onclick="openArcaneObjectLibrary(\''+m.id+'\')" title="Placera kartobjekt">🪑</button><button class="smallbtn admin-map-toggle '+(m.id===campaignActiveMapId?'active':'')+'" onclick="activateCampaignMapById(\''+m.id+'\')" title="'+(m.player_visible?(m.id===campaignActiveMapId?'Aktuell karta':'Gör aktuell'):'Dela och gör aktuell')+'">📍</button><button class="smallbtn admin-map-toggle '+(m.player_visible?'active':'')+'" onclick="toggleMapPlayerVisibility(\''+m.id+'\')" title="'+(m.player_visible?'Dölj för spelare':'Gör tillgänglig för spelare')+'">👁</button><button class="deletebtn" onclick="deleteCampaignMap(\''+m.id+'\')">×</button></div>').join(''):'<div class="admin-site-empty">Inga kartor ännu. Lägg till exempelvis Bottenvåning, Våning 2 eller Krypta.</div>';
- if(lt)lt.innerHTML=directLocs.length?'<div class="ahead">ID</div><div class="ahead">Namn</div><div class="ahead">Typ</div><div class="ahead">Åtgärd</div>'+directLocs.map(l=>'<div>'+escAttr(l.location_key||'—')+'</div><div>'+escAttr(l.name||'—')+(locationEventSummary(l.id)?'<div class="location-event-mini">⚡ '+escAttr(locationEventSummary(l.id))+'</div>':'')+(l.ambience_cue_key?'<div class="location-sound-mini">♫ '+escAttr(window.aleaAudio?.cues?.().find(c=>c.cue_key===l.ambience_cue_key)?.title||l.ambience_cue_key)+'</div>':'')+'</div><div>'+escAttr(l.location_type||'—')+'</div><div class="admin-map-actions">'+(l.ambience_cue_key?'<button class="smallbtn" type="button" onclick="window.aleaSoundboard?.playLocation(\''+l.id+'\')" title="Spela platsljud för alla deltagare">♫ ▶</button>':'')+'<button class="smallbtn" onclick="editCampaignLocation(\''+l.id+'\')" title="Grunddata">✎</button><button class="smallbtn" onclick="editLocationContent(\''+l.id+'\')" title="Beskrivning, bilder och kopplingar">📖</button><button class="deletebtn" onclick="deleteCampaignLocation(\''+l.id+'\')">×</button></div>').join(''):'<div class="admin-site-empty">Inga rum eller platser i strukturen ännu.</div>'
+ if(lt)lt.innerHTML=directLocs.length?'<div class="ahead">ID</div><div class="ahead">Namn</div><div class="ahead">Typ</div><div class="ahead">Åtgärd</div>'+directLocs.map(l=>'<div>'+escAttr(l.location_key||'—')+'</div><div>'+escAttr(l.name||'—')+(locationEventSummary(l.id)?'<div class="location-event-mini">⚡ '+escAttr(locationEventSummary(l.id))+'</div>':'')+(l.ambience_cue_key?'<div class="location-sound-mini">♫ '+escAttr(window.aleaAudio?.cues?.().find(c=>c.cue_key===l.ambience_cue_key)?.title||l.ambience_cue_key)+'</div>':'')+'</div><div>'+escAttr(l.location_type||'—')+'</div><div class="admin-map-actions">'+(l.ambience_cue_key?'<button class="smallbtn" type="button" onclick="window.aleaSoundboard?.playLocation(\''+l.id+'\')" title="Spela platsljud för alla deltagare">♫ ▶</button>':'')+'<button class="smallbtn" type="button" onclick="window.aleaPlaces.cards(\''+l.id+'\')">Kartor</button><button class="smallbtn" onclick="editCampaignLocation(\''+l.id+'\')" title="Grunddata">✎</button><button class="smallbtn" onclick="editLocationContent(\''+l.id+'\')" title="Beskrivning, bilder och kopplingar">📖</button><button class="deletebtn" onclick="deleteCampaignLocation(\''+l.id+'\')">×</button></div>').join(''):'<div class="admin-site-empty">Inga rum eller platser i strukturen ännu.</div>'
 }
 function siteOptions(selected='',allowNone=true,excludeId=''){
  let rows=campaignSites.filter(s=>s.id!==excludeId).map(s=>`<option value="${s.id}" ${selected===s.id?'selected':''}>${escAttr(sitePath(s.id))}</option>`).join('');
@@ -4778,9 +4782,10 @@ function renderMapPanel(){
  let maskId='fogMask_'+String(activeCampaignMap.id||'map').replace(/[^a-zA-Z0-9_-]/g,'');
  // Only the exact server-redacted player image supplies its own discovery mask.
  const protectedRaster=isAdventurePlayerRaster(activeCampaignMap);
+ const showFog=adventureCanManage()?campaignMapAreas.length>0:!protectedRaster;
  let maskShapes=campaignMapAreas.map(a=>mapFogMaskShape(a)).join('');
  let hitShapes=campaignMapAreas.map(a=>mapAreaHitSvg(a)).join('');
- overlay.innerHTML=`<defs><mask id="${maskId}" maskUnits="userSpaceOnUse"><rect x="0" y="0" width="${w}" height="${h}" fill="white"/>${maskShapes}</mask></defs><rect class="map-fog" visibility="${protectedRaster?'hidden':'visible'}" x="0" y="0" width="${w}" height="${h}" mask="url(#${maskId})"/>${hitShapes}${protectedRaster?'<g id="adventureKnownBadges" aria-hidden="true" pointer-events="none"></g>':''}`;
+ overlay.innerHTML=`<defs><mask id="${maskId}" maskUnits="userSpaceOnUse"><rect x="0" y="0" width="${w}" height="${h}" fill="white"/>${maskShapes}</mask></defs><rect class="map-fog" visibility="${showFog?'visible':'hidden'}" x="0" y="0" width="${w}" height="${h}" mask="url(#${maskId})"/>${hitShapes}${protectedRaster?'<g id="adventureKnownBadges" aria-hidden="true" pointer-events="none"></g>':''}`;
  window.renderArcaneMapObjects?.();
  void window.syncArcaneMapObjects?.(activeCampaignMap.id);
  renderMapLibraryControls();applyMapTransform();
