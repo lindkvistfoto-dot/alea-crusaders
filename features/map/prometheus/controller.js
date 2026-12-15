@@ -1,14 +1,42 @@
 import {astrid,guard,blade,direction,cells,observer,outcome} from './events.js';
 import {adaptiveQuality} from './quality.js';
-import {layer,tokens} from './layer.js';
+import {IMPACT,END} from './coin.js';
+import {layer,tokens,fitSeal} from './layer.js';
 
 // This controller is installed only in a normal DEV encounter frame. All
 // operations are best-effort, including the synchronous calls from runtime.
 export function prometheus({view,loadout,createWorker=()=>new Worker(
-  new URL('./worker.js',import.meta.url),{type:'module',name:'PROMETHEUS 06'})}){
+  new URL('./worker.js',import.meta.url),{type:'module',name:'PROMETHEUS 07'})}){
   const quality=adaptiveQuality();
   let observe=observer(),worker,ready,disabled,canvas,ctx,rest;
   let legacy,warming,playing,request,serial=0,inFlight=false,buffer;
+  let bell,session,unlockEvents;
+  const seals=new Set();
+  function audio(){
+    try{return globalThis.parent?.aleaAudio||globalThis.aleaAudio;}
+    catch{return globalThis.aleaAudio;}
+  }
+  function arm(){
+    if(!view()?.enabled)return;
+    try{audio()?.unlock?.();}catch{}
+    unlockEvents?.abort();
+  }
+  function restoreSeals(s){
+    const key=s&&JSON.stringify([s.fight.id,s.viewer]);
+    if(key!==session){session=key;seals.clear();}
+    for(const id of seals){
+      const target=s.actors.find(x=>x.id===id);
+      if(!guard(target)||target.status!=='dead')seals.delete(id);
+      else fitSeal(s.root,id);
+    }
+  }
+  function show(p,t){
+    p.t=t;p.layer.position(t);
+    if(p.kind==='down'&&t>=IMPACT&&!p.landed){
+      p.landed=true;
+      try{if(bell)audio()?.playLocalEvent?.(bell);}catch{}
+    }
+  }
   function cancel(){
     cancelAnimationFrame(request);
     const old=playing;playing=null;
@@ -16,7 +44,8 @@ export function prometheus({view,loadout,createWorker=()=>new Worker(
   }
   function stop(){
     cancel();worker?.terminate();worker=null;ready=false;inFlight=false;
-    legacy=warming=buffer=rest=ctx=canvas=null;observe=observer();
+    unlockEvents?.abort();seals.clear();
+    bell=legacy=warming=buffer=rest=ctx=canvas=null;observe=observer();
   }
   function fail(){disabled=true;stop();}
   function safe(fn){
@@ -32,6 +61,12 @@ export function prometheus({view,loadout,createWorker=()=>new Worker(
     if(!kit||disabled||warming?.split('-')[0]===kit.split('-')[0])return;
     warming=kit;ready=false;
     if(worker){worker.postMessage({warm:kit});return;}
+    // Use the ordinary cached marker loader ahead of the first defeat.
+    globalThis.combatLoadDefeatedArt?.();
+    unlockEvents=new AbortController();
+    for(const event of ['pointerup','keydown']){
+      globalThis.addEventListener?.(event,arm,{passive:true,signal:unlockEvents.signal});
+    }
     const current=worker=createWorker();
     current.onerror=()=>{if(current===worker)fail();};
     current.onmessage=safe(({data})=>{
@@ -44,7 +79,7 @@ export function prometheus({view,loadout,createWorker=()=>new Worker(
         ctx=canvas.getContext('2d');
         if(!ctx)return fail();
         quality.warm(data.samples);
-        rest=data.rest;ready=true;return;
+        rest=data.rest;bell=data.bell;ready=true;return;
       }
       inFlight=false;buffer=data.buffer;
       if(!playing||playing.id!==data.id)return;
@@ -53,7 +88,11 @@ export function prometheus({view,loadout,createWorker=()=>new Worker(
       quality.sample(data.render,elapsed,playing.gap);
       playing.gap=0;
       if(elapsed>450)return cancel();
-      put(buffer);playing.t=data.t;playing.layer.position(data.t);
+      if(data.endPose){
+        playing.endFrame=buffer;
+        return;
+      }
+      put(buffer);show(playing,data.t);
     });
     current.postMessage({warm:kit});
   }
@@ -71,8 +110,10 @@ export function prometheus({view,loadout,createWorker=()=>new Worker(
       playing.layer?.map.isConnected&&playing.layer.from.isConnected&&playing.layer.to.isConnected;
   }
   function rebind(){
+    const s=view();
+    restoreSeals(s);
     if(!playing)return;
-    const nodes=tokens(view()?.root,playing.a,playing.b);
+    const nodes=tokens(s?.root,playing.a,playing.b);
     if(!nodes)return cancel();
     if(playing.layer?.from!==nodes.from||playing.layer.to!==nodes.to){
       playing.layer?.remove();
@@ -86,14 +127,30 @@ export function prometheus({view,loadout,createWorker=()=>new Worker(
     if(!playing)return;
     if(!valid())return cancel();
     const p=playing,t=(now-p.start)*.00165;
-    if(t>=(p.kind==='down'?3.82:3.14))return cancel();
+    if(t>=(p.kind==='down'?END:3.14))return cancel();
+    // Once the actors have settled, only the vector overlay needs to move.
+    // Prepare the frame without the guard ahead of impact, then swap once.
+    if(p.kind==='down'&&p.t>=3.14){
+      if(!p.endFrame&&!inFlight){
+        p.sent=performance.now();inFlight=true;
+        worker.postMessage({kind:p.kind,t:IMPACT,endPose:true,width:quality.width,
+          angle:p.angle,kit:p.kit,id:p.id,buffer},buffer?[buffer]:[]);
+        buffer=null;
+      }
+      if(inFlight&&now-p.sent>480)return fail();
+      if(t>=IMPACT&&!p.landed&&p.endFrame)put(p.endFrame);
+      show(p,p.endFrame?t:Math.min(t,IMPACT-.001));
+      request=requestAnimationFrame(tick);
+      return;
+    }
     p.gap=Math.max(p.gap,now-p.last);
     p.last=now;
     if(inFlight&&now-p.sent>480)return fail();
     if(!inFlight&&now+1>=p.due){
       // A delayed worker may skip a sample. Preserve the contact pose once
       // without changing the clock or queuing the missed frames.
-      const at=(p.kind==='parry'||p.kind==='down')&&p.t<1.30&&t>1.47&&t<1.75?1.34:t;
+      const at=(p.kind==='parry'||p.kind==='down')&&p.t<1.30&&t>1.47&&t<1.75?1.34:
+        p.kind==='down'?Math.min(t,3.16):t;
       p.due=Math.max(now,p.due)+1000/30;
       p.sent=performance.now();inFlight=true;
       worker.postMessage({kind:p.kind,t:at,width:quality.width,angle:p.angle,kit:p.kit,id:p.id,buffer},buffer?[buffer]:[]);
@@ -113,6 +170,8 @@ export function prometheus({view,loadout,createWorker=()=>new Worker(
     if(legacy===cue.row.id)return;
     const kit=loadout(cue.a,cue.b,cue.row.result.weapon_key,null,cue.row.result.parry);
     if(!kit||kit.split('-')[0]!==warming.split('-')[0])return;
+    restoreSeals(s);
+    if(cue.kind==='down')seals.add(cue.b.id);
     const i=(Math.round((cue.angle+Math.PI/2)*3/Math.PI)+6)%6;
     quality.begin();
     put(rest[kit][i]);

@@ -1,4 +1,5 @@
 // No game rows or player identifiers cross this boundary.
+import {toll} from './toll.js';
 import {preload} from './renderer.js';
 import {widths} from './quality.js';
 
@@ -20,7 +21,8 @@ self.onmessage=async({data})=>{
         draw('parry',1.31,i*Math.PI/3,data.warm,widths[1]);
         samples.push(performance.now()-start);
       }
-      self.postMessage({kit:data.warm,size:widths[0],rest,samples},Object.values(rest).flat());
+      const bell=toll();
+      self.postMessage({kit:data.warm,size:widths[0],rest,samples,bell},[...Object.values(rest).flat(),bell.buffer]);
       return;
     }
     const start=performance.now();

@@ -1,5 +1,6 @@
 // PROMETHEUS 06. Original shells, 05 motion, 58 rigid joints, 40 Hz rotation / position / axial length.
 // One small z-buffer for the two figures. No map texture, DOM, WebGL or timer.
+import {IMPACT} from './coin.js';
 import {widths} from './quality.js';
 export const SIZE=widths[2];
 const tone=v=>v<190?v:255-4225/(v-125);
@@ -52,14 +53,8 @@ export function rig(bytes){
    // Cut B holds the shield for another tenth of a second, then recovers.
    if(block&&t>=1.30)t=t<1.47?1.30+(t-1.30)*.07/.17:t-.1+.1*ease((t-1.82)/.72);
    pose(k,t);
-   const fade=k==='down'?ease((t-2.70)/.36):0;
-   if(fade)for(let j=40;j<58;j++){
-     const i=j*16;
-     mat[i+12]*=1-fade;
-     mat[i+13]+=(Math.sqrt(3)/2-mat[i+13])*fade;
-     mat[i+14]*=1-fade;
-     for(let n=0;n<12;n++)mat[i+n]*=1-.999*fade;
-   }
+   // The guard stays prone at full scale until the disc seals the hex.
+   const fade=k==='down'&&raw>=IMPACT?1:0;
 
    // Choose the bind pose once in model space. Bearings never change hands.
    side=kit.startsWith('left-')?-1:1;
