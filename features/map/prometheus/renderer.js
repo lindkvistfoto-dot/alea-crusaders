@@ -1,6 +1,7 @@
-// PROMETHEUS 09. Original shells, 05 motion, 58 rigid joints, 40 Hz rotation / position / axial length.
+// PROMETHEUS 10. Original shells, 05 motion, 58 rigid joints, 40 Hz rotation / position / axial length.
 // One small z-buffer for the two figures. No map texture, DOM, WebGL or timer.
 import {bakeMotion,poseTime,secondary,withTabard} from './secondary.js';
+import {presence,livingPose} from './life.js';
 import {IMPACT} from './coin.js';
 import {widths} from './quality.js';
 export const SIZE=widths[2];
@@ -52,7 +53,7 @@ export function rig(bytes){
  const D=112,shade=new Float32Array(D*D),cover=new Float32Array(D*D),tmp=new Float32Array(D*D);
  let ca,sa,side,guardSide;
  return draw;
- function draw(k,raw,angle,kit='right-shield',width=SIZE,pass='both',motion=true){
+ function draw(k,raw,angle,kit='right-shield',width=SIZE,pass='both',motion=true,life=null){
    ca=Math.cos(angle);sa=Math.sin(angle);
    const block=k==='parry'||k==='down';
    const t=poseTime(k,raw);
@@ -104,7 +105,11 @@ export function rig(bytes){
    const [x,y,contact]=block?[.346,.524,1.30]:[.126,.529,1.343];
    const pulse=k!=='miss'&&t>=contact?Math.exp(-(t-contact)*23)*(block?1.16:.31):0;
    const level=width===SIZE?2:width===widths[1]?1:0;
-   if(pass!=='guard')animate(level,mat,k,raw,motion);
+   if(pass!=='guard'){
+     const p=presence(k,raw,life);
+     animate(level,mat,k,raw,motion,p);
+     livingPose(mat,p,dual);
+   }
    return paint(models[level],widths[level],armed,dual,side*x*ca-y*sa,side*x*sa+y*ca,pulse,sealed,pass,motion);
  }
  function pose(k,t){

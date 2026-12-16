@@ -104,7 +104,7 @@ function descent(map,to,u,v,r){
 
 // Hide only the artwork. Both original hit areas, the camera, indicators and
 // the active-turn halo remain owned by the map. Rebind after an SVG redraw.
-export function layer({map,from,to,x,y,u,v,r},canvas,kind){
+export function layer({map,from,to,x,y,u,v,r},canvas,kind,keep=false){
   const fo=svg('foreignObject');
   const saved=[from.style.opacity,to.style.opacity];
   fo.dataset.prometheus=kind;
@@ -133,9 +133,10 @@ export function layer({map,from,to,x,y,u,v,r},canvas,kind){
   };
   function position(t){
     const end=drop?END:3.14;
-    const final=ease((t-end+.19)/.19);
+    const final=keep||kind==='idle'?0:ease((t-end+.19)/.19);
     from.style.opacity=String(final);
-    cells.style.opacity=fo.style.opacity=String(1-final);
+    fo.style.opacity=String(1-final);
+    cells.style.opacity=kind==='idle'?'0':String((1-final)*ease(t/.24)*(keep?1-ease((t-2.8)/.34):1));
     if(drop)drop.position(t);
     else to.style.opacity=String(final);
   }

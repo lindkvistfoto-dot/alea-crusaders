@@ -149,11 +149,12 @@ function binding(model){
 export function secondary(models,tracks,rest){
   const hair=bindBraids(rest);
   const skins=models.map(binding),frames=new Float32Array(5*7*12);
-  let frame,track;
+  let frame,track,drift;
   function sample(j,axis,lag=0){
     const u=Math.max(0,frame-lag),i=Math.min(STEPS-1,Math.floor(u));
     const p=(i*LINKS+j)*4+axis;
-    return track[p]+(u-i)*(track[p+4*LINKS]-track[p]);
+    const offset=drift?(axis%2?drift.rise:drift.trail)*(axis<2?1:.46)*(.3+j*.24):0;
+    return offset+track[p]+(u-i)*(track[p+4*LINKS]-track[p]);
   }
   function chain(group){
     const locks=group===0,leather=group>=3;
@@ -181,10 +182,12 @@ export function secondary(models,tracks,rest){
       frames[d+11]=z0-frames[d+5]*y-frames[d+8]*z;
     }
   }
-  return (level,mat,kind,t,enabled=true)=>{
+  return (level,mat,kind,t,enabled=true,life=null)=>{
+    drift=life;
     const {mesh}=models[level],{offsets,weights,bind}=skins[level];
     if(enabled){
-      track=tracks[kind];frame=limit(t*HZ,0,STEPS);
+      // Let even the most delayed tip reach rest on the last return frame.
+      track=tracks[kind];frame=limit((t+(life ? .04*softStep((t-3)/.14) : 0))*HZ,0,STEPS);
       hair(mat,sample);
       for(let g=0;g<5;g++)chain(g);
     }

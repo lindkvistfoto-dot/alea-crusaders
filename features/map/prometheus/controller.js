@@ -1,3 +1,5 @@
+import {standby,idlePair} from './standby.js';
+import {RETURN,SPEED} from './life.js';
 import {astrid,guard,blade,direction,cells,observer,outcome} from './events.js';
 import {adaptiveQuality} from './quality.js';
 import {IMPACT,END,KICK_FRAMES} from './coin.js';
@@ -6,12 +8,25 @@ import {layer,tokens,fitSeal} from './layer.js';
 // This controller is installed only in a normal DEV encounter frame. All
 // operations are best-effort, including the synchronous calls from runtime.
 export function prometheus({view,loadout,createWorker=()=>new Worker(
-  new URL('./worker.js',import.meta.url),{type:'module',name:'PROMETHEUS 08'})}){
+  new URL('./worker.js',import.meta.url),{type:'module',name:'PROMETHEUS 10'})}){
   const quality=adaptiveQuality();
   let observe=observer(),worker,ready,disabled,canvas,ctx,rest;
   let legacy,warming,playing,request,serial=0,inFlight=false,buffer;
   let bell,session,unlockEvents;
   const seals=new Map();
+  let watchers;
+  const idle=standby({view,loadout,safe,watchdog:fail,canDraw:()=>!playing&&ready&&!inFlight,
+    attach:bytes=>{put(bytes);return canvas;},
+    send(data){
+      inFlight=true;
+      worker.postMessage({...data,buffer},buffer?[buffer]:[]);
+      buffer=null;
+    }
+  });
+  function restPair(s,carry){
+    if(playing||!ready||disabled)return idle.stop();
+    idle.sync(s,warming,carry);
+  }
   function audio(){
     try{return globalThis.parent?.aleaAudio||globalThis.aleaAudio;}
     catch{return globalThis.aleaAudio;}
@@ -63,7 +78,7 @@ export function prometheus({view,loadout,createWorker=()=>new Worker(
     old?.layer?.remove();
   }
   function stop(){
-    cancel();worker?.terminate();worker=null;ready=false;inFlight=false;
+    cancel();idle.stop();watchers?.abort();worker?.terminate();worker=null;ready=false;inFlight=false;
     unlockEvents?.abort();seals.clear();
     bell=legacy=warming=buffer=rest=ctx=canvas=null;observe=observer();
   }
@@ -79,7 +94,7 @@ export function prometheus({view,loadout,createWorker=()=>new Worker(
   }
   function prepare(kit){
     if(!kit||disabled||warming?.split('-')[0]===kit.split('-')[0])return;
-    warming=kit;ready=false;
+    idle.stop();warming=kit;ready=false;
     if(worker){worker.postMessage({warm:kit});return;}
     // Use the ordinary cached marker loader ahead of the first defeat.
     globalThis.combatLoadDefeatedArt?.();
@@ -87,6 +102,10 @@ export function prometheus({view,loadout,createWorker=()=>new Worker(
     for(const event of ['pointerup','keydown']){
       globalThis.addEventListener?.(event,arm,{passive:true,signal:unlockEvents.signal});
     }
+    watchers=new AbortController();
+    const update=safe(()=>rebind());
+    document.addEventListener('visibilitychange',update,{signal:watchers.signal});
+    globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').addEventListener?.('change',update,{signal:watchers.signal});
     const current=worker=createWorker();
     current.onerror=()=>{if(current===worker)fail();};
     current.onmessage=safe(({data})=>{
@@ -99,9 +118,10 @@ export function prometheus({view,loadout,createWorker=()=>new Worker(
         ctx=canvas.getContext('2d');
         if(!ctx)return fail();
         quality.warm(data.samples);
-        rest=data.rest;bell=data.bell;ready=true;return;
+        rest=data.rest;bell=data.bell;ready=true;restPair(view());return;
       }
       inFlight=false;buffer=data.buffer;
+      if(data.idle)return idle.accept(data);
       if(!playing||playing.id!==data.id)return;
       if(!valid())return cancel();
       const elapsed=performance.now()-playing.sent;
@@ -132,12 +152,12 @@ export function prometheus({view,loadout,createWorker=()=>new Worker(
   function rebind(){
     const s=view();
     restoreSeals(s);
-    if(!playing)return;
+    if(!playing)return restPair(s);
     const nodes=tokens(s?.root,playing.a,playing.b);
     if(!nodes)return cancel();
     if(playing.layer?.from!==nodes.from||playing.layer.to!==nodes.to){
       playing.layer?.remove();
-      playing.layer=layer(nodes,canvas,playing.kind);
+      playing.layer=layer(nodes,canvas,playing.kind,playing.keep);
       playing.layer.position(playing.t);
     }
     if(!valid())cancel();
@@ -147,7 +167,19 @@ export function prometheus({view,loadout,createWorker=()=>new Worker(
     if(!playing)return;
     if(!valid())return cancel();
     const p=playing,t=(now-p.start)*.00165;
-    if(t>=(p.kind==='down'?END:3.14))return cancel();
+    if(t>=(p.kind==='down'?END:3.14)){
+      const s=view();
+      cancel();
+      if(p.kind!=='down'){
+        const carry={start:p.start-p.time*1000,recovery:p.start+RETURN*1000/SPEED};
+        if(p.keep&&p.t>=2.95){
+          carry.canvas=canvas;
+          carry.last={time:p.time+p.t/SPEED,after:(p.t-RETURN)/SPEED};
+        }
+        restPair(s,carry);
+      }
+      return;
+    }
     // During the drop prepare one static hero frame and the guard's last
     // poses. The SVG disc stays above the guard without covering Astrid.
     if(p.kind==='down'&&p.t>=3.14){
@@ -173,7 +205,8 @@ export function prometheus({view,loadout,createWorker=()=>new Worker(
         p.kind==='down'?Math.min(t,3.16):t;
       p.due=Math.max(now,p.due)+1000/30;
       p.sent=performance.now();inFlight=true;
-      worker.postMessage({kind:p.kind,t:at,width:quality.width,angle:p.angle,kit:p.kit,id:p.id,buffer},buffer?[buffer]:[]);
+      const life=!p.previous&&at<RETURN?null:{time:p.time+at/SPEED,after:p.after==null?null:p.after+at/SPEED};
+      worker.postMessage({kind:p.kind,t:at,life,width:quality.width,angle:p.angle,kit:p.kit,id:p.id,buffer},buffer?[buffer]:[]);
       buffer=null;
     }
     request=requestAnimationFrame(tick);
@@ -184,19 +217,21 @@ export function prometheus({view,loadout,createWorker=()=>new Worker(
     const cue=observe(s);
     const a=s.actors.find(astrid),b=s.actors.find(c=>guard(c)&&c.status==='active');
     if(s.motion&&a&&b&&!playing&&!cue)prepare(loadout(a,b));
-    if(!s.enabled)return cancel();
+    if(!s.enabled){idle.stop();return cancel();}
     if(!cue||!ready)return rebind();
     cancel();
-    if(legacy===cue.row.id)return;
+    if(legacy===cue.row.id)return idle.stop();
     const kit=loadout(cue.a,cue.b,cue.row.result.weapon_key,null,cue.row.result.parry);
-    if(!kit||kit.split('-')[0]!==warming.split('-')[0])return;
+    if(!kit||kit.split('-')[0]!==warming.split('-')[0])return idle.stop();
     restoreSeals(s);
     if(cue.kind==='down')seals.set(cue.b.id,null);
     const i=(Math.round((cue.angle+Math.PI/2)*3/Math.PI)+6)%6;
     quality.begin();
-    put(rest[kit][i]);
+    const previous=idle.take(cue,kit);
+    if(!previous)put(rest[kit][i]);
+    const keep=cue.kind!=='down'&&idlePair(s)?.cells===cue.cells&&loadout(cue.a,cue.b)===kit;
     const now=performance.now();
-    playing={...cue,kit,id:++serial,start:now,t:0,sent:now,last:now,due:now+28,gap:0,action:cue.row.id,round:cue.row.round_number,
+    playing={...cue,kit,keep,previous,time:previous?.time??0,after:previous?.after,id:++serial,start:now,t:0,sent:now,last:now,due:now+28,gap:0,action:cue.row.id,round:cue.row.round_number,
       fight:cue.row.combat_id,resolution:cue.row.result.resolution_id};
     rebind();
     if(playing)request=requestAnimationFrame(tick);
@@ -209,8 +244,9 @@ export function prometheus({view,loadout,createWorker=()=>new Worker(
       !!tokens(s.root,a,b);
     // If the original effect started during warm-up, do not replay this
     // action when its result arrives after the worker becomes ready.
+    if(!match)idle.stop();
     legacy=match?null:action?.id;
     return match;
   }
-  return {stats:quality.snapshot,confirmed:safe(confirmed),redraw:safe(rebind),handles:safe(handles),stop:safe(stop)};
+  return {stats:()=>({...quality.snapshot(),...idle.stats()}),confirmed:safe(confirmed),redraw:safe(rebind),handles:safe(handles),stop:safe(stop)};
 }

@@ -32,7 +32,8 @@ export function adaptiveQuality(){
       if(![render,elapsed,gap].every(x=>Number.isFinite(x)&&x>=0))return;
       measured++;total+=render;
       const severe=render>72||elapsed>100||gap>95;
-      const late=render>34||elapsed>49||gap>44;
+      // Leave time in the 33 ms action budget for transfer and compositing.
+      const late=render>25||elapsed>31||gap>44;
       const headroom=render<(level===0?13:12)&&elapsed<25&&gap<29;
       hot=late?hot+1:0;
       cool=headroom&&!hold?cool+1:0;
