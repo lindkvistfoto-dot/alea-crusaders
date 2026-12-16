@@ -27,7 +27,7 @@ self.onmessage=async({data})=>{
       return;
     }
     const start=performance.now();
-    const pixels=draw(data.kind,data.t,data.angle,data.kit,data.width,data.endPose?'hero':'both');
+    const pixels=draw(data.kind,data.t,data.angle,data.kit,data.width,data.endPose?'hero':'both',data.secondary!==false);
     const copy=data.buffer?.byteLength===pixels.byteLength?data.buffer:new ArrayBuffer(pixels.byteLength);
     new Uint32Array(copy).set(pixels);
     const render=performance.now()-start;

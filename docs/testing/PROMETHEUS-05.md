@@ -1,4 +1,4 @@
-# PROMETHEUS 05–08 – Astrid i äventyrsvyn
+# PROMETHEUS 05–09 – Astrid i äventyrsvyn
 
 Det här är ett avgränsat DEV-prov av kartanimeringen. Den ordinarie inbäddade striden aktiverar provet på grenen när miljön är development. Snabbspåren för isolerade mätningar lämnas utanför. Inga nya tabeller, anrop till Supabase, spelregler eller turspärrar tillkommer.
 
@@ -50,3 +50,13 @@ Vid bekräftad nedkämpning ligger vakten kvar efter fallet. Efter en kort paus 
 - Markören förladdas genom kartans normala, cachade laddare. Under fallet förbereds sju små bilder av enbart vakten för ett kort ryck med foten efter nedslaget. Bara den sista bilden sparas under myntet, högst 184 × 184 pixlar per vakt. Kontrollera att klickytorna är kvar och att inga nya bilder ritas i vila. Bildens storlek bibehålls vid omritning i samma stridsvy. En ny inloggning eller omladdning återgår till kartans vanliga markörer utan att spela upp gamla nedkämpningar.
 - Kontrollera att sköldparering, vapenparering, miss, träff och väntande svar aldrig aktiverar myntet. Avbryt fallet med nästa handling och kontrollera att ingen fördröjd klämtning startar. Prova ljud av, återritning under fallet och efter nedslaget. Kontrollera att den ordinarie klickytan ligger kvar.
 - Kör `npm test -- tests/prometheus-05.test.js tests/prometheus-07.test.js` och `npm run build`. För prov med två inloggade klienter gäller samma avgränsning som ovan.
+
+## 09 – Flätor och efterrörelse
+
+Arbetstråden läser de befintliga poserna vid förladdning. `secondary.js` räknar ut hur huvudet och bältet bromsar in och hur axlarna vrider sig. Två kedjor med sex leder vardera bär flätorna. De lösa lockarna följer samma rörelse med annan fördröjning. Fästena i hårkronan ligger kvar. Bältet bär ett nytt smalt blått tygstycke med mässingskant fram och bak. Läderflikarna sitter på sina tidigare fästen och rör sig mindre än tyget.
+
+Fyra lokala spår om 257 prov med 24 flyttal tar tillsammans 98 688 byte. De samplas efter klippets tid även medan kroppen bromsar in. Samma pose kan visas direkt vid ett hopp i uppspelningen utan att räkna igenom tidigare bildrutor. Deformationen är begränsad till Astrid. Ingen separat simulering av tygkollisioner körs.
+
+- Spela en parering och en miss mot nordost. Följ flätspetsarna när kroppen bromsar in och under den fortsatta vridningen vid miss. Kontrollera samma ögonblick i de andra riktningarna. Kolla att huvud, grepp, sköld och vakt behåller sina tidigare rörelser.
+- Växla mellan detaljnivåerna mitt i rörelsen, avbryt med en ny handling och prova en nedkämpning. Vaktens slutpose och klockklangen ska vara kvar. Kontrollera att arbetstråden inte laddar något vid själva attacken.
+- I den fristående jämförelsen kan man pausa och byta mellan 08 och 09 på samma bildruta. Ordinarie DEV-prov visar 09. Kör `npm test -- tests/prometheus-05.test.js tests/prometheus-07.test.js tests/prometheus-09.test.js`.

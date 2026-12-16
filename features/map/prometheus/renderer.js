@@ -1,5 +1,6 @@
-// PROMETHEUS 08. Original shells, 05 motion, 58 rigid joints, 40 Hz rotation / position / axial length.
+// PROMETHEUS 09. Original shells, 05 motion, 58 rigid joints, 40 Hz rotation / position / axial length.
 // One small z-buffer for the two figures. No map texture, DOM, WebGL or timer.
+import {bakeMotion,poseTime,secondary,withTabard} from './secondary.js';
 import {IMPACT} from './coin.js';
 import {widths} from './quality.js';
 export const SIZE=widths[2];
@@ -40,18 +41,21 @@ export function rig(bytes){
    mesh[i*10+9]=vertices.getUint8(i*14+13)/128;
  }
 
- const models=[simplify(mesh,parts,faces,17),simplify(mesh,parts,faces,34),{mesh,parts,faces}];
- const scratch=new Float32Array(nv*6);
+ const full=withTabard(mesh,parts,faces);
+ const models=[17,34].map(d=>simplify(full.mesh,full.parts,full.faces,d));
+ models.push(full);
+ const tracks=bakeMotion(K,(k,t)=>{pose(k,t);return mat;});
+ pose('miss',0);
+ const animate=secondary(models,tracks,mat);
+ const scratch=new Float32Array(full.parts.length*6);
  const pixels=new Uint32Array(SIZE*SIZE),depth=new Float32Array(SIZE*SIZE);
  const D=112,shade=new Float32Array(D*D),cover=new Float32Array(D*D),tmp=new Float32Array(D*D);
  let ca,sa,side,guardSide;
  return draw;
- function draw(k,raw,angle,kit='right-shield',width=SIZE,pass='both'){
+ function draw(k,raw,angle,kit='right-shield',width=SIZE,pass='both',motion=true){
    ca=Math.cos(angle);sa=Math.sin(angle);
    const block=k==='parry'||k==='down';
-   let t=raw;
-   // Cut B holds the shield for another tenth of a second, then recovers.
-   if(block&&t>=1.30)t=t<1.47?1.30+(t-1.30)*.07/.17:t-.1+.1*ease((t-1.82)/.72);
+   const t=poseTime(k,raw);
    pose(k,t);
    if(k==='down'&&t>1.87)fallen(t);
    const sealed=k==='down'&&raw>=IMPACT;
@@ -100,7 +104,8 @@ export function rig(bytes){
    const [x,y,contact]=block?[.346,.524,1.30]:[.126,.529,1.343];
    const pulse=k!=='miss'&&t>=contact?Math.exp(-(t-contact)*23)*(block?1.16:.31):0;
    const level=width===SIZE?2:width===widths[1]?1:0;
-   return paint(models[level],widths[level],armed,dual,side*x*ca-y*sa,side*x*sa+y*ca,pulse,sealed,pass);
+   if(pass!=='guard')animate(level,mat,k,raw,motion);
+   return paint(models[level],widths[level],armed,dual,side*x*ca-y*sa,side*x*sa+y*ca,pulse,sealed,pass,motion);
  }
  function pose(k,t){
   const ff=clamp(t*40,0,127.9999),ix=Math.floor(ff),f=ff-ix,step=58*8,offset=(K.indexOf(k)*129+ix)*step;
@@ -217,12 +222,13 @@ export function rig(bytes){
    }
  }
 
- function paint(model,n,armed,dual,fx,fy,flash,sealed,pass){
+ function paint(model,n,armed,dual,fx,fy,flash,sealed,pass,motion){
    const {mesh,parts,faces}=model;
    const unit=n/5,half=n/2,pt=scratch;
    shade.fill(-2);cover.fill(0);
    for(let i=0;i<parts.length;i++){
-     const joint=parts[i],d=joint*16,v=i*10,u=i*6;
+     const cloth=parts[i]===58,joint=cloth?1:parts[i],d=joint*16,v=i*10,u=i*6;
+     if(cloth&&!motion){pt[u]=-100;continue;}
      if((pass==='hero'&&joint>=40)||(pass==='guard'&&joint<40)||
         (joint===44&&(armed||sealed))||(joint===45&&(sealed||(!armed&&!dual)))){
        pt[u]=-100;
