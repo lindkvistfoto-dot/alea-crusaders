@@ -1,7 +1,8 @@
-// PROMETHEUS 10. Original shells, 05 motion, 58 rigid joints, 40 Hz rotation / position / axial length.
+// PROMETHEUS 11. Original shells, 05 motion, 58 rigid joints, 40 Hz rotation / position / axial length.
 // One small z-buffer for the two figures. No map texture, DOM, WebGL or timer.
 import {bakeMotion,poseTime,secondary,withTabard} from './secondary.js';
 import {presence,livingPose} from './life.js';
+import {articulate} from './anatomy.js';
 import {IMPACT} from './coin.js';
 import {widths} from './quality.js';
 export const SIZE=widths[2];
@@ -109,7 +110,11 @@ export function rig(bytes){
      const p=presence(k,raw,life);
      animate(level,mat,k,raw,motion,p);
      livingPose(mat,p,dual);
+     articulate(mat,k,t,p);
    }
+   // The offline turntable and pose tests can consume the same geometry.
+   // The game worker only accepts string passes, and always uses paint.
+   if(typeof pass==='function')return pass(models[level],mat,side,guardSide,armed,dual,sealed);
    return paint(models[level],widths[level],armed,dual,side*x*ca-y*sa,side*x*sa+y*ca,pulse,sealed,pass,motion);
  }
  function pose(k,t){

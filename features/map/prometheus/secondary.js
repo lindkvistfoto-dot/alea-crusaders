@@ -64,9 +64,9 @@ export function withTabard(source,joints,indices){
   for(const face of [-1,1]){
     for(let row=0;row<=12;row++)for(let col=0;col<cols.length;col++){
       const u=row/12,v=cols[col],wave=Math.cos(v*6.28);
-      const x=v*(.105+.091*u);
-      const y=face*(.162+.13*u+.023*wave+.026*Math.sin(u*3.14));
-      const z=-.027-u*(.62-.14*Math.abs(v));
+      const x=v*(.106+.041*u);
+      const y=face*(.164+.093*u+.014*wave+.054*Math.sin(u*3.14));
+      const z=-.027-u*(.596-.125*Math.abs(v));
       const brass=col===1||col===9||row===11;
       const blue=wave>0?[62,118,190]:[35,72,131];
       const index=joints.length+vertices.length/10;
@@ -77,11 +77,31 @@ export function withTabard(source,joints,indices){
       }
     }
   }
+  // The toe bones were the only support visible from eye level. Fill in
+  // the heel and arch on each existing foot, without moving the ankles.
+  function bone(y,z,rx,ry,rz){
+    for(let i=0;i<=6;i++)for(let j=0;j<=10;j++){
+      const lat=Math.PI*(i/6-.5),lon=Math.PI*j/5;
+      const a=Math.cos(lat)*Math.cos(lon),b=Math.cos(lat)*Math.sin(lon),c=Math.sin(lat);
+      const ix=joints.length+vertices.length/10;
+      vertices.push(a*rx,y+b*ry,z+c*rz,a/rx,b/ry,c/rz,201,181,145,.04);
+      if(i&&j)triangles.push(ix-12,ix-11,ix,ix,ix-1,ix-12);
+    }
+  }
+  function foot(){
+    const first=joints.length+vertices.length/10;
+    bone(-.007,-.035,.043,.052,.045);
+    bone(.048,-.043,.05,.064,.023);
+    bone(.103,-.057,.055,.038,.023);
+    return first;
+  }
+  const left=foot(),right=foot();
   const mesh=new Float32Array(source.length+vertices.length);
   const parts=new Uint8Array(joints.length+vertices.length/10);
   const faces=new Uint16Array(indices.length+triangles.length);
   mesh.set(source);mesh.set(vertices,source.length);
-  parts.set(joints);parts.fill(CLOTH,joints.length);
+  parts.set(joints);parts.fill(CLOTH,joints.length,left);
+  parts.fill(48,left,right);parts.fill(54,right);
   faces.set(indices);faces.set(triangles,indices.length);
   return {mesh,parts,faces};
 }
@@ -169,7 +189,7 @@ export function secondary(models,tracks,rest){
       const lift=sample(j,locks?1:3,lag)*amp;
       const dy=locks?-.088+.016*j:leather?0:side*.022;
       const dz=-(locks?.635:leather?.34:.62)/LINKS;
-      const pitch=locks?.36*Math.tanh(lift*2):leather?.23*Math.tanh(lift*3):side*(.33*Math.tanh(lift*side*3)+.38*(i/6));
+      const pitch=locks?.36*Math.tanh(lift*2):leather?.23*Math.tanh(lift*3):side*(.33*Math.tanh(lift*side*3)+.09*(i/6));
       bend(frames,d,Math.atan2(-dy,-dz),1.22*Math.tanh(swing),pitch);
       if(i){
         x0+=frames[d+3]*dy+frames[d+6]*dz;
