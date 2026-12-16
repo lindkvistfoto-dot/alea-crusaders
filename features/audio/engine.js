@@ -272,6 +272,24 @@ function spellResult(name,outcome){
  window.aleaSoundboard?.broadcastCue?.(cue);
  return played
 }
+// Generated, local events share mute, volume and stopAll with the other voices.
+// No registry lookup or broadcast. Never queue a sound for a later gesture.
+function playLocalEvent(samples){
+ const gain=volumeFor({category:'event',enabled:true,volume:1});
+ if(!gain||!samples?.length)return false;
+ unlock();
+ return context?.state==='running'&&playSamples(samples,gain)
+}
+function playSamples(samples,gain){
+  const buffer=context.createBuffer(1,samples.length,24000);
+  buffer.copyToChannel(samples,0);
+  const node=context.createBufferSource(),amp=context.createGain();
+  const voice={pause:()=>node.stop()};
+  currentlyPlaying.add(voice);node.buffer=buffer;amp.gain.value=gain;
+  node.connect(amp);amp.connect(output);
+  node.onended=()=>{currentlyPlaying.delete(voice);node.disconnect();amp.disconnect()};
+  node.start();return true
+}
 function play(cueKey,{volume=1,generate}={}){
  const cue=cues.get(cueKey);
  if(cue?.category==='ambience'&&cueKey.startsWith('ambience.')&&
@@ -283,14 +301,7 @@ function play(cueKey,{volume=1,generate}={}){
  const url=safeAssetUrl(cue.asset_path);
  // The same mixer, mute and stop controls apply to procedural spell cues.
  if(!url&&generate&&context?.state==='running'){
-  const samples=generate(),buffer=context.createBuffer(1,samples.length,24000);
-  buffer.copyToChannel(samples,0);
-  const node=context.createBufferSource(),amp=context.createGain();
-  const voice={pause:()=>node.stop()};
-  currentlyPlaying.add(voice);node.buffer=buffer;amp.gain.value=gain;
-  node.connect(amp);amp.connect(output);
-  node.onended=()=>{currentlyPlaying.delete(voice);node.disconnect();amp.disconnect()};
-  node.start();return true
+  return playSamples(generate(),gain)
  }
  if(url){
   const sound=new Audio(url);
@@ -512,5 +523,5 @@ function initialize(){
  document.addEventListener('keydown',onGameGesture,{passive:true})
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',initialize,{once:true});else initialize();
-window.aleaAudio={play,spellResult,setAmbience,stopAmbience,unlock,load,renderAdmin,mountAdmin,setPrefs,getPrefs:()=>({...prefs}),stopAll,cues:()=>[...cues.values()],activeAmbience:()=>activeAmbience};
+window.aleaAudio={play,playLocalEvent,spellResult,setAmbience,stopAmbience,unlock,load,renderAdmin,mountAdmin,setPrefs,getPrefs:()=>({...prefs}),stopAll,cues:()=>[...cues.values()],activeAmbience:()=>activeAmbience};
 })();
