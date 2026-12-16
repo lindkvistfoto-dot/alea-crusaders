@@ -1,17 +1,17 @@
 import {astrid,guard,blade,direction,cells,observer,outcome} from './events.js';
 import {adaptiveQuality} from './quality.js';
-import {IMPACT,END} from './coin.js';
+import {IMPACT,END,KICK_FRAMES} from './coin.js';
 import {layer,tokens,fitSeal} from './layer.js';
 
 // This controller is installed only in a normal DEV encounter frame. All
 // operations are best-effort, including the synchronous calls from runtime.
 export function prometheus({view,loadout,createWorker=()=>new Worker(
-  new URL('./worker.js',import.meta.url),{type:'module',name:'PROMETHEUS 07'})}){
+  new URL('./worker.js',import.meta.url),{type:'module',name:'PROMETHEUS 08'})}){
   const quality=adaptiveQuality();
   let observe=observer(),worker,ready,disabled,canvas,ctx,rest;
   let legacy,warming,playing,request,serial=0,inFlight=false,buffer;
   let bell,session,unlockEvents;
-  const seals=new Set();
+  const seals=new Map();
   function audio(){
     try{return globalThis.parent?.aleaAudio||globalThis.aleaAudio;}
     catch{return globalThis.aleaAudio;}
@@ -24,13 +24,32 @@ export function prometheus({view,loadout,createWorker=()=>new Worker(
   function restoreSeals(s){
     const key=s&&JSON.stringify([s.fight.id,s.viewer]);
     if(key!==session){session=key;seals.clear();}
-    for(const id of seals){
+    for(const [id,bones] of seals){
       const target=s.actors.find(x=>x.id===id);
       if(!guard(target)||target.status!=='dead')seals.delete(id);
-      else fitSeal(s.root,id);
+      else fitSeal(s.root,id,bones);
     }
   }
+  // The token owns the final small canvas, independent of the transient
+  // attack layer. Reuse it after an SVG redraw without starting the bell.
+  function settle(p,t){
+    if(!p.frames)return;
+    const i=KICK_FRAMES.findLastIndex(offset=>t>=IMPACT+offset);
+    if(i<0||i===p.index)return;
+    const pixels=new Uint8ClampedArray(p.frames[i]);
+    if(!p.bones){
+      p.bones=document.createElement('canvas');
+      p.bones.width=p.bones.height=Math.sqrt(pixels.length/4);
+      p.bones.style.cssText='width:100%;height:100%;display:block;pointer-events:none';
+      seals.set(p.b.id,p.bones);
+      fitSeal(view()?.root,p.b.id,p.bones);
+    }
+    p.bones.getContext('2d').putImageData(new ImageData(pixels,p.bones.width),0,0);
+    p.index=i;
+    if(i===p.frames.length-1)p.frames=null;
+  }
   function show(p,t){
+    if(t>=IMPACT)settle(p,t);
     p.t=t;p.layer.position(t);
     if(p.kind==='down'&&t>=IMPACT&&!p.landed){
       p.landed=true;
@@ -40,6 +59,7 @@ export function prometheus({view,loadout,createWorker=()=>new Worker(
   function cancel(){
     cancelAnimationFrame(request);
     const old=playing;playing=null;
+    if(old?.landed)settle(old,END);
     old?.layer?.remove();
   }
   function stop(){
@@ -89,7 +109,7 @@ export function prometheus({view,loadout,createWorker=()=>new Worker(
       playing.gap=0;
       if(elapsed>450)return cancel();
       if(data.endPose){
-        playing.endFrame=buffer;
+        playing.endFrame=buffer;playing.frames=data.frames;
         return;
       }
       put(buffer);show(playing,data.t);
@@ -128,8 +148,8 @@ export function prometheus({view,loadout,createWorker=()=>new Worker(
     if(!valid())return cancel();
     const p=playing,t=(now-p.start)*.00165;
     if(t>=(p.kind==='down'?END:3.14))return cancel();
-    // Once the actors have settled, only the vector overlay needs to move.
-    // Prepare the frame without the guard ahead of impact, then swap once.
+    // During the drop prepare one static hero frame and the guard's last
+    // poses. The SVG disc stays above the guard without covering Astrid.
     if(p.kind==='down'&&p.t>=3.14){
       if(!p.endFrame&&!inFlight){
         p.sent=performance.now();inFlight=true;
@@ -171,7 +191,7 @@ export function prometheus({view,loadout,createWorker=()=>new Worker(
     const kit=loadout(cue.a,cue.b,cue.row.result.weapon_key,null,cue.row.result.parry);
     if(!kit||kit.split('-')[0]!==warming.split('-')[0])return;
     restoreSeals(s);
-    if(cue.kind==='down')seals.add(cue.b.id);
+    if(cue.kind==='down')seals.set(cue.b.id,null);
     const i=(Math.round((cue.angle+Math.PI/2)*3/Math.PI)+6)%6;
     quality.begin();
     put(rest[kit][i]);

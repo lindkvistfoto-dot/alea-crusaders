@@ -1,4 +1,4 @@
-// PROMETHEUS 06. Original shells, 05 motion, 58 rigid joints, 40 Hz rotation / position / axial length.
+// PROMETHEUS 08. Original shells, 05 motion, 58 rigid joints, 40 Hz rotation / position / axial length.
 // One small z-buffer for the two figures. No map texture, DOM, WebGL or timer.
 import {IMPACT} from './coin.js';
 import {widths} from './quality.js';
@@ -46,15 +46,15 @@ export function rig(bytes){
  const D=112,shade=new Float32Array(D*D),cover=new Float32Array(D*D),tmp=new Float32Array(D*D);
  let ca,sa,side,guardSide;
  return draw;
- function draw(k,raw,angle,kit='right-shield',width=SIZE){
+ function draw(k,raw,angle,kit='right-shield',width=SIZE,pass='both'){
    ca=Math.cos(angle);sa=Math.sin(angle);
    const block=k==='parry'||k==='down';
    let t=raw;
    // Cut B holds the shield for another tenth of a second, then recovers.
    if(block&&t>=1.30)t=t<1.47?1.30+(t-1.30)*.07/.17:t-.1+.1*ease((t-1.82)/.72);
    pose(k,t);
-   // The guard stays prone at full scale until the disc seals the hex.
-   const fade=k==='down'&&raw>=IMPACT?1:0;
+   if(k==='down'&&t>1.87)fallen(t);
+   const sealed=k==='down'&&raw>=IMPACT;
 
    // Choose the bind pose once in model space. Bearings never change hands.
    side=kit.startsWith('left-')?-1:1;
@@ -89,18 +89,18 @@ export function rig(bytes){
    if(armed||dual){
      const reach=ease((t-.75)/.50)*(1-ease((t-1.54)/.84));
      const fall=k==='down'?ease((t-1.46)/.77):0;
-     const turn=dual?(-3.29+.48*reach):-1.24+reach*1.52;
+     const turn=(dual?(-3.29+.48*reach):-1.24+reach*1.52)+
+       (dual?2.16:-1.6)*(k==='down'?ease((t-1.93)/.72):0);
      const pitch=(dual ? .20+.48*reach : .53-.29*reach)*(1-fall);
      const c=Math.cos(turn),s=Math.sin(turn),h=Math.cos(pitch),z=Math.sin(pitch);
-     const scale=1-.999*fade;
      const prop=[-s,c,0,0,-c*z,-s*z,h,0,c*h,s*h,z,0];
-     for(let i=0;i<12;i++)mat[45*16+i]=prop[i]*scale;
+     for(let i=0;i<12;i++)mat[45*16+i]=prop[i];
      for(let i=12;i<15;i++)mat[45*16+i]=mat[(dual?57:51)*16+i];
    }
    const [x,y,contact]=block?[.346,.524,1.30]:[.126,.529,1.343];
    const pulse=k!=='miss'&&t>=contact?Math.exp(-(t-contact)*23)*(block?1.16:.31):0;
    const level=width===SIZE?2:width===widths[1]?1:0;
-   return paint(models[level],widths[level],armed,dual,side*x*ca-y*sa,side*x*sa+y*ca,pulse,fade);
+   return paint(models[level],widths[level],armed,dual,side*x*ca-y*sa,side*x*sa+y*ca,pulse,sealed,pass);
  }
  function pose(k,t){
   const ff=clamp(t*40,0,127.9999),ix=Math.floor(ff),f=ff-ix,step=58*8,offset=(K.indexOf(k)*129+ix)*step;
@@ -115,6 +115,54 @@ export function rig(bytes){
     for(let a=0;a<3;a++)mat[d+12+a]=(move[p+4+a]*(1-f)+move[q+4+a]*f)/8192;
     mat[d+15]=1;
   }
+ }
+
+ // Align one rigid segment with a ground direction. Carry its endpoint to
+ // the next joint, preserving the original segment length and axial twist.
+ function aim(j,x,y,z,blend){
+   const off=j*16,tip=off+8;
+   const length=Math.hypot(mat[tip],mat[tip+1],mat[tip+2]);
+   const a=mat[tip]/length,b=mat[tip+1]/length,c=mat[tip+2]/length;
+   const d=a+(x-a)*blend,e=b+(y-b)*blend,f=c+(z-c)*blend;
+   const n=Math.hypot(d,e,f);
+   const u=(b*f-c*e)/n,v=(c*d-a*f)/n,w=(a*e-b*d)/n;
+   const q=1/(1+(a*d+b*e+c*f)/n);
+   for(let p=off;p<=tip;p+=4){
+     const X=v*mat[p+2]-w*mat[p+1],Y=w*mat[p]-u*mat[p+2],Z=u*mat[p+1]-v*mat[p];
+     mat[p]+=X+q*(v*Z-w*Y);mat[p+1]+=Y+q*(w*X-u*Z);mat[p+2]+=Z+q*(u*Y-v*X);
+   }
+   for(let i=0;i<3;i++)mat[off+28+i]=mat[off+12+i]+mat[tip+i];
+ }
+
+ function fallen(t){
+   // Move the hips to the centre of the seal while the guard is falling.
+   const ground=ease((t-1.87)/.78);
+   const hit=ease((t-IMPACT)/.10);
+   const flick=hit*(1-ease((t-IMPACT-.10)/.32));
+   for(let j=40;j<58;j++){
+     const d=j*16+12;
+     mat[d]-=.174*ground;mat[d+1]-=.139*ground;
+   }
+   // The detached disc lands flat beside the torso.
+   mat[44*16+12]+=.81*ground;mat[44*16+13]+=.145*ground;
+   const legs=ground*(.32+.68*hit);
+   aim(46,-.45,-.89,.09,legs);
+   aim(47,-.64,-.77,-.16,legs);
+   aim(52,-.92,-.39,.09,legs);
+   aim(53,-.83,-.55,-.16,legs);
+   aim(49,.63,-.78,-.18,ground);
+   aim(50,.42,-.9,.05,ground);
+   aim(55,-.77,.62,-.18,ground);
+   aim(56,-.84,.54,.06,ground);
+   for(const foot of [48,54]){
+     const a=ground*.06+hit*.95+flick*(foot===48 ? .21 : .12);
+     const co=Math.cos(a),si=Math.sin(a);
+     rotateZ(foot,(foot===48?1.06:-.45)*flick);
+     for(let i=foot*16+4;i<foot*16+7;i++){
+       const y=mat[i],z=mat[i+4];
+       mat[i]=y*co-z*si;mat[i+4]=y*si+z*co;
+     }
+   }
  }
 
  function pivot(joint,origin,angle){
@@ -147,13 +195,15 @@ export function rig(bytes){
    }
  }
 
- function ground(n,fade){
+ function ground(n,pass){
    for(let p=D;p<D*D-D;p++)tmp[p]=.25*(cover[p-1]+cover[p+1])+.5*cover[p];
    for(let p=D;p<D*D-D;p++)cover[p]=.25*(tmp[p-D]+tmp[p+D])+.5*tmp[p];
-   contact(0,.75,.73);contact(18,.27,.87);contact(23,.27,.87);
-   if(fade<1){
-     contact(40,.78,.70*(1-fade));contact(48,.265,.88*(1-fade));contact(54,.265,.88*(1-fade));
-     if(mat[42*16+14]<.6)contact(42,.38,.63*(1-fade));
+   if(pass!=='guard'){
+     contact(0,.75,.73);contact(18,.27,.87);contact(23,.27,.87);
+   }
+   if(pass!=='hero'){
+     contact(40,.78,.70);contact(48,.265,.88);contact(54,.265,.88);
+     if(mat[42*16+14]<.6)contact(42,.38,.63);
    }
    const scale=(D-1)/n;
    for(let y=0;y<n;y++){
@@ -167,13 +217,14 @@ export function rig(bytes){
    }
  }
 
- function paint(model,n,armed,dual,fx,fy,flash,fade){
+ function paint(model,n,armed,dual,fx,fy,flash,sealed,pass){
    const {mesh,parts,faces}=model;
    const unit=n/5,half=n/2,pt=scratch;
    shade.fill(-2);cover.fill(0);
    for(let i=0;i<parts.length;i++){
      const joint=parts[i],d=joint*16,v=i*10,u=i*6;
-     if(joint===44&&armed||joint===45&&!armed&&!dual||joint>=40&&fade===1){
+     if((pass==='hero'&&joint>=40)||(pass==='guard'&&joint<40)||
+        (joint===44&&(armed||sealed))||(joint===45&&(sealed||(!armed&&!dual)))){
        pt[u]=-100;
        continue;
      }
@@ -190,7 +241,7 @@ export function rig(bytes){
      if(sx>0&&sy>0&&sx<D-1&&sy<D-1){
        const p=sx+sy*D;
        if(h>shade[p])shade[p]=h;
-       const opacity=.42*(joint<40 ? 1 : 1-fade);
+       const opacity=.42;
        if(cover[p]<opacity){
          for(let q=p-D;q<=p+D;q+=D){
            cover[q]=Math.max(cover[q],opacity);
@@ -223,7 +274,7 @@ export function rig(bytes){
      pt[u+4]=mesh[v+7]*(base+.028-.08*lit)+shine*.92+edge*74;
      pt[u+5]=mesh[v+8]*(base+.06-.18*lit)+shine*.82+edge*108;
    }
-   ground(n,fade);depth.fill(-1,0,n*n);
+   ground(n,pass);depth.fill(-1,0,n*n);
    raster(faces,n);
    return pixels.subarray(0,n*n);
  }
@@ -291,4 +342,19 @@ function simplify(mesh,parts,faces,density){
    tris[length++]=u;tris[length++]=v;tris[length++]=w;
  }
  return {mesh:vertices.slice(0,source.size*10),parts:joints.slice(0,source.size),faces:tris.slice(0,length)};
+}
+
+// Keep only the 2.5-radius square around the guard. All directions share
+// one skeleton. Every crop excludes Astrid and her shadow by construction.
+export function guardFrame(draw,t,angle,kit,width){
+  const pixels=draw('down',t,angle,kit,width,'guard');
+  const radius=width*Math.sqrt(3)/10,n=width/2;
+  const left=Math.round(width/4-Math.sin(angle)*radius);
+  const top=Math.round(width/4-Math.cos(angle)*radius);
+  const out=new Uint32Array(n*n);
+  for(let row=0;row<n;row++){
+    const start=(top+row)*width+left;
+    out.set(pixels.subarray(start,start+n),row*n);
+  }
+  return out.buffer;
 }

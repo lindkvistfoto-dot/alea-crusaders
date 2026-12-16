@@ -3,9 +3,11 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 import {ART_WIDTH,coinPose,DROP,IMPACT,END} from '../features/map/prometheus/coin.js';
+import {gunzipSync} from 'node:zlib';
+import {guardFrame,rig} from '../features/map/prometheus/renderer.js';
 import {toll} from '../features/map/prometheus/toll.js';
 
-test('wait for the fall, accelerate downwards and stay at full hex width',()=>{
+test('wait for the fall, accelerate downwards and stay at 87 percent of the hex width',()=>{
   assert.equal(coinPose(2.58),null);
   assert.ok(DROP>2.58);
   const a=coinPose(DROP),b=coinPose((DROP+IMPACT)/2),c=coinPose(IMPACT);
@@ -13,7 +15,7 @@ test('wait for the fall, accelerate downwards and stay at full hex width',()=>{
   assert.ok(a.height-b.height<b.height-c.height);
   assert.equal(b.glow,0);
   assert.ok(c.glow>0);
-  assert.ok(Math.abs(ART_WIDTH*405/550-Math.sqrt(3))<1e-6);
+  assert.ok(Math.abs(ART_WIDTH*405/550-.87*Math.sqrt(3))<1e-6);
   for(const time of [IMPACT,IMPACT+.02,IMPACT+.15,END,END+30]){
     const p=coinPose(time);
     assert.deepEqual([p.height,p.scale,p.tilt,p.alpha],[0,1,1,1]);
@@ -55,4 +57,28 @@ test('the local event obeys the ALEA mixer, including mute, stop and no broadcas
   audio.setPrefs({enabled:false});
   assert.equal(audio.playLocalEvent(samples),false);
   assert.deepEqual([plays,stops],[1,1]);
+});
+
+test('feet settle outside the rim in all six bearings and only the guard remains in the crop',()=>{
+  const data=gunzipSync(readFileSync('features/map/prometheus/astrid-05.bin'));
+  const draw=rig(data.buffer.slice(data.byteOffset,data.byteOffset+data.byteLength));
+  for(let i=0;i<6;i++){
+    const angle=i*Math.PI/3-Math.PI/2,kit=i%2?'left-dual':'left-weapon';
+    const sample=t=>new Uint32Array(guardFrame(draw,t,angle,kit,256));
+    const still=sample(END),kick=sample(IMPACT+.11);
+    assert.equal(still.length,128**2);
+    assert.deepEqual(still,sample(END+1));
+    assert.notDeepEqual(still,kick);
+    let visible=0,moved=0;
+    for(let n=0;n<still.length;n++){
+      const radius=Math.hypot(n%128-64,Math.floor(n/128)-64);
+      if(radius<.87*Math.sqrt(3)/2*256/5)continue;
+      if(still[n]>>>24===255){
+        visible++;
+        assert.ok(radius<62);
+        if(kick[n]!==still[n])moved++;
+      }
+    }
+    assert.ok(visible>100&&moved>10);
+  }
 });

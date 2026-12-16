@@ -1,6 +1,7 @@
 // No game rows or player identifiers cross this boundary.
 import {toll} from './toll.js';
-import {preload} from './renderer.js';
+import {KICK_FRAMES} from './coin.js';
+import {preload,guardFrame} from './renderer.js';
 import {widths} from './quality.js';
 
 const model=preload();
@@ -26,9 +27,16 @@ self.onmessage=async({data})=>{
       return;
     }
     const start=performance.now();
-    const pixels=draw(data.kind,data.t,data.angle,data.kit,data.width);
+    const pixels=draw(data.kind,data.t,data.angle,data.kit,data.width,data.endPose?'hero':'both');
     const copy=data.buffer?.byteLength===pixels.byteLength?data.buffer:new ArrayBuffer(pixels.byteLength);
     new Uint32Array(copy).set(pixels);
-    self.postMessage({...data,render:performance.now()-start,buffer:copy},[copy]);
+    const render=performance.now()-start;
+    // Prepare the very short settling motion during the drop. Bound its
+    // cost on slow devices, and transfer only the crop, never the map.
+    if(data.endPose){
+      const size=Math.min(data.width,widths[1]);
+      const frames=KICK_FRAMES.map(dt=>guardFrame(draw,data.t+dt,data.angle,data.kit,size));
+      self.postMessage({...data,render,buffer:copy,frames},[copy,...frames]);
+    }else self.postMessage({...data,render,buffer:copy},[copy]);
   }catch{self.postMessage({failed:true});}
 };

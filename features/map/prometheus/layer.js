@@ -21,10 +21,22 @@ function token(map,id){
 
 // Enlarge only the artwork. Keep the existing hit circle in the same place.
 // An absolute size avoids compounding the scale on repeated redraws.
-export function fitSeal(root,id){
+export function fitSeal(root,id,bones){
   const map=root?.querySelector('.combat-board .combat-map-svg');
   const group=map&&token(map,id),art=group?.querySelector('image.combat-defeated-art');
-  if(!art||art.dataset.sealed)return;
+  if(!art)return;
+  if(bones&&!group.contains(bones)){
+    const size=+group.dataset.size*2.5;
+    const frame=svg('foreignObject');
+    frame.setAttribute('x',+group.dataset.x-size/2);frame.setAttribute('y',+group.dataset.y-size/2);
+    frame.setAttribute('width',size);frame.setAttribute('height',size);
+    frame.setAttribute('aria-hidden','true');
+    frame.style.pointerEvents='none';
+    frame.dataset.prometheusBones='1';
+    frame.append(bones);
+    art.before(frame);
+  }
+  if(art.dataset.sealed)return;
   const w=+group.dataset.size*ART_WIDTH;
   art.setAttribute('x',+group.dataset.x+w*(OFFSET_X-.5));
   art.setAttribute('y',+group.dataset.y+w*(OFFSET_Y-.5));

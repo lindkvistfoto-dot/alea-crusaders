@@ -2,8 +2,10 @@
 // completes at 2.58. Leave a beat before the drop and hold on the seal.
 export const DROP=2.97, IMPACT=3.96, END=5.28;
 // The authored ARCANE WebP is 550 square with a 405 px wide bronze rim.
-// Centre the actual rim and fit it between the two flat sides of the hex.
-export const ART_WIDTH=Math.sqrt(3)*550/405;
+// Centre the actual rim and leave room for the fallen guard at the rim.
+export const ART_WIDTH=.87*Math.sqrt(3)*550/405;
+// Times in rig units relative to impact. Only the last pose persists.
+export const KICK_FRAMES=[0,.055,.11,.165,.22,.33,.44];
 export const OFFSET_X=3.5/550, OFFSET_Y=3/550;
 const unit=x=>Math.max(0,Math.min(x,1));
 const smooth=x=>unit(x)**2*(3-2*unit(x));

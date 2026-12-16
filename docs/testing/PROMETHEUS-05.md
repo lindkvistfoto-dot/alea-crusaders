@@ -1,4 +1,4 @@
-# PROMETHEUS 05–07 – Astrid i äventyrsvyn
+# PROMETHEUS 05–08 – Astrid i äventyrsvyn
 
 Det här är ett avgränsat DEV-prov av kartanimeringen. Den ordinarie inbäddade striden aktiverar provet på grenen när miljön är development. Snabbspåren för isolerade mätningar lämnas utanför. Inga nya tabeller, anrop till Supabase, spelregler eller turspärrar tillkommer.
 
@@ -42,11 +42,11 @@ Exporten kontrollerar originalets SHA-256 innan den läser ut geometrin. All mod
 
 `astrid-05.bin` är gzip-komprimerade modell- och rörelsedata. Okomprimerat ligger två 32-bitars heltal för version och antal hörn först, följt av 58 indexantal, hörn om 14 byte, sorterade 16-bitars index och 4 × 129 × 58 transformationer om 16 byte. Varje transformation har en kvaternion, tre koordinater och axiell skala. Alla tal använder little-endian. De fyra spåren är parering, nedkämpning, träff och miss. Hand och föremål delar transformation på samtliga bildrutor.
 
-## 07 – Dödsklockan
+## 07–08 – Dödsklockan
 
-Vid bekräftad nedkämpning ligger vakten kvar efter fallet. Efter en kort paus faller ARCANE-myntet in från bildens överkant. Myntet landar efter 2,4 sekunder i normal fart. En enda klämtning hörs vid nedslaget och en kort våg går ut från hexens sex kanter. Ingen studs. Det synliga bronset mäter 405 pixlar i den 550 pixlar breda originalbilden. Den synliga bredden motsvarar avståndet mellan hexens parallella sidor.
+Vid bekräftad nedkämpning ligger vakten kvar efter fallet. Efter en kort paus faller ARCANE-myntet in från bildens överkant. Myntet landar efter 2,4 sekunder i normal fart. En enda klämtning hörs vid nedslaget och en kort våg går ut från hexens sex kanter. Ingen studs. Det synliga bronset mäter 405 pixlar i den 550 pixlar breda originalbilden. I 08 motsvarar den synliga bredden 87 procent av avståndet mellan hexens parallella sidor. Fötterna, händerna och en del av skallen syns runt kanten.
 
 - Arbetstråden skapar ett fem sekunder långt klockljud vid förladdning. Det spelas genom ALEA under Händelser och följer huvudvolym och ljud av. Webbläsaren kan kräva en lokal interaktion för ljud. Utan tillgängligt ljud fortsätter kartan tyst. Inga nya ljudfiler eller synkmeddelanden.
-- Markören förladdas genom kartans normala, cachade laddare. När kropparna har stannat rör sig bara SVG-lagret. En förberedd bild utan vakten växlas in vid nedslaget. Bildens storlek bibehålls vid omritning i samma stridsvy. En ny inloggning eller omladdning återgår till kartans vanliga markörer utan att spela upp gamla nedkämpningar.
+- Markören förladdas genom kartans normala, cachade laddare. Under fallet förbereds sju små bilder av enbart vakten för ett kort ryck med foten efter nedslaget. Bara den sista bilden sparas under myntet, högst 184 × 184 pixlar per vakt. Kontrollera att klickytorna är kvar och att inga nya bilder ritas i vila. Bildens storlek bibehålls vid omritning i samma stridsvy. En ny inloggning eller omladdning återgår till kartans vanliga markörer utan att spela upp gamla nedkämpningar.
 - Kontrollera att sköldparering, vapenparering, miss, träff och väntande svar aldrig aktiverar myntet. Avbryt fallet med nästa handling och kontrollera att ingen fördröjd klämtning startar. Prova ljud av, återritning under fallet och efter nedslaget. Kontrollera att den ordinarie klickytan ligger kvar.
 - Kör `npm test -- tests/prometheus-05.test.js tests/prometheus-07.test.js` och `npm run build`. För prov med två inloggade klienter gäller samma avgränsning som ovan.
