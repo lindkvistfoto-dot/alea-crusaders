@@ -1,4 +1,4 @@
-import {rigLoadout} from './prometheus/events.js';
+import {encounterKit} from './prometheus/events.js';
 import {figureSettings} from './prometheus/settings.js';
 import {prometheus} from './prometheus/controller.js';
 import {visualHand} from '../combat/weapon-motion-dev.js';
@@ -556,12 +556,10 @@ export async function enterEmbeddedEncounter(){
           root:document.getElementById('combatBody'),motion:context.motion!==0&&!reduced(),
           enabled:context.presented&&!document.hidden&&context.motion!==0&&!reduced()&&!combatMovementPlan};
       },
-      loadout(actor,target,key,weapon,parry){
+      loadout(actor,target,key,weapon,parry,incoming){
         if(combatFootprintCells(actor).length!==1||combatFootprintCells(target).length!==1)return null;
-        const profile=combatAttackProfile(actor),eq=profile.currentEquipment||{};
-        const item=key||combatWeaponKey(weapon)||[eq.leftHand,eq.rightHand].find(h=>h?.kind==='weapon')?.itemId;
-        if(!item)return null;
-        return rigLoadout(profile,combatAttackProfile(target),String(item),parry,visualHand);
+        return encounterKit(combatAttackProfile(actor),combatAttackProfile(target),
+          key||combatWeaponKey(weapon),parry,visualHand,combatWeaponKey,incoming);
       }
     });
     let playing,lastRound;

@@ -21,6 +21,7 @@ function token(map,id){
 
 // Enlarge only the artwork. Keep the existing hit circle in the same place.
 // An absolute size avoids compounding the scale on repeated redraws.
+const original=new WeakMap();
 export function fitSeal(root,id,bones){
   const map=root?.querySelector('.combat-board .combat-map-svg');
   const group=map&&token(map,id),art=group?.querySelector('image.combat-defeated-art');
@@ -36,13 +37,27 @@ export function fitSeal(root,id,bones){
     frame.append(bones);
     art.before(frame);
   }
-  if(art.dataset.sealed)return;
+  if(original.has(art))return original.get(art);
+  const coords=['x','y','width','height'].map(key=>[key,art.getAttribute(key)]);
+  const pointer=art.style.pointerEvents;
+  const release=()=>{
+    group.querySelector('[data-prometheus-bones]')?.remove();
+    for(const [key,value] of coords){
+      if(value===null)art.removeAttribute(key);
+      else art.setAttribute(key,value);
+    }
+    art.style.pointerEvents=pointer;
+    delete art.dataset.sealed;
+    original.delete(art);
+  };
+  original.set(art,release);
   const w=+group.dataset.size*ART_WIDTH;
   art.setAttribute('x',+group.dataset.x+w*(OFFSET_X-.5));
   art.setAttribute('y',+group.dataset.y+w*(OFFSET_Y-.5));
   art.setAttribute('width',w);art.setAttribute('height',w);
   art.style.pointerEvents='none';
   art.dataset.sealed='1';
+  return release;
 }
 
 function hex(x,y,r){
@@ -104,7 +119,7 @@ function descent(map,to,u,v,r){
 
 // Hide only the artwork. Both original hit areas, the camera, indicators and
 // the active-turn halo remain owned by the map. Rebind after an SVG redraw.
-export function layer({map,from,to,x,y,u,v,r},canvas,kind,keep=false){
+export function layer({map,from,to,x,y,u,v,r},canvas,kind,keep=false,incoming=false){
   const fo=svg('foreignObject');
   const saved=[from.style.opacity,to.style.opacity];
   fo.dataset.prometheus=kind;
@@ -126,7 +141,8 @@ export function layer({map,from,to,x,y,u,v,r},canvas,kind,keep=false){
     cells.append(cell);
   }
   map.append(cells,fo);
-  const drop=kind==='down'?descent(map,to,u,v,r):null;
+  const target=incoming?from:to,attacker=incoming?to:from;
+  const drop=kind==='down'?descent(map,target,incoming?x:u,incoming?y:v,r):null;
   const remove=()=>{
     fo.remove();drop?.remove();cells.remove();
     from.style.opacity=saved[0];to.style.opacity=saved[1];
@@ -134,11 +150,11 @@ export function layer({map,from,to,x,y,u,v,r},canvas,kind,keep=false){
   function position(t){
     const end=drop?END:3.14;
     const final=keep||kind==='idle'?0:ease((t-end+.19)/.19);
-    from.style.opacity=String(final);
+    attacker.style.opacity=String(final);
     fo.style.opacity=String(1-final);
     cells.style.opacity=kind==='idle'?'0':String((1-final)*ease(t/.24)*(keep?1-ease((t-2.8)/.34):1));
     if(drop)drop.position(t);
-    else to.style.opacity=String(final);
+    else target.style.opacity=String(final);
   }
   return {position,remove,map,from,to};
 }
