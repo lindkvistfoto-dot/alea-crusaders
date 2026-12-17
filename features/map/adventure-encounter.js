@@ -213,11 +213,6 @@ function encounterActors(figures,sources,pool){
 }
 
 let mounted;
-const figureToolbar=window.ALEA_SUPABASE_CONFIG?.name==='development'&&
-  window.parent===window&&document.querySelector('#mapPage .adventure-camera-tools');
-const figureMenu=figureToolbar?figureSettings(figureToolbar,mode=>{
-  mounted?.frame.contentWindow?.aleaPrometheus?.configure(mode);
-}):null;
 // In the host only, scope optional reads to a verified, visible DEV encounter.
 // Report, pause, failure and account changes immediately restore normal polling.
 if(window.parent===window&&window.ALEA_SUPABASE_CONFIG?.name==='development'){
@@ -232,6 +227,11 @@ if(window.parent===window&&window.ALEA_SUPABASE_CONFIG?.name==='development'){
 }
 const work=document.querySelector('#mapPage .mapworkarea');
 const viewport=document.getElementById('mapViewport');
+const figureToolbar=window.ALEA_SUPABASE_CONFIG?.name==='development'&&
+  window.parent===window&&document.querySelector('#mapPage .adventure-camera-tools');
+const figureMenu=figureToolbar?figureSettings(figureToolbar,mode=>{
+  mounted?.frame.contentWindow?.aleaPrometheus?.configure(mode);
+}):null;
 const feedback=document.createElement('div');
 feedback.className='adventure-transition';
 feedback.setAttribute('role','status');
