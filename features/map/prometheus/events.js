@@ -1,3 +1,4 @@
+import {contact} from './contact.js';
 // Feed exclusively from the ordinary post-load board, never dice, previews,
 // logs or transport notifications. The single model has a fixed handedness.
 const named=(s,re)=>typeof s==='string'&&re.test(s.normalize('NFC').trim());
@@ -30,9 +31,7 @@ export function rigLoadout(hero,enemy,key,parry,visualHand){
 }
 
 export function direction(a,b){
-  const q=b.q-a.q,r=b.r-a.r;
-  if(Math.max(Math.abs(q),Math.abs(r),Math.abs(q+r))!==1)return null;
-  return Math.atan2(-r*Math.sqrt(3)/2,q+r/2)-Math.PI/2;
+  return contact(a,b)?.angle??null;
 }
 
 export function outcome(row,target){

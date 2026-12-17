@@ -36,7 +36,7 @@ export function presence(kind,t,life){
 // Rotate a group of rigid bones and their attachments around an anatomical
 // pivot. The third column retains its axial length. Feet remain in the
 // authored pose. The same transform is used for a palm and its prop.
-function turn(m,group,pivot,axis,angle){
+export function turn(m,group,pivot,axis,angle){
   if(!angle)return;
   const i=(axis+1)%3,j=(axis+2)%3,d=pivot*16+12;
   const x=m[d+i],y=m[d+j],c=Math.cos(angle),s=Math.sin(angle);

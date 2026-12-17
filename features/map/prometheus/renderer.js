@@ -1,8 +1,9 @@
-// PROMETHEUS 10. Original shells, 05 motion, 58 rigid joints, 40 Hz rotation / position / axial length.
+// PROMETHEUS 37. Original shells, 05 motion, 58 rigid joints, 40 Hz rotation / position / axial length.
 // One small z-buffer for the two figures. No map texture, DOM, WebGL or timer.
 import {bakeMotion,poseTime,secondary,withTabard} from './secondary.js';
 import {presence,livingPose} from './life.js';
 import {IMPACT} from './coin.js';
+import {duelRig} from './rigs.js';
 import {widths} from './quality.js';
 export const SIZE=widths[2];
 const tone=v=>v<190?v:255-4225/(v-125);
@@ -10,20 +11,20 @@ const K=['parry','down','hit','miss'];
 const clamp=(v,l=0,h=1)=>Math.max(l,Math.min(h,v));
 const ease=x=>(x=clamp(x),x*x*(3-2*x));
 
-export async function preload(){
-  const url=new URL('./astrid-05.bin',import.meta.url);
-  const response=await fetch(url);
+export async function preload(ceiling){
+  const response=await fetch(duelRig.source);
   if(!response.ok)throw Error('PROMETHEUS rig');
   const bytes=await new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
-  return rig(bytes);
+  return rig(bytes,ceiling);
 }
 
-export function rig(bytes){
+export function rig(bytes,ceiling=SIZE){
+ if(!widths.includes(ceiling))throw Error("PROMETHEUS quality");
  const [version,nv]=new Uint32Array(bytes,0,2);
  const runs=new Uint32Array(bytes,8,58);
  const ni=runs.reduce((a,b)=>a+b,0);
  const start=240+nv*14;
- if(version!==0x0504||start+ni*2+4*129*58*16!==bytes.byteLength)throw Error('PROMETHEUS format');
+ if(version!==duelRig.format||start+ni*2+4*129*58*16!==bytes.byteLength)throw Error('PROMETHEUS format');
  const move=new Int16Array(bytes,start+ni*2);
  const mat=new Float32Array(58*16);
 
@@ -43,17 +44,17 @@ export function rig(bytes){
  }
 
  const full=withTabard(mesh,parts,faces);
- const models=[17,34].map(d=>simplify(full.mesh,full.parts,full.faces,d));
- models.push(full);
+ const models=[17,34].slice(0,ceiling===widths[0]?1:2).map(d=>simplify(full.mesh,full.parts,full.faces,d));
+ if(ceiling===SIZE)models.push(full);
  const tracks=bakeMotion(K,(k,t)=>{pose(k,t);return mat;});
  pose('miss',0);
  const animate=secondary(models,tracks,mat);
- const scratch=new Float32Array(full.parts.length*6);
- const pixels=new Uint32Array(SIZE*SIZE),depth=new Float32Array(SIZE*SIZE);
+ const scratch=new Float32Array(Math.max(...models.map(m=>m.parts.length))*6);
+ const pixels=new Uint32Array(ceiling*ceiling),depth=new Float32Array(ceiling*ceiling);
  const D=112,shade=new Float32Array(D*D),cover=new Float32Array(D*D),tmp=new Float32Array(D*D);
  let ca,sa,side,guardSide;
  return draw;
- function draw(k,raw,angle,kit='right-shield',width=SIZE,pass='both',motion=true,life=null){
+ function draw(k,raw,angle,kit='right-shield',width=ceiling,pass='both',motion=true,life=null){
    ca=Math.cos(angle);sa=Math.sin(angle);
    const block=k==='parry'||k==='down';
    const t=poseTime(k,raw);
@@ -104,11 +105,12 @@ export function rig(bytes){
    }
    const [x,y,contact]=block?[.346,.524,1.30]:[.126,.529,1.343];
    const pulse=k!=='miss'&&t>=contact?Math.exp(-(t-contact)*23)*(block?1.16:.31):0;
-   const level=width===SIZE?2:width===widths[1]?1:0;
+   const level=Math.min(models.length-1,width===SIZE?2:width===widths[1]?1:0);
    if(pass!=='guard'){
      const p=presence(k,raw,life);
      animate(level,mat,k,raw,motion,p);
      livingPose(mat,p,dual);
+     if(motion)duelRig.animate(mat,raw,contact);
    }
    return paint(models[level],widths[level],armed,dual,side*x*ca-y*sa,side*x*sa+y*ca,pulse,sealed,pass,motion);
  }

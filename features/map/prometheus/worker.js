@@ -4,9 +4,10 @@ import {KICK_FRAMES} from './coin.js';
 import {preload,guardFrame} from './renderer.js';
 import {widths} from './quality.js';
 
-const model=preload();
+let model;
 self.onmessage=async({data})=>{
   try{
+    model??=preload(data.ceiling);
     const draw=await model;
     if(data.warm){
       const hand=data.warm.split('-')[0],rest={},samples=[];
@@ -17,7 +18,7 @@ self.onmessage=async({data})=>{
         rest[kit]=Array.from({length:6},(_,i)=>
           draw('miss',0,i*Math.PI/3-Math.PI/2,kit,widths[0]).slice().buffer);
       }
-      for(let i=0;i<3;i++){
+      if(data.ceiling!==widths[0])for(let i=0;i<3;i++){
         const start=performance.now();
         draw('parry',1.31,i*Math.PI/3,data.warm,widths[1]);
         samples.push(performance.now()-start);

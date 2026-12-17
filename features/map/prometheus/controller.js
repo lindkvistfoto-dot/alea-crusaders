@@ -7,15 +7,15 @@ import {layer,tokens,fitSeal} from './layer.js';
 
 // This controller is installed only in a normal DEV encounter frame. All
 // operations are best-effort, including the synchronous calls from runtime.
-export function prometheus({view,loadout,createWorker=()=>new Worker(
-  new URL('./worker.js',import.meta.url),{type:'module',name:'PROMETHEUS 10'})}){
-  const quality=adaptiveQuality();
-  let observe=observer(),worker,ready,disabled,canvas,ctx,rest;
+export function prometheus({view,loadout,mode,onFallback,createWorker=()=>new Worker(
+  new URL('./worker.js',import.meta.url),{type:'module',name:'PROMETHEUS 37'})}){
+  let quality=adaptiveQuality(mode);
+  let observe=observer(),worker,ready,canvas,ctx,rest;
   let legacy,warming,playing,request,serial=0,inFlight=false,buffer;
   let bell,session,unlockEvents;
   const seals=new Map();
   let watchers;
-  const idle=standby({view,loadout,safe,watchdog:fail,canDraw:()=>!playing&&ready&&!inFlight,
+  const idle=standby({view,loadout,safe,watchdog:()=>fail('slow'),canDraw:()=>!playing&&ready&&!inFlight,
     attach:bytes=>{put(bytes);return canvas;},
     send(data){
       inFlight=true;
@@ -24,7 +24,7 @@ export function prometheus({view,loadout,createWorker=()=>new Worker(
     }
   });
   function restPair(s,carry){
-    if(playing||!ready||disabled)return idle.stop();
+    if(playing||!ready||!quality.idle)return idle.stop();
     idle.sync(s,warming,carry);
   }
   function audio(){
@@ -82,7 +82,23 @@ export function prometheus({view,loadout,createWorker=()=>new Worker(
     unlockEvents?.abort();seals.clear();
     bell=legacy=warming=buffer=rest=ctx=canvas=null;observe=observer();
   }
-  function fail(){disabled=true;stop();}
+  // The cached preset never changes on overload. Stop the worker and
+  // release both tokens, then let the ordinary board handle this fight.
+  function fail(reason='error'){
+    quality.fallback(reason);
+    stop();
+    onFallback?.(reason);
+  }
+  function configure(preference){
+    const current=quality.snapshot();
+    if(current.mode===preference&&!current.reason)return;
+    stop();
+    idle.reset();
+    quality=adaptiveQuality(preference);
+    onFallback?.(null);
+    // Seed a fresh observer, so switching on cannot replay an old attack.
+    if(!quality.flat)confirmed();
+  }
   function safe(fn){
     return (...args)=>{try{return fn(...args);}catch{fail();return false;}};
   }
@@ -93,9 +109,9 @@ export function prometheus({view,loadout,createWorker=()=>new Worker(
     ctx.putImageData(new ImageData(new Uint8ClampedArray(bytes),canvas.width),0,0);
   }
   function prepare(kit){
-    if(!kit||disabled||warming?.split('-')[0]===kit.split('-')[0])return;
+    if(!kit||quality.flat||warming?.split('-')[0]===kit.split('-')[0])return;
     idle.stop();warming=kit;ready=false;
-    if(worker){worker.postMessage({warm:kit});return;}
+    if(worker){worker.postMessage({warm:kit,ceiling:quality.ceiling});return;}
     // Use the ordinary cached marker loader ahead of the first defeat.
     globalThis.combatLoadDefeatedArt?.();
     unlockEvents=new AbortController();
@@ -125,7 +141,10 @@ export function prometheus({view,loadout,createWorker=()=>new Worker(
       if(!playing||playing.id!==data.id)return;
       if(!valid())return cancel();
       const elapsed=performance.now()-playing.sent;
-      quality.sample(data.render,elapsed,playing.gap);
+      // End-pose replies include a batch of coin frames. They do not
+      // represent the cost of drawing one attack frame.
+      if(!data.endPose)quality.sample(data.render,elapsed,playing.gap);
+      if(quality.flat)return fail('slow');
       playing.gap=0;
       if(elapsed>450)return cancel();
       if(data.endPose){
@@ -134,7 +153,7 @@ export function prometheus({view,loadout,createWorker=()=>new Worker(
       }
       put(buffer);show(playing,data.t);
     });
-    current.postMessage({warm:kit});
+    current.postMessage({warm:kit,ceiling:quality.ceiling});
   }
   function valid(){
     const state=view();
@@ -150,6 +169,7 @@ export function prometheus({view,loadout,createWorker=()=>new Worker(
       playing.layer?.map.isConnected&&playing.layer.from.isConnected&&playing.layer.to.isConnected;
   }
   function rebind(){
+    if(quality.flat)return;
     const s=view();
     restoreSeals(s);
     if(!playing)return restPair(s);
@@ -189,7 +209,7 @@ export function prometheus({view,loadout,createWorker=()=>new Worker(
           angle:p.angle,kit:p.kit,id:p.id,buffer},buffer?[buffer]:[]);
         buffer=null;
       }
-      if(inFlight&&now-p.sent>480)return fail();
+      if(inFlight&&now-p.sent>480)return fail('slow');
       if(t>=IMPACT&&!p.landed&&p.endFrame)put(p.endFrame);
       show(p,p.endFrame?t:Math.min(t,IMPACT-.001));
       request=requestAnimationFrame(tick);
@@ -197,13 +217,13 @@ export function prometheus({view,loadout,createWorker=()=>new Worker(
     }
     p.gap=Math.max(p.gap,now-p.last);
     p.last=now;
-    if(inFlight&&now-p.sent>480)return fail();
+    if(inFlight&&now-p.sent>480)return fail('slow');
     if(!inFlight&&now+1>=p.due){
       // A delayed worker may skip a sample. Preserve the contact pose once
       // without changing the clock or queuing the missed frames.
       const at=(p.kind==='parry'||p.kind==='down')&&p.t<1.30&&t>1.47&&t<1.75?1.34:
         p.kind==='down'?Math.min(t,3.16):t;
-      p.due=Math.max(now,p.due)+1000/30;
+      p.due=Math.max(now,p.due)+1000/quality.fps;
       p.sent=performance.now();inFlight=true;
       const life=!p.previous&&at<RETURN?null:{time:p.time+at/SPEED,after:p.after==null?null:p.after+at/SPEED};
       worker.postMessage({kind:p.kind,t:at,life,width:quality.width,angle:p.angle,kit:p.kit,id:p.id,buffer},buffer?[buffer]:[]);
@@ -212,6 +232,7 @@ export function prometheus({view,loadout,createWorker=()=>new Worker(
     request=requestAnimationFrame(tick);
   });
   function confirmed(){
+    if(quality.flat)return;
     const s=view();
     if(!s)return stop();
     const cue=observe(s);
@@ -229,7 +250,7 @@ export function prometheus({view,loadout,createWorker=()=>new Worker(
     quality.begin();
     const previous=idle.take(cue,kit);
     if(!previous)put(rest[kit][i]);
-    const keep=cue.kind!=='down'&&idlePair(s)?.cells===cue.cells&&loadout(cue.a,cue.b)===kit;
+    const keep=quality.idle&&cue.kind!=='down'&&idlePair(s)?.cells===cue.cells&&loadout(cue.a,cue.b)===kit;
     const now=performance.now();
     playing={...cue,kit,keep,previous,time:previous?.time??0,after:previous?.after,id:++serial,start:now,t:0,sent:now,last:now,due:now+28,gap:0,action:cue.row.id,round:cue.row.round_number,
       fight:cue.row.combat_id,resolution:cue.row.result.resolution_id};
@@ -248,5 +269,5 @@ export function prometheus({view,loadout,createWorker=()=>new Worker(
     legacy=match?null:action?.id;
     return match;
   }
-  return {stats:()=>({...quality.snapshot(),...idle.stats()}),confirmed:safe(confirmed),redraw:safe(rebind),handles:safe(handles),stop:safe(stop)};
+  return {configure:safe(configure),stats:()=>({...quality.snapshot(),...idle.stats()}),confirmed:safe(confirmed),redraw:safe(rebind),handles:safe(handles),stop:safe(stop)};
 }
