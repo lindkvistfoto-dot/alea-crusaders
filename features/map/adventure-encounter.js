@@ -1,4 +1,5 @@
 import {rigLoadout} from './prometheus/events.js';
+import {figureSettings} from './prometheus/settings.js';
 import {prometheus} from './prometheus/controller.js';
 import {visualHand} from '../combat/weapon-motion-dev.js';
 import {createRoundTransition} from './round-transition.js';
@@ -226,6 +227,11 @@ if(window.parent===window&&window.ALEA_SUPABASE_CONFIG?.name==='development'){
 }
 const work=document.querySelector('#mapPage .mapworkarea');
 const viewport=document.getElementById('mapViewport');
+const figureToolbar=window.ALEA_SUPABASE_CONFIG?.name==='development'&&
+  window.parent===window&&document.querySelector('#mapPage .adventure-camera-tools');
+const figureMenu=figureToolbar?figureSettings(figureToolbar,mode=>{
+  mounted?.frame.contentWindow?.aleaPrometheus?.configure(mode);
+}):null;
 const feedback=document.createElement('div');
 feedback.className='adventure-transition';
 feedback.setAttribute('role','status');
@@ -257,7 +263,7 @@ function dispose(){
   if(!mounted)return;
   clearTimeout(mounted.timeout);
   if(mounted.confirming)closeAppConfirm(false);
-  conceal(mounted);mounted.frame.remove();mounted=null;
+  conceal(mounted);mounted.frame.remove();mounted=null;figureMenu?.fallback(null);
   transitionMessage();
 }
 function reveal(entry){
@@ -408,6 +414,8 @@ window.aleaAdventureEncounterContext=child=>{
     },
     height(height){if(mounted===entry && !frame.hidden)work.style.setProperty('--encounter-height',height+'px');},
     attach(api){Object.assign(entry,api);},ready:entry.ready,fail:entry.fail,
+    get figureMode(){return figureMenu?.mode;},
+    figureFallback(reason){if(mounted===entry)figureMenu?.fallback(reason);},
     get glow(){return view.hex?.prefs?.glow;},
     get motion(){return view.hex?.prefs?.motion;},drawFigure(combatant,width){
     const row=battleRows().find(row=>row.id===combatant.source_instance_key);
@@ -539,6 +547,7 @@ export async function enterEmbeddedEncounter(){
   const responsive=window.ALEA_SUPABASE_CONFIG?.name==='development'&&!fastSignals&&!serverStep;
   if(responsive){
     window.aleaPrometheus=prometheus({
+      mode:context.figureMode,onFallback:reason=>context.figureFallback(reason),
       view(){
         const user=supabaseSession?.user?.id;
         if(!context.active||!user||activeCombat?.id!==context.id||activeCombat.status!=='active'||

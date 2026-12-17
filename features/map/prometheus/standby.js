@@ -18,7 +18,7 @@ export function idlePair(s){
 // One timer for the pair, no animation frame loop. Intersection is observed
 // on the two original tokens, not the much larger overlay bounding box.
 export function standby({view,loadout,send,canDraw,attach,watchdog,safe}){
-  const budget=idleBudget();
+  let budget=idleBudget();
   let current,timer,observer,recent,seq=0;
   function detach(p){
     clearTimeout(timer);
@@ -92,6 +92,7 @@ export function standby({view,loadout,send,canDraw,attach,watchdog,safe}){
     const elapsed=performance.now()-p.sent;
     budget.sample(data.render,elapsed);
     p.sent=0;
+    if(budget.overloaded)return watchdog();
     if(elapsed>450)return;
     const canvas=p.canvas=attach(data.buffer);
     p.layer??=layer(p.nodes,canvas,'idle');
@@ -108,5 +109,5 @@ export function standby({view,loadout,send,canDraw,attach,watchdog,safe}){
   function stats(){
     return {idleFrames:budget.frames,idleRate:current?.visible.size===2?budget.rate:0,idleWidth:budget.width};
   }
-  return {stop,take,sync,accept,stats};
+  return {stop,take,sync,accept,stats,reset(){stop();budget=idleBudget();}};
 }
