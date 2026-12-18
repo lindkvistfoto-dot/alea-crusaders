@@ -1,3 +1,4 @@
+import {triangle,geometry,claw} from './grave-space.js';
 import {contact} from './contact.js';
 // Feed exclusively from the ordinary post-load board, never dice, previews,
 // logs or transport notifications. Always keep the pose in hero-to-guard space.
@@ -9,6 +10,9 @@ export const heroine=c=>visible(c)&&['active','dead'].includes(c.status)&&c.side
 export const astrid=c=>heroine(c)&&c.status==='active';
 export const guard=c=>visible(c)&&['active','dead'].includes(c.status)&&c.side==='enemies'&&
   c.source_type==='monster'&&named(c.name_snapshot,/^Skelettvakt(?:[ #–-]+\d+)?$/iu);
+export const grave=c=>visible(c)&&['active','dead'].includes(c.status)&&c.side==='enemies'&&
+  c.source_type==='monster'&&!!triangle(c);
+export const foe=c=>guard(c)||grave(c);
 export const blade=name=>named(name,/^Dödsbringaren$/iu);
 
 export const shortSword=name=>named(name,/^Kortsvärd$/iu);
@@ -17,8 +21,8 @@ export const shortSword=name=>named(name,/^Kortsvärd$/iu);
 // be the defender, never an attacker or a candidate for an idle pose.
 export function pairFor(actor,target){
   if(actor?.status!=='active')return null;
-  if(astrid(actor)&&guard(target))return {a:actor,b:target,incoming:false};
-  if(guard(actor)&&heroine(target))return {a:target,b:actor,incoming:true};
+  if(astrid(actor)&&foe(target))return {a:actor,b:target,incoming:false};
+  if(foe(actor)&&heroine(target))return {a:target,b:actor,incoming:true};
   return null;
 }
 
@@ -73,13 +77,34 @@ export function encounterKit(hero,enemy,key,parry,visualHand,weaponKey,incoming=
   return hand+(hand===other?'-same':'')+(shield?'-dual':'-weapon');
 }
 
-export function direction(a,b){
-  return contact(a,b)?.angle??null;
+// Reuse Astrid's actual hand and parry item. The 36.2 Gravgast attacks
+// naturally. A shield or a different equipped weapon needs another rig.
+export function graveKit(hero,key,parry,visualHand,weaponKey,incoming=false){
+  if(!incoming&&parry)return null;
+  const eq=hero.currentEquipment||{};
+  const hands=[eq.leftHand,eq.rightHand];
+  const id=String(hands.find(x=>x?.kind==='weapon')?.itemId??'');
+  if(!id||!incoming&&key&&key!==id)return null;
+  if(!hero.weapons?.some(w=>weaponKey(w)===id&&blade(w.name)))return null;
+  const shield=hands.find(x=>x?.kind==='shield');
+  if(!shield)return null;
+  if(parry){
+    if(parry.item_kind==='weapon'&&parry.item_name&&!blade(parry.item_name))return null;
+    const expected=parry.item_kind==='weapon'?'weapon:'+id:'shield:'+shield.itemId;
+    if(parry.item_key&&parry.item_key!==expected)return null;
+  }
+  return visualHand(hero,id)+'-grave';
 }
 
-export function outcome(row,target,incoming=false){
+export function direction(a,b){
+  const near=contact(a,b);
+  if(!near)return null;
+  return grave(b)?geometry(a,b).angle:near.angle;
+}
+
+export function outcome(row,target,incoming=false,monster=false){
   const r=row?.result;
-  if(row?.status!=='resolved'||!r?.resolution_id||!(incoming?shortSword:blade)(r.weapon_name)||!r.weapon_key||
+  if(row?.status!=='resolved'||!r?.resolution_id||!(incoming?(monster?claw:shortSword):blade)(r.weapon_name)||!r.weapon_key||
      r.attack_mode!=='melee'||r.awaiting_parry!==false||r.hit_resolved!==true)return null;
   const alive=target?.status==='active'&&target.current_kp>0;
   if(r.success===false)return alive&&r.outcome==='fail'&&!r.damage&&!r.parry&&
@@ -105,7 +130,7 @@ export function resolvedPair(row,actors,actions){
   const pair=pairFor(actor,target);
   if(!pair)return null;
   const {a,b,incoming}=pair,angle=direction(a,b),r=row.result;
-  const kind=outcome(row,target,incoming);
+  const kind=outcome(row,target,incoming,grave(b));
   if(!kind||angle===null)return null;
   if(r.parry_action_id&&!actions.some(p=>p.id===r.parry_action_id&&p.combat_id===row.combat_id&&
     p.round_number===row.round_number&&p.action_type==='parry'&&p.status==='resolved'&&
@@ -117,7 +142,24 @@ export function resolvedPair(row,actors,actions){
   return {...pair,kind,defense,angle,cells:cells(a,b),victim:target.id};
 }
 
-export const cells=(a,b)=>[a.id,a.q,a.r,b.id,b.q,b.r].join('/');
+export const cells=(a,b)=>[a.id,a.q,a.r,b.id,b.q,b.r].join('/')+
+  (grave(b)?'/grave/'+(b.state?.footprint?.facing??b.footprint?.facing??0):'');
+export const weak=b=>b.current_kp>0&&b.max_kp>0&&3*b.current_kp<=b.max_kp;
+export const solo=b=>({a:b,b,cells:cells(b,b),angle:geometry(b,b).angle});
+
+// Only a newly confirmed placement or reveal can trigger the emergence.
+// Reopening a view, changing viewer or changing quality seeds a new baseline.
+export function arrivals(){
+  let session,visibleIds;
+  return s=>{
+    const key=JSON.stringify([s.fight.campaign_id,s.fight.id,s.viewer]);
+    const actors=s.actors.filter(b=>grave(b)&&b.status==='active');
+    const fresh=session===key?actors.filter(b=>!visibleIds.has(b.id)):[];
+    session=key;visibleIds=new Set(actors.map(b=>b.id));
+    if(fresh.length!==1||!s.enabled||!s.motion)return null;
+    return {...solo(fresh[0]),kind:'rise',viewer:s.viewer,fight:s.fight.id,round:s.fight.round_number};
+  };
+}
 const stamp=(fight,viewer)=>[viewer,fight.campaign_id,fight.id,fight.round_number].join('/');
 
 // A round is a small, bounded stream. Late deliveries cannot replay the same
