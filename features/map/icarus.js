@@ -74,6 +74,22 @@ function outline(s){
   paint(s,performance.now());
  });
 }
+// Living Hex owns the shape and team colour. Modulate only the existing
+// stroke. Missing, disabled and still markers never acquire extra geometry.
+function castMarker(root){
+ const marker=root.closest('[data-token-id]')?.querySelector('[data-living-marker]:not([data-still],[data-no-glow])');
+ if(!marker)return;
+ const gain=Number(marker.style.getPropertyValue('--hex-glow')||1);
+ const strokes=[...marker.querySelectorAll('.combat-active-turn-outline,:scope.adventure-combat-allegiance > polygon:nth-child(even)')];
+ const saved=strokes.map(el=>el.style.strokeWidth);
+ return frame=>{
+  const pulse=frame&&Number(root.ownerDocument.documentElement.dataset.hexLevel??2)>0?
+    gain*frame.visibility*(.7*frame.pulse+.32*frame.ready):0;
+  strokes.forEach((el,i)=>{
+   el.style.strokeWidth=pulse?(el.classList.contains('combat-active-turn-outline')?1.4:1.65)+pulse+'px':saved[i];
+  });
+ };
+}
 function mount(s,root){
  const {x,y,size}=root.dataset;
  s.x=+x;s.y=+y;s.size=+size;
@@ -98,13 +114,20 @@ function mount(s,root){
   }
  }
  s.fx=layer();
- s.wind=node('g',s.fx,{fill:'none','stroke-linecap':'round'});
+ s.wind=node('g',s.fx,{opacity:0,fill:'none','stroke-linecap':'round'});
  s.arcs=Array.from({length:6},(_,i)=>({
   veil:node('path',s.wind,{stroke:'#5bcdff','stroke-width':3.3,opacity:'.28'}),
   line:node('path',s.wind,{stroke:i%2?'#ffffff':'#abedff','stroke-width':1.05}),
   dust:node('circle',s.wind,{r:i%3===0 ? 1.25 : .85,fill:'#e5ffff'})
  }));
- if(s.cast)s.paintSigil=createSigil(s.art,s.fx,s.fx.getAttribute('transform'),node);
+ if(s.cast){
+  // Publish just the local clock across the map/renderer boundary. The SVG
+  // is replaced on a redraw, while the timestamps survive a round change.
+  root.dataset.sigilStart=s.started;
+  if(s.ready!=null)root.dataset.sigilReady=s.ready;
+  s.marker=castMarker(root);
+  s.paintSigil=createSigil(s.art,s.fx,s.fx.getAttribute('transform'),node);
+ }
  s.airRim=s.castRim=null;
  outline(s);
 }
@@ -129,11 +152,12 @@ function paint(s,now){
   }
   const elapsed=s.released==null?0:now-s.released;
   if(elapsed>=320||(still&&s.released!=null)){
-   s.cast=false;s.paintSigil(null);s.castRim?.remove();
+   s.cast=false;s.marker?.(null);s.paintSigil(null);s.castRim?.remove();
    if(s.fallback)s.fallback.style.filter=s.air?'drop-shadow(0 0 1.4px #72dfff)':'';
   }else{
    const frame=sigilFrame((now-s.started)/1000,s.ready==null?null:(now-s.ready)/1000,still,elapsed/1000);
    s.paintSigil(frame);
+   s.marker?.(still?null:frame);
    if(s.castRim)s.castRim.style.opacity=frame.pulse;
   }
   if(!s.air&&!s.from)return s.cast&&!still;
