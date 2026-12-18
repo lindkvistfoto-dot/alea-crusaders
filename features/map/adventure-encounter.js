@@ -21,7 +21,7 @@ import {frameTrace} from './adventure-direct.js';
 import {encounterStream,liveTravel,liveDice} from './adventure-live.js';
 import {syncFire} from './salamander-fire.js';
 import {elementalRounds,firstTurns,expiring,playDepartures} from './elemental-rounds.js';
-import {trackArrivals} from './salamander-arrival.js';
+import {arrivalMs,trackArrivals} from './salamander-arrival.js';
 import {fireGrade,firePose,encounterLights} from './salamander.js';
 import {connectEncounterCamera} from './adventure-encounter-camera.js';
 import {adventureTacticalReadability} from './adventure-tactical-readability.js';
@@ -459,6 +459,7 @@ export async function enterEmbeddedEncounter(){
     const cues=arrivals(combatants,visible,performance.now(),
       context.active&&activeCombat?.status==='active'&&context.motion!==0&&!document.hidden);
     syncFire(body,visible,context.motion,cues);
+    for(const [id,cue] of cues)window.aleaPrometheus?.flame(id,6,cue.start,arrivalMs);
   };
   window.aleaEncounterLights=(rows,width)=>{
     if(!context.active)return;
@@ -522,6 +523,8 @@ export async function enterEmbeddedEncounter(){
     const cells=[{q:move.fromQ,r:move.fromR},...(end<0?[{q:move.toQ,r:move.toR}]:route.slice(0,end+1))];
     const points=cells.map(c=>[grid.xPitch*(c.q-move.toQ+(c.r-move.toR)/2),grid.rowPitch*(c.r-move.toR)]);
     const {keyframes,duration}=figureTravel(points,context.motion);
+    const [dx,dy]=points[0];
+    window.aleaPrometheus?.flame(move.combatantId,2,performance.now(),duration,Math.atan2(-dx,-dy));
     token.animate(keyframes,{duration,easing:'linear'}).finished.then(()=>landFigure(token.querySelector('[data-face]')),()=>{});
   };
   const original=dbJson;
@@ -553,6 +556,7 @@ export async function enterEmbeddedEncounter(){
         if(!context.active||!user||activeCombat?.id!==context.id||activeCombat.status!=='active'||
            activeCombat.campaign_id!==centralCampaignId||window.ALEA_SUPABASE_CONFIG?.name!=='development')return null;
         return {fight:activeCombat,actors:combatants,actions:combatActions,viewer:user+'/'+Boolean(context.gm),
+          visibleFire:id=>fire.some(light=>light.id==='summon:'+id),
           defeatedArt:typeof combatDefeatedArtUrl==='string'?combatDefeatedArtUrl:null,
           root:document.getElementById('combatBody'),motion:context.motion!==0&&!reduced(),
           enabled:context.presented&&!document.hidden&&context.motion!==0&&!reduced()&&!combatMovementPlan};
@@ -587,7 +591,9 @@ export async function enterEmbeddedEncounter(){
         const root=document.getElementById('combatBody');
         playing=playDepartures(rows,root,active,row=>{
           if(!fire.some(light=>light.id==='summon:'+row.id))return false;
-          syncFire(root,fire,context.motion,new Map([[row.id,{start:performance.now(),q:row.q,r:row.r}]]));
+          const start=performance.now();
+          window.aleaPrometheus?.flame(row.id,7,start,arrivalMs);
+          syncFire(root,fire,context.motion,new Map([[row.id,{start,q:row.q,r:row.r}]]));
           return true;
         }).catch(error=>console.warn('Kunde inte visa elementarens avslut',error));
         return playing;

@@ -77,6 +77,8 @@ function paint(){
   for(let i=active.length-1;i>=0;i--){
     const s=active[i];
     if(!s.pose.isConnected){active.splice(i,1);continue;}
+    // Keep the 2D layer ready for immediate fallback, skip hidden frames.
+    if(s.pose.closest('[data-magic-active="fire"]')){running=true;continue;}
     if(s.ritual&&!s.ritual.draw(now,s.layer))s.ritual=null;
     if(s.ritual)running=true;
     if(!s.layer)continue;

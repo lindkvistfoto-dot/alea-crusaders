@@ -1,8 +1,12 @@
 export const present=c=>!!c?.id&&c.visible_to_players===true&&!c.state?.in_reserve&&
   c.status==='active'&&Number.isInteger(c.q)&&Number.isInteger(c.r);
 
-export function modelOf(c){
+export function modelOf(c,round){
   if(!present(c))return;
+  const state=c.state;
+  if(c.source_type==='npc'&&state?.summon_template_key==='eldsalamander_frammanad'&&
+     c.current_kp>0&&!state.summon_expired&&!state.summon_dismissed&&
+     !(state.summon_last_round&&round>state.summon_last_round))return 'fire';
   if(c.source_type==='character'&&c.side==='heroes'&&
      /^Lyra Gråväv$/iu.test(String(c.name_snapshot).normalize('NFC').trim()))return 'lyra';
 }
@@ -36,6 +40,13 @@ function reaction(row,a,b){
     return {actor:a,clip,angle:bearing(a,b),success:r.success&&!r.blocked_by_beskyddare};
   }
   if(row.action_type!=='attack'||!present(b))return;
+  if(modelOf(a)==='fire')return {actor:a,clip:3,angle:bearing(a,b)};
+  if(modelOf(b)==='fire'&&r.success===true){
+    const parried=r.parry_decision==='parried'&&r.parry?.success===true;
+    const d=r.damage;
+    if(parried||d&&d.kp_after===b.current_kp&&d.net_damage>=0)
+      return {actor:b,clip:parried||!d.net_damage?4:5,angle:bearing(b,a)};
+  }
   if(modelOf(a)==='lyra'&&/stav/iu.test(r.weapon_name))return {actor:a,clip:'strike',angle:bearing(a,b)};
 }
 export const sessionKey=s=>JSON.stringify([s.fight.campaign_id,s.fight.id,s.viewer]);
@@ -76,4 +87,13 @@ export function mageFrame(now,phase,cast,cue){
   }
   // Seamless slow ping-pong through the original breathing track.
   return {clip:'idle',t:2.5-2.5*Math.cos(now*.00051+phase),charge:0};
+}
+
+// Use the existing placement/departure and movement clocks. The token owns
+// world travel, so the glide animation contributes only the body motion.
+export function flameFrame(now,phase,cue){
+  const time=now/1000+phase;
+  if(!cue||now>=cue.end)return {time,t:time%5,clip:0};
+  const u=Math.max(0,(now-cue.start)/(cue.end-cue.start));
+  return {time,t:[5,4,4,3,3,2.5,3,3][cue.clip]*u,clip:cue.clip};
 }
