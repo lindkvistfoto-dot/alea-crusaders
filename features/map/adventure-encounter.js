@@ -1,4 +1,5 @@
 import {encounterKit,grave,graveKit} from './prometheus/events.js';
+import {evalinKit} from './prometheus/evalin-events.js';
 import {figureSettings} from './prometheus/settings.js';
 import {prometheus} from './prometheus/controller.js';
 import {visualHand} from '../combat/weapon-motion-dev.js';
@@ -523,8 +524,7 @@ export async function enterEmbeddedEncounter(){
     const cells=[{q:move.fromQ,r:move.fromR},...(end<0?[{q:move.toQ,r:move.toR}]:route.slice(0,end+1))];
     const points=cells.map(c=>[grid.xPitch*(c.q-move.toQ+(c.r-move.toR)/2),grid.rowPitch*(c.r-move.toR)]);
     const {keyframes,duration}=figureTravel(points,context.motion);
-    const [dx,dy]=points[0];
-    window.aleaPrometheus?.flame(move.combatantId,2,performance.now(),duration,Math.atan2(-dx,-dy));
+    window.aleaPrometheus?.travel(move.combatantId,performance.now(),duration,points);
     token.animate(keyframes,{duration,easing:'linear'}).finished.then(()=>landFigure(token.querySelector('[data-face]')),()=>{});
   };
   const original=dbJson;
@@ -556,6 +556,7 @@ export async function enterEmbeddedEncounter(){
         if(!context.active||!user||activeCombat?.id!==context.id||activeCombat.status!=='active'||
            activeCombat.campaign_id!==centralCampaignId||window.ALEA_SUPABASE_CONFIG?.name!=='development')return null;
         return {fight:activeCombat,actors:combatants,actions:combatActions,viewer:user+'/'+Boolean(context.gm),
+          evalinKit:c=>evalinKit(combatAttackProfile(c),combatAvailableWeapons(c),combatWeaponKey),
           visibleFire:id=>fire.some(light=>light.id==='summon:'+id),
           defeatedArt:typeof combatDefeatedArtUrl==='string'?combatDefeatedArtUrl:null,
           root:document.getElementById('combatBody'),motion:context.motion!==0&&!reduced(),
