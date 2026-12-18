@@ -1,4 +1,4 @@
-# PROMETHEUS 05–10 – Astrid i äventyrsvyn
+# PROMETHEUS 05–11 – Astrid i äventyrsvyn
 
 Det här är ett avgränsat DEV-prov av kartanimeringen. Den ordinarie inbäddade striden aktiverar provet på grenen när miljön är development. Snabbspåren för isolerade mätningar lämnas utanför. Inga nya tabeller, anrop till Supabase, spelregler eller turspärrar tillkommer.
 
@@ -70,3 +70,10 @@ Provet gäller bara den vanliga DEV-vyn. När Astrid och en enda synlig, aktiv s
 - Arbetstråden får bara lokal tid och tid sedan återhämtningen inleddes som nya uppgifter. Inget skickas till servern. `stats()` på `window.aleaPrometheus` visar `idleFrames`, `idleRate` (målfrekvens) och `idleWidth` separat från attackmätningarna. Mät över tid för faktisk bildfrekvens. Viloläget siktar på 10 bilder/s och anpassar sig mellan 8 och 12 vid 256 eller 368 px. Attacker siktar på 30 och kan använda 560 px. Sena bildrutor hoppas över.
 - Ett bekräftat slag startar från den senast visade posen. Vilopåslaget försvinner före kontakten och återkommer under återgången, med tyngre andning som klingar av under 5,6 sekunder. En nedkämpad vakt återgår aldrig till viloläge. Avbryt med nästa handling och kontrollera att ingen gammal vilobild, klang eller nedkämpning visas.
 - Kör `npm test -- tests/prometheus-05.test.js tests/prometheus-07.test.js tests/prometheus-09.test.js tests/prometheus-10.test.js`. Prova utan logg och ljud. Jämför på fysisk mobil och dator innan breddning till fler figurer. Filmen är renderad med högre upplösning vid 30 bilder/s och kan inte användas som ett prestandatest.
+
+## 11 – Tyngdöverföring och helkropp
+
+- `features/map/prometheus/anatomy.js` löser knä och armbåge från två benlängder. Höften sjunker före steget, axeln följer bröstkorgen och blicken höjs. Befintliga hand- och fotbanor ligger kvar. Häl och fotvalv följer vaktens befintliga fötter. Samma korrigering används för alla sex riktningar före projektion.
+- Ordinarie spelkamera är kvar på 80°. `scripts/prometheus-11/portrait.js` är en separat kontrollvy för film och lokala prov. Den importeras inte av spelklienten. Prova helkropp genom att skicka en lokal funktion som renderingspass till `draw` i ett fristående prov. Funktionen får låna modell och matriser under anropet. Samma minne återanvänds i nästa bildruta.
+- I filmen börjar sänkningen efter kartvyn. Från 7,5 till 22,1 sekunder rör sig kameran ett helt varv med höjden 5,7–9,7° över planet. Samma parering visas långsammare när skölden är vänd mot kameran. Ingen sidokamera aktiveras av en stridshändelse i spelet.
+- Kör `npm test -- tests/prometheus-05.test.js tests/prometheus-07.test.js tests/prometheus-09.test.js tests/prometheus-10.test.js tests/prometheus-11.test.js`. Kontrollera även vyn på en fysisk telefon innan någon utökad utrullning.

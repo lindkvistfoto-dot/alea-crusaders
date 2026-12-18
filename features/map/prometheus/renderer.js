@@ -1,6 +1,7 @@
 // PROMETHEUS 38. Original shells, 05 motion, 58 rigid joints, 40 Hz rotation / position / axial length.
 // One small z-buffer for the two figures. No map texture, DOM, WebGL or timer.
 import {bakeMotion,poseTime,secondary,withTabard} from './secondary.js';
+import {articulate} from './anatomy.js';
 import {presence,livingPose} from './life.js';
 import {IMPACT} from './coin.js';
 import {gravePose} from './grave-model.js';
@@ -116,6 +117,10 @@ export function rig(bytes,ceiling=SIZE){
      const p=presence(k,raw,life);
      animate(level,mat,k,incoming&&raw>=3.14?3.14:raw,motion,p);
      livingPose(mat,p,dual);
+     // The 37 landing moves the whole upper body and preserves both ankles.
+     // Solve the 11 shoulder and knee chains first. A defence uses the
+     // neutral pose here, then 38/39 drive the incoming reaction below.
+     if(motion)articulate(mat,incoming?'miss':k,t,p);
      if(!incoming&&motion)duelRig.animate(mat,raw,contact);
    }
    if(!grave&&!incoming&&k==='parry'&&defense)duelRig.guardParry(mat,raw,defense,dual,side,guardSide);
@@ -135,6 +140,8 @@ export function rig(bytes,ceiling=SIZE){
        spirit={model,p,y,level};
      }
    }
+   // The offline portrait camera borrows the pose for this call only.
+   if(typeof pass==='function')return pass(models[level],mat,side,guardSide,armed,dual,sealed);
    return paint(models[level],widths[level],armed,dual,x*ca-(y+shift)*sa,
      x*sa+(y+shift)*ca,pulse,sealed,pass,motion,grave,spirit,solo);
  }
