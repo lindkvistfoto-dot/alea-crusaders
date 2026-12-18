@@ -561,8 +561,8 @@ export async function enterEmbeddedEncounter(){
   if(responsive){
     window.aleaPrometheus=prometheus({
       mode:context.figureMode,onHexQuality:level=>{
-        setHexLevel(document.documentElement,level);context.hexQuality(level);
-      },onFallback:reason=>context.figureFallback(reason),
+        setHexLevel(document.documentElement,level);context.hexQuality?.(level);
+      },onFallback:reason=>context.figureFallback?.(reason),
       view(){
         const user=supabaseSession?.user?.id;
         if(!context.active||!user||activeCombat?.id!==context.id||activeCombat.status!=='active'||
