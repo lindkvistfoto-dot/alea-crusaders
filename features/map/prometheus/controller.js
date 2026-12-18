@@ -333,7 +333,7 @@ export function prometheus({view,loadout,mode,onFallback,createWorker=()=>new Wo
     legacy=match?null:action?.id;
     return match;
   }
-  return {flame:magic.flame,configure:safe(configure),stats:()=>({...quality.snapshot(),...idle.stats(),magic:magic.stats()}),
+  return {travel:magic.travel,flame:magic.flame,configure:safe(configure),stats:()=>({...quality.snapshot(),...idle.stats(),magic:magic.stats()}),
     confirmed:safe(()=>{confirmed();if(!quality.flat)magic.sync(true);}),
     redraw:safe(()=>{rebind();if(!quality.flat)magic.sync();}),handles:safe(handles),stop:safe(stop)};
 }

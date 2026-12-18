@@ -4,6 +4,8 @@ export const present=c=>!!c?.id&&c.visible_to_players===true&&!c.state?.in_reser
 export function modelOf(c,round){
   if(!present(c))return;
   const state=c.state;
+  if(c.source_type==='character'&&c.side==='heroes'&&c.current_kp>0&&
+     /^Evalin Hugger(?: från Caddo)?$/iu.test(String(c.name_snapshot).normalize('NFC').trim()))return 'evalin';
   if(c.source_type==='npc'&&state?.summon_template_key==='eldsalamander_frammanad'&&
      c.current_kp>0&&!state.summon_expired&&!state.summon_dismissed&&
      !(state.summon_last_round&&round>state.summon_last_round))return 'fire';
@@ -18,19 +20,19 @@ export function element(name){
   if(/jord|gnom|sten|klippa/.test(s))return 'earth';
   return 'air';
 }
-function bearing(a,b){
+export function bearing(a,b){
   if(!present(b)||a.id===b.id)return 0;
   const r=b.r-a.r;
   return Math.atan2((b.q-a.q+r/2)*Math.sqrt(3),1.5*r);
 }
-function current(row,fight){
-  if(!row?.id||row.combat_id!==fight.id||row.player_visible!==true||row.status!=='resolved')return false;
+function current(row,fight,ranged){
+  if(!row?.id||row.combat_id!==fight.id||row.status!=='resolved')return false;
   const r=row.result;
   if(row.action_type==='spell')return row.slot_key==='primary'&&
     row.source_data?.action_key==='spell_cast'&&typeof r?.success==='boolean'&&
     (r.cast_round??row.round_number)===fight.round_number;
   return row.action_type==='attack'&&row.round_number===fight.round_number&&r?.resolution_id&&
-    r.attack_mode==='melee'&&r.awaiting_parry===false&&r.hit_resolved===true;
+    (r.attack_mode==='melee'||ranged&&r.attack_mode==='ranged')&&r.awaiting_parry===false&&r.hit_resolved===true;
 }
 function reaction(row,a,b){
   const r=row.result;
@@ -52,18 +54,18 @@ function reaction(row,a,b){
 export const sessionKey=s=>JSON.stringify([s.fight.campaign_id,s.fight.id,s.viewer]);
 // Only confirmed transitions may start a clip. Previously resolved rolls,
 // including those received while hidden, are consumed without playback.
-export function magicObserver(){
+export function magicObserver(select=reaction,ranged=false){
   let scope,seen;
   return s=>{
     const key=sessionKey(s)+'/'+s.fight.round_number,initial=key!==scope;
     if(initial){scope=key;seen=new Set();}
     const fresh=[];
     for(const row of s.actions){
-      if(!current(row,s.fight)||seen.has(row.id))continue;
+      if(!current(row,s.fight,ranged)||seen.has(row.id))continue;
       seen.add(row.id);
-      if(initial||!s.enabled||!s.motion||row.combatant_id!==s.fight.active_actor_id)continue;
+      if(initial||row.player_visible!==true||!s.enabled||!s.motion||row.combatant_id!==s.fight.active_actor_id)continue;
       const a=s.actors.find(x=>x.id===row.combatant_id),b=s.actors.find(x=>x.id===row.target_combatant_id);
-      const event=reaction(row,a,b);
+      const event=select(row,a,b,s);
       if(event)fresh.push({...event,id:row.id});
     }
     return fresh.length===1?fresh[0]:null;

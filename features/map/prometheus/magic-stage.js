@@ -1,4 +1,5 @@
 import {magicObserver,sessionKey,modelOf,element,mageFrame,flameFrame} from './magic-events.js';
+import {evalinFrame,evalinObserver,evalinSpan} from './evalin-events.js';
 import {fireGrade} from '../salamander.js';
 import {presets,validMode} from './quality.js';
 
@@ -46,6 +47,7 @@ function paint(p,image){
 }
 export function magicStage({view,mode,workerFactory=makeWorker}){
   let preset=validMode(mode),worker,timer,deadline,busy,watchers,scope,serial=0,observe=magicObserver();
+  let observeEvalin=evalinObserver();
   let level=presets[preset].max,heat=0,frames=0,failed=false;
   const actors=new Map();
   function clear(keepWatch=false){
@@ -55,7 +57,7 @@ export function magicStage({view,mode,workerFactory=makeWorker}){
     if(!keepWatch){watchers?.abort();watchers=null;}
     worker?.terminate();worker=busy=null;
   }
-  function stop(){clear();scope=null;observe=magicObserver();}
+  function stop(){clear();scope=null;observe=magicObserver();observeEvalin=evalinObserver();}
   function fallback(){failed=true;clear();}
   function configure(m){
     stop();preset=validMode(m);level=presets[preset].max;heat=frames=0;failed=false;
@@ -78,11 +80,11 @@ export function magicStage({view,mode,workerFactory=makeWorker}){
       try{
         if(w!==worker||!busy||busy.serial!==data.serial)return;
         clearTimeout(deadline);
-        const {p,start}=busy;busy=null;
+        const {p,start,kit}=busy;busy=null;
         if(data.failed||!image)return fallback();
         const s=view();
         if(!s?.enabled||!s.motion||scope!==sessionKey(s))return clear(!!s?.root);
-        if(actors.get(p.id)===p&&p.visual.isConnected&&p.token.isConnected&&
+        if(actors.get(p.id)===p&&kit===p.kit&&p.visual.isConnected&&p.token.isConnected&&
            (p.model!=='fire'||s.visibleFire?.(p.id))&&
            modelOf(s.actors.find(c=>c.id===p.id),s.fight.round_number)===p.model){
           paint(p,image);frames++;
@@ -121,11 +123,14 @@ export function magicStage({view,mode,workerFactory=makeWorker}){
     // Several siblings share one renderer. Keep an individual motion for
     // each, but bound the combined idle work when all four are present.
     const tier=actors.size>2?Math.max(0,level-1):level;
-    const width=(active?[144,256,368]:[128,192,256])[tier];
-    const pose=p.model==='fire'?flameFrame(now,p.phase,p.cue):mageFrame(now,p.phase,p.cast,p.cue);
+    // The throwing arc uses a larger transparent span. Keep the same pixels per hex.
+    const width=p.model==='evalin'?(active?[176,336,496]:[128,256,344])[tier]:
+      (active?[144,256,368]:[128,192,256])[tier];
+    const pose=p.model==='evalin'?evalinFrame(now,p.phase,p.cue,p.kit):
+      p.model==='fire'?flameFrame(now,p.phase,p.cue):mageFrame(now,p.phase,p.cast,p.cue);
     const fps=active?[12,20,26][tier]:Math.min([6,9,12][tier],30/actors.size);
     p.due=now+1000/fps;
-    busy={p,start:now,serial:++serial};
+    busy={p,kit:p.kit,start:now,serial:++serial};
     worker.postMessage({serial,model:p.model,width,angle:p.cue?.angle||0,...pose});
     deadline=setTimeout(fallback,p.warm?1200:10000);
   });
@@ -135,13 +140,16 @@ export function magicStage({view,mode,workerFactory=makeWorker}){
     if(!s)return stop();
     const key=sessionKey(s);
     if(scope!==key){clear();scope=key;}
-    const event=confirmed?observe(s):null;
+    const magic=confirmed?observe(s):null,duck=confirmed?observeEvalin(s):null;
     const map=s.enabled&&s.motion&&s.root?.querySelector('.combat-board .combat-map-svg');
     if(!map)return clear(!!s.root);
     const now=performance.now(),keep=new Set();
     for(const c of s.actors){
       const model=modelOf(c,s.fight.round_number);
       if(!model)continue;
+      const kit=model==='evalin'?s.evalinKit?.(c):null;
+      if(model==='evalin'&&!kit)continue;
+      const event=model==='evalin'?duck:magic;
       const nodes=locate(map,c);
       if(!nodes)continue;
       // Only a player-projected pose with a visible light may be replaced.
@@ -157,6 +165,9 @@ export function magicStage({view,mode,workerFactory=makeWorker}){
         actors.set(c.id,p);
       }
       keep.add(c.id);
+      if(kit&&(p.kit?.key!==kit.key||p.kit?.armed!==kit.armed||p.kit?.mirror!==kit.mirror)){
+        detach(p);p.kit=kit;p.cue=null;p.warm=false;p.due=0;p.span=evalinSpan;
+      }
       if(model==='fire'){
         const span=3.12*fireGrade(c.state.summon_template_key,c.state.effect_grade).scale;
         if(p.span!==span){detach(p);p.span=span;}
@@ -167,9 +178,10 @@ export function magicStage({view,mode,workerFactory=makeWorker}){
       }
       if(p.round!==s.fight.round_number||p.turn!==s.fight.active_actor_id||p.q!==c.q||p.r!==c.r)p.cue=null;
       Object.assign(p,{round:s.fight.round_number,turn:s.fight.active_actor_id,q:c.q,r:c.r});
-      if(action&&p.cast?.id!==action.id)p.cast={start:now,id:action.id,clip:element(action.source_data.spell_name)};
+      if(model==='lyra'&&action&&p.cast?.id!==action.id)p.cast={start:now,id:action.id,clip:element(action.source_data.spell_name)};
       if(event?.actor.id===c.id){
-        const duration=model==='fire'?(event.clip===5?1240:1480):2350;
+        const duration=model==='evalin'?(typeof event.clip==='number'?1560:970):
+          model==='fire'?(event.clip===5?1240:1480):2350;
         p.cue={clip:event.clip,angle:event.angle,success:event.success,
           prepared:p.cast?.id===event.id&&now-p.cast.start>1500,start:now,end:now+duration};
         p.due=0;
@@ -191,5 +203,15 @@ export function magicStage({view,mode,workerFactory=makeWorker}){
     p.cue={clip,angle,start:startAt,end:startAt+duration};
     p.due=0;start();schedule();
   });
-  return {stop,sync,configure,flame,stats:()=>({frames,level,failed})};
+  const travel=safe((id,at,duration,points)=>{
+    const p=actors.get(id),s=view();
+    if(!p||failed||!s?.enabled||!s.motion||!p.visual.isConnected||
+       !(duration>0)||points.length<2||at+duration<=performance.now())return;
+    if(p.model==='fire')return flame(id,2,at,duration,Math.atan2(-points[0][0],-points[0][1]));
+    if(p.model!=='evalin')return;
+    const angles=points.slice(1).map(([x,y],i)=>Math.atan2(x-points[i][0],y-points[i][1]));
+    p.cue={clip:'walk',angles,start:at,end:at+duration};
+    p.due=0;start();schedule();
+  });
+  return {stop,sync,configure,flame,travel,stats:()=>({frames,level,failed})};
 }
