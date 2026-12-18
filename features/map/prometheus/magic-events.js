@@ -1,3 +1,5 @@
+import {sigilFrame} from '../casting-sigil.js';
+
 export const present=c=>!!c?.id&&c.visible_to_players===true&&!c.state?.in_reserve&&
   c.status==='active'&&Number.isInteger(c.q)&&Number.isInteger(c.r);
 
@@ -79,6 +81,10 @@ export function magicObserver(select=reaction,ranged=false){
   };
 }
 
+export function castingDetail(level,hexLevel,count){
+  const tier=Math.min(count>2?Math.max(0,level-1):level,hexLevel==='0'?0:hexLevel==='1'?1:2);
+  return {width:[160,304,512][tier],fps:Math.min([10,16,24][tier],36/count)};
+}
 export function mageFrame(now,phase,cast,cue){
   if(cue){
     const t=(now-cue.start)*.001;
@@ -87,12 +93,23 @@ export function mageFrame(now,phase,cast,cue){
       const u=(cue.prepared?2.45:0)+t*2.06;
       // A failed spell relaxes from the gathered pose. No release flash.
       const clock=cue.success?u:u<2.58?u:2.58-(u-2.58)*1.32;
-      if(u<=4.76&&clock>=0)return {clip:cue.clip,t:clock,charge:Math.exp(-((clock-2.88)**2)/.39)};
+      if(u<=4.76&&clock>=0){
+        const hold=cue.prepared?Math.min(1,Math.max(0,1-t/.21)):0;
+        return {clip:cue.clip,t:Math.max(0,clock-.26*hold),gaze:.94*hold,charge:Math.exp(-((clock-2.88)**2)/.39)};
+      }
     }
   }
   if(cast){
-    const t=(now-cast.start)*.001;
-    return {clip:cast.clip,t:Math.min(2.45,t*1.6)+.065*Math.sin(t*3),charge:.36+.17*Math.sin(t*4)};
+    const age=Math.max(0,now-cast.start)*.001;
+    const {pulse,ready}=sigilFrame(age,cast.ready==null?null:(now-cast.ready)*.001,false);
+    const form=Math.min(1,age/.52);
+    // Keep a breathing hold below the release key. Only the projectile or
+    // resolved action may drive the hand through the actual throw.
+    const hold=1.96+.19*pulse+.08*ready+.037*Math.sin(1.7*age);
+    const lift=Math.min(1,Math.max(0,(age-.38)/1.12));
+    return {clip:cast.clip,t:Math.min(hold,age*1.6),
+      gaze:lift*lift*(3-2*lift)*(.74+.12*pulse+.15*ready),
+      charge:form*(.16+.48*pulse+.25*ready),rim:form*(.26+.49*pulse+.22*ready)};
   }
   // Seamless slow ping-pong through the original breathing track.
   return {clip:'idle',t:2.5-2.5*Math.cos(now*.00051+phase),charge:0};

@@ -3,6 +3,25 @@ import {binary,unpack} from './magic-data.js';
 
 // Bystrid 33.5. Local axes in metres, three rows per joint. Each vertex
 // retains up to four influences. Sample only the palette on the CPU.
+// Lyra 40 joints 6..26 are the eyes, head, hood and temple strands.
+// Rotate the whole group about the top of the neck in model space. This
+// leaves the camera, feet, casting hand and staff anchors untouched.
+function lookUp(m,radians){
+  const at=k=>{
+    const i=8*12+k*4;
+    return m[i]*(-.0164)+m[i+1]*(-.0132)+m[i+2]*1.49+m[i+3];
+  };
+  const y=at(1),z=at(2),c=Math.cos(radians),s=Math.sin(radians);
+  for(let j=6;j<=26;j++){
+    const i=j*12;
+    for(let k=i+4;k<i+8;k++){
+      const a=m[k],b=m[k+4];
+      m[k]=c*a+s*b;m[k+4]=c*b-s*a;
+    }
+    m[i+7]+=y-c*y-s*z;
+    m[i+11]+=z-c*z+s*y;
+  }
+}
 export function lyraModel(bytes){
   const {info,take}=binary(bytes,0x34304c59);
   const {count,n,num,loops}=info,step=n*12;
@@ -13,11 +32,12 @@ export function lyraModel(bytes){
   const packed=take(Int16Array,step*frames);
   for(let i=step;i<packed.length;i++)packed[i]+=packed[i-step];
   const palette=new Float32Array(step);
-  function sample(name,t){
+  function sample(name,t,{gaze=0}={}){
     const [start,last,duration]=loops[name];
     const x=Math.min(last,Math.max(0,t/duration*last)),f=Math.min(last-1,Math.floor(x)),w=x-f;
     const a=step*(start+f);
     for(let i=0;i<step;i++)palette[i]=(packed[a+i]*(1-w)+packed[a+step+i]*w)/5400;
+    if(gaze>0)lookUp(palette,gaze);
     return palette;
   }
   return {info,attributes,faces,sample};

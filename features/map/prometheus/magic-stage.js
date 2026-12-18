@@ -1,6 +1,6 @@
 import {eldSpell} from '../../combat/eld-path.js';
 import {bodyAttack,atContact} from './impact-clock.js';
-import {bearing,present,magicObserver,sessionKey,modelOf,element,mageFrame,flameFrame} from './magic-events.js';
+import {bearing,present,magicObserver,sessionKey,modelOf,element,mageFrame,flameFrame,castingDetail} from './magic-events.js';
 import {evalinFrame,evalinObserver,evalinSpan,travelPose} from './evalin-events.js';
 import {fireGrade} from '../salamander.js';
 import {presets,validMode} from './quality.js';
@@ -23,6 +23,11 @@ function validCue(s,cue){
 }
 function reference(s,row,target=row.target_combatant_id){
   return {rowId:row.id,source:row.combatant_id,target,round:s.fight.round_number,resolution:row.result?.resolution_id};
+}
+function planned(s,c,visual){
+  return visual.dataset.preparing==='1'&&s.actions.find(row=>
+    row.id===visual.dataset.castingId&&row.combat_id===s.fight.id&&row.combatant_id===c.id&&
+    row.player_visible===true&&row.status==='planned'&&row.source_data?.casting_spell);
 }
 function markPalm(p){
   if(!p.fo||!p.palm)return;
@@ -97,11 +102,12 @@ export function magicStage({view,mode,clock,onLevel,workerFactory=makeWorker}){
       try{
         if(w!==worker||!busy||busy.serial!==data.serial)return;
         clearTimeout(deadline);
-        const {p,start,kit,cue,contact}=busy;busy=null;
+        const {p,start,kit,cue,cast,contact}=busy;busy=null;
         if(data.failed||!image)return fallback();
         const s=view();
         if(!s?.enabled||!s.motion||scope!==sessionKey(s))return clear(!!s?.root);
-        if(actors.get(p.id)===p&&kit===p.kit&&cue===p.cue&&validCue(s,cue)&&p.visual.isConnected&&p.token.isConnected&&
+        if(actors.get(p.id)===p&&kit===p.kit&&cue===p.cue&&cast===p.cast&&
+           (!cast||planned(s,p,p.visual))&&validCue(s,cue)&&p.visual.isConnected&&p.token.isConnected&&
            (p.model!=='fire'||s.visibleFire?.(p.id))&&
            modelOf(s.actors.find(c=>c.id===p.id),s.fight.round_number)===p.model){
           if(data.palm?.every(Number.isFinite))p.palm=data.palm;
@@ -133,6 +139,9 @@ export function magicStage({view,mode,clock,onLevel,workerFactory=makeWorker}){
          (p.model==='fire'&&!s.visibleFire?.(p.id))||
          modelOf(s.actors.find(c=>c.id===p.id),s.fight.round_number)!==p.model)return sync(false);
       if(p.cue&&(now>=p.cue.end||!validCue(s,p.cue)))p.cue=null;
+      if(p.cast&&!planned(s,p,p.visual)){
+        p.previous=p.cast;p.cast=null;p.due=0;
+      }
       if(!p.cue&&!p.cast&&!presets[preset].idle){detach(p);continue;}
       if(p.due<next){next=p.due;chosen=p;}
     }
@@ -143,16 +152,17 @@ export function magicStage({view,mode,clock,onLevel,workerFactory=makeWorker}){
     // each, but bound the combined idle work when all four are present.
     const tier=actors.size>2?Math.max(0,level-1):level;
     // The throwing arc uses a larger transparent span. Keep the same pixels per hex.
-    const width=p.model==='evalin'?(active?[176,336,496]:[128,256,344])[tier]:
+    const detail=!active&&p.cast?castingDetail(level,p.visual.ownerDocument?.documentElement?.dataset.hexLevel,actors.size):null;
+    const width=detail?detail.width:p.model==='evalin'?(active?[176,336,496]:[128,256,344])[tier]:
       (active?[144,256,368]:[128,192,256])[tier];
     const pose=p.model==='evalin'?evalinFrame(now,p.phase,p.cue,p.kit):
       p.model==='fire'?flameFrame(now,p.phase,p.cue):mageFrame(now,p.phase,p.cast,p.cue);
     if(p.model==='fire'&&p.cue?.travel){
       const leg=travelPose(p.cue,now);pose.angle=leg.angle;pose.t=leg.progress*4;
     }
-    const fps=active?[12,20,26][tier]:Math.min([6,9,12][tier],30/actors.size);
+    const fps=detail?detail.fps:active?[12,20,26][tier]:Math.min([6,9,12][tier],30/actors.size);
     p.due=now+1000/fps;
-    busy={p,kit:p.kit,cue:p.cue,contact:p.cue?.contact&&atContact(p.model,pose),start:now,serial:++serial};
+    busy={p,kit:p.kit,cue:p.cue,cast:p.cast,contact:p.cue?.contact&&atContact(p.model,pose),start:now,serial:++serial};
     worker.postMessage({serial,model:p.model,width,angle:p.cue?.angle||0,...pose});
     deadline=setTimeout(fallback,p.warm?1200:10000);
   });
@@ -177,9 +187,7 @@ export function magicStage({view,mode,clock,onLevel,workerFactory=makeWorker}){
       // Only a player-projected pose with a visible light may be replaced.
       if(model==='fire'&&(!s.visibleFire?.(c.id)||
         !nodes.face?.querySelector('[data-fire-size] > [data-summon-pose]')))continue;
-      const {visual}=nodes,action=visual.dataset.preparing==='1'&&s.actions.find(row=>
-        row.id===visual.dataset.castingId&&row.combat_id===s.fight.id&&row.combatant_id===c.id&&
-        row.player_visible===true&&row.status==='planned'&&row.source_data?.casting_spell);
+      const {visual}=nodes,action=model==='lyra'&&planned(s,c,visual);
       let p=actors.get(c.id);
       if(p&&p.model!==model){detach(p);p=null;}
       if(!p){
@@ -201,17 +209,27 @@ export function magicStage({view,mode,clock,onLevel,workerFactory=makeWorker}){
       if(!validCue(s,p.cue)||p.round!==s.fight.round_number||p.turn!==s.fight.active_actor_id||
          !p.cue?.travel&&(p.q!==c.q||p.r!==c.r))p.cue=null;
       Object.assign(p,{round:s.fight.round_number,turn:s.fight.active_actor_id,q:c.q,r:c.r});
-      if(model==='lyra'&&action&&p.spellId!==action.id&&p.cast?.id!==action.id)p.cast={start:now,id:action.id,clip:element(action.source_data.spell_name)};
+      if(action&&p.spellId!==action.id){
+        const same=p.cast?.id===action.id;
+        const start=Number(visual.dataset.sigilStart??(same?p.cast.start:now));
+        const ready=visual.dataset.castingReady==='1'?Number(visual.dataset.sigilReady??(same&&p.cast.ready!=null?p.cast.ready:now)):null;
+        if(!same||start!==p.cast.start||ready!==p.cast.ready){
+          p.cast={start,ready,id:action.id,clip:element(action.source_data.spell_name)};
+          p.due=0;
+        }
+      }else if(p.cast){
+        p.previous=p.cast;p.cast=null;p.due=0;
+      }
       const attacking=event?.row.action_type==='attack'&&event.row.combatant_id===c.id;
       if(event?.actor.id===c.id&&event.id!==p.spellId&&(!attacking||!clock||clock.allows(event.row))){
         const duration=model==='evalin'?(typeof event.clip==='number'?1560:970):
           model==='fire'?(event.clip===5?1240:1480):2350;
         p.cue={...reference(s,event.row),clip:event.clip,angle:event.angle,success:event.success,
           contact:attacking?clock?.begin(s,event.row):null,
-          prepared:p.cast?.id===event.id&&now-p.cast.start>1500,start:now,end:now+duration};
+          prepared:p.previous?.id===event.id&&now-p.previous.start>1500,start:now,end:now+duration};
         p.due=0;
       }
-      if(!action&&confirmed)p.cast=null;
+      if(confirmed)p.previous=null;
       if(!presets[preset].idle&&!p.cast&&!p.cue)detach(p);
     }
     for(const [id,p] of actors)if(!keep.has(id)){detach(p);actors.delete(id);}
