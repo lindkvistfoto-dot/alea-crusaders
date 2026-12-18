@@ -1,5 +1,7 @@
-import {magicObserver,sessionKey,modelOf,element,mageFrame,flameFrame} from './magic-events.js';
-import {evalinFrame,evalinObserver,evalinSpan} from './evalin-events.js';
+import {eldSpell} from '../../combat/eld-path.js';
+import {bodyAttack,atContact} from './impact-clock.js';
+import {bearing,present,magicObserver,sessionKey,modelOf,element,mageFrame,flameFrame} from './magic-events.js';
+import {evalinFrame,evalinObserver,evalinSpan,travelPose} from './evalin-events.js';
 import {fireGrade} from '../salamander.js';
 import {presets,validMode} from './quality.js';
 
@@ -10,6 +12,21 @@ function locate(map,c){
   if(!visual||!(+visual.dataset.size>0))return;
   const face=visual.querySelector('[data-face]');
   return {token,visual,face};
+}
+function validCue(s,cue){
+  if(!cue?.rowId)return true;
+  return s.fight.active_actor_id===cue.source&&s.fight.round_number===cue.round&&
+    s.actions.some(r=>r.id===cue.rowId&&r.player_visible===true&&r.combatant_id===cue.source&&
+      (!cue.resolution||cue.resolution===r.result?.resolution_id))&&
+    [cue.source,cue.target].every(id=>!id||s.actors.some(c=>c.id===id&&c.visible_to_players===true&&
+      !c.state?.in_reserve&&['active','dead'].includes(c.status)));
+}
+function reference(s,row,target=row.target_combatant_id){
+  return {rowId:row.id,source:row.combatant_id,target,round:s.fight.round_number,resolution:row.result?.resolution_id};
+}
+function markPalm(p){
+  if(!p.fo||!p.palm)return;
+  p.fo.dataset.palmX=p.palm[0];p.fo.dataset.palmY=p.palm[1];
 }
 function detach(p){
   if(p.fo&&p.face)delete p.face.dataset.magicActive;
@@ -31,7 +48,7 @@ function attach(p){
   fo.style.pointerEvents='none';
   fo.append(p.canvas);
   p.saved=(face?[face]:[...parent.children]).map(el=>[el,el.style.opacity]);
-  parent.append(fo);p.fo=fo;
+  parent.append(fo);p.fo=fo;markPalm(p);
   if(face)face.dataset.magicActive=p.model;
   for(const [node] of p.saved)node.style.opacity='0';
 }
@@ -45,7 +62,7 @@ function paint(p,image){
   p.ctx.clearRect(0,0,image.width,image.height);
   p.ctx.drawImage(image,0,0);attach(p);
 }
-export function magicStage({view,mode,workerFactory=makeWorker}){
+export function magicStage({view,mode,clock,workerFactory=makeWorker}){
   let preset=validMode(mode),worker,timer,deadline,busy,watchers,scope,serial=0,observe=magicObserver();
   let observeEvalin=evalinObserver();
   let level=presets[preset].max,heat=0,frames=0,failed=false;
@@ -80,14 +97,16 @@ export function magicStage({view,mode,workerFactory=makeWorker}){
       try{
         if(w!==worker||!busy||busy.serial!==data.serial)return;
         clearTimeout(deadline);
-        const {p,start,kit}=busy;busy=null;
+        const {p,start,kit,cue,contact}=busy;busy=null;
         if(data.failed||!image)return fallback();
         const s=view();
         if(!s?.enabled||!s.motion||scope!==sessionKey(s))return clear(!!s?.root);
-        if(actors.get(p.id)===p&&kit===p.kit&&p.visual.isConnected&&p.token.isConnected&&
+        if(actors.get(p.id)===p&&kit===p.kit&&cue===p.cue&&validCue(s,cue)&&p.visual.isConnected&&p.token.isConnected&&
            (p.model!=='fire'||s.visibleFire?.(p.id))&&
            modelOf(s.actors.find(c=>c.id===p.id),s.fight.round_number)===p.model){
-          paint(p,image);frames++;
+          if(data.palm?.every(Number.isFinite))p.palm=data.palm;
+          paint(p,image);markPalm(p);frames++;
+          if(contact)clock?.contact(cue.contact);
           // Ignore cold shader compilation and model download.
           if(p.warm){
             const late=data.ms>35||performance.now()-start>85;
@@ -113,7 +132,7 @@ export function magicStage({view,mode,workerFactory=makeWorker}){
       if(!p.visual.isConnected||!p.token.isConnected||
          (p.model==='fire'&&!s.visibleFire?.(p.id))||
          modelOf(s.actors.find(c=>c.id===p.id),s.fight.round_number)!==p.model)return sync(false);
-      if(p.cue&&now>=p.cue.end)p.cue=null;
+      if(p.cue&&(now>=p.cue.end||!validCue(s,p.cue)))p.cue=null;
       if(!p.cue&&!p.cast&&!presets[preset].idle){detach(p);continue;}
       if(p.due<next){next=p.due;chosen=p;}
     }
@@ -128,9 +147,12 @@ export function magicStage({view,mode,workerFactory=makeWorker}){
       (active?[144,256,368]:[128,192,256])[tier];
     const pose=p.model==='evalin'?evalinFrame(now,p.phase,p.cue,p.kit):
       p.model==='fire'?flameFrame(now,p.phase,p.cue):mageFrame(now,p.phase,p.cast,p.cue);
+    if(p.model==='fire'&&p.cue?.travel){
+      const leg=travelPose(p.cue,now);pose.angle=leg.angle;pose.t=leg.progress*4;
+    }
     const fps=active?[12,20,26][tier]:Math.min([6,9,12][tier],30/actors.size);
     p.due=now+1000/fps;
-    busy={p,kit:p.kit,start:now,serial:++serial};
+    busy={p,kit:p.kit,cue:p.cue,contact:p.cue?.contact&&atContact(p.model,pose),start:now,serial:++serial};
     worker.postMessage({serial,model:p.model,width,angle:p.cue?.angle||0,...pose});
     deadline=setTimeout(fallback,p.warm?1200:10000);
   });
@@ -176,13 +198,16 @@ export function magicStage({view,mode,workerFactory=makeWorker}){
         detach(p);Object.assign(p,nodes);
         if(p.warm&&(presets[preset].idle||p.cast||p.cue))attach(p);
       }
-      if(p.round!==s.fight.round_number||p.turn!==s.fight.active_actor_id||p.q!==c.q||p.r!==c.r)p.cue=null;
+      if(!validCue(s,p.cue)||p.round!==s.fight.round_number||p.turn!==s.fight.active_actor_id||
+         !p.cue?.travel&&(p.q!==c.q||p.r!==c.r))p.cue=null;
       Object.assign(p,{round:s.fight.round_number,turn:s.fight.active_actor_id,q:c.q,r:c.r});
-      if(model==='lyra'&&action&&p.cast?.id!==action.id)p.cast={start:now,id:action.id,clip:element(action.source_data.spell_name)};
-      if(event?.actor.id===c.id){
+      if(model==='lyra'&&action&&p.spellId!==action.id&&p.cast?.id!==action.id)p.cast={start:now,id:action.id,clip:element(action.source_data.spell_name)};
+      const attacking=event?.row.action_type==='attack'&&event.row.combatant_id===c.id;
+      if(event?.actor.id===c.id&&event.id!==p.spellId&&(!attacking||!clock||clock.allows(event.row))){
         const duration=model==='evalin'?(typeof event.clip==='number'?1560:970):
           model==='fire'?(event.clip===5?1240:1480):2350;
-        p.cue={clip:event.clip,angle:event.angle,success:event.success,
+        p.cue={...reference(s,event.row),clip:event.clip,angle:event.angle,success:event.success,
+          contact:attacking?clock?.begin(s,event.row):null,
           prepared:p.cast?.id===event.id&&now-p.cast.start>1500,start:now,end:now+duration};
         p.due=0;
       }
@@ -194,6 +219,25 @@ export function magicStage({view,mode,workerFactory=makeWorker}){
     if(!worker&&[...actors.values()].some(p=>presets[preset].idle||p.cue||p.cast))start();
     if(worker)schedule();
   });
+  // Pixi owns the projectile clock, including first-use shader loading.
+  // Align Lyra’s prepared pose with its release, once for all targets.
+  const eld=safe((id,target,actionId,kind,now,release)=>{
+    const p=actors.get(id),s=view();
+    if(!p?.warm||p.model!=='lyra'||failed||!s?.enabled||!s.motion||!p.visual.isConnected||
+       id!==s.fight.active_actor_id||!Number.isFinite(release)||scope!==sessionKey(s))return;
+    const a=s.actors.find(c=>c.id===id),b=s.actors.find(c=>c.id===target);
+    if(!present(a)||!present(b))return;
+    const rows=s.actions.filter(r=>r.id&&r.combat_id===s.fight.id&&r.combatant_id===id&&r.player_visible===true&&
+      r.action_type==='spell'&&r.slot_key==='primary'&&eldSpell(r.source_data)&&
+      (actionId?r.id===actionId:r.status==='resolved'&&!r.result?.awaiting_antimagic&&
+       (r.result?.cast_round??r.round_number)===s.fight.round_number));
+    if(rows.length!==1||p.spellId===rows[0].id)return;
+    const row=rows[0];
+    p.spellId=row.id;p.cast=null;
+    p.cue={...reference(s,row,target),clip:'fire',prepared:true,success:kind!=='fail',angle:bearing(a,b),
+      start:now+1000*(release-(2.88-2.45)/2.06),end:now+1300};
+    p.due=0;start();schedule();
+  });
   const flame=safe((id,clip,startAt,duration,angle=0)=>{
     const p=actors.get(id);
     if(!p||p.model!=='fire'||failed||!view()?.enabled||!p.visual.isConnected||
@@ -203,15 +247,25 @@ export function magicStage({view,mode,workerFactory=makeWorker}){
     p.cue={clip,angle,start:startAt,end:startAt+duration};
     p.due=0;start();schedule();
   });
-  const travel=safe((id,at,duration,points)=>{
+  const travel=safe((id,at,duration,points,times,quick)=>{
     const p=actors.get(id),s=view();
     if(!p||failed||!s?.enabled||!s.motion||!p.visual.isConnected||
        !(duration>0)||points.length<2||at+duration<=performance.now())return;
-    if(p.model==='fire')return flame(id,2,at,duration,Math.atan2(-points[0][0],-points[0][1]));
-    if(p.model!=='evalin')return;
+    if(p.model!=='fire'&&p.model!=='evalin')return;
     const angles=points.slice(1).map(([x,y],i)=>Math.atan2(x-points[i][0],y-points[i][1]));
-    p.cue={clip:'walk',angles,start:at,end:at+duration};
+    const cue=p.cue={clip:p.model==='fire'?2:'walk',travel:true,angles,times:times?.slice(),quick,start:at,end:at+duration};
     p.due=0;start();schedule();
+    return safe(()=>{
+      if(p.cue!==cue)return;
+      p.cue=null;p.due=0;
+      if(!presets[preset].idle)detach(p);
+      schedule();
+    });
   });
-  return {stop,sync,configure,flame,travel,stats:()=>({frames,level,failed})};
+  function handles(a,b,name,mode){
+    const p=actors.get(a.id);
+    // Keep Pixi/standard motion if the first frame is still loading.
+    return !!p?.warm&&!failed&&p.visual.isConnected&&p.token.isConnected&&bodyAttack(a,b,name,mode,p.kit);
+  }
+  return {stop,sync,configure,eld,flame,travel,handles,stats:()=>({frames,level,failed})};
 }

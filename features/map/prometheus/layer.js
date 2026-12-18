@@ -8,7 +8,7 @@ export function tokens(root,a,b){
   const map=root?.querySelector('.combat-board .combat-map-svg');
   if(!map)return;
   const from=token(map,a.id),to=token(map,b.id);
-  if(!from||!to)return;
+  if(!from||!to||from.closest('[data-prometheus-moving]')||to.closest('[data-prometheus-moving]'))return;
   const x=+from.dataset.x,y=+from.dataset.y,u=+to.dataset.x,v=+to.dataset.y,r=+to.dataset.size;
   const frame=geometry(a,b);
   if(!(r>0&&Math.abs(u-x-frame.x*r)<.01&&Math.abs(v-y-frame.y*r)<.01))return;

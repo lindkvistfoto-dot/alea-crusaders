@@ -68,7 +68,8 @@ function createLayer(pose,url,opacity){
 
 // There is one projected Standard pose and one board per document. A battle
 // runs in its own iframe. Only retain the current pose's texture sheet.
-let atlas, reduced, active=[];
+let atlas, reduced, visibility, active=[];
+const covered=s=>s.pose.closest('[data-magic-active="fire"]');
 const ticker=new Ticker();
 ticker.maxFPS=24;
 function paint(){
@@ -78,7 +79,7 @@ function paint(){
     const s=active[i];
     if(!s.pose.isConnected){active.splice(i,1);continue;}
     // Keep the 2D layer ready for immediate fallback, skip hidden frames.
-    if(s.pose.closest('[data-magic-active="fire"]')){running=true;continue;}
+    if(covered(s))continue;
     if(s.ritual&&!s.ritual.draw(now,s.layer))s.ritual=null;
     if(s.ritual)running=true;
     if(!s.layer)continue;
@@ -106,6 +107,9 @@ async function play(){
     for(const s of active)if(s.cue)s.cue.cancelled=true;
     return;
   }
+  // A warm 3D token already has the entire pose. Wait to build the
+  // fallback atlas until at least one visible token really needs it.
+  if(active.every(covered))return;
   // Start the circle on placement, even on a cold WebGL/texture cache.
   for(const s of active){
     if(!s.cue||s.cue.cancelled)continue;
@@ -126,11 +130,12 @@ async function play(){
     s.frame=-1;
   }
   paint();
-  if(active.length)ticker.start();
+  if(active.some(s=>!covered(s)))ticker.start();
 }
 
 export function syncFire(root,lights,motion=80,cues){
   stop();
+  visibility?.disconnect();
   active=[];
   if(!lights.length||!motion||!root)return;
   if(!reduced){
@@ -150,6 +155,20 @@ export function syncFire(root,lights,motion=80,cues){
     for(const ch of id)seed=(Math.imul(seed,31)+ch.charCodeAt(0))>>>0;
     active.push({pose,src,cue:cues?.get(id),phase:seed/4294967296,speed:(.93+.14*(seed%97)/97)*(.6+motion/200),
       opacity:Math.min(1,motion/80)});
+  }
+  // The worker may yield to Pixi between redraws (quality change, slow
+  // device, context loss). Reuse the cue start and never restart a ritual.
+  if(active.length&&typeof MutationObserver==='function'){
+    visibility??=new MutationObserver(()=>{
+      if(!active.length||document.hidden||reduced.matches)return;
+      if(active.every(covered))return ticker.stop();
+      if(active.some(s=>!covered(s)&&!s.layer))void play();
+      else {paint();ticker.start();}
+    });
+    for(const s of active){
+      const face=s.pose.closest('[data-face]');
+      if(face)visibility.observe(face,{attributes:true,attributeFilter:['data-magic-active']});
+    }
   }
   void play();
 }

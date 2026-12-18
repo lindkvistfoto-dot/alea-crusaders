@@ -3,7 +3,7 @@ import {eldPath,eldReader,eldSpell,firstBarrier} from './eld-path.js';
 // Resolve only tokens actually painted on this map. The root already carries
 // footprint centroids. Project the live pose through ICARUS and travel without
 // converting through page pixels or assuming a particular zoom.
-function anchor(svg,id) {
+export function anchor(svg,id) {
  const root=svg.querySelector('[data-token-id="'+CSS.escape(String(id))+'"] [data-icarus]');
  if(!root)return;
  const {size,x,y}=root.dataset;
@@ -13,6 +13,14 @@ function anchor(svg,id) {
  function point(node,x,y){
    const p=new DOMPoint(x,y).matrixTransform(inverse.multiply(node.getCTM()));
    return [p.x/unit,p.y/unit];
+ }
+ const model=root.querySelector('[data-prometheus-magic]');
+ if(model){
+   const at=(u,v)=>point(model.parentNode,model.x.baseVal.value+u*model.width.baseVal.value,
+     model.y.baseVal.value+v*model.height.baseVal.value);
+   const center=at(.5,.46),u=Number(model.dataset.palmX),v=Number(model.dataset.palmY);
+   const posed=model.dataset.prometheusMagic==='lyra'&&Number.isFinite(u)&&Number.isFinite(v);
+   return {unit,center,posed,hand:()=>posed?at(u,v):center};
  }
  const figure=root.querySelector('[data-face] image:not([data-rim]),.combat-paper-doll-universal image:not([data-rim])');
  if(figure){
@@ -44,6 +52,10 @@ function install(){
  function next(){
    if(!raf)raf=requestAnimationFrame(frame);
  }
+ function begin(c,now){
+   c.start=now;
+   window.aleaPrometheus?.eld?.(c.actor,c.target,c.actionId,c.path.kind,now,c.path.release);
+ }
  function frame(now){
    raf=0;
    try{
@@ -53,6 +65,15 @@ function install(){
      const live=tracks.filter(c=>now-c.start<c.path.end*1000);
      if(!live.length)return idle();
      if(live.length!==tracks.length)tracks=live;
+     // Follow the displayed hand during charge, then freeze the trajectory
+     // at release. Reuse the same Pixi buffer even while the joint moves.
+     for(const c of tracks){
+       if(!c.follow)continue;
+       const a=anchor(board.svg,c.actor),b=anchor(board.svg,c.target);
+       if(a?.posed&&b)c.path=eldPath({from:a.hand(),origin:a.center,to:b.center,kind:c.path.kind,
+         eg:c.eg,barrier:c.barrier})||c.path;
+       if(now-c.start>=c.path.release*1000)c.follow=false;
+     }
      surface.draw(board.svg,tracks,now);
      next();
    }catch(error){fail(error);}
@@ -70,13 +91,14 @@ function install(){
    const path=eldPath({from,origin:a.center,to:b.center,kind,eg,barrier});
    if(!path)return;
    clearTimeout(expiry);
-   tracks=[...tracks,{actor,target,path,unit:a.unit,start:performance.now()}];
-   if(surface)return next();
+   const track={actor,target,actionId:cue.actionId,path,eg,barrier,unit:a.unit,follow:a.posed};
+   tracks=[...tracks,track];
+   if(surface){begin(track,performance.now());return next();}
    if(!loading)loading=import('./eld-pixi.js').then(m=>m.makeFireSurface()).then(result=>{
      surface=result;
      if(!tracks.length||!allowed())return idle();
      const now=performance.now();
-     for(const c of tracks)c.start=now;
+     for(const c of tracks)begin(c,now);
      next();
    }).catch(fail).finally(()=>{loading=null;});
  }
@@ -103,7 +125,7 @@ function install(){
    if(!eldSpell(action?.source_data))return false;
    try{
      if(board?.gm&&(!action.combat_id||action.combat_id===board.id))
-       launch({actor:caster.id,target:target.id,kind,eg,checks});
+       launch({actionId:action.id,actor:caster.id,target:target.id,kind,eg,checks});
    }catch(error){fail(error);}
    return true;
  }
