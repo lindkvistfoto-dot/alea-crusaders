@@ -1,4 +1,4 @@
-import {astrid,guard,direction,cells} from './events.js';
+import {astrid,foe,grave,solo,weak,direction,cells} from './events.js';
 import {layer,tokens} from './layer.js';
 import {idleBudget} from './idle-budget.js';
 
@@ -7,12 +7,15 @@ import {idleBudget} from './idle-budget.js';
 export function idlePair(s){
   if(!s?.enabled||!s.motion)return;
   const hero=s.actors.filter(astrid);
-  if(hero.length!==1)return;
   const a=hero[0],active=s.fight.active_actor_id;
-  const nearby=s.actors.filter(b=>guard(b)&&b.status==='active'&&direction(a,b)!==null);
-  if(nearby.length!==1||![a.id,nearby[0].id].includes(active))return;
-  const b=nearby[0];
-  return {a,b,angle:direction(a,b),cells:cells(a,b)};
+  const nearby=hero.length===1?s.actors.filter(b=>foe(b)&&b.status==='active'&&direction(a,b)!==null):[];
+  if(nearby.length===1&&[a.id,nearby[0].id].includes(active)){
+    const b=nearby[0];
+    return {a,b,angle:direction(a,b),cells:cells(a,b)};
+  }
+  const visible=s.actors.filter(b=>grave(b)&&b.status==='active');
+  const b=visible.find(b=>b.id===active)||(visible.length===1&&visible[0]);
+  if(b)return solo(b);
 }
 
 // One timer for the pair, no animation frame loop. Intersection is observed
@@ -35,7 +38,7 @@ export function standby({view,loadout,send,canDraw,attach,watchdog,safe}){
   }
   const draw=safe(()=>{
     const p=current;
-    if(!p||p.visible.size!==2)return;
+    if(!p||p.visible.size!==(p.nodes.solo?1:2))return;
     const s=view();
     if(idlePair(s)?.cells!==p.cells||s.fight.id!==p.fight||s.viewer!==p.viewer||
        !p.nodes.from.isConnected||!p.nodes.to.isConnected)return stop();
@@ -45,7 +48,7 @@ export function standby({view,loadout,send,canDraw,attach,watchdog,safe}){
     }else{
       p.sent=now;
       const life={time:(now-p.start)/1000,after:p.recovery==null?null:(now-p.recovery)/1000};
-      send({idle:true,kind:'miss',t:0,kit:p.kit,angle:p.angle,id:p.id,width:budget.width,life});
+      send({idle:true,kind:'miss',t:0,kit:p.kit,angle:p.angle,id:p.id,distance:p.nodes.distance,weak:weak(p.b),width:budget.width,life});
     }
     timer=setTimeout(draw,1000/budget.rate);
   });
@@ -55,10 +58,10 @@ export function standby({view,loadout,send,canDraw,attach,watchdog,safe}){
     const {a,b}=pair,nodes=tokens(s.root,a,b);
     if(!nodes)return stop();
     const kit=loadout(a,b);
-    if(!kit||kit.split('-')[0]!==hand.split('-')[0])return stop();
+    if(!kit||!hand[kit])return stop();
     const prev=current;
     const same=prev&&prev.cells===pair.cells&&prev.fight===s.fight.id&&prev.viewer===s.viewer&&prev.kit===kit;
-    if(same&&prev.nodes.from===nodes.from&&prev.nodes.to===nodes.to)return;
+    if(same&&prev.nodes.from===nodes.from&&prev.nodes.to===nodes.to){prev.b=b;return;}
     // A redraw can replace the whole SVG immediately before confirmed().
     // Hand the existing canvas across synchronously to avoid a token flash.
     const reuse=same&&prev.layer;
@@ -73,19 +76,19 @@ export function standby({view,loadout,send,canDraw,attach,watchdog,safe}){
     }
     observer=new IntersectionObserver(safe(entries=>{
       if(current!==p)return;
-      const visible=p.visible.size===2;
+      const visible=p.visible.size===(p.nodes.solo?1:2);
       for(const entry of entries){
         if(entry.isIntersecting&&entry.intersectionRatio>0)p.visible.add(entry.target);
         else p.visible.delete(entry.target);
       }
-      if(p.visible.size!==2)detach(p);
+      if(p.visible.size!==(p.nodes.solo?1:2))detach(p);
       else if(!visible)draw();
     }));
     observer.observe(nodes.from);observer.observe(nodes.to);
   }
   function accept(data){
     const p=current;
-    if(!p||data.id!==p.id||p.visible.size!==2)return;
+    if(!p||data.id!==p.id||p.visible.size!==(p.nodes.solo?1:2))return;
     const s=view();
     if(idlePair(s)?.cells!==p.cells||s.viewer!==p.viewer||s.fight.id!==p.fight||
        !p.nodes.from.isConnected||!p.nodes.to.isConnected)return stop();
@@ -107,7 +110,7 @@ export function standby({view,loadout,send,canDraw,attach,watchdog,safe}){
     return pose;
   }
   function stats(){
-    return {idleFrames:budget.frames,idleRate:current?.visible.size===2?budget.rate:0,idleWidth:budget.width};
+    return {idleFrames:budget.frames,idleRate:current&&current.visible.size===(current.nodes.solo?1:2)?budget.rate:0,idleWidth:budget.width};
   }
   return {stop,take,sync,accept,stats,reset(){stop();budget=idleBudget();}};
 }

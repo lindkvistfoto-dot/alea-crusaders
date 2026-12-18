@@ -1,3 +1,4 @@
+import {geometry} from './grave-space.js';
 import {coinPose,ART_WIDTH,OFFSET_X,OFFSET_Y,IMPACT,END} from './coin.js';
 const svg=name=>document.createElementNS('http://www.w3.org/2000/svg',name);
 const clamp=x=>Math.max(0,Math.min(x,1));
@@ -9,9 +10,9 @@ export function tokens(root,a,b){
   const from=token(map,a.id),to=token(map,b.id);
   if(!from||!to)return;
   const x=+from.dataset.x,y=+from.dataset.y,u=+to.dataset.x,v=+to.dataset.y,r=+to.dataset.size;
-  if(!(r>0&&Math.abs(u-x-(b.q-a.q+(b.r-a.r)/2)*Math.sqrt(3)*r)<.01&&
-       Math.abs(v-y-(b.r-a.r)*1.5*r)<.01))return;
-  return {map,from,to,x,y,u,v,r};
+  const frame=geometry(a,b);
+  if(!(r>0&&Math.abs(u-x-frame.x*r)<.01&&Math.abs(v-y-frame.y*r)<.01))return;
+  return {...frame,map,from,to,u,v,r,x,y};
 }
 
 function token(map,id){
@@ -22,9 +23,19 @@ function token(map,id){
 // Enlarge only the artwork. Keep the existing hit circle in the same place.
 // An absolute size avoids compounding the scale on repeated redraws.
 const original=new WeakMap();
-export function fitSeal(root,id,bones){
+export function fitSeal(root,id,bones,artUrl){
   const map=root?.querySelector('.combat-board .combat-map-svg');
-  const group=map&&token(map,id),art=group?.querySelector('image.combat-defeated-art');
+  const group=map&&token(map,id);
+  let art=group?.querySelector('image.combat-defeated-art'),saved;
+  // The ordinary hero token can use an SVG skull instead of the enemy
+  // image. Borrow the already resolved board art for the active seal.
+  if(!art&&artUrl&&group?.querySelector('.combat-token-skull')){
+    art=svg('image');art.setAttribute('href',artUrl);
+    art.setAttribute('class','combat-defeated-art');
+    saved=[...group.children].map(node=>[node,node.style.opacity]);
+    for(const [node] of saved)node.style.opacity='0';
+    group.append(art);
+  }
   if(!art)return;
   if(bones&&!group.contains(bones)){
     const size=+group.dataset.size*2.5;
@@ -48,6 +59,10 @@ export function fitSeal(root,id,bones){
     }
     art.style.pointerEvents=pointer;
     delete art.dataset.sealed;
+    if(saved){
+      for(const [node,opacity] of saved)node.style.opacity=opacity;
+      art.remove();
+    }
     original.delete(art);
   };
   original.set(art,release);
@@ -119,20 +134,22 @@ function descent(map,to,u,v,r){
 
 // Hide only the artwork. Both original hit areas, the camera, indicators and
 // the active-turn halo remain owned by the map. Rebind after an SVG redraw.
-export function layer({map,from,to,x,y,u,v,r},canvas,kind,keep=false,incoming=false){
+export function layer({map,from,to,x,y,u,v,r,tri,solo,span=5},canvas,kind,keep=false,incoming=false){
   const fo=svg('foreignObject');
   const saved=[from.style.opacity,to.style.opacity];
   fo.dataset.prometheus=kind;
   fo.setAttribute('aria-hidden','true');
-  fo.setAttribute('x',(x+u-5*r)/2);fo.setAttribute('y',(y+v-5*r)/2);
-  fo.setAttribute('width',5*r);fo.setAttribute('height',5*r);
+  fo.setAttribute('x',(x+u-span*r)/2);fo.setAttribute('y',(y+v-span*r)/2);
+  fo.setAttribute('width',span*r);fo.setAttribute('height',span*r);
   fo.style.pointerEvents='none';
   canvas.style.cssText='width:100%;height:100%;display:block;pointer-events:none';
   fo.append(canvas);
   const cells=svg('g');
   cells.style.pointerEvents='none';
   cells.setAttribute('aria-hidden','true');
-  for(const [a,b,color] of [[x,y,'#6ddea5'],[u,v,'#f26944']]){
+  const positions=solo?[]:[[x,y,'#6ddea5']];
+  for(const p of tri?.points||[{x:0,y:0}])positions.push([u+p.x*r,v+p.y*r,'#f26944']);
+  for(const [a,b,color] of positions){
     const cell=svg('path');
     cell.setAttribute('d',hex(a,b,r*.975));
     cell.setAttribute('fill',color);cell.setAttribute('fill-opacity','.08');
@@ -143,6 +160,7 @@ export function layer({map,from,to,x,y,u,v,r},canvas,kind,keep=false,incoming=fa
   map.append(cells,fo);
   const target=incoming?from:to,attacker=incoming?to:from;
   const drop=kind==='down'?descent(map,target,incoming?x:u,incoming?y:v,r):null;
+  fo.style.opacity='0';cells.style.opacity='0';
   const remove=()=>{
     fo.remove();drop?.remove();cells.remove();
     from.style.opacity=saved[0];to.style.opacity=saved[1];

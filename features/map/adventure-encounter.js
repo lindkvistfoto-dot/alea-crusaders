@@ -1,4 +1,4 @@
-import {encounterKit} from './prometheus/events.js';
+import {encounterKit,grave,graveKit} from './prometheus/events.js';
 import {figureSettings} from './prometheus/settings.js';
 import {prometheus} from './prometheus/controller.js';
 import {visualHand} from '../combat/weapon-motion-dev.js';
@@ -553,10 +553,16 @@ export async function enterEmbeddedEncounter(){
         if(!context.active||!user||activeCombat?.id!==context.id||activeCombat.status!=='active'||
            activeCombat.campaign_id!==centralCampaignId||window.ALEA_SUPABASE_CONFIG?.name!=='development')return null;
         return {fight:activeCombat,actors:combatants,actions:combatActions,viewer:user+'/'+Boolean(context.gm),
+          defeatedArt:typeof combatDefeatedArtUrl==='string'?combatDefeatedArtUrl:null,
           root:document.getElementById('combatBody'),motion:context.motion!==0&&!reduced(),
           enabled:context.presented&&!document.hidden&&context.motion!==0&&!reduced()&&!combatMovementPlan};
       },
       loadout(actor,target,key,weapon,parry,incoming){
+        if(grave(target)){
+          if(actor.id===target.id)return 'solo-grave';
+          if(combatFootprintCells(actor).length!==1)return null;
+          return graveKit(combatAttackProfile(actor),key||combatWeaponKey(weapon),parry,visualHand,combatWeaponKey,incoming);
+        }
         if(combatFootprintCells(actor).length!==1||combatFootprintCells(target).length!==1)return null;
         return encounterKit(combatAttackProfile(actor),combatAttackProfile(target),
           key||combatWeaponKey(weapon),parry,visualHand,combatWeaponKey,incoming);
