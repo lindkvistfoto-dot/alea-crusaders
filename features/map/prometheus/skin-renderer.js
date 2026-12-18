@@ -76,7 +76,7 @@ export function skinRenderer(rig,span){
   g.bindTexture(g.TEXTURE_2D,g.createTexture());
   g.texStorage2D(g.TEXTURE_2D,1,g.RGBA32F,3,rig.info.n);
   for(const p of [g.TEXTURE_MIN_FILTER,g.TEXTURE_MAG_FILTER])g.texParameteri(g.TEXTURE_2D,p,g.NEAREST);
-  return frame=>{
+  return (frame,marker)=>{
     const {width,angle,clip,t,charge=0,mirror=false}=frame;
     if(canvas.width!==width)canvas.width=canvas.height=width;
     const m=rig.sample(clip,t,frame),c=Math.cos(angle),s=Math.sin(angle),a=rig.info.palmOrigin;
@@ -86,6 +86,8 @@ export function skinRenderer(rig,span){
       return m[i]*a[0]+m[i+1]*a[1]+m[i+2]*a[2]+m[i+3];
     };
     const x=hand(0),y=hand(1),spark=[c*x-s*y,s*x+c*y,hand(2),charge],color=light[clip]||light.air;
+    // Project the same joint as the glow into the displayed bitmap.
+    if(a&&marker)marker.palm=[.5+spark[0]/span,.5-(spark[1]*.984808+spark[2]*.173648)/span];
     g.viewport(0,0,width,width);g.clear(g.COLOR_BUFFER_BIT|g.DEPTH_BUFFER_BIT);
     g.useProgram(body);g.bindVertexArray(vao);g.enable(g.DEPTH_TEST);
     g.uniform2f(loc(body,'facing'),c,s);

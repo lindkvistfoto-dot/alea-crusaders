@@ -211,7 +211,7 @@ export async function makeFireSurface(){
  gpu.canvas.style.cssText='display:block;width:100%;height:100%;pointer-events:none';
  host.append(gpu.canvas);
  const stage=new Container(),screen=new Float32Array(2),slots=[];
- let prior=null;
+ let prior=null,relative;
  function layout(svg,tracks){
    const points=tracks.flatMap(({path:p})=>[p.from,p.origin,p.stop]);
    const xs=points.map(p=>p[0]),ys=points.map(p=>p[1]),pad=352;
@@ -224,10 +224,8 @@ export async function makeFireSurface(){
    for(const [name,n] of Object.entries({x,y,width:w,height:h}))host.setAttribute(name,String(n*unit));
    screen.set([w,h]);
    stage.scale.set(width/w,height/h);
-   tracks.forEach(job=>{
-     const relative=([a,b])=>[a-x,b-y];
-     job.local={...job.path,from:relative(job.path.from),origin:relative(job.path.origin),stop:relative(job.path.stop)};
-   });
+   relative=([a,b])=>[a-x,b-y];
+   for(const job of tracks)job.projected=null;
    if(host.parentNode!==svg)svg.appendChild(host);
    prior=tracks;
  }
@@ -239,6 +237,10 @@ export async function makeFireSurface(){
        if(!slots[i]){
          const group=stage.addChild(new Container());
          slots.push({group,paint:createEld(group,screen)});
+       }
+       if(job.projected!==job.path){
+         const p=job.projected=job.path;
+         job.local={...p,from:relative(p.from),origin:relative(p.origin),stop:relative(p.stop)};
        }
        const slot=slots[i];
        slot.group.visible=true;

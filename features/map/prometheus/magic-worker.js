@@ -10,7 +10,7 @@ self.onmessage=async({data})=>{
     if(!Object.hasOwn(loaders,model))throw Error('Unknown figure');
     if(!renderers.has(model))renderers.set(model,loaders[model]());
     const draw=await renderers.get(model);
-    const start=performance.now(),image=draw(data);
-    self.postMessage({serial,image,ms:performance.now()-start},[image]);
+    const marker={},start=performance.now(),image=draw(data,marker);
+    self.postMessage({serial,image,palm:marker.palm,ms:performance.now()-start},[image]);
   }catch{self.postMessage({serial,failed:true});}
 };

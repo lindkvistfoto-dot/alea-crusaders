@@ -20,15 +20,18 @@ export function element(name){
   if(/jord|gnom|sten|klippa/.test(s))return 'earth';
   return 'air';
 }
-export function bearing(a,b){
-  if(!present(b)||a.id===b.id)return 0;
+// A final blow can arrive on the same board as the ordinary defeated marker.
+export const attackTarget=(b,r)=>present(b)||b?.status==='dead'&&b.current_kp===0&&
+  r?.damage?.defeated===true&&r.damage.kp_after===0&&present({...b,status:'active'});
+export function bearing(a,b,ruling){
+  if(!attackTarget(b,ruling)||a.id===b.id)return 0;
   const r=b.r-a.r;
   return Math.atan2((b.q-a.q+r/2)*Math.sqrt(3),1.5*r);
 }
 function current(row,fight,ranged){
   if(!row?.id||row.combat_id!==fight.id||row.status!=='resolved')return false;
   const r=row.result;
-  if(row.action_type==='spell')return row.slot_key==='primary'&&
+  if(row.action_type==='spell')return row.slot_key==='primary'&&!r?.awaiting_antimagic&&
     row.source_data?.action_key==='spell_cast'&&typeof r?.success==='boolean'&&
     (r.cast_round??row.round_number)===fight.round_number;
   return row.action_type==='attack'&&row.round_number===fight.round_number&&r?.resolution_id&&
@@ -41,15 +44,15 @@ function reaction(row,a,b){
     const clip=element(row.source_data.spell_name||r.spell_name);
     return {actor:a,clip,angle:bearing(a,b),success:r.success&&!r.blocked_by_beskyddare};
   }
-  if(row.action_type!=='attack'||!present(b))return;
-  if(modelOf(a)==='fire')return {actor:a,clip:3,angle:bearing(a,b)};
+  if(row.action_type!=='attack'||!attackTarget(b,r)||r.outcome==='fumble')return;
+  if(modelOf(a)==='fire')return {actor:a,clip:3,angle:bearing(a,b,r)};
   if(modelOf(b)==='fire'&&r.success===true){
     const parried=r.parry_decision==='parried'&&r.parry?.success===true;
     const d=r.damage;
     if(parried||d&&d.kp_after===b.current_kp&&d.net_damage>=0)
       return {actor:b,clip:parried||!d.net_damage?4:5,angle:bearing(b,a)};
   }
-  if(modelOf(a)==='lyra'&&/stav/iu.test(r.weapon_name))return {actor:a,clip:'strike',angle:bearing(a,b)};
+  if(modelOf(a)==='lyra'&&/stav/iu.test(r.weapon_name))return {actor:a,clip:'strike',angle:bearing(a,b,r)};
 }
 export const sessionKey=s=>JSON.stringify([s.fight.campaign_id,s.fight.id,s.viewer]);
 // Only confirmed transitions may start a clip. Previously resolved rolls,
@@ -59,16 +62,20 @@ export function magicObserver(select=reaction,ranged=false){
   return s=>{
     const key=sessionKey(s)+'/'+s.fight.round_number,initial=key!==scope;
     if(initial){scope=key;seen=new Set();}
-    const fresh=[];
+    const fresh=[],batch=new Set();
+    let ambiguous=false;
     for(const row of s.actions){
-      if(!current(row,s.fight,ranged)||seen.has(row.id))continue;
-      seen.add(row.id);
+      if(!current(row,s.fight,ranged))continue;
+      const key=row.action_type==='attack'?'attack/'+row.result.resolution_id:'spell/'+row.id;
+      if(batch.has(key))ambiguous=true;
+      if(seen.has(key))continue;
+      batch.add(key);seen.add(key);
       if(initial||row.player_visible!==true||!s.enabled||!s.motion||row.combatant_id!==s.fight.active_actor_id)continue;
       const a=s.actors.find(x=>x.id===row.combatant_id),b=s.actors.find(x=>x.id===row.target_combatant_id);
       const event=select(row,a,b,s);
-      if(event)fresh.push({...event,id:row.id});
+      if(event)fresh.push({...event,id:row.id,row});
     }
-    return fresh.length===1?fresh[0]:null;
+    return !ambiguous&&fresh.length===1?fresh[0]:null;
   };
 }
 

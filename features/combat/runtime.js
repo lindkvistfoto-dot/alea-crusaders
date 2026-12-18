@@ -1789,9 +1789,12 @@ async function chooseCombatParry(defenderId,attackActionId,parryKey='',consent){
   }
   // Parry and resulting damage already appear in the attack panel.
   combatHideMagicResultPopup();
-  (typeof window!=='undefined'?window.aleaAudio:null)?.play(rolled.success?'melee.parry':'melee.hit');
-  window.aleaAnimations?.play(rolled.success?'melee.parry':'melee.hit',{target:defender});
- (typeof window!=='undefined'?window.aleaSoundboard:null)?.broadcastCue?.(rolled.success?'melee.parry':'melee.hit');
+  const impact=()=>{
+   (typeof window!=='undefined'?window.aleaAudio:null)?.play(rolled.success?'melee.parry':'melee.hit');
+   window.aleaAnimations?.play(rolled.success?'melee.parry':'melee.hit',{target:defender});
+   (typeof window!=='undefined'?window.aleaSoundboard:null)?.broadcastCue?.(rolled.success?'melee.parry':'melee.hit');
+  };
+  if(!globalThis.aleaPrometheus?.impact?.(attack,attackResult,impact))impact();
   await (progress?.afterAttack?.(attackResult)??loadActiveCombat())
  }catch(error){
   progress?.clear();
@@ -1829,9 +1832,12 @@ async function declineCombatParry(defenderId,attackActionId){
    body:JSON.stringify({result:attackResult,updated_at:new Date().toISOString()})
   });
   combatHideMagicResultPopup();
-  (typeof window!=='undefined'?window.aleaAudio:null)?.play('melee.hit');
-  window.aleaAnimations?.play('melee.hit',{target:opportunity.defender});
- (typeof window!=='undefined'?window.aleaSoundboard:null)?.broadcastCue?.('melee.hit');
+  const impact=()=>{
+   (typeof window!=='undefined'?window.aleaAudio:null)?.play('melee.hit');
+   window.aleaAnimations?.play('melee.hit',{target:opportunity.defender});
+   (typeof window!=='undefined'?window.aleaSoundboard:null)?.broadcastCue?.('melee.hit');
+  };
+  if(!globalThis.aleaPrometheus?.impact?.(opportunity.attack,attackResult,impact))impact();
   await (progress?.afterAttack?.(attackResult)??loadActiveCombat())
  }catch(error){
   progress?.clear();
@@ -2510,7 +2516,8 @@ async function combatResolveAttackAction(actor,target,action,weapon,attackMode='
  const meleeFx=attackMode==='melee'?combatStartMeleeFx(actor,target,weapon):null;
  // Visual-only HERMES cue: never await it and never alter dice or damage.
  if(attackMode==='melee'&&!combatDevelopmentWeaponSwing())window.aleaAnimations?.play('melee.attack',{target});
- else if(attackMode==='ranged')window.aleaAnimations?.play('ranged.attack',{target});
+ else if(attackMode==='ranged'&&!globalThis.aleaPrometheus?.handles?.(actor,target,weapon,action,'ranged'))
+  window.aleaAnimations?.play('ranged.attack',{target});
  if(attackMode==='melee')(typeof window!=='undefined'?window.aleaAudio:null)?.play('melee.swing');
  (typeof window!=='undefined'?window.aleaSoundboard:null)?.broadcastCue?.('melee.swing');
  let rolled;
@@ -2554,11 +2561,14 @@ async function combatResolveAttackAction(actor,target,action,weapon,attackMode='
    result.hit_location=await combatResolveHitLocation(actor,target,attackMode,defenseMode);
    result.damage=await combatResolveDamage(actor,target,weapon,fullDamage,result.hit_location,outcome==='perfect');
    result.hit_resolved=true;
-   if(!meleeFx?.directed)window.aleaAnimations?.play(attackMode==='melee'?'melee.hit':'ranged.hit',{target});
-   if(attackMode==='melee'){
-    (typeof window!=='undefined'?window.aleaAudio:null)?.play('melee.hit');
-    (typeof window!=='undefined'?window.aleaSoundboard:null)?.broadcastCue?.('melee.hit')
-   }
+   const impact=()=>{
+    if(!meleeFx?.directed)window.aleaAnimations?.play(attackMode==='melee'?'melee.hit':'ranged.hit',{target});
+    if(attackMode==='melee'){
+     (typeof window!=='undefined'?window.aleaAudio:null)?.play('melee.hit');
+     (typeof window!=='undefined'?window.aleaSoundboard:null)?.broadcastCue?.('melee.hit')
+    }
+   };
+   if(!globalThis.aleaPrometheus?.impact?.(action,result,impact))impact();
   }
  }
  const attackLog={

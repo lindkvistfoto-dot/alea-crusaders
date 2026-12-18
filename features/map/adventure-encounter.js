@@ -524,8 +524,10 @@ export async function enterEmbeddedEncounter(){
     const cells=[{q:move.fromQ,r:move.fromR},...(end<0?[{q:move.toQ,r:move.toR}]:route.slice(0,end+1))];
     const points=cells.map(c=>[grid.xPitch*(c.q-move.toQ+(c.r-move.toR)/2),grid.rowPitch*(c.r-move.toR)]);
     const {keyframes,duration}=figureTravel(points,context.motion);
-    window.aleaPrometheus?.travel(move.combatantId,performance.now(),duration,points);
-    token.animate(keyframes,{duration,easing:'linear'}).finished.then(()=>landFigure(token.querySelector('[data-face]')),()=>{});
+    const release=window.aleaPrometheus?.travel(move.combatantId,performance.now(),duration,points,token);
+    token.animate(keyframes,{duration,easing:'linear'}).finished.then(()=>{
+      release?.();landFigure(token.querySelector('[data-face]'));
+    },()=>release?.());
   };
   const original=dbJson;
   const reduced=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -614,7 +616,8 @@ export async function enterEmbeddedEncounter(){
   let confirmedRevision=0,lastMotion=0;
   // The host already owns the campaign map and gathering subscriptions.
   if(serverStep)window.aleaStepFrame=true;
-  const travel=liveTravel({reduced,motion:()=>context.motion,alignToCue:serverStep||responsive});
+  const travel=liveTravel({reduced,motion:()=>context.motion,alignToCue:serverStep||responsive,
+    onTravel:responsive?(...args)=>window.aleaPrometheus?.travel(...args):null});
   // A passage never sends a shared track. Only the player who submitted
   // this path can replay it, once, after the server confirms the endpoint.
   let pendingEarth=null;
@@ -1048,6 +1051,10 @@ export async function enterEmbeddedEncounter(){
         // Leave seen untouched so polling still reconciles saved damage.
         token.append(node);snap?.previewed.add(key);
         losses.set(id,{node,at:performance.now()});
+        window.aleaPrometheus?.loss(event,node,label=>{
+          const shown=losses.get(id);
+          if(shown?.node===label.parentNode)shown.at=performance.now();
+        });
         return true;
       }
       // A transient cue only. Turn ownership and controls remain authoritative.
@@ -1130,7 +1137,8 @@ export async function enterEmbeddedEncounter(){
               if(d.stage==='rolling'&&!d.confirmation){
                 melee?.stop();
                 melee=d.kind==='melee'?combatStartMeleeFx(actor,target):null;
-                if(d.kind==='ranged')window.aleaAnimations?.play('ranged.attack',{target});
+                if(d.kind==='ranged'&&!window.aleaPrometheus?.handles(actor,target,null,combatChosenAction(actor),'ranged'))
+                  window.aleaAnimations?.play('ranged.attack',{target});
               }else if(d.stage==='outcome'||(d.stage==='result'&&d.outcome)){melee?.finish(d.outcome);melee=null;}
             }
             painted=dice.show({...event,data:{...d,kind:'attack'}},roster,combatDicePresentation);
