@@ -1,0 +1,79 @@
+export const present=c=>!!c?.id&&c.visible_to_players===true&&!c.state?.in_reserve&&
+  c.status==='active'&&Number.isInteger(c.q)&&Number.isInteger(c.r);
+
+export function modelOf(c){
+  if(!present(c))return;
+  if(c.source_type==='character'&&c.side==='heroes'&&
+     /^Lyra Gråväv$/iu.test(String(c.name_snapshot).normalize('NFC').trim()))return 'lyra';
+}
+
+export function element(name){
+  const s=String(name||'').toLocaleLowerCase('sv-SE');
+  if(/eld|salamander|flam|brand|hetta/.test(s))return 'fire';
+  if(/vatten|undin|frost|isväg|köld/.test(s))return 'water';
+  if(/jord|gnom|sten|klippa/.test(s))return 'earth';
+  return 'air';
+}
+function bearing(a,b){
+  if(!present(b)||a.id===b.id)return 0;
+  const r=b.r-a.r;
+  return Math.atan2((b.q-a.q+r/2)*Math.sqrt(3),1.5*r);
+}
+function current(row,fight){
+  if(!row?.id||row.combat_id!==fight.id||row.player_visible!==true||row.status!=='resolved')return false;
+  const r=row.result;
+  if(row.action_type==='spell')return row.slot_key==='primary'&&
+    row.source_data?.action_key==='spell_cast'&&typeof r?.success==='boolean'&&
+    (r.cast_round??row.round_number)===fight.round_number;
+  return row.action_type==='attack'&&row.round_number===fight.round_number&&r?.resolution_id&&
+    r.attack_mode==='melee'&&r.awaiting_parry===false&&r.hit_resolved===true;
+}
+function reaction(row,a,b){
+  const r=row.result;
+  if(!present(a)||a.id!==row.combatant_id)return;
+  if(row.action_type==='spell'&&modelOf(a)==='lyra'){
+    const clip=element(row.source_data.spell_name||r.spell_name);
+    return {actor:a,clip,angle:bearing(a,b),success:r.success&&!r.blocked_by_beskyddare};
+  }
+  if(row.action_type!=='attack'||!present(b))return;
+  if(modelOf(a)==='lyra'&&/stav/iu.test(r.weapon_name))return {actor:a,clip:'strike',angle:bearing(a,b)};
+}
+export const sessionKey=s=>JSON.stringify([s.fight.campaign_id,s.fight.id,s.viewer]);
+// Only confirmed transitions may start a clip. Previously resolved rolls,
+// including those received while hidden, are consumed without playback.
+export function magicObserver(){
+  let scope,seen;
+  return s=>{
+    const key=sessionKey(s)+'/'+s.fight.round_number,initial=key!==scope;
+    if(initial){scope=key;seen=new Set();}
+    const fresh=[];
+    for(const row of s.actions){
+      if(!current(row,s.fight)||seen.has(row.id))continue;
+      seen.add(row.id);
+      if(initial||!s.enabled||!s.motion||row.combatant_id!==s.fight.active_actor_id)continue;
+      const a=s.actors.find(x=>x.id===row.combatant_id),b=s.actors.find(x=>x.id===row.target_combatant_id);
+      const event=reaction(row,a,b);
+      if(event)fresh.push({...event,id:row.id});
+    }
+    return fresh.length===1?fresh[0]:null;
+  };
+}
+
+export function mageFrame(now,phase,cast,cue){
+  if(cue){
+    const t=(now-cue.start)*.001;
+    if(cue.clip==='strike'&&t<1.46)return {clip:'strike',t:t*2.52/1.46,charge:0};
+    if(cue.clip!=='strike'){
+      const u=(cue.prepared?2.45:0)+t*2.06;
+      // A failed spell relaxes from the gathered pose. No release flash.
+      const clock=cue.success?u:u<2.58?u:2.58-(u-2.58)*1.32;
+      if(u<=4.76&&clock>=0)return {clip:cue.clip,t:clock,charge:Math.exp(-((clock-2.88)**2)/.39)};
+    }
+  }
+  if(cast){
+    const t=(now-cast.start)*.001;
+    return {clip:cast.clip,t:Math.min(2.45,t*1.6)+.065*Math.sin(t*3),charge:.36+.17*Math.sin(t*4)};
+  }
+  // Seamless slow ping-pong through the original breathing track.
+  return {clip:'idle',t:2.5-2.5*Math.cos(now*.00051+phase),charge:0};
+}

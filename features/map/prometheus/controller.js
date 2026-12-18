@@ -1,3 +1,4 @@
+import {magicStage} from './magic-stage.js';
 import {standby,idlePair} from './standby.js';
 import {RETURN,SPEED} from './life.js';
 import {astrid,heroine,foe,grave,arrivals,cells,weak,blade,shortSword,pairFor,direction,observer,resolvedPair} from './events.js';
@@ -11,6 +12,7 @@ import {layer,tokens,fitSeal} from './layer.js';
 export function prometheus({view,loadout,mode,onFallback,createWorker=()=>new Worker(
   new URL('./worker.js',import.meta.url),{type:'module',name:'PROMETHEUS 39'})}){
   let quality=adaptiveQuality(mode);
+  const magic=magicStage({view,mode});
   let arrive=arrivals(),entry,observe=observer(),worker,ready,canvas,ctx,rest;
   let legacy,variants,playing,request,serial=0,inFlight=false,buffer;
   let bell,session,unlockEvents;
@@ -92,6 +94,7 @@ export function prometheus({view,loadout,mode,onFallback,createWorker=()=>new Wo
     old?.layer?.remove();
   }
   function stop(){
+    magic.stop();
     cancel();idle.stop();watchers?.abort();worker?.terminate();worker=null;ready=false;inFlight=false;
     unlockEvents?.abort();clearSeals();
     bell=legacy=entry=variants=buffer=rest=ctx=canvas=null;observe=observer();arrive=arrivals();
@@ -105,13 +108,13 @@ export function prometheus({view,loadout,mode,onFallback,createWorker=()=>new Wo
   }
   function configure(preference){
     const current=quality.snapshot();
-    if(current.mode===preference&&!current.reason)return;
+    if(current.mode===preference&&!current.reason&&!magic.stats().failed)return;
     stop();
-    idle.reset();
+    idle.reset();magic.configure(preference);
     quality=adaptiveQuality(preference);
     onFallback?.(null);
     // Seed a fresh observer, so switching on cannot replay an old attack.
-    if(!quality.flat)confirmed();
+    if(!quality.flat){confirmed();magic.sync(true);}
   }
   function safe(fn){
     return (...args)=>{try{return fn(...args);}catch{fail();return false;}};
@@ -330,5 +333,7 @@ export function prometheus({view,loadout,mode,onFallback,createWorker=()=>new Wo
     legacy=match?null:action?.id;
     return match;
   }
-  return {configure:safe(configure),stats:()=>({...quality.snapshot(),...idle.stats()}),confirmed:safe(confirmed),redraw:safe(rebind),handles:safe(handles),stop:safe(stop)};
+  return {configure:safe(configure),stats:()=>({...quality.snapshot(),...idle.stats(),magic:magic.stats()}),
+    confirmed:safe(()=>{confirmed();if(!quality.flat)magic.sync(true);}),
+    redraw:safe(()=>{rebind();if(!quality.flat)magic.sync();}),handles:safe(handles),stop:safe(stop)};
 }
