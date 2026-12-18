@@ -1,0 +1,166 @@
+import {magicObserver,sessionKey,modelOf,element,mageFrame} from './magic-events.js';
+import {presets,validMode} from './quality.js';
+
+const makeWorker=()=>new Worker(new URL('./magic-worker.js',import.meta.url),{type:'module',name:'PROMETHEUS • magi'});
+function locate(map,c){
+  const token=map.querySelector('.combat-token-group[data-token-id="'+CSS.escape(String(c.id))+'"]:not(.movement-planning):not(.defeated)');
+  const visual=token?.querySelector('[data-icarus]');
+  if(!visual||!(+visual.dataset.size>0))return;
+  const face=visual.querySelector('[data-face]');
+  return {token,visual,face};
+}
+function detach(p){
+  p.fo?.remove();p.fo=null;
+  for(const [node,opacity] of p.saved||[])node.style.opacity=opacity;
+  p.saved=null;
+}
+// Insert alongside the artwork, inside ICARUS. The map retains its own
+// transforms, hover target, cast sigil, team outline and hit area.
+function attach(p){
+  if(p.fo?.isConnected||!p.canvas||!p.visual.isConnected)return;
+  const {face,visual}=p,parent=face?.parentNode||visual;
+  const fo=document.createElementNS('http://www.w3.org/2000/svg','foreignObject');
+  const span=+visual.dataset.size*p.span;
+  fo.setAttribute('x',(face?0:+visual.dataset.x)-span/2);
+  fo.setAttribute('y',(face?0:+visual.dataset.y)-span/2);
+  fo.setAttribute('width',span);fo.setAttribute('height',span);
+  fo.setAttribute('aria-hidden','true');fo.dataset.prometheusMagic=p.model;
+  fo.style.pointerEvents='none';
+  fo.append(p.canvas);
+  p.saved=(face?[face]:[...parent.children]).map(el=>[el,el.style.opacity]);
+  parent.append(fo);p.fo=fo;
+  for(const [node] of p.saved)node.style.opacity='0';
+}
+function paint(p,image){
+  if(!p.canvas){
+    p.canvas=document.createElement('canvas');
+    p.canvas.style.cssText='width:100%;height:100%;display:block;pointer-events:none';
+    p.ctx=p.canvas.getContext('2d',{alpha:true});
+  }
+  if(p.canvas.width!==image.width||p.canvas.height!==image.height)p.canvas.width=p.canvas.height=image.width;
+  p.ctx.clearRect(0,0,image.width,image.height);
+  p.ctx.drawImage(image,0,0);attach(p);
+}
+export function magicStage({view,mode,workerFactory=makeWorker}){
+  let preset=validMode(mode),worker,timer,deadline,busy,watchers,scope,serial=0,observe=magicObserver();
+  let level=presets[preset].max,heat=0,frames=0,failed=false;
+  const actors=new Map();
+  function clear(){
+    clearTimeout(timer);clearTimeout(deadline);
+    for(const p of actors.values())detach(p);
+    actors.clear();watchers?.abort();watchers=null;
+    worker?.terminate();worker=busy=null;
+  }
+  function stop(){clear();scope=null;observe=magicObserver();}
+  function fallback(){failed=true;clear();}
+  function configure(m){
+    stop();preset=validMode(m);level=presets[preset].max;heat=frames=0;failed=false;
+  }
+  const safe=fn=>(...args)=>{try{return fn(...args);}catch{fallback();}};
+  function schedule(delay=0){
+    clearTimeout(timer);
+    if(!busy&&actors.size)timer=setTimeout(tick,delay);
+  }
+  function start(){
+    if(worker)return;
+    const w=worker=workerFactory();
+    watchers=new AbortController();
+    const update=()=>sync(false);
+    document.addEventListener('visibilitychange',update,{signal:watchers.signal});
+    globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').addEventListener?.('change',update,{signal:watchers.signal});
+    w.onerror=()=>{if(w===worker)fallback();};
+    w.onmessage=safe(({data})=>{
+      const {image}=data;
+      try{
+        if(w!==worker||!busy||busy.serial!==data.serial)return;
+        clearTimeout(deadline);
+        const {p,start}=busy;busy=null;
+        if(data.failed||!image)return fallback();
+        const s=view();
+        if(!s?.enabled||!s.motion||scope!==sessionKey(s))return clear();
+        if(actors.get(p.id)===p&&p.visual.isConnected&&p.token.isConnected&&
+           modelOf(s.actors.find(c=>c.id===p.id))===p.model){
+          paint(p,image);frames++;
+          // Ignore cold shader compilation and model download.
+          if(p.warm){
+            const late=data.ms>35||performance.now()-start>85;
+            heat=late?heat+1:Math.max(0,heat-1);
+            if(heat>=5){
+              if(level===0)return fallback();
+              level--;heat=0;
+            }
+          }
+          p.warm=true;
+        }
+        schedule();
+      }finally{image?.close();}
+    });
+  }
+  const tick=safe(()=>{
+    if(!worker||busy||!actors.size)return;
+    const s=view();
+    if(!s?.enabled||!s.motion||scope!==sessionKey(s))return clear();
+    const now=performance.now();
+    let next=Infinity,chosen;
+    for(const p of actors.values()){
+      if(!p.visual.isConnected||!p.token.isConnected||
+         modelOf(s.actors.find(c=>c.id===p.id))!==p.model)return sync(false);
+      if(p.cue&&now>p.cue.end)p.cue=null;
+      if(!p.cue&&!p.cast&&!presets[preset].idle){detach(p);continue;}
+      if(p.due<next){next=p.due;chosen=p;}
+    }
+    if(!chosen)return;
+    if(next>now+2)return schedule(next-now);
+    const p=chosen,active=!!p.cue;
+    const width=(active?[144,256,368]:[128,192,256])[level];
+    const pose=mageFrame(now,p.phase,p.cast,p.cue);
+    const fps=active?[12,20,26][level]:[6,9,12][level];
+    p.due=now+1000/fps;
+    busy={p,start:now,serial:++serial};
+    worker.postMessage({serial,model:p.model,width,angle:p.cue?.angle||0,...pose});
+    deadline=setTimeout(fallback,p.warm?1200:10000);
+  });
+  const sync=safe((confirmed=false)=>{
+    if(preset==='flat'||failed)return;
+    const s=view();
+    if(!s)return stop();
+    const key=sessionKey(s);
+    if(scope!==key){clear();scope=key;}
+    const event=confirmed?observe(s):null;
+    const map=s.enabled&&s.motion&&s.root?.querySelector('.combat-board .combat-map-svg');
+    if(!map)return clear();
+    const now=performance.now(),keep=new Set();
+    for(const c of s.actors){
+      const model=modelOf(c);
+      if(!model)continue;
+      const nodes=locate(map,c);
+      if(!nodes)continue;
+      const {visual}=nodes,action=visual.dataset.preparing==='1'&&s.actions.find(row=>
+        row.id===visual.dataset.castingId&&row.combat_id===s.fight.id&&row.combatant_id===c.id&&
+        row.player_visible===true&&row.status==='planned'&&row.source_data?.casting_spell);
+      let p=actors.get(c.id);
+      if(!p){
+        p={id:c.id,model,span:3.1,phase:actors.size*1.73,due:0};
+        actors.set(c.id,p);
+      }
+      keep.add(c.id);
+      if(p.visual!==visual||p.face!==nodes.face){
+        detach(p);Object.assign(p,nodes);
+        if(p.warm&&(presets[preset].idle||p.cast||p.cue))attach(p);
+      }
+      if(p.round!==s.fight.round_number||p.turn!==s.fight.active_actor_id||p.q!==c.q||p.r!==c.r)p.cue=null;
+      Object.assign(p,{round:s.fight.round_number,turn:s.fight.active_actor_id,q:c.q,r:c.r});
+      if(action&&p.cast?.id!==action.id)p.cast={start:now,id:action.id,clip:element(action.source_data.spell_name)};
+      if(event?.actor.id===c.id){
+        p.cue={...event,prepared:p.cast?.id===event.id&&now-p.cast.start>1500,start:now,end:now+2350};p.due=0;
+      }
+      if(!action&&confirmed)p.cast=null;
+      if(!presets[preset].idle&&!p.cast&&!p.cue)detach(p);
+    }
+    for(const [id,p] of actors)if(!keep.has(id)){detach(p);actors.delete(id);}
+    if(!actors.size)return clear();
+    if(!worker&&[...actors.values()].some(p=>presets[preset].idle||p.cue||p.cast))start();
+    if(worker)schedule();
+  });
+  return {stop,sync,configure,stats:()=>({frames,level,failed})};
+}
