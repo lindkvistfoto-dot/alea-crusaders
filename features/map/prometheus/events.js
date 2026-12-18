@@ -1,14 +1,26 @@
 import {contact} from './contact.js';
 // Feed exclusively from the ordinary post-load board, never dice, previews,
-// logs or transport notifications. The single model has a fixed handedness.
+// logs or transport notifications. Always keep the pose in hero-to-guard space.
 const named=(s,re)=>typeof s==='string'&&re.test(s.normalize('NFC').trim());
 const visible=c=>c?.id&&c.visible_to_players===true&&!c.state?.in_reserve&&
   Number.isInteger(c.q)&&Number.isInteger(c.r);
-export const astrid=c=>visible(c)&&c.status==='active'&&c.side==='heroes'&&
+export const heroine=c=>visible(c)&&['active','dead'].includes(c.status)&&c.side==='heroes'&&
   c.source_type==='character'&&named(c.name_snapshot,/^Astrid Eldhjärta$/iu);
+export const astrid=c=>heroine(c)&&c.status==='active';
 export const guard=c=>visible(c)&&['active','dead'].includes(c.status)&&c.side==='enemies'&&
   c.source_type==='monster'&&named(c.name_snapshot,/^Skelettvakt(?:[ #–-]+\d+)?$/iu);
 export const blade=name=>named(name,/^Dödsbringaren$/iu);
+
+export const shortSword=name=>named(name,/^Kortsvärd$/iu);
+
+// Map combat roles to fixed model slots. In particular a fallen hero may
+// be the defender, never an attacker or a candidate for an idle pose.
+export function pairFor(actor,target){
+  if(actor?.status!=='active')return null;
+  if(astrid(actor)&&guard(target))return {a:actor,b:target,incoming:false};
+  if(guard(actor)&&heroine(target))return {a:target,b:actor,incoming:true};
+  return null;
+}
 
 // The stored Astrid loadout in DEV is left-handed. Bind in local space once,
 // then rotate for any bearing. Never infer the hand from screen direction.
@@ -30,13 +42,44 @@ export function rigLoadout(hero,enemy,key,parry,visualHand){
   return side+'-weapon';
 }
 
+// Use separate local hands for the two actors. Normalised NPC equipment
+// may have synthetic equipIds even when the source has none.
+export function encounterKit(hero,enemy,key,parry,visualHand,weaponKey,incoming=false){
+  const eq=hero.currentEquipment||{};
+  const hands=[eq.leftHand,eq.rightHand];
+  const equipped=hands.find(h=>h?.kind==='weapon')?.itemId;
+  const heroKey=String(incoming||!key?equipped||'':key);
+  if(!heroKey)return null;
+  const sword=hero.weapons?.find(w=>weaponKey(w)===heroKey);
+  if(incoming&&!blade(sword?.name))return null;
+  if(incoming&&parry){
+    if(parry.item_kind==='weapon'&&
+      (parry.item_name&&!blade(parry.item_name)||parry.item_key&&parry.item_key!=='weapon:'+heroKey))return null;
+    if(parry.item_kind==='shield'&&parry.item_key){
+      const id=hands.find(h=>h?.kind==='shield')?.itemId;
+      if(id!=null&&parry.item_key!=='shield:'+id)return null;
+    }
+  }
+  const kit=rigLoadout(hero,enemy,heroKey,incoming?null:parry,visualHand);
+  if(!kit)return null;
+  const [hand]=kit.split('-'),slots=enemy.currentEquipment;
+  const held=enemy.weapons?.find(w=>shortSword(w.name)&&(!incoming||weaponKey(w)===key)&&
+    (!slots||[slots.leftHand,slots.rightHand].some(s=>s?.kind==='weapon'&&
+      String(s.itemId)===weaponKey(w)&&s.hands!==2)));
+  if(!held)return incoming?null:kit;
+  // A dual-equipped guard keeps the shield even on a blade parry.
+  const shield=slots?[slots.leftHand,slots.rightHand].some(s=>s?.kind==='shield'):enemy.shields?.length;
+  const other=visualHand(enemy,weaponKey(held));
+  return hand+(hand===other?'-same':'')+(shield?'-dual':'-weapon');
+}
+
 export function direction(a,b){
   return contact(a,b)?.angle??null;
 }
 
-export function outcome(row,target){
+export function outcome(row,target,incoming=false){
   const r=row?.result;
-  if(row?.status!=='resolved'||!r?.resolution_id||!blade(r.weapon_name)||!r.weapon_key||
+  if(row?.status!=='resolved'||!r?.resolution_id||!(incoming?shortSword:blade)(r.weapon_name)||!r.weapon_key||
      r.attack_mode!=='melee'||r.awaiting_parry!==false||r.hit_resolved!==true)return null;
   const alive=target?.status==='active'&&target.current_kp>0;
   if(r.success===false)return alive&&r.outcome==='fail'&&!r.damage&&!r.parry&&
@@ -53,6 +96,25 @@ export function outcome(row,target){
      Math.max(0,d.kp_before-d.net_damage)!==d.kp_after||target?.current_kp!==d.kp_after)return null;
   if(d.defeated===true&&target.status==='dead'&&d.kp_after===0)return 'down';
   return d.defeated===false&&alive?'hit':null;
+}
+
+// Require agreement with the visible reaction when one is referenced.
+// Reuse this check while playing, including after an SVG redraw.
+export function resolvedPair(row,actors,actions){
+  const actor=actors.find(x=>x.id===row.combatant_id),target=actors.find(x=>x.id===row.target_combatant_id);
+  const pair=pairFor(actor,target);
+  if(!pair)return null;
+  const {a,b,incoming}=pair,angle=direction(a,b),r=row.result;
+  const kind=outcome(row,target,incoming);
+  if(!kind||angle===null)return null;
+  if(r.parry_action_id&&!actions.some(p=>p.id===r.parry_action_id&&p.combat_id===row.combat_id&&
+    p.round_number===row.round_number&&p.action_type==='parry'&&p.status==='resolved'&&
+    p.combatant_id===target.id&&p.target_combatant_id===actor.id&&p.player_visible===true&&
+    p.result?.reaction_to_action_id===row.id&&p.result.success===r.parry?.success&&
+    p.result.item_kind===r.parry?.item_kind&&
+    (!p.result.item_key||!r.parry?.item_key||p.result.item_key===r.parry.item_key)))return null;
+  const defense=kind==='parry'?r.parry.item_kind:kind==='hit'&&r.damage.net_damage===0?'armor':null;
+  return {...pair,kind,defense,angle,cells:cells(a,b),victim:target.id};
 }
 
 export const cells=(a,b)=>[a.id,a.q,a.r,b.id,b.q,b.r].join('/');
@@ -79,16 +141,8 @@ export function observer(){
       seen.add(r.resolution_id);
       if(initial||row.player_visible!==true||row.combatant_id!==fight.active_actor_id||
          pending.has(row.id)&&pending.get(row.id)!==pair)continue;
-      const a=actors.find(x=>x.id===row.combatant_id),b=actors.find(x=>x.id===row.target_combatant_id);
-      if(!astrid(a)||!guard(b)||direction(a,b)===null)continue;
-      const kind=outcome(row,b);
-      if(!kind)continue;
-      if(r.parry_action_id&&!actions.some(p=>p.id===r.parry_action_id&&p.combat_id===fight.id&&
-        p.round_number===fight.round_number&&p.action_type==='parry'&&p.status==='resolved'&&
-        p.combatant_id===b.id&&p.target_combatant_id===a.id&&p.player_visible===true&&
-        p.result?.reaction_to_action_id===row.id&&p.result.success===r.parry?.success&&
-        p.result.item_kind===r.parry?.item_kind))continue;
-      cue={kind,a,b,row,viewer,angle:direction(a,b),cells:cells(a,b)};
+      const pairData=resolvedPair(row,actors,actions);
+      if(pairData)cue={...pairData,row,viewer};
     }
     return cue;
   };

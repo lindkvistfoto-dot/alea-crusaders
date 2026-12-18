@@ -1,4 +1,4 @@
-// PROMETHEUS 37. Original shells, 05 motion, 58 rigid joints, 40 Hz rotation / position / axial length.
+// PROMETHEUS 38. Original shells, 05 motion, 58 rigid joints, 40 Hz rotation / position / axial length.
 // One small z-buffer for the two figures. No map texture, DOM, WebGL or timer.
 import {bakeMotion,poseTime,secondary,withTabard} from './secondary.js';
 import {presence,livingPose} from './life.js';
@@ -54,18 +54,18 @@ export function rig(bytes,ceiling=SIZE){
  const D=112,shade=new Float32Array(D*D),cover=new Float32Array(D*D),tmp=new Float32Array(D*D);
  let ca,sa,side,guardSide;
  return draw;
- function draw(k,raw,angle,kit='right-shield',width=ceiling,pass='both',motion=true,life=null){
+ function draw(k,raw,angle,kit='right-shield',width=ceiling,pass='both',motion=true,life=null,incoming=false,defense=null){
    ca=Math.cos(angle);sa=Math.sin(angle);
-   const block=k==='parry'||k==='down';
-   const t=poseTime(k,raw);
-   pose(k,t);
-   if(k==='down'&&t>1.87)fallen(t);
-   const sealed=k==='down'&&raw>=IMPACT;
+   const block=!incoming&&(k==='parry'||k==='down');
+   const t=incoming?0:poseTime(k,raw);
+   pose(incoming?'miss':k,t);
+   if(!incoming&&k==='down'&&t>1.87)fallen(t);
+   const sealed=!incoming&&k==='down'&&raw>=IMPACT;
 
    // Choose the bind pose once in model space. Bearings never change hands.
    side=kit.startsWith('left-')?-1:1;
    const armed=kit.endsWith('-weapon'),dual=kit.endsWith('-dual');
-   guardSide=armed?side:-side;
+   guardSide=(armed?side:-side)*(kit.includes('-same-')?-1:1);
    // At rest use the original crown, head angle and wrist silhouette. Blend
    // the two linked tracks identically before the animated weight transfer.
    const rest=1-ease((t-.05)/.66)+ease((t-2.37)/.71);
@@ -103,16 +103,20 @@ export function rig(bytes,ceiling=SIZE){
      for(let i=0;i<12;i++)mat[45*16+i]=prop[i];
      for(let i=12;i<15;i++)mat[45*16+i]=mat[(dual?57:51)*16+i];
    }
-   const [x,y,contact]=block?[.346,.524,1.30]:[.126,.529,1.343];
-   const pulse=k!=='miss'&&t>=contact?Math.exp(-(t-contact)*23)*(block?1.16:.31):0;
+   const contact=incoming||block?1.30:1.343;
+   const pulse=k!=='miss'&&raw>=contact?Math.exp(-(raw-contact)*23)*
+     (k==='parry'?1.16:defense==='armor'?.68:.31):0;
    const level=Math.min(models.length-1,width===SIZE?2:width===widths[1]?1:0);
-   if(pass!=='guard'){
+   if(pass!=='guard'||incoming){
      const p=presence(k,raw,life);
-     animate(level,mat,k,raw,motion,p);
+     animate(level,mat,k,incoming&&raw>=3.14?3.14:raw,motion,p);
      livingPose(mat,p,dual);
-     if(motion)duelRig.animate(mat,raw,contact);
+     if(!incoming&&motion)duelRig.animate(mat,raw,contact);
    }
-   return paint(models[level],widths[level],armed,dual,side*x*ca-y*sa,side*x*sa+y*ca,pulse,sealed,pass,motion);
+   if(!incoming&&k==='parry'&&defense)duelRig.guardParry(mat,raw,defense,dual,side,guardSide);
+   const [x,y]=incoming?duelRig.guardAttack(mat,raw,k,defense,dual,side,guardSide):
+     block?[side*.346,.524]:[side*.126,.529];
+   return paint(models[level],widths[level],armed,dual,x*ca-y*sa,x*sa+y*ca,pulse,sealed,pass,motion);
  }
  function pose(k,t){
   const ff=clamp(t*40,0,127.9999),ix=Math.floor(ff),f=ff-ix,step=58*8,offset=(K.indexOf(k)*129+ix)*step;
@@ -357,11 +361,11 @@ function simplify(mesh,parts,faces,density){
  return {mesh:vertices.slice(0,source.size*10),parts:joints.slice(0,source.size),faces:tris.slice(0,length)};
 }
 
-// Keep only the 2.5-radius square around the guard. All directions share
-// one skeleton. Every crop excludes Astrid and her shadow by construction.
-export function guardFrame(draw,t,angle,kit,width){
-  const pixels=draw('down',t,angle,kit,width,'guard');
-  const radius=width*Math.sqrt(3)/10,n=width/2;
+// Render only the defeated actor and crop around its own hex. The other
+// actor and its shadow are excluded before the crop in both directions.
+export function guardFrame(draw,t,angle,kit,width,incoming=false){
+  const pixels=draw('down',t,angle,kit,width,incoming?'hero':'guard',true,null,incoming);
+  const radius=(incoming?-1:1)*width*Math.sqrt(3)/10,n=width/2;
   const left=Math.round(width/4-Math.sin(angle)*radius);
   const top=Math.round(width/4-Math.cos(angle)*radius);
   const out=new Uint32Array(n*n);
