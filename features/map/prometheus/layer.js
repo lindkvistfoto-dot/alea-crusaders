@@ -1,3 +1,5 @@
+import {SPEED} from './life.js';
+import {impactPaths,pulse,waveEnd} from '../hex-presentation.js';
 import {geometry} from './grave-space.js';
 import {coinPose,ART_WIDTH,OFFSET_X,OFFSET_Y,IMPACT,END} from './coin.js';
 const svg=name=>document.createElementNS('http://www.w3.org/2000/svg',name);
@@ -12,7 +14,7 @@ export function tokens(root,a,b){
   const x=+from.dataset.x,y=+from.dataset.y,u=+to.dataset.x,v=+to.dataset.y,r=+to.dataset.size;
   const frame=geometry(a,b);
   if(!(r>0&&Math.abs(u-x-frame.x*r)<.01&&Math.abs(v-y-frame.y*r)<.01))return;
-  return {...frame,map,from,to,u,v,r,x,y};
+  return {...frame,map,from,to,u,v,r,x,y,fromActor:a,toActor:b};
 }
 
 function token(map,id){
@@ -88,8 +90,21 @@ let nextId=0;
 
 // Reference the already loaded SVG image in front of the figures during
 // the descent. The map's own token is stationary and remains selectable.
-function descent(map,to,u,v,r){
-  const shadow=svg('circle'),ring=svg('path'),disc=svg('g');
+function descent(map,to,u,v,r,victim,effects){
+  const shadow=svg('circle'),disc=svg('g'),wave=svg('g');
+  const level=effects?.level||(()=>0);
+  // Paint inside the original token's discovery clip, behind the coin.
+  // Never look up other actors or terrain to decide where the ripple goes.
+  const cells=globalThis.combatFootprintCells?.(victim)||[{q:0,r:0}];
+  const rings=impactPaths(cells,u,v,r,level(),hex).map((d,i)=>{
+    const path=svg('path');
+    path.dataset.ring=i;path.setAttribute('d',d);
+    path.setAttribute('stroke-width',[2.4,1.75,1.15][i]);
+    path.setAttribute('vector-effect','non-scaling-stroke');
+    wave.append(path);return path;
+  });
+  wave.dataset.hexImpact='';wave.setAttribute('fill','none');
+  wave.setAttribute('stroke','#d89b53');wave.setAttribute('stroke-linejoin','round');
   const art=to.querySelector('image.combat-defeated-art');
   const previous=art?.getAttribute('id');
   if(art){
@@ -100,16 +115,15 @@ function descent(map,to,u,v,r){
     // Existing vector fallback, without a second asset request.
     for(const child of to.children)disc.append(child.cloneNode(true));
   }
-  for(const node of [shadow,ring,disc]){
+  for(const node of [shadow,wave,disc]){
     node.style.pointerEvents='none';node.style.opacity='0';
     node.setAttribute('aria-hidden','true');
   }
   shadow.setAttribute('cx',u);shadow.setAttribute('cy',v);
   shadow.setAttribute('fill','#080504');
-  ring.setAttribute('fill','none');ring.setAttribute('stroke','#ffdc95');
-  ring.setAttribute('stroke-width',r*.029);
   disc.dataset.prometheusCoin='1';
-  map.append(shadow,ring,disc);
+  to.parentNode.insertBefore(wave,to);
+  map.append(shadow,disc);
   function position(t){
     const p=coinPose(t);
     to.style.opacity=t>=IMPACT?'1':'0';
@@ -122,11 +136,14 @@ function descent(map,to,u,v,r){
       disc.setAttribute('transform','translate('+u+' '+(v-r*p.height)+') rotate('+
         (p.angle*180/Math.PI)+') scale('+p.scale+' '+(p.scale*p.tilt)+') translate('+(-u)+' '+(-v)+')');
     }
-    ring.style.opacity=String(p.glow);
-    if(p.glow)ring.setAttribute('d',hex(u,v,r*p.wave));
+    const elapsed=(t-IMPACT)*1000/SPEED;
+    wave.style.opacity=elapsed>=0&&elapsed<waveEnd?'1':'0';
+    if(elapsed>=0&&elapsed<waveEnd)rings.forEach((path,i)=>{
+      path.style.opacity=String(i>level()?0:pulse(i,elapsed,effects?.glow));
+    });
   }
   function remove(){
-    disc.remove();ring.remove();shadow.remove();
+    disc.remove();wave.remove();shadow.remove();
     if(art&&!previous)art.removeAttribute('id');
   }
   return {position,remove};
@@ -134,7 +151,7 @@ function descent(map,to,u,v,r){
 
 // Hide only the artwork. Both original hit areas, the camera, indicators and
 // the active-turn halo remain owned by the map. Rebind after an SVG redraw.
-export function layer({map,from,to,x,y,u,v,r,tri,solo,span=5},canvas,kind,keep=false,incoming=false){
+export function layer({map,from,to,x,y,u,v,r,fromActor,toActor,span=5},canvas,kind,keep=false,incoming=false,effects){
   const fo=svg('foreignObject');
   const saved=[from.style.opacity,to.style.opacity];
   fo.dataset.prometheus=kind;
@@ -144,25 +161,17 @@ export function layer({map,from,to,x,y,u,v,r,tri,solo,span=5},canvas,kind,keep=f
   fo.style.pointerEvents='none';
   canvas.style.cssText='width:100%;height:100%;display:block;pointer-events:none';
   fo.append(canvas);
-  const cells=svg('g');
-  cells.style.pointerEvents='none';
-  cells.setAttribute('aria-hidden','true');
-  const positions=solo?[]:[[x,y,'#6ddea5']];
-  for(const p of tri?.points||[{x:0,y:0}])positions.push([u+p.x*r,v+p.y*r,'#f26944']);
-  for(const [a,b,color] of positions){
-    const cell=svg('path');
-    cell.setAttribute('d',hex(a,b,r*.975));
-    cell.setAttribute('fill',color);cell.setAttribute('fill-opacity','.08');
-    cell.setAttribute('stroke',color);cell.setAttribute('stroke-opacity','.85');
-    cell.setAttribute('stroke-width',r*.017);
-    cells.append(cell);
-  }
-  map.append(cells,fo);
+  // The host map already owns the exact turn/team polygons. Highlight
+  // those nodes instead of adding a second red/green mesh above them.
+  const markers=kind==='idle'?[]:[...new Set([from.parentNode,to.parentNode])];
+  for(const node of markers)node.setAttribute('data-hex-contact','');
+  map.append(fo);
   const target=incoming?from:to,attacker=incoming?to:from;
-  const drop=kind==='down'?descent(map,target,incoming?x:u,incoming?y:v,r):null;
-  fo.style.opacity='0';cells.style.opacity='0';
+  const drop=kind==='down'?descent(map,target,incoming?x:u,incoming?y:v,r,incoming?fromActor:toActor,effects):null;
+  fo.style.opacity='0';
   const remove=()=>{
-    fo.remove();drop?.remove();cells.remove();
+    fo.remove();drop?.remove();
+    for(const node of markers)node.removeAttribute('data-hex-contact');
     from.style.opacity=saved[0];to.style.opacity=saved[1];
   };
   function position(t){
@@ -170,7 +179,6 @@ export function layer({map,from,to,x,y,u,v,r,tri,solo,span=5},canvas,kind,keep=f
     const final=keep||kind==='idle'?0:ease((t-end+.19)/.19);
     attacker.style.opacity=String(final);
     fo.style.opacity=String(1-final);
-    cells.style.opacity=kind==='idle'?'0':String((1-final)*ease(t/.24)*(keep?1-ease((t-2.8)/.34):1));
     if(drop)drop.position(t);
     else target.style.opacity=String(final);
   }

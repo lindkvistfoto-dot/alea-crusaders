@@ -1,3 +1,4 @@
+import {setHexLevel} from '../hex-presentation.js';
 import {presets,validMode} from './quality.js';
 
 // The camera toolbar lives in the parent document and survives board redraws.
@@ -13,7 +14,8 @@ export function figureSettings(toolbar,apply){
   retry.textContent='Prova 3D igen';
   retry.addEventListener('click',()=>apply(mode));
   select.id='prometheusQuality';
-  select.title='Stridsfigurer på den här enheten. Sparläge pausar vilorörelser. 2D visar kartans vanliga figurer.';
+  select.title='Figurer och hexeffekter på den här enheten. Sparläge ger stilla terräng och enklare sken. 2D visar kartans vanliga figurer.';
+  setHexLevel(document.documentElement,presets[mode].max);
   for(const [id,p] of Object.entries(presets))select.add(new Option(p.label,id));
   select.value=mode;
   label.append('Figurer ',select);
@@ -29,6 +31,7 @@ export function figureSettings(toolbar,apply){
   select.addEventListener('change',()=>{
     mode=validMode(select.value);
     try{window.localStorage.setItem(key,mode);}catch{}
+    setHexLevel(document.documentElement,presets[mode].max);
     fallback(null);
     apply(mode);
   });

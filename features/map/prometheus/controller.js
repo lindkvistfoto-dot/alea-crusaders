@@ -1,3 +1,4 @@
+import {hexLevel} from '../hex-presentation.js';
 import {impactClock} from './impact-clock.js';
 import {magicStage} from './magic-stage.js';
 import {standby,idlePair} from './standby.js';
@@ -10,10 +11,17 @@ import {layer,tokens,fitSeal} from './layer.js';
 
 // This controller is installed only in a normal DEV encounter frame. All
 // operations are best-effort, including the synchronous calls from runtime.
-export function prometheus({view,loadout,mode,onFallback,createWorker=()=>new Worker(
+export function prometheus({view,loadout,mode,onFallback,onHexQuality,createWorker=()=>new Worker(
   new URL('./worker.js',import.meta.url),{type:'module',name:'PROMETHEUS 39'})}){
   let quality=adaptiveQuality(mode);
-  const clock=impactClock(view),magic=magicStage({view,mode,clock});
+  let magicLevel=2,decoration;
+  function syncHex(){
+    const next=hexLevel(Math.min(quality.hexLevel,magicLevel));
+    if(next===decoration)return;
+    decoration=next;onHexQuality?.(next);
+  }
+  const clock=impactClock(view),magic=magicStage({view,mode,clock,onLevel(level){magicLevel=level;syncHex();}});
+  syncHex();
   let arrive=arrivals(),entry,observe=observer(),worker,ready,canvas,ctx,rest;
   let variants,playing,request,serial=0,inFlight=false,buffer;
   let bell,session,unlockEvents;
@@ -104,7 +112,7 @@ export function prometheus({view,loadout,mode,onFallback,createWorker=()=>new Wo
   // The cached preset never changes on overload. Stop the worker and
   // release both tokens, then let the ordinary board handle this fight.
   function fail(reason='error'){
-    clock.reset(true);quality.fallback(reason);
+    clock.reset(true);quality.fallback(reason);syncHex();
     stop();
     onFallback?.(reason);
   }
@@ -113,7 +121,7 @@ export function prometheus({view,loadout,mode,onFallback,createWorker=()=>new Wo
     if(current.mode===preference&&!current.reason&&!magic.stats().failed)return;
     clock.reset(true);stop();
     idle.reset();magic.configure(preference);
-    quality=adaptiveQuality(preference);
+    quality=adaptiveQuality(preference);magicLevel=2;syncHex();
     onFallback?.(null);
     // Seed a fresh observer, so switching on cannot replay an old attack.
     if(!quality.flat){confirmed();magic.sync(true);}
@@ -153,7 +161,7 @@ export function prometheus({view,loadout,mode,onFallback,createWorker=()=>new Wo
         canvas.width=canvas.height=data.size;
         ctx=canvas.getContext('2d');
         if(!ctx)return fail();
-        quality.warm(data.samples);
+        quality.warm(data.samples);syncHex();
         rest=data.rest;bell=data.bell;ready=true;
         if(!emerge(view()))restPair(view());
         return;
@@ -166,6 +174,7 @@ export function prometheus({view,loadout,mode,onFallback,createWorker=()=>new Wo
       // End-pose replies include a batch of coin frames. They do not
       // represent the cost of drawing one attack frame.
       if(!data.endPose)quality.sample(data.render,elapsed,playing.gap);
+      syncHex();
       if(quality.flat)return fail('slow');
       playing.gap=0;
       if(elapsed>450)return cancel();
@@ -205,7 +214,8 @@ export function prometheus({view,loadout,mode,onFallback,createWorker=()=>new Wo
     if(!nodes)return cancel();
     if(playing.layer?.from!==nodes.from||playing.layer.to!==nodes.to){
       playing.layer?.remove();
-      playing.layer=layer(nodes,canvas,playing.kind,playing.keep,playing.incoming);
+      playing.layer=layer(nodes,canvas,playing.kind,playing.keep,playing.incoming,
+        {level:()=>decoration,glow:s.glow});
       if(!playing.waiting)playing.layer.position(playing.t);
     }
     if(!valid())cancel();
@@ -214,7 +224,7 @@ export function prometheus({view,loadout,mode,onFallback,createWorker=()=>new Wo
   const tick=safe(now=>{
     if(!playing)return;
     if(!valid())return cancel();
-    const p=playing,elapsed=(now-p.start)*.00165;
+    const p=playing,elapsed=(now-p.start)*SPEED/1000;
     // Keep melee contact on the common clock. Leave time for the chains to
     // break and both hands to disappear before starting the existing drop.
     const t=p.kind==='rise'?elapsed*.415:
@@ -269,7 +279,7 @@ export function prometheus({view,loadout,mode,onFallback,createWorker=()=>new Wo
     const b=s?.actors.find(x=>x.id===cue.b.id);
     if(!s?.enabled||s.viewer!==cue.viewer||s.fight.id!==cue.fight||s.fight.round_number!==cue.round||
        !grave(b)||b.status!=='active'||cells(b,b)!==cue.cells||!rest['solo-grave'])return false;
-    idle.stop();quality.begin();
+    idle.stop();quality.begin();syncHex();
     const now=performance.now();
     playing={...cue,attacker:s.fight.active_actor_id,distance:0,kit:'solo-grave',waiting:true,
       time:0,t:0,id:++serial,start:now,last:now,due:now,sent:now};
@@ -308,7 +318,7 @@ export function prometheus({view,loadout,mode,onFallback,createWorker=()=>new Wo
     restoreSeals(s);
     if(cue.kind==='down')seals.set(cue.victim,{});
     const i=(Math.round((cue.angle+Math.PI/2)*3/Math.PI)+6)%6;
-    quality.begin();
+    quality.begin();syncHex();
     const previous=idle.take(cue,kit);
     const waiting=!previous&&!rest[kit][i];
     if(!previous&&!waiting)put(rest[kit][i]);

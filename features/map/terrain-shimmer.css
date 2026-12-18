@@ -59,3 +59,27 @@
   fill: #b88453 !important; fill-opacity: .23 !important; stroke: #f3dbb5 !important;
   stroke-width: 1.8; stroke-dasharray: 6 3;
 }
+
+/* Only the DEV adventure frame and its parent receive a local hex level. */
+[data-living-marker] {pointer-events:none}
+[data-living-marker] .combat-active-turn-aura {opacity:var(--hex-glow)}
+[data-hex-contact] .adventure-combat-allegiance[data-living-marker] polygon:nth-child(even) {
+  fill:currentColor;fill-opacity:calc(.12 * var(--hex-glow));stroke-width:2.1
+}
+[data-hex-level="2"] [data-hex-contact] .adventure-combat-allegiance[data-living-marker]:not([data-still],[data-no-glow]) polygon:nth-child(even) {
+  filter:drop-shadow(0 0 2px currentColor)
+}
+[data-hex-level="1"] .terrain-ambient :is(.terrain-spark,.terrain-sheen),
+[data-hex-level="0"] .terrain-ambient :is(.terrain-spark,.terrain-sheen,.terrain-bloom),
+[data-hex-level="0"] [data-actor-hex] .hex-halo,
+[data-hex-level="0"] [data-tactical-grid] ~ .hex-impulse,
+[data-hex-level="0"] [data-living-marker] .combat-active-turn-aura,
+[data-living-marker][data-no-glow] .combat-active-turn-aura,
+[data-living-marker][data-still] .combat-active-turn-aura {display:none;animation:none}
+[data-hex-level="0"] .terrain-ambient .terrain-field {animation:none;opacity:.48}
+[data-hex-level="0"] [data-living-marker] polygon,
+[data-living-marker][data-still] polygon {animation:none;filter:none}
+@media (prefers-reduced-motion:reduce) {
+  [data-living-marker] polygon {animation:none;filter:none}
+  [data-living-marker] .combat-active-turn-aura {display:none}
+}

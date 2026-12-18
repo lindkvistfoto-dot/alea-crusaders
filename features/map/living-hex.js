@@ -1,3 +1,4 @@
+import {currentHexLevel,hexTone} from './hex-presentation.js';
 import {hexCenter} from './adventure-hex.js';
 
 export const defaults={grid:'auto',actors:true,path:true,opacity:38,glow:65,motion:80};
@@ -49,6 +50,7 @@ export function livingHexLayer(parent,map,manager){
   }
   let grid,prefs=defaults,lastGrid='',activeRound=0;const markers=new Map(),motions=new Map();
   const reduced=()=>matchMedia('(prefers-reduced-motion: reduce)').matches||prefs.motion===0;
+  const level=()=>currentHexLevel(parent.ownerDocument?.documentElement);
   function polygon(x,y,klass){
     return element('polygon',{class:klass,points:combatHexPoints(x,y,grid.size*.96)});
   }
@@ -69,7 +71,7 @@ export function livingHexLayer(parent,map,manager){
     const visible=prefs.grid==='always'||(prefs.grid==='auto'&&(v.hex.round>0||v.draftMode));
     gridLayer.classList.toggle('awakened',visible);
     const entering=!activeRound&&v.hex.round>0;
-    if(entering&&visible&&!reduced()){
+    if(entering&&visible&&!reduced()&&level()>0){
       const actor=v.rows.find(r=>r.id===v.selected)||v.rows[0];
       const [x,y]=actor?hexCenter(grid,actor.q,actor.r):[map.width/2,map.height/2];
       const clip=element('clipPath',{id:id+'-wave'}),circle=element('circle',{cx:x,cy:y,r:0});
@@ -101,6 +103,11 @@ export function livingHexLayer(parent,map,manager){
         node.dataset.shape=shape;
       }
       node.dataset.tone=row.character_id?'emerald':!manager?'unknown':dispositions?.[row.id]||(row.monster_id?'ruby':'amber');
+      if(parent.ownerDocument?.documentElement?.hasAttribute('data-hex-level')){
+        const color=hexTone(node.dataset.tone);
+        if(color)node.style.setProperty('--tone',color);
+        else node.style.removeProperty('--tone');
+      }
       node.toggleAttribute('data-selected',row.id===selected);
       const [x,y]=hexCenter(grid,row.q,row.r);node.setAttribute('transform','translate('+x+' '+y+')');
     }
@@ -116,7 +123,7 @@ export function livingHexLayer(parent,map,manager){
         el.dataset.moveType=combatDestinationKeepsAction(actor,i+1)?'half':'full';
       }
       el.dataset.cell=q+','+r;if(end)el.dataset.destination='';
-      if(!reduced())el.animate([{opacity:.08},{opacity:1}],{duration:190,delay:Math.min(i*22,200),fill:'backwards'});
+      if(!reduced()&&level()>0)el.animate([{opacity:.08},{opacity:1}],{duration:190,delay:Math.min(i*22,200),fill:'backwards'});
       preview.append(el);
     });
   }
@@ -131,7 +138,7 @@ export function livingHexLayer(parent,map,manager){
     const anims=[piece,markers.get(row.id)].filter(Boolean).map(n=>n.animate(keyframes,{duration,easing:'linear'}));
     motions.set(row.id,anims);
     anims[0].finished.catch(()=>{}).then(()=>{if(motions.get(row.id)===anims)motions.delete(row.id);if(!manager&&!motions.size)actorLayer.removeAttribute('mask');});
-    if(!prefs.path)return;
+    if(!prefs.path||level()===0)return;
     points.slice(1).forEach(([x,y],i)=>{
       const el=polygon(x,y,'hex-path');trail.append(el);
       const delay=step*i,tail=i===path.length-1?800:500;

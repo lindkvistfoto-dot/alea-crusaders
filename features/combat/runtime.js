@@ -6176,10 +6176,10 @@ function combatMapTokenHtml({c,isPlanning,cell,footprint,points},g,gm,indicator,
    visual=points.map(p=>'<polygon fill="transparent" points="'+combatHexPoints(p.x,p.y,g.size*.96)+'"/>').join('')+visual;
   }
   const footprintVisual=readability?readability.outline(c,points.map(p=>combatHexPoints(p.x,p.y,g.size*.97)),Boolean(turn)):footprint.length>1?points.map(p=>'<polygon class="combat-footprint-hex" points="'+combatHexPoints(p.x,p.y,g.size*.94)+'" fill="'+(side==='hero'?'#4fa86d':side==='enemy'?'#cb5e52':'#739ec0')+'" fill-opacity="'+(isPlanning?'.4':'.24')+'" stroke="'+(attack?'#f5cb69':side==='hero'?'#79d9a0':side==='enemy'?'#ff9a86':'#9bc9e3')+'" stroke-width="'+(selected||turn?'3':'1.8')+'"/>').join(''):'';
-  // Turmarkeringen ligger UTANFÖR lagfärgad porträttram och fungerar även
-  // för generiska cirkeltokens. Alltid förankrad i karthexens centrum.
+  // DEV follows every occupied cell. Only artwork, badge and status
+  // stay at the centroid. Other boards keep the original turn halo.
   const turnHalo=turn&&!defeated
-   ?'<polygon class="combat-active-turn-aura" points="'+combatHexPoints(cell.x,cell.y,g.size*.94)+'"/>'+
+   ?readability?.turnHalo?.(c,points,g.size,combatHexPoints)??'<polygon class="combat-active-turn-aura" points="'+combatHexPoints(cell.x,cell.y,g.size*.94)+'"/>'+
     '<polygon class="combat-active-turn-outline" points="'+combatHexPoints(cell.x,cell.y,g.size*.88)+'"/>'
    :'';
   const turnBadge=turn&&!defeated
