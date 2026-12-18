@@ -1,4 +1,5 @@
-import {magicObserver,sessionKey,modelOf,element,mageFrame} from './magic-events.js';
+import {magicObserver,sessionKey,modelOf,element,mageFrame,flameFrame} from './magic-events.js';
+import {fireGrade} from '../salamander.js';
 import {presets,validMode} from './quality.js';
 
 const makeWorker=()=>new Worker(new URL('./magic-worker.js',import.meta.url),{type:'module',name:'PROMETHEUS • magi'});
@@ -10,6 +11,7 @@ function locate(map,c){
   return {token,visual,face};
 }
 function detach(p){
+  if(p.fo&&p.face)delete p.face.dataset.magicActive;
   p.fo?.remove();p.fo=null;
   for(const [node,opacity] of p.saved||[])node.style.opacity=opacity;
   p.saved=null;
@@ -29,6 +31,7 @@ function attach(p){
   fo.append(p.canvas);
   p.saved=(face?[face]:[...parent.children]).map(el=>[el,el.style.opacity]);
   parent.append(fo);p.fo=fo;
+  if(face)face.dataset.magicActive=p.model;
   for(const [node] of p.saved)node.style.opacity='0';
 }
 function paint(p,image){
@@ -45,10 +48,11 @@ export function magicStage({view,mode,workerFactory=makeWorker}){
   let preset=validMode(mode),worker,timer,deadline,busy,watchers,scope,serial=0,observe=magicObserver();
   let level=presets[preset].max,heat=0,frames=0,failed=false;
   const actors=new Map();
-  function clear(){
+  function clear(keepWatch=false){
     clearTimeout(timer);clearTimeout(deadline);
     for(const p of actors.values())detach(p);
-    actors.clear();watchers?.abort();watchers=null;
+    actors.clear();
+    if(!keepWatch){watchers?.abort();watchers=null;}
     worker?.terminate();worker=busy=null;
   }
   function stop(){clear();scope=null;observe=magicObserver();}
@@ -64,7 +68,7 @@ export function magicStage({view,mode,workerFactory=makeWorker}){
   function start(){
     if(worker)return;
     const w=worker=workerFactory();
-    watchers=new AbortController();
+    watchers?.abort();watchers=new AbortController();
     const update=()=>sync(false);
     document.addEventListener('visibilitychange',update,{signal:watchers.signal});
     globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').addEventListener?.('change',update,{signal:watchers.signal});
@@ -77,9 +81,10 @@ export function magicStage({view,mode,workerFactory=makeWorker}){
         const {p,start}=busy;busy=null;
         if(data.failed||!image)return fallback();
         const s=view();
-        if(!s?.enabled||!s.motion||scope!==sessionKey(s))return clear();
+        if(!s?.enabled||!s.motion||scope!==sessionKey(s))return clear(!!s?.root);
         if(actors.get(p.id)===p&&p.visual.isConnected&&p.token.isConnected&&
-           modelOf(s.actors.find(c=>c.id===p.id))===p.model){
+           (p.model!=='fire'||s.visibleFire?.(p.id))&&
+           modelOf(s.actors.find(c=>c.id===p.id),s.fight.round_number)===p.model){
           paint(p,image);frames++;
           // Ignore cold shader compilation and model download.
           if(p.warm){
@@ -99,22 +104,26 @@ export function magicStage({view,mode,workerFactory=makeWorker}){
   const tick=safe(()=>{
     if(!worker||busy||!actors.size)return;
     const s=view();
-    if(!s?.enabled||!s.motion||scope!==sessionKey(s))return clear();
+    if(!s?.enabled||!s.motion||scope!==sessionKey(s))return clear(!!s?.root);
     const now=performance.now();
     let next=Infinity,chosen;
     for(const p of actors.values()){
       if(!p.visual.isConnected||!p.token.isConnected||
-         modelOf(s.actors.find(c=>c.id===p.id))!==p.model)return sync(false);
-      if(p.cue&&now>p.cue.end)p.cue=null;
+         (p.model==='fire'&&!s.visibleFire?.(p.id))||
+         modelOf(s.actors.find(c=>c.id===p.id),s.fight.round_number)!==p.model)return sync(false);
+      if(p.cue&&now>=p.cue.end)p.cue=null;
       if(!p.cue&&!p.cast&&!presets[preset].idle){detach(p);continue;}
       if(p.due<next){next=p.due;chosen=p;}
     }
     if(!chosen)return;
     if(next>now+2)return schedule(next-now);
     const p=chosen,active=!!p.cue;
-    const width=(active?[144,256,368]:[128,192,256])[level];
-    const pose=mageFrame(now,p.phase,p.cast,p.cue);
-    const fps=active?[12,20,26][level]:[6,9,12][level];
+    // Several siblings share one renderer. Keep an individual motion for
+    // each, but bound the combined idle work when all four are present.
+    const tier=actors.size>2?Math.max(0,level-1):level;
+    const width=(active?[144,256,368]:[128,192,256])[tier];
+    const pose=p.model==='fire'?flameFrame(now,p.phase,p.cue):mageFrame(now,p.phase,p.cast,p.cue);
+    const fps=active?[12,20,26][tier]:Math.min([6,9,12][tier],30/actors.size);
     p.due=now+1000/fps;
     busy={p,start:now,serial:++serial};
     worker.postMessage({serial,model:p.model,width,angle:p.cue?.angle||0,...pose});
@@ -128,22 +137,30 @@ export function magicStage({view,mode,workerFactory=makeWorker}){
     if(scope!==key){clear();scope=key;}
     const event=confirmed?observe(s):null;
     const map=s.enabled&&s.motion&&s.root?.querySelector('.combat-board .combat-map-svg');
-    if(!map)return clear();
+    if(!map)return clear(!!s.root);
     const now=performance.now(),keep=new Set();
     for(const c of s.actors){
-      const model=modelOf(c);
+      const model=modelOf(c,s.fight.round_number);
       if(!model)continue;
       const nodes=locate(map,c);
       if(!nodes)continue;
+      // Only a player-projected pose with a visible light may be replaced.
+      if(model==='fire'&&(!s.visibleFire?.(c.id)||
+        !nodes.face?.querySelector('[data-fire-size] > [data-summon-pose]')))continue;
       const {visual}=nodes,action=visual.dataset.preparing==='1'&&s.actions.find(row=>
         row.id===visual.dataset.castingId&&row.combat_id===s.fight.id&&row.combatant_id===c.id&&
         row.player_visible===true&&row.status==='planned'&&row.source_data?.casting_spell);
       let p=actors.get(c.id);
+      if(p&&p.model!==model){detach(p);p=null;}
       if(!p){
         p={id:c.id,model,span:3.1,phase:actors.size*1.73,due:0};
         actors.set(c.id,p);
       }
       keep.add(c.id);
+      if(model==='fire'){
+        const span=3.12*fireGrade(c.state.summon_template_key,c.state.effect_grade).scale;
+        if(p.span!==span){detach(p);p.span=span;}
+      }
       if(p.visual!==visual||p.face!==nodes.face){
         detach(p);Object.assign(p,nodes);
         if(p.warm&&(presets[preset].idle||p.cast||p.cue))attach(p);
@@ -152,7 +169,10 @@ export function magicStage({view,mode,workerFactory=makeWorker}){
       Object.assign(p,{round:s.fight.round_number,turn:s.fight.active_actor_id,q:c.q,r:c.r});
       if(action&&p.cast?.id!==action.id)p.cast={start:now,id:action.id,clip:element(action.source_data.spell_name)};
       if(event?.actor.id===c.id){
-        p.cue={...event,prepared:p.cast?.id===event.id&&now-p.cast.start>1500,start:now,end:now+2350};p.due=0;
+        const duration=model==='fire'?(event.clip===5?1240:1480):2350;
+        p.cue={clip:event.clip,angle:event.angle,success:event.success,
+          prepared:p.cast?.id===event.id&&now-p.cast.start>1500,start:now,end:now+duration};
+        p.due=0;
       }
       if(!action&&confirmed)p.cast=null;
       if(!presets[preset].idle&&!p.cast&&!p.cue)detach(p);
@@ -162,5 +182,14 @@ export function magicStage({view,mode,workerFactory=makeWorker}){
     if(!worker&&[...actors.values()].some(p=>presets[preset].idle||p.cue||p.cast))start();
     if(worker)schedule();
   });
-  return {stop,sync,configure,stats:()=>({frames,level,failed})};
+  const flame=safe((id,clip,startAt,duration,angle=0)=>{
+    const p=actors.get(id);
+    if(!p||p.model!=='fire'||failed||!view()?.enabled||!p.visual.isConnected||
+      ![2,6,7].includes(clip)||!(duration>0)||startAt+duration<=performance.now())return;
+    if(p.lastCue===startAt)return;
+    p.lastCue=startAt;
+    p.cue={clip,angle,start:startAt,end:startAt+duration};
+    p.due=0;start();schedule();
+  });
+  return {stop,sync,configure,flame,stats:()=>({frames,level,failed})};
 }
