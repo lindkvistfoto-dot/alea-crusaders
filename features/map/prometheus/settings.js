@@ -1,0 +1,36 @@
+import {presets,validMode} from './quality.js';
+
+// The camera toolbar lives in the parent document and survives board redraws.
+// Keep a usable in-memory setting even with browser storage disabled.
+const key='alea.dev.prometheus.quality.v1';
+export function figureSettings(toolbar,apply){
+  let mode='auto';
+  try{mode=validMode(window.localStorage.getItem(key));}catch{}
+  const label=document.createElement('label'),select=document.createElement('select');
+  const status=document.createElement('span'),retry=document.createElement('button');
+  retry.type='button';
+  retry.className='btn';
+  retry.textContent='Prova 3D igen';
+  retry.addEventListener('click',()=>apply(mode));
+  select.id='prometheusQuality';
+  select.title='Stridsfigurer på den här enheten. Sparläge pausar vilorörelser. 2D visar kartans vanliga figurer.';
+  for(const [id,p] of Object.entries(presets))select.add(new Option(p.label,id));
+  select.value=mode;
+  label.append('Figurer ',select);
+  status.setAttribute('role','status');
+  status.hidden=true;
+  toolbar.append(label,status);
+  function fallback(reason){
+    status.hidden=!reason;
+    if(reason)status.after(retry);
+    else retry.remove();
+    status.textContent=reason==='slow'?'2D · hög belastning':reason?'2D · 3D ej tillgängligt':'';
+  }
+  select.addEventListener('change',()=>{
+    mode=validMode(select.value);
+    try{window.localStorage.setItem(key,mode);}catch{}
+    fallback(null);
+    apply(mode);
+  });
+  return {get mode(){return mode;},fallback};
+}

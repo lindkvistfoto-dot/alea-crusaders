@@ -1,4 +1,5 @@
-import {rigLoadout} from './prometheus/events.js';
+import {encounterKit,grave,graveKit} from './prometheus/events.js';
+import {figureSettings} from './prometheus/settings.js';
 import {prometheus} from './prometheus/controller.js';
 import {visualHand} from '../combat/weapon-motion-dev.js';
 import {createRoundTransition} from './round-transition.js';
@@ -226,6 +227,11 @@ if(window.parent===window&&window.ALEA_SUPABASE_CONFIG?.name==='development'){
 }
 const work=document.querySelector('#mapPage .mapworkarea');
 const viewport=document.getElementById('mapViewport');
+const figureToolbar=window.ALEA_SUPABASE_CONFIG?.name==='development'&&
+  window.parent===window&&document.querySelector('#mapPage .adventure-camera-tools');
+const figureMenu=figureToolbar?figureSettings(figureToolbar,mode=>{
+  mounted?.frame.contentWindow?.aleaPrometheus?.configure(mode);
+}):null;
 const feedback=document.createElement('div');
 feedback.className='adventure-transition';
 feedback.setAttribute('role','status');
@@ -257,7 +263,7 @@ function dispose(){
   if(!mounted)return;
   clearTimeout(mounted.timeout);
   if(mounted.confirming)closeAppConfirm(false);
-  conceal(mounted);mounted.frame.remove();mounted=null;
+  conceal(mounted);mounted.frame.remove();mounted=null;figureMenu?.fallback(null);
   transitionMessage();
 }
 function reveal(entry){
@@ -408,6 +414,8 @@ window.aleaAdventureEncounterContext=child=>{
     },
     height(height){if(mounted===entry && !frame.hidden)work.style.setProperty('--encounter-height',height+'px');},
     attach(api){Object.assign(entry,api);},ready:entry.ready,fail:entry.fail,
+    get figureMode(){return figureMenu?.mode;},
+    figureFallback(reason){if(mounted===entry)figureMenu?.fallback(reason);},
     get glow(){return view.hex?.prefs?.glow;},
     get motion(){return view.hex?.prefs?.motion;},drawFigure(combatant,width){
     const row=battleRows().find(row=>row.id===combatant.source_instance_key);
@@ -539,20 +547,25 @@ export async function enterEmbeddedEncounter(){
   const responsive=window.ALEA_SUPABASE_CONFIG?.name==='development'&&!fastSignals&&!serverStep;
   if(responsive){
     window.aleaPrometheus=prometheus({
+      mode:context.figureMode,onFallback:reason=>context.figureFallback(reason),
       view(){
         const user=supabaseSession?.user?.id;
         if(!context.active||!user||activeCombat?.id!==context.id||activeCombat.status!=='active'||
            activeCombat.campaign_id!==centralCampaignId||window.ALEA_SUPABASE_CONFIG?.name!=='development')return null;
         return {fight:activeCombat,actors:combatants,actions:combatActions,viewer:user+'/'+Boolean(context.gm),
+          defeatedArt:typeof combatDefeatedArtUrl==='string'?combatDefeatedArtUrl:null,
           root:document.getElementById('combatBody'),motion:context.motion!==0&&!reduced(),
           enabled:context.presented&&!document.hidden&&context.motion!==0&&!reduced()&&!combatMovementPlan};
       },
-      loadout(actor,target,key,weapon,parry){
+      loadout(actor,target,key,weapon,parry,incoming){
+        if(grave(target)){
+          if(actor.id===target.id)return 'solo-grave';
+          if(combatFootprintCells(actor).length!==1)return null;
+          return graveKit(combatAttackProfile(actor),key||combatWeaponKey(weapon),parry,visualHand,combatWeaponKey,incoming);
+        }
         if(combatFootprintCells(actor).length!==1||combatFootprintCells(target).length!==1)return null;
-        const profile=combatAttackProfile(actor),eq=profile.currentEquipment||{};
-        const item=key||combatWeaponKey(weapon)||[eq.leftHand,eq.rightHand].find(h=>h?.kind==='weapon')?.itemId;
-        if(!item)return null;
-        return rigLoadout(profile,combatAttackProfile(target),String(item),parry,visualHand);
+        return encounterKit(combatAttackProfile(actor),combatAttackProfile(target),
+          key||combatWeaponKey(weapon),parry,visualHand,combatWeaponKey,incoming);
       }
     });
     let playing,lastRound;

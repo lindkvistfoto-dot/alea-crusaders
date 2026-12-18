@@ -10,6 +10,8 @@ const COMBAT_FOOTPRINT_OFFSETS={
 const COMBAT_FOOTPRINT_LABELS={single:'1 hex',line2:'2 hex · avlång',diamond4:'4 hex · romb',triangle3:'3 hex · triangel',line3:'3 hex · avlång',giant7:'7 hex · stor'};
 function combatFootprintDefaultShape(name){
  const text=String(name||'').toLocaleLowerCase('sv-SE');
+ // DEV default for newly placed Gravgastar only. Explicit saved shapes win.
+ if(globalThis.ALEA_SUPABASE_CONFIG?.name==='development'&&/^gravgast(?:[ #–-]+\d+)?$/u.test(text.trim()))return 'triangle3';
  if(/rese|jätterese/.test(text))return 'triangle3';
  if(/krokodil/.test(text))return 'line3';
  if(/häst|horse|åsna|donkey|lejon|tiger/.test(text))return 'line2';
