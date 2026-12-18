@@ -1,3 +1,4 @@
+import {currentHexLevel,setHexLevel} from './hex-presentation.js';
 import {encounterKit,grave,graveKit} from './prometheus/events.js';
 import {evalinKit} from './prometheus/evalin-events.js';
 import {figureSettings} from './prometheus/settings.js';
@@ -231,7 +232,9 @@ const viewport=document.getElementById('mapViewport');
 const figureToolbar=window.ALEA_SUPABASE_CONFIG?.name==='development'&&
   window.parent===window&&document.querySelector('#mapPage .adventure-camera-tools');
 const figureMenu=figureToolbar?figureSettings(figureToolbar,mode=>{
-  mounted?.frame.contentWindow?.aleaPrometheus?.configure(mode);
+  const frame=mounted?.frame.contentWindow;
+  if(frame?.aleaPrometheus)frame.aleaPrometheus.configure(mode);
+  else if(frame)setHexLevel(frame.document.documentElement,currentHexLevel(document.documentElement));
 }):null;
 const feedback=document.createElement('div');
 feedback.className='adventure-transition';
@@ -415,7 +418,11 @@ window.aleaAdventureEncounterContext=child=>{
     },
     height(height){if(mounted===entry && !frame.hidden)work.style.setProperty('--encounter-height',height+'px');},
     attach(api){Object.assign(entry,api);},ready:entry.ready,fail:entry.fail,
+    livingHex:window.ALEA_SUPABASE_CONFIG?.name==='development',
+    get hexLevel(){return currentHexLevel(document.documentElement);},
+    get actorHexes(){return view.hex?.prefs?.actors;},
     get figureMode(){return figureMenu?.mode;},
+    hexQuality(level){if(mounted===entry)setHexLevel(document.documentElement,level);},
     figureFallback(reason){if(mounted===entry)figureMenu?.fallback(reason);},
     get glow(){return view.hex?.prefs?.glow;},
     get motion(){return view.hex?.prefs?.motion;},drawFigure(combatant,width){
@@ -550,9 +557,12 @@ export async function enterEmbeddedEncounter(){
   // The combined RPC is restricted to the isolated trial. Ordinary DEV
   // encounters can overlap the existing viewer-filtered reads instead.
   const responsive=window.ALEA_SUPABASE_CONFIG?.name==='development'&&!fastSignals&&!serverStep;
+  if(context.livingHex)setHexLevel(document.documentElement,context.hexLevel);
   if(responsive){
     window.aleaPrometheus=prometheus({
-      mode:context.figureMode,onFallback:reason=>context.figureFallback(reason),
+      mode:context.figureMode,onHexQuality:level=>{
+        setHexLevel(document.documentElement,level);context.hexQuality(level);
+      },onFallback:reason=>context.figureFallback(reason),
       view(){
         const user=supabaseSession?.user?.id;
         if(!context.active||!user||activeCombat?.id!==context.id||activeCombat.status!=='active'||
@@ -561,7 +571,7 @@ export async function enterEmbeddedEncounter(){
           evalinKit:c=>evalinKit(combatAttackProfile(c),combatAvailableWeapons(c),combatWeaponKey),
           visibleFire:id=>fire.some(light=>light.id==='summon:'+id),
           defeatedArt:typeof combatDefeatedArtUrl==='string'?combatDefeatedArtUrl:null,
-          root:document.getElementById('combatBody'),motion:context.motion!==0&&!reduced(),
+          glow:context.glow,root:document.getElementById('combatBody'),motion:context.motion!==0&&!reduced(),
           enabled:context.presented&&!document.hidden&&context.motion!==0&&!reduced()&&!combatMovementPlan};
       },
       loadout(actor,target,key,weapon,parry,incoming){

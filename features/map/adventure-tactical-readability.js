@@ -1,7 +1,8 @@
 // SVG-only presentation for the embedded combat map. Its parent discovery mask
 // and the existing hit targets still own visibility and interaction.
+import {actorTone,hexTone,markerAttrs} from './hex-presentation.js';
 import {terrainKind,terrainOverlay} from './terrain-shimmer.js';
-const colors={heroes:'#8cdda0',enemies:'#ff795f',neutral:'#7ec9ff'};
+
 
 export function adventureTacticalReadability(context={}){
  const {gm=false,isPlayerFigure=()=>false}=context;
@@ -10,6 +11,14 @@ export function adventureTacticalReadability(context={}){
  return {
   get still(){return context.motion===0;},
   terrainKind,
+  turnHalo:context.livingHex?(actor,points,size,polygon)=>{
+   if(!visible(actor)||actor.status==='dead'||!points.length)return '';
+   const cells=points.map(({x,y})=>
+    '<polygon class="combat-active-turn-aura" points="'+polygon(x,y,size*.94)+'"/>'+
+    '<polygon class="combat-active-turn-outline" points="'+polygon(x,y,size*.88)+'"/>'
+   ).join('');
+   return '<g'+markerAttrs('turn',context)+' pointer-events="none" aria-hidden="true">'+cells+'</g>';
+  }:null,
   terrainOverlay(fields,g,planning){
    const now=performance.now();
    if(planning)started=undefined;
@@ -23,9 +32,10 @@ export function adventureTacticalReadability(context={}){
   outline(actor,points,turn){
    if(!visible(actor)||actor.status==='dead'||turn||!points.length)return '';
    // A summoned NPC inherits its summoner's side for rules, not its player color.
-   const tone=actor.side==='enemies'?'enemies':actor.source_type==='npc'?'neutral':actor.side;
-   const color=Object.hasOwn(colors,tone)?colors[tone]:colors.neutral;
-   return '<g class="adventure-combat-allegiance" pointer-events="none" aria-hidden="true">'+points.map(vertices=>
+   if(context.livingHex&&context.actorHexes===false)return '';
+   const tone=actorTone(actor),color=hexTone(tone);
+   const attrs=context.livingHex?markerAttrs(tone,context):'';
+   return '<g class="adventure-combat-allegiance"'+attrs+' pointer-events="none" aria-hidden="true">'+points.map(vertices=>
     '<polygon points="'+vertices+'" fill="none" stroke="#181411" stroke-opacity=".73" stroke-width="3.3" vector-effect="non-scaling-stroke"/>'+
     '<polygon points="'+vertices+'" fill="none" stroke="'+color+'" stroke-width="1.65" vector-effect="non-scaling-stroke"/>'
    ).join('')+'</g>';

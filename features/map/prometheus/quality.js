@@ -22,6 +22,7 @@ export function adaptiveQuality(preference){
     hot=cool=pressure=0;
   }
   return {
+    get hexLevel(){return calibrated||steps?level:max;},
     get ceiling(){return widths[max]??0;},
     get width(){return widths[level]??0;},
     get flat(){return level<0;},

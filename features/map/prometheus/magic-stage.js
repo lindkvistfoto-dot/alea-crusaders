@@ -62,7 +62,7 @@ function paint(p,image){
   p.ctx.clearRect(0,0,image.width,image.height);
   p.ctx.drawImage(image,0,0);attach(p);
 }
-export function magicStage({view,mode,clock,workerFactory=makeWorker}){
+export function magicStage({view,mode,clock,onLevel,workerFactory=makeWorker}){
   let preset=validMode(mode),worker,timer,deadline,busy,watchers,scope,serial=0,observe=magicObserver();
   let observeEvalin=evalinObserver();
   let level=presets[preset].max,heat=0,frames=0,failed=false;
@@ -75,7 +75,7 @@ export function magicStage({view,mode,clock,workerFactory=makeWorker}){
     worker?.terminate();worker=busy=null;
   }
   function stop(){clear();scope=null;observe=magicObserver();observeEvalin=evalinObserver();}
-  function fallback(){failed=true;clear();}
+  function fallback(){failed=true;clear();onLevel?.(0);}
   function configure(m){
     stop();preset=validMode(m);level=presets[preset].max;heat=frames=0;failed=false;
   }
@@ -113,7 +113,7 @@ export function magicStage({view,mode,clock,workerFactory=makeWorker}){
             heat=late?heat+1:Math.max(0,heat-1);
             if(heat>=5){
               if(level===0)return fallback();
-              level--;heat=0;
+              level--;heat=0;onLevel?.(level);
             }
           }
           p.warm=true;
