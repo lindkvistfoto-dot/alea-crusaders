@@ -6,6 +6,7 @@ import {RETURN,SPEED} from './life.js';
 import {astrid,heroine,foe,grave,arrivals,cells,weak,blade,shortSword,pairFor,direction,observer,resolvedPair} from './events.js';
 import {geometry,claw} from './grave-space.js';
 import {adaptiveQuality} from './quality.js';
+import {frameMeter} from './frame-meter.js';
 import {IMPACT,END,KICK_FRAMES} from './coin.js';
 import {layer,tokens,fitSeal} from './layer.js';
 
@@ -20,7 +21,8 @@ export function prometheus({view,loadout,mode,onFallback,onHexQuality,createWork
     if(next===decoration)return;
     decoration=next;onHexQuality?.(next);
   }
-  const clock=impactClock(view),magic=magicStage({view,mode,clock,onLevel(level){magicLevel=level;syncHex();}});
+  const meter=frameMeter();
+  const clock=impactClock(view),magic=magicStage({view,mode,clock,meter,onLevel(level){magicLevel=level;syncHex();}});
   syncHex();
   let arrive=arrivals(),entry,observe=observer(),worker,ready,canvas,ctx,rest;
   let variants,playing,request,serial=0,inFlight=false,buffer;
@@ -104,6 +106,7 @@ export function prometheus({view,loadout,mode,onFallback,onHexQuality,createWork
     old?.layer?.remove();
   }
   function stop(){
+    meter.interrupt();
     clock.reset();magic.stop();
     cancel();idle.stop();watchers?.abort();worker?.terminate();worker=null;ready=false;inFlight=false;
     unlockEvents?.abort();clearSeals();
@@ -147,7 +150,7 @@ export function prometheus({view,loadout,mode,onFallback,onHexQuality,createWork
       globalThis.addEventListener?.(event,arm,{passive:true,signal:unlockEvents.signal});
     }
     watchers=new AbortController();
-    const update=safe(()=>rebind());
+    const update=safe(()=>{meter.interrupt();rebind();});
     document.addEventListener('visibilitychange',update,{signal:watchers.signal});
     globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').addEventListener?.('change',update,{signal:watchers.signal});
     const current=worker=createWorker();
@@ -182,7 +185,14 @@ export function prometheus({view,loadout,mode,onFallback,onHexQuality,createWork
         playing.endFrame=buffer;playing.frames=data.frames;
         return;
       }
-      put(buffer);show(playing,data.t);
+      const sample=playing.measure&&!document.hidden&&playing.measure===meter.token;
+      const before=sample?performance.now():0;
+      put(buffer);
+      if(sample){
+        const now=performance.now();
+        meter.pair(playing.measure,playing.id,now,quality.fps,data.render,elapsed,now-before);
+      }
+      show(playing,data.t);
     });
     current.postMessage(message);
   }
@@ -257,6 +267,7 @@ export function prometheus({view,loadout,mode,onFallback,onHexQuality,createWork
       request=requestAnimationFrame(tick);
       return;
     }
+    if(meter.token&&!document.hidden)meter.tick(p.id,now);
     p.gap=Math.max(p.gap,now-p.last);
     p.last=now;
     if(inFlight&&now-p.sent>480)return fail('slow');
@@ -266,6 +277,7 @@ export function prometheus({view,loadout,mode,onFallback,onHexQuality,createWork
       const at=(p.kind==='parry'||p.kind==='down'||p.incoming&&p.kind==='hit')&&p.t<1.30&&t>1.47&&t<1.75?1.34:
         p.kind==='down'?Math.min(t,3.16):t;
       p.due=Math.max(now,p.due)+1000/quality.fps;
+      p.measure=meter.token;
       p.sent=performance.now();inFlight=true;
       const life=!p.previous&&at<RETURN?null:{time:p.time+at/SPEED,after:p.after==null?null:p.after+at/SPEED};
       worker.postMessage({kind:p.kind,incoming:p.incoming,defense:p.defense,t:at,life,width:quality.width,angle:p.angle,kit:p.kit,distance:p.distance,weak:p.weak,id:p.id,buffer},buffer?[buffer]:[]);
@@ -376,6 +388,7 @@ export function prometheus({view,loadout,mode,onFallback,onHexQuality,createWork
     });
   }
   return {impact:safe(clock.impact),loss:safe(clock.loss),travel:safe(travel),eld:magic.eld,flame:magic.flame,configure:safe(configure),stats:()=>({...quality.snapshot(),...idle.stats(),magic:magic.stats()}),
+    measurement:{start:meter.start,stop:meter.stop,snapshot:meter.snapshot},
     confirmed:safe(()=>{confirmed();if(!quality.flat)magic.sync(true);}),
     redraw:safe(()=>{rebind();if(!quality.flat)magic.sync();}),handles:safe(handles),stop:safe(stop)};
 }

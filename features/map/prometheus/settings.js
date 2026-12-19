@@ -1,10 +1,11 @@
 import {setHexLevel} from '../hex-presentation.js';
 import {presets,validMode} from './quality.js';
+import {measurementButton} from './measurement-ui.js';
 
 // The camera toolbar lives in the parent document and survives board redraws.
 // Keep a usable in-memory setting even with browser storage disabled.
 const key='alea.dev.prometheus.quality.v1';
-export function figureSettings(toolbar,apply){
+export function figureSettings(toolbar,apply,getEngine){
   let mode='auto';
   try{mode=validMode(window.localStorage.getItem(key));}catch{}
   const label=document.createElement('label'),select=document.createElement('select');
@@ -35,5 +36,6 @@ export function figureSettings(toolbar,apply){
     fallback(null);
     apply(mode);
   });
-  return {get mode(){return mode;},fallback};
+  const endMeasurement=measurementButton(toolbar,getEngine);
+  return {get mode(){return mode;},fallback,endMeasurement};
 }

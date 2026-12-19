@@ -1,4 +1,5 @@
 import {castingRim} from './casting-rim.js';
+import {bitmapRenderer} from './gpu-timer.js';
 import {program,surface} from './magic-data.js';
 
 const vertex=`#version 300 es
@@ -91,7 +92,7 @@ export function skinRenderer(rig,span){
   g.bindTexture(g.TEXTURE_2D,g.createTexture());
   g.texStorage2D(g.TEXTURE_2D,1,g.RGBA32F,3,rig.info.n);
   for(const p of [g.TEXTURE_MIN_FILTER,g.TEXTURE_MAG_FILTER])g.texParameteri(g.TEXTURE_2D,p,g.NEAREST);
-  return (frame,marker)=>{
+  return bitmapRenderer(g,canvas,(frame,marker)=>{
     const {width,angle,clip,t,charge=0,rim=0,mirror=false}=frame;
     if(canvas.width!==width)canvas.width=canvas.height=width;
     const m=rig.sample(clip,t,frame),c=Math.cos(angle),s=Math.sin(angle),a=rig.info.palmOrigin;
@@ -123,6 +124,5 @@ export function skinRenderer(rig,span){
       g.drawArrays(g.TRIANGLES,0,3);g.disable(g.BLEND);
     }
     if(g.isContextLost())throw Error('Lost skinning context');
-    return canvas.transferToImageBitmap();
-  };
+  });
 }
