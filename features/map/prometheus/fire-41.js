@@ -1,5 +1,6 @@
 import {binary,unpack,program,surface} from './magic-data.js';
 import {sharedRig} from './element-rig.js';
+import {bitmapRenderer} from './gpu-timer.js';
 import {plumes} from './fire-plumes.js';
 import vertex from './fire-vert.glsl?raw';
 import body from './fire-body.frag?raw';
@@ -117,7 +118,7 @@ export async function loadFire(){
  gl.bindTexture(tx,color);gl.texParameteri(tx,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);gl.texParameteri(tx,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
  for(let k of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(tx,k,gl.CLAMP_TO_EDGE);
  let oldW=0,oldH=0,previous=null;
- return ({clip,t,time,angle,width})=>{
+ return bitmapRenderer(gl,canvas,({clip,t,time,angle,width})=>{
     if(width!==canvas.width)canvas.width=canvas.height=width;
     const p=r.pose(clip,t),az=angle*180/Math.PI,el=80,h=3.12,focus=[p.world[0][0],0,0];
     const options={power:width<=144?.46:width<=256?.75:1,bloom:.85};
@@ -150,6 +151,5 @@ export async function loadFire(){
     gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.bindTexture(tx,color);gl.generateMipmap(tx);gl.bindVertexArray(null);
     gl.disable(gl.DEPTH_TEST);configure(post);gl.drawArrays(gl.TRIANGLES,0,3);
     if(gl.isContextLost())throw Error('Lost flame context');
-    return canvas.transferToImageBitmap();
- }
+ });
 }

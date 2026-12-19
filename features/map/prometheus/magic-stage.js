@@ -67,7 +67,7 @@ function paint(p,image){
   p.ctx.clearRect(0,0,image.width,image.height);
   p.ctx.drawImage(image,0,0);attach(p);
 }
-export function magicStage({view,mode,clock,onLevel,workerFactory=makeWorker}){
+export function magicStage({view,mode,clock,meter,onLevel,workerFactory=makeWorker}){
   let preset=validMode(mode),worker,timer,deadline,busy,watchers,scope,serial=0,observe=magicObserver();
   let observeEvalin=evalinObserver();
   let level=presets[preset].max,heat=0,frames=0,failed=false;
@@ -102,7 +102,7 @@ export function magicStage({view,mode,clock,onLevel,workerFactory=makeWorker}){
       try{
         if(w!==worker||!busy||busy.serial!==data.serial)return;
         clearTimeout(deadline);
-        const {p,start,kit,cue,cast,contact}=busy;busy=null;
+        const {p,start,kit,cue,cast,contact,measure}=busy;busy=null;
         if(data.failed||!image)return fallback();
         const s=view();
         if(!s?.enabled||!s.motion||scope!==sessionKey(s))return clear(!!s?.root);
@@ -122,6 +122,7 @@ export function magicStage({view,mode,clock,onLevel,workerFactory=makeWorker}){
               level--;heat=0;onLevel?.(level);
             }
           }
+          if(measure&&!document.hidden)meter.webgl(measure,data.ms,performance.now()-start,data.timing);
           p.warm=true;
         }
         schedule();
@@ -162,8 +163,9 @@ export function magicStage({view,mode,clock,onLevel,workerFactory=makeWorker}){
     }
     const fps=detail?detail.fps:active?[12,20,26][tier]:Math.min([6,9,12][tier],30/actors.size);
     p.due=now+1000/fps;
-    busy={p,kit:p.kit,cue:p.cue,cast:p.cast,contact:p.cue?.contact&&atContact(p.model,pose),start:now,serial:++serial};
-    worker.postMessage({serial,model:p.model,width,angle:p.cue?.angle||0,...pose});
+    const measure=meter?.token&&(active||p.cast)&&!document.hidden?meter.token:0;
+    busy={p,kit:p.kit,cue:p.cue,cast:p.cast,contact:p.cue?.contact&&atContact(p.model,pose),start:now,serial:++serial,measure};
+    worker.postMessage({serial,model:p.model,width,angle:p.cue?.angle||0,...pose,measure});
     deadline=setTimeout(fallback,p.warm?1200:10000);
   });
   const sync=safe((confirmed=false)=>{

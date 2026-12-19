@@ -235,7 +235,7 @@ const figureMenu=figureToolbar?figureSettings(figureToolbar,mode=>{
   const frame=mounted?.frame.contentWindow;
   if(frame?.aleaPrometheus)frame.aleaPrometheus.configure(mode);
   else if(frame)setHexLevel(frame.document.documentElement,currentHexLevel(document.documentElement));
-}):null;
+},()=>mounted?.frame.contentWindow?.aleaPrometheus):null;
 const feedback=document.createElement('div');
 feedback.className='adventure-transition';
 feedback.setAttribute('role','status');
@@ -267,6 +267,7 @@ function dispose(){
   if(!mounted)return;
   clearTimeout(mounted.timeout);
   if(mounted.confirming)closeAppConfirm(false);
+  figureMenu?.endMeasurement();
   conceal(mounted);mounted.frame.remove();mounted=null;figureMenu?.fallback(null);
   transitionMessage();
 }

@@ -11,6 +11,6 @@ self.onmessage=async({data})=>{
     if(!renderers.has(model))renderers.set(model,loaders[model]());
     const draw=await renderers.get(model);
     const marker={},start=performance.now(),image=draw(data,marker);
-    self.postMessage({serial,image,palm:marker.palm,ms:performance.now()-start},[image]);
+    self.postMessage({serial,image,palm:marker.palm,ms:performance.now()-start,timing:marker.timing},[image]);
   }catch{self.postMessage({serial,failed:true});}
 };
