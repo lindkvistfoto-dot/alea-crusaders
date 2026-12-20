@@ -1,6 +1,6 @@
 # Mät bildflyt i DEV
 
-Öppna en vanlig aktiv DEV-strid med 3D och rörelser påslagna. Kandra-snabbtestet och vissa isolerade prov använder en annan visningsväg. Välj **Mät flyt** vid **Figurer** i kartans kameraverktyg. Mätningen är lokal på den aktuella enheten och är avstängd från början.
+Öppna en vanlig aktiv DEV-strid med 3D och rörelser påslagna. Kandra-snabbtestet och vissa isolerade prov använder en annan visningsväg. Välj **Mät flyt** vid **Figurer** i kartans kameraverktyg. På en separat stridskarta sitter **Figurer** och **Mät flyt** direkt under zoomknapparna vid **Hexkarta**, ovanför **Terräng**. Mätningen är lokal på den aktuella enheten och är avstängd från början.
 
 1. Prova Astrid mot skelettvakten några gånger. Inkludera en parering. Välj **Stoppa och visa** och läs av duellens måltakt och tider. Kontrollera att vila mellan anfall saknas i statistiken.
 2. Gör en ny mätning med en aktiv rörelse för Lyra, Evalin eller Eldsalamandern. Kontrollera att WebGL-raderna visas. En stödd GPU-mätning kan behöva flera bilder innan det första svaret kommer.

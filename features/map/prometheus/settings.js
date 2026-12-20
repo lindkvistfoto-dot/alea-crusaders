@@ -2,10 +2,28 @@ import {setHexLevel} from '../hex-presentation.js';
 import {presets,validMode} from './quality.js';
 import {measurementButton} from './measurement-ui.js';
 
-// The camera toolbar lives in the parent document and survives board redraws.
+// Reuse the host's controls in the same-origin battle frame. renderCombat
+// replaces combatBody's children. Only watch that boundary, never SVG updates.
+export function dockFigures(group,home,body){
+  const place=()=>{
+    const head=body.querySelector('.combat-board-footer-head');
+    if(head&&group.parentNode!==head)head.append(group);
+  };
+  const observer=new MutationObserver(place);
+  observer.observe(body,{childList:true});
+  place();
+  return ()=>{
+    observer.disconnect();
+    home.append(group);
+  };
+}
+
 // Keep a usable in-memory setting even with browser storage disabled.
 const key='alea.dev.prometheus.quality.v1';
 export function figureSettings(toolbar,apply,getEngine){
+  const group=document.createElement('div');
+  group.className='prometheus-controls';
+  toolbar.append(group);
   let mode='auto';
   try{mode=validMode(window.localStorage.getItem(key));}catch{}
   const label=document.createElement('label'),select=document.createElement('select');
@@ -22,7 +40,7 @@ export function figureSettings(toolbar,apply,getEngine){
   label.append('Figurer ',select);
   status.setAttribute('role','status');
   status.hidden=true;
-  toolbar.append(label,status);
+  group.append(label,status);
   function fallback(reason){
     status.hidden=!reason;
     if(reason)status.after(retry);
@@ -40,6 +58,16 @@ export function figureSettings(toolbar,apply,getEngine){
     fallback(null);
     apply(mode);
   });
-  const endMeasurement=measurementButton(toolbar,getEngine);
-  return {get mode(){return mode;},fallback,endMeasurement};
+  const endMeasurement=measurementButton(group,getEngine);
+  let restore;
+  function undock(){
+    if(!restore)return;
+    endMeasurement();
+    restore();
+    restore=null;
+  }
+  function dock(body){
+    if(body&&!restore)restore=dockFigures(group,toolbar,body);
+  }
+  return {get mode(){return mode;},fallback,endMeasurement,dock,undock};
 }

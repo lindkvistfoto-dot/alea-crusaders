@@ -258,6 +258,7 @@ export function transitionMessage(message,retry){
   if(retry)show();else feedbackTimer=setTimeout(show,160);
 }
 function conceal(entry){
+  figureMenu?.undock();
   if(!entry.view.separateBoard)window.aleaKartakademin?.setFire?.(entry.view.map.id,true,null);
   entry.frame.hidden=true;entry.frame.inert=true;
   work.classList.remove('encounter-active','encounter-on-separate-map','encounter-report');
@@ -277,6 +278,9 @@ function reveal(entry){
   entry.frame.hidden=false;entry.frame.inert=false;
   work.classList.add('encounter-active');
   work.classList.toggle('encounter-on-separate-map',Boolean(entry.view.separateBoard));
+  if(entry.view.separateBoard&&figureMenu&&entry.frame.contentWindow?.aleaPrometheus){
+    figureMenu.dock(entry.frame.contentDocument.getElementById('combatBody'));
+  }
   entry.layout?.();
   transitionMessage();
 }
@@ -436,6 +440,7 @@ window.aleaAdventureEncounterContext=child=>{
     finishing(value){if(mounted===entry)entry.finishing=value;},
     holdReport(){
       if(mounted!==entry || !view.ready || !view.gm)return false;
+      figureMenu?.undock();
       entry.report=true;
       entry.frame.hidden=false;entry.frame.inert=false;
       entry.frame.title='Sammanfattning av avslutad strid';

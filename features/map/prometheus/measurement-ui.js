@@ -56,7 +56,7 @@ export function measurementButton(toolbar,getEngine){
         panel.append(el('p','P95 är tiden som 95 % av proverna ryms inom. Tabellen visar upp till '+report.limit+' senaste värden per rad. Tiderna överlappar och ska inte summeras.'));
       }
       const notes={
-        none:'GPU-tid kräver en aktiv WebGL-rörelse med Lyra, Evalin eller Eldsalamandern. Astrids duell ritas på processorn.',
+        none:'GPU-tid kräver en aktiv WebGL-rörelse med Lyra, Evalin eller Eldsalamandern. Astrids duell ingår i duelltiderna, även när WebGL2 används.',
         unavailable:'Webbläsaren saknar stöd för GPU-tid i denna vy.',
         pending:'Ingen giltig GPU-tid hann bli klar. Prova en längre WebGL-rörelse.'
       };
