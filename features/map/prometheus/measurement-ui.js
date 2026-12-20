@@ -25,7 +25,12 @@ export function measurementButton(toolbar,getEngine){
     if(report){
       if(stats){
         const detail=stats.fps?'Måltakt för duellen · '+stats.fps+' bilder/s · '+stats.width+' px':'Duellen är i 2D-läge';
-        panel.append(el('p',detail+' vid stopp.'));
+        const magic=stats.magic;
+        const level=magic?.failed||magic?.level<0?'2D':['Låg','Mellan','Hög'][magic?.level];
+        if(report.cpu)panel.append(el('p',detail+' vid stopp.'));
+        if(magic&&(report.webglWorker||magic.failed)){
+          panel.append(el('p','WebGL vid stopp · '+level+' · '+magic.changes+' nivåbyten sedan start eller omstart.'));
+        }
       }
       const table=el('table','');
       table.style.cssText='width:100%;font-size:13px;font-variant-numeric:tabular-nums';
@@ -39,7 +44,7 @@ export function measurementButton(toolbar,getEngine){
       for(const [key,label] of Object.entries({
         raf:'Duell · bildpuls',interval:'Duell · bildintervall',cpu:'Duell · CPU-arbete',
         roundTrip:'Duell · tur och retur',put:'Duell · bildkopiering',
-        webglWorker:'WebGL · arbetstråd',webglTrip:'WebGL · till kartan',gpu:'WebGL · GPU'
+        webglInterval:'WebGL · bildintervall',webglWorker:'WebGL · arbetstråd',webglTrip:'WebGL · till kartan',gpu:'WebGL · GPU'
       })){
         const sample=report[key];
         if(sample)row([label,sample.samples,...[sample.median,sample.p95,sample.max].map(n=>n.toFixed(1).replace('.',','))]);
@@ -47,6 +52,7 @@ export function measurementButton(toolbar,getEngine){
       if(report.cpu||report.webglWorker){
         panel.append(table);
         if(report.interval)panel.append(el('p','Långa intervall i duellen under hela provet · '+report.late+' av '+report.interval.count+' över 1,5 gånger målintervallet.'));
+        if(report.webglInterval)panel.append(el('p','WebGL · '+report.webglLate+' av '+report.webglInterval.count+' intervall låg över 1,5 gånger målet för figurens rörelse.'));
         panel.append(el('p','P95 är tiden som 95 % av proverna ryms inom. Tabellen visar upp till '+report.limit+' senaste värden per rad. Tiderna överlappar och ska inte summeras.'));
       }
       const notes={

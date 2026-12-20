@@ -4,6 +4,8 @@
 import {Container,Graphics,Mesh,MeshGeometry,Shader,Texture,Sprite,WebGLRenderer} from 'pixi.js';
 import fragment from './eld-flame.glsl?raw';
 import {eldPosition} from './eld-path.js';
+import {fireBufferSize} from './eld-resolution.js';
+import {currentHexLevel} from '../map/hex-presentation.js';
 const TAU=Math.PI*2, cos=Math.cos,sin=Math.sin, sat=x=>Math.max(0,Math.min(x,1));
 const ease=t=>(t=sat(t),t*t*(3-2*t)), s=(a,b,t)=>ease((t-a)/(b-a)),lerp=(x,y,k)=>x+(y-x)*k;
 function rand(i){let a=sin(351.115*i+42.31)*12345.724;return a-Math.floor(a)}
@@ -211,19 +213,16 @@ export async function makeFireSurface(){
  gpu.canvas.style.cssText='display:block;width:100%;height:100%;pointer-events:none';
  host.append(gpu.canvas);
  const stage=new Container(),screen=new Float32Array(2),slots=[];
- let prior=null,relative;
+ let prior=null,relative,level;
  function layout(svg,tracks){
    const points=tracks.flatMap(({path:p})=>[p.from,p.origin,p.stop]);
    const xs=points.map(p=>p[0]),ys=points.map(p=>p[1]),pad=352;
    const x=Math.floor(Math.min(...xs))-pad,y=Math.floor(Math.min(...ys))-pad;
    const w=Math.ceil(Math.max(...xs))-x+pad,h=Math.ceil(Math.max(...ys))-y+pad;
    const unit=tracks[0].unit;
-   const ratio=Math.min(1,1824/Math.max(w,h),Math.sqrt(1500000/(w*h)));
-   const width=Math.ceil(w*ratio),height=Math.ceil(h*ratio);
-   if(gpu.width!==width||gpu.height!==height)gpu.resize(width,height);
    for(const [name,n] of Object.entries({x,y,width:w,height:h}))host.setAttribute(name,String(n*unit));
    screen.set([w,h]);
-   stage.scale.set(width/w,height/h);
+   level=undefined;
    relative=([a,b])=>[a-x,b-y];
    for(const job of tracks)job.projected=null;
    if(host.parentNode!==svg)svg.appendChild(host);
@@ -232,6 +231,15 @@ export async function makeFireSurface(){
  return {
    draw(svg,tracks,now){
      if(prior!==tracks||host.parentNode!==svg)layout(svg,tracks);
+     // Keep the projection anchored when adapting in flight. A map without
+     // the DEV quality setting always uses the original full resolution.
+     const next=currentHexLevel(svg.ownerDocument?.documentElement);
+     if(level!==next){
+       const [w,h]=screen,{width,height}=fireBufferSize(w,h,next);
+       if(gpu.width!==width||gpu.height!==height)gpu.resize(width,height);
+       stage.scale.set(width/w,height/h);
+       level=next;
+     }
      for(const slot of slots)slot.group.visible=false;
      tracks.forEach((job,i)=>{
        if(!slots[i]){

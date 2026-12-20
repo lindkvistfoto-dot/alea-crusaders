@@ -4,6 +4,7 @@ import {bearing,present,magicObserver,sessionKey,modelOf,element,mageFrame,flame
 import {evalinFrame,evalinObserver,evalinSpan,travelPose} from './evalin-events.js';
 import {fireGrade} from '../salamander.js';
 import {presets,validMode} from './quality.js';
+import {nextFrame,selectFrame,webglBudget} from './graphics-budget.js';
 
 const makeWorker=()=>new Worker(new URL('./magic-worker.js',import.meta.url),{type:'module',name:'PROMETHEUS • magi'});
 function locate(map,c){
@@ -67,22 +68,53 @@ function paint(p,image){
   p.ctx.clearRect(0,0,image.width,image.height);
   p.ctx.drawImage(image,0,0);attach(p);
 }
-export function magicStage({view,mode,clock,meter,onLevel,workerFactory=makeWorker}){
+export function magicStage({view,mode,clock,meter,onLevel,onFallback,duel,workerFactory=makeWorker}){
   let preset=validMode(mode),worker,timer,deadline,busy,watchers,scope,serial=0,observe=magicObserver();
   let observeEvalin=evalinObserver();
-  let level=presets[preset].max,heat=0,frames=0,failed=false;
+  let budget=webglBudget(preset),frames=0,failed=false;
   const actors=new Map();
+  // Observe the board tokens, not the transparent overscan of the effects.
+  // Culling only affects idle frames. Contact and movement keep their clock.
+  let visibility;
+  const observed=new WeakMap();
+  function track(p,token){
+    if(!presets[preset].idle||typeof IntersectionObserver!=='function')return;
+    if(p.token)untrack(p);
+    visibility??=new IntersectionObserver(entries=>{
+      for(const entry of entries){
+        const actor=observed.get(entry.target);
+        if(!actor)continue;
+        if(!actor.inView&&entry.isIntersecting&&!actor.cue&&!actor.cast)actor.due=0;
+        actor.inView=entry.isIntersecting;
+      }
+      schedule();
+    });
+    p.inView=false;
+    observed.set(token,p);
+    visibility.observe(token);
+  }
+  function untrack(p){
+    if(p.token&&visibility){
+      visibility.unobserve(p.token);
+      observed.delete(p.token);
+    }
+  }
   function clear(keepWatch=false){
     clearTimeout(timer);clearTimeout(deadline);
-    for(const p of actors.values())detach(p);
+    for(const p of actors.values()){untrack(p);detach(p);}
+    visibility?.disconnect();visibility=null;
     actors.clear();
     if(!keepWatch){watchers?.abort();watchers=null;}
     worker?.terminate();worker=busy=null;
   }
   function stop(){clear();scope=null;observe=magicObserver();observeEvalin=evalinObserver();}
-  function fallback(){failed=true;clear();onLevel?.(0);}
+  function fallback(reason='error'){
+    if(failed)return;
+    failed=true;
+    clear();onLevel?.(0);onFallback?.(reason);
+  }
   function configure(m){
-    stop();preset=validMode(m);level=presets[preset].max;heat=frames=0;failed=false;
+    stop();preset=validMode(m);budget=webglBudget(preset);frames=0;failed=false;
   }
   const safe=fn=>(...args)=>{try{return fn(...args);}catch{fallback();}};
   function schedule(delay=0){
@@ -102,7 +134,7 @@ export function magicStage({view,mode,clock,meter,onLevel,workerFactory=makeWork
       try{
         if(w!==worker||!busy||busy.serial!==data.serial)return;
         clearTimeout(deadline);
-        const {p,start,kit,cue,cast,contact,measure}=busy;busy=null;
+        const {p,start,kit,cue,cast,contact,measure,fps}=busy;busy=null;
         if(data.failed||!image)return fallback();
         const s=view();
         if(!s?.enabled||!s.motion||scope!==sessionKey(s))return clear(!!s?.root);
@@ -113,16 +145,22 @@ export function magicStage({view,mode,clock,meter,onLevel,workerFactory=makeWork
           if(data.palm?.every(Number.isFinite))p.palm=data.palm;
           paint(p,image);markPalm(p);frames++;
           if(contact)clock?.contact(cue.contact);
-          // Ignore cold shader compilation and model download.
-          if(p.warm){
-            const late=data.ms>35||performance.now()-start>85;
-            heat=late?heat+1:Math.max(0,heat-1);
-            if(heat>=5){
-              if(level===0)return fallback();
-              level--;heat=0;onLevel?.(level);
-            }
+          const now=performance.now(),elapsed=now-start;
+          const clip=cue||cast;
+          const interval=clip&&clip===p.lastClip?now-p.painted:0;
+          p.lastClip=clip;p.painted=now;
+          if(measure&&!document.hidden){
+            meter.webgl(measure,data.ms,elapsed,data.timing,p.lastMeasure===measure?interval:0,fps);
           }
-          if(measure&&!document.hidden)meter.webgl(measure,data.ms,performance.now()-start,data.timing);
+          p.lastMeasure=measure;
+          // Ignore each model's first load, and gaps across different clips.
+          if(p.warm&&!document.hidden){
+            p.cost=elapsed;
+            const previous=budget.level;
+            budget.sample({model:p.model,now,work:data.ms,elapsed,interval,fps});
+            if(budget.level<0)return fallback('slow');
+            if(previous!==budget.level)onLevel?.(budget.level);
+          }
           p.warm=true;
         }
         schedule();
@@ -134,7 +172,6 @@ export function magicStage({view,mode,clock,meter,onLevel,workerFactory=makeWork
     const s=view();
     if(!s?.enabled||!s.motion||scope!==sessionKey(s))return clear(!!s?.root);
     const now=performance.now();
-    let next=Infinity,chosen;
     for(const p of actors.values()){
       if(!p.visual.isConnected||!p.token.isConnected||
          (p.model==='fire'&&!s.visibleFire?.(p.id))||
@@ -143,17 +180,22 @@ export function magicStage({view,mode,clock,meter,onLevel,workerFactory=makeWork
       if(p.cast&&!planned(s,p,p.visual)){
         p.previous=p.cast;p.cast=null;p.due=0;
       }
-      if(!p.cue&&!p.cast&&!presets[preset].idle){detach(p);continue;}
-      if(p.due<next){next=p.due;chosen=p;}
+      if(!p.cue&&!p.cast&&!presets[preset].idle)detach(p);
     }
-    if(!chosen)return;
-    if(next>now+2)return schedule(next-now);
-    const p=chosen,active=!!p.cue;
-    // Several siblings share one renderer. Keep an individual motion for
-    // each, but bound the combined idle work when all four are present.
-    const tier=actors.size>2?Math.max(0,level-1):level;
+    const {chosen:p,count,visible,background}=selectFrame(actors.values(),now,duel?.(),presets[preset].idle);
+    if(!p)return;
+    if(p.due>now+2)return schedule(p.due-now);
+    if(!background){
+      const previous=budget.level;
+      budget.recover(now);
+      if(previous!==budget.level)onLevel?.(budget.level);
+    }
+    // Reserve detail for the active poses rather than counting spectators.
+    const active=!!p.cue,level=budget.level;
+    const reduce=active||p.cast?count>2:background||visible>2;
+    const tier=reduce?Math.max(0,level-1):level;
     // The throwing arc uses a larger transparent span. Keep the same pixels per hex.
-    const detail=!active&&p.cast?castingDetail(level,p.visual.ownerDocument?.documentElement?.dataset.hexLevel,actors.size):null;
+    const detail=!active&&p.cast?castingDetail(level,p.visual.ownerDocument?.documentElement?.dataset.hexLevel,count):null;
     const width=detail?detail.width:p.model==='evalin'?(active?[176,336,496]:[128,256,344])[tier]:
       (active?[144,256,368]:[128,192,256])[tier];
     const pose=p.model==='evalin'?evalinFrame(now,p.phase,p.cue,p.kit):
@@ -161,12 +203,14 @@ export function magicStage({view,mode,clock,meter,onLevel,workerFactory=makeWork
     if(p.model==='fire'&&p.cue?.travel){
       const leg=travelPose(p.cue,now);pose.angle=leg.angle;pose.t=leg.progress*4;
     }
-    const fps=detail?detail.fps:active?[12,20,26][tier]:Math.min([6,9,12][tier],30/actors.size);
-    p.due=now+1000/fps;
+    const idleRate=background?4:30;
+    const fps=detail?detail.fps:active?Math.min([12,20,30][tier],60/count):
+      Math.min([6,9,12][tier],idleRate/visible);
+    p.due=nextFrame(p.due,now,fps);
     const measure=meter?.token&&(active||p.cast)&&!document.hidden?meter.token:0;
-    busy={p,kit:p.kit,cue:p.cue,cast:p.cast,contact:p.cue?.contact&&atContact(p.model,pose),start:now,serial:++serial,measure};
+    busy={p,fps,kit:p.kit,cue:p.cue,cast:p.cast,contact:p.cue?.contact&&atContact(p.model,pose),start:now,serial:++serial,measure};
     worker.postMessage({serial,model:p.model,width,angle:p.cue?.angle||0,...pose,measure});
-    deadline=setTimeout(fallback,p.warm?1200:10000);
+    deadline=setTimeout(()=>fallback('slow'),p.warm?1200:10000);
   });
   const sync=safe((confirmed=false)=>{
     if(preset==='flat'||failed)return;
@@ -191,7 +235,7 @@ export function magicStage({view,mode,clock,meter,onLevel,workerFactory=makeWork
         !nodes.face?.querySelector('[data-fire-size] > [data-summon-pose]')))continue;
       const {visual}=nodes,action=model==='lyra'&&planned(s,c,visual);
       let p=actors.get(c.id);
-      if(p&&p.model!==model){detach(p);p=null;}
+      if(p&&p.model!==model){untrack(p);detach(p);p=null;}
       if(!p){
         p={id:c.id,model,span:3.1,phase:actors.size*1.73,due:0};
         actors.set(c.id,p);
@@ -204,7 +248,8 @@ export function magicStage({view,mode,clock,meter,onLevel,workerFactory=makeWork
         const span=3.12*fireGrade(c.state.summon_template_key,c.state.effect_grade).scale;
         if(p.span!==span){detach(p);p.span=span;}
       }
-      if(p.visual!==visual||p.face!==nodes.face){
+      if(p.token!==nodes.token)track(p,nodes.token);
+      if(p.visual!==visual||p.face!==nodes.face||p.token!==nodes.token){
         detach(p);Object.assign(p,nodes);
         if(p.warm&&(presets[preset].idle||p.cast||p.cue))attach(p);
       }
@@ -234,7 +279,7 @@ export function magicStage({view,mode,clock,meter,onLevel,workerFactory=makeWork
       if(confirmed)p.previous=null;
       if(!presets[preset].idle&&!p.cast&&!p.cue)detach(p);
     }
-    for(const [id,p] of actors)if(!keep.has(id)){detach(p);actors.delete(id);}
+    for(const [id,p] of actors)if(!keep.has(id)){untrack(p);detach(p);actors.delete(id);}
     if(!actors.size)return clear();
     if(!worker&&[...actors.values()].some(p=>presets[preset].idle||p.cue||p.cast))start();
     if(worker)schedule();
@@ -287,5 +332,5 @@ export function magicStage({view,mode,clock,meter,onLevel,workerFactory=makeWork
     // Keep Pixi/standard motion if the first frame is still loading.
     return !!p?.warm&&!failed&&p.visual.isConnected&&p.token.isConnected&&bodyAttack(a,b,name,mode,p.kit);
   }
-  return {stop,sync,configure,eld,flame,travel,handles,stats:()=>({frames,level,failed})};
+  return {stop,sync,configure,eld,flame,travel,handles,stats:()=>({frames,level:failed?-1:budget.level,changes:budget.changes,failed})};
 }

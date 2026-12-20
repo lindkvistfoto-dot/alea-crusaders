@@ -17,20 +17,20 @@ function series(){
 }
 
 export function frameMeter(){
-  let generation=0,active=false,stats,duel,previous,raf,late=0,gpu;
+  let generation=0,active=false,stats,duel,previous,raf,late=0,webglLate=0,gpu;
   function reset(){
     stats={};
-    for(const key of ['raf','interval','cpu','roundTrip','put','webglWorker','webglTrip','gpu']){
+    for(const key of ['raf','interval','cpu','roundTrip','put','webglWorker','webglTrip','webglInterval','gpu']){
       stats[key]=series();
     }
-    late=0;gpu='none';duel=previous=raf=undefined;
+    late=webglLate=0;gpu='none';duel=previous=raf=undefined;
   }
   reset();
   function separate(id){
     if(duel!==id){duel=id;previous=raf=undefined;}
   }
   function snapshot(){
-    const out={active,late,gpuStatus:gpu,limit:LIMIT};
+    const out={active,late,webglLate,gpuStatus:gpu,limit:LIMIT};
     for(const key in stats)out[key]=stats[key].read();
     return out;
   }
@@ -58,8 +58,12 @@ export function frameMeter(){
       }
       previous=now;
     },
-    webgl(token,worker,elapsed,timing){
+    webgl(token,worker,elapsed,timing,interval,fps){
       if(!active||token!==generation)return;
+      if(Number.isFinite(interval)&&interval>0&&fps>0){
+        stats.webglInterval.add(interval);
+        if(interval>1500/fps)webglLate++;
+      }
       stats.webglWorker.add(worker);stats.webglTrip.add(elapsed);
       if(timing?.ms>=0 && Number.isFinite(timing.ms)){
         stats.gpu.add(timing.ms);gpu='measured';

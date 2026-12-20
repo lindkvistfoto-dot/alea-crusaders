@@ -15,7 +15,7 @@ export function figureSettings(toolbar,apply,getEngine){
   retry.textContent='Prova 3D igen';
   retry.addEventListener('click',()=>apply(mode));
   select.id='prometheusQuality';
-  select.title='Figurer och hexeffekter på den här enheten. Sparläge ger stilla terräng och enklare sken. 2D visar kartans vanliga figurer.';
+  select.title='Auto anpassar detalj och bildtakt på den här enheten. Mellan begränsar detaljnivån. Sparläge pausar vilorörelser. 2D visar kartans vanliga figurer.';
   setHexLevel(document.documentElement,presets[mode].max);
   for(const [id,p] of Object.entries(presets))select.add(new Option(p.label,id));
   select.value=mode;
@@ -27,6 +27,10 @@ export function figureSettings(toolbar,apply,getEngine){
     status.hidden=!reason;
     if(reason)status.after(retry);
     else retry.remove();
+    if(reason==='webgl'||reason==='webgl-slow'){
+      status.textContent=reason==='webgl-slow'?'WebGL-figurer i 2D · hög belastning':'WebGL-figurer i 2D · 3D ej tillgängligt';
+      return;
+    }
     status.textContent=reason==='slow'?'2D · hög belastning':reason?'2D · 3D ej tillgängligt':'';
   }
   select.addEventListener('change',()=>{

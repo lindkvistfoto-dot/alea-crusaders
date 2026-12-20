@@ -12,6 +12,7 @@ export const validMode=value=>Object.hasOwn(presets,value)?value:'auto';
 export function adaptiveQuality(preference){
   const mode=validMode(preference),{max,fps,idle}=presets[mode];
   let level=Math.min(max,1),hot=0,cool=0,steps=0,measured=0,total=0;
+  let fast=0,misses=0,boost=false;
   let calibrated=false,hold=0,pressure=0,reason=null;
   function set(next){
     if(next!==level){
@@ -19,7 +20,8 @@ export function adaptiveQuality(preference){
       steps++;
       hold=10;
     }
-    hot=cool=pressure=0;
+    hot=cool=pressure=fast=misses=0;
+    boost=false;
   }
   return {
     get hexLevel(){return calibrated||steps?level:max;},
@@ -27,7 +29,7 @@ export function adaptiveQuality(preference){
     get width(){return widths[level]??0;},
     get flat(){return level<0;},
     get idle(){return idle&&level>=0;},
-    get fps(){return level<0?0:fps;},
+    get fps(){return level<0?0:boost?60:fps;},
     // Median cost of warm poses at the middle resolution. Exclude cold JIT.
     warm(samples){
       if(calibrated||max<1||samples.length<3||!samples.every(x=>Number.isFinite(x)&&x>=0))return;
@@ -38,14 +40,25 @@ export function adaptiveQuality(preference){
     begin(){
       // Upgrade only at a cut. A short good burst should not cause oscillation.
       if(level>=0&&level<max&&cool>=14)set(level+1);
-      hot=0;
+      // Require actual painted frames and a sufficiently fast refresh. A
+      // fast warm-up on its own says nothing about display or copy costs.
+      if(fast>=20)boost=true;
+      fast=misses=hot=0;
     },
-    sample(render,elapsed,gap){
+    sample(render,elapsed,gap,interval=0){
       if(level<0||![render,elapsed,gap].every(x=>Number.isFinite(x)&&x>=0))return;
       measured++;total+=render;
+      fast=level===2&&gap>0&&gap<18.5&&interval>0&&interval<40&&render<10&&elapsed<12?fast+1:0;
+      if(boost){
+        misses=gap>21||elapsed>15||interval>24?misses+1:0;
+        if(misses>=3){
+          // Give up the extra frames before reducing the model detail.
+          boost=false;fast=hot=misses=0;
+        }
+      }
       const severe=render>72||elapsed>100||gap>95;
       const late=render>25||elapsed>31||gap>44;
-      const headroom=render<(level===0?13:12)&&elapsed<25&&gap<29;
+      const headroom=render<(level===0?13:12)&&elapsed<25&&gap<37;
       hot=late?hot+1:0;
       cool=headroom&&!hold?cool+1:0;
       if(hold)hold--;

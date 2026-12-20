@@ -5,6 +5,7 @@ import {standby,idlePair} from './standby.js';
 import {RETURN,SPEED} from './life.js';
 import {astrid,heroine,foe,grave,arrivals,cells,weak,blade,shortSword,pairFor,direction,observer,resolvedPair} from './events.js';
 import {geometry,claw} from './grave-space.js';
+import {nextFrame} from './graphics-budget.js';
 import {adaptiveQuality} from './quality.js';
 import {frameMeter} from './frame-meter.js';
 import {IMPACT,END,KICK_FRAMES} from './coin.js';
@@ -22,7 +23,11 @@ export function prometheus({view,loadout,mode,onFallback,onHexQuality,createWork
     decoration=next;onHexQuality?.(next);
   }
   const meter=frameMeter();
-  const clock=impactClock(view),magic=magicStage({view,mode,clock,meter,onLevel(level){magicLevel=level;syncHex();}});
+  const clock=impactClock(view);
+  const magic=magicStage({view,mode,clock,meter,duel:()=>!!playing,
+    onLevel(level){magicLevel=level;syncHex();},
+    onFallback:reason=>onFallback?.(reason==='slow'?'webgl-slow':'webgl')
+  });
   syncHex();
   let arrive=arrivals(),entry,observe=observer(),worker,ready,canvas,ctx,rest;
   let variants,playing,request,serial=0,inFlight=false,buffer;
@@ -121,7 +126,14 @@ export function prometheus({view,loadout,mode,onFallback,onHexQuality,createWork
   }
   function configure(preference){
     const current=quality.snapshot();
-    if(current.mode===preference&&!current.reason&&!magic.stats().failed)return;
+    if(current.mode===preference&&!current.reason){
+      if(!magic.stats().failed)return;
+      // Retry the WebGL side independently. An ongoing CPU duel and its
+      // contact clock must not be discarded by a failed spell renderer.
+      magic.configure(preference);
+      magicLevel=2;syncHex();onFallback?.(null);magic.sync(true);
+      return;
+    }
     clock.reset(true);stop();
     idle.reset();magic.configure(preference);
     quality=adaptiveQuality(preference);magicLevel=2;syncHex();
@@ -176,22 +188,25 @@ export function prometheus({view,loadout,mode,onFallback,onHexQuality,createWork
       const elapsed=performance.now()-playing.sent;
       // End-pose replies include a batch of coin frames. They do not
       // represent the cost of drawing one attack frame.
-      if(!data.endPose)quality.sample(data.render,elapsed,playing.gap);
-      syncHex();
-      if(quality.flat)return fail('slow');
-      playing.gap=0;
-      if(elapsed>450)return cancel();
+      if(elapsed>450){
+        if(!data.endPose)quality.sample(data.render,elapsed,playing.gap);
+        syncHex();
+        if(quality.flat)return fail('slow');
+        return cancel();
+      }
       if(data.endPose){
         playing.endFrame=buffer;playing.frames=data.frames;
         return;
       }
       const sample=playing.measure&&!document.hidden&&playing.measure===meter.token;
-      const before=sample?performance.now():0;
+      const before=performance.now();
       put(buffer);
-      if(sample){
-        const now=performance.now();
-        meter.pair(playing.measure,playing.id,now,quality.fps,data.render,elapsed,now-before);
-      }
+      const now=performance.now();
+      if(sample)meter.pair(playing.measure,playing.id,now,quality.fps,data.render,elapsed,now-before);
+      quality.sample(data.render,now-playing.sent,playing.gap,playing.painted==null?0:now-playing.painted);
+      playing.painted=now;playing.gap=0;
+      syncHex();
+      if(quality.flat)return fail('slow');
       show(playing,data.t);
     });
     current.postMessage(message);
@@ -276,7 +291,7 @@ export function prometheus({view,loadout,mode,onFallback,onHexQuality,createWork
       // without changing the clock or queuing the missed frames.
       const at=(p.kind==='parry'||p.kind==='down'||p.incoming&&p.kind==='hit')&&p.t<1.30&&t>1.47&&t<1.75?1.34:
         p.kind==='down'?Math.min(t,3.16):t;
-      p.due=Math.max(now,p.due)+1000/quality.fps;
+      p.due=nextFrame(p.due,now,quality.fps);
       p.measure=meter.token;
       p.sent=performance.now();inFlight=true;
       const life=!p.previous&&at<RETURN?null:{time:p.time+at/SPEED,after:p.after==null?null:p.after+at/SPEED};
@@ -294,7 +309,7 @@ export function prometheus({view,loadout,mode,onFallback,onHexQuality,createWork
     idle.stop();quality.begin();syncHex();
     const now=performance.now();
     playing={...cue,attacker:s.fight.active_actor_id,distance:0,kit:'solo-grave',waiting:true,
-      time:0,t:0,id:++serial,start:now,last:now,due:now,sent:now};
+      time:0,t:0,gap:0,id:++serial,start:now,last:now,due:now,sent:now};
     rebind();
     if(playing)request=requestAnimationFrame(tick);
     return !!playing;
