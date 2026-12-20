@@ -10,7 +10,7 @@
 ## Läs rapporten
 
 - **Bildpuls** avser webbläsarens animationsanrop under duellen. **Bildintervall** avser tiden mellan bilder som kopierats till kartlagret under samma rörelse. En 60 Hz-skärm kan ha 16,7 ms i bildpuls och en duell på 30 bilder/s samtidigt ha 33,3 ms i bildintervall. Ett långt intervall överstiger 1,5 gånger duellens målintervall. Räknaren avser hela mätningen.
-- **CPU-arbete** är förfluten tid för beräkning, ritning och kopiering i duellens bakgrundstråd. **Tur och retur** mäts från begäran till svar, inklusive väntan i klienten. **Bildkopiering** är tiden för kartlagrets bildbuffert. Viloläge och den särskilda slutsekvensen för myntet ingår inte i dessa rader.
+- **Duell · arbetstråd** mäter tiden i duellens bakgrundstråd, inklusive kommandon till grafikmotorn eller CPU-rendering. **Tur och retur** mäts från begäran till svar, inklusive väntan i klienten. **Bildkopiering** är tiden för kartlagrets bildbuffert. Viloläge och den särskilda slutsekvensen för myntet ingår inte i dessa rader.
 - **WebGL** avser aktiva rörelser och magiförberedelser. Arbetstrådens tid omfattar bland annat kommandon och skapande av bild. Tid till kartan omfattar hela vägen från begäran till applicerad bild och kan inkludera första laddningen.
 - **GPU** är uppmätt tid för ritkommandon via EXT_disjoint_timer_query_webgl2. Bara färdiga, giltiga svar räknas. Utan stöd eller utan svar visas en förklaring. Enbart en processorrenderad duell ger inga GPU-prover.
 - Tiderna överlappar. De visar förfluten tid i millisekunder och säger inget säkert om processorns procentbelastning, fysisk skärmpresentation eller nätverkstid. Tabellen visar de senaste 300 värdena per rad. P95 är värdet vid den 95:e percentilen. Jämför med median och max för att hitta enstaka hack.
@@ -35,21 +35,12 @@ Mätningen gör inga nätverksanrop och lagrar inga person- eller stridsuppgifte
 
 ## Astrid 77 i DEV
 
-Prova **Figurer → Auto** i en vanlig aktiv Bystrid. Välj Astrid och en angränsande skelettvakt. Starta **Mät flyt**, kör ett svärdshugg och en parering. Under **Stoppa och visa** anger Senaste bild vilken väg som ritade den senaste duellbilden. WebGL2 anger API, inte bevis på fysisk hårdvaruacceleration. Tiden för duellens arbetstråd inkluderar återläsning från WebGL. GPU-tidsraderna för magi mäter inte Astrid.
+Mätaren redovisar accepterade GPU- och CPU-bilder i duellen samt senast visad bildstorlek. WebGL2 kan även använda mjukvarudrivrutiner. Dessa räknare anger vald renderingsväg. De mäter varken fysisk GPU-tid för duellen eller hur många bilder skärmen visat. Tidsraden för GPU gäller enbart den andra arbetstråden för magi och övriga figurer.
 
-- Auto kan läsa in alla tre modellerna, Mellan de två första. Sparläge använder den tidigare processorrenderaren direkt. 2D använder vanliga kartfigurer.
-- Jämför samma hugg åt båda håll, sköldkontakt, skuggor och förlust av WebGL-kontext. Blockera en astrid-77-fil och ladda om för att prova CPU-vägen. Spelregler, vapen, händer, rörelsekurvor och motståndare kommer från tidigare duell.
-- Om en spelfil saknas, förfrågan avbryts efter 1,2 s eller den andra provbilden tar över 35 ms stannar duellen på CPU. Två WebGL-bilder i följd över 40 ms ger också CPU för resten av arbetstrådens livstid. Vid renderingsfel ritas samma pose på CPU. Befintlig anpassning kan sänka till 2D. Starta om figurläget för nytt försök.
-- Jämför P95 för samma sekvens på verklig hårdvara innan fler figurer ansluts. Piloten kombinerar GPU-skinnad kropp med CPU-utrustning. Synkron återläsning kan bli dyr. Hår, material och ledbindning är förenklade för kartvyn.
+- Auto och Mellan hämtar en gemensam detaljmodell för Astrid mot skelettvakten. På GPU motsvarar duellens tre budgetsteg 256, 736 och 1120 px. Mellan har ett tak på 736 px.
+- Sparläge och Gravgasten använder CPU. CPU-stegen är 256, 368 och 560 px. I 2D används kartfigurerna.
+- Efter 1,2 s kan kartan fortsätta värmas upp med CPU medan modellen laddas. Hämtningen avbryts efter 15 s. En orsak visas vid fel. Grafikvalet kan startas om för ett nytt försök.
+- Under uppvärmningen väntar arbetstråden asynkront på att WebGL2 har utfört varje provbild. Om första bilden inte blir klar inom en sekund, någon följande bild överskrider väntetiden 180 ms eller medianen för de tre följande bilderna överstiger 40 ms väljs CPU. Denna mätning inkluderar väntetid och används bara vid start.
+- Jämför 95:e percentilen på fysisk hårdvara, med samma zoom och handling. Håll isär kallstart och en uppvärmd sekvens.
 
-### Bygg om spelmodellerna
-
-Kör från projektroten med Blender 4.3.2 och separat Python med numpy 2.3.5, scipy 1.17.0, scikit-image 0.26.0 och fast-simplification 0.2.0. Använd Astrid 77 i sparad studiopose. Original och mellanfil ligger utanför Git.
-
-```sh
-blender -b /path/Astrid_77.blend --python-exit-code 1 -P scripts/prometheus/extract.py -- /tmp/astrid.npz
-python scripts/prometheus/astrid77.py /tmp/astrid.npz features/map/prometheus/astrid-77
-npx vitest run tests/prometheus-77.test.js
-```
-
-PSK1 använder gzip och little endian. Efter signaturen följer revision, vertexantal och indexantal som uint32. Varje vertex består av två ledlokala positioner (6 × int16 i steg om 1/8192), två ledindex, vikt för andra leden, RGB och metallandel (7 × uint8) samt normal (3 × int8). Därefter följer trianglar med uint16-index. Gemensam skrivare finns i scripts/prometheus/psk1.py. Astrids adapter överför studioposen till utvalda leder i duellens matrispalett. En ny figur behöver egen bindning och materialpalett.
+Se [Astrid 77 och skelettvakten](PROMETHEUS-77-DUEL.md) för format, export, bildhantering och kontroll av reservlägen.

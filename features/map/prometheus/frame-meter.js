@@ -17,9 +17,9 @@ function series(){
 }
 
 export function frameMeter(){
-  let generation=0,active=false,stats,duel,previous,raf,late=0,webglLate=0,gpu;
+  let generation=0,active=false,stats,duel,previous,raf,late=0,webglLate=0,gpu,presentation;
   function reset(){
-    stats={};
+    stats={};presentation={gpu:0,cpu:0};
     for(const key of ['raf','interval','cpu','roundTrip','put','webglWorker','webglTrip','webglInterval','gpu']){
       stats[key]=series();
     }
@@ -30,7 +30,7 @@ export function frameMeter(){
     if(duel!==id){duel=id;previous=raf=undefined;}
   }
   function snapshot(){
-    const out={active,late,webglLate,gpuStatus:gpu,limit:LIMIT};
+    const out={active,late,webglLate,gpuStatus:gpu,limit:LIMIT,duel:{...presentation}};
     for(const key in stats)out[key]=stats[key].read();
     return out;
   }
@@ -47,9 +47,14 @@ export function frameMeter(){
       if(raf!==undefined)stats.raf.add(now-raf);
       raf=now;
     },
-    pair(token,id,now,fps,render,elapsed,put){
+    pair(token,id,now,fps,render,elapsed,put,backend,width){
       if(!active||token!==generation)return;
       separate(id);
+      if(backend){
+        presentation[backend==='CPU'?'cpu':'gpu']++;
+        presentation.last=backend;
+        presentation.width=width;
+      }
       stats.cpu.add(render);stats.roundTrip.add(elapsed);stats.put.add(put);
       if(previous!==undefined){
         const dt=now-previous;

@@ -11,11 +11,38 @@ import {frameMeter} from './frame-meter.js';
 import {IMPACT,END,KICK_FRAMES} from './coin.js';
 import {layer,tokens,fitSeal} from './layer.js';
 
+// ImageBitmaps stay on their drawing path through compositing. A CPU
+// fallback still transfers an ArrayBuffer with packed RGBA data.
+function paintFrame(canvas,ctx,frame,fallen){
+  const bitmap=!!frame.close;
+  const src=bitmap?frame.width:Math.sqrt(frame.byteLength/4);
+  const width=bitmap&&fallen?src/2:src;
+  if(canvas.width!==width)canvas.width=canvas.height=width;
+  if(!bitmap){
+    ctx.putImageData(new ImageData(new Uint8ClampedArray(frame),width),0,0);
+    return;
+  }
+  // The opponent is offset from the centre of a five-radius duel. The
+  // Gravgast uses a different geometry and always arrives cropped by CPU.
+  let x=0,y=0;
+  if(fallen){
+    const radius=(fallen.incoming?-1:1)*src*Math.sqrt(3)/10;
+    x=Math.round(src/4-Math.sin(fallen.angle)*radius);
+    y=Math.round(src/4-Math.cos(fallen.angle)*radius);
+  }
+  ctx.globalCompositeOperation='copy';
+  ctx.drawImage(frame,x,y,width,width,0,0,width,width);
+}
+function releaseFrames(p){
+  p?.endFrame?.close?.();
+  for(const frame of p?.frames||[])frame.close?.();
+}
+
 // This controller is installed only in a normal DEV encounter frame. All
 // operations are best-effort, including the synchronous calls from runtime.
 export function prometheus({view,loadout,mode,onFallback,onHexQuality,createWorker=()=>new Worker(
   new URL('./worker.js',import.meta.url),{type:'module',name:'PROMETHEUS 39'})}){
-  let backend;
+  let backend,renderWidth,gpuReady,gpuReason,calibration;
   let quality=adaptiveQuality(mode);
   let magicLevel=2,decoration;
   function syncHex(){
@@ -31,7 +58,7 @@ export function prometheus({view,loadout,mode,onFallback,onHexQuality,createWork
   });
   syncHex();
   let arrive=arrivals(),entry,observe=observer(),worker,ready,canvas,ctx,rest;
-  let variants,playing,request,serial=0,inFlight=false,buffer;
+  let variants,playing,request,serial=0,warmSeq=0,inFlight=false,buffer;
   let bell,session,unlockEvents;
   const seals=new Map();
   let watchers;
@@ -81,10 +108,8 @@ export function prometheus({view,loadout,mode,onFallback,onHexQuality,createWork
     if(!p.frames?.length)return;
     const i=KICK_FRAMES.findLastIndex(offset=>t>=IMPACT+offset);
     if(i<0||i===p.index)return;
-    const pixels=new Uint8ClampedArray(p.frames[i]);
     if(!p.bones){
       p.bones=document.createElement('canvas');
-      p.bones.width=p.bones.height=Math.sqrt(pixels.length/4);
       p.bones.style.cssText='width:100%;height:100%;display:block;pointer-events:none';
       const seal=seals.get(p.victim);
       if(seal){
@@ -92,9 +117,12 @@ export function prometheus({view,loadout,mode,onFallback,onHexQuality,createWork
         bindSeal(view()?.root,p.victim,seal);
       }
     }
-    p.bones.getContext('2d').putImageData(new ImageData(pixels,p.bones.width),0,0);
+    paintFrame(p.bones,p.bones.getContext('2d'),p.frames[i],p);
     p.index=i;
-    if(i===p.frames.length-1)p.frames=null;
+    if(i===p.frames.length-1){
+      for(const frame of p.frames)frame.close?.();
+      p.frames=null;
+    }
   }
   function show(p,t){
     if(t>=IMPACT)settle(p,t);
@@ -108,8 +136,8 @@ export function prometheus({view,loadout,mode,onFallback,onHexQuality,createWork
   function cancel(){
     cancelAnimationFrame(request);
     const old=playing;playing=null;
-    if(old?.landed)settle(old,END);
-    old?.layer?.remove();
+    try{if(old?.landed)settle(old,END);}
+    finally{releaseFrames(old);old?.layer?.remove();}
   }
   function stop(){
     meter.interrupt();
@@ -145,16 +173,14 @@ export function prometheus({view,loadout,mode,onFallback,onHexQuality,createWork
   function safe(fn){
     return (...args)=>{try{return fn(...args);}catch{fail();return false;}};
   }
-  function put(bytes){
+  function put(frame){
     // Change the drawing buffer, never the SVG footprint or camera.
-    const width=Math.sqrt(bytes.byteLength/4);
-    if(canvas.width!==width)canvas.width=canvas.height=width;
-    ctx.putImageData(new ImageData(new Uint8ClampedArray(bytes),canvas.width),0,0);
+    paintFrame(canvas,ctx,frame);
   }
   function prepare(kits){
     if(!kits.size||quality.flat||[...kits].every(k=>variants?.has(k)))return;
     idle.stop();variants=kits;ready=false;
-    const message={warm:[...kits],ceiling:quality.ceiling};
+    const message={warm:[...kits],warmSeq:++warmSeq,ceiling:quality.ceiling};
     if(worker){worker.postMessage(message);return;}
     // Use the ordinary cached marker loader ahead of the first defeat.
     globalThis.combatLoadDefeatedArt?.();
@@ -166,12 +192,28 @@ export function prometheus({view,loadout,mode,onFallback,onHexQuality,createWork
     const update=safe(()=>{meter.interrupt();rebind();});
     document.addEventListener('visibilitychange',update,{signal:watchers.signal});
     globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').addEventListener?.('change',update,{signal:watchers.signal});
-    backend=null;
+    backend=renderWidth=gpuReason=calibration=null;gpuReady=false;
     const current=worker=createWorker();
     current.onerror=()=>{if(current===worker)fail();};
     current.onmessage=safe(({data})=>{
-      if(current!==worker)return;
+      try{receive(data);}
+      finally{
+        // Stale replies, detached maps and invalid cues still own buffers.
+        data.buffer?.close?.();
+        for(const frame of data.frames||[])frame.close?.();
+      }
+    });
+    function receive(data){
+      if(current!==worker||data.warmSeq!=null&&data.warmSeq!==warmSeq)return;
       if(data.failed)return fail();
+      if(data.gpuReady!==undefined){
+        gpuReady=data.gpuReady;gpuReason=data.gpuReason;
+      }
+      if(data.upgrade){
+        if(playing)calibration=data.samples;
+        else{quality.warm(data.samples);syncHex();}
+        return;
+      }
       if(data.rest){
         if(!variants||![...variants].every(k=>data.rest[k]))return;
         canvas=document.createElement('canvas');
@@ -183,8 +225,7 @@ export function prometheus({view,loadout,mode,onFallback,onHexQuality,createWork
         if(!emerge(view()))restPair(view());
         return;
       }
-      backend=data.backend;
-      inFlight=false;buffer=data.buffer;
+      inFlight=false;buffer=data.buffer?.close?null:data.buffer;
       if(data.idle)return idle.accept(data);
       if(!playing||playing.id!==data.id)return;
       if(!valid())return cancel();
@@ -198,20 +239,22 @@ export function prometheus({view,loadout,mode,onFallback,onHexQuality,createWork
         return cancel();
       }
       if(data.endPose){
-        playing.endFrame=buffer;playing.frames=data.frames;
+        playing.endFrame=data.buffer;playing.frames=data.frames;
+        data.buffer=data.frames=null;
         return;
       }
       const sample=playing.measure&&!document.hidden&&playing.measure===meter.token;
       const before=performance.now();
-      put(buffer);
+      put(data.buffer);
       const now=performance.now();
-      if(sample)meter.pair(playing.measure,playing.id,now,quality.fps,data.render,elapsed,now-before);
+      backend=data.backend;renderWidth=canvas.width;
+      if(sample)meter.pair(playing.measure,playing.id,now,quality.fps,data.render,elapsed,now-before,backend,renderWidth);
       quality.sample(data.render,now-playing.sent,playing.gap,playing.painted==null?0:now-playing.painted);
       playing.painted=now;playing.gap=0;
       syncHex();
       if(quality.flat)return fail('slow');
       show(playing,data.t);
-    });
+    }
     current.postMessage(message);
   }
   function valid(){
@@ -347,15 +390,16 @@ export function prometheus({view,loadout,mode,onFallback,onHexQuality,createWork
     if(!kit||!rest[kit])return idle.stop();
     restoreSeals(s);
     if(cue.kind==='down')seals.set(cue.victim,{});
+    if(calibration){quality.warm(calibration);calibration=null;}
     const i=(Math.round((cue.angle+Math.PI/2)*3/Math.PI)+6)%6;
     quality.begin();syncHex();
     const previous=idle.take(cue,kit);
-    const waiting=!previous&&!rest[kit][i];
+    const waiting=!previous&&(gpuReady||!rest[kit][i]);
     if(!previous&&!waiting)put(rest[kit][i]);
     const keep=quality.idle&&cue.kind!=='down'&&idlePair(s)?.cells===cue.cells&&loadout(cue.a,cue.b)===kit;
     const now=performance.now();
     playing={...cue,contact:clock.begin(s,cue.row),kit,keep,previous,waiting,distance:geometry(cue.a,cue.b).distance,weak:weak(cue.b),
-      banish:grave(cue.b)&&!cue.incoming&&cue.kind==='down',time:previous?.time??0,after:previous?.after,id:++serial,start:now,t:0,sent:now,last:now,due:now+28,gap:0,action:cue.row.id,round:cue.row.round_number,
+      banish:grave(cue.b)&&!cue.incoming&&cue.kind==='down',time:previous?.time??0,after:previous?.after,id:++serial,start:now,t:0,sent:now,last:now,due:waiting?now:now+28,gap:0,action:cue.row.id,round:cue.row.round_number,
       fight:cue.row.combat_id,resolution:cue.row.result.resolution_id,
       attacker:cue.row.combatant_id,weapon:cue.row.result.weapon_key};
     rebind();
@@ -405,7 +449,7 @@ export function prometheus({view,loadout,mode,onFallback,onHexQuality,createWork
       if(token.isConnected&&!quality.flat)restPair(view());
     });
   }
-  return {impact:safe(clock.impact),loss:safe(clock.loss),travel:safe(travel),eld:magic.eld,flame:magic.flame,configure:safe(configure),stats:()=>({...quality.snapshot(),backend,...idle.stats(),magic:magic.stats()}),
+  return {impact:safe(clock.impact),loss:safe(clock.loss),travel:safe(travel),eld:magic.eld,flame:magic.flame,configure:safe(configure),stats:()=>({...quality.snapshot(),backend,renderWidth,gpuReady,gpuReason,...idle.stats(),magic:magic.stats()}),
     measurement:{start:meter.start,stop:meter.stop,snapshot:meter.snapshot},
     confirmed:safe(()=>{confirmed();if(!quality.flat)magic.sync(true);}),
     redraw:safe(()=>{rebind();if(!quality.flat)magic.sync();}),handles:safe(handles),stop:safe(stop)};

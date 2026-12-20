@@ -24,12 +24,25 @@ export function measurementButton(toolbar,getEngine){
     panel.append(el('strong','Bildflyt i DEV'),el('p',summary));
     if(report){
       if(stats){
-        const detail=stats.fps?'Måltakt för duellen · '+stats.fps+' bilder/s · '+stats.width+' px':'Duellen är i 2D-läge';
+        const detail=stats.fps?'Måltakt för duellen · '+stats.fps+' bilder/s':'Duellen är i 2D-läge';
         const magic=stats.magic;
         const level=magic?.failed||magic?.level<0?'2D':['Låg','Mellan','Hög'][magic?.level];
-        if(report.cpu)panel.append(el('p',detail+' vid stopp.'+(stats.fps&&stats.backend?' Senaste bild · '+stats.backend:'')));
+        if(report.cpu){
+          panel.append(el('p',detail+' vid stopp.'));
+          const duel=report.duel;
+          if(duel?.last)panel.append(el('p','Duell · '+duel.gpu+' GPU-bilder · '+duel.cpu+' CPU-bilder. Senaste bild · '+duel.last+' · '+duel.width+' px.'));
+        }
+        const why={
+          low:'Sparläge använder CPU.',
+          loading:'3D-modellen laddas fortfarande.',
+          timeout:'Modellen hann inte laddas.',
+          'gpu-load':'Modellen eller WebGL2 kunde inte laddas.',
+          'gpu-slow':'Grafiktestet tog för lång tid. Duellen använder CPU.',
+          'gpu-frame':'Ett grafikfel avbröt GPU-renderingen.'
+        };
+        if(why[stats.gpuReason])panel.append(el('p','Astrid 77 · '+why[stats.gpuReason]));
         if(magic&&(report.webglWorker||magic.failed)){
-          panel.append(el('p','WebGL vid stopp · '+level+' · '+magic.changes+' nivåbyten sedan start eller omstart.'));
+          panel.append(el('p','WebGL för magi och övriga figurer vid stopp · '+level+' · '+magic.changes+' nivåbyten sedan start eller omstart.'));
         }
       }
       const table=el('table','');
@@ -42,9 +55,9 @@ export function measurementButton(toolbar,getEngine){
       }
       row(['Tid i ms','Antal','Median','P95','Max'],'th');
       for(const [key,label] of Object.entries({
-        raf:'Duell · bildpuls',interval:'Duell · bildintervall',cpu:'Duell · CPU-arbete',
+        raf:'Duell · bildpuls',interval:'Duell · bildintervall',cpu:'Duell · arbetstråd',
         roundTrip:'Duell · tur och retur',put:'Duell · bildkopiering',
-        webglInterval:'WebGL · bildintervall',webglWorker:'WebGL · arbetstråd',webglTrip:'WebGL · till kartan',gpu:'WebGL · GPU'
+        webglInterval:'WebGL · andra rörelser',webglWorker:'WebGL · arbetstråd',webglTrip:'WebGL · till kartan',gpu:'WebGL · GPU utanför duell'
       })){
         const sample=report[key];
         if(sample)row([label,sample.samples,...[sample.median,sample.p95,sample.max].map(n=>n.toFixed(1).replace('.',','))]);
@@ -60,7 +73,7 @@ export function measurementButton(toolbar,getEngine){
         unavailable:'Webbläsaren saknar stöd för GPU-tid i denna vy.',
         pending:'Ingen giltig GPU-tid hann bli klar. Prova en längre WebGL-rörelse.'
       };
-      if(notes[report.gpuStatus])panel.append(el('p',notes[report.gpuStatus]));
+      if(report.webglWorker&&notes[report.gpuStatus])panel.append(el('p',notes[report.gpuStatus]));
     }
     const dismiss=el('button','Stäng');
     dismiss.type='button';dismiss.className='btn';dismiss.onclick=()=>panel.close();
