@@ -1,5 +1,5 @@
 // PROMETHEUS 38. Original shells, 05 motion, 58 rigid joints, 40 Hz rotation / position / axial length.
-// One small z-buffer for the two figures. No map texture, DOM, WebGL or timer.
+// One pose for both figures. The CPU backend owns a shared z-buffer.
 import {bakeMotion,poseTime,secondary,withTabard} from './secondary.js';
 import {articulate} from './anatomy.js';
 import {presence,livingPose} from './life.js';
@@ -56,9 +56,12 @@ export function rig(bytes,ceiling=SIZE){
  const pixels=new Uint32Array(ceiling*ceiling),depth=new Float32Array(ceiling*ceiling);
  const D=112,shade=new Float32Array(D*D),cover=new Float32Array(D*D),tmp=new Float32Array(D*D);
  let ca,sa,side,guardSide,span;
- // Pilot only replaces Astrid's body. Keep combat gear, hands and opponent
- // in the original depth buffer, with exactly the same sampled pose.
- let skin;
+ // attachSkin supports the earlier PSK1 adapter. The DEV worker uses the
+ // whole-pair GPU path or the CPU renderer.
+ let skin,gpu;
+ // Motion supplies one immutable frame description to either backend. The
+ // arrays are borrowed until the next sample. No simulation happens in GL.
+ draw.attachGPU=fn=>{gpu=fn;draw.gpuFailed=null;};
  draw.attachSkin=fn=>{skin=fn;};
  draw.backend='CPU';
  return draw;
@@ -147,6 +150,18 @@ export function rig(bytes,ceiling=SIZE){
    }
    // The offline portrait camera borrows the pose for this call only.
    if(typeof pass==='function')return pass(models[level],mat,side,guardSide,armed,dual,sealed);
+   if(gpu&&!grave){
+     try{
+       const image=gpu({model:models[models.length-1],pose:mat,width:widths[level],pass,
+         ca,sa,side,guardSide,armed,dual,span,fx:x*ca-y*sa,fy:x*sa+y*ca,flash:pulse});
+       draw.backend='Astrid 77 · GPU';
+       return image;
+     }catch{
+       const lost=gpu;
+       gpu=null;draw.gpuFailed='gpu-frame';
+       try{lost.dispose?.();}catch{/* CPU still owns this pose. */}
+     }
+   }
    return paint(models[level],widths[level],armed,dual,x*ca-(y+shift)*sa,
      x*sa+(y+shift)*ca,pulse,sealed,pass,motion,grave,spirit,solo);
  }
