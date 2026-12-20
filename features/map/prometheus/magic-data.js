@@ -1,6 +1,6 @@
 // Static, versioned rig files. Never consult campaign storage for motion.
-export async function unpack(url){
-  const res=await fetch(url);
+export async function unpack(url,signal){
+  const res=await fetch(url,{signal});
   if(!res.ok||!res.body)throw Error('PROMETHEUS model');
   return new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
 }

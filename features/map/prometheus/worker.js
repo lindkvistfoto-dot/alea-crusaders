@@ -5,10 +5,30 @@ import {KICK_FRAMES} from './coin.js';
 import {preload,guardFrame} from './renderer.js';
 import {widths} from './quality.js';
 
-let model,grave;
+import {astridSkin} from './map-skin.js';
+let model,grave,slow=0;
+async function prepare(size){
+  const base=preload(size);
+  if(size===widths[0])return base;
+  // Bound the optional download. Only a warmed, responsive GPU gets
+  // selected. A failed asset must never reject the normal duel preload.
+  const abort=new AbortController();
+  const timer=setTimeout(()=>abort.abort(),1200);
+  const optional=astridSkin(size,abort.signal).catch(()=>null);
+  const [draw,skin]=await Promise.all([base,optional]);
+  clearTimeout(timer);
+  if(skin){
+    draw.attachSkin(skin);
+    draw('miss',0,0,'right-shield',widths[0]);
+    const start=performance.now();
+    draw('parry',1.31,0,'right-shield',widths[1]);
+    if(performance.now()-start>35)draw.attachSkin(null);
+  }
+  return draw;
+}
 self.onmessage=async({data})=>{
   try{
-    model??=preload(data.ceiling);
+    model??=prepare(data.ceiling);
     const draw=await model;
     if(data.warm){
       const rest={},samples=[];
@@ -44,6 +64,11 @@ self.onmessage=async({data})=>{
     const copy=data.buffer?.byteLength===pixels.byteLength?data.buffer:new ArrayBuffer(pixels.byteLength);
     new Uint32Array(copy).set(pixels);
     const render=performance.now()-start;
+    data.backend=draw.backend;
+    if(data.backend!=='CPU'){
+      slow=render>40?slow+1:0;
+      if(slow>=2)draw.attachSkin(null);
+    }
     // Prepare the very short settling motion during the drop. Bound its
     // cost on slow devices, and transfer only the crop, never the map.
     if(data.endPose){

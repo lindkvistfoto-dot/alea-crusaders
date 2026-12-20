@@ -32,3 +32,24 @@ Mätningen gör inga nätverksanrop och lagrar inga person- eller stridsuppgifte
 2. Låt Lyra förbereda eld med Evalin och flera elementarer i närheten. Panorera bort från en vilande figur och tillbaka. Byt grafikläge när elden är på väg och kontrollera att träffpunkten ligger kvar. Jämför bildintervall och långa intervall före och efter bytet.
 3. Prova vid tillfällig belastning. Kontrollera att nivån kan återhämta sig i vila. Om WebGL faller tillbaka till 2D ska kartfigurerna gå att välja och en pågående duell fortsätta även vid **Prova 3D igen**.
 4. Välj 2D mitt under en rörelse. Kontrollera att de ordinarie figurerna syns och att återgång till Auto inte spelar samma handling igen.
+
+## Astrid 77 i DEV
+
+Prova **Figurer → Auto** i en vanlig aktiv Bystrid. Välj Astrid och en angränsande skelettvakt. Starta **Mät flyt**, kör ett svärdshugg och en parering. Under **Stoppa och visa** anger Senaste bild vilken väg som ritade den senaste duellbilden. WebGL2 anger API, inte bevis på fysisk hårdvaruacceleration. Tiden för duellens arbetstråd inkluderar återläsning från WebGL. GPU-tidsraderna för magi mäter inte Astrid.
+
+- Auto kan läsa in alla tre modellerna, Mellan de två första. Sparläge använder den tidigare processorrenderaren direkt. 2D använder vanliga kartfigurer.
+- Jämför samma hugg åt båda håll, sköldkontakt, skuggor och förlust av WebGL-kontext. Blockera en astrid-77-fil och ladda om för att prova CPU-vägen. Spelregler, vapen, händer, rörelsekurvor och motståndare kommer från tidigare duell.
+- Om en spelfil saknas, förfrågan avbryts efter 1,2 s eller den andra provbilden tar över 35 ms stannar duellen på CPU. Två WebGL-bilder i följd över 40 ms ger också CPU för resten av arbetstrådens livstid. Vid renderingsfel ritas samma pose på CPU. Befintlig anpassning kan sänka till 2D. Starta om figurläget för nytt försök.
+- Jämför P95 för samma sekvens på verklig hårdvara innan fler figurer ansluts. Piloten kombinerar GPU-skinnad kropp med CPU-utrustning. Synkron återläsning kan bli dyr. Hår, material och ledbindning är förenklade för kartvyn.
+
+### Bygg om spelmodellerna
+
+Kör från projektroten med Blender 4.3.2 och separat Python med numpy 2.3.5, scipy 1.17.0, scikit-image 0.26.0 och fast-simplification 0.2.0. Använd Astrid 77 i sparad studiopose. Original och mellanfil ligger utanför Git.
+
+```sh
+blender -b /path/Astrid_77.blend --python-exit-code 1 -P scripts/prometheus/extract.py -- /tmp/astrid.npz
+python scripts/prometheus/astrid77.py /tmp/astrid.npz features/map/prometheus/astrid-77
+npx vitest run tests/prometheus-77.test.js
+```
+
+PSK1 använder gzip och little endian. Efter signaturen följer revision, vertexantal och indexantal som uint32. Varje vertex består av två ledlokala positioner (6 × int16 i steg om 1/8192), två ledindex, vikt för andra leden, RGB och metallandel (7 × uint8) samt normal (3 × int8). Därefter följer trianglar med uint16-index. Gemensam skrivare finns i scripts/prometheus/psk1.py. Astrids adapter överför studioposen till utvalda leder i duellens matrispalett. En ny figur behöver egen bindning och materialpalett.

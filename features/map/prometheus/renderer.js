@@ -56,6 +56,11 @@ export function rig(bytes,ceiling=SIZE){
  const pixels=new Uint32Array(ceiling*ceiling),depth=new Float32Array(ceiling*ceiling);
  const D=112,shade=new Float32Array(D*D),cover=new Float32Array(D*D),tmp=new Float32Array(D*D);
  let ca,sa,side,guardSide,span;
+ // Pilot only replaces Astrid's body. Keep combat gear, hands and opponent
+ // in the original depth buffer, with exactly the same sampled pose.
+ let skin;
+ draw.attachSkin=fn=>{skin=fn;};
+ draw.backend='CPU';
  return draw;
  function draw(k,raw,angle,kit='right-shield',width=ceiling,pass='both',motion=true,life=null,incoming=false,defense=null,grave=null){
    span=grave?GRAVE_SPAN:5;
@@ -265,9 +270,21 @@ export function rig(bytes,ceiling=SIZE){
  function paint(model,n,armed,dual,fx,fy,flash,sealed,pass,motion,grave,spirit,solo){
    const {mesh,parts,faces}=model;
    const unit=n/span,half=n/2,pt=scratch;
+   let body;
+   if(skin&&!solo&&pass!=='guard'){
+     try{
+       body=skin(mat,widths.indexOf(n),n,ca,sa,side,span);
+     }catch{
+       skin=null;
+     }
+   }
+   draw.backend=body?'Astrid 77 · WebGL2':'CPU';
    shade.fill(-2);cover.fill(0);
    if(!solo&&!(grave&&pass==='guard'))for(let i=0;i<parts.length;i++){
      const cloth=parts[i]===58,joint=cloth?1:parts[i],d=joint*16,v=i*10,u=i*6;
+     if(body&&joint<40&&joint!==28&&joint!==34&&joint!==31&&joint!==37){
+       pt[u]=-100;continue;
+     }
      if(cloth&&!motion){pt[u]=-100;continue;}
      if(((grave||pass==='hero')&&joint>=40)||(pass==='guard'&&joint<40)||
         (joint===44&&(armed||sealed))||(joint===45&&(sealed||(!armed&&!dual)))){
@@ -320,12 +337,33 @@ export function rig(bytes,ceiling=SIZE){
      pt[u+4]=mesh[v+7]*(base+.028-.08*lit)+shine*.92+edge*74;
      pt[u+5]=mesh[v+8]*(base+.06-.18*lit)+shine*.82+edge*108;
    }
+   // The visible GPU surface contributes to the same contact-shadow atlas.
+   if(body){
+     const scale=D/n;
+     for(let i=0;i<n*n;i++){
+       const alpha=body[4*i+3];
+       if(!alpha)continue;
+       const z=alpha*(4/255)-1;
+       const x=Math.floor(i%n*scale+z*.55*D/span);
+       const y=Math.floor(Math.floor(i/n)*scale+z*.666327*D/span);
+       if(x<0||y<0||x>=D||y>=D)continue;
+       const p=y*D+x;
+       shade[p]=Math.max(shade[p],z);
+       cover[p]=Math.max(cover[p],.42);
+     }
+   }
    let ghost;
    if(spirit){
      const {model,p,y,level}=spirit;
      ghost=model.project(model.models[level],p,side,y,ca,sa,n,span,shade,cover,D,flash);
    }
    ground(n,pass,grave,solo);depth.fill(-1,0,n*n);
+   if(body)for(let i=0;i<n*n;i++){
+     const off=i*4,alpha=body[off+3];
+     if(!alpha)continue;
+     depth[i]=alpha*(4/255)-1;
+     pixels[i]=0xff000000|body[off]|body[off+1]<<8|body[off+2]<<16;
+   }
    if(!solo&&!(grave&&pass==='guard'))raster(faces,n);
    if(ghost)raster(ghost.faces,n,ghost.points,true);
    return pixels.subarray(0,n*n);
