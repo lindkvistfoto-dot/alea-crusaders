@@ -27,7 +27,7 @@ export function measurementButton(toolbar,getEngine){
         const detail=stats.fps?'Måltakt för duellen · '+stats.fps+' bilder/s · '+stats.width+' px':'Duellen är i 2D-läge';
         const magic=stats.magic;
         const level=magic?.failed||magic?.level<0?'2D':['Låg','Mellan','Hög'][magic?.level];
-        if(report.cpu)panel.append(el('p',detail+' vid stopp.'));
+        if(report.cpu)panel.append(el('p',detail+' vid stopp.'+(stats.fps&&stats.backend?' Senaste bild · '+stats.backend:'')));
         if(magic&&(report.webglWorker||magic.failed)){
           panel.append(el('p','WebGL vid stopp · '+level+' · '+magic.changes+' nivåbyten sedan start eller omstart.'));
         }

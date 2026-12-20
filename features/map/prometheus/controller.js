@@ -15,6 +15,7 @@ import {layer,tokens,fitSeal} from './layer.js';
 // operations are best-effort, including the synchronous calls from runtime.
 export function prometheus({view,loadout,mode,onFallback,onHexQuality,createWorker=()=>new Worker(
   new URL('./worker.js',import.meta.url),{type:'module',name:'PROMETHEUS 39'})}){
+  let backend;
   let quality=adaptiveQuality(mode);
   let magicLevel=2,decoration;
   function syncHex(){
@@ -165,6 +166,7 @@ export function prometheus({view,loadout,mode,onFallback,onHexQuality,createWork
     const update=safe(()=>{meter.interrupt();rebind();});
     document.addEventListener('visibilitychange',update,{signal:watchers.signal});
     globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').addEventListener?.('change',update,{signal:watchers.signal});
+    backend=null;
     const current=worker=createWorker();
     current.onerror=()=>{if(current===worker)fail();};
     current.onmessage=safe(({data})=>{
@@ -181,6 +183,7 @@ export function prometheus({view,loadout,mode,onFallback,onHexQuality,createWork
         if(!emerge(view()))restPair(view());
         return;
       }
+      backend=data.backend;
       inFlight=false;buffer=data.buffer;
       if(data.idle)return idle.accept(data);
       if(!playing||playing.id!==data.id)return;
@@ -402,7 +405,7 @@ export function prometheus({view,loadout,mode,onFallback,onHexQuality,createWork
       if(token.isConnected&&!quality.flat)restPair(view());
     });
   }
-  return {impact:safe(clock.impact),loss:safe(clock.loss),travel:safe(travel),eld:magic.eld,flame:magic.flame,configure:safe(configure),stats:()=>({...quality.snapshot(),...idle.stats(),magic:magic.stats()}),
+  return {impact:safe(clock.impact),loss:safe(clock.loss),travel:safe(travel),eld:magic.eld,flame:magic.flame,configure:safe(configure),stats:()=>({...quality.snapshot(),backend,...idle.stats(),magic:magic.stats()}),
     measurement:{start:meter.start,stop:meter.stop,snapshot:meter.snapshot},
     confirmed:safe(()=>{confirmed();if(!quality.flat)magic.sync(true);}),
     redraw:safe(()=>{rebind();if(!quality.flat)magic.sync();}),handles:safe(handles),stop:safe(stop)};
