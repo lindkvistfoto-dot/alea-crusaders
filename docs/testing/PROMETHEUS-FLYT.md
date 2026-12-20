@@ -16,3 +16,19 @@
 - Tiderna överlappar. De visar förfluten tid i millisekunder och säger inget säkert om processorns procentbelastning, fysisk skärmpresentation eller nätverkstid. Tabellen visar de senaste 300 värdena per rad. P95 är värdet vid den 95:e percentilen. Jämför med median och max för att hitta enstaka hack.
 
 Mätningen gör inga nätverksanrop och lagrar inga person- eller stridsuppgifter. Under ett prov kan den som felsöker även läsa `window.aleaPrometheus.measurement.snapshot()` i stridsramen. Ny mätning nollställer statistiken.
+
+## Adaptiv grafik i Bystrid
+
+**Figurer → Auto** arbetar separat på varje spelare och SL:s enhet. Anpassningen fortsätter när **Mät flyt** är avstängd. Mätknappen aktiverar den lokala rapporten och eventuella GPU-frågor. Inget skickas till övriga klienter.
+
+- En duell börjar med målet 30 bilder/s. Vid full detalj kan nästa rörelse sikta på 60 om 20 bildintervall i följd visar tillräcklig marginal i såväl arbetstråd som webbläsare. Vid återkommande missar återgår målet till 30. Mellan och Sparläge har kvar sina tak på 30 respektive 20.
+- Lyra, Evalin och Eldsalamandern delar en WebGL-arbetstråd. Aktiva rörelser och magiförberedelser får företräde. Vilande figurer utanför synfältet pausar om webbläsaren kan observera kartfigurerna. En tung figurtyp kan sänka den gemensamma nivån även om andra ritas snabbt. Efter minst fem sekunder och 30 lätta prover i följd kan nivån höjas ett steg i vila. En figur som visas i 2D efter ett fel behöver **Prova 3D igen**.
+- **WebGL · bildintervall** avser två uppdateringar av samma figur i samma aktiva rörelse eller förberedelse. Rapporten jämför varje intervall med figurens dåvarande måltakt. Nivån som visas vid stopp är den gemensamma WebGL-nivån. En enskild bild kan ha lägre detalj när flera är aktiva.
+- För Eld i PixiJS är upplösningen per axel 100, 75 eller 50 procent av ordinarie upplösning, beroende på kartans lokala nivå. Banan, räckvidden, kartans ljuskällor och tiderna för träff påverkas inte.
+
+### Spelprov med två klienter
+
+1. Välj Auto hos SL och Sparläge hos spelaren. Använd samma zoom och kontrollera att lägena förblir olika. Låt Astrid anfalla skelettvakten flera gånger, även mot parering. Kontrollera en träffsignal per avgjort slag.
+2. Låt Lyra förbereda eld med Evalin och flera elementarer i närheten. Panorera bort från en vilande figur och tillbaka. Byt grafikläge när elden är på väg och kontrollera att träffpunkten ligger kvar. Jämför bildintervall och långa intervall före och efter bytet.
+3. Prova vid tillfällig belastning. Kontrollera att nivån kan återhämta sig i vila. Om WebGL faller tillbaka till 2D ska kartfigurerna gå att välja och en pågående duell fortsätta även vid **Prova 3D igen**.
+4. Välj 2D mitt under en rörelse. Kontrollera att de ordinarie figurerna syns och att återgång till Auto inte spelar samma handling igen.
