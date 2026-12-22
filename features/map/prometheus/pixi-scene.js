@@ -124,7 +124,9 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false}
     closed=true;
     try{timer?.destroy();structure?.destroy();cast?.destroy();}
     finally{
-      try{if(app.renderer)app.destroy(true,{children:true});}
+      // The map's lighting application shares Pixi's batch pool. Boolean
+      // true would release global resources used by its next camera frame.
+      try{if(app.renderer)app.destroy({removeView:true,releaseGlobalResources:false},{children:true});}
       finally{gpu?.device.destroy();}
     }
   }

@@ -1,3 +1,5 @@
+import {Application} from 'pixi.js';
+import {createScene} from '../features/map/prometheus/pixi-scene.js';
 import {expect,it,vi} from 'vitest';
 import {roomStage,autoRoom} from '../features/map/prometheus/room-stage.js';
 import {createRoomSource} from '../features/map/prometheus/room-source.js';
@@ -99,4 +101,16 @@ it('only defers the initial software scene and respects an explicit 3D choice',(
   expect(autoRoom({software:true},{explicit:true})).toBe(true);
   expect(autoRoom({software:false},{explicit:false})).toBe(true);
   expect(autoRoom({software:false},{explicit:true})).toBe(true);
+});
+
+it('releases the scene without purging the active lighting renderer on setup failure',async()=>{
+  const init=vi.spyOn(Application.prototype,'init').mockImplementationOnce(async function(){
+    this.renderer={};
+    throw Error('device lost');
+  });
+  const destroy=vi.spyOn(Application.prototype,'destroy').mockImplementationOnce(()=>{});
+  try{
+    await expect(createScene(options('webgl'))).rejects.toThrow('device lost');
+    expect(destroy).toHaveBeenCalledWith({removeView:true,releaseGlobalResources:false},{children:true});
+  }finally{init.mockRestore();destroy.mockRestore();}
 });
