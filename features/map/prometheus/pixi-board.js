@@ -36,7 +36,7 @@ function spot(map,id,model,visual,planning=false){
 
 // Projection authority stays with the current SVG, including zoom, scrolling
 // and letterboxing. Pad for the longest weapon arc, then cap the backing store.
-export function viewport(items,profile){
+export function viewport(items,profile,limit=Infinity){
   const r=items[0].r;
   let left=Infinity,top=Infinity,right=-Infinity,bottom=-Infinity;
   for(const p of items){
@@ -45,7 +45,7 @@ export function viewport(items,profile){
     top=Math.min(top,p.y-margin);bottom=Math.max(bottom,p.y+margin);
   }
   const width=right-left,height=bottom-top;
-  const scale=Math.min(profile.density/r,profile.limit/Math.max(width,height));
+  const scale=Math.min(profile.density/r,Math.min(limit,profile.limit)/Math.max(width,height));
   return {r,x:left,y:top,width,height,cx:(left+right)/2,cy:(top+bottom)/2,
     w:Math.max(1,Math.round(width*scale)),h:Math.max(1,Math.round(height*scale))};
 }
@@ -295,7 +295,7 @@ export function pixiBoard({view,mode,loadout,soloKit,magic,clock,meter,onFallbac
       const camera=items.length||!['duel','portrait'].includes(mode)?mode:'map';
       const rect=transition.frame(framing(map,anchors,profile,cameraMode(camera,profile),
         cue?.row?.combatant_id||s.focus||s.fight.active_actor_id,cue?.victim,s.yaw,
-        {scale:s.filmScale,limit:scene.limit})||viewport(anchors,profile),now,s.planning||!s.motion);
+        {scale:s.filmScale,limit:scene.limit})||viewport(anchors,profile,scene.limit),now,s.planning||!s.motion);
       rect.room=room;
       rect.projectGround=s.root?.prometheusGround;
       rect.film=profile.shadows==='ultra'&&!rect.projectGround;

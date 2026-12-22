@@ -40,9 +40,21 @@ function softwareDevice(renderer){
 // their skeletons and the presence/absence of a shield are per combatant.
 export function sceneModels(view,signal,profile){
   let guards,hero,closed=false;
+  // Retain the renderer's model (or an in-flight load) when a room changes
+  // combatant IDs. No poses, identifiers or other game state in the pool.
+  const available=[];
+  function dispose(slot){
+    if(slot.actor)slot.actor.destroy();
+    else slot.pending.then(actor=>actor.destroy(),()=>{});
+  }
   const actors=new Map();
   async function load(model){
     if(model==='astrid'){
+      if(profile.astridMax){
+        const {createMax}=await import('./astrid-max.js');
+        signal.throwIfAborted();
+        return createMax(profile,signal);
+      }
       hero??=unpack(profile.shadows?new URL('./astrid-86-film.bin',import.meta.url):
         new URL('./astrid-86.bin',import.meta.url),signal);
       const bytes=await hero;
@@ -60,10 +72,16 @@ export function sceneModels(view,signal,profile){
   }
   function remove(entry){
     actors.delete(entry.id);
-    if(entry.actor){
-      view.root.removeChild(entry.actor.node);
-      entry.actor.destroy();
-    }
+    const {actor,slot}=entry;
+    if(actor)view.root.removeChild(actor.node);
+    if(slot){
+      if(closed||entry.error)return dispose(slot);
+      if(actor){
+        actor.node.visible=false;
+        actor.pulse?.update({});
+      }
+      available.push(slot);
+    }else actor?.destroy();
   }
   function update(items,rect,sample){
     const ids=new Map(items.map(p=>[p.id,p.model]));
@@ -73,10 +91,15 @@ export function sceneModels(view,signal,profile){
       const {id,model}=p;
       let entry=actors.get(id);
       if(!entry){
-        entry={id,model};
+        const slot=model==='astrid'&&profile.astridMax?(available.pop()||{pending:load(model)}):null;
+        entry={id,model,slot};
         actors.set(id,entry);
-        load(model).then(actor=>{
-          if(closed||actors.get(id)!==entry||signal.aborted)return actor.destroy();
+        (slot?.pending||load(model)).then(actor=>{
+          if(closed||actors.get(id)!==entry||signal.aborted){
+            if(!slot)actor.destroy();
+            return;
+          }
+          if(slot)slot.actor=actor;
           entry.actor=actor;
           view.root.addChild(actor.node);
           actor.node.visible=false;
@@ -111,6 +134,7 @@ export function sceneModels(view,signal,profile){
   function destroy(){
     closed=true;
     for(const entry of actors.values())remove(entry);
+    for(const slot of available.splice(0))dispose(slot);
     guards?.then(factory=>factory.destroy(),()=>{});
   }
   return {update,destroy};
