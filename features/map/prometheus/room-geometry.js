@@ -1,0 +1,171 @@
+import {Container3D} from '@pixi/3d';
+import {masonry,doorway,leaf,furnishing} from './room-mesh.js';
+
+const defaults={
+  table:[1.55,.86,.75],chair:[.5,.51,.98],chest:[.85,.56,.67],crate:[.64,.64,.72],
+  barrel:[.61,.61,.8],column:[.71,.71,2.34],bed:[.96,1.88,.86]
+};
+const dimension=(value,r,fallback)=>value>0&&Number.isFinite(value/r)?value/r:fallback;
+const valid=p=>Array.isArray(p)&&Number.isFinite(p[0])&&Number.isFinite(p[1]);
+const dispose=node=>node.destroy({children:true,geometry:true,material:true});
+
+// The actor-to-camera segment ends above a wall once it has risen past the
+// coping. In a perspective duel each character sees a different ray. Test in
+// local wall coordinates so turning to look down a corridor works as well.
+function obscures(piece,actors){
+  const {x,z,halfX,halfZ,cos,sin,height}=piece;
+  for(const a of actors){
+    if(a.lift>=height)continue;
+    const dx=a.x-x,dz=a.z-z;
+    let lo=0,hi=Math.min(height-a.lift,a.reach);
+    const inside=(origin,velocity,extent)=>{
+      const edge=extent+.39;
+      if(Math.abs(velocity)<1e-8)return Math.abs(origin)<=edge;
+      const a=(-edge-origin)/velocity,b=(edge-origin)/velocity;
+      lo=Math.max(lo,Math.min(a,b));hi=Math.min(hi,Math.max(a,b));
+      return hi>=lo;
+    };
+    if(inside(dx*cos+dz*sin,a.vx*cos+a.vz*sin,halfX)&&
+       inside(dz*cos-dx*sin,a.vz*cos-a.vx*sin,halfZ))return true;
+  }
+  return false;
+}
+
+function eyeRays({cam,cx,cy,r},items){
+  const rays=[];
+  for(const p of items){
+    if(p.shown===false)continue;
+    const x=(p.x+(p.dx||0))/r,z=(p.y+(p.dy||0))/r,lift=p.lift||0;
+    const reach=cam.ortho?Infinity:cam.D*cam.s+cam.mid-lift;
+    const vx=cam.ortho?cam.tx*cam.c/cam.s:(cx/r+cam.D*cam.tx*cam.c-x)/reach;
+    const vz=cam.ortho?cam.tz*cam.c/cam.s:(cy/r+cam.D*cam.tz*cam.c-z)/reach;
+    if(reach>0&&Number.isFinite(vx+vz))rays.push({x,z,vx,vz,lift,reach});
+  }
+  return rays;
+}
+
+function span(edge,r){
+  if(!valid(edge?.a)||!valid(edge.b))return;
+  const [x,z]=edge.a,dx=edge.b[0]-x,dz=edge.b[1]-z;
+  const w=Math.hypot(dx,dz)/r;
+  if(w>.04&&w<1e4)return {x:x/r,z:z/r,w,angle:Math.atan2(dz,dx)};
+}
+
+// The source already removed secret, unexplored and hidden features and cut
+// wall segments at authorised door openings. Never consult the campaign here.
+function assemble(room,r,add){
+  for(const wall of room.walls||[]){
+    const data=span(wall,r);
+    if(!data)continue;
+    const {x,z,w,angle}=data,wood=wall.material==='wood';
+    const d=dimension(wall.thickness,r,wood?.18:.34);
+    const h=dimension(wall.height,r,wood?2.08:2.33);
+    // Cut away only a nearby bay, not the entire corridor.
+    const n=Math.ceil(w/2.95),length=w/n;
+    for(let i=0;i<n;i++){
+      const centre=(i+.5)*length;
+      const px=x+Math.cos(angle)*centre,pz=z+Math.sin(angle)*centre;
+      const seed=Math.abs(Math.floor(px*19+pz*57))%7;
+      add(wood?'plank':'stone',px,pz,angle,length,h,d,()=>masonry(length,h,d,wood,seed));
+    }
+  }
+  for(const door of room.doors||[]){
+    const data=span(door,r);
+    if(!data||data.w<.15)continue;
+    const {x,z,w,angle}=data,h=dimension(door.height,r,1.99);
+    const material=door.material==='iron'||door.material==='stone'?door.material:'oak';
+    const dx=Math.cos(angle),dz=Math.sin(angle),post=Math.min(.135,w*.085);
+    const swing=door.open?(Number.isFinite(door.swing)?door.swing:Math.PI/2):0;
+    const width=(w-2*post)/(door.double?2:1);
+    add('jamb',x+dx*w/2,z+dz*w/2,angle,w,h,.235,()=>doorway(w,h,.235));
+    for(const side of door.double?[1,-1]:[1]){
+      const heading=angle+(side<0?Math.PI:0)+side*swing;
+      const along=side<0?w-post:post;
+      const px=x+dx*along+Math.cos(heading)*width/2;
+      const pz=z+dz*along+Math.sin(heading)*width/2;
+      add('leaf-'+material,px,pz,heading,width,h,.15,()=>{
+        const pivot=new Container3D(),panel=leaf(width,h-.08,material);
+        panel.position.set(-width*.5,.035,0);
+        pivot.addChild(panel);
+        return pivot;
+      });
+    }
+  }
+  for(const prop of room.props||[]){
+    if(!prop||!Object.hasOwn(defaults,prop.kind)||!Number.isFinite(prop.x+prop.y))continue;
+    const [width,depth,h]=defaults[prop.kind],kind=prop.kind;
+    const w=dimension(prop.width,r,width),d=dimension(prop.depth,r,depth);
+    const high=kind==='barrel'?Math.min(w,d)*1.25+.04:kind==='chest'?Math.min(.82,d*.82)+.21:h;
+    const angle=Number.isFinite(prop.angle)?prop.angle:0;
+    add(kind,prop.x/r,prop.y/r,angle,w,high,d,()=>furnishing(kind,w,d));
+  }
+}
+
+// Include shadow casters just outside the image. Compare in homogeneous
+// coordinates so a wall crossing the portrait horizon is not discarded.
+function inView(part,cam,x,z,radius){
+  if(!(cam.cw>0&&cam.ch>0&&Number.isFinite(cam.mid)))return true;
+  const u=x*cam.tz-z*cam.tx,v=x*cam.tx+z*cam.tz,mid=cam.mid-part.height*.5;
+  const d=cam.ortho?1:cam.D+mid*cam.s-v*cam.c;
+  const unit=cam.ortho?cam.k:cam.F;
+  const radius3=Math.hypot(radius,part.height*.5)+2.5;
+  if(!cam.ortho&&d+radius3<0)return false;
+  const maxDepth=cam.ortho?1:d+radius3;
+  return Math.abs(u)<=cam.cw*.5*maxDepth/unit+radius3&&
+    Math.abs(v*cam.s+mid*cam.c)<=cam.ch*.5*maxDepth/unit+radius3;
+}
+
+export function roomGeometry(view){
+  let group,room,radius,closed=false;
+  let pieces=new Map();
+  function rebuild(next,r){
+    const keep=new Map();
+    function add(kind,x,z,angle,w,h,d,build){
+      const key=[kind,x,z,angle,w,h,d].join('/');
+      if(keep.has(key))return;
+      let part=pieces.get(key);
+      if(!part){
+        const node=build();
+        node.position.set(x,0,z);
+        // Positive map angles turn clockwise in X/Z, the inverse of Pixi yaw.
+        node.rotation.y=-angle;
+        group??=view.root.addChild(new Container3D());
+        group.addChild(node);
+        part={node,x,z,cos:Math.cos(angle),sin:Math.sin(angle),halfX:w/2,halfZ:d/2,height:h};
+      }
+      keep.set(key,part);
+    }
+    if(next)assemble(next,r,add);
+    for(const [key,part] of pieces)if(!keep.has(key))dispose(part.node);
+    pieces=keep;room=next;radius=r;
+    if(!pieces.size&&group){dispose(group);group=null;}
+  }
+  function update(rect,items=[]){
+    if(closed)return;
+    rect.roomBounds=undefined;
+    const {r,cx,cy,cam}=rect;
+    const next=cam&&Number.isFinite(r)&&r>0?rect.room:null;
+    if(next!==room||radius!==r)rebuild(next,r);
+    if(!group)return;
+    group.position.set(-cx/r,0,-cy/r);
+    const actors=eyeRays(rect,items);
+    let left=Infinity,top=Infinity,right=-Infinity,bottom=-Infinity,high=0;
+    for(const part of pieces.values()){
+      const {x,z,node}=part,reach=Math.hypot(part.halfX,part.halfZ)+.08;
+      node.visible=inView(part,cam,x-cx/r,z-cy/r,reach);
+      if(!node.visible)continue;
+      node.scale.y=obscures(part,actors)?Math.min(1,.12/part.height):1;
+      left=Math.min(left,x-reach);top=Math.min(top,z-reach);
+      right=Math.max(right,x+reach);bottom=Math.max(bottom,z+reach);
+      high=Math.max(high,part.height*node.scale.y);
+    }
+    if(high)rect.roomBounds={left,top,right,bottom,high};
+  }
+  function destroy(){
+    if(closed)return;
+    closed=true;
+    if(group)dispose(group);
+    pieces.clear();group=room=null;
+  }
+  return {update,destroy};
+}

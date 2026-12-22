@@ -85,9 +85,12 @@ export function screenPoint(cam,bounds,clientX,clientY,ratio=1){
   const {cx,cy,r,cw,ch}=cam;
   let lens=cam;
   if(ratio>0&&ratio!==1&&!cam.near){
-    const span=cam.D*ch/cam.F/ratio;
+    // A pinch cancels an angle transition. Anchor the first sample in
+    // the displayed frame, then solve the zoom on its destination lens.
+    const base=cam.zoomTarget||cam;
+    const span=base.D*ch/base.F/ratio;
     const D=Math.max(17.2,span*1.95);
-    lens={...cam,D,F:D*ch/span,k:cam.k*ratio};
+    lens={...base,D,F:D*ch/span,k:base.k*ratio};
   }
   const [x,y]=unproject(lens,(clientX-bounds.left)*cw/bounds.width,(clientY-bounds.top)*ch/bounds.height);
   return {x:cx+r*x,y:cy+r*y};
@@ -144,7 +147,7 @@ export function perspectiveLayer(map,canvas,projectGround){
     projectGround?.(matrix,matrixValues);
     applyMask(holder,mask,cam);
     // Classic controls use 'fight' for free navigation, regardless of tilt.
-    map.prometheusProjection={mode:cam.near?cam.mode:'fight',camera:cam.mode,point:(x,y,ratio=1)=>{
+    map.prometheusProjection={mode:cam.near?(cam.face?'portrait':'duel'):'fight',camera:cam.mode,point:(x,y,ratio=1)=>{
       const box=map.viewBox.baseVal;
       const lens=current.near||!box.width?current:{...current,cx:box.x+box.width/2,cy:box.y+box.height/2};
       return screenPoint(lens,holder.getBoundingClientRect(),x,y,ratio*current.viewWidth/box.width);

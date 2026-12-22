@@ -108,5 +108,5 @@ export function installOpening(context,rpc,reloadTerrain){
  function obscures(a,b,g){
   return rows.length&&g&&doorBetween(rows,pos(g,a),pos(g,b));
  }
- return {sync,select,choose,selected,chooser,refresh,refreshDoors,verify,reload,obscures};
+ return {sync,select,choose,selected,chooser,refresh,refreshDoors,verify,reload,obscures,roomOpenings:()=>error?[]:rows};
 }

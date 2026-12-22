@@ -1,3 +1,4 @@
+import {lampFrame} from './room-light.js';
 import {environment} from './pixi-environment.js';
 import {SpotLight,DirectionalLight, PointLight, PlaneGeometry, Box, Material3D, Mesh3D} from '@pixi/3d';
 
@@ -65,9 +66,9 @@ export function emission(p,rect){
 
 // Clip the directional map to the actors in reach of the view. Snap the
 // bounds in map metres, so panning doesn't move the grid under their feet.
-function fitShadows(bounds,plane,items,{cam,cx,cy,r}){
+function fitShadows(bounds,plane,items,{cam,cx,cy,r,roomBounds}){
  const x0=cx/r,z0=cy/r/(cam?1:mapTilt);
- let left=Infinity,top=Infinity,right=-Infinity,bottom=-Infinity,high=3;
+ let {left=Infinity,top=Infinity,right=-Infinity,bottom=-Infinity,high=3}=roomBounds||{};
  for(const p of items){
    if(!p.shown)continue;
    const x=p.x/r,z=p.y/r/(cam?1:mapTilt);
@@ -114,7 +115,7 @@ export function lighting(view,quality='ultra'){
  });
  plane.rotation.x=-Math.PI*.5;view.root.addChild(plane);
  const hitLight=view.root.addChild(new PointLight({color:0xffaf55,range:1.48,radius:.21,intensity:0}));
- const pool=[];
+ const pool=[],fixtures=[];
  let phase;
  return (now,items,rect)=>{
    const next=environment(rect.timeOfDay);
@@ -150,6 +151,15 @@ export function lighting(view,quality='ultra'){
      slot++;
    }
    while(slot<pool.length)pool[slot++].visible=false;
+   let n=0;
+   if(cinema)for(const lamp of rect.room?.lamps||[]){
+     const local=lampFrame(lamp,rect,now);
+     const spot=fixtures[n++]??=view.root.addChild(new PointLight({radius:.26}));
+     spot.position.set(local.x,local.y,local.z);
+     spot.color=local.color;spot.range=local.range;spot.intensity=local.power;
+     spot.visible=true;
+   }
+   while(n<fixtures.length)fixtures[n++].visible=false;
    const hit=items.find(p=>p.shown&&p.target&&p.kind!=='miss');
    hitLight.visible=false;
    if(!cinema||!hit)return;

@@ -1,5 +1,7 @@
 // Loaded on demand by the DEV board. No game state, selectors or network
 // requests for campaign data belong in the renderer.
+import {roomGeometry} from './room-geometry.js';
+import {hasRoom} from './room-stage.js';
 import {Application,RendererType} from 'pixi.js';
 import {View3D} from '@pixi/3d';
 import {unpack} from './magic-data.js';
@@ -116,13 +118,15 @@ export function sceneModels(view,signal,profile){
 
 export async function createScene({profile,signal,backend,lost,waitForAll=false}){
   const app=new Application();
-  let cast,gpu,timer,closed=false;
+  let cast,gpu,timer,structure,closed=false;
   function destroy(){
     if(closed)return;
     closed=true;
-    try{timer?.destroy();cast?.destroy();}
+    try{timer?.destroy();structure?.destroy();cast?.destroy();}
     finally{
-      try{if(app.renderer)app.destroy(true,{children:true});}
+      // The map's lighting application shares Pixi's batch pool. Boolean
+      // true would release global resources used by its next camera frame.
+      try{if(app.renderer)app.destroy({removeView:true,releaseGlobalResources:false},{children:true});}
       finally{gpu?.device.destroy();}
     }
   }
@@ -169,7 +173,9 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false}
       if(sample)Object.assign(sample,{software,camera:rect.cam?.mode||'map',triangles:0,drawn:0});
       const ready=cast.update(items,rect,sample);
       if(waitForAll&&ready.length!==items.length)return [];
-      if(!ready.length)return ready;
+      if(!ready.length&&!hasRoom(rect.room)){structure?.update({});return ready;}
+      if(hasRoom(rect.room))structure??=roomGeometry(view);
+      structure?.update(rect,ready);
       const {w,h,width,r}=rect;
       if(canvas.width!==w||canvas.height!==h){
         if(sample)sample.resize=true;
@@ -178,7 +184,7 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false}
       if(rect.cam){
         const {D,s,c,mid,tx,tz,fov}=rect.cam;
         if(rect.cam.ortho)view.camera.useOrthographic(width/r/2,.02,Math.max(45,D*3));
-        else view.camera.usePerspective(fov,.12,Math.max(45,D*3));
+        else view.camera.usePerspective(fov,rect.cam.clipNear??.12,Math.max(45,D*3));
         view.camera.position.set(D*tx*c,mid+D*s,D*tz*c);
         view.camera.lookAt({x:0,y:mid,z:0});
       }else{
@@ -201,6 +207,6 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false}
       }
       return ready;
     }
-    return {canvas,draw,limit,empty:()=>cast.update([]),destroy,name:device?'WebGPU':'WebGL2'};
+    return {canvas,draw,limit,software,empty:()=>{cast.update([]);structure?.update({});},destroy,name:device?'WebGPU':'WebGL2'};
   }catch(error){destroy();throw error;}
 }

@@ -25,14 +25,14 @@ export function figureSettings(toolbar,apply,getEngine){
   const group=document.createElement('div');
   group.className='prometheus-controls';
   toolbar.append(group);
-  let mode='film3d';
-  try{const saved=window.localStorage.getItem(key);if(saved)mode=validMode(saved);}catch{}
+  let mode='film3d',explicit=false;
+  try{const saved=window.localStorage.getItem(key);if(saved){mode=validMode(saved);explicit=mode===saved;}}catch{}
   const label=document.createElement('label'),select=document.createElement('select');
   const status=document.createElement('span'),retry=document.createElement('button');
   retry.type='button';
   retry.className='btn';
   retry.textContent='Prova 3D igen';
-  retry.addEventListener('click',()=>apply(mode));
+  retry.addEventListener('click',()=>{explicit=true;apply(mode);});
   select.id='prometheusQuality';
   select.title='3D delar en scen för synliga figurer. Realism och Film lägger till skuggor. Auto anpassar detalj och bildtakt på den här enheten. Mellan begränsar detaljnivån. Sparläge pausar vilorörelser. 2D visar kartans vanliga figurer.';
   setHexLevel(document.documentElement,presets[mode].max);
@@ -128,6 +128,10 @@ export function figureSettings(toolbar,apply,getEngine){
     status.hidden=!reason;
     if(reason)status.after(retry);
     else retry.remove();
+    if(reason==='software'){
+      status.textContent='2D · mjukvarurendering';
+      return;
+    }
     if(reason==='pixi'){
       status.textContent='3D · reservläge';
       return;
@@ -140,7 +144,7 @@ export function figureSettings(toolbar,apply,getEngine){
   }
   select.addEventListener('change',()=>{
     endMeasurement();
-    mode=validMode(select.value);
+    explicit=true;mode=validMode(select.value);
     try{window.localStorage.setItem(key,mode);}catch{}
     setHexLevel(document.documentElement,presets[mode].max);
     options();fallback(null);
@@ -166,7 +170,7 @@ export function figureSettings(toolbar,apply,getEngine){
     if(body&&!restore)restore=dockFigures(group,toolbar,body);
     updateOrbit();
   }
-  return {get mode(){return mode;},get camera(){return camera.value;},
+  return {get explicit(){return explicit;},get mode(){return mode;},get camera(){return camera.value;},
     get yaw(){return enabled()?angle*Math.PI/180:0;},
     get filmScale(){return mode==='film3d'?Number(resolution.value):0;},
     present(reset){fit=reset;updateOrbit();},
