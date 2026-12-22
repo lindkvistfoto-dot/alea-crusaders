@@ -4,10 +4,14 @@ import {prometheus} from '../features/map/prometheus/controller.js';
 import {frameMeter} from '../features/map/prometheus/frame-meter.js';
 import {KICK_FRAMES} from '../features/map/prometheus/coin.js';
 
+// Keep one module binding. Replacing the mock factory across dynamic
+// imports can race the previous unmock when the suite runs in parallel.
+const device=vi.hoisted(()=>vi.fn());
+vi.mock('../features/map/prometheus/duel-gpu.js',()=>({createDuelGPU:device}));
 afterEach(()=>{
   vi.useRealTimers();
   vi.unstubAllGlobals();
-  vi.doUnmock('../features/map/prometheus/duel-gpu.js');
+  device.mockReset();
   vi.resetModules();
 });
 const bitmap=()=>({width:736,height:736,close:vi.fn()});
@@ -49,7 +53,7 @@ it('releases stale bitmaps even after switching to 2D and for discarded idle and
 });
 
 async function setupGPU(createDuelGPU){
-  vi.doMock('../features/map/prometheus/duel-gpu.js',()=>({createDuelGPU}));
+  device.mockImplementation(createDuelGPU);
   vi.stubGlobal('fetch',async()=>new Response(readFileSync('features/map/prometheus/astrid-05.bin')));
   const replies=[];
   const scope={postMessage:(data,transfers)=>replies.push({data,transfers})};
@@ -139,4 +143,15 @@ it('rejects a stalled GPU before queuing more poses and falls back to CPU',async
   expect(replies[0].data).toMatchObject({gpuReady:false,gpuReason:'gpu-slow'});
   await send(frame);
   expect(replies[1].data.backend).toBe('CPU');
+},20000);
+
+it('keeps special poses available without a second GPU model when Pixi owns the board',async()=>{
+  const create=vi.fn();
+  const {send,replies}=await setupGPU(create);
+  await send({...warm,shared:true});
+  expect(create).not.toHaveBeenCalled();
+  expect(replies[0].data.rest['right-shield']).toHaveLength(6);
+  await send(frame);
+  expect(replies[1].data.backend).toBe('CPU');
+  expect(replies[1].data.buffer.byteLength).toBe(368*368*4);
 },20000);
