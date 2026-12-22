@@ -133,7 +133,9 @@ window.combatAttackResultHtml=function(action){
         :'')+
       window.combatFumbleResultHtml(result)+
       window.combatParryResultHtml(result)+
-      window.combatDamageResultHtml(result.damage)+
+      window.combatDamageResultHtml(result.damage,false,
+        result.damage?.kp_before!=null&&result.damage?.kp_after!=null&&
+        window.combatResultMayShowKp?.(action.target_combatant_id)===true)+
     '</div>'+
     window.combatHitLocationCameraHtml(result.hit_location)+
   '</div>';

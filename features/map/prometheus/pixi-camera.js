@@ -1,21 +1,27 @@
+import {applyMask} from './scene-mask.js';
+import {outputSize} from './scene-output.js';
 // The same camera projects Pixi vertices and the live, visibility-filtered
 // SVG ground. No map clone, second campaign read or duplicate click handler.
-export const cameras={map:'Karta · 80°',fight:'Strid · 43°',duel:'Duell',portrait:'Porträtt'};
-export const cameraMode=(value,profile)=>Object.hasOwn(cameras,value)?value:profile?.shadows?'fight':'map';
+export const cameras={map:'Karta · 80°',fight:'Strid · 43°',low:'Låg · 35°',duel:'Duell',portrait:'Porträtt'};
+export const cameraMode=value=>Object.hasOwn(cameras,value)?value:'map';
 
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
-export function framing(map,items,profile,mode,focus,opponent){
+export function framing(map,items,profile,mode,focus,opponent,rotation=0,output){
   const box=map.viewBox?.baseVal;
   const cw=map.clientWidth,ch=map.clientHeight;
-  if(mode==='map'||!box?.width||!box.height||!cw||!ch)return;
+  if(!items.length||!box?.width||!box.height||!cw||!ch)return;
   const r=items[0].r;
   const scale=Math.min(cw/box.width,ch/box.height);
   const a=items.find(p=>p.id===focus)||items.find(p=>p.model==='astrid')||items[0];
   const rivals=items.filter(p=>p!==a&&['guard','grave'].includes(p.model)!==['guard','grave'].includes(a.model));
-  const b=items.find(p=>p.id===opponent&&p!==a)||rivals.sort((l,h)=>distance(a,l)-distance(a,h))[0];
-  const face=mode==='portrait',near=face||mode==='duel';
+  const b=items.find(p=>p.id===(opponent??a.partnerId)&&p!==a)||rivals.sort((l,h)=>distance(a,l)-distance(a,h))[0];
+  const ortho=mode==='map',face=mode==='portrait',near=face||mode==='duel';
   let cx=box.x+box.width/2,cy=box.y+box.height/2,mid=.65;
-  let span=ch/(scale*r)*.91,yaw=0,tilt=43;
+  // Orbit the viewBox centre. The floor homography, markers and inverse
+  // pointer ray all consume the same camera basis as the character pass.
+  let span=ch/(scale*r)*(ortho?1:.91),yaw=Number.isFinite(rotation)?rotation:0;
+  let tilt=ortho?80:mode==='low'?35:43;
+  if(ortho)mid=0;
   if(near){
     const tall=a.model==='grave'||!face&&b?.model==='grave';
     cx=face||!b?a.x:(a.x+b.x)/2;
@@ -29,27 +35,26 @@ export function framing(map,items,profile,mode,focus,opponent){
     // Look a little across the weapon shoulder. Keep the opposite
     // combatant out of the eye line in close-ups.
     yaw=face?(a.angle||0)+.29:b?Math.atan2(b.x-a.x,b.y-a.y)-Math.PI/2:0;
-    tilt=face?8:26;
+    tilt=face?8:profile.shadows==='ultra'?23:26;
   }
   const pitch=tilt*Math.PI/180,s=Math.sin(pitch),c=Math.cos(pitch);
   const tx=Math.sin(yaw),tz=Math.cos(yaw);
   const D=Math.max(face?4.1:near?7.8:17.2,span*1.95),F=D*ch/span;
-  const cap=Math.min(profile.limit/Math.max(cw,ch),Math.sqrt(8294400/(cw*ch)));
-  const density=Math.min(cap,profile.shadows==='ultra'?2.5:profile.shadows?2:profile.fps===30?1:1.5);
-  const w=Math.max(1,Math.round(cw*density)),h=Math.max(1,Math.round(ch*density));
+  const {w,h,constrained}=outputSize(cw,ch,profile,output);
   const px=cw/2+(cx-box.x-box.width/2)*scale,py=ch/2+(cy-box.y-box.height/2)*scale;
   const k=scale*r;
-  const cam={mode,near,face,viewWidth:box.width,cx,cy,r,focus:a.id,target:b?.id,cw,ch,D,mid,tx,tz,s,c,F,k,px,py,
+  const cam={mode,ortho,near,face,viewWidth:box.width,cx,cy,r,focus:a.id,target:b?.id,cw,ch,D,mid,tx,tz,s,c,F,k,px,py,
     fov:360/Math.PI*Math.atan(span/(2*D))};
-  return {r,cx,cy,w,h,width:span*r*cw/ch,height:span*r,cam};
+  return {r,cx,cy,w,h,constrained,width:span*r*cw/ch,height:span*r,cam};
 }
 
 // CSS column-major homography. Keep a nonzero third basis vector so the
 // browser can invert the plane for native SVG hit testing, including touch.
-export function groundMatrix({cw,ch,D,mid,tx,tz,s,c,F,k,px,py}){
+export function groundMatrix({ortho,cw,ch,D,mid,tx,tz,s,c,F,k,px,py}){
   const z=D+mid*s;
   const row=(x,y,d)=>{
     const u=(x*tz-y*tx)/k,v=(x*tx+y*tz)/k;
+    if(ortho)return [cw*.5*d+k*u,ch*.5*d+k*v*s,0,d];
     const depth=d*z-v*c;
     return [(cw*.5*depth+F*u)/D,(ch*.5*depth+F*(s*v+d*mid*c))/D,0,depth/D];
   };
@@ -58,6 +63,7 @@ export function groundMatrix({cw,ch,D,mid,tx,tz,s,c,F,k,px,py}){
 
 export function project(cam,x,y,z){
   const {cw,ch,mid,s,c,D,F,tx,tz}=cam;
+  if(cam.ortho)return [cw/2+cam.k*(x*tz-z*tx),ch/2+cam.k*((x*tx+z*tz)*s-y*c)];
   const v=x*tx+z*tz,depth=Math.max(.01,D+(mid-y)*s-v*c);
   return [cw/2+F*(x*tz-z*tx)/depth,ch/2+F*((mid-y)*c+v*s)/depth];
 }
@@ -65,6 +71,10 @@ export function project(cam,x,y,z){
 // Invert the camera ray at ground height in units of one hex radius.
 export function unproject(cam,px,py){
   const {cw,ch,F,s,c,D,mid,tx,tz}=cam;
+  if(cam.ortho){
+    const u=(px-cw/2)/cam.k,v=(py-ch/2)/(cam.k*s);
+    return [v*tx+u*tz,v*tz-u*tx];
+  }
   const h=(py-ch/2)/F;
   const v=(h*(D+mid*s)-mid*c)/(s+h*c);
   const u=(px-cw/2)*(D+mid*s-v*c)/F;
@@ -77,7 +87,7 @@ export function screenPoint(cam,bounds,clientX,clientY,ratio=1){
   if(ratio>0&&ratio!==1&&!cam.near){
     const span=cam.D*ch/cam.F/ratio;
     const D=Math.max(17.2,span*1.95);
-    lens={...cam,D,F:D*ch/span};
+    lens={...cam,D,F:D*ch/span,k:cam.k*ratio};
   }
   const [x,y]=unproject(lens,(clientX-bounds.left)*cw/bounds.width,(clientY-bounds.top)*ch/bounds.height);
   return {x:cx+r*x,y:cy+r*y};
@@ -85,7 +95,7 @@ export function screenPoint(cam,bounds,clientX,clientY,ratio=1){
 
 // The canvas remains a sibling so the floor's perspective is never applied
 // twice. The original ground owns its zoom and all keyboard/pointer handlers.
-export function perspectiveLayer(map,canvas){
+export function perspectiveLayer(map,canvas,projectGround){
   const parent=map.parentElement,doc=map.ownerDocument;
   const holder=doc.createElement('div');
   holder.style.cssText='position:absolute;overflow:hidden;pointer-events:none;isolation:isolate';
@@ -103,11 +113,19 @@ export function perspectiveLayer(map,canvas){
   change(map,'overflow','visible');
   change(map,'transform','none');
   holder.append(canvas);map.after(holder);
-  let previous,current;
+  let previous,current,previousMask;
   function place(cam){
-    const matrix='matrix3d('+groundMatrix(cam).join(',')+')';
+    const matrixValues=groundMatrix(cam),matrix='matrix3d('+matrixValues.join(',')+')';
+    const last=current;
     current=cam;
-    if(matrix===previous)return;
+    // The projected pixels use the same explored-room union as tactical
+    // movement and hit targets. Empty masks stay fully closed.
+    const mask=map.querySelector('#encounter-discovery');
+    const revision=mask?.dataset.revision;
+    if(matrix===previous&&revision===previousMask&&holder.dataset.camera===cam.mode&&
+       last.cw===cam.cw&&last.ch===cam.ch&&
+       (!mask||last.k===cam.k&&last.cx===cam.cx&&last.cy===cam.cy&&last.r===cam.r))return;
+    previousMask=revision;
     previous=matrix;
     const outer=parent.getBoundingClientRect();
     // Read layout with the unprojected plane. The SVG can be letterboxed.
@@ -123,13 +141,17 @@ export function perspectiveLayer(map,canvas){
       'radial-gradient(ellipse at 76% 32%,#a6754e55,transparent 58%),linear-gradient(#111c2c,#263445 43%,#1d2835df 58%,#0f18227a)':
       cam.near?'radial-gradient(ellipse,#09182a00 46%,#08132170)':'none';
     map.style.transform=matrix;
-    map.prometheusProjection={mode:cam.mode,point:(x,y,ratio=1)=>{
+    projectGround?.(matrix,matrixValues);
+    applyMask(holder,mask,cam);
+    // Classic controls use 'fight' for free navigation, regardless of tilt.
+    map.prometheusProjection={mode:cam.near?cam.mode:'fight',camera:cam.mode,point:(x,y,ratio=1)=>{
       const box=map.viewBox.baseVal;
       const lens=current.near||!box.width?current:{...current,cx:box.x+box.width/2,cy:box.y+box.height/2};
       return screenPoint(lens,holder.getBoundingClientRect(),x,y,ratio*current.viewWidth/box.width);
     }};
   }
   function remove(){
+    projectGround?.(null);
     delete map.prometheusProjection;
     holder.remove();
     for(const undo of restore.reverse())undo();

@@ -268,6 +268,8 @@ export function transitionMessage(message,retry){
 function conceal(entry){
   figureMenu?.endMeasurement();
   figureMenu?.undock();
+  figureMenu?.present?.(null);
+  entry.clearGround?.();
   if(!entry.view.separateBoard)window.aleaKartakademin?.setFire?.(entry.view.map.id,true,null);
   entry.frame.hidden=true;entry.frame.inert=true;
   work.classList.remove('encounter-active','encounter-on-separate-map','encounter-report');
@@ -278,6 +280,7 @@ function dispose(){
   clearTimeout(mounted.timeout);
   if(mounted.confirming)closeAppConfirm(false);
   conceal(mounted);mounted.frame.remove();mounted=null;figureMenu?.fallback(null);
+  figureMenu?.resetRotation?.();
   transitionMessage();
 }
 function reveal(entry){
@@ -290,6 +293,8 @@ function reveal(entry){
   if(entry.view.separateBoard&&figureMenu&&entry.frame.contentWindow?.aleaPrometheus){
     figureMenu.dock(entry.frame.contentDocument.getElementById('combatBody'));
   }
+  if(figureMenu&&entry.frame.contentWindow?.aleaPrometheus)
+    figureMenu.present?.(()=>entry.frame.contentWindow?.combatMapResetView?.());
   entry.layout?.();
   // The initial board read ran while the iframe was inert. Bind its current
   // tokens now without confirming or replaying an attack a second time.
@@ -449,6 +454,12 @@ window.aleaAdventureEncounterContext=child=>{
     get actorHexes(){return view.hex?.prefs?.actors;},
     get figureMode(){return figureMenu?.mode;},
     get figureCamera(){return figureMenu?.camera;},
+    get figureYaw(){return figureMenu?.yaw;},
+    get filmScale(){return figureMenu?.filmScale;},
+    get timeOfDay(){
+      return typeof campaignDayState!=='undefined'&&campaignDayState?.campaign_id===view.campaign?
+        campaignDayState?.time_of_day:undefined;
+    },
     hexQuality(level){if(mounted===entry)setHexLevel(document.documentElement,level);},
     figureFallback(reason){if(mounted===entry)figureMenu?.fallback(reason);},
     get glow(){return view.hex?.prefs?.glow;},
@@ -464,6 +475,8 @@ window.aleaAdventureEncounterContext=child=>{
       if(mounted!==entry || !view.ready || !view.gm)return false;
       figureMenu?.endMeasurement();
       figureMenu?.undock();
+      figureMenu?.present?.(null);
+      entry.clearGround?.();
       entry.report=true;
       entry.frame.hidden=false;entry.frame.inert=false;
       entry.frame.title='Sammanfattning av avslutad strid';
@@ -597,7 +610,7 @@ export async function enterEmbeddedEncounter(){
         if(!context.active||!user||activeCombat?.id!==context.id||activeCombat.status!=='active'||
            activeCombat.campaign_id!==centralCampaignId||window.ALEA_SUPABASE_CONFIG?.name!=='development')return null;
         const presented=context.presented&&!document.hidden&&context.motion!==0&&!reduced();
-        return {camera:context.figureCamera,focus:combatSelectedTargetId,fight:activeCombat,actors:combatants,actions:combatActions,viewer:user+'/'+Boolean(context.gm),
+        return {camera:context.figureCamera,yaw:context.figureYaw,filmScale:context.filmScale,timeOfDay:context.timeOfDay,focus:combatSelectedTargetId,fight:activeCombat,actors:combatants,actions:combatActions,viewer:user+'/'+Boolean(context.gm),
           evalinKit:c=>evalinKit(combatAttackProfile(c),combatAvailableWeapons(c),combatWeaponKey),
           visibleFire:id=>fire.some(light=>light.id==='summon:'+id),
           defeatedArt:typeof combatDefeatedArtUrl==='string'?combatDefeatedArtUrl:null,

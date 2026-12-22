@@ -1,6 +1,7 @@
 import {Container3D,Geometry3D,Material3D,Mesh3D,Skeleton} from '@pixi/3d';
 import {unpack} from './magic-data.js';
 import {rigid} from './pixi-motion.js';
+import {hitBit,hitMask,hitPulse} from './hit-zone-pulse.js';
 import {finish} from './pixi-surfaces.js';
 
 const JOINTS=40,STRIDE=JOINTS*12,FRAMES=91;
@@ -223,16 +224,18 @@ export async function guardFactory(signal,profile={}){
   const mask=enhanced?new Uint8Array(await unpack(new URL('./guard-04-ao.bin',import.meta.url),signal)):null;
   signal?.throwIfAborted();
   const {motion,parts,triangles}=decode(bytes,mask);
+  const mark=enhanced&&!!profile.shadows;
   const materials=new Map(surfaces.map(surface=>{
     const {roughness,metallic}=surface;
     const options={roughness,metallic,vertexColors:true,doubleSided:true};
     if(enhanced)options.extraBits=[finish('bones',surface,!!profile.shadows)];
+    if(mark)options.extraBits.push(hitBit);
     const material=new Material3D(options);
     material.state.culling=false;
     return [surface,material];
   }));
   const shared=parts.map(({surface,slot,data})=>({
-    geometry:new Geometry3D({...data,interleave:false,quantizeNormals:false}),
+    geometry:new Geometry3D({...data,colors1:mark?hitMask('guard',data,slot):undefined,interleave:false,quantizeNormals:false}),
     material:materials.get(surface),slot
   }));
   const live=new Set();
@@ -249,6 +252,7 @@ export async function guardFactory(signal,profile={}){
       mesh.label=slot;
       return node.addChild(mesh);
     });
+    const pulse=mark?hitPulse(meshes.filter(mesh=>mesh.label==='body'),true):null;
     function pose(params){
       const kit=params.kit||'right-dual';
       poseGuard(m,motion,params);
@@ -259,12 +263,13 @@ export async function guardFactory(signal,profile={}){
     }
     function destroy(){
       if(!live.delete(destroy))return;
+      pulse?.destroy();
       node.destroy({children:true});
       skeleton.destroy();
     }
     live.add(destroy);
     pose({});
-    return {node,pose,destroy,skeleton,triangles,get visibleTriangles(){
+    return {node,pose,destroy,pulse,skeleton,triangles,get visibleTriangles(){
       return meshes.reduce((sum,mesh)=>sum+(mesh.visible?mesh.geometry.indices.length/3:0),0);
     }};
   }

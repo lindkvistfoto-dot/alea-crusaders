@@ -1,3 +1,5 @@
+import {stageFacing} from './stage-facing.js';
+import {filmGround} from './pixi-environment.js';
 import {astrid,heroine,foe,grave,cells,weak,shortSword,resolvedPair} from './events.js';
 import {sessionKey,modelOf} from './magic-events.js';
 import {presets,validMode} from './quality.js';
@@ -109,13 +111,16 @@ function cast(s,map,loadout,soloKit,magic,now,cue){
     const pos=spot(map,p.id,p.model,p.visual);
     if(pos)result.push({...pos,...p});
   }
+  if(duel&&(duel.kind==='hit'||duel.kind==='down')){
+    for(const action of result)if(action.target)action.hitZone=duel.row.result?.hit_location?.key;
+  }
   return result;
 }
 
 // Hide only the artwork represented by an already submitted frame. Leave
 // token groups, pointer targets, hex state, fog and team indicators intact.
 function projection(magic){
-  let layer,plane,ground,drop;
+  let layer,plane,ground,drop,ungrade,phase;
   const markers=cameraMarkers();
   const saved=new Map();
   function release(visual){
@@ -131,6 +136,7 @@ function projection(magic){
     drop=null;
   }
   function clear(){
+    ungrade?.();ungrade=phase=undefined;
     markers.clear();
     endDrop();
     if(plane)plane.remove();else layer?.remove();
@@ -145,8 +151,11 @@ function projection(magic){
     if(!items.length)return clear();
     if(changed(items,map)||layer&&!!plane!==!!rect.cam)clear();
     ground=map;
+    if(rect.film&&(!ungrade||phase!==rect.timeOfDay)){
+      ungrade?.();phase=rect.timeOfDay;ungrade=filmGround(map,phase);
+    }
     if(rect.cam){
-      plane??=perspectiveLayer(map,scene.canvas);
+      plane??=perspectiveLayer(map,scene.canvas,rect.projectGround);
       plane.place(rect.cam);
       layer=plane.holder;
       layer.dataset.prometheusScene=scene.name;
@@ -190,7 +199,7 @@ function projection(magic){
 
 export function pixiBoard({view,mode,loadout,soloKit,magic,clock,meter,onFallback,resume,land,effects,createScene=loadScene}){
   let profile=presets[validMode(mode)].pixi;
-  const layer=projection(magic);
+  const layer=projection(magic),orient=stageFacing();
   let retry,paused=false,pending,scene,scope,request,timer,failed=false,cue,number=0,frames=0;
   let due=0,width=0,stalled,measuredMap;
   const loaded=new Map();
@@ -203,7 +212,7 @@ export function pixiBoard({view,mode,loadout,soloKit,magic,clock,meter,onFallbac
   function stop(){
     if(measuredMap)meter.interrupt?.(document.hidden?'hidden':'scene');
     measuredMap=null;
-    hide();loaded.clear();
+    hide();loaded.clear();orient.reset();
     pending?.abort();pending=null;scope=null;
     const old=scene;scene=null;
     try{old?.destroy();}catch{}
@@ -265,7 +274,7 @@ export function pixiBoard({view,mode,loadout,soloKit,magic,clock,meter,onFallbac
         }
       }
       const sample=meter.sceneSample?.(cue?'duel':'idle',cue?.id,now,profile.fps);
-      const items=cast(s,map,loadout,soloKit,magic,now,cue);
+      const items=orient(cast(s,map,loadout,soloKit,magic,now,cue),s,cue,now);
       if(layer.changed(items,map))layer.clear();
       if(!items.length){
         meter.sceneNote?.('empty');
@@ -280,7 +289,11 @@ export function pixiBoard({view,mode,loadout,soloKit,magic,clock,meter,onFallbac
       // Keep every model warm and lend close-ups a navigable map camera.
       const mode=s.planning&&['duel','portrait'].includes(s.camera)?'fight':s.camera;
       const rect=framing(map,items,profile,cameraMode(mode,profile),
-        cue?.row?.combatant_id||s.focus||s.fight.active_actor_id,cue?.victim)||viewport(items,profile);
+        cue?.row?.combatant_id||s.focus||s.fight.active_actor_id,cue?.victim,s.yaw,
+        {scale:s.filmScale,limit:scene.limit})||viewport(items,profile);
+      rect.projectGround=s.root?.prometheusGround;
+      rect.film=profile.shadows==='ultra'&&!rect.projectGround;
+      rect.timeOfDay=s.timeOfDay;
       const ready=scene.draw(items,rect,sample);
       if(!ready){
         meter.sceneNote?.('queue');
@@ -305,8 +318,8 @@ export function pixiBoard({view,mode,loadout,soloKit,magic,clock,meter,onFallbac
         frames++;
         meter.sceneFrame?.(sample,scene.name,width,rect.h,ready.length);
       }
-      const interval=1000/profile.fps;
-      due=due&&now-due<interval?due+interval:now+interval;
+      const interval=profile.shadows==='ultra'?0:1000/profile.fps;
+      due=interval&&due&&now-due<interval?due+interval:now+interval;
       schedule(due-now);
     }catch(error){retry(error);}
   }

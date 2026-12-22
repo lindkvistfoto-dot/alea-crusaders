@@ -1,5 +1,6 @@
 // The local animation clock drives a real rig. It never advances combat state.
 import {Container3D, FlatMaterial, Geometry3D, Material3D, Mesh3D, Skeleton} from '@pixi/3d';
+import {hitBit,hitMask,hitPulse} from './hit-zone-pulse.js';
 import {finish} from './pixi-surfaces.js';
 
 const JOINTS=76, FRAMES=193, STRIDE=JOINTS*12;
@@ -189,11 +190,15 @@ export function createAstrid86(bytes,profile={}){
     joints:Int16Array.from({length:JOINTS},(_,i)=>i),inverseBindMatrices:palette
   });
   const node=new Container3D(),shield=new Container3D();
+  const marked=[];
   for(const [name,attributes] of groups){
     const [roughness,metallic]=layers[name];
-    const geometry=new Geometry3D({...attributes,quantizeNormals:false,interleave:false});
+    const mark=profile.shadows&&!['wood','rim','boss','blade'].includes(name);
+    const colors1=mark?hitMask('astrid',attributes):undefined;
+    const geometry=new Geometry3D({...attributes,colors1,quantizeNormals:false,interleave:false});
     const surface=profile.shadows||profile.fps===60;
     const extraBits=surface?[finish('astrid',{name:name==='wood'?'oak':name,metallic},!!profile.shadows)]:[];
+    if(mark)extraBits.push(hitBit);
     const material=name==='eyes'&&!surface?new FlatMaterial({vertexColors:true}):
       new Material3D({roughness:name==='eyes'?.28:roughness,metallic,baseColor:0xffffff,vertexColors:true,extraBits});
     // Mirroring for a left-handed kit reverses the winding, but the
@@ -202,6 +207,7 @@ export function createAstrid86(bytes,profile={}){
     const mesh=new Mesh3D({geometry,material,skeleton,castShadow:true,receiveShadow:true});
     const parent=['wood','rim','boss'].includes(name)?shield:node;
     parent.addChild(mesh);
+    if(mark)marked.push(mesh);
   }
   node.addChild(shield);
   shield.visible=false;
@@ -233,5 +239,6 @@ export function createAstrid86(bytes,profile={}){
     if(incoming&&t>0)defend(palette,t,kind,defense);
   }
   pose(1);
-  return {node,shield,pose,react,palette,destroy};
+  const pulse=marked.length?hitPulse(marked):null;
+  return {node,shield,pose,react,palette,destroy,pulse};
 }

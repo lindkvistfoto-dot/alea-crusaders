@@ -6,7 +6,7 @@ export async function timedDevice(adapter){
     if(!adapter?.features.has('timestamp-query')||!adapter.features.has('indirect-first-instance'))return null;
     const features=['texture-compression-bc','texture-compression-astc','texture-compression-etc2',
       'indirect-first-instance','bgra8unorm-storage','texture-formats-tier1','rg11b10ufloat-renderable','timestamp-query'];
-    const limits=['maxSampledTexturesPerShaderStage','maxSamplersPerShaderStage','minUniformBufferOffsetAlignment',
+    const limits=['maxTextureDimension2D','maxSampledTexturesPerShaderStage','maxSamplersPerShaderStage','minUniformBufferOffsetAlignment',
       'maxBufferSize','maxStorageBufferBindingSize'];
     const device=await adapter.requestDevice({
       requiredFeatures:features.filter(f=>adapter.features.has(f)),

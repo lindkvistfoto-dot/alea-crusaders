@@ -3,6 +3,7 @@
 import {Application,RendererType} from 'pixi.js';
 import {View3D} from '@pixi/3d';
 import {unpack} from './magic-data.js';
+import {hitContact} from './hit-zones.js';
 import {createAstrid86} from './pixi-motion.js';
 import {guardFactory} from './pixi-guard.js';
 import {createAlly} from './pixi-allies.js';
@@ -95,6 +96,8 @@ export function sceneModels(view,signal,profile){
         actor.pose(p.data||p,p.marker={});
       }
       p.shown=node.visible;
+      p.contact=hitContact(p,actor);
+      actor.pulse?.update(p);
       if(sample){
         sample.triangles+=meshTriangles(node);
         if(node.visible)sample.drawn++;
@@ -146,12 +149,14 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false}
     }
     const view=new View3D({autoResize:true,cull:'off',toneMapping:'aces',
       environment:{skyColor:0xb8d4ff,groundColor:0x96705a,intensity:.54}});
-    const paintEffects=stageEffects(app.stage,view);
+    const paintEffects=stageEffects(app.stage,view,profile);
     const software=softwareDevice(renderer);
     timer=gpuTimer(renderer);
     const light=film(view,profile);
     cast=sceneModels(view,signal,profile);
     canvas.style.cssText='display:block;width:100%;height:100%;pointer-events:none';
+    const limit=device?.limits.maxTextureDimension2D||
+      Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE),gl.getParameter(gl.MAX_RENDERBUFFER_SIZE),...gl.getParameter(gl.MAX_VIEWPORT_DIMS));
     let pending=0,fence;
     function draw(items,rect,sample){
       if(pending>=2)return null;
@@ -172,7 +177,8 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false}
       }
       if(rect.cam){
         const {D,s,c,mid,tx,tz,fov}=rect.cam;
-        view.camera.usePerspective(fov,.12,Math.max(45,D*3));
+        if(rect.cam.ortho)view.camera.useOrthographic(width/r/2,.02,Math.max(45,D*3));
+        else view.camera.usePerspective(fov,.12,Math.max(45,D*3));
         view.camera.position.set(D*tx*c,mid+D*s,D*tz*c);
         view.camera.lookAt({x:0,y:mid,z:0});
       }else{
@@ -195,6 +201,6 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false}
       }
       return ready;
     }
-    return {canvas,draw,empty:()=>cast.update([]),destroy,name:device?'WebGPU':'WebGL2'};
+    return {canvas,draw,limit,empty:()=>cast.update([]),destroy,name:device?'WebGPU':'WebGL2'};
   }catch(error){destroy();throw error;}
 }
