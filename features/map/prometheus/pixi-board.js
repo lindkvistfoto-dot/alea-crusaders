@@ -1,3 +1,5 @@
+import {cameraTransition} from './camera-transition.js';
+import {hasRoom} from './room-stage.js';
 import {stageFacing} from './stage-facing.js';
 import {filmGround} from './pixi-environment.js';
 import {astrid,heroine,foe,grave,cells,weak,shortSword,resolvedPair} from './events.js';
@@ -148,7 +150,7 @@ function projection(magic){
     return layer&&(ground!==map||drop&&!ids.has(drop.visual)||[...saved.keys()].some(v=>!ids.has(v)));
   }
   function show(items,map,rect,scene,cue,effects){
-    if(!items.length)return clear();
+    if(!items.length&&!hasRoom(rect.room))return clear();
     if(changed(items,map)||layer&&!!plane!==!!rect.cam)clear();
     ground=map;
     if(rect.film&&(!ungrade||phase!==rect.timeOfDay)){
@@ -199,7 +201,7 @@ function projection(magic){
 
 export function pixiBoard({view,mode,loadout,soloKit,magic,clock,meter,onFallback,resume,land,effects,createScene=loadScene}){
   let profile=presets[validMode(mode)].pixi;
-  const layer=projection(magic),orient=stageFacing();
+  const layer=projection(magic),orient=stageFacing(),transition=cameraTransition();
   let retry,paused=false,pending,scene,scope,request,timer,failed=false,cue,number=0,frames=0;
   let due=0,width=0,stalled,measuredMap;
   const loaded=new Map();
@@ -207,7 +209,7 @@ export function pixiBoard({view,mode,loadout,soloKit,magic,clock,meter,onFallbac
     cancelAnimationFrame(request);clearTimeout(timer);request=timer=null;
   }
   function hide(){
-    paused=true;cancel();cue=null;due=0;stalled=null;layer.clear();
+    paused=true;transition.reset();cancel();cue=null;due=0;stalled=null;layer.clear();
   }
   function stop(){
     if(measuredMap)meter.interrupt?.(document.hidden?'hidden':'scene');
@@ -237,7 +239,7 @@ export function pixiBoard({view,mode,loadout,soloKit,magic,clock,meter,onFallbac
       else if(available(state))fail();
     };
     retry=lost;
-    createScene({profile,backend,signal:operation.signal,lost}).then(next=>{
+    (s.acquireRoom||createScene)({profile,backend,signal:operation.signal,lost}).then(next=>{
       if(operation!==pending){next.destroy();return;}
       scene=next;
       if(!paused)schedule();
@@ -276,7 +278,8 @@ export function pixiBoard({view,mode,loadout,soloKit,magic,clock,meter,onFallbac
       const sample=meter.sceneSample?.(cue?'duel':'idle',cue?.id,now,profile.fps);
       const items=orient(cast(s,map,loadout,soloKit,magic,now,cue),s,cue,now);
       if(layer.changed(items,map))layer.clear();
-      if(!items.length){
+      const room=s.room?.();
+      if(!items.length&&(!hasRoom(room)||!s.roomRadius)){
         meter.sceneNote?.('empty');
         layer.clear();loaded.clear();cue=null;scene.empty?.();
         return schedule(240);
@@ -288,9 +291,12 @@ export function pixiBoard({view,mode,loadout,soloKit,magic,clock,meter,onFallbac
       // A route preview may change the token's displayed location only.
       // Keep every model warm and lend close-ups a navigable map camera.
       const mode=s.planning&&['duel','portrait'].includes(s.camera)?'fight':s.camera;
-      const rect=framing(map,items,profile,cameraMode(mode,profile),
+      const anchors=items.length?items:[{r:s.roomRadius,x:0,y:0}];
+      const camera=items.length||!['duel','portrait'].includes(mode)?mode:'map';
+      const rect=transition.frame(framing(map,anchors,profile,cameraMode(camera,profile),
         cue?.row?.combatant_id||s.focus||s.fight.active_actor_id,cue?.victim,s.yaw,
-        {scale:s.filmScale,limit:scene.limit})||viewport(items,profile);
+        {scale:s.filmScale,limit:scene.limit})||viewport(anchors,profile),now,s.planning||!s.motion);
+      rect.room=room;
       rect.projectGround=s.root?.prometheusGround;
       rect.film=profile.shadows==='ultra'&&!rect.projectGround;
       rect.timeOfDay=s.timeOfDay;
@@ -325,7 +331,7 @@ export function pixiBoard({view,mode,loadout,soloKit,magic,clock,meter,onFallbac
   }
   function sync(s){
     if(!profile||failed)return false;
-    if(!available(s)||!s.actors.some(c=>astrid(c)||foe(c)&&c.status==='active'||modelOf(c,s.fight.round_number))){
+    if(!available(s)||!hasRoom(s.room?.())&&!s.actors.some(c=>astrid(c)||foe(c)&&c.status==='active'||modelOf(c,s.fight.round_number))){
       stop();return false;
     }
     if(scope!==sessionKey(s))stop();

@@ -1,8 +1,9 @@
+import {roomDisplay} from './prometheus/room-display.js';
 import {throughWalls} from './wall-passages.js';
 import './icarus.js';
 import {withSceneFootprints,battleDraftRows,toBattleDraft,battleStartBlock,createBattleMapPicker,canResetBystridTest,freshTestEnemies} from './adventure-battle-setup.js';
 import {createCampaignFigureSources} from './campaign-figure-sources.js';
-import {currentEncounter,startEncounter,startPreparedEncounter,separateEncounterBoard,displayEncounter,finishPausedEncounter,syncEncounterCamera,transitionMessage} from './adventure-encounter.js';
+import {figureMenu,currentEncounter,startEncounter,startPreparedEncounter,separateEncounterBoard,displayEncounter,finishPausedEncounter,syncEncounterCamera,transitionMessage} from './adventure-encounter.js';
 import {readPanelTurn,renderAdventurePanels} from './adventure-panels.js';
 import {campaignEncounterQuery,desktopMapModes,isGatheredBattle} from './adventure-mode-status.js';
 import {createObjectEditor} from './object-library.js';
@@ -178,7 +179,7 @@ function renderPieces(v, landingId) {
   const rows=pieces.map(row=>v.draftMode||row.footprint?{...row,cells:combatFootprintCells(row)}:row);
   v.hexLayer.actors(rows,v.selected,v.hex.dispositions);
   const grid=figureGrid(v);
-  if (!grid) { syncFire(null,[]);window.aleaKartakademin?.setFire?.(v.map.id,false,[]);v.pieces.replaceChildren();return; }
+  if (!grid) { v.roomDisplay?.stop();syncFire(null,[]);window.aleaKartakademin?.setFire?.(v.map.id,false,[]);v.pieces.replaceChildren();return; }
   const fire=[];
   const remaining=new Map([...v.pieces.children].map(el=>[el.dataset.pieceKey,el]));
   let previous=null;
@@ -223,6 +224,7 @@ function renderPieces(v, landingId) {
   window.aleaKartakademin?.setFire?.(v.map.id,false,fire);
   for(const el of remaining.values())el.remove();
   syncFire(v.pieces,v.encounter?[]:fire,v.hex.prefs.motion);
+  v.roomDisplay?.sync();
 }
 function toolPanel(v) {
   if (v.session===undefined) return '<p>Läser spelmötet…</p>';
@@ -320,6 +322,7 @@ async function companionChange(v,run){
 }
 function renderBoard(v) {
   displayEncounter(v);
+  v?.roomDisplay?.sync();
   renderAdventurePanels(v);
   renderModes(v);
   const owner=canManageCampaignMaps();
@@ -398,6 +401,7 @@ function close(resetSetup=true) {
   cancel();
   clearInterval(view?.encounterTimer);
   releaseSeparateBoard(view);
+  view?.roomDisplay?.destroy();
   view?.hexLayer.destroy();view?.objects?.destroy();
   view?.layer.remove(); view=null;
   transitionMessage();renderBoard(null); notice();
@@ -416,6 +420,13 @@ function sync(map) {
   view={map,campaign,gm,layer,pieces,lights,hexLayer,hex:{prefs:{...defaults},round:0,epoch:0,budgets:{}},session:undefined,rows:[],open:false,ready:false,version:0,category:'character',hidden:true,prepared:new Set()};
   const v=view;
   v.selectFigure=id=>selectPiece(v,id);
+  if(figureMenu){
+    v.roomDisplay=roomDisplay(v,{menu:figureMenu,viewport,grid:()=>figureGrid(v),
+      current:()=>view===v&&v.campaign===centralCampaignId&&!page.classList.contains('hidden'),
+      areas:()=>campaignMapAreas,center:()=>resetMapView(),
+      day:()=>typeof campaignDayState!=='undefined'&&campaignDayState?.campaign_id===v.campaign?
+        campaignDayState.time_of_day:undefined});
+  }
   v.reportOpening=(id,gathered)=>{
     if(view!==v||v.encounter!==id||v.gathered===gathered)return;
     v.gathered=gathered;renderModes(v);
@@ -451,6 +462,7 @@ function syncCamera() {
   view.layer.setAttribute('viewBox', [-x/scale,-y/scale,width/scale,height/scale].join(' '));
   if(updateOverviewMarker(view,scale))renderPieces(view);
   view.objects?.syncEyes();
+  view.roomDisplay?.sync();
   syncEncounterCamera();
   updatePointer();
 }
@@ -979,7 +991,8 @@ async function lift(p) {
   if(ok){swallowClick=true;document.documentElement.setPointerCapture?.(p.id);}
 }
 function pointerFigure(v,target,point) {
-  const token=target.closest('[data-figure-id]');
+  const exact=v.layer.prometheusProjection&&document.elementFromPoint(point.clientX,point.clientY);
+  const token=(exact||target).closest('[data-figure-id]');
   if(!token || !v.layer.contains(token) || !token.querySelector('.adventure-overview-marker'))return token;
   // Overlapping portrait circles share their same world positions. Choose
   // the closest center instead of always selecting the last-painted token.

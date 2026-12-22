@@ -1,4 +1,5 @@
 import {currentHexLevel,setHexLevel} from './hex-presentation.js';
+import {createRoomSource} from './prometheus/room-source.js';
 import {encounterKit,grave,graveKit} from './prometheus/events.js';
 import {evalinKit} from './prometheus/evalin-events.js';
 import {figureSettings} from './prometheus/settings.js';
@@ -233,13 +234,16 @@ const figureToolbar=window.ALEA_SUPABASE_CONFIG?.name==='development'&&
   window.parent===window&&document.querySelector('#mapPage .adventure-camera-tools');
 // A paused encounter retains its iframe for the current turn and camera.
 // The figure menu also exists during exploration, when there is no visible duel.
+let exploration;
 function presentedEngine(){
+  if(exploration)return exploration;
   const entry=mounted;
   if(!entry||entry.paused||entry.report||entry.frame.hidden||entry.frame.inert||
      !entry.view.ready||entry.view.session!==entry.session||entry.view.encounter!==entry.id)return;
   return entry.frame.contentWindow?.aleaPrometheus;
 }
-const figureMenu=figureToolbar?figureSettings(figureToolbar,mode=>{
+export const figureMenu=figureToolbar?figureSettings(figureToolbar,mode=>{
+  exploration?.configure();
   const frame=mounted?.frame.contentWindow;
   if(frame?.aleaPrometheus)frame.aleaPrometheus.configure(mode);
   else if(frame)setHexLevel(frame.document.documentElement,currentHexLevel(document.documentElement));
@@ -330,6 +334,8 @@ function loadPanels(entry,operation){
   }).catch(failed);
 }
 export function displayEncounter(view){
+  exploration=view?.encounter?undefined:view?.roomDisplay;
+  if(view?.encounter)view.roomDisplay?.stop();
   if(mounted?.view===view && view?.gm && mounted.session===view.session &&
     (mounted.report || (view.ready && mounted.finishing)))return;
   const id=view?.encounter||view?.pausedEncounter;
@@ -407,6 +413,8 @@ window.aleaAdventureEncounterContext=child=>{
   const battleMap=()=>view.separateBoard?.map||view.map;
   return {id,viewport,observeEncounter:view.observeEncounter,reportOpening:view.reportOpening,
     get separateBattle(){return Boolean(view.separateBoard);},
+    acquireRoom:view.separateBoard?undefined:view.roomDisplay?.acquire,
+    sharedRoom:(sections,grid)=>!view.separateBoard&&view.roomDisplay?.room(sections,grid),
     fire(lights){
       if(mounted!==entry||view.separateBoard)return;
       entry.fire=lights;
@@ -503,6 +511,16 @@ export async function enterEmbeddedEncounter(){
   const art=window.aleaCombatPaperDollMap;
   let committedRoute,summonPoses=new Map(),summonPoseRequest;
   let separateLighting,fire=[];
+  const separateRoom=createRoomSource();
+  function architecture(){
+    if(!context.active)return;
+    const sections=typeof combatAreaEffects==='undefined'?[]:combatAreaEffects.filter(row=>
+      row.parameters?.shape==='stenvagg'&&combatAreaActive(row));
+    const grid=sections.length?combatRuntimeGeometry():undefined;
+    if(!context.separateBattle)return context.sharedRoom?.(sections,grid);
+    return separateRoom({map:context.map,gm:context.gm,separate:true,sections,grid,
+      config:separateLighting?.roomConfig?.(),lamps:separateLighting?.roomLights?.(),openings:window.aleaOpenSpell?.roomOpenings?.()});
+  }
   let arrivals=trackArrivals();
   window.aleaEncounterFire=body=>{
     const visible=context.active?fire:[];
@@ -610,7 +628,8 @@ export async function enterEmbeddedEncounter(){
         if(!context.active||!user||activeCombat?.id!==context.id||activeCombat.status!=='active'||
            activeCombat.campaign_id!==centralCampaignId||window.ALEA_SUPABASE_CONFIG?.name!=='development')return null;
         const presented=context.presented&&!document.hidden&&context.motion!==0&&!reduced();
-        return {camera:context.figureCamera,yaw:context.figureYaw,filmScale:context.filmScale,timeOfDay:context.timeOfDay,focus:combatSelectedTargetId,fight:activeCombat,actors:combatants,actions:combatActions,viewer:user+'/'+Boolean(context.gm),
+        return {room:architecture,roomRadius:combatRuntimeGeometry()?.size,acquireRoom:context.acquireRoom,
+          camera:context.figureCamera,yaw:context.figureYaw,filmScale:context.filmScale,timeOfDay:context.timeOfDay,focus:combatSelectedTargetId,fight:activeCombat,actors:combatants,actions:combatActions,viewer:user+'/'+Boolean(context.gm),
           evalinKit:c=>evalinKit(combatAttackProfile(c),combatAvailableWeapons(c),combatWeaponKey),
           visibleFire:id=>fire.some(light=>light.id==='summon:'+id),
           defeatedArt:typeof combatDefeatedArtUrl==='string'?combatDefeatedArtUrl:null,

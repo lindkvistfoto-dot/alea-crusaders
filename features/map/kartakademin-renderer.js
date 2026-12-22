@@ -1,3 +1,4 @@
+import { lightDensity, roomLamp } from './prometheus/room-light.js';
 import { groundWindow } from './prometheus/ground-window.js';
 import { Application, BlurFilter, Container, Graphics, RenderTexture, Sprite, Texture } from 'pixi.js';
 import { wallStrip, bakeWall } from './kartakademin-surfaces.js';
@@ -5,7 +6,7 @@ import { bakeFlameParts, flames, flameWeights } from './kartakademin-flame.js';
 import { isFree, prepareFreeSight } from './kartakademin-mask.js';
 import { blockers, directionalReach, isBlocked, parallelBeamQuads, resolveOrigin, roomVisibility, visibilityPolygon } from './kartakademin-geometry.js';
 
-export async function mountLighting(host, map, readCamera) {
+export async function mountLighting(host, map, readCamera, film = false) {
   const app = new Application();
   let lightTexture, target, frame, imageTexture;
   let destroyed = false;
@@ -54,10 +55,7 @@ export async function mountLighting(host, map, readCamera) {
   try {
     // Bake lighting once in map coordinates. The adventure camera samples the
     // original artwork separately at the resolution of the visible viewport.
-    const scale = Math.min(1, 2048 / Math.max(map.width, map.height));
-    const width = Math.max(1, Math.round(map.width * scale));
-    const height = Math.max(1, Math.round(map.height * scale));
-    await app.init({ width: readCamera ? 1 : width, height: readCamera ? 1 : height, preference: 'webgl',
+    await app.init({ width: 1, height: 1, preference: 'webgl',
       background: 0, backgroundAlpha: readCamera ? 0 : 1, autoStart: false, sharedTicker: false });
     bitmap = await createImageBitmap(await (await fetch(map.image_url)).blob());
     const gl = app.renderer.gl;
@@ -72,6 +70,11 @@ export async function mountLighting(host, map, readCamera) {
       bitmap.close();
       bitmap = resized;
     }
+    const ceiling = gl ? Math.min(limit,gl.getParameter(gl.MAX_RENDERBUFFER_SIZE),...gl.getParameter(gl.MAX_VIEWPORT_DIMS)) : limit;
+    const scale = lightDensity(map,bitmap,ceiling,film);
+    const width = Math.max(1, Math.round(map.width * scale));
+    const height = Math.max(1, Math.round(map.height * scale));
+    if (!readCamera) app.renderer.resize(width,height);
     imageTexture = Texture.from(bitmap);
     lightTexture = Texture.from(output);
     target = RenderTexture.create({ width, height });
@@ -109,7 +112,7 @@ export async function mountLighting(host, map, readCamera) {
     lightmap.scale.copyFrom(scene.scale);
     const ambient = new Graphics();
     lightmap.addChild(ambient);
-    let lights = [];
+    let lights = [], lamps = [];
     app.canvas.className = 'kartakademin-canvas';
     app.canvas.setAttribute('aria-hidden', 'true');
 
@@ -164,7 +167,7 @@ export async function mountLighting(host, map, readCamera) {
         child.destroy({ children: true });
       }
       for (const texture of retiredTextures.splice(0)) texture.destroy(true);
-      lights = [];
+      lights = []; lamps = [];
       discovery.clear();
       unexplored.clear();
       unknown.clear();
@@ -201,6 +204,8 @@ export async function mountLighting(host, map, readCamera) {
           : light.direction;
         const range = (beam ? light.range : directionalReach(light)) * config.pixelsPerMeter;
         if (!(range >= .01) || !(light.intensity > 0)) continue;
+        const lamp=roomLamp(light,origin,range);
+        if(lamp)lamps.push(lamp);
         const width = (light.beamWidth ?? light.range) * config.pixelsPerMeter;
         const softness = (light.edgeSoftness ?? (light.type === 'manljus' ? 45 : 25)) / 100;
         const layer = new Container();
@@ -355,7 +360,7 @@ export async function mountLighting(host, map, readCamera) {
       resizeObserver = new ResizeObserver(syncCamera);
       resizeObserver.observe(host);
     }
-    return { update, syncCamera, destroy };
+    return { update, syncCamera, destroy, get roomLights(){return lamps;} };
   } catch (error) {
     resizeObserver?.disconnect();
     cancelAnimationFrame(cameraFrame);

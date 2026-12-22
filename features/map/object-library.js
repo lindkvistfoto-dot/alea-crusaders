@@ -583,7 +583,11 @@ export function createObjectEditor({map,parent,before,live,manager,getScale,onPa
     if(active){parent.append(inputLayer,eyes);onEnter();}else picker?.hide();
     draw();list();inspect();
   }
-  const api={map,live,panel,refresh,draw,syncEyes,editing,get active(){return active;},updateScale(){const scale=getScale();if(scale===lastScale){syncEyes();return;}lastScale=scale;draw();if(manager){list();picker?.update();}},show(value){if(value!==shown){shown=value;draw();}},
+  const api={map,live,panel,refresh,draw,syncEyes,editing,
+    roomObjects(){
+      return live&&shown&&!active&&!disposed&&!readError&&loaded?{rows,definition:entry,player:!manager}:null;
+    },
+    get active(){return active;},updateScale(){const scale=getScale();if(scale===lastScale){syncEyes();return;}lastScale=scale;draw();if(manager){list();picker?.update();}},show(value){if(value!==shown){shown=value;draw();}},
     openLibrary(){if(active)void picker?.open();},
     closeLibrary(){picker?.hide();},
     room(host,area){if(live&&manager){roomHost=host;roomArea=area;updateRoom();}},

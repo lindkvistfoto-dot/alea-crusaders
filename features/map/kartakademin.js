@@ -41,10 +41,12 @@ async function load(map, manager = canManageCampaignMaps()) {
   return { config, positions, revision: rows[0]?.revision ?? 0 };
 }
 
-function mount(host, map, readCamera) {
+function mount(host, map, readCamera, battle=false) {
+  const film=Boolean((battle||readCamera)&&window.ALEA_SUPABASE_CONFIG?.name==='development'&&
+    (document.getElementById('prometheusQuality')||window.parent.document.getElementById('prometheusQuality'))?.value==='film3d');
   const view = { host, map, renderer: null };
   host.dataset.kartakademinMount = map.id;
-  view.ready = (rendererModule ??= import('./kartakademin-renderer.js')).then(module => module.mountLighting(host, map, readCamera)).then(renderer => {
+  view.ready = (rendererModule ??= import('./kartakademin-renderer.js')).then(module => module.mountLighting(host, map, readCamera, film)).then(renderer => {
     if (view.closed) {
       renderer.destroy();
       return null;
@@ -1567,7 +1569,7 @@ async function openEditor(map, areas, imageUrl, roomData) {
 function openObjects(mapId){
   if(editor?.objects?.map.id===mapId)return editor.openObjects?.();
 }
-window.aleaKartakademin = { setPassages, setFire, openEditor, openObjects, closeEditor, syncCampaign, clearCampaign, syncCamera: () => current?.view?.renderer?.syncCamera(), getEditMode: () => editor?.mode ?? null, getTool: () => editor?.tool ?? null, isLayerVisible: name => editor?.layers?.[name] ?? true, setLayer: (name, visible) => editor?.setLayer?.(name, visible), updateEditorAreas: areas => editor?.updateAreas?.(areas), hasPendingChanges: () => Boolean(editor?.dirty || editor?.saving || editor?.studio?.pending), isSaving: () => Boolean(editor?.saving || editor?.studio?.busy) };
+window.aleaKartakademin = { roomLights:id=>current?.map.id===id?current.view?.renderer?.roomLights:undefined, setPassages, setFire, openEditor, openObjects, closeEditor, syncCampaign, clearCampaign, syncCamera: () => current?.view?.renderer?.syncCamera(), getEditMode: () => editor?.mode ?? null, getTool: () => editor?.tool ?? null, isLayerVisible: name => editor?.layers?.[name] ?? true, setLayer: (name, visible) => editor?.setLayer?.(name, visible), updateEditorAreas: areas => editor?.updateAreas?.(areas), hasPendingChanges: () => Boolean(editor?.dirty || editor?.saving || editor?.studio?.pending), isSaving: () => Boolean(editor?.saving || editor?.studio?.busy) };
 
 // A separate battle has its own fully released raster and SVG camera.
 // Keep the canvas in map coordinates below terrain, indicators and controls.
@@ -1598,7 +1600,7 @@ window.aleaKartakademin.battleLighting=function(map,gm){
       if(closed||seq!==request)return;
       if(!data.config?.freeSight){dispose(view);view=null;layer.remove();return;}
       state.data=data;previous='';
-      view??=mount(host,map);
+      view??=mount(host,map,null,true);
       await view.ready;
       if(seq===request)draw();
     }catch(error){
@@ -1611,6 +1613,8 @@ window.aleaKartakademin.battleLighting=function(map,gm){
   window.addEventListener('pagehide',()=>{closed=true;dispose(view);},{once:true});
   const update=sources=>{lights=sources;queueMicrotask(draw);};
   update.reload=reload;
+  update.roomLights=()=>!closed?view?.renderer?.roomLights:null;
+  update.roomConfig=()=>!closed&&view?.renderer?state.data?.config:null;
   update.setPassages=next=>{
     if(!gm||JSON.stringify(next)===JSON.stringify(passages))return;
     passages=next;previous='';draw();

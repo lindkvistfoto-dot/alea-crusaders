@@ -1,13 +1,13 @@
 // The parent already paints the authorised map, door, lighting and discovery
 // layers in viewport coordinates. Project that surface once as a unit. Never
 // clone a map, issue reads, change the campaign camera or transform the HUD.
-export function sharedGround(viewport){
+export function sharedGround(viewport,interactive=false){
   const doc=viewport.ownerDocument;
   let plane,observer;
   function collect(){
     if(!plane)return;
     for(const node of [...viewport.children]){
-      if(node!==plane&&node.id!=='mapPlaceholder')plane.append(node);
+      if(node!==plane&&!node.hasAttribute('data-room-overlay')&&node.id!=='mapPlaceholder')plane.append(node);
     }
   }
   const sync=()=>doc.defaultView?.aleaKartakademin?.syncCamera?.();
@@ -25,6 +25,7 @@ export function sharedGround(viewport){
       plane=doc.createElement('div');
       plane.className='prometheus-ground';
       plane.style.cssText='position:absolute;inset:0;transform-origin:0 0;pointer-events:none';
+      if(interactive)plane.style.pointerEvents='';
       viewport.prepend(plane);collect();
       observer=new MutationObserver(collect);
       observer.observe(viewport,{childList:true});

@@ -19,6 +19,11 @@ export function areaPoints(area) {
 }
 
 export function mapPointer(event, svg) {
+  const projection=svg.closest?.('.adventure-figure-layer')?.prometheusProjection;
+  if(projection){
+    const p=projection.point(event.clientX,event.clientY);
+    return Number.isFinite(p.x+p.y)?[p.x,p.y]:null;
+  }
   const inverse = svg.getScreenCTM()?.inverse();
   if (!inverse) return null;
   const { x, y } = new DOMPoint(event.clientX, event.clientY).matrixTransform(inverse);
