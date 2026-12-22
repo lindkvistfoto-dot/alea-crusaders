@@ -24,8 +24,8 @@ export function figureSettings(toolbar,apply,getEngine){
   const group=document.createElement('div');
   group.className='prometheus-controls';
   toolbar.append(group);
-  let mode='auto';
-  try{mode=validMode(window.localStorage.getItem(key));}catch{}
+  let mode='high3d';
+  try{const saved=window.localStorage.getItem(key);if(saved)mode=validMode(saved);}catch{}
   const label=document.createElement('label'),select=document.createElement('select');
   const status=document.createElement('span'),retry=document.createElement('button');
   retry.type='button';
@@ -33,7 +33,7 @@ export function figureSettings(toolbar,apply,getEngine){
   retry.textContent='Prova 3D igen';
   retry.addEventListener('click',()=>apply(mode));
   select.id='prometheusQuality';
-  select.title='Auto anpassar detalj och bildtakt på den här enheten. Mellan begränsar detaljnivån. Sparläge pausar vilorörelser. 2D visar kartans vanliga figurer.';
+  select.title='3D delar en scen för synliga figurer. Realism och Film lägger till skuggor. Auto anpassar detalj och bildtakt på den här enheten. Mellan begränsar detaljnivån. Sparläge pausar vilorörelser. 2D visar kartans vanliga figurer.';
   setHexLevel(document.documentElement,presets[mode].max);
   for(const [id,p] of Object.entries(presets))select.add(new Option(p.label,id));
   select.value=mode;
@@ -45,6 +45,10 @@ export function figureSettings(toolbar,apply,getEngine){
     status.hidden=!reason;
     if(reason)status.after(retry);
     else retry.remove();
+    if(reason==='pixi'){
+      status.textContent='3D · reservläge';
+      return;
+    }
     if(reason==='webgl'||reason==='webgl-slow'){
       status.textContent=reason==='webgl-slow'?'WebGL-figurer i 2D · hög belastning':'WebGL-figurer i 2D · 3D ej tillgängligt';
       return;

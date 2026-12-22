@@ -231,11 +231,19 @@ const work=document.querySelector('#mapPage .mapworkarea');
 const viewport=document.getElementById('mapViewport');
 const figureToolbar=window.ALEA_SUPABASE_CONFIG?.name==='development'&&
   window.parent===window&&document.querySelector('#mapPage .adventure-camera-tools');
+// A paused encounter retains its iframe for the current turn and camera.
+// The figure menu also exists during exploration, when there is no visible duel.
+function presentedEngine(){
+  const entry=mounted;
+  if(!entry||entry.paused||entry.report||entry.frame.hidden||entry.frame.inert||
+     !entry.view.ready||entry.view.session!==entry.session||entry.view.encounter!==entry.id)return;
+  return entry.frame.contentWindow?.aleaPrometheus;
+}
 const figureMenu=figureToolbar?figureSettings(figureToolbar,mode=>{
   const frame=mounted?.frame.contentWindow;
   if(frame?.aleaPrometheus)frame.aleaPrometheus.configure(mode);
   else if(frame)setHexLevel(frame.document.documentElement,currentHexLevel(document.documentElement));
-},()=>mounted?.frame.contentWindow?.aleaPrometheus):null;
+},presentedEngine):null;
 const feedback=document.createElement('div');
 feedback.className='adventure-transition';
 feedback.setAttribute('role','status');
@@ -258,6 +266,7 @@ export function transitionMessage(message,retry){
   if(retry)show();else feedbackTimer=setTimeout(show,160);
 }
 function conceal(entry){
+  figureMenu?.endMeasurement();
   figureMenu?.undock();
   if(!entry.view.separateBoard)window.aleaKartakademin?.setFire?.(entry.view.map.id,true,null);
   entry.frame.hidden=true;entry.frame.inert=true;
@@ -268,12 +277,12 @@ function dispose(){
   if(!mounted)return;
   clearTimeout(mounted.timeout);
   if(mounted.confirming)closeAppConfirm(false);
-  figureMenu?.endMeasurement();
   conceal(mounted);mounted.frame.remove();mounted=null;figureMenu?.fallback(null);
   transitionMessage();
 }
 function reveal(entry){
-  if(mounted!==entry || !entry.view.encounter)return;
+  if(mounted!==entry||entry.paused||entry.report||!entry.view.ready||
+     entry.view.encounter!==entry.id||entry.view.session!==entry.session)return;
   if(!entry.view.separateBoard)window.aleaKartakademin?.setFire?.(entry.view.map.id,true,entry.fire||[]);
   entry.frame.hidden=false;entry.frame.inert=false;
   work.classList.add('encounter-active');
@@ -282,32 +291,44 @@ function reveal(entry){
     figureMenu.dock(entry.frame.contentDocument.getElementById('combatBody'));
   }
   entry.layout?.();
+  // The initial board read ran while the iframe was inert. Bind its current
+  // tokens now without confirming or replaying an attack a second time.
+  presentedEngine()?.redraw?.();
   transitionMessage();
+  entry.presentOpening?.();
 }
 function loadPanels(entry,operation){
   const revision=++entry.revision;
+  const current=()=>mounted===entry&&entry.revision===revision;
+  entry.failed=false;
   function failed(){
-    if(mounted!==entry || entry.revision!==revision)return;
-    ++entry.revision;conceal(entry);
+    if(!current())return;
+    ++entry.revision;
+    clearTimeout(entry.timeout);
+    entry.failed=true;
+    entry.suspend?.();
+    conceal(entry);
     transitionMessage('Stridspanelerna kunde inte laddas.',()=>{
+      if(mounted!==entry||!entry.failed)return;
       dispose();displayEncounter(entry.view);
     });
   }
   clearTimeout(entry.timeout);
   entry.timeout=setTimeout(failed,45000);
-  Promise.resolve().then(operation).then(async()=>{
+  const pending=operation?Promise.resolve().then(()=>current()&&operation()):entry.started;
+  pending.then(async()=>{
+    if(!current())return;
     if(!entry.view.separateBoard)await document.getElementById('mapImage').decode();
-    if(mounted!==entry || entry.revision!==revision)return;
+    if(!current())return;
     clearTimeout(entry.timeout);
     reveal(entry);
-    entry.presentOpening?.();
   }).catch(failed);
 }
 export function displayEncounter(view){
   if(mounted?.view===view && view?.gm && mounted.session===view.session &&
     (mounted.report || (view.ready && mounted.finishing)))return;
   const id=view?.encounter||view?.pausedEncounter;
-  if(mounted && (mounted.view!==view || mounted.id!==id || !view?.ready))dispose();
+  if(mounted && (mounted.view!==view || mounted.id!==id || !view?.ready || mounted.session!==view.session))dispose();
   if(!view?.ready || !id)return;
   if(!view.encounter){
     if(mounted && !mounted.paused){
@@ -340,7 +361,7 @@ function mountEncounter(view,id,paused=false){
   entry.ready=ready;entry.fail=fail;
   if(!paused){
     transitionMessage(view.transitionLabel||'Laddar striden …');
-    loadPanels(entry,()=>entry.started);
+    loadPanels(entry);
   }
   frame.addEventListener('error',fail,{once:true});
   frame.src='?view=adventure-encounter';work.append(frame);
@@ -401,7 +422,7 @@ window.aleaAdventureEncounterContext=child=>{
     enemyOutcome(){
       return combatAskEnemyOutcome((...args)=>this.confirm(...args));
     },
-    get active(){return mounted===entry && view.encounter===id;},
+    get active(){return mounted===entry && !entry.failed && view.session===entry.session && view.encounter===id;},
     get finishingPaused(){return entry.finishingPaused&&view.gm&&view.pausedEncounter===id;},
     loadFigureArt(){
       // The parent owns the renderer. A separate battle can have no exploration tokens.
@@ -440,6 +461,7 @@ window.aleaAdventureEncounterContext=child=>{
     finishing(value){if(mounted===entry)entry.finishing=value;},
     holdReport(){
       if(mounted!==entry || !view.ready || !view.gm)return false;
+      figureMenu?.endMeasurement();
       figureMenu?.undock();
       entry.report=true;
       entry.frame.hidden=false;entry.frame.inert=false;
@@ -579,6 +601,10 @@ export async function enterEmbeddedEncounter(){
           defeatedArt:typeof combatDefeatedArtUrl==='string'?combatDefeatedArtUrl:null,
           glow:context.glow,root:document.getElementById('combatBody'),motion:context.motion!==0&&!reduced(),
           enabled:context.presented&&!document.hidden&&context.motion!==0&&!reduced()&&!combatMovementPlan};
+      },
+      soloKit(actor){
+        if(combatFootprintCells(actor).length!==1)return null;
+        return graveKit(combatAttackProfile(actor),null,null,visualHand,combatWeaponKey);
       },
       loadout(actor,target,key,weapon,parry,incoming){
         if(grave(target)){

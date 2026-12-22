@@ -79,7 +79,7 @@ function stream(r){
    r.skinAt(p);return fx.populate(p,v,time,style,az,el)
  }}
 }
-function fireConfig(p,time,options={}){
+export function fireConfig(p,time,options={}){
  const pulse=(x,d=.2)=>Math.exp(-((p.t-x)**2)/(d*d));
  const strike=p.id===3?pulse(1.43,.231):0,hit=p.id===5?pulse(.78,.15):0,guard=p.id===4?pulse(.9,.35):0;
  let rise=p.id===6?pulse(1.91,.54):0,fall=p.id===7?pulse(1.24,.51):0;

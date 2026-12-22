@@ -1,12 +1,13 @@
 import {hexLevel} from '../hex-presentation.js';
 import {impactClock} from './impact-clock.js';
+import {pixiBoard} from './pixi-board.js';
 import {magicStage} from './magic-stage.js';
 import {standby,idlePair} from './standby.js';
 import {RETURN,SPEED} from './life.js';
 import {astrid,heroine,foe,grave,arrivals,cells,weak,blade,shortSword,pairFor,direction,observer,resolvedPair} from './events.js';
 import {geometry,claw} from './grave-space.js';
 import {nextFrame} from './graphics-budget.js';
-import {adaptiveQuality} from './quality.js';
+import {adaptiveQuality,presets} from './quality.js';
 import {frameMeter} from './frame-meter.js';
 import {IMPACT,END,KICK_FRAMES} from './coin.js';
 import {layer,tokens,fitSeal} from './layer.js';
@@ -40,7 +41,7 @@ function releaseFrames(p){
 
 // This controller is installed only in a normal DEV encounter frame. All
 // operations are best-effort, including the synchronous calls from runtime.
-export function prometheus({view,loadout,mode,onFallback,onHexQuality,createWorker=()=>new Worker(
+export function prometheus({view,loadout,soloKit,mode,onFallback,onHexQuality,createWorker=()=>new Worker(
   new URL('./worker.js',import.meta.url),{type:'module',name:'PROMETHEUS 39'})}){
   let backend,renderWidth,gpuReady,gpuReason,calibration;
   let quality=adaptiveQuality(mode);
@@ -70,7 +71,11 @@ export function prometheus({view,loadout,mode,onFallback,onHexQuality,createWork
       buffer=null;
     }
   });
+  const board=pixiBoard({view,mode,loadout,soloKit,magic,clock,meter,onFallback,resume:safe(()=>restPair(view()))});
   function restPair(s,carry){
+    const classic=s&&idlePair(s);
+    if(!playing&&classic&&grave(classic.b))board.hide();
+    else if(!playing&&board.sync(s))return idle.stop();
     if(playing||!ready||!quality.idle)return idle.stop();
     idle.sync(s,rest,carry);
   }
@@ -141,7 +146,7 @@ export function prometheus({view,loadout,mode,onFallback,onHexQuality,createWork
   }
   function stop(){
     meter.interrupt();
-    clock.reset();magic.stop();
+    board.stop();clock.reset();magic.stop();
     cancel();idle.stop();watchers?.abort();worker?.terminate();worker=null;ready=false;inFlight=false;
     unlockEvents?.abort();clearSeals();
     bell=entry=variants=buffer=rest=ctx=canvas=null;observe=observer();arrive=arrivals();
@@ -155,7 +160,7 @@ export function prometheus({view,loadout,mode,onFallback,onHexQuality,createWork
   }
   function configure(preference){
     const current=quality.snapshot();
-    if(current.mode===preference&&!current.reason){
+    if(current.mode===preference&&!current.reason&&!board.failed){
       if(!magic.stats().failed)return;
       // Retry the WebGL side independently. An ongoing CPU duel and its
       // contact clock must not be discarded by a failed spell renderer.
@@ -164,7 +169,7 @@ export function prometheus({view,loadout,mode,onFallback,onHexQuality,createWork
       return;
     }
     clock.reset(true);stop();
-    idle.reset();magic.configure(preference);
+    board.configure(preference);idle.reset();magic.configure(preference);
     quality=adaptiveQuality(preference);magicLevel=2;syncHex();
     onFallback?.(null);
     // Seed a fresh observer, so switching on cannot replay an old attack.
@@ -181,6 +186,7 @@ export function prometheus({view,loadout,mode,onFallback,onHexQuality,createWork
     if(!kits.size||quality.flat||[...kits].every(k=>variants?.has(k)))return;
     idle.stop();variants=kits;ready=false;
     const message={warm:[...kits],warmSeq:++warmSeq,ceiling:quality.ceiling};
+    if(presets[quality.snapshot().mode].pixi)message.shared=true;
     if(worker){worker.postMessage(message);return;}
     // Use the ordinary cached marker loader ahead of the first defeat.
     globalThis.combatLoadDefeatedArt?.();
@@ -303,7 +309,8 @@ export function prometheus({view,loadout,mode,onFallback,onHexQuality,createWork
     if(t>=(p.kind==='down'?END:3.14)){
       const s=view();
       cancel();
-      if(p.kind!=='down'){
+      if(p.kind==='down')board.sync(s);
+      else{
         const carry={start:p.start-p.time*1000,recovery:p.start+RETURN*1000/SPEED};
         if(p.keep&&p.t>=2.95){
           carry.canvas=canvas;
@@ -352,7 +359,7 @@ export function prometheus({view,loadout,mode,onFallback,onHexQuality,createWork
     const b=s?.actors.find(x=>x.id===cue.b.id);
     if(!s?.enabled||s.viewer!==cue.viewer||s.fight.id!==cue.fight||s.fight.round_number!==cue.round||
        !grave(b)||b.status!=='active'||cells(b,b)!==cue.cells||!rest['solo-grave'])return false;
-    idle.stop();quality.begin();syncHex();
+    board.hide();idle.stop();quality.begin();syncHex();
     const now=performance.now();
     playing={...cue,attacker:s.fight.active_actor_id,distance:0,kit:'solo-grave',waiting:true,
       time:0,t:0,gap:0,id:++serial,start:now,last:now,due:now,sent:now};
@@ -380,14 +387,16 @@ export function prometheus({view,loadout,mode,onFallback,onHexQuality,createWork
       }
       prepare(kits);
     }
-    if(!s.enabled){idle.stop();return cancel();}
+    if(!s.enabled){board.stop();idle.stop();return cancel();}
     if(emerge(s))return;
     if(!cue||!ready)return rebind();
     cancel();
-    if(!clock.allows(cue.row))return idle.stop();
+    if(!clock.allows(cue.row)){idle.stop();return rebind();}
     const parry=cue.kind==='parry'?cue.row.result.parry:null;
     const kit=loadout(cue.a,cue.b,cue.row.result.weapon_key,null,parry,cue.incoming);
-    if(!kit||!rest[kit])return idle.stop();
+    if(!kit||!rest[kit]){idle.stop();return rebind();}
+    if(board.attack(s,cue,kit))return;
+    board.hide();
     restoreSeals(s);
     if(cue.kind==='down')seals.set(cue.victim,{});
     if(calibration){quality.warm(calibration);calibration=null;}
@@ -438,6 +447,7 @@ export function prometheus({view,loadout,mode,onFallback,onHexQuality,createWork
     // moving SVG until it has landed, including after a board replacement.
     const stamp=String(++serial);
     token.dataset.prometheusMoving=stamp;
+    if(!playing)board.sync(s);
     if(playing&&(playing.a.id===id||playing.b.id===id))cancel();
     const pair=idlePair(s);
     if(pair&&(pair.a.id===id||pair.b.id===id))idle.stop();
@@ -449,7 +459,7 @@ export function prometheus({view,loadout,mode,onFallback,onHexQuality,createWork
       if(token.isConnected&&!quality.flat)restPair(view());
     });
   }
-  return {impact:safe(clock.impact),loss:safe(clock.loss),travel:safe(travel),eld:magic.eld,flame:magic.flame,configure:safe(configure),stats:()=>({...quality.snapshot(),backend,renderWidth,gpuReady,gpuReason,...idle.stats(),magic:magic.stats()}),
+  return {impact:safe(clock.impact),loss:safe(clock.loss),travel:safe(travel),eld:magic.eld,flame:magic.flame,configure:safe(configure),stats:()=>({...quality.snapshot(),scene:board.stats(),backend,renderWidth,gpuReady,gpuReason,...idle.stats(),magic:magic.stats()}),
     measurement:{start:meter.start,stop:meter.stop,snapshot:meter.snapshot},
     confirmed:safe(()=>{confirmed();if(!quality.flat)magic.sync(true);}),
     redraw:safe(()=>{rebind();if(!quality.flat)magic.sync();}),handles:safe(handles),stop:safe(stop)};

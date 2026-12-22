@@ -24,11 +24,13 @@ export function measurementButton(toolbar,getEngine){
     panel.append(el('strong','Bildflyt i DEV'),el('p',summary));
     if(report){
       if(stats){
+        const stage=stats.scene;
+        if(stage?.backend)panel.append(el('p','PixiJS 3D · '+stage.backend+' · '+stage.actors+' figurer · '+stage.width+' px. Måltakt vid hugg är '+stage.fps+' bilder/s.'));
         const detail=stats.fps?'Måltakt för duellen · '+stats.fps+' bilder/s':'Duellen är i 2D-läge';
         const magic=stats.magic;
         const level=magic?.failed||magic?.level<0?'2D':['Låg','Mellan','Hög'][magic?.level];
         if(report.cpu){
-          panel.append(el('p',detail+' vid stopp.'));
+          panel.append(el('p',stage?.backend?'CPU-tiden för PixiJS omfattar arbetet fram till att bilden skickats till grafikkortet.':detail+' vid stopp.'));
           const duel=report.duel;
           if(duel?.last)panel.append(el('p','Duell · '+duel.gpu+' GPU-bilder · '+duel.cpu+' CPU-bilder. Senaste bild · '+duel.last+' · '+duel.width+' px.'));
         }
@@ -40,7 +42,7 @@ export function measurementButton(toolbar,getEngine){
           'gpu-slow':'Grafiktestet tog för lång tid. Duellen använder CPU.',
           'gpu-frame':'Ett grafikfel avbröt GPU-renderingen.'
         };
-        if(why[stats.gpuReason])panel.append(el('p','Astrid 77 · '+why[stats.gpuReason]));
+        if(!stage?.backend&&why[stats.gpuReason])panel.append(el('p','Astrid 77 · '+why[stats.gpuReason]));
         if(magic&&(report.webglWorker||magic.failed)){
           panel.append(el('p','WebGL för magi och övriga figurer vid stopp · '+level+' · '+magic.changes+' nivåbyten sedan start eller omstart.'));
         }
@@ -55,7 +57,7 @@ export function measurementButton(toolbar,getEngine){
       }
       row(['Tid i ms','Antal','Median','P95','Max'],'th');
       for(const [key,label] of Object.entries({
-        raf:'Duell · bildpuls',interval:'Duell · bildintervall',cpu:'Duell · arbetstråd',
+        raf:'Duell · bildpuls',interval:'Duell · bildintervall',cpu:'Duell · CPU-arbete',
         roundTrip:'Duell · tur och retur',put:'Duell · bildkopiering',
         webglInterval:'WebGL · andra rörelser',webglWorker:'WebGL · arbetstråd',webglTrip:'WebGL · till kartan',gpu:'WebGL · GPU utanför duell'
       })){
