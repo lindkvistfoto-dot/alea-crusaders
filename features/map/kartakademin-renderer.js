@@ -1,3 +1,4 @@
+import { groundWindow } from './prometheus/ground-window.js';
 import { Application, BlurFilter, Container, Graphics, RenderTexture, Sprite, Texture } from 'pixi.js';
 import { wallStrip, bakeWall } from './kartakademin-surfaces.js';
 import { bakeFlameParts, flames, flameWeights } from './kartakademin-flame.js';
@@ -114,13 +115,21 @@ export async function mountLighting(host, map, readCamera) {
 
     function drawCamera() {
       cameraFrame = undefined;
-      const {width:w, height:h, x, y, scale:zoom} = readCamera();
-      if (!w || !h) return;
-      const density = window.devicePixelRatio || 1;
+      const camera = readCamera();
+      const { x, y, scale:zoom } = camera;
+      if (!camera.width || !camera.height) return;
+      const matrix = host.prometheusGroundMatrix;
+      const { left, top, width:w, height:h } = groundWindow(matrix, camera, map);
+      const density = Math.min(window.devicePixelRatio || 1, limit > 0 ? limit / Math.max(w, h) : Infinity);
       if (app.screen.width !== w || app.screen.height !== h || app.renderer.resolution !== density) {
         app.renderer.resize(w, h, density);
       }
-      scene.position.set(x, y);
+      const style = app.canvas.style;
+      style.left = matrix ? left + 'px' : '';
+      style.top = matrix ? top + 'px' : '';
+      style.width = matrix ? w + 'px' : '';
+      style.height = matrix ? h + 'px' : '';
+      scene.position.set(x - left, y - top);
       scene.scale.set(zoom);
       roomBlur.strength = 7 * zoom / scale;
       app.render();

@@ -1,0 +1,116 @@
+import {present,sessionKey} from './magic-events.js';
+
+const facing=(a,b)=>Math.atan2(b.x-a.x,b.y-a.y);
+const distance=(a,b)=>Math.hypot(b.x-a.x,b.y-a.y);
+const turnDelta=(a,b)=>Math.atan2(Math.sin(b-a),Math.cos(b-a));
+
+// Match the guard's authored contact to the weapon, not the action's
+// arrival at this client. Only use melee cues already accepted for playback.
+// The projectile, defeat animation and impact clock remain the sole owners
+// of their respective events. This function never starts or releases one.
+function guardResponse(attacker,guard,s,now){
+  const cue=attacker.cue;
+  if(guard.model!=='guard'||!cue?.rowId||cue.source!==attacker.id||
+     !cue.resolution||guard.id!==cue.target||now<cue.start||now>=cue.end)return;
+  const row=s.actions.find(a=>a.id===cue.rowId&&a.combat_id===s.fight.id&&
+    a.round_number===s.fight.round_number&&a.action_type==='attack'&&
+    a.combatant_id===attacker.id&&a.target_combatant_id===guard.id&&
+    a.player_visible===true&&a.status==='resolved'&&a.result?.resolution_id===cue.resolution);
+  const r=row?.result;
+  if(!r||!r.hit_resolved||r.awaiting_parry!==false||r.attack_mode!=='melee'||
+     typeof r.success!=='boolean'||r.outcome==='fumble'||r.damage?.defeated)return;
+  let contact;
+  if(attacker.model==='lyra'&&cue.clip==='strike')contact=1.18*1460/2.52;
+  if(attacker.model==='fire'&&cue.clip===3)contact=(cue.end-cue.start)*1.36/3;
+  if(attacker.model==='evalin'&&typeof cue.clip==='number'&&cue.clip!==42)contact=(cue.end-cue.start)*1.21/2.58;
+  if(!(contact>0))return;
+  const parry=r.success&&r.parry_decision==='parried'&&r.parry?.success===true;
+  if(parry){
+    const type=r.parry.item_kind;
+    if(!['weapon','shield'].includes(type)||!guard.kit.endsWith('dual')&&!guard.kit.endsWith(type))return;
+    if(r.parry_action_id&&!s.actions.some(a=>a.id===r.parry_action_id&&a.combat_id===row.combat_id&&
+      a.round_number===row.round_number&&a.combatant_id===guard.id&&a.target_combatant_id===attacker.id&&
+      a.player_visible===true&&a.action_type==='parry'&&a.status==='resolved'&&
+      a.result?.reaction_to_action_id===row.id&&a.result.success===true&&a.result.item_kind===type))return;
+    guard.defense=type;
+  }else if(r.success){
+    if(r.parry_decision==='parried'||r.parry?.success||!(r.damage?.net_damage>=0))return;
+    if(r.damage.net_damage===0)guard.defense='armor';
+    guard.hitZone=r.hit_location?.key;
+  }else if(r.damage||r.parry||r.outcome!=='fail')return;
+  const elapsed=now-cue.start,beat=parry?1.30:1.343;
+  const recovery=Math.min(1450,cue.end-cue.start)-contact;
+  if(recovery<=0||elapsed>contact+recovery)return;
+  guard.kind=parry?'parry':r.success?'hit':'miss';
+  guard.beat=beat;
+  guard.t=elapsed<contact?beat*elapsed/contact:beat+(3.14-beat)*(elapsed-contact)/recovery;
+  guard.target=true;
+}
+
+// Resolve from the actor list which survived the visibility and model
+// filters. No peeking at the unprojected roster for a closer opponent.
+// Frame objects are transient. Only heading and partner id cross frames.
+export function stageFacing(){
+  let scope;
+  const previous=new Map();
+  function orient(items,s,duel,now){
+    const key=sessionKey(s);
+    if(scope!==key){previous.clear();scope=key;}
+    const actors=new Map(s.actors.filter(present).map(a=>[a.id,a]));
+    const live=new Map(items.filter(p=>actors.has(p.id)).map(p=>[p.id,p]));
+    for(const id of previous.keys())if(!live.has(id))previous.delete(id);
+    const active=live.get(s.fight.active_actor_id);
+    const opponents=(a,b)=>!!a&&!!b&&a!==b&&actors.get(a.id).side!==actors.get(b.id).side;
+    let a=active,b;
+    // Lock an observed action before consulting the next UI selection.
+    for(const p of live.values()){
+      if(!p.cue?.rowId||p.cue.source!==active?.id)continue;
+      b=live.get(p.cue.target);
+      if(opponents(a,b)){
+        guardResponse(a,b,s,now);
+        break;
+      }
+    }
+    if(!opponents(a,b))b=live.get(s.focus);
+    if(!opponents(a,b)||s.planning)a=b=null;
+    for(const p of items){
+      if(duel?.row&&(duel.a.id===p.id||duel.b.id===p.id)){
+        p.partnerId=p.id===duel.a.id?duel.b.id:duel.a.id;
+        previous.set(p.id,{angle:p.angle,partner:p.partnerId,time:now});
+        continue;
+      }
+      if(!live.has(p.id)||duel?.kind==='rise'&&duel.b.id===p.id)continue;
+      const last=previous.get(p.id);
+      let partner=p===a?b:p===b?a:null;
+      if(!partner){
+        const prior=live.get(last?.partner);
+        if(opponents(p,prior))partner=prior;
+        let best=partner?distance(p,partner):Infinity;
+        for(const candidate of live.values()){
+          if(!opponents(p,candidate))continue;
+          const d=distance(p,candidate);
+          // Keep the previous choice for equal-range hexes and tiny
+          // changes during walking or hover animation.
+          if(d+Math.max(1e-5,p.r*.025)<best){
+            partner=candidate;best=d;
+          }
+        }
+      }
+      p.partnerId=partner?.id;
+      if(!p.cue||p.cue.rowId&&partner&&p.cue.source===a?.id){
+        const goal=partner?facing(p,partner):last?.angle??0;
+        const max=last?Math.max(0,now-last.time)*.013:0;
+        const delta=last?turnDelta(last.angle,goal):0;
+        // An actual weapon or cast has to meet its anchor, even after
+        // a missed visual frame. Ease idle turns around the shorter arc.
+        p.angle=last&&Math.abs(delta)>max&&!p.cue&&!p.target?
+          last.angle+Math.sign(delta)*max:goal;
+        if(p.data)p.data.angle=p.angle;
+      }
+      previous.set(p.id,{angle:p.angle,partner:p.partnerId,time:now});
+    }
+    return items;
+  }
+  orient.reset=()=>{scope=undefined;previous.clear();};
+  return orient;
+}

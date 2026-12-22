@@ -1,3 +1,4 @@
+import {environment} from './pixi-environment.js';
 import {SpotLight,DirectionalLight, PointLight, PlaneGeometry, Box, Material3D, Mesh3D} from '@pixi/3d';
 
 // Retain each local light's attenuation in the receiver. Shadows darken the map,
@@ -28,66 +29,137 @@ function wetBit(gpu){
    if (light.rangeSq<=0.0){shade04=max(shade04,1.0-shadow);}
    if (light.rangeSq>0.0) {
     ${f}reflect05=pow(max(0.0, dot(viewDir,reflect(-lightDir,normal))),12.0);
-    ${f}wave05=0.72+0.28*sin(${w}.z*93.0+sin(${w}.x*19.0+${w}.z*21.0));
+    ${f}wave05=0.72+0.28*sin((${w}.z+material.mapZ)*93.0+sin((${w}.x+material.mapX)*19.0+(${w}.z+material.mapZ)*21.0));
     spill04+=light.color*(attenuation*nDotL*shadow*(0.6+3.1*reflect05*wave05));
    }`;
  b.end=b.end.replace('0.37','0.49').replace('0.41','0.55');
  return b;
 }
-const wet={name:'rain05',gl:{fragment:wetBit(false)},gpu:{fragment:wetBit(true)}};
+const wet={name:'rain92',bindings:{material:{mapX:'f32',mapZ:'f32'}},gl:{fragment:wetBit(false)},gpu:{fragment:wetBit(true)}};
 const catcher={
  name:'groundSun04',gl:{fragment:catcherBit(false)},gpu:{fragment:catcherBit(true)}
 };
 const classic=[[0xffebce,2.38,-.55,.91,.7],[0xbdd9ff,1.69,1,.48,.56],[0xffd69f,2.66,.35,.77,-1],[0x89c7ff,1.25,-.6,.59,-1]];
 const sunlit=[[0xffdfae,4.14,.65,1.27,-.63],[0xb6d5ff,1.28,-.85,.54,.91],[0xffe5c4,1.36,.41,.42,1],[0xa8c6f4,1.16,-.6,.53,-1]];
+
+const mapTilt=Math.sin(80*Math.PI/180);
+const handColors={fire:0xff6d17,air:0xaadfff,water:0x249cff,earth:0xffc957};
+
+// Convert the rig's local point using the same pose as the mesh. No emitter
+// can outlive its visible actor. The source is shared by the 3D and FX passes.
+export function emission(p,rect){
+ const f=p.marker?.fire,hand=p.marker?.hand,charge=p.data?.charge;
+ if(!p.shown||!(f?.strength>.01||hand&&charge>.005))return;
+ const [x,y,z]=f?[f.x,f.y,f.z]:hand;
+ const c=Math.cos(p.angle),s=Math.sin(p.angle),k=p.scale||1;
+ const {r,cx,cy,cam}=rect;
+ const time=f?.time||0;
+ return {
+   x:(p.x+(p.dx||0)-cx)/r+k*(c*x+s*z),
+   y:(p.lift||0)+k*y,
+   z:(p.y+(p.dy||0)-cy)/r/(cam?1:mapTilt)+k*(c*z-s*x),
+   color:f?0xff7624:handColors[p.data.clip]||handColors.air,
+   power:f?f.strength*(3.05+.29*Math.sin(time*16.755)+.17*Math.sin(time*33.51)):1.4*charge
+ };
+}
+
+// Clip the directional map to the actors in reach of the view. Snap the
+// bounds in map metres, so panning doesn't move the grid under their feet.
+function fitShadows(bounds,plane,items,{cam,cx,cy,r}){
+ const x0=cx/r,z0=cy/r/(cam?1:mapTilt);
+ let left=Infinity,top=Infinity,right=-Infinity,bottom=-Infinity,high=3;
+ for(const p of items){
+   if(!p.shown)continue;
+   const x=p.x/r,z=p.y/r/(cam?1:mapTilt);
+   const margin=3*Math.max(p.scale||1,p.model==='grave'?1.5:1);
+   if(cam){
+     const u=x-x0,v=z-z0,depth=u*cam.tx+v*cam.tz;
+     const unit=cam.ortho?cam.k:cam.F/Math.max(.01,cam.D+cam.mid*cam.s-depth*cam.c);
+     if(Math.abs(u*cam.tz-v*cam.tx)>cam.cw*.5/unit+margin||
+       Math.abs(depth*cam.s+cam.mid*cam.c)>cam.ch*.5/unit+margin+(p.lift||0))continue;
+   }
+   left=Math.min(left,x-margin);top=Math.min(top,z-margin);
+   right=Math.max(right,x+margin);bottom=Math.max(bottom,z+margin);
+   high=Math.max(high,(p.lift||0)+margin);
+ }
+ plane.visible=Number.isFinite(left);
+ if(!plane.visible)return;
+ bounds.min.set(Math.floor(left)-x0,-1,Math.floor(top)-z0);
+ bounds.max.set(Math.ceil(right)-x0,Math.ceil(high),Math.ceil(bottom)-z0);
+ plane.position.set((bounds.min.x+bounds.max.x)/2,-.008,(bounds.min.z+bounds.max.z)/2);
+ plane.scale.set(bounds.max.x-bounds.min.x,bounds.max.z-bounds.min.z,1);
+ plane.material.data.mapX=x0;
+ plane.material.data.mapZ=z0;
+}
+
 export function lighting(view,quality='ultra'){
- const upgraded=quality!=='base',night=quality==='real'||quality==='film',film=quality==='film';
+ const upgraded=quality!=='base',cinema=quality==='real'||quality==='film',film=quality==='film';
  const moon=[[0xb2d9ff,5.75,.62,1.30,-1],[0x9bc4ff,1.05,-.85,.54,.91],[0xffdba6,1.26,.41,.42,.90],[0xffb166,2.1,-.8,.33,-.77]];
  if(upgraded){
-  view.environment={skyColor:0xb8d4ff,groundColor:0x96705a,intensity:.54};
-  if(night)view.environment={skyColor:0x9bbfea,groundColor:0x6a5246,intensity:.38};
-  view.shadowQuality=(quality==='ultra'||night)?'ultra':'high';
-  view.shadowFilter=(quality==='ultra'||night)?'pcf-high':'pcf';
+  view.shadowQuality=(quality==='ultra'||cinema)?'ultra':'high';
+  view.shadowFilter=(quality==='ultra'||cinema)?'pcf-high':'pcf';
  }
  const bounds=Box.fromCenterSize({x:0,y:1,z:0},{x:19,y:7,z:19});
- for(const [i,[color,intensity,x,y,z]] of (night?moon:upgraded?sunlit:classic).entries()){
+ const sources=(upgraded?sunlit:classic).map(([color,intensity,x,y,z],i)=>{
   const l=new DirectionalLight({intensity,color,castShadow:upgraded&&i===0,
     shadow:{bounds,bias:.00032,normalBias:.004,update:1}});
-  l.position.set(x,y,z);l.lookAt({x:0,y:0,z:0});view.root.addChild(l);
- }
+  l.position.set(x,y,z);l.lookAt({x:0,y:0,z:0});
+  return view.root.addChild(l);
+ });
  if(!upgraded)return ()=>{};
  const plane=new Mesh3D({
-  geometry:new PlaneGeometry({width:48,height:48}),
-  material:new Material3D({extraBits:[night?wet:catcher],alphaMode:'blend',roughness:1}),
+  geometry:new PlaneGeometry({width:1,height:1}),
+  material:new Material3D({extraBits:[cinema?wet:catcher],alphaMode:'blend',roughness:1}),
   castShadow:false,receiveShadow:true
  });
- plane.rotation.x=-Math.PI*.5;plane.position.y=-.008;view.root.addChild(plane);
- function point(color,range,radius){
-  const light=new PointLight({color,range,radius,intensity:0,castShadow:false});
-  view.root.addChild(light);return light;
- }
- function sconce(x,z,toX,toZ,intensity,shadows){
-  const spot=new SpotLight({color:0xff9d42,intensity,range:6.25,radius:.52,coneAngle:61,penumbra:.73,
-    castShadow:shadows,shadow:{bias:.0005,normalBias:.004,update:1}});
-  spot.position.set(x,1.63,z);spot.lookAt({x:toX,y:.77,z:toZ});view.root.addChild(spot);return spot;
- }
- const warmA=night?sconce(-2.51,-3.95,-1.7,-.71,12,film):null;
- const warmB=night?sconce(5.2,-3.0,2.6,.15,9,false):null;
- const hitLight=night?point(0xffaf55,1.48,.21):null;
- // Labb 05 used four pre-programmed duels. Only verified contacts in this
- // fight may emit a flash. Magic lights are bound to their actual meshes.
+ plane.rotation.x=-Math.PI*.5;view.root.addChild(plane);
+ const hitLight=view.root.addChild(new PointLight({color:0xffaf55,range:1.48,radius:.21,intensity:0}));
+ const pool=[];
+ let phase;
  return (now,items,rect)=>{
-   const t=now*.001;
-   if(warmA)warmA.intensity=11.8+.41*Math.sin(7.7*t)+.18*Math.cos(21.3*t);
-   if(warmB)warmB.intensity=8.9+.38*Math.cos(8.9*t)+.27*Math.sin(14.1*t);
-   if(!hitLight)return;
-   const hit=items.find(p=>p.target&&p.kind!=='miss');
-   hitLight.intensity=0;
-   if(!hit)return;
+   const next=environment(rect.timeOfDay);
+   if(phase!==next){
+     phase=next;
+     view.environment={skyColor:phase.sky,groundColor:phase.ground,intensity:phase.fill};
+     const sky=rect.timeOfDay==='night'||rect.timeOfDay==='evening'?moon:sunlit;
+     for(const [i,l] of sources.entries()){
+       const [color,intensity,x,y,z]=sky[i];
+       l.color=i?color:phase.sun;
+       l.intensity=i?intensity:phase.strength;
+       if(i)l.position.set(x,y,z);
+       else l.position.set(...phase.dir);
+       l.lookAt({x:0,y:0,z:0});
+     }
+   }
+   fitShadows(bounds,plane,items,rect);
+   // Broad light under a casting hand or an elemental. Reuse slots across
+   // attacks. Film's second shadow map follows a real emitter.
+   let slot=0;
+   for(const p of items){
+     const source=cinema&&emission(p,rect);
+     if(!source)continue;
+     const lamp=pool[slot]??=view.root.addChild(new SpotLight({
+       coneAngle:76,penumbra:.62,castShadow:film&&slot===0,
+       shadow:{bias:.0005,normalBias:.004,update:1}
+     }));
+     const k=p.scale||1;
+     lamp.visible=true;lamp.position.set(source.x,source.y,source.z);
+     lamp.rotation.x=-Math.PI/2;
+     lamp.color=source.color;lamp.intensity=source.power*k*k;
+     lamp.range=k*3.45;lamp.radius=k*.55;
+     slot++;
+   }
+   while(slot<pool.length)pool[slot++].visible=false;
+   const hit=items.find(p=>p.shown&&p.target&&p.kind!=='miss');
+   hitLight.visible=false;
+   if(!cinema||!hit)return;
    const dt=hit.t-hit.beat;
-   if(dt<0||dt>.35)return;
-   const x=(hit.x-rect.cx)/rect.r,z=(hit.y-rect.cy)/rect.r;
-   hitLight.position.set(x+.38*Math.sin(hit.angle),1.2,z+.38*Math.cos(hit.angle));
+   if(!(dt>=0&&dt<=.35))return;
+   const a=hit.contact;
+   if(a)hitLight.position.set(a.x,a.y,a.z);
+   else hitLight.position.set((hit.x-rect.cx)/rect.r+.38*Math.sin(hit.angle),1.2,
+     (hit.y-rect.cy)/rect.r+.38*Math.cos(hit.angle));
+   hitLight.visible=true;
    hitLight.intensity=7.6*Math.exp(-dt*17);
  };
 }

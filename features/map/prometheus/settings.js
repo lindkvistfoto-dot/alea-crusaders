@@ -25,7 +25,7 @@ export function figureSettings(toolbar,apply,getEngine){
   const group=document.createElement('div');
   group.className='prometheus-controls';
   toolbar.append(group);
-  let mode='high3d';
+  let mode='film3d';
   try{const saved=window.localStorage.getItem(key);if(saved)mode=validMode(saved);}catch{}
   const label=document.createElement('label'),select=document.createElement('select');
   const status=document.createElement('span'),retry=document.createElement('button');
@@ -45,22 +45,86 @@ export function figureSettings(toolbar,apply,getEngine){
   camera.id='prometheusCamera';camera.setAttribute('aria-label','Kamera');
   camera.title='Stridskamera. Karta återgår till samma zoom och utsnitt.';
   for(const [id,title] of Object.entries(cameras))camera.add(new Option(title,id));
-  let chosen;
+  let chosen,restore,fit,angle=0,unavailable=false;
+  // The toolbar moves between documents. Keep its controls and the
+  // camera local to the viewer. A quality change never picks a new angle.
+  const orbit=document.createElement('span');
+  orbit.id='prometheusRotation';
+  orbit.setAttribute('role','group');
+  orbit.setAttribute('aria-label','Rotera stridskartan');
+  orbit.style.cssText='align-items:center;gap:4px;flex-wrap:wrap';
+  function enabled(){
+    return (restore||fit)&&!unavailable&&!camera.hidden&&['map','fight','low'].includes(camera.value);
+  }
+  function spin(degrees){
+    if(!enabled())return;
+    angle=(degrees+360)%360;
+    updateOrbit();getEngine?.()?.redraw?.();
+  }
+  function button(text,title,step){
+    const b=document.createElement('button');
+    b.className='btn';b.type='button';b.textContent=text;
+    b.title=title;b.setAttribute('aria-label',title);
+    b.style.cssText='min-width:42px;min-height:42px;font-size:20px;line-height:1';
+    b.addEventListener('click',()=>spin(step?angle+step:0));
+    orbit.append(b);
+    return b;
+  }
+  button('↶','Vrid kartan 60° åt vänster',-60);
+  const reset=button('0°','Återställ kartans riktning',0);
+  reset.style.cssText='min-width:60px;min-height:42px;font-variant-numeric:tabular-nums';
+  reset.setAttribute('aria-live','polite');
+  button('↷','Vrid kartan 60° åt höger',60);
+  const slider=document.createElement('input');
+  slider.type='range';slider.min='0';slider.max='359';slider.step='1';
+  slider.style.cssText='min-width:84px;max-width:112px;min-height:36px;accent-color:#c49b58';
+  slider.setAttribute('aria-label','Kamerans riktning i grader');
+  slider.addEventListener('input',()=>spin(Number(slider.value)));
+  orbit.append(slider);
+  const whole=document.createElement('button');
+  whole.type='button';whole.className='btn';whole.textContent='Hela kartan';
+  whole.title='Visa hela kartan i 80° med norr uppåt';
+  whole.addEventListener('click',()=>{
+    if(!fit)return;
+    chosen=camera.value='map';angle=0;
+    try{window.localStorage.setItem('alea.dev.prometheus.camera',chosen);}catch{}
+    endMeasurement();fit();updateOrbit();getEngine?.()?.redraw?.();
+  });
+  const resolution=document.createElement('select');
+  resolution.id='prometheusFilmResolution';
+  resolution.setAttribute('aria-label','Filmupplösning i förhållande till skärmen');
+  resolution.title='Film · Auto följer minst skärmens upplösning. Högre val ger fler bildpunkter upp till grafikkortets gräns.';
+  for(const [text,value] of [['Film · Auto','0'],['Skärm · 1×','1'],['Skärm · 1,5×','1.5'],['Skärm · 2×','2'],['Skärm · 3×','3']])
+    resolution.add(new Option(text,value));
+  resolution.value='0';
+  resolution.addEventListener('change',()=>{endMeasurement();getEngine?.()?.redraw?.();});
+  function updateOrbit(){
+    orbit.style.display=enabled()?'inline-flex':'none';
+    whole.hidden=!fit||camera.hidden||unavailable;
+    resolution.hidden=mode!=='film3d'||unavailable;
+    reset.textContent=angle+'°';slider.value=String(angle);
+    slider.setAttribute('aria-valuetext',angle+' grader');
+    reset.setAttribute('aria-label','Kartans riktning är '+angle+'°. Återställ till 0°');
+  }
   try{chosen=window.localStorage.getItem('alea.dev.prometheus.camera');}catch{}
   function options(){
     camera.hidden=!presets[mode].pixi;
     camera.value=cameraMode(chosen,presets[mode].pixi);
+    updateOrbit();
   }
   options();
   camera.addEventListener('change',()=>{
     endMeasurement();
     chosen=camera.value;
+    updateOrbit();
     try{window.localStorage.setItem('alea.dev.prometheus.camera',chosen);}catch{}
     getEngine?.()?.redraw?.();
   });
   group.style.flexWrap='wrap';
-  group.append(label,camera,status);
+  group.append(label,camera,whole,orbit,resolution,status);
   function fallback(reason){
+    unavailable=!!reason&&reason!=='webgl'&&reason!=='webgl-slow';
+    updateOrbit();
     status.hidden=!reason;
     if(reason)status.after(retry);
     else retry.remove();
@@ -91,15 +155,20 @@ export function figureSettings(toolbar,apply,getEngine){
   test.title='Öppna ett isolerat 3D-prov i en ny flik';
   test.target='_blank';test.rel='noopener noreferrer';
   group.append(test);
-  let restore;
   function undock(){
     if(!restore)return;
     endMeasurement();
     restore();
     restore=null;
+    updateOrbit();
   }
   function dock(body){
     if(body&&!restore)restore=dockFigures(group,toolbar,body);
+    updateOrbit();
   }
-  return {get mode(){return mode;},get camera(){return camera.value;},fallback,endMeasurement,dock,undock};
+  return {get mode(){return mode;},get camera(){return camera.value;},
+    get yaw(){return enabled()?angle*Math.PI/180:0;},
+    get filmScale(){return mode==='film3d'?Number(resolution.value):0;},
+    present(reset){fit=reset;updateOrbit();},
+    resetRotation(){angle=0;updateOrbit();},fallback,endMeasurement,dock,undock};
 }

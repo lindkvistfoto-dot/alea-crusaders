@@ -3,6 +3,7 @@ import {finish} from './pixi-surfaces.js';
 import {unpack} from './magic-data.js';
 import {lyraModel} from './lyra-40.js';
 import {evalinModel} from './evalin-42.js';
+import {buildSurfaces} from './ally-surface.js';
 
 const linear=Float32Array.from({length:256},(_,i)=>(i/255)**2.2);
 const light={fire:0xff570f,air:0xaddfff,water:0x148aff,earth:0xccb83d};
@@ -36,6 +37,46 @@ function actorSkin(count){
     skeleton.destroy();
   }
   return {node,skeleton,update,destroy};
+}
+
+// Preparation belongs to the asset lifetime. Send detached *copies* of
+// the bind mesh so the animation curves sharing its buffer stay playable.
+async function surfaceData(key,rig,film,signal){
+  if(typeof Worker==='undefined')return buildSurfaces(key,rig,film);
+  let worker,abort;
+  try{
+    worker=new Worker(new URL('./ally-surface-worker.js',import.meta.url),{type:'module',name:'PROMETHEUS • material'});
+    return await new Promise((resolve,reject)=>{
+      abort=()=>reject(signal.reason);
+      signal?.addEventListener('abort',abort,{once:true});
+      worker.onmessage=({data})=>resolve(data);
+      worker.onmessageerror=worker.onerror=reject;
+      const {count,n,num,body}=rig.info;
+      const attributes=rig.attributes.map(x=>x.slice()),faces=rig.faces.slice();
+      worker.postMessage({key,rig:{info:{count,n,num,body},attributes,faces},film},
+        [...attributes,faces].map(a=>a.buffer));
+    });
+  }catch{
+    signal?.throwIfAborted();
+    // A worker policy must not silently lower the selected quality.
+    return buildSurfaces(key,rig,film);
+  }finally{
+    if(abort)signal?.removeEventListener('abort',abort);
+    worker?.terminate();
+  }
+}
+
+function addSurface(actor,{name,spear,data}){
+  const metallic=['gold','brass','iron'].includes(name)?.68:0;
+  const roughness=metallic?.36:['eyes','gem'].includes(name)?.25:
+    ['skin','bone','leather'].includes(name)?.51:.65;
+  const geometry=new Geometry3D({...data,interleave:false,quantizeNormals:false});
+  const material=new Material3D({roughness,metallic,vertexColors:true,
+    extraBits:[finish(actor.key,{name,metallic},true)]});
+  material.state.culling=false;
+  const mesh=new Mesh3D({geometry,material,skeleton:actor.skeleton,castShadow:true,receiveShadow:true});
+  mesh.label=(spear?'spear/':'body/')+name;
+  return actor.node.addChild(mesh);
 }
 
 // Evalin's spear has its own contiguous range. Keep it on the same
@@ -122,16 +163,28 @@ export async function createAlly(key,signal,profile={}){
   const bytes=await unpack(url,signal);
   signal?.throwIfAborted();
   const rig=key==='lyra'?lyraModel(bytes):evalinModel(bytes);
+  const surfaces=profile.shadows&&await surfaceData(key,rig,profile.shadows==='ultra',signal);
+  signal?.throwIfAborted();
   const {n,body,num,palmOrigin}=rig.info,actor=actorSkin(n);
   actor.detail=!!profile.shadows;actor.key=key;
-  const {node,destroy}=actor;
-  part(actor,rig,0,body??num);
-  const spear=body&&part(actor,rig,body,num);
+  const {node,destroy}=actor,spear=[];
+  if(surfaces){
+    for(const surface of surfaces){
+      const mesh=addSurface(actor,surface);
+      if(surface.spear)spear.push(mesh);
+    }
+  }else{
+    part(actor,rig,0,body??num);
+    if(body)spear.push(part(actor,rig,body,num));
+  }
   const hand=palmOrigin&&castingHand(node,rig.info);
   function pose(frame,marker){
     const rows=rig.sample(frame.clip,frame.t,frame);
     actor.update(rows,frame.mirror);
-    if(spear)spear.visible=rig.indexCount(frame)>body;
+    if(spear.length){
+      const show=rig.indexCount(frame)>body;
+      for(const mesh of spear)mesh.visible=show;
+    }
     hand?.(rows,frame,marker);
   }
   pose({clip:key==='lyra'?'idle':0,t:0,armed:false});

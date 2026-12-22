@@ -9,16 +9,39 @@ const items=[
   {id:'b',model:'guard',x:743,y:691,r:57,angle:-2.25}
 ];
 const film=presets.film3d.pixi;
-it('keeps the original overhead camera available and bounds Film by pixels and dimensions',()=>{
-  expect(cameraMode(null,film)).toBe('fight');
+it('uses native pixels beyond 4K in Film with an independent default lens',()=>{
+  expect(cameraMode(null,film)).toBe('map');
   expect(cameraMode('bogus',presets.high3d.pixi)).toBe('map');
-  expect(framing(map,items,film,'map')).toBeUndefined();
-  const {w,h}=framing({...map,clientWidth:4100,clientHeight:3000},items,film,'fight');
-  expect(w*h).toBeLessThan(8300000);
-  expect(Math.max(w,h)).toBeLessThanOrEqual(3840);
+  const big={...map,clientWidth:5100,clientHeight:3000};
+  for(const mode of ['map','fight','low','duel','portrait']){
+    const {w,h}=framing(big,items,film,mode);
+    expect([w,h]).toEqual([5100,3000]);
+    const capped=framing(big,items,film,mode,null,null,0,{dpr:2,limit:8192});
+    expect(capped.w).toBe(8192);
+    expect(capped.constrained).toBe(true);
+    expect(capped.h).toBe(Math.round(8192*3000/5100));
+  }
 });
-it.each(['fight','duel','portrait'])('projects the same points with the SVG matrix, lens and hit testing in %s',mode=>{
-  const {cam}=framing(map,items,film,mode,'a','b');
+it('keeps the subject sharp as actors move offscreen and zooms with the ground',()=>{
+  const {w,h,cam}=framing(map,items,film,'map');
+  const far=framing(map,[items[0],{...items[1],x:220000}],film,'map');
+  expect([far.w,far.h,far.cam.k,far.cx,far.cy]).toEqual([w,h,cam.k,cam.cx,cam.cy]);
+  const box=map.viewBox.baseVal;
+  const zoomed={...map,viewBox:{baseVal:{...box,width:box.width/4,height:box.height/4}}};
+  const next=framing(zoomed,items,film,'map');
+  expect(next.cam.k).toBeCloseTo(cam.k*4);
+  expect(next.w).toBe(w);
+  expect(framing(map,items,film,'map',null,null,0,{dpr:2,scale:2}).w).toBe(4*map.clientWidth);
+});
+it.each(['map','fight','low','duel','portrait'].flatMap(mode=>[0,17,60,120,180,240,300,359].map(d=>[mode,d])))('projects the same points with the SVG matrix, lens and hit testing in %s at %i°',(mode,degrees)=>{
+  const yaw=degrees*Math.PI/180;
+  const {cam}=framing(map,items,film,mode,'a','b',yaw);
+  if(!cam.near){
+    expect(cam.cx).toBe(705);
+    expect(cam.cy).toBe(582.5);
+    expect(cam.tx).toBeCloseTo(Math.sin(yaw),7);
+    expect(cam.tz).toBeCloseTo(Math.cos(yaw),7);
+  }else expect(cam).toEqual(framing(map,items,film,mode,'a','b').cam);
   const matrix=groundMatrix(cam);
   for(const p of items){
     const x=(p.x-cam.cx)/p.r,z=(p.y-cam.cy)/p.r;

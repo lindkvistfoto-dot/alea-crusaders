@@ -1,3 +1,4 @@
+import {sharedGround,moveGround} from './prometheus/shared-ground.js';
 import {adventureTacticalReadability} from './adventure-tactical-readability.js';
 
 // The adventure page owns the painted surface, projection and camera. The
@@ -9,6 +10,13 @@ export function connectEncounterCamera(context) {
   const viewport=context.viewport;
   const cameraDock=viewport.parentElement?.querySelector('.adventure-camera-dock');
   const shell=document.getElementById('combatBody');
+  const projection=()=>shell.querySelector('.combat-map-svg')?.prometheusProjection;
+  if(context.livingHex){
+    shell.prometheusGround=sharedGround(viewport);
+    const clearGround=()=>shell.prometheusGround(null);
+    context.attach?.({clearGround});
+    window.addEventListener('pagehide',clearGround);
+  }
   const geometry=combatRuntimeGeometry;
   window.combatRuntimeGeometry=()=>{
     const base=geometry(),grid=context.grid;
@@ -30,14 +38,15 @@ export function connectEncounterCamera(context) {
   }
   window.combatMapWheel=event=>{
     event.preventDefault();
-    context.zoom(event.deltaY<0?1.12:1/1.12,event.clientX,event.clientY);
+    const p={x:event.clientX,y:event.clientY},factor=event.deltaY<0?1.12:1/1.12;
+    if(!moveGround(context,projection(),p,p,factor))context.zoom(factor,p.x,p.y);
   };
   window.combatMapPointerDown=event=>{
     if(event.button!==0 || combatMovementDrag)return;
     combatMapLastPointerType=event.pointerType;
     if(!pointers.size)dragged=false;
     pointers.set(event.pointerId,{x:event.clientX,y:event.clientY,startX:event.clientX,startY:event.clientY});
-    const id=event.target.closest('[data-token-id]')?.dataset.tokenId;
+    const id=(event.prometheusBody||event.target).closest('[data-token-id]')?.dataset.tokenId;
     if(id)context.select(combatants.find(actor=>actor.id===id)?.source_instance_key);
   };
   window.combatMapPointerMove=event=>{
@@ -51,8 +60,11 @@ export function connectEncounterCamera(context) {
     event.currentTarget.setPointerCapture(event.pointerId);
     pointers.set(event.pointerId,{...pointer,x:event.clientX,y:event.clientY});
     const after=midpoint();
-    if(before.d && after.d)context.zoom(after.d/before.d,before.x,before.y);
-    context.pan(after.x-before.x,after.y-before.y);
+    const factor=before.d&&after.d?after.d/before.d:1;
+    if(!moveGround(context,projection(),before,after,factor)){
+      if(factor!==1)context.zoom(factor,before.x,before.y);
+      context.pan(after.x-before.x,after.y-before.y);
+    }
     combatMapSuppressClickUntil=Date.now()+350;
   };
   window.combatMapPointerEnd=event=>{
@@ -101,6 +113,7 @@ export function connectEncounterCamera(context) {
         clip=document.createElementNS(ns,'clipPath');clip.id='encounter-discovery';
         const defs=document.createElementNS(ns,'defs');defs.append(clip);svg.append(defs,group);
       }
+      clip.dataset.revision=String(Number(clip.dataset.revision||0)+1);
       clip.replaceChildren();
       for(const area of context.playerAreas()){
         const d=area.shape_data;

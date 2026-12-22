@@ -36,7 +36,7 @@ it('keeps eight independent Film actors visible throughout four simultaneous due
       totals.add(sample.triangles);
     }
     // Lyra lights a small halo while preparing the spell.
-    expect([...totals].sort()).toEqual([1335667,1335967]);
+    expect([...totals].sort()).toEqual([1543205,1543505]);
     expect(fetch).toHaveBeenCalledTimes(6);
   }finally{cast.destroy();}
   expect(root.children).toHaveLength(0);

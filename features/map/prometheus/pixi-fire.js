@@ -77,7 +77,7 @@ export async function createElement(actorSkin,signal){
   const form=flameSkin(actor,rig,0,skin,rig.indices.slice(0,cut));
   const plume=flameSkin(actor,rig,skin,count,rig.indices.slice(cut).map(i=>i-skin));
   const lamp=actor.node.addChild(new PointLight({color:0xff7c28,range:1.55,radius:.35}));
-  function pose({clip,t,time=t}){
+  function pose({clip,t,time=t},marker){
     const p=rig.pose(clip,t),style=fireConfig(p,time);
     // Board movement already follows the token. Cancel the rig's glide.
     const glide=p.world[0][0];
@@ -91,6 +91,8 @@ export async function createElement(actorSkin,signal){
     const [x,y,z]=p.q.t9.v;
     lamp.position.set(glide-x,z,y);
     lamp.intensity=p.scale*.42*power;
+    // The wider lighting pass and airborne embers follow the animated source.
+    if(marker)marker.fire={x:glide-x,y:z,z:y,strength:p.scale*power,time};
   }
   pose({clip:0,t:0});
   return {node:actor.node,pose,destroy:actor.destroy};

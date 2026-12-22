@@ -1,10 +1,11 @@
+import {bodyPicking} from './scene-picking.js';
 import {project,unproject} from './pixi-camera.js';
 
 // Keep the original SVG controls, labels, keyboard handlers and visibility
 // clips. The camera changes their local transforms, never the actor data.
 const bounded=(x,min,max)=>Math.min(max,Math.max(min,x));
 const inside=(v,lo,hi)=>lo>hi?(lo+hi)/2:bounded(v,lo,hi);
-const sameLens=(a,b)=>a&&['cw','ch','cx','cy','r','F','s','D','mid','tx','tz','mode','unit'].every(k=>a[k]===b[k]);
+const sameLens=(a,b)=>a&&['cw','ch','cx','cy','r','F','s','D','mid','tx','tz','mode','unit','k'].every(k=>a[k]===b[k]);
 
 function lensOf(map,rect){
   if(rect.cam)return rect.cam;
@@ -26,8 +27,8 @@ function matrix(cam,u,v,scale,dx=0,dy=0,x=0,y=0,angle=0,tilt=1){
   }else{
     const [hx,hz]=unproject(cam,u,v);
     X=cx+hx*r;Y=cy+hz*r;
-    const k=scale*r*(D+mid*s-c*(hx*tx+hz*tz))/F;
-    const h=(u-cw/2)*c/F,f=k/(s+(v-ch/2)*c/F);
+    const k=cam.ortho?scale*r/cam.k:scale*r*(D+mid*s-c*(hx*tx+hz*tz))/F;
+    const h=cam.ortho?0:(u-cw/2)*c/F,f=cam.ortho?k/s:k/(s+(v-ch/2)*c/F);
     a=k*tz;b=-k*tx;C=(tx-h*tz)*f;d=(tz+h*tx)*f;
   }
   if(angle||tilt!==1){
@@ -40,6 +41,7 @@ function matrix(cam,u,v,scale,dx=0,dy=0,x=0,y=0,angle=0,tilt=1){
 function anchor(cam,x,y,r){
   if(cam.unit)return [cam.cw/2+(x-cam.cx)*cam.unit,cam.ch/2+(y-cam.cy)*cam.unit,r*cam.unit];
   const px=(x-cam.cx)/cam.r,pz=(y-cam.cy)/cam.r;
+  if(cam.ortho)return [...project(cam,px,0,pz),cam.k*r/cam.r];
   const depth=cam.D+cam.mid*cam.s-(px*cam.tx+pz*cam.tz)*cam.c;
   if(depth<=.12)return [-1,-1,0];
   return [...project(cam,px,0,pz),cam.F*r/(depth*cam.r)];
@@ -75,7 +77,7 @@ function marker(token){
   const eye=!!status?.querySelector('.combat-indicator-hidden-eye');
   const coin=token.classList.contains('defeated')?binding(visual):null;
   // A direct turn badge may be added before the next full SVG redraw.
-  if(!bar&&!badge&&!loss&&!coin)return {token,children:token.childElementCount,restore(){},paint(){}};
+  if(!bar&&!badge&&!loss&&!coin)return {token,visual,children:token.childElementCount,restore(){},paint(){}};
   // Give an already selectable fallen token its original target even when
   // its art shrinks. The extra circle has no handlers or player information.
   const hidden=visual.getAttribute('visibility')==='hidden';
@@ -146,12 +148,14 @@ function marker(token){
     for(const node of [coin,bar,badge,loss,help])node?.restore();
     hit?.remove();
   }
-  return {token,children,lossNode,paint,restore};
+  return {token,visual,children,lossNode,paint,restore};
 }
 
 export function cameraMarkers(){
+  const picking=bodyPicking();
   let ground,lens,entries=[];
   function clear(){
+    picking.clear();
     for(const entry of entries)entry.restore();
     entries=[];ground=lens=null;
   }
@@ -175,6 +179,7 @@ export function cameraMarkers(){
       }
       entry.paint(cam,items,drop,changed);
     }
+    picking.show(cam,items,entries,changed);
   }
   return {clear,show};
 }

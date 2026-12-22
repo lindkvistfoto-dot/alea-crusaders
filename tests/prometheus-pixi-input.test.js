@@ -16,7 +16,7 @@ const handlers=section('combatSvgPoint','combatTokenClick')+
 
 // Execute the same classic-script handlers used by the SVG, including
 // the real inverse camera with an offset, letterboxed viewport.
-function setup(mode='fight'){
+function setup(mode='fight',yaw=0){
   const g={width:1600,height:960,size:46};
   const bounds={left:85,top:36,width:720,height:540};
   const view={zoom:2,x:400,y:240};
@@ -25,10 +25,10 @@ function setup(mode='fight'){
     getBoundingClientRect:vi.fn(()=>bounds),setPointerCapture:vi.fn(),releasePointerCapture:vi.fn()};
   const hero={id:'a',model:'astrid',x:800,y:480,r:g.size};
   const point=(x,y,ratio)=>{
-    const {cam}=framing(svg,[hero],{limit:1920,fps:60},mode);
+    const {cam}=framing(svg,[hero],{limit:1920,fps:60},mode,null,null,yaw);
     return screenPoint(cam,bounds,x,y,ratio);
   };
-  if(mode)svg.prometheusProjection={mode,point};
+  if(mode)svg.prometheusProjection={mode:['map','low'].includes(mode)?'fight':mode,point};
   const token={ownerSVGElement:svg,setAttribute:vi.fn(),removeAttribute:vi.fn()};
   const cells=[],preview=vi.fn(()=>true),commit=vi.fn();
   const context={
@@ -52,8 +52,8 @@ function sameGround(a,b){
   expect(a.y).toBeCloseTo(b.y,7);
 }
 
-it('anchors projected wheel zoom, button zoom and mouse pan on the ground',()=>{
-  const c=setup(),{point,event,view}=c;
+it.each(['map','fight','low'].flatMap(m=>[0,33,60,120].map(d=>[m,d])))('anchors wheel zoom, button zoom and mouse pan in %s at %i°',(mode,degrees)=>{
+  const c=setup(mode,degrees*Math.PI/180),{point,event,view}=c;
   const anchor=point(566,378);
   c.combatMapWheel({...event(566,378),deltaY:-300});
   expect(view.zoom).toBeGreaterThan(2);
@@ -81,8 +81,8 @@ it('combines pinch travel and zoom in a single projected view change',()=>{
   expect(c.combatMapApplyView).toHaveBeenCalledOnce();
 });
 
-it('maps token drags and a double-click on a replaced polygon to the same hex',()=>{
-  const c=setup(),{event,token,point}=c;
+it.each([0,60,120])('maps token drags and a double-click on a replaced polygon to the same hex at %i°',degrees=>{
+  const c=setup('fight',degrees*Math.PI/180),{event,token,point}=c;
   const start=point(350,325),end=point(463,268);
   c.cells.push({q:2,r:3,...start},{q:5,r:4,...end});
   c.combatMovementDragStart({...event(350,325),currentTarget:token},'a');
