@@ -113,11 +113,11 @@ function models(view,signal,profile){
 
 export async function createScene({profile,signal,backend,lost}){
   const app=new Application();
-  let cast,gpu,timer,effects,closed=false;
+  let cast,gpu,timer,closed=false;
   function destroy(){
     if(closed)return;
     closed=true;
-    try{timer?.destroy();cast?.destroy();effects?.destroy();}
+    try{timer?.destroy();cast?.destroy();}
     finally{
       try{if(app.renderer)app.destroy(true,{children:true});}
       finally{gpu?.device.destroy();}
@@ -146,7 +146,7 @@ export async function createScene({profile,signal,backend,lost}){
     }
     const view=new View3D({autoResize:true,cull:'off',toneMapping:'aces',
       environment:{skyColor:0xb8d4ff,groundColor:0x96705a,intensity:.54}});
-    effects=stageEffects(app.stage,view);
+    const paintEffects=stageEffects(app.stage,view);
     const software=softwareDevice(renderer);
     timer=gpuTimer(renderer);
     const light=film(view,profile);
@@ -178,7 +178,7 @@ export async function createScene({profile,signal,backend,lost}){
         view.camera.lookAt({x:0,y:0,z:0});
       }
       light(performance.now(),ready,rect);
-      effects.paint(ready,rect);
+      paintEffects(ready,rect);
       timer.begin(sample);
       try{app.render();}finally{timer.end();}
       if(device){

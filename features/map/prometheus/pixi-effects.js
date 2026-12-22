@@ -29,6 +29,18 @@ export function film(view,profile){
   };
 }
 
+// Pixi caches batch bind groups by texture UID for the module lifetime.
+// Share two immutable 128px sources across scene restarts. Each renderer
+// frees its own device textures on destroy. Neither source holds game data.
+const gradients={};
+function gradient(stops){
+  const c=document.createElement('canvas');c.width=c.height=128;
+  const g=c.getContext('2d'),v=g.createRadialGradient(64,64,0,64,64,64);
+  stops.forEach((a,i)=>v.addColorStop(i/(stops.length-1),'rgba(255,255,255,'+a+')'));
+  g.fillStyle=v;g.fillRect(0,0,128,128);
+  return Texture.from(c);
+}
+
 // Labb 05 contact shadows below the meshes and a short spark spray in
 // front of them. Both use the live camera and the confirmed contact time.
 // Only two shared textures are needed regardless of the cast size.
@@ -36,11 +48,7 @@ export function stageEffects(stage,view){
   const shade=new Container(),sparks=new Container();
   stage.addChild(shade,view,sparks);
   function pool(layer,stops,mode){
-    const c=document.createElement('canvas');c.width=c.height=128;
-    const g=c.getContext('2d'),v=g.createRadialGradient(64,64,0,64,64,64);
-    stops.forEach((a,i)=>v.addColorStop(i/(stops.length-1),'rgba(255,255,255,'+a+')'));
-    g.fillStyle=v;g.fillRect(0,0,128,128);
-    const texture=Texture.from(c);
+    const texture=gradients[mode]??=gradient(stops);
     let used=0;
     function put(x,y,w,h,tint,alpha,rotation=0){
       if(alpha<.006)return;
@@ -53,7 +61,7 @@ export function stageEffects(stage,view){
       for(let i=used;i<layer.children.length;i++)layer.children[i].visible=false;
       used=0;
     }
-    return {put,finish,destroy:()=>texture.destroy(true)};
+    return {put,finish};
   }
   const floor=pool(shade,[1,.75,.32,.08,0],'normal');
   const flash=pool(sparks,[1,.56,.15,.035,0],'add');
@@ -85,5 +93,5 @@ export function stageEffects(stage,view){
     }
     floor.finish();flash.finish();
   }
-  return {paint,destroy(){floor.destroy();flash.destroy();}};
+  return paint;
 }
