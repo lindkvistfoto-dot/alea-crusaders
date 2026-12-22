@@ -4,6 +4,7 @@ import {presets,validMode} from './quality.js';
 import {SPEED} from './life.js';
 import {END,IMPACT} from './coin.js';
 import {cameraMode,framing,perspectiveLayer} from './pixi-camera.js';
+import {cameraMarkers} from './pixi-markers.js';
 import {tokens,descent} from './layer.js';
 
 const loadScene=options=>import('./pixi-scene.js').then(m=>m.createScene(options));
@@ -19,7 +20,7 @@ function spot(map,id,model,visual,planning=false){
   const {size,x,y}=visual.dataset;
   if(!(+size>0&&[+x,+y,+size].every(Number.isFinite)))return;
   const pos={id,model,visual,x:+x,y:+y,r:+size};
-  if(visual.closest('[data-prometheus-moving]')||visual.dataset.icarus&&visual.dataset.icarus!=='ground'){
+  if(visual.closest('[data-prometheus-moving],.combat-token-group.movement-planning[transform]')||visual.dataset.icarus&&visual.dataset.icarus!=='ground'){
     const base=map.getCTM?.(),world=visual.getCTM?.();
     if(!base||!world)return;
     const point=new DOMPoint(+x,+y).matrixTransform(base.inverse().multiply(world));
@@ -115,6 +116,7 @@ function cast(s,map,loadout,soloKit,magic,now,cue){
 // token groups, pointer targets, hex state, fog and team indicators intact.
 function projection(magic){
   let layer,plane,ground,drop;
+  const markers=cameraMarkers();
   const saved=new Map();
   function release(visual){
     const {node,opacity,owner}=saved.get(visual);
@@ -129,6 +131,7 @@ function projection(magic){
     drop=null;
   }
   function clear(){
+    markers.clear();
     endDrop();
     if(plane)plane.remove();else layer?.remove();
     layer=ground=plane=null;
@@ -180,6 +183,7 @@ function projection(magic){
       node.style.opacity='0';
       if(owner)magic.painted?.(item,rect);
     }
+    markers.show(map,rect,items,drop);
   }
   return {clear,show,changed,count:()=>saved.size+Number(!!drop)};
 }
@@ -188,7 +192,7 @@ export function pixiBoard({view,mode,loadout,soloKit,magic,clock,meter,onFallbac
   let profile=presets[validMode(mode)].pixi;
   const layer=projection(magic);
   let retry,paused=false,pending,scene,scope,request,timer,failed=false,cue,number=0,frames=0;
-  let due=0,width=0,stalled;
+  let due=0,width=0,stalled,measuredMap;
   const loaded=new Map();
   function cancel(){
     cancelAnimationFrame(request);clearTimeout(timer);request=timer=null;
@@ -197,6 +201,8 @@ export function pixiBoard({view,mode,loadout,soloKit,magic,clock,meter,onFallbac
     paused=true;cancel();cue=null;due=0;stalled=null;layer.clear();
   }
   function stop(){
+    if(measuredMap)meter.interrupt?.(document.hidden?'hidden':'scene');
+    measuredMap=null;
     hide();loaded.clear();
     pending?.abort();pending=null;scope=null;
     const old=scene;scene=null;
@@ -229,14 +235,21 @@ export function pixiBoard({view,mode,loadout,soloKit,magic,clock,meter,onFallbac
     }).catch(lost);
   }
   function schedule(delay=0){
-    cancel();
-    if(delay>18)timer=setTimeout(()=>{request=requestAnimationFrame(tick);},delay-12);
+    // A redraw can run earlier in the very same animation frame. Keep the
+    // pending callback: replacing it here always pushes it to the next frame.
+    if(request!=null)return;
+    if(timer!=null){clearTimeout(timer);timer=null;}
+    if(delay>18)timer=setTimeout(()=>{timer=null;request=requestAnimationFrame(tick);},delay-12);
     else request=requestAnimationFrame(tick);
   }
   function tick(now){
+    request=null;
     try{
+      meter.scenePulse?.(now);
       const s=view(),map=mapOf(s);
       if(!scene||!available(s)||scope!==sessionKey(s)||!map?.isConnected)return stop();
+      if(measuredMap&&map!==measuredMap)meter.sceneNote?.('map');
+      measuredMap=map;
       if(cue&&!permitted(s,cue))cue=null;
       if(cue&&meter.token)meter.tick(cue.id,now);
       if(now+1<due)return schedule(due-now);
@@ -255,6 +268,7 @@ export function pixiBoard({view,mode,loadout,soloKit,magic,clock,meter,onFallbac
       const items=cast(s,map,loadout,soloKit,magic,now,cue);
       if(layer.changed(items,map))layer.clear();
       if(!items.length){
+        meter.sceneNote?.('empty');
         layer.clear();loaded.clear();cue=null;scene.empty?.();
         return schedule(240);
       }
@@ -269,12 +283,14 @@ export function pixiBoard({view,mode,loadout,soloKit,magic,clock,meter,onFallbac
         cue?.row?.combatant_id||s.focus||s.fight.active_actor_id,cue?.victim)||viewport(items,profile);
       const ready=scene.draw(items,rect,sample);
       if(!ready){
+        meter.sceneNote?.('queue');
         // An occupied queue is normal during shader compilation. Do not
         // discard the renderer just because the first submission took time.
         stalled??=now;
         if(now-stalled>15000)throw Error('GPU timeout');
         return schedule();
       }
+      if(ready.length<items.length)meter.sceneNote?.('assets');
       loaded.clear();
       for(const p of ready)loaded.set(p.id,p.model);
       layer.show(ready,map,rect,scene,cue,effects);

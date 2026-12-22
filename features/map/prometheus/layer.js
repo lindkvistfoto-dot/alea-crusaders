@@ -124,8 +124,10 @@ export function descent(map,to,u,v,r,victim,effects){
   disc.dataset.prometheusCoin='1';
   to.parentNode.insertBefore(wave,to);
   map.append(shadow,disc);
+  let flyingPose;
   function position(t){
     const p=coinPose(t);
+    flyingPose=t<IMPACT?p:null;
     to.style.opacity=t>=IMPACT?'1':'0';
     if(!p)return;
     const flying=t<IMPACT;
@@ -146,7 +148,7 @@ export function descent(map,to,u,v,r,victim,effects){
     disc.remove();wave.remove();shadow.remove();
     if(art&&!previous)art.removeAttribute('id');
   }
-  return {position,remove};
+  return {position,remove,disc,shadow,get flying(){return flyingPose;}};
 }
 
 // Hide only the artwork. Both original hit areas, the camera, indicators and

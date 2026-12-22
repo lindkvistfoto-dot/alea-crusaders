@@ -198,3 +198,54 @@ it('keeps the existing scene during route preview, accepts no strikes and releas
   expect(board.sync(s)).toBe(false);
   expect(scene.destroy).toHaveBeenCalledOnce();
 });
+
+it('projects a dragged route in map coordinates and records a busy queue without inventing frames',async()=>{
+  const {s,board,map,frame,scene,visuals,meter}=fixture();
+  meter.sceneNote=vi.fn();
+  vi.stubGlobal('DOMPoint',class{
+    constructor(x,y){this.x=x;this.y=y;}
+    matrixTransform({dx,dy}){return {x:this.x+dx,y:this.y+dy};}
+  });
+  s.enabled=false;s.planning=true;
+  visuals.a.closest=selector=>selector.includes('.movement-planning[transform]')?{}:null;
+  map.getCTM=()=>({inverse:()=>({multiply:m=>m})});
+  visuals.a.getCTM=()=>({dx:33,dy:-27});
+  scene.draw.mockReturnValueOnce(null);
+  board.sync(s);await flush();frame();
+  expect(meter.sceneNote).toHaveBeenCalledWith('queue');
+  expect(meter.sceneFrame).not.toHaveBeenCalled();
+  frame(30);
+  expect(scene.draw.mock.lastCall[0].find(p=>p.id==='a')).toMatchObject({x:33,y:-27,moving:true});
+  expect(meter.sceneFrame.mock.lastCall[0].phase).toBe('action');
+  board.stop();
+});
+
+it('keeps scheduled frames when another RAF callback redraws first for 1.87 seconds',async()=>{
+  const {s,board,scene}=fixture();
+  // Browsers take a snapshot of callback handles at the start of a frame.
+  // A new handle created by an earlier callback waits for the next turn.
+  let id=0;
+  const live=new Map();
+  vi.stubGlobal('requestAnimationFrame',fn=>{live.set(++id,fn);return id;});
+  vi.stubGlobal('cancelAnimationFrame',id=>live.delete(id));
+  function display(now){
+    for(const key of [...live.keys()]){
+      const draw=live.get(key);
+      live.delete(key);
+      draw?.(now);
+    }
+  }
+  board.sync(s);await flush();
+  let remaining=112;
+  function refresh(){
+    if(--remaining>0)requestAnimationFrame(refresh);
+    board.sync(s);
+  }
+  requestAnimationFrame(refresh);
+  display(0);
+  for(let i=1;i<=112;i++)display(i*1000/60);
+  expect(scene.draw).toHaveBeenCalledTimes(113);
+  expect(live.size).toBe(1);
+  board.stop();
+  expect(live.size).toBe(0);
+});

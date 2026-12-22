@@ -35,7 +35,7 @@ function softwareDevice(renderer){
 
 // Do not build an actor per frame. Guards share immutable geometry, while
 // their skeletons and the presence/absence of a shield are per combatant.
-function models(view,signal,profile){
+export function sceneModels(view,signal,profile){
   let guards,hero,closed=false;
   const actors=new Map();
   async function load(model){
@@ -111,7 +111,7 @@ function models(view,signal,profile){
   return {update,destroy};
 }
 
-export async function createScene({profile,signal,backend,lost}){
+export async function createScene({profile,signal,backend,lost,waitForAll=false}){
   const app=new Application();
   let cast,gpu,timer,closed=false;
   function destroy(){
@@ -150,7 +150,7 @@ export async function createScene({profile,signal,backend,lost}){
     const software=softwareDevice(renderer);
     timer=gpuTimer(renderer);
     const light=film(view,profile);
-    cast=models(view,signal,profile);
+    cast=sceneModels(view,signal,profile);
     canvas.style.cssText='display:block;width:100%;height:100%;pointer-events:none';
     let pending=0,fence;
     function draw(items,rect,sample){
@@ -163,9 +163,13 @@ export async function createScene({profile,signal,backend,lost}){
       }
       if(sample)Object.assign(sample,{software,camera:rect.cam?.mode||'map',triangles:0,drawn:0});
       const ready=cast.update(items,rect,sample);
+      if(waitForAll&&ready.length!==items.length)return [];
       if(!ready.length)return ready;
       const {w,h,width,r}=rect;
-      if(canvas.width!==w||canvas.height!==h)renderer.resize(w,h);
+      if(canvas.width!==w||canvas.height!==h){
+        if(sample)sample.resize=true;
+        renderer.resize(w,h);
+      }
       if(rect.cam){
         const {D,s,c,mid,tx,tz,fov}=rect.cam;
         view.camera.usePerspective(fov,.12,Math.max(45,D*3));
