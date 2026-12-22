@@ -90,7 +90,7 @@ let nextId=0;
 
 // Reference the already loaded SVG image in front of the figures during
 // the descent. The map's own token is stationary and remains selectable.
-function descent(map,to,u,v,r,victim,effects){
+export function descent(map,to,u,v,r,victim,effects){
   const shadow=svg('circle'),disc=svg('g'),wave=svg('g');
   const level=effects?.level||(()=>0);
   // Paint inside the original token's discovery clip, behind the coin.

@@ -1,4 +1,5 @@
 import {Container3D,FlatMaterial,Geometry3D,Material3D,Mesh3D,PointLight,Skeleton} from '@pixi/3d';
+import {finish} from './pixi-surfaces.js';
 import {unpack} from './magic-data.js';
 import {lyraModel} from './lyra-40.js';
 import {evalinModel} from './evalin-42.js';
@@ -60,7 +61,8 @@ function part(actor,rig,from,to){
     for(let k=0;k<4;k++)weights[4*i+k]=w[b+k]/sum;
   }
   const geometry=new Geometry3D({positions,normals,colors,joints,weights,indices,interleave:false,quantizeNormals:false});
-  const material=new Material3D({roughness:.65,metallic:0,vertexColors:true});
+  const extraBits=actor.detail?[finish(actor.key,{name:actor.key==='evalin'?'feather':'cloth',metallic:0},true)]:[];
+  const material=new Material3D({roughness:.65,metallic:0,vertexColors:true,extraBits});
   // Keep the authored normals for mixed triangle winding and mirrored kit.
   material.state.culling=false;
   return actor.node.addChild(new Mesh3D({geometry,material,skeleton:actor.skeleton,castShadow:true,receiveShadow:true}));
@@ -109,7 +111,7 @@ function castingHand(node,{palm,palmOrigin:a}){
   };
 }
 
-export async function createAlly(key,signal){
+export async function createAlly(key,signal,profile={}){
   signal?.throwIfAborted();
   if(key==='fire'){
     const {createElement}=await import('./pixi-fire.js');
@@ -121,6 +123,7 @@ export async function createAlly(key,signal){
   signal?.throwIfAborted();
   const rig=key==='lyra'?lyraModel(bytes):evalinModel(bytes);
   const {n,body,num,palmOrigin}=rig.info,actor=actorSkin(n);
+  actor.detail=!!profile.shadows;actor.key=key;
   const {node,destroy}=actor;
   part(actor,rig,0,body??num);
   const spear=body&&part(actor,rig,body,num);

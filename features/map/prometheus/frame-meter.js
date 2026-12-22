@@ -1,24 +1,97 @@
 // One local, opt-in measurement. No actor, row, session or campaign data.
-const LIMIT=300;
-function series(){
-  const values=new Float64Array(LIMIT);
+const LIMIT=300,SCENE_LIMIT=7200,WARMUP=2000;
+function series(limit=LIMIT){
+  const values=new Float64Array(limit);
   let count=0;
   return {
     add(ms){
-      if(Number.isFinite(ms)&&ms>=0)values[count++%LIMIT]=ms;
+      if(Number.isFinite(ms)&&ms>=0)values[count++%limit]=ms;
     },
     read(){
       if(!count)return null;
-      const v=values.slice(0,Math.min(count,LIMIT)).sort();
+      const v=values.slice(0,Math.min(count,limit)).sort();
       const rank=k=>v[Math.ceil(v.length*k)-1];
       return {count,samples:v.length,median:rank(.5),p95:rank(.95),max:v[v.length-1]};
     }
   };
 }
 
+// A 60-second run at 60 fps fits in the local percentile window. FPS and
+// the number of long intervals always cover all accepted samples.
+function span(){
+  const interval=series(SCENE_LIMIT),cpu=series(SCENE_LIMIT),gpu=series(SCENE_LIMIT);
+  let frames=0,elapsed=0,over50=0;
+  return {
+    accept(ms,dt){
+      frames++;cpu.add(ms);
+      if(dt>0){
+        interval.add(dt);elapsed+=dt;
+        if(dt>50)over50++;
+      }
+    },
+    gpu:ms=>gpu.add(ms),
+    read(){
+      const steps=interval.read();
+      return {frames,interval:steps,cpu:cpu.read(),gpu:gpu.read(),
+        fps:elapsed>0?1000*steps.count/elapsed:null,over50};
+    }
+  };
+}
+
+// A renderer change, a paused animation or a different clip starts a new
+// interval chain. A fallback never borrows a previous layer's backend.
+function presentationLog(){
+  const groups=new Map(),origins=new Map(),drains=new Set();
+  let last,receiving=true;
+  function accept(sample,backend,width,height,actors,ms){
+    const {now,phase,fps,id}=sample;
+    const key=[backend,phase,fps,sample.camera].join('/');
+    if(!origins.has(backend))origins.set(backend,now);
+    if(!groups.has(key))groups.set(key,{
+      backend,phase,goal:fps,all:span(),steady:span(),method:null,attempts:0
+    });
+    const row=groups.get(key);
+    Object.assign(row,{width,height,actors});
+    if(sample.camera)Object.assign(row,{camera:sample.camera,software:sample.software,
+      triangles:sample.triangles,drawn:sample.drawn});
+    const same=last?.row===row&&last.id===id;
+    const dt=same?now-last.now:0;
+    const warm=now-origins.get(backend)>=WARMUP;
+    row.all.accept(ms,dt);
+    if(warm)row.steady.accept(ms,same&&last.warm?dt:0);
+    last={row,now,id,warm};
+    if(sample.method)row.method=sample.method;
+    if(sample.drain){
+      drains.add(sample.drain);
+      row.attempts++;
+      sample.receiveGPU=duration=>{
+        if(!receiving||!(duration>0)||!Number.isFinite(duration))return;
+        sample.receiveGPU=null;
+        row.all.gpu(duration);
+        if(warm)row.steady.gpu(duration);
+      };
+    }
+  }
+  function read(){
+    return Array.from(groups.values(),({all,steady,...data})=>({
+      ...data,...all.read(),steady:steady.read()
+    }));
+  }
+  function stop(){receiving=false;drains.clear();last=null;}
+  return {
+    accept,read,stop,
+    interrupt(){last=null;},
+    async finish(){
+      await Promise.allSettled([...drains].map(async drain=>drain()));
+      stop();return read();
+    }
+  };
+}
+
 export function frameMeter(){
-  let generation=0,active=false,stats,duel,previous,raf,late=0,webglLate=0,gpu,presentation;
+  let generation=0,active=false,stats,duel,previous,raf,late=0,webglLate=0,gpu,presentation,log;
   function reset(){
+    log?.stop();log=presentationLog();
     stats={};presentation={gpu:0,cpu:0};
     for(const key of ['raf','interval','cpu','roundTrip','put','webglWorker','webglTrip','webglInterval','gpu']){
       stats[key]=series();
@@ -30,38 +103,62 @@ export function frameMeter(){
     if(duel!==id){duel=id;previous=raf=undefined;}
   }
   function snapshot(){
-    const out={active,late,webglLate,gpuStatus:gpu,limit:LIMIT,duel:{...presentation}};
+    const out={active,late,webglLate,gpuStatus:gpu,limit:LIMIT,duel:{...presentation},
+      scene:log.read(),sceneLimit:SCENE_LIMIT,warmupMs:WARMUP};
     for(const key in stats)out[key]=stats[key].read();
     return out;
   }
+  function pair(token,id,now,fps,render,elapsed,put,backend,width,sample){
+    if(!active||token!==generation)return;
+    separate(id);
+    if(backend){
+      presentation[backend==='CPU'?'cpu':'gpu']++;
+      presentation.last=backend;
+      presentation.width=width;
+      if(!sample)log.accept({now,id,phase:'duel',fps},backend,width,null,null,render);
+    }
+    stats.cpu.add(render);stats.roundTrip.add(elapsed);stats.put.add(put);
+    if(previous!==undefined){
+      const dt=now-previous;
+      stats.interval.add(dt);
+      if(dt>1500/fps)late++;
+    }
+    previous=now;
+  }
   return {
     start(){reset();active=true;generation++;},
-    stop(){active=false;return snapshot();},
+    stop(){active=false;log.stop();return snapshot();},
+    // Seal CPU data immediately and allow only existing asynchronous GPU
+    // queries to settle. A new measurement cannot change this report.
+    async finish(){
+      active=false;
+      const result=snapshot();
+      result.scene=await log.finish();
+      return result;
+    },
     snapshot,
     get token(){return active?generation:0;},
-    // Do not join the last frame of one strike to the first of the next.
-    interrupt(){previous=raf=undefined;if(active)generation++;},
+    interrupt(){previous=raf=undefined;log.interrupt();if(active)generation++;},
     tick(id,now){
       if(!active)return;
       separate(id);
       if(raf!==undefined)stats.raf.add(now-raf);
       raf=now;
     },
-    pair(token,id,now,fps,render,elapsed,put,backend,width){
-      if(!active||token!==generation)return;
-      separate(id);
-      if(backend){
-        presentation[backend==='CPU'?'cpu':'gpu']++;
-        presentation.last=backend;
-        presentation.width=width;
-      }
-      stats.cpu.add(render);stats.roundTrip.add(elapsed);stats.put.add(put);
-      if(previous!==undefined){
-        const dt=now-previous;
-        stats.interval.add(dt);
-        if(dt>1500/fps)late++;
-      }
-      previous=now;
+    pair,
+    sceneSample(phase,id,now,fps){
+      if(!active)return;
+      return {token:generation,phase,id,now,fps,start:performance.now()};
+    },
+    sceneFrame(sample,name,width,height,actors){
+      if(!active||sample?.token!==generation||sample.submitted||!actors)return;
+      const cpu=performance.now()-sample.start;
+      sample.submitted=true;
+      const backend='PixiJS 3D · '+name;
+      log.accept(sample,backend,width,height,actors,cpu);
+      if(sample.phase==='duel')pair(generation,sample.id,sample.now,sample.fps,cpu,
+        undefined,undefined,backend,width,sample);
+      else previous=raf=undefined;
     },
     webgl(token,worker,elapsed,timing,interval,fps){
       if(!active||token!==generation)return;
@@ -70,7 +167,7 @@ export function frameMeter(){
         if(interval>1500/fps)webglLate++;
       }
       stats.webglWorker.add(worker);stats.webglTrip.add(elapsed);
-      if(timing?.ms>=0 && Number.isFinite(timing.ms)){
+      if(timing?.ms>=0&&Number.isFinite(timing.ms)){
         stats.gpu.add(timing.ms);gpu='measured';
       }else if(gpu!=='measured'){
         gpu=timing?.supported?'pending':'unavailable';

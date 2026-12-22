@@ -5,7 +5,7 @@ import {widths} from './quality.js';
 const {min,max,sin,cos}=Math;
 const unit=x=>min(1,max(0,x));
 const smooth=x=>(x=unit(x),x*x*(3-2*x));
-const palette=[
+export const palette=[
  [185,170,146],[230,216,179],[88,82,80],[255,166,67],[80,67,61],
  [24,19,21],[59,63,70],[153,131,102],[158,112,61]
 ];

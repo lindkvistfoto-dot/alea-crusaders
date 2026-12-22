@@ -1,3 +1,4 @@
+import {toll} from './toll.js';
 import {hexLevel} from '../hex-presentation.js';
 import {impactClock} from './impact-clock.js';
 import {pixiBoard} from './pixi-board.js';
@@ -7,7 +8,7 @@ import {RETURN,SPEED} from './life.js';
 import {astrid,heroine,foe,grave,arrivals,cells,weak,blade,shortSword,pairFor,direction,observer,resolvedPair} from './events.js';
 import {geometry,claw} from './grave-space.js';
 import {nextFrame} from './graphics-budget.js';
-import {adaptiveQuality,presets} from './quality.js';
+import {adaptiveQuality} from './quality.js';
 import {frameMeter} from './frame-meter.js';
 import {IMPACT,END,KICK_FRAMES} from './coin.js';
 import {layer,tokens,fitSeal} from './layer.js';
@@ -71,11 +72,16 @@ export function prometheus({view,loadout,soloKit,mode,onFallback,onHexQuality,cr
       buffer=null;
     }
   });
-  const board=pixiBoard({view,mode,loadout,soloKit,magic,clock,meter,onFallback,resume:safe(()=>restPair(view()))});
+  const board=pixiBoard({view,mode,loadout,soloKit,magic,clock,meter,onFallback,
+    resume:safe(()=>{confirmed();magic.sync();}),
+    effects:{level:()=>decoration,get glow(){return view()?.glow;}},
+    land(){try{audio()?.playLocalEvent?.(bell??=toll());}catch{}}
+  });
   function restPair(s,carry){
-    const classic=s&&idlePair(s);
-    if(!playing&&classic&&grave(classic.b))board.hide();
-    else if(!playing&&board.sync(s))return idle.stop();
+    if(!playing&&board.sync(s)){
+      watch();
+      return idle.stop();
+    }
     if(playing||!ready||!quality.idle)return idle.stop();
     idle.sync(s,rest,carry);
   }
@@ -182,12 +188,8 @@ export function prometheus({view,loadout,soloKit,mode,onFallback,onHexQuality,cr
     // Change the drawing buffer, never the SVG footprint or camera.
     paintFrame(canvas,ctx,frame);
   }
-  function prepare(kits){
-    if(!kits.size||quality.flat||[...kits].every(k=>variants?.has(k)))return;
-    idle.stop();variants=kits;ready=false;
-    const message={warm:[...kits],warmSeq:++warmSeq,ceiling:quality.ceiling};
-    if(presets[quality.snapshot().mode].pixi)message.shared=true;
-    if(worker){worker.postMessage(message);return;}
+  function watch(){
+    if(watchers&&!watchers.signal.aborted)return;
     // Use the ordinary cached marker loader ahead of the first defeat.
     globalThis.combatLoadDefeatedArt?.();
     unlockEvents=new AbortController();
@@ -198,6 +200,14 @@ export function prometheus({view,loadout,soloKit,mode,onFallback,onHexQuality,cr
     const update=safe(()=>{meter.interrupt();rebind();});
     document.addEventListener('visibilitychange',update,{signal:watchers.signal});
     globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').addEventListener?.('change',update,{signal:watchers.signal});
+  }
+  function prepare(kits){
+    if(board.active)return;
+    if(!kits.size||quality.flat||[...kits].every(k=>variants?.has(k)))return;
+    idle.stop();variants=kits;ready=false;
+    const message={warm:[...kits],warmSeq:++warmSeq,ceiling:quality.ceiling};
+    if(worker){worker.postMessage(message);return;}
+    watch();
     backend=renderWidth=gpuReason=calibration=null;gpuReady=false;
     const current=worker=createWorker();
     current.onerror=()=>{if(current===worker)fail();};
@@ -354,7 +364,12 @@ export function prometheus({view,loadout,soloKit,mode,onFallback,onHexQuality,cr
     request=requestAnimationFrame(tick);
   });
   function emerge(s){
-    if(!entry||!ready||playing)return false;
+    if(!entry||playing)return false;
+    if(board.active){
+      const next=entry;entry=null;
+      return board.emerge(s,next);
+    }
+    if(!ready)return false;
     const cue=entry;entry=null;
     const b=s?.actors.find(x=>x.id===cue.b.id);
     if(!s?.enabled||s.viewer!==cue.viewer||s.fight.id!==cue.fight||s.fight.round_number!==cue.round||
@@ -389,13 +404,16 @@ export function prometheus({view,loadout,soloKit,mode,onFallback,onHexQuality,cr
     }
     if(!s.enabled){board.stop();idle.stop();return cancel();}
     if(emerge(s))return;
-    if(!cue||!ready)return rebind();
+    if(!cue||!ready&&!board.active)return rebind();
     cancel();
     if(!clock.allows(cue.row)){idle.stop();return rebind();}
     const parry=cue.kind==='parry'?cue.row.result.parry:null;
     const kit=loadout(cue.a,cue.b,cue.row.result.weapon_key,null,parry,cue.incoming);
-    if(!kit||!rest[kit]){idle.stop();return rebind();}
-    if(board.attack(s,cue,kit))return;
+    if(!kit||!board.active&&!rest?.[kit]){idle.stop();return rebind();}
+    if(board.active){
+      if(!board.attack(s,cue,kit))return rebind();
+      return;
+    }
     board.hide();
     restoreSeals(s);
     if(cue.kind==='down')seals.set(cue.victim,{});
@@ -428,10 +446,11 @@ export function prometheus({view,loadout,soloKit,mode,onFallback,onHexQuality,cr
       action.combat_id===s.fight.id&&action.round_number===s.fight.round_number&&
       action.action_type==='attack'?action.source_data:null;
     const name=weapon?.name||planned?.weapon_name;
-    const pair=mode==='melee'&&ready&&pairFor(a,b);
+    const pair=mode==='melee'&&(ready||board.active)&&pairFor(a,b);
+    const kit=pair&&loadout(pair.a,pair.b,weapon?null:planned?.weapon_key,weapon,null,pair.incoming);
     const match=!!pair&&b.status==='active'&&s.fight.active_actor_id===a.id&&
       (pair.incoming?(grave(pair.b)?claw:shortSword):blade)(name)&&direction(pair.a,pair.b)!==null&&
-      !!rest[loadout(pair.a,pair.b,weapon?null:planned?.weapon_key,weapon,null,pair.incoming)]&&!!tokens(s.root,pair.a,pair.b);
+      !!kit&&(board.active?board.has(pair.a,pair.b):!!rest?.[kit])&&!!tokens(s.root,pair.a,pair.b);
     // If the original effect started during warm-up, do not replay this
     // action when its result arrives after the worker becomes ready.
     if(!match)idle.stop();
@@ -460,7 +479,7 @@ export function prometheus({view,loadout,soloKit,mode,onFallback,onHexQuality,cr
     });
   }
   return {impact:safe(clock.impact),loss:safe(clock.loss),travel:safe(travel),eld:magic.eld,flame:magic.flame,configure:safe(configure),stats:()=>({...quality.snapshot(),scene:board.stats(),backend,renderWidth,gpuReady,gpuReason,...idle.stats(),magic:magic.stats()}),
-    measurement:{start:meter.start,stop:meter.stop,snapshot:meter.snapshot},
+    measurement:{start:meter.start,stop:meter.stop,finish:meter.finish,snapshot:meter.snapshot},
     confirmed:safe(()=>{confirmed();if(!quality.flat)magic.sync(true);}),
     redraw:safe(()=>{rebind();if(!quality.flat)magic.sync();}),handles:safe(handles),stop:safe(stop)};
 }

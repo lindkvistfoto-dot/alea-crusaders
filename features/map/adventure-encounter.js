@@ -448,6 +448,7 @@ window.aleaAdventureEncounterContext=child=>{
     get hexLevel(){return currentHexLevel(document.documentElement);},
     get actorHexes(){return view.hex?.prefs?.actors;},
     get figureMode(){return figureMenu?.mode;},
+    get figureCamera(){return figureMenu?.camera;},
     hexQuality(level){if(mounted===entry)setHexLevel(document.documentElement,level);},
     figureFallback(reason){if(mounted===entry)figureMenu?.fallback(reason);},
     get glow(){return view.hex?.prefs?.glow;},
@@ -595,7 +596,7 @@ export async function enterEmbeddedEncounter(){
         const user=supabaseSession?.user?.id;
         if(!context.active||!user||activeCombat?.id!==context.id||activeCombat.status!=='active'||
            activeCombat.campaign_id!==centralCampaignId||window.ALEA_SUPABASE_CONFIG?.name!=='development')return null;
-        return {fight:activeCombat,actors:combatants,actions:combatActions,viewer:user+'/'+Boolean(context.gm),
+        return {camera:context.figureCamera,focus:combatSelectedTargetId,fight:activeCombat,actors:combatants,actions:combatActions,viewer:user+'/'+Boolean(context.gm),
           evalinKit:c=>evalinKit(combatAttackProfile(c),combatAvailableWeapons(c),combatWeaponKey),
           visibleFire:id=>fire.some(light=>light.id==='summon:'+id),
           defeatedArt:typeof combatDefeatedArtUrl==='string'?combatDefeatedArtUrl:null,

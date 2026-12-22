@@ -4,6 +4,7 @@ import {bearing,present,magicObserver,sessionKey,modelOf,element,mageFrame,flame
 import {evalinFrame,evalinObserver,evalinSpan,travelPose} from './evalin-events.js';
 import {fireGrade} from '../salamander.js';
 import {presets,validMode} from './quality.js';
+import {project,unproject} from './pixi-camera.js';
 import {nextFrame,selectFrame,webglBudget} from './graphics-budget.js';
 
 const makeWorker=()=>new Worker(new URL('./magic-worker.js',import.meta.url),{type:'module',name:'PROMETHEUS • magi'});
@@ -35,10 +36,68 @@ function markPalm(p){
   p.fo.dataset.palmX=p.palm[0];p.fo.dataset.palmY=p.palm[1];
 }
 function detach(p){
+  p.marker?.remove();p.marker=null;
   if(p.fo&&p.face)delete p.face.dataset.magicActive;
   p.fo?.remove();p.fo=null;
   for(const [node,opacity] of p.saved||[])node.style.opacity=opacity;
   p.saved=null;
+}
+function expire(p,s,now){
+  if(p.cue&&(now>=p.cue.end||!validCue(s,p.cue)))p.cue=null;
+  if(p.cast&&!planned(s,p,p.visual)){
+    p.previous=p.cast;p.cast=null;p.due=0;
+  }
+}
+// Both paths sample the same pose, including Evalin's release and the
+// elemental's turn through the waypoints of a movement animation.
+function poseAt(p,now){
+  const pose=p.model==='evalin'?evalinFrame(now,p.phase,p.cue,p.kit):
+    p.model==='fire'?flameFrame(now,p.phase,p.cue):mageFrame(now,p.phase,p.cast,p.cue);
+  if(p.model==='fire'&&p.cue?.travel){
+    const leg=travelPose(p.cue,now);pose.angle=leg.angle;pose.t=leg.progress*4;
+  }
+  pose.angle??=p.cue?.angle||0;
+  return pose;
+}
+// The projectile lives on the transformed SVG floor. Map a point on the
+// displayed 3D hand back through that plane, so the floor's perspective
+// transforms the projectile exactly once. Coordinates here are hex radii.
+function groundPoint(cam,x,y,z){
+  return unproject(cam,...project(cam,x,y,z));
+}
+function sharedPalm(p,item,rect){
+  const {hand,palm}=item.marker||{};
+  const {visual}=p,{dataset}=visual;
+  if(!palm?.every(Number.isFinite))return;
+  const r=+dataset.size,x=+dataset.x,y=+dataset.y,span=r*p.span;
+  let [u,v]=palm;
+  if(rect?.cam&&hand){
+    const c=Math.cos(item.angle),s=Math.sin(item.angle);
+    const [hx,hy,hz]=hand;
+    const [gx,gy]=groundPoint(rect.cam,
+      (item.x+(item.dx||0)-rect.cx)/rect.r+c*hx+s*hz,
+      (item.lift||0)+hy,
+      (item.y+(item.dy||0)-rect.cy)/rect.r+c*hz-s*hx);
+    let px=rect.cx+gx*rect.r,py=rect.cy+gy*rect.r;
+    // ICARUS and travel may transform the visual independently of the map.
+    if(item.moving&&visual.ownerSVGElement){
+      const local=visual.getCTM().inverse().multiply(visual.ownerSVGElement.getCTM());
+      const point=new DOMPoint(px,py).matrixTransform(local);
+      px=point.x;py=point.y;
+    }
+    u=.5+(px-x)/span;v=.5+(py-y)/span;
+  }
+  if(![x,y,u,v].every(Number.isFinite))return;
+  if(!p.marker){
+    const marker=document.createElementNS('http://www.w3.org/2000/svg','rect');
+    marker.dataset.prometheusMagic=p.model;
+    marker.setAttribute('aria-hidden','true');
+    marker.style.cssText='display:none;pointer-events:none';
+    marker.setAttribute('x',x-span/2);marker.setAttribute('y',y-span/2);
+    marker.setAttribute('width',span);marker.setAttribute('height',span);
+    visual.append(marker);p.marker=marker;
+  }
+  p.marker.dataset.palmX=u;p.marker.dataset.palmY=v;
 }
 // Insert alongside the artwork, inside ICARUS. The map retains its own
 // transforms, hover target, cast sigil, team outline and hit area.
@@ -72,13 +131,14 @@ export function magicStage({view,mode,clock,meter,onLevel,onFallback,duel,worker
   let preset=validMode(mode),worker,timer,deadline,busy,watchers,scope,serial=0,observe=magicObserver();
   let observeEvalin=evalinObserver();
   let budget=webglBudget(preset),frames=0,failed=false;
+  let shared=!!presets[preset].pixi;
   const actors=new Map();
   // Observe the board tokens, not the transparent overscan of the effects.
   // Culling only affects idle frames. Contact and movement keep their clock.
   let visibility;
   const observed=new WeakMap();
   function track(p,token){
-    if(!presets[preset].idle||typeof IntersectionObserver!=='function')return;
+    if(shared||!presets[preset].idle||typeof IntersectionObserver!=='function')return;
     if(p.token)untrack(p);
     visibility??=new IntersectionObserver(entries=>{
       for(const entry of entries){
@@ -115,14 +175,15 @@ export function magicStage({view,mode,clock,meter,onLevel,onFallback,duel,worker
   }
   function configure(m){
     stop();preset=validMode(m);budget=webglBudget(preset);frames=0;failed=false;
+    shared=!!presets[preset].pixi;
   }
   const safe=fn=>(...args)=>{try{return fn(...args);}catch{fallback();}};
   function schedule(delay=0){
     clearTimeout(timer);
-    if(!busy&&actors.size)timer=setTimeout(tick,delay);
+    if(worker&&!busy&&actors.size)timer=setTimeout(tick,delay);
   }
   function start(){
-    if(worker)return;
+    if(shared||worker)return;
     const w=worker=workerFactory();
     watchers?.abort();watchers=new AbortController();
     const update=()=>sync(false);
@@ -176,10 +237,7 @@ export function magicStage({view,mode,clock,meter,onLevel,onFallback,duel,worker
       if(!p.visual.isConnected||!p.token.isConnected||
          (p.model==='fire'&&!s.visibleFire?.(p.id))||
          modelOf(s.actors.find(c=>c.id===p.id),s.fight.round_number)!==p.model)return sync(false);
-      if(p.cue&&(now>=p.cue.end||!validCue(s,p.cue)))p.cue=null;
-      if(p.cast&&!planned(s,p,p.visual)){
-        p.previous=p.cast;p.cast=null;p.due=0;
-      }
+      expire(p,s,now);
       if(!p.cue&&!p.cast&&!presets[preset].idle)detach(p);
     }
     const {chosen:p,count,visible,background}=selectFrame(actors.values(),now,duel?.(),presets[preset].idle);
@@ -198,18 +256,14 @@ export function magicStage({view,mode,clock,meter,onLevel,onFallback,duel,worker
     const detail=!active&&p.cast?castingDetail(level,p.visual.ownerDocument?.documentElement?.dataset.hexLevel,count):null;
     const width=detail?detail.width:p.model==='evalin'?(active?[176,336,496]:[128,256,344])[tier]:
       (active?[144,256,368]:[128,192,256])[tier];
-    const pose=p.model==='evalin'?evalinFrame(now,p.phase,p.cue,p.kit):
-      p.model==='fire'?flameFrame(now,p.phase,p.cue):mageFrame(now,p.phase,p.cast,p.cue);
-    if(p.model==='fire'&&p.cue?.travel){
-      const leg=travelPose(p.cue,now);pose.angle=leg.angle;pose.t=leg.progress*4;
-    }
+    const pose=poseAt(p,now);
     const idleRate=background?4:30;
     const fps=detail?detail.fps:active?Math.min([12,20,30][tier],60/count):
       Math.min([6,9,12][tier],idleRate/visible);
     p.due=nextFrame(p.due,now,fps);
     const measure=meter?.token&&(active||p.cast)&&!document.hidden?meter.token:0;
     busy={p,fps,kit:p.kit,cue:p.cue,cast:p.cast,contact:p.cue?.contact&&atContact(p.model,pose),start:now,serial:++serial,measure};
-    worker.postMessage({serial,model:p.model,width,angle:p.cue?.angle||0,...pose,measure});
+    worker.postMessage({serial,model:p.model,width,...pose,measure});
     deadline=setTimeout(()=>fallback('slow'),p.warm?1200:10000);
   });
   const sync=safe((confirmed=false)=>{
@@ -251,7 +305,7 @@ export function magicStage({view,mode,clock,meter,onLevel,onFallback,duel,worker
       if(p.token!==nodes.token)track(p,nodes.token);
       if(p.visual!==visual||p.face!==nodes.face||p.token!==nodes.token){
         detach(p);Object.assign(p,nodes);
-        if(p.warm&&(presets[preset].idle||p.cast||p.cue))attach(p);
+        if(!shared&&p.warm&&(presets[preset].idle||p.cast||p.cue))attach(p);
       }
       if(!validCue(s,p.cue)||p.round!==s.fight.round_number||p.turn!==s.fight.active_actor_id||
          !p.cue?.travel&&(p.q!==c.q||p.r!==c.r))p.cue=null;
@@ -281,7 +335,7 @@ export function magicStage({view,mode,clock,meter,onLevel,onFallback,duel,worker
     }
     for(const [id,p] of actors)if(!keep.has(id)){untrack(p);detach(p);actors.delete(id);}
     if(!actors.size)return clear();
-    if(!worker&&[...actors.values()].some(p=>presets[preset].idle||p.cue||p.cast))start();
+    if(!shared&&!worker&&[...actors.values()].some(p=>presets[preset].idle||p.cue||p.cast))start();
     if(worker)schedule();
   });
   // Pixi owns the projectile clock, including first-use shader loading.
@@ -332,28 +386,58 @@ export function magicStage({view,mode,clock,meter,onLevel,onFallback,duel,worker
     // Keep Pixi/standard motion if the first frame is still loading.
     return !!p?.warm&&!failed&&p.visual.isConnected&&p.token.isConnected&&bodyAttack(a,b,name,mode,p.kit);
   }
-  // Shared ground poses use the same validated loadouts, summon visibility
-  // and clocks. ICARUS, travel, projectiles and casts stay on their local
-  // layers so that their map transforms and hand anchors remain authoritative.
+  // Keep the action observers and clocks on a renderer change. Starting a
+  // worker is only necessary when leaving the shared scene, never while it
+  // compiles a first frame or a new actor's shaders.
+  const useShared=safe(enabled=>{
+    const next=!!(enabled&&presets[preset].pixi);
+    if(shared===next||failed)return;
+    shared=next;
+    clearTimeout(timer);clearTimeout(deadline);
+    worker?.terminate();worker=busy=null;
+    watchers?.abort();watchers=null;
+    for(const p of actors.values()){
+      untrack(p);detach(p);
+      p.shared=false;p.warm=false;p.due=0;
+      p.lastClip=p.lastMeasure=undefined;
+      if(!shared)track(p,p.token);
+    }
+    if(actors.size)sync(false);
+  });
+  // The scene submits all live poses together. A cold actor can be loaded
+  // immediately, but the SVG stays visible until its own first submission.
   function idleActors(s,now){
-    if(scope!==sessionKey(s)||failed)return [];
+    if(!shared||failed||!s?.enabled||!s.motion||scope!==sessionKey(s))return [];
     const result=[];
     for(const p of actors.values()){
-      if(!p.warm||p.cast||p.cue||p.inView===false||p.visual.dataset.icarus!=='ground'||
-         p.visual.dataset.preparing==='1'||p.model==='fire'&&!s.visibleFire?.(p.id)||
+      if(!p.visual.isConnected||!p.token.isConnected||
          modelOf(s.actors.find(c=>c.id===p.id),s.fight.round_number)!==p.model)continue;
-      const data=p.model==='evalin'?evalinFrame(now,p.phase,null,p.kit):
-        p.model==='fire'?flameFrame(now,p.phase,null):mageFrame(now,p.phase);
-      result.push({owner:p,id:p.id,model:p.model,visual:p.visual,data,angle:data.angle||0,
-        scale:p.model==='fire'?p.span/3.12:1});
+      if(p.model==='fire'&&(!s.visibleFire?.(p.id)||
+         !p.face?.querySelector('[data-fire-size] > [data-summon-pose]')))continue;
+      expire(p,s,now);
+      const data=poseAt(p,now);
+      result.push({owner:p,id:p.id,model:p.model,visual:p.visual,data,angle:data.angle,
+        scale:p.model==='fire'?p.span/3.12:1,active:!!(p.cast||p.cue),cue:p.cue});
     }
     return result;
   }
   function share(p,yes){
-    if(actors.get(p.id)!==p||!!p.shared===yes)return;
-    if(yes)detach(p);
+    if(!shared||actors.get(p.id)!==p||!!p.shared===yes)return;
+    detach(p);
     p.shared=yes;
-    if(!yes){p.due=0;schedule();}
+    p.warm=yes;
   }
-  return {stop,sync,configure,eld,flame,travel,handles,idleActors,share,stats:()=>({frames,level:failed?-1:budget.level,changes:budget.changes,failed})};
+  function painted(item,rect){
+    const {owner:p,cue}=item;
+    if(!shared||!p?.shared||actors.get(p.id)!==p||p.visual!==item.visual||!p.visual.isConnected)return;
+    frames++;
+    if(p.model==='lyra')sharedPalm(p,item,rect);
+    if(cue?.contact&&cue===p.cue&&atContact(p.model,item.data)){
+      const contact=cue.contact;
+      cue.contact=null;
+      clock?.contact(contact);
+    }
+  }
+  return {stop,sync,configure,eld,flame,travel,handles,useShared,idleActors,share,painted,
+    stats:()=>({frames,level:failed?-1:budget.level,changes:budget.changes,failed})};
 }
