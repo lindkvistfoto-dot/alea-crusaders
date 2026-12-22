@@ -1,0 +1,184 @@
+// Device features and limits used by PixiJS 8.24 plus the optional timer.
+// With no timestamps let Pixi create its usual device. A supplied device is
+// owned by the scene and must also be destroyed if app.init fails.
+export async function timedDevice(adapter){
+  try{
+    if(!adapter?.features.has('timestamp-query')||!adapter.features.has('indirect-first-instance'))return null;
+    const features=['texture-compression-bc','texture-compression-astc','texture-compression-etc2',
+      'indirect-first-instance','bgra8unorm-storage','texture-formats-tier1','rg11b10ufloat-renderable','timestamp-query'];
+    const limits=['maxSampledTexturesPerShaderStage','maxSamplersPerShaderStage','minUniformBufferOffsetAlignment',
+      'maxBufferSize','maxStorageBufferBindingSize'];
+    const device=await adapter.requestDevice({
+      requiredFeatures:features.filter(f=>adapter.features.has(f)),
+      requiredLimits:Object.fromEntries(limits.map(k=>[k,adapter.limits[k]]))
+    });
+    return {adapter,device};
+  }catch{return null;}
+}
+
+const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+function deliver(sample,ns){
+  if(Number.isFinite(ns)&&ns>0)sample.receiveGPU?.(ns/1e6);
+}
+
+// As in Labb 05, timestamp the beginning and end of the actual Pixi command
+// buffer. Never substitute JS duration or queue drain time for GPU time.
+// No global prototype hooks. The scene may tear down while readbacks pend.
+function webGPU(renderer){
+  const device=renderer.gpu.device,encoder=renderer.encoder;
+  const start=renderer.runners?.renderStart,end=renderer.runners?.postrender;
+  const a=start?.items?.indexOf(encoder)??-1,b=end?.items?.indexOf(encoder)??-1;
+  if(!device.features.has('timestamp-query')||a<0||b<0||!encoder?.finishRenderPass)return;
+  const slots=[],resources=[];
+  const keep=resource=>{resources.push(resource);return resource;};
+  let current,dead=false,queries,result;
+  const stamp=(cmd,index)=>cmd.beginComputePass({
+    timestampWrites:{querySet:queries,endOfPassWriteIndex:index}
+  }).end();
+  const hooks={
+    renderStart(){
+      if(!current||current.cmd||encoder.renderPassEncoder||!encoder.commandEncoder)return;
+      try{
+        stamp(encoder.commandEncoder,0);
+        current.cmd=encoder.commandEncoder;
+      }catch{current=null;}
+    },
+    postrender(){
+      if(!current?.cmd||current.cmd!==encoder.commandEncoder||current.complete)return;
+      try{
+        encoder.finishRenderPass();
+        const cmd=current.cmd;
+        stamp(cmd,1);
+        cmd.resolveQuerySet(queries,0,2,result,0);
+        cmd.copyBufferToBuffer(result,0,current.slot.buf,0,16);
+        current.complete=true;
+      }catch{current=null;}
+    }
+  };
+  function destroy(){
+    dead=true;
+    current=null;
+    start.remove(hooks);end.remove(hooks);
+    for(const resource of resources)resource.destroy();
+  }
+  try{
+    queries=keep(device.createQuerySet({type:'timestamp',count:2}));
+    result=keep(device.createBuffer({size:16,usage:GPUBufferUsage.QUERY_RESOLVE|GPUBufferUsage.COPY_SRC}));
+    for(let i=0;i<3;i++)slots.push({
+      buf:keep(device.createBuffer({size:16,usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ}))
+    });
+    // The encoder creates its command buffer in renderStart and submits
+    // it in postrender. Both marks must be inside that same submission.
+    start.items.splice(a+1,0,hooks);
+    end.items.splice(b,0,hooks);
+  }catch{destroy();return;}
+  return {
+    method:'WebGPU timestamp-query',
+    begin(sample){
+      const slot=slots.find(s=>!s.pending);
+      if(slot)current={slot,sample};
+    },
+    end(){
+      const read=current;current=null;
+      if(!read?.complete)return;
+      const {slot,sample}=read;
+      slot.pending=slot.buf.mapAsync(GPUMapMode.READ).then(()=>{
+        if(dead)return;
+        const times=new BigUint64Array(slot.buf.getMappedRange());
+        deliver(sample,Number(times[1]-times[0]));
+      }).catch(()=>{}).finally(()=>{
+        if(!dead&&slot.buf.mapState==='mapped')slot.buf.unmap();
+        slot.pending=null;
+      });
+    },
+    async drain(){
+      const pending=slots.map(s=>s.pending).filter(Boolean);
+      if(pending.length)await Promise.race([Promise.allSettled(pending),delay(120)]);
+    },
+    destroy
+  };
+}
+
+function webGL(gl){
+  const ext=gl?.getExtension('EXT_disjoint_timer_query_webgl2');
+  if(!ext||!gl.getQuery(ext.TIME_ELAPSED_EXT,ext.QUERY_COUNTER_BITS_EXT))return;
+  const pending=[],free=[];
+  let current,allocated=0,dead=false;
+  function invalidate(){
+    for(const p of pending)free.push(p.query);
+    pending.length=0;
+  }
+  function poll(){
+    if(!pending.length)return;
+    if(gl.getParameter(ext.GPU_DISJOINT_EXT))return invalidate();
+    while(pending.length&&gl.getQueryParameter(pending[0].query,gl.QUERY_RESULT_AVAILABLE)){
+      const {sample,query}=pending.shift();
+      free.push(query);
+      if(gl.getParameter(ext.GPU_DISJOINT_EXT))return invalidate();
+      deliver(sample,gl.getQueryParameter(query,gl.QUERY_RESULT));
+    }
+  }
+  return {
+    method:'WebGL 2 EXT_disjoint_timer_query_webgl2',
+    begin(sample){
+      if(gl.isContextLost())return;
+      poll();
+      if(gl.getQuery(ext.TIME_ELAPSED_EXT,gl.CURRENT_QUERY))return;
+      if(!free.length&&allocated<4){
+        const query=gl.createQuery();
+        if(query){free.push(query);allocated++;}
+      }
+      if(!free.length)return;
+      const query=free.pop();
+      gl.beginQuery(ext.TIME_ELAPSED_EXT,query);
+      current={sample,query};
+    },
+    end(){
+      if(!current)return;
+      gl.endQuery(ext.TIME_ELAPSED_EXT);
+      pending.push(current);current=null;
+    },
+    async drain(){
+      for(let i=0;i<16&&!dead&&pending.length;i++){
+        poll();
+        if(pending.length)await delay(5);
+      }
+    },
+    destroy(){
+      dead=true;
+      invalidate();
+      for(const q of free)gl.deleteQuery(q);
+    }
+  };
+}
+
+// Sampling is opt-in. Use the same stride as the offline benchmark. Probes
+// are bounded, non-blocking and optional even when the API advertises them.
+export function gpuTimer(renderer){
+  let backend,sampling=false,dead=false,token,phase,frames=0;
+  function destroy(){
+    dead=true;
+    try{backend?.destroy();}catch{}
+    backend=null;
+  }
+  function begin(sample){
+    if(!sample||dead)return;
+    try{
+      if(backend===undefined)backend=(renderer.gpu?.device?webGPU(renderer):webGL(renderer.gl))||null;
+      if(!backend)return;
+      sample.method=backend.method;
+      if(token!==sample.token||phase!==sample.phase){
+        token=sample.token;phase=sample.phase;frames=0;
+      }
+      if(frames++%6)return;
+      sample.drain=backend.drain;
+      backend.begin(sample);sampling=true;
+    }catch{destroy();}
+  }
+  function end(){
+    if(!sampling)return;
+    sampling=false;
+    try{backend?.end();}catch{destroy();}
+  }
+  return {begin,end,destroy};
+}

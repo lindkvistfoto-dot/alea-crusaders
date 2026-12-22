@@ -1,48 +1,59 @@
 // Loaded on demand by the DEV board. No game state, selectors or network
 // requests for campaign data belong in the renderer.
 import {Application,RendererType} from 'pixi.js';
-import {Box,DirectionalLight,View3D} from '@pixi/3d';
+import {View3D} from '@pixi/3d';
 import {unpack} from './magic-data.js';
-import {createAstrid86,pose86} from './pixi-motion.js';
+import {createAstrid86} from './pixi-motion.js';
 import {guardFactory} from './pixi-guard.js';
 import {createAlly} from './pixi-allies.js';
 
+import {film,stageEffects} from './pixi-effects.js';
+import {IMPACT} from './coin.js';
+import {gpuTimer,timedDevice} from './pixi-timing.js';
+
 const pitch=80*Math.PI/180,sin=Math.sin(pitch),cos=Math.cos(pitch);
 
-function illuminate(view,shadows){
-  if(shadows){
-    view.shadowQuality=shadows;
-    view.shadowFilter=shadows==='ultra'?'pcf-high':'pcf';
-  }
-  const bounds=Box.fromCenterSize({x:0,y:1,z:0},{x:22,y:5,z:22});
-  for(const [color,intensity,x,y,z] of [[0xffebce,2.4,-5,9,4],[0xc1dbff,1.3,4,4,-5],[0xffefdc,.48,2,2,6]]){
-    const light=new DirectionalLight({color,intensity,castShadow:!!shadows&&x<0,
-      shadow:{bounds,bias:.00032,normalBias:.004,update:1}});
-    light.position.set(x,y,z);
-    light.lookAt({x:0,y:0,z:0});
-    view.root.addChild(light);
-  }
+// Geometry for the submitted actor poses only. A second shadow pass does
+// not create more triangles in a model. Count attachments only when shown.
+function meshTriangles(node){
+  if(!node.visible)return 0;
+  let total=(node.geometry?.indices?.length||0)/3;
+  for(const child of node.children||[])total+=meshTriangles(child);
+  return total;
+}
+
+function softwareDevice(renderer){
+  try{
+    const info=renderer.gpu?.adapter?.info;
+    if(info?.isFallbackAdapter)return true;
+    const gl=renderer.gl,ext=gl?.getExtension('WEBGL_debug_renderer_info');
+    const label=ext?gl.getParameter(ext.UNMASKED_RENDERER_WEBGL):
+      [info?.architecture,info?.description,info?.device].join(' ');
+    return /swiftshader|llvmpipe|software|basic render driver/i.test(label);
+  }catch{return false;}
 }
 
 // Do not build an actor per frame. Guards share immutable geometry, while
 // their skeletons and the presence/absence of a shield are per combatant.
-function models(view,signal){
+function models(view,signal,profile){
   let guards,hero,closed=false;
   const actors=new Map();
   async function load(model){
     if(model==='astrid'){
-      hero??=unpack(new URL('./astrid-86.bin',import.meta.url),signal);
+      hero??=unpack(profile.shadows?new URL('./astrid-86-film.bin',import.meta.url):
+        new URL('./astrid-86.bin',import.meta.url),signal);
       const bytes=await hero;
       signal.throwIfAborted();
-      return createAstrid86(bytes);
+      return createAstrid86(bytes,profile);
     }
     if(model==='guard'){
-      guards??=guardFactory(signal);
+      guards??=guardFactory(signal,profile);
       const factory=await guards;
       signal.throwIfAborted();
       return factory.create();
     }
-    return createAlly(model,signal);
+    if(model==='grave')return (await import('./pixi-grave.js')).createGrave(signal);
+    return createAlly(model,signal,profile);
   }
   function remove(entry){
     actors.delete(entry.id);
@@ -51,7 +62,7 @@ function models(view,signal){
       entry.actor.destroy();
     }
   }
-  function update(items,rect){
+  function update(items,rect,sample){
     const ids=new Map(items.map(p=>[p.id,p.model]));
     for(const entry of actors.values())if(ids.get(entry.id)!==entry.model)remove(entry);
     const ready=[];
@@ -72,16 +83,21 @@ function models(view,signal){
       const actor=entry.actor;
       if(!actor)continue;
       const {node}=actor;
-      node.visible=true;
-      node.position.set((p.x+(p.dx||0)-rect.cx)/rect.r,0,(p.y+(p.dy||0)-rect.cy)/rect.r/sin);
+      node.visible=(!rect.cam?.face||rect.cam.focus===id)&&!(p.target&&p.kind==='down'&&p.t>=IMPACT);
+      node.position.set((p.x+(p.dx||0)-rect.cx)/rect.r,p.lift||0,(p.y+(p.dy||0)-rect.cy)/rect.r/(rect.cam?1:sin));
       node.rotation.y=p.angle;
       if(model==='astrid'){
         node.scale.x=p.kit.startsWith('left-')?-1:1;
         actor.shield.visible=true;
-        actor.pose(pose86(p.t,p.life));
+        actor.react(p);
       }else{
         if(model==='fire')node.scale.set(p.scale,p.scale,p.scale);
-        actor.pose(p.data||p,{});
+        actor.pose(p.data||p,p.marker={});
+      }
+      p.shown=node.visible;
+      if(sample){
+        sample.triangles+=meshTriangles(node);
+        if(node.visible)sample.drawn++;
       }
       ready.push(p);
     }
@@ -97,20 +113,25 @@ function models(view,signal){
 
 export async function createScene({profile,signal,backend,lost}){
   const app=new Application();
-  let cast,closed=false;
+  let cast,gpu,timer,closed=false;
   function destroy(){
     if(closed)return;
     closed=true;
-    try{cast?.destroy();}finally{if(app.renderer)app.destroy(true,{children:true});}
+    try{timer?.destroy();cast?.destroy();}
+    finally{
+      try{if(app.renderer)app.destroy(true,{children:true});}
+      finally{gpu?.device.destroy();}
+    }
   }
   function failed(){if(!closed&&!signal.aborted)lost();}
   try{
     if(backend==='webgpu'){
       const adapter=await navigator.gpu?.requestAdapter({powerPreference:'high-performance'});
       if(!adapter?.features.has('indirect-first-instance'))throw Error('WebGPU unavailable');
+      gpu=await timedDevice(adapter);
     }
     signal.throwIfAborted();
-    await app.init({preference:[backend],width:16,height:16,backgroundAlpha:0,resolution:1,
+    await app.init({...(gpu?{gpu}:{}),preference:[backend],width:16,height:16,backgroundAlpha:0,resolution:1,
       autoStart:false,antialias:true,preserveDrawingBuffer:true,powerPreference:'high-performance'});
     signal.throwIfAborted();
     const {canvas,renderer}=app,device=renderer.gpu?.device,gl=renderer.gl;
@@ -125,12 +146,14 @@ export async function createScene({profile,signal,backend,lost}){
     }
     const view=new View3D({autoResize:true,cull:'off',toneMapping:'aces',
       environment:{skyColor:0xb8d4ff,groundColor:0x96705a,intensity:.54}});
-    app.stage.addChild(view);
-    illuminate(view,profile.shadows);
-    cast=models(view,signal);
+    const paintEffects=stageEffects(app.stage,view);
+    const software=softwareDevice(renderer);
+    timer=gpuTimer(renderer);
+    const light=film(view,profile);
+    cast=models(view,signal,profile);
     canvas.style.cssText='display:block;width:100%;height:100%;pointer-events:none';
     let pending=0,fence;
-    function draw(items,rect){
+    function draw(items,rect,sample){
       if(pending>=2)return null;
       if(fence){
         const status=gl.clientWaitSync(fence,0,0);
@@ -138,15 +161,26 @@ export async function createScene({profile,signal,backend,lost}){
         gl.deleteSync(fence);fence=null;
         if(status===gl.WAIT_FAILED)throw Error('WebGL frame failed');
       }
-      const ready=cast.update(items,rect);
+      if(sample)Object.assign(sample,{software,camera:rect.cam?.mode||'map',triangles:0,drawn:0});
+      const ready=cast.update(items,rect,sample);
       if(!ready.length)return ready;
       const {w,h,width,r}=rect;
       if(canvas.width!==w||canvas.height!==h)renderer.resize(w,h);
-      const distance=20+width/r;
-      view.camera.useOrthographic(width/r/2,.02,2*distance+20);
-      view.camera.position.set(0,distance*sin,distance*cos);
-      view.camera.lookAt({x:0,y:0,z:0});
-      app.render();
+      if(rect.cam){
+        const {D,s,c,mid,tx,tz,fov}=rect.cam;
+        view.camera.usePerspective(fov,.12,Math.max(45,D*3));
+        view.camera.position.set(D*tx*c,mid+D*s,D*tz*c);
+        view.camera.lookAt({x:0,y:mid,z:0});
+      }else{
+        const distance=20+width/r;
+        view.camera.useOrthographic(width/r/2,.02,2*distance+20);
+        view.camera.position.set(0,distance*sin,distance*cos);
+        view.camera.lookAt({x:0,y:0,z:0});
+      }
+      light(performance.now(),ready,rect);
+      paintEffects(ready,rect);
+      timer.begin(sample);
+      try{app.render();}finally{timer.end();}
       if(device){
         pending++;
         device.queue.onSubmittedWorkDone().then(()=>pending--,failed);

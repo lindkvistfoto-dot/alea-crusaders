@@ -13,7 +13,8 @@ function fixture(createScene){
   vi.stubGlobal('CSS',{escape:s=>s});
   function element(){
     return {isConnected:true,style:{opacity:'.85'},dataset:{},children:[],
-      append(el){this.children.push(el);el.parentNode=this;},
+      append(...nodes){for(const el of nodes){this.children.push(el);el.parentNode=this;}},
+      insertBefore(el){this.append(el);},
       remove(){this.parentNode.children=this.parentNode.children.filter(el=>el!==this);this.isConnected=false;},
       closest(){},querySelector(){},getAttribute(k){return this[k];},setAttribute(k,v){this[k]=String(v);}};
   }
@@ -30,7 +31,7 @@ function fixture(createScene){
       const node=element();
       node.dataset={size:50,x:c.q*50*Math.sqrt(3),y:0};
       if(visuals[c.id])visuals[c.id].isConnected=false;
-      visuals[c.id]=node;
+      node.parentNode=element();visuals[c.id]=node;
     }
   }
   replace();
@@ -38,9 +39,10 @@ function fixture(createScene){
     root:{querySelector:()=>map},enabled:true,motion:true,actors:[a,b],actions:[]};
   const scene={canvas:element(),name:'WebGPU',draw:vi.fn(items=>items),destroy:vi.fn()};
   const clock={begin:vi.fn(()=>42),contact:vi.fn()},resume=vi.fn(),onFallback=vi.fn();
+  const land=vi.fn(),meter={sceneSample:vi.fn(phase=>({phase})),sceneFrame:vi.fn()};
   const magic={idleActors:()=>[],share:vi.fn()};
   const open=vi.fn(createScene||(()=>Promise.resolve(scene)));
-  const board=pixiBoard({view:()=>s,mode:'high3d',createScene:open,clock,meter:{},loadout:()=> 'right-dual',
+  const board=pixiBoard({view:()=>s,mode:'high3d',createScene:open,clock,land,meter,loadout:()=> 'right-dual',
     magic,onFallback,resume});
   function attack(){
     const read=observer();read(s);
@@ -51,7 +53,7 @@ function fixture(createScene){
     return board.attack(s,read(s),'right-dual');
   }
   function frame(ms=0){const fn=tick;tick=null;fn(performance.now()+ms);}
-  return {s,a,b,map,visuals,board,frame,scene,open,clock,resume,onFallback,attack,replace};
+  return {s,a,b,map,land,meter,visuals,board,frame,scene,open,clock,resume,onFallback,attack,replace};
 }
 
 it('keeps the previous token until a frame is submitted, restores opacity and never changes hit tests',async()=>{
@@ -140,4 +142,59 @@ it('respects disabled motion and bounds both dimensions in all four profiles',()
     expect(Math.max(r.w,r.h)).toBe(profile.pixi.limit);
     expect(r.cx).toBe(2550);
   }
+});
+
+it.each([false,true])('keeps both actors on the scene through the fall, replaces the SVG and lands once, incoming=%s',async incoming=>{
+  const {s,a,b,board,frame,scene,replace,clock,meter,land,visuals,map}=fixture();
+  const source=incoming?b:a,target=incoming?a:b;
+  s.fight.active_actor_id=source.id;
+  const read=observer();read(s);
+  board.sync(s);await flush();frame();
+  const kp=target.current_kp;
+  target.current_kp=0;target.status='dead';
+  s.actions=[{id:'one',combat_id:'f',round_number:1,action_type:'attack',player_visible:true,
+    combatant_id:source.id,target_combatant_id:target.id,status:'resolved',
+    result:{resolution_id:'roll',weapon_name:incoming?'Kortsvärd':'Dödsbringaren',weapon_key:'one',
+      attack_mode:'melee',success:true,outcome:'success',parry_decision:'unavailable',awaiting_parry:false,
+      hit_resolved:true,damage:{kp_before:kp,kp_after:0,defeated:true,net_damage:kp}}}];
+  replace();board.sync(s);
+  expect(board.attack(s,read(s),'right-dual')).toBe(true);
+  frame(810);
+  expect(clock.contact).toHaveBeenCalledOnce();
+  const items=scene.draw.mock.lastCall[0];
+  expect(items).toHaveLength(2);
+  expect(items.find(p=>p.target)).toMatchObject({id:target.id,kind:'down',t:1.3,incoming});
+  expect(meter.sceneFrame.mock.lastCall[0].phase).toBe('duel');
+  expect(visuals[target.id].style.opacity).toBe('0');
+  expect(map.children.filter(c=>c.dataset.prometheusCoin)).toHaveLength(1);
+  replace();board.sync(s);frame(1840);
+  expect(land).not.toHaveBeenCalled();
+  expect(map.children.filter(c=>c.dataset.prometheusCoin)).toHaveLength(1);
+  frame(2440);frame(2580);
+  expect(visuals[target.id].style.opacity).toBe('1');
+  expect(land).toHaveBeenCalledOnce();
+  expect(clock.contact).toHaveBeenCalledOnce();
+  frame(3290);
+  expect(map.children.filter(c=>c.dataset.prometheusCoin)).toHaveLength(0);
+  expect(visuals[target.id].style.opacity).toBe('.85');
+  board.stop();
+});
+
+it('keeps the existing scene during route preview, accepts no strikes and releases it on exit',async()=>{
+  const {s,board,frame,scene,open,clock,visuals,attack}=fixture();
+  board.sync(s);await flush();frame();
+  s.enabled=false;s.planning=true;
+  visuals.a.dataset.x=40;
+  expect(board.sync(s)).toBe(true);
+  frame(30);
+  expect(scene.draw.mock.lastCall[0].find(p=>p.id==='a').x).toBe(40);
+  expect(attack()).toBe(false);
+  expect(clock.begin).not.toHaveBeenCalled();
+  s.planning=false;s.enabled=true;visuals.a.dataset.x=0;
+  board.sync(s);frame(60);
+  expect(open).toHaveBeenCalledOnce();
+  expect(scene.destroy).not.toHaveBeenCalled();
+  s.enabled=false;
+  expect(board.sync(s)).toBe(false);
+  expect(scene.destroy).toHaveBeenCalledOnce();
 });

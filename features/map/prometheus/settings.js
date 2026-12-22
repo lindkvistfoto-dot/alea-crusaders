@@ -1,5 +1,6 @@
 import {setHexLevel} from '../hex-presentation.js';
 import {presets,validMode} from './quality.js';
+import {cameras,cameraMode} from './pixi-camera.js';
 import {measurementButton} from './measurement-ui.js';
 
 // Reuse the host's controls in the same-origin battle frame. renderCombat
@@ -40,7 +41,25 @@ export function figureSettings(toolbar,apply,getEngine){
   label.append('Figurer ',select);
   status.setAttribute('role','status');
   status.hidden=true;
-  group.append(label,status);
+  const camera=document.createElement('select');
+  camera.id='prometheusCamera';camera.setAttribute('aria-label','Kamera');
+  camera.title='Stridskamera. Karta återgår till samma zoom och utsnitt.';
+  for(const [id,title] of Object.entries(cameras))camera.add(new Option(title,id));
+  let chosen;
+  try{chosen=window.localStorage.getItem('alea.dev.prometheus.camera');}catch{}
+  function options(){
+    camera.hidden=!presets[mode].pixi;
+    camera.value=cameraMode(chosen,presets[mode].pixi);
+  }
+  options();
+  camera.addEventListener('change',()=>{
+    endMeasurement();
+    chosen=camera.value;
+    try{window.localStorage.setItem('alea.dev.prometheus.camera',chosen);}catch{}
+    getEngine?.()?.redraw?.();
+  });
+  group.style.flexWrap='wrap';
+  group.append(label,camera,status);
   function fallback(reason){
     status.hidden=!reason;
     if(reason)status.after(retry);
@@ -56,10 +75,11 @@ export function figureSettings(toolbar,apply,getEngine){
     status.textContent=reason==='slow'?'2D · hög belastning':reason?'2D · 3D ej tillgängligt':'';
   }
   select.addEventListener('change',()=>{
+    endMeasurement();
     mode=validMode(select.value);
     try{window.localStorage.setItem(key,mode);}catch{}
     setHexLevel(document.documentElement,presets[mode].max);
-    fallback(null);
+    options();fallback(null);
     apply(mode);
   });
   const endMeasurement=measurementButton(group,getEngine);
@@ -73,5 +93,5 @@ export function figureSettings(toolbar,apply,getEngine){
   function dock(body){
     if(body&&!restore)restore=dockFigures(group,toolbar,body);
   }
-  return {get mode(){return mode;},fallback,endMeasurement,dock,undock};
+  return {get mode(){return mode;},get camera(){return camera.value;},fallback,endMeasurement,dock,undock};
 }

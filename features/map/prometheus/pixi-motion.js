@@ -1,5 +1,6 @@
 // The local animation clock drives a real rig. It never advances combat state.
 import {Container3D, FlatMaterial, Geometry3D, Material3D, Mesh3D, Skeleton} from '@pixi/3d';
+import {finish} from './pixi-surfaces.js';
 
 const JOINTS=76, FRAMES=193, STRIDE=JOINTS*12;
 const SWORD=70, BRACER=72;
@@ -26,7 +27,7 @@ export function pose86(t,life){
 
 // In-between rotations of a rigid weapon must not shorten the blade.
 // Re-orthogonalize about the grip instead of the model-space origin.
-function rigid(m,k,x,y,z){
+export function rigid(m,k,x,y,z){
   const a=m[k], b=m[k+1], c=m[k+2], d=m[k+4], e=m[k+5], f=m[k+6];
   const u=1/Math.hypot(a,b,c);
   let i=b*f-c*e, j=c*d-a*f, l=a*e-b*d;
@@ -39,6 +40,82 @@ function rigid(m,k,x,y,z){
   row(0,a*u,(j*c-l*b)*u,i);
   row(1,b*u,(l*a-i*c)*u,j);
   row(2,c*u,(i*b-j*a)*u,l);
+}
+
+// Joint ranges in the two 86 armatures. The shield uses the bracer's
+// coordinate system. Never move a piece of equipment in isolation.
+const range=(first,last)=>Array.from({length:last-first+1},(_,i)=>first+i);
+const body=range(0,JOINTS-1),torso=[...range(2,46),...range(67,75)];
+const leftForearm=[...range(10,26),BRACER],leftArm=[8,9,...leftForearm];
+const rightForearm=[...range(30,46),SWORD,75],rightArm=[28,29,...rightForearm];
+const leftShoulder=[.1775,1.3293,.0324],leftElbow=[.2895,1.0814,-.0261];
+const rightShoulder=[-.1677,1.3391,.0414],rightElbow=[-.4253,1.2781,.1277];
+const waist=[.0048,1.0079,-.0458];
+const phase=(t,a,b)=>smooth(Math.max(0,Math.min(1,(t-a)/(b-a))));
+
+// Pre-multiply only these joints by a rigid transform. Axis-angle vectors
+// are in radians, pivots in metres, all in frame-one coordinates. Apply
+// distal rotations first so a bent elbow travels with its shoulder.
+function turn(m,chain,[x,y,z],[a,b,c],weight,dy=0,dz=0){
+  if(!weight)return;
+  const angle=Math.hypot(a,b,c);
+  a/=angle;b/=angle;c/=angle;
+  const s=Math.sin(angle*weight),h=Math.cos(angle*weight),d=1-h;
+  const xx=h+d*a*a,xy=d*a*b-s*c,xz=d*a*c+s*b;
+  const yx=d*b*a+s*c,yy=h+d*b*b,yz=d*b*c-s*a;
+  const zx=d*c*a-s*b,zy=d*c*b+s*a,zz=h+d*c*c;
+  const tx=x-xx*x-xy*y-xz*z,ty=y+dy-yx*x-yy*y-yz*z,tz=z+dz-zx*x-zy*y-zz*z;
+  for(const joint of chain){
+    for(let k=16*joint;k<16*joint+16;k+=4){
+      const u=m[k],v=m[k+1],w=m[k+2],p=m[k+3];
+      m[k]=xx*u+xy*v+xz*w+tx*p;
+      m[k+1]=yx*u+yy*v+yz*w+ty*p;
+      m[k+2]=zx*u+zy*v+zz*w+tz*p;
+    }
+  }
+}
+
+function fall(m,t){
+  // Open the arms as the legs give way. Rotate the boots and greaves
+  // with their legs, then settle the whole rig before the coin lands.
+  const open=phase(t,1.34,2.38),drop=phase(t,1.44,2.54),settle=phase(t,2.1,2.58);
+  turn(m,leftForearm,leftElbow,[.3935,-.7038,.2677],open);
+  turn(m,leftArm,leftShoulder,[.1185,-.1192,.732],open);
+  turn(m,rightForearm,rightElbow,[.3534,-1.0491,.2894],open);
+  turn(m,rightArm,rightShoulder,[.2444,-.4573,.4064],open);
+  turn(m,[73,74],rightShoulder,[.2444,-.4573,.4064],open*.52);
+  turn(m,leftArm,leftShoulder,[0,.15,0],settle);
+  turn(m,rightArm,rightShoulder,[0,-.076,0],settle);
+  turn(m,[47,48,49,50,58,60,62,64],[.105,.85,-.03],[.158,.23,.05],drop);
+  turn(m,[53,54,61,63],[-.232,.478,.056],[.49,0,0],open);
+  turn(m,[51,52,53,54,57,59,61,63],[-.10,.85,-.043],[-.323,-.14,-.12],open);
+  turn(m,[66],[0,1,-.03],[-.191,0,0],settle);
+  turn(m,torso,waist,[.32,0,-.11],phase(t,1.55,2.14)-phase(t,2.14,2.53));
+  turn(m,torso,waist,[-.096,0,.068],settle);
+  turn(m,body,[0,0,0],[-Math.PI/2,0,0],drop,.161*Math.sin(drop*Math.PI/2),.69*drop);
+}
+
+function defend(m,t,kind,defense){
+  // The opposing sword arrives at 1.30. Raise the appropriate arm into
+  // its path, absorb contact through the waist, then return to guard.
+  const brace=phase(t,.38,1.22)-phase(t,1.39,2.34);
+  const recoil=phase(t,1.28,1.49)-phase(t,1.51,2.42);
+  if(kind==='parry'){
+    if(defense==='shield'){
+      turn(m,leftForearm,leftElbow,[-.0612,.2659,-1.3583],brace);
+      turn(m,leftArm,leftShoulder,[-1.1482,-.4661,-.223],brace);
+    }else{
+      turn(m,rightForearm,rightElbow,[.2476,-.8176,-1.4246],brace);
+      turn(m,rightArm,rightShoulder,[.1012,.3769,.5686],brace);
+      turn(m,[73,74],rightShoulder,[.1012,.3769,.5686],brace*.52);
+    }
+    turn(m,torso,waist,[-.13,-.08,.04],recoil);
+  }else if(kind==='miss'){
+    turn(m,torso,waist,[-.19,.25,.23],brace);
+  }else if(kind==='down'||kind==='hit'){
+    turn(m,torso,waist,[-.27,-.23,-.14],recoil*(defense==='armor'?.54:1));
+    if(kind==='down')fall(m,t);
+  }
 }
 
 function decode(bytes){
@@ -104,7 +181,7 @@ function decode(bytes){
 
 // Y up, +Z forward. Anchor between the ankles. Joint matrices include both
 // the body and clothing armatures and the authored rigid attachment tracks.
-export function createAstrid86(bytes){
+export function createAstrid86(bytes,profile={}){
   const {motion,groups}=decode(bytes);
   const palette=new Float32Array(JOINTS*16);
   const skeleton=new Skeleton({
@@ -115,8 +192,10 @@ export function createAstrid86(bytes){
   for(const [name,attributes] of groups){
     const [roughness,metallic]=layers[name];
     const geometry=new Geometry3D({...attributes,quantizeNormals:false,interleave:false});
-    const material=name==='eyes'?new FlatMaterial({vertexColors:true}):
-      new Material3D({roughness,metallic,baseColor:0xffffff,vertexColors:true});
+    const surface=profile.shadows||profile.fps===60;
+    const extraBits=surface?[finish('astrid',{name:name==='wood'?'oak':name,metallic},!!profile.shadows)]:[];
+    const material=name==='eyes'&&!surface?new FlatMaterial({vertexColors:true}):
+      new Material3D({roughness:name==='eyes'?.28:roughness,metallic,baseColor:0xffffff,vertexColors:true,extraBits});
     // Mirroring for a left-handed kit reverses the winding, but the
     // authored surface normals must continue facing outwards.
     material.state.culling=false;
@@ -145,6 +224,14 @@ export function createAstrid86(bytes){
     node.destroy({children:true,geometry:true,material:true});
     skeleton.destroy();
   }
+  function react({t=0,life,kind,defense,incoming}){
+    // Sample afresh. A skipped draw, camera change or replay cannot change
+    // the pose that belongs to a particular instant.
+    const frame=pose86(incoming?0:t,life);
+    // Let idle motion fade out as the shoulders meet the ground.
+    pose(incoming&&kind==='down'?frame+(1-frame)*phase(t,1.38,2.4):frame);
+    if(incoming&&t>0)defend(palette,t,kind,defense);
+  }
   pose(1);
-  return {node,shield,pose,palette,destroy};
+  return {node,shield,pose,react,palette,destroy};
 }

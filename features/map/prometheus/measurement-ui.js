@@ -1,98 +1,159 @@
-// Mounted only in the DEV parent toolbar. No polling, persistence or uploads.
+import {cameras} from './pixi-camera.js';
+import {presets} from './quality.js';
+
+const number=(n,d=1)=>n.toLocaleString('sv-SE',{minimumFractionDigits:d,maximumFractionDigits:d});
+const el=(tag,text,css)=>{
+  const node=document.createElement(tag);
+  node.textContent=text;
+  if(css)node.style.cssText=css;
+  return node;
+};
+const note=text=>el('p',text,'margin:.5rem 0;color:#d4d8db;font-size:.88rem');
+const names={duel:'Duell',action:'Övrig rörelse',idle:'Gard och vila'};
+const gold='color:#f3d9a1';
+
+function table(entries){
+  const node=el('table','','width:100%;margin:.5rem 0;font-size:.86rem;font-variant-numeric:tabular-nums;border-collapse:collapse');
+  function row(cells,tag='td'){
+    const tr=node.insertRow();
+    cells.forEach((v,i)=>tr.append(el(tag,v,'padding:.14rem .2rem;text-align:'+(i?'right':'left'))));
+  }
+  row(['Tid i ms','Antal','Median','P95','Max'],'th');
+  for(const [name,value] of entries){
+    if(value)row([name,value.samples,...[value.median,value.p95,value.max].map(n=>number(n,2))]);
+  }
+  return node;
+}
+
+function section(panel,name){
+  const card=el('section','','padding:.85rem 0;border-top:1px solid #6b604b;line-height:1.4');
+  card.append(el('strong',name,gold));
+  panel.append(card);
+  return card;
+}
+function result(row){
+  if(!row.interval)return 'För få bilder i följd för att mäta bildtakt.';
+  return number(row.fps)+' bilder/s · P95 '+number(row.interval.p95)+' ms · '+
+    row.over50+' av '+row.interval.count+' intervall över 50 ms';
+}
+
+function showGroup(panel,row){
+  const pixi=row.backend.startsWith('PixiJS');
+  const label=pixi?row.backend:'Tidigare visning · '+row.backend;
+  const card=section(panel,names[row.phase]+' · '+label);
+  const size=row.width?row.width+(row.height?' × '+row.height:'')+' px':'';
+  const config=[row.frames+' bilder',row.goal?'mål '+row.goal+' bilder/s':'',
+    size?'senaste bild '+size:'',row.actors?row.actors+(row.actors===1?' figur':' figurer'):''];
+  if(row.camera){
+    config.unshift(cameras[row.camera]);
+    if(row.drawn!==row.actors)config.push(row.drawn+' i bild');
+    if(row.triangles)config.push(number(row.triangles,0)+' figurtrianglar');
+  }
+  if(row.software)card.append(note('Mjukvarurendering upptäckt. Detta prov mäter inte ett fysiskt grafikkort.'));
+  card.append(note(config.filter(Boolean).join(' · ')));
+  card.append(el('p',result(row),'margin:.35rem 0;font-weight:600'));
+  card.append(table([['Bildintervall',row.interval],['CPU-arbete',row.cpu],['GPU-tid',row.gpu]]));
+  if(pixi){
+    if(!row.method)card.append(note('GPU-tid saknas. Ingen kompatibel tidsmätare var tillgänglig.'));
+    else card.append(note('GPU · '+row.method+' · '+(row.gpu?.count||0)+' av '+row.attempts+' prov giltiga.'));
+    if(row.steady.interval){
+      const detail=el('details','');
+      detail.append(el('summary','Efter 2 s uppvärmning','cursor:pointer;'+gold),note(result(row.steady)));
+      detail.append(table([['Bildintervall',row.steady.interval],['CPU-arbete',row.steady.cpu],['GPU-tid',row.steady.gpu]]));
+      if(row.steady.interval.count<60)detail.append(note('Färre än 60 intervall. Mät fler bilder före jämförelse med Labb 05.'));
+      else if(row.goal===60){
+        const {fps,interval,over50}=row.steady;
+        const near=fps>=57&&interval.p95<=18.5&&over50<=.01*interval.count;
+        detail.append(note('Gränser för bildflyt i Labb 05 · '+(near?'uppnådda':'ej uppnådda')+
+          ' i den här gruppen. Minst 57 bilder/s, P95 högst 18,5 ms och högst 1 % över 50 ms.'));
+      }
+      card.append(detail);
+    }else if(row.interval)card.append(note('För få sammanhängande bilder efter uppvärmning. Alla bilder ingår ovan.'));
+  }
+}
+
+function showReport(panel,report,stats){
+  const groups=report.scene||[];
+  const label=presets[stats?.mode]?.label;
+  const title=label?'Bildflyt i DEV · '+label:'Bildflyt i DEV';
+  panel.append(el('strong',title,'font-size:1.16rem'));
+  if(!groups.length&&!report.webglWorker){
+    panel.append(note('Inga bilder registrerades. Starta mätningen när figurerna syns.'));
+    return;
+  }
+  if(report.duel.last){
+    panel.append(note('Duell · '+report.duel.gpu+' GPU-bilder och '+report.duel.cpu+' CPU-bilder. Varje renderare redovisas separat.'));
+  }else panel.append(note('Ingen duell registrerades. Mät från före hugget tills rörelsen är klar.'));
+  for(const phase of Object.keys(names)){
+    for(const row of groups)if(row.phase===phase)showGroup(panel,row);
+  }
+  if(report.roundTrip||report.put){
+    const card=section(panel,'Tidigare duellvisning · överföring');
+    card.append(table([['Tur och retur',report.roundTrip],['Bildkopiering',report.put]]));
+  }
+  if(report.webglWorker){
+    const card=section(panel,'Separat WebGL-lager · magi och andra rörelser');
+    card.append(table([['Bildintervall',report.webglInterval],['Arbetstråd',report.webglWorker],
+      ['Till kartan',report.webglTrip],['GPU-tid',report.gpu]]));
+    if(report.webglInterval)card.append(note(report.webglLate+' av '+report.webglInterval.count+
+      ' intervall tog över 1,5 gånger rörelsens målintervall.'));
+    if(!report.gpu)card.append(note('Ingen giltig GPU-tid för detta lager.'));
+  }
+  const info=el('details','','margin:.35rem 0 1rem');
+  info.append(el('summary','Så mäts bildflytet','cursor:pointer;'+gold));
+  info.append(note('Bildtakt bygger på intervall mellan inlämnade bilder i samma rörelse. P95 är tiden som 95 % av proverna ryms inom. Värdena visar lokal rendering i webbläsaren.'));
+  if(report.raf){
+    info.append(note('Bildpuls visar hur ofta webbläsaren anropade animationen under en duell. Färre bilder kan ha ritats.'));
+    info.append(table([['Bildpuls',report.raf]]));
+  }
+  if(groups.some(row=>row.backend.startsWith('PixiJS'))){
+    info.append(note('PixiJS · CPU omfattar förberedelse och inlämning. GPU mäts för var sjätte bild när stödet finns. Ofärdiga och ogiltiga GPU-prov utelämnas. Tiderna överlappar och ska inte summeras.'));
+    info.append(note('Översikten inkluderar uppvärmning. Jämförelsen med Labb 05 utesluter de första två sekunderna från första bilden med respektive renderare.'));
+  }
+  info.append(note('Tabellerna visar upp till '+number(report.sceneLimit,0)+' senaste prover per rad i scenen och '+report.limit+
+    ' för bildpuls och separata lager. Bildtakt och långa intervall avser hela mätperioden i respektive grupp.'));
+  panel.append(info);
+}
+
+// Mounted only in the DEV parent toolbar. Nothing is persisted or uploaded.
+// A view switch must also cancel a pending dialog while GPU queries drain.
 export function measurementButton(toolbar,getEngine){
-  const el=(tag,text)=>{
-    const node=document.createElement(tag);node.textContent=text;return node;
-  };
   const button=el('button','Mät flyt');
   button.type='button';button.className='btn';
-  button.title='Starta en lokal mätning av 3D i DEV';
   toolbar.append(button);
-  let running,panel;
+  let running,panel,serial=0;
   function close(){panel?.remove();panel=null;}
   function end(){
-    close();
+    ++serial;close();
     const report=running?.stop();
     running=null;button.textContent='Mät flyt';button.setAttribute('aria-pressed','false');
     button.title='Starta en lokal mätning av 3D i DEV';
     return report;
   }
-  function show(report,summary,stats){
+  function show(report,stats){
     close();
-    panel=el('dialog','');
+    panel=el('dialog','','max-width:min(94vw,39rem);width:100%;box-sizing:border-box;max-height:86dvh;overflow:auto;background:#182529;color:#f1e7d0;border:1px solid #b39257;border-radius:10px;padding:1rem;font:15px/1.45 system-ui');
     panel.setAttribute('aria-label','Bildflyt i DEV');
-    panel.style.cssText='max-width:min(94vw,34rem);width:100%;box-sizing:border-box;max-height:86dvh;overflow:auto;background:#182529;color:#f1e7d0;border:1px solid #b39257;border-radius:10px;padding:1rem;font:15px/1.45 system-ui';
-    panel.append(el('strong','Bildflyt i DEV'),el('p',summary));
-    if(report){
-      if(stats){
-        const stage=stats.scene;
-        if(stage?.backend)panel.append(el('p','PixiJS 3D · '+stage.backend+' · '+stage.actors+' figurer · '+stage.width+' px. Måltakt vid hugg är '+stage.fps+' bilder/s.'));
-        const detail=stats.fps?'Måltakt för duellen · '+stats.fps+' bilder/s':'Duellen är i 2D-läge';
-        const magic=stats.magic;
-        const level=magic?.failed||magic?.level<0?'2D':['Låg','Mellan','Hög'][magic?.level];
-        if(report.cpu){
-          panel.append(el('p',stage?.backend?'CPU-tiden för PixiJS omfattar arbetet fram till att bilden skickats till grafikkortet.':detail+' vid stopp.'));
-          const duel=report.duel;
-          if(duel?.last)panel.append(el('p','Duell · '+duel.gpu+' GPU-bilder · '+duel.cpu+' CPU-bilder. Senaste bild · '+duel.last+' · '+duel.width+' px.'));
-        }
-        const why={
-          low:'Sparläge använder CPU.',
-          loading:'3D-modellen laddas fortfarande.',
-          timeout:'Modellen hann inte laddas.',
-          'gpu-load':'Modellen eller WebGL2 kunde inte laddas.',
-          'gpu-slow':'Grafiktestet tog för lång tid. Duellen använder CPU.',
-          'gpu-frame':'Ett grafikfel avbröt GPU-renderingen.'
-        };
-        if(!stage?.backend&&why[stats.gpuReason])panel.append(el('p','Astrid 77 · '+why[stats.gpuReason]));
-        if(magic&&(report.webglWorker||magic.failed)){
-          panel.append(el('p','WebGL för magi och övriga figurer vid stopp · '+level+' · '+magic.changes+' nivåbyten sedan start eller omstart.'));
-        }
-      }
-      const table=el('table','');
-      table.style.cssText='width:100%;font-size:13px;font-variant-numeric:tabular-nums';
-      function row(cells,tag='td'){
-        const tr=table.insertRow();
-        cells.forEach((v,i)=>{
-          const cell=el(tag,v);cell.style.textAlign=i?'right':'left';tr.append(cell);
-        });
-      }
-      row(['Tid i ms','Antal','Median','P95','Max'],'th');
-      for(const [key,label] of Object.entries({
-        raf:'Duell · bildpuls',interval:'Duell · bildintervall',cpu:'Duell · CPU-arbete',
-        roundTrip:'Duell · tur och retur',put:'Duell · bildkopiering',
-        webglInterval:'WebGL · andra rörelser',webglWorker:'WebGL · arbetstråd',webglTrip:'WebGL · till kartan',gpu:'WebGL · GPU utanför duell'
-      })){
-        const sample=report[key];
-        if(sample)row([label,sample.samples,...[sample.median,sample.p95,sample.max].map(n=>n.toFixed(1).replace('.',','))]);
-      }
-      if(report.cpu||report.webglWorker){
-        panel.append(table);
-        if(report.interval)panel.append(el('p','Långa intervall i duellen under hela provet · '+report.late+' av '+report.interval.count+' över 1,5 gånger målintervallet.'));
-        if(report.webglInterval)panel.append(el('p','WebGL · '+report.webglLate+' av '+report.webglInterval.count+' intervall låg över 1,5 gånger målet för figurens rörelse.'));
-        panel.append(el('p','P95 är tiden som 95 % av proverna ryms inom. Tabellen visar upp till '+report.limit+' senaste värden per rad. Tiderna överlappar och ska inte summeras.'));
-      }
-      const notes={
-        none:'GPU-tid kräver en aktiv WebGL-rörelse med Lyra, Evalin eller Eldsalamandern. Astrids duell ingår i duelltiderna, även när WebGL2 används.',
-        unavailable:'Webbläsaren saknar stöd för GPU-tid i denna vy.',
-        pending:'Ingen giltig GPU-tid hann bli klar. Prova en längre WebGL-rörelse.'
-      };
-      if(report.webglWorker&&notes[report.gpuStatus])panel.append(el('p',notes[report.gpuStatus]));
-    }
+    if(report)showReport(panel,report,stats);
+    else panel.append(el('strong','Bildflyt i DEV'),note('Öppna en vanlig DEV-strid med 3D och rörelser påslagna för att mäta.'));
     const dismiss=el('button','Stäng');
     dismiss.type='button';dismiss.className='btn';dismiss.onclick=()=>panel.close();
     panel.addEventListener('close',event=>{if(panel===event.target)close();});
     panel.append(dismiss);document.body.append(panel);panel.showModal();
   }
-  button.setAttribute('aria-pressed','false');
-  button.addEventListener('click',()=>{
+  end();
+  button.addEventListener('click',async()=>{
     const engine=getEngine?.();
     if(running){
-      const report=end();
-      show(report,report.cpu||report.webglWorker?
-        'Lokala tider för aktiva rörelser. Bildintervall mäts vid uppdatering av kartlagret.':'Inga aktiva 3D-rörelser registrerades.',engine?.stats());
+      const capture=running,stats=engine?.stats();
+      running=null;end();
+      const ticket=serial;
+      const report=capture.finish?await capture.finish():capture.stop();
+      if(ticket===serial)show(report,stats);
       return;
     }
-    if(!engine?.measurement||engine.stats().mode==='flat'||engine.stats().reason)
-      return show(null,'Öppna en vanlig DEV-strid med 3D och rörelser påslagna för att mäta.');
+    if(!engine?.measurement||engine.stats().mode==='flat'||engine.stats().reason)return show(null);
+    ++serial;
     running=engine.measurement;running.start();
     button.textContent='Stoppa och visa';button.title='Avsluta mätningen och visa tiderna';
     button.setAttribute('aria-pressed','true');

@@ -4027,6 +4027,8 @@ function combatMovementButton(event,combatantId){
  return commitCombatMovementPlan()
 }
 function combatSvgPoint(event,svg){
+ const projection=svg?.prometheusProjection;
+ if(projection)return projection.point(event.clientX,event.clientY);
  if(!svg?.createSVGPoint)return null;
  const point=svg.createSVGPoint();point.x=event.clientX;point.y=event.clientY;
  const matrix=svg.getScreenCTM();if(!matrix)return null;
@@ -5802,28 +5804,47 @@ function combatMapApplyView(){
  svg.classList.toggle('zoomed',combatMapView.zoom>1.001);
  combatMapSyncPresetButtons()
 }
-function combatMapZoomAt(clientX,clientY,nextZoom){
+function combatMapZoomAt(clientX,clientY,nextZoom,fromX=clientX,fromY=clientY){
  const svg=document.querySelector('#combatPage .combat-map-svg'),g=combatMapViewGeometry();
  if(!svg||!g)return;
+ const projection=svg.prometheusProjection;
+ if(projection&&projection.mode!=='fight')return;
  combatMapEnsureView(g);
- const old=combatMapViewBox(g),rect=svg.getBoundingClientRect();
- if(rect.width<=0||rect.height<=0)return;
- const px=Math.max(0,Math.min(1,(clientX-rect.left)/rect.width));
- const py=Math.max(0,Math.min(1,(clientY-rect.top)/rect.height));
- const anchorX=old.x+px*old.width,anchorY=old.y+py*old.height;
+ const old=combatMapViewBox(g);
  const zoom=Math.max(1,Math.min(COMBAT_MAP_MAX_ZOOM,Number(nextZoom)||1));
  const width=g.width/zoom,height=g.height/zoom;
+ if(projection){
+  // Solve pan and zoom together on the ground plane. The projected SVG's
+  // bounding box is not a map scale, and that scale changes with depth.
+  let dx=0,dy=0;
+  if(clientX!=null&&clientY!=null){
+   const before=projection.point(fromX,fromY);
+   const after=projection.point(clientX,clientY,zoom/combatMapView.zoom);
+   if(!before||!after)return;
+   dx=before.x-after.x;dy=before.y-after.y;
+   if(!Number.isFinite(dx)||!Number.isFinite(dy))return;
+  }
+  combatMapView.x=old.x+(old.width-width)/2+dx;
+  combatMapView.y=old.y+(old.height-height)/2+dy
+ }else{
+  const rect=svg.getBoundingClientRect();
+  if(rect.width<=0||rect.height<=0)return;
+  const px=Math.max(0,Math.min(1,(clientX-rect.left)/rect.width));
+  const py=Math.max(0,Math.min(1,(clientY-rect.top)/rect.height));
+  const anchorX=old.x+px*old.width,anchorY=old.y+py*old.height;
+  combatMapView.x=anchorX-px*width;
+  combatMapView.y=anchorY-py*height
+ }
  combatMapView.zoom=zoom;
- combatMapView.x=anchorX-px*width;
- combatMapView.y=anchorY-py*height;
  combatMapPreset=null;combatMapPresetActorKey='';
  combatMapEnsureView(g);
  combatMapApplyView()
 }
 function combatMapZoomStep(direction){
  const svg=document.querySelector('#combatPage .combat-map-svg');if(!svg)return;
- const rect=svg.getBoundingClientRect();
  const factor=direction>0?1.25:0.8;
+ if(svg.prometheusProjection)return combatMapZoomAt(null,null,combatMapView.zoom*factor);
+ const rect=svg.getBoundingClientRect();
  combatMapZoomAt(rect.left+rect.width/2,rect.top+rect.height/2,combatMapView.zoom*factor)
 }
 function combatMapResetView(){
@@ -5909,6 +5930,8 @@ function combatMapPointerDown(event){
  if(combatMovementDrag)return;
  if(event.target?.closest?.('.combat-token-group')){combatMovementLastClick=null;return}
  if(!event.target?.closest?.('.combat-hex.move-reachable'))combatMovementLastClick=null;
+ const projection=event.currentTarget?.prometheusProjection;
+ if(projection&&projection.mode!=='fight')return;
  combatMapPointers.set(event.pointerId,{x:event.clientX,y:event.clientY,pointerType:event.pointerType||'mouse'});
  const svg=event.currentTarget;
  if(event.pointerType==='touch'){
@@ -5935,21 +5958,25 @@ function combatMapPointerMove(event){
  if(!tracked)return;
  combatMapPointers.set(event.pointerId,{x:event.clientX,y:event.clientY,pointerType:tracked.pointerType||event.pointerType||'mouse'});
  const svg=event.currentTarget,g=combatMapViewGeometry();if(!g)return;
+ const projection=svg.prometheusProjection;
+ if(projection&&projection.mode!=='fight')return;
  if(combatMapPointers.size>=2){
   event.preventDefault();
   const pts=[...combatMapPointers.values()].slice(0,2);
   const dx=pts[1].x-pts[0].x,dy=pts[1].y-pts[0].y,distance=Math.max(1,Math.hypot(dx,dy));
   const centerX=(pts[0].x+pts[1].x)/2,centerY=(pts[0].y+pts[1].y)/2;
   if(!combatMapPinch)combatMapPinch={distance,zoom:combatMapView.zoom,centerX,centerY,lastCenterX:centerX,lastCenterY:centerY};
-  const rect=svg.getBoundingClientRect(),view=combatMapViewBox(g);
-  if(rect.width>0&&rect.height>0){
-   const panDx=centerX-(combatMapPinch.lastCenterX??centerX),panDy=centerY-(combatMapPinch.lastCenterY??centerY);
-   combatMapView.x-=panDx*(view.width/rect.width);
-   combatMapView.y-=panDy*(view.height/rect.height);
-   combatMapEnsureView(g)
+  const fromX=combatMapPinch.lastCenterX??centerX,fromY=combatMapPinch.lastCenterY??centerY;
+  if(!projection){
+   const rect=svg.getBoundingClientRect(),view=combatMapViewBox(g);
+   if(rect.width>0&&rect.height>0){
+    combatMapView.x-=(centerX-fromX)*(view.width/rect.width);
+    combatMapView.y-=(centerY-fromY)*(view.height/rect.height);
+    combatMapEnsureView(g)
+   }
   }
   combatMapPinch.lastCenterX=centerX;combatMapPinch.lastCenterY=centerY;
-  combatMapZoomAt(centerX,centerY,combatMapPinch.zoom*(distance/combatMapPinch.distance));
+  combatMapZoomAt(centerX,centerY,combatMapPinch.zoom*(distance/combatMapPinch.distance),fromX,fromY);
   combatMapSuppressClickUntil=Date.now()+450;
   return
  }
@@ -5966,6 +5993,11 @@ function combatMapPointerMove(event){
  pan.lastX=event.clientX;pan.lastY=event.clientY;
  if(!pan.moved)return;
  event.preventDefault();
+ if(projection){
+  combatMapZoomAt(event.clientX,event.clientY,combatMapView.zoom,event.clientX-dx,event.clientY-dy);
+  combatMapSuppressClickUntil=Date.now()+350;
+  return
+ }
  const rect=svg.getBoundingClientRect(),view=combatMapViewBox(g);
  if(rect.width<=0||rect.height<=0)return;
  combatMapView.x-=dx*(view.width/rect.width);
