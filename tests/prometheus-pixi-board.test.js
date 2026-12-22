@@ -179,3 +179,22 @@ it.each([false,true])('keeps both actors on the scene through the fall, replaces
   expect(visuals[target.id].style.opacity).toBe('.85');
   board.stop();
 });
+
+it('keeps the existing scene during route preview, accepts no strikes and releases it on exit',async()=>{
+  const {s,board,frame,scene,open,clock,visuals,attack}=fixture();
+  board.sync(s);await flush();frame();
+  s.enabled=false;s.planning=true;
+  visuals.a.dataset.x=40;
+  expect(board.sync(s)).toBe(true);
+  frame(30);
+  expect(scene.draw.mock.lastCall[0].find(p=>p.id==='a').x).toBe(40);
+  expect(attack()).toBe(false);
+  expect(clock.begin).not.toHaveBeenCalled();
+  s.planning=false;s.enabled=true;visuals.a.dataset.x=0;
+  board.sync(s);frame(60);
+  expect(open).toHaveBeenCalledOnce();
+  expect(scene.destroy).not.toHaveBeenCalled();
+  s.enabled=false;
+  expect(board.sync(s)).toBe(false);
+  expect(scene.destroy).toHaveBeenCalledOnce();
+});

@@ -7,7 +7,7 @@ import {createAstrid86} from './pixi-motion.js';
 import {guardFactory} from './pixi-guard.js';
 import {createAlly} from './pixi-allies.js';
 
-import {film} from './pixi-effects.js';
+import {film,stageEffects} from './pixi-effects.js';
 import {IMPACT} from './coin.js';
 import {gpuTimer,timedDevice} from './pixi-timing.js';
 
@@ -94,6 +94,7 @@ function models(view,signal,profile){
         if(model==='fire')node.scale.set(p.scale,p.scale,p.scale);
         actor.pose(p.data||p,p.marker={});
       }
+      p.shown=node.visible;
       if(sample){
         sample.triangles+=meshTriangles(node);
         if(node.visible)sample.drawn++;
@@ -112,11 +113,11 @@ function models(view,signal,profile){
 
 export async function createScene({profile,signal,backend,lost}){
   const app=new Application();
-  let cast,gpu,timer,closed=false;
+  let cast,gpu,timer,effects,closed=false;
   function destroy(){
     if(closed)return;
     closed=true;
-    try{timer?.destroy();cast?.destroy();}
+    try{timer?.destroy();cast?.destroy();effects?.destroy();}
     finally{
       try{if(app.renderer)app.destroy(true,{children:true});}
       finally{gpu?.device.destroy();}
@@ -145,7 +146,7 @@ export async function createScene({profile,signal,backend,lost}){
     }
     const view=new View3D({autoResize:true,cull:'off',toneMapping:'aces',
       environment:{skyColor:0xb8d4ff,groundColor:0x96705a,intensity:.54}});
-    app.stage.addChild(view);
+    effects=stageEffects(app.stage,view);
     const software=softwareDevice(renderer);
     timer=gpuTimer(renderer);
     const light=film(view,profile);
@@ -177,6 +178,7 @@ export async function createScene({profile,signal,backend,lost}){
         view.camera.lookAt({x:0,y:0,z:0});
       }
       light(performance.now(),ready,rect);
+      effects.paint(ready,rect);
       timer.begin(sample);
       try{app.render();}finally{timer.end();}
       if(device){

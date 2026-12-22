@@ -21,9 +21,10 @@ export function framing(map,items,profile,mode,focus,opponent){
     cx=face||!b?a.x:(a.x+b.x)/2;
     cy=face||!b?a.y:(a.y+b.y)/2;
     const reach=(!face&&b?distance(a,b)/r:0);
-    mid=face?({astrid:1.55,guard:1.48,lyra:1.53,evalin:.9,fire:1.50,grave:2.55}[a.model]||1.42)
+    mid=face?({astrid:1.435,guard:1.48,lyra:1.52,evalin:.885,fire:1.59,grave:2.55}[a.model]||1.42)
       +(a.lift||0):tall?1.38:.96;
-    span=face?Math.max(tall?1.64:1.12,1.19*ch/cw):
+    const portraitSpan={astrid:.865,guard:.94,lyra:.92,evalin:.72,fire:1.12,grave:1.64};
+    span=face?Math.max(portraitSpan[a.model]||1.12,1.04*ch/cw):
       Math.max(tall?4.3:3.03,(Math.max(4.4,reach+2.35))*ch/cw);
     // Look a little across the weapon shoulder. Keep the opposite
     // combatant out of the eye line in close-ups.
@@ -116,6 +117,11 @@ export function perspectiveLayer(map,canvas){
     holder.style.top=(bounds.top-outer.top-parent.clientTop)+'px';
     holder.style.width=cam.cw+'px';holder.style.height=cam.ch+'px';
     holder.dataset.camera=cam.mode;
+    // In a portrait the horizon can run through the finite map. Soften it
+    // without cloning the underlying image or revealing unexplored tiles.
+    holder.style.background=cam.face?
+      'radial-gradient(ellipse at 76% 32%,#a6754e55,transparent 58%),linear-gradient(#111c2c,#263445 43%,#1d2835df 58%,#0f18227a)':
+      cam.near?'radial-gradient(ellipse,#09182a00 46%,#08132170)':'none';
     map.style.transform=matrix;
     map.prometheusProjection={mode:cam.mode,point:(x,y,ratio=1)=>{
       const box=map.viewBox.baseVal;

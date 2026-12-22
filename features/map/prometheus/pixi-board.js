@@ -7,14 +7,14 @@ import {cameraMode,framing,perspectiveLayer} from './pixi-camera.js';
 import {tokens,descent} from './layer.js';
 
 const loadScene=options=>import('./pixi-scene.js').then(m=>m.createScene(options));
-const available=s=>s?.enabled&&s.motion&&!document.hidden;
+const available=s=>(s?.enabled||s?.planning)&&s.motion&&!document.hidden;
 const mapOf=s=>s?.root?.querySelector('.combat-board .combat-map-svg');
 const facing=(a,b)=>Math.atan2(b.x-a.x,b.y-a.y);
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 
-function spot(map,id,model,visual){
+function spot(map,id,model,visual,planning=false){
   visual??=map.querySelector('.combat-token-group[data-token-id="'+CSS.escape(String(id))+
-    '"]:not(.movement-planning):not(.defeated) [data-icarus="ground"][data-preparing="0"]');
+    '"]'+(planning?'':':not(.movement-planning)')+':not(.defeated) [data-icarus="ground"][data-preparing="0"]');
   if(!visual?.isConnected||!map.contains(visual))return;
   const {size,x,y}=visual.dataset;
   if(!(+size>0&&[+x,+y,+size].every(Number.isFinite)))return;
@@ -46,6 +46,7 @@ export function viewport(items,profile){
 }
 
 function permitted(s,cue){
+  if(!s.enabled||s.planning)return false;
   if(cue.kind==='rise'){
     const b=s.actors.find(x=>x.id===cue.b.id);
     return s.viewer===cue.viewer&&s.fight.id===cue.fight&&s.fight.round_number===cue.round&&
@@ -78,12 +79,12 @@ function cast(s,map,loadout,soloKit,magic,now,cue){
   const hero=s.actors.find(c=>duel?c.id===duel.a.id&&heroine(c):astrid(c));
   const pair=cue&&tokens(s.root,cue.a,cue.b);
   if(cue&&!pair)return [];
-  const a=hero&&spot(map,hero.id,'astrid',duel&&pair.from);
+  const a=hero&&spot(map,hero.id,'astrid',duel&&pair.from,s.planning);
   let nearest;
   for(const enemy of s.actors){
     const active=cue?.b.id===enemy.id;
     if(!foe(enemy)||!active&&enemy.status!=='active')continue;
-    const b=spot(map,enemy.id,grave(enemy)?'grave':'guard',active?pair.to:undefined);
+    const b=spot(map,enemy.id,grave(enemy)?'grave':'guard',active?pair.to:undefined,s.planning);
     if(!b)continue;
     const heroKit=a&&loadout(hero,enemy);
     const kit=active?cue.kit:heroKit||enemyKit(enemy);
@@ -261,7 +262,10 @@ export function pixiBoard({view,mode,loadout,soloKit,magic,clock,meter,onFallbac
         cue=null;layer.clear();return schedule();
       }
       if(sample&&!cue&&items.some(p=>p.active||p.moving))sample.phase='action';
-      const rect=framing(map,items,profile,cameraMode(s.camera,profile),
+      // A route preview may change the token's displayed location only.
+      // Keep every model warm and lend close-ups a navigable map camera.
+      const mode=s.planning&&['duel','portrait'].includes(s.camera)?'fight':s.camera;
+      const rect=framing(map,items,profile,cameraMode(mode,profile),
         cue?.row?.combatant_id||s.focus||s.fight.active_actor_id,cue?.victim)||viewport(items,profile);
       const ready=scene.draw(items,rect,sample);
       if(!ready){

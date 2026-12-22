@@ -402,7 +402,10 @@ export function prometheus({view,loadout,soloKit,mode,onFallback,onHexQuality,cr
       }
       prepare(kits);
     }
-    if(!s.enabled){board.stop();idle.stop();return cancel();}
+    if(!s.enabled){
+      if(board.active&&s.planning)return rebind();
+      board.stop();idle.stop();return cancel();
+    }
     if(emerge(s))return;
     if(!cue||!ready&&!board.active)return rebind();
     cancel();

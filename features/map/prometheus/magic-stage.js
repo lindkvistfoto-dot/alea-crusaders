@@ -8,8 +8,8 @@ import {project,unproject} from './pixi-camera.js';
 import {nextFrame,selectFrame,webglBudget} from './graphics-budget.js';
 
 const makeWorker=()=>new Worker(new URL('./magic-worker.js',import.meta.url),{type:'module',name:'PROMETHEUS • magi'});
-function locate(map,c){
-  const token=map.querySelector('.combat-token-group[data-token-id="'+CSS.escape(String(c.id))+'"]:not(.movement-planning):not(.defeated)');
+function locate(map,c,planning=false){
+  const token=map.querySelector('.combat-token-group[data-token-id="'+CSS.escape(String(c.id))+'"]'+(planning?'':':not(.movement-planning)')+':not(.defeated)');
   const visual=token?.querySelector('[data-icarus]');
   if(!visual||!(+visual.dataset.size>0))return;
   const face=visual.querySelector('[data-face]');
@@ -273,7 +273,7 @@ export function magicStage({view,mode,clock,meter,onLevel,onFallback,duel,worker
     const key=sessionKey(s);
     if(scope!==key){clear();scope=key;}
     const magic=confirmed?observe(s):null,duck=confirmed?observeEvalin(s):null;
-    const map=s.enabled&&s.motion&&s.root?.querySelector('.combat-board .combat-map-svg');
+    const map=(s.enabled||shared&&s.planning)&&s.motion&&s.root?.querySelector('.combat-board .combat-map-svg');
     if(!map)return clear(!!s.root);
     const now=performance.now(),keep=new Set();
     for(const c of s.actors){
@@ -282,7 +282,7 @@ export function magicStage({view,mode,clock,meter,onLevel,onFallback,duel,worker
       const kit=model==='evalin'?s.evalinKit?.(c):null;
       if(model==='evalin'&&!kit)continue;
       const event=model==='evalin'?duck:magic;
-      const nodes=locate(map,c);
+      const nodes=locate(map,c,shared&&s.planning);
       if(!nodes)continue;
       // Only a player-projected pose with a visible light may be replaced.
       if(model==='fire'&&(!s.visibleFire?.(c.id)||
@@ -407,7 +407,7 @@ export function magicStage({view,mode,clock,meter,onLevel,onFallback,duel,worker
   // The scene submits all live poses together. A cold actor can be loaded
   // immediately, but the SVG stays visible until its own first submission.
   function idleActors(s,now){
-    if(!shared||failed||!s?.enabled||!s.motion||scope!==sessionKey(s))return [];
+    if(!shared||failed||!(s?.enabled||s?.planning)||!s.motion||scope!==sessionKey(s))return [];
     const result=[];
     for(const p of actors.values()){
       if(!p.visual.isConnected||!p.token.isConnected||

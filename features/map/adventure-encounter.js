@@ -596,12 +596,13 @@ export async function enterEmbeddedEncounter(){
         const user=supabaseSession?.user?.id;
         if(!context.active||!user||activeCombat?.id!==context.id||activeCombat.status!=='active'||
            activeCombat.campaign_id!==centralCampaignId||window.ALEA_SUPABASE_CONFIG?.name!=='development')return null;
+        const presented=context.presented&&!document.hidden&&context.motion!==0&&!reduced();
         return {camera:context.figureCamera,focus:combatSelectedTargetId,fight:activeCombat,actors:combatants,actions:combatActions,viewer:user+'/'+Boolean(context.gm),
           evalinKit:c=>evalinKit(combatAttackProfile(c),combatAvailableWeapons(c),combatWeaponKey),
           visibleFire:id=>fire.some(light=>light.id==='summon:'+id),
           defeatedArt:typeof combatDefeatedArtUrl==='string'?combatDefeatedArtUrl:null,
           glow:context.glow,root:document.getElementById('combatBody'),motion:context.motion!==0&&!reduced(),
-          enabled:context.presented&&!document.hidden&&context.motion!==0&&!reduced()&&!combatMovementPlan};
+          enabled:presented&&!combatMovementPlan,planning:presented&&!!combatMovementPlan};
       },
       soloKit(actor){
         if(combatFootprintCells(actor).length!==1)return null;
