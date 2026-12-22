@@ -132,8 +132,9 @@ export function sharedRig(spec,V,F){
     const expression=[blinkV,blinkV,.61*wind+.73*strike+.62*shield+.52*pain,.14+.32*scan+.34*hit,.14+.26*scan+.22*hit,.26*reach+.42*strike+.46*guard,.14+.45*wind+.38*shield,.063+.148*breath**2+.48*snap+.582*hit+.263*arrival,.37*pain+.16*guard,.133*scan+.178*hit];
     return {maps,world,W,scale,expression,q,id,t}
  }
- function skinAt(state){
-   const {world,W,expression,scale}=state;
+ // Shared palette for the bitmap renderer and the 3D stage. The latter
+ // applies the vertex weights and facial offsets on the GPU.
+ function paletteAt({world,W,scale}){
    for(let i=0;i<B.length;i++){
      const M=W[i],o=B[i].origin;
      for(let j=0;j<3;j++){
@@ -142,6 +143,11 @@ export function sharedRig(spec,V,F){
        palette[a+3]=p
      }
    }
+   return palette
+ }
+ function skinAt(state){
+   const {expression,scale}=state;
+   paletteAt(state);
    for(let i=0,j=0;i<skin;i++,j+=17){face[3*i]=V[j];face[3*i+1]=V[j+1];face[3*i+2]=V[j+2]}
    for(let a=0;a<mkeys.length;a++){
       const f=expression[a]*1e-6;if(!f)continue;
@@ -163,5 +169,5 @@ export function sharedRig(spec,V,F){
    }
    return vertex
  }
- return {pose,skinAt,bones:B,local,clips,vertex,indices:F,mkeys,spec,V,names}
+ return {pose,paletteAt,skinAt,bones:B,local,clips,vertex,indices:F,mkeys,spec,V,names}
 }

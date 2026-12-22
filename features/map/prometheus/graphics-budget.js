@@ -48,6 +48,7 @@ export function webglBudget(mode){
 export function selectFrame(actors,now,duel,idle){
   let active,rest,warm,count=0,visible=0;
   for(const p of actors){
+    if(p.shared)continue;
     if(p.cue||p.cast){
       count++;
       if(!active||p.due<active.due)active=p;

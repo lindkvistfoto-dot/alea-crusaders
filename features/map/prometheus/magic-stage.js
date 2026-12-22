@@ -43,7 +43,7 @@ function detach(p){
 // Insert alongside the artwork, inside ICARUS. The map retains its own
 // transforms, hover target, cast sigil, team outline and hit area.
 function attach(p){
-  if(p.fo?.isConnected||!p.canvas||!p.visual.isConnected)return;
+  if(p.shared||p.fo?.isConnected||!p.canvas||!p.visual.isConnected)return;
   const {face,visual}=p,parent=face?.parentNode||visual;
   const fo=document.createElementNS('http://www.w3.org/2000/svg','foreignObject');
   const span=+visual.dataset.size*p.span;
@@ -138,7 +138,7 @@ export function magicStage({view,mode,clock,meter,onLevel,onFallback,duel,worker
         if(data.failed||!image)return fallback();
         const s=view();
         if(!s?.enabled||!s.motion||scope!==sessionKey(s))return clear(!!s?.root);
-        if(actors.get(p.id)===p&&kit===p.kit&&cue===p.cue&&cast===p.cast&&
+        if(!p.shared&&actors.get(p.id)===p&&kit===p.kit&&cue===p.cue&&cast===p.cast&&
            (!cast||planned(s,p,p.visual))&&validCue(s,cue)&&p.visual.isConnected&&p.token.isConnected&&
            (p.model!=='fire'||s.visibleFire?.(p.id))&&
            modelOf(s.actors.find(c=>c.id===p.id),s.fight.round_number)===p.model){
@@ -332,5 +332,28 @@ export function magicStage({view,mode,clock,meter,onLevel,onFallback,duel,worker
     // Keep Pixi/standard motion if the first frame is still loading.
     return !!p?.warm&&!failed&&p.visual.isConnected&&p.token.isConnected&&bodyAttack(a,b,name,mode,p.kit);
   }
-  return {stop,sync,configure,eld,flame,travel,handles,stats:()=>({frames,level:failed?-1:budget.level,changes:budget.changes,failed})};
+  // Shared ground poses use the same validated loadouts, summon visibility
+  // and clocks. ICARUS, travel, projectiles and casts stay on their local
+  // layers so that their map transforms and hand anchors remain authoritative.
+  function idleActors(s,now){
+    if(scope!==sessionKey(s)||failed)return [];
+    const result=[];
+    for(const p of actors.values()){
+      if(!p.warm||p.cast||p.cue||p.inView===false||p.visual.dataset.icarus!=='ground'||
+         p.visual.dataset.preparing==='1'||p.model==='fire'&&!s.visibleFire?.(p.id)||
+         modelOf(s.actors.find(c=>c.id===p.id),s.fight.round_number)!==p.model)continue;
+      const data=p.model==='evalin'?evalinFrame(now,p.phase,null,p.kit):
+        p.model==='fire'?flameFrame(now,p.phase,null):mageFrame(now,p.phase);
+      result.push({owner:p,id:p.id,model:p.model,visual:p.visual,data,angle:data.angle||0,
+        scale:p.model==='fire'?p.span/3.12:1});
+    }
+    return result;
+  }
+  function share(p,yes){
+    if(actors.get(p.id)!==p||!!p.shared===yes)return;
+    if(yes)detach(p);
+    p.shared=yes;
+    if(!yes){p.due=0;schedule();}
+  }
+  return {stop,sync,configure,eld,flame,travel,handles,idleActors,share,stats:()=>({frames,level:failed?-1:budget.level,changes:budget.changes,failed})};
 }

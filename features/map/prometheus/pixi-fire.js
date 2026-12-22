@@ -1,0 +1,97 @@
+import {Geometry3D,Material3D,Mesh3D,PointLight} from '@pixi/3d';
+import {elementModel,fireConfig} from './fire-41.js';
+import {unpack} from './magic-data.js';
+
+// Rising currents in rest coordinates stay attached to the skin during
+// attacks. The shared scene supplies the depth buffer and lighting.
+function currents(type,uv,vec){
+  return `
+    ${type} flowX = ${uv}.x * 29.0;
+    ${type} flowZ = ${uv}.y * 17.0 - material.flameTime * 4.1;
+    ${type} swirl = sin(flowX + flowZ * 0.37);
+    ${type} flux = sin(flowZ + swirl) + 0.55 * sin(flowZ * 1.77 + 2.3 * cos(flowX * 0.61));
+    ${type} threads = sin(flowZ * 3.28 + 2.67 * swirl + 1.8 * sin(flowX * 2.84));
+    ${type} heat = smoothstep(-1.26, 1.41, flux + threads * 0.46);
+    ${type} hot = heat * heat;
+    emissive = albedo * ${vec}(0.18 + heat * 1.72, 0.02 + hot * 1.64, hot * heat * 2.21) * material.flamePower;
+    albedo *= 0.14;
+  `;
+}
+const flame={
+  name:'prometheusFlame',
+  bindings:{material:{flameTime:'f32',flamePower:'f32'}},
+  gl:{fragment:{material:currents('float','vUV','vec3')}},
+  gpu:{fragment:{material:currents('let','input.vUV','vec3f')}}
+};
+
+function flameSkin(actor,rig,first,last,indices){
+  const {V,spec}=rig,count=last-first;
+  const positions=new Float32Array(count*3),normals=new Float32Array(count*3);
+  const colors=new Float32Array(count*4),uvs=new Float32Array(count*2);
+  const joints=new Uint8Array(count*4),weights=new Float32Array(count*4);
+  for(let i=0;i<count;i++){
+    const a=17*(i+first);
+    for(let k=0;k<3;k++){
+      positions[i*3+k]=V[a+k];
+      normals[i*3+k]=V[a+3+k];
+    }
+    uvs[2*i]=V[a]+.42*V[a+1];
+    uvs[2*i+1]=V[a+2]+.29*V[a+1];
+    for(let k=0;k<4;k++){
+      joints[4*i+k]=V[a+9+k];
+      weights[4*i+k]=V[a+13+k];
+    }
+  }
+  for(const [name,start,length,material] of spec.ranges){
+    if(start<first||start>=last)continue;
+    const eye=material===1||name.startsWith('Eye.');
+    const hot=name==='Crown'||name.startsWith('lock')||name.endsWith('.line');
+    const tint=eye?[4,2.7,.76]:hot?[2.1,.62,.06]:[1.16,.19,.021];
+    for(let j=start;j<start+length;j++){
+      const shade=(V[17*j+6]+V[17*j+7]+V[17*j+8])*.63;
+      const k=4*(j-first);
+      for(let d=0;d<3;d++)colors[k+d]=shade*tint[d];
+      colors[k+3]=1;
+    }
+  }
+  // Only the Form range needs the ten facial targets. Retain the source
+  // precision without allocating empty morph data for the rest of the mesh.
+  const morphTargets=first===0?rig.mkeys.map(key=>{
+    const [ids,deltas]=spec.morph[key],offsets=new Float32Array(positions.length);
+    for(let j=0;j<ids.length;j++){
+      for(let k=0;k<3;k++)offsets[3*ids[j]+k]=deltas[j][k]*1e-6;
+    }
+    return {positions:offsets};
+  }):undefined;
+  const geometry=new Geometry3D({positions,normals,uvs,colors,joints,weights,indices,morphTargets,
+    interleave:false,quantizeNormals:false});
+  const material=new Material3D({vertexColors:true,doubleSided:true,extraBits:[flame]});
+  return actor.node.addChild(new Mesh3D({geometry,material,skeleton:actor.skeleton}));
+}
+
+export async function createElement(actorSkin,signal){
+  const bytes=await unpack(new URL('./element-41.bin',import.meta.url),signal);
+  signal?.throwIfAborted();
+  const rig=elementModel(bytes),actor=actorSkin(rig.bones.length);
+  const {skin,count}=rig.spec,cut=rig.indices.findIndex(i=>i>=skin);
+  const form=flameSkin(actor,rig,0,skin,rig.indices.slice(0,cut));
+  const plume=flameSkin(actor,rig,skin,count,rig.indices.slice(cut).map(i=>i-skin));
+  const lamp=actor.node.addChild(new PointLight({color:0xff7c28,range:1.55,radius:.35}));
+  function pose({clip,t,time=t}){
+    const p=rig.pose(clip,t),style=fireConfig(p,time);
+    // Board movement already follows the token. Cancel the rig's glide.
+    const glide=p.world[0][0];
+    actor.update(rig.paletteAt(p),true,1,glide);
+    form.weights.set(p.expression);
+    const power=style[1]+.28*style[4]+.16*style[5]+.23*style[7];
+    for(const mesh of [form,plume]){
+      mesh.material.data.flameTime=time;
+      mesh.material.data.flamePower=power;
+    }
+    const [x,y,z]=p.q.t9.v;
+    lamp.position.set(glide-x,z,y);
+    lamp.intensity=p.scale*.42*power;
+  }
+  pose({clip:0,t:0});
+  return {node:actor.node,pose,destroy:actor.destroy};
+}

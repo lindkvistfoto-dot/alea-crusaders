@@ -66,11 +66,13 @@ async function prepareGPU(draw,ceiling,kit){
   }
 }
 
-async function warm(draw,{warm:kits,ceiling,warmSeq}){
+async function warm(draw,{warm:kits,ceiling,warmSeq,shared}){
   const rest={},kit=kits.find(k=>!k.endsWith('-grave'));
   let samples=[];
   if(ceiling===widths[0])gpuReason='low';
-  else if(kit&&!loading){
+  // The shared view already owns a detailed Astrid. Keep the CPU poses
+  // available for special finishes without warming a second GPU and model.
+  else if(kit&&!loading&&!shared){
     // A cold model download may outlive the warm-up. Keep the CPU route
     // usable, and let the next idle pose or *new* action take the GPU.
     loading=prepareGPU(draw,ceiling,kit);

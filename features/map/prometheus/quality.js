@@ -1,7 +1,16 @@
 // Device-local limits. A preset caps work, it never forces a slow device
 // to draw faster. Rendering times are independent of network/game timing.
 export const widths=[256,368,560];
+// A density is pixels per map radius, not per actor. Bound both dimensions
+// even when the party splits across the entire map.
+const scene=(label,fps,density,limit,shadows)=>({
+  label:'3D · '+label,max:density<96?1:2,fps:30,idle:true,pixi:{fps,density,limit,shadows}
+});
 export const presets=Object.freeze({
+  base3d:scene('Bas',30,64,1280,false),
+  high3d:scene('Hög',60,96,1920,false),
+  real3d:scene('Realism',60,144,2560,'high'),
+  film3d:scene('Film',60,192,3840,'ultra'),
   auto:{label:'Auto',max:2,fps:30,idle:true},
   medium:{label:'Mellan',max:1,fps:30,idle:true},
   low:{label:'Sparläge',max:0,fps:20,idle:false},
