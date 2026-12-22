@@ -43,7 +43,7 @@ async function load(map, manager = canManageCampaignMaps()) {
 
 function mount(host, map, readCamera, battle=false) {
   const film=Boolean((battle||readCamera)&&window.ALEA_SUPABASE_CONFIG?.name==='development'&&
-    (document.getElementById('prometheusQuality')||window.parent.document.getElementById('prometheusQuality'))?.value==='film3d');
+    (document.getElementById('prometheusQuality')||(battle&&window.parent.document.getElementById('prometheusQuality')))?.value==='film3d');
   const view = { host, map, renderer: null };
   host.dataset.kartakademinMount = map.id;
   view.ready = (rendererModule ??= import('./kartakademin-renderer.js')).then(module => module.mountLighting(host, map, readCamera, film)).then(renderer => {
@@ -1595,16 +1595,19 @@ window.aleaKartakademin.battleLighting=function(map,gm){
   }
   async function reload(){
     const seq=++request;
+    let loaded=false;
     try{
       const data=await load(map,gm);
       if(closed||seq!==request)return;
+      // Authorised wall faces do not require a separate painted light mask.
+      state.data=data;loaded=true;previous='';
       if(!data.config?.freeSight){dispose(view);view=null;layer.remove();return;}
-      state.data=data;previous='';
       view??=mount(host,map,null,true);
       await view.ready;
       if(seq===request)draw();
     }catch(error){
-      if(seq!==request)return;
+      if(seq!==request||closed)return;
+      if(!loaded)state.data=null;
       dispose(view);view=null;layer.remove();
       console.warn('Stridskartans ljus kunde inte visas',error);
     }
@@ -1614,7 +1617,7 @@ window.aleaKartakademin.battleLighting=function(map,gm){
   const update=sources=>{lights=sources;queueMicrotask(draw);};
   update.reload=reload;
   update.roomLights=()=>!closed?view?.renderer?.roomLights:null;
-  update.roomConfig=()=>!closed&&view?.renderer?state.data?.config:null;
+  update.roomConfig=()=>!closed?state.data?.config:null;
   update.setPassages=next=>{
     if(!gm||JSON.stringify(next)===JSON.stringify(passages))return;
     passages=next;previous='';draw();

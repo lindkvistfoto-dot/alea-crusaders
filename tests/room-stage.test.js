@@ -1,5 +1,6 @@
 import {expect,it,vi} from 'vitest';
 import {roomStage} from '../features/map/prometheus/room-stage.js';
+import {createRoomSource} from '../features/map/prometheus/room-source.js';
 import {explorationPose,explorationCast} from '../features/map/prometheus/room-actors.js';
 import {presets} from '../features/map/prometheus/quality.js';
 
@@ -63,10 +64,32 @@ it('retains the original art for hidden, unavailable, unknown and labelled piece
   const actors=[row,{...row,id:'b',name:'Lyra Gråväv',q:2},{...row,id:'c',name:'Evalin Hugger från Caddo',q:3},
     {id:'d',monster_id:'1',name:'Skelettvakt 3',q:4,r:2,player_visible:true}];
   const v={rows:actors,pieces:{children:actors.map(a=>({dataset:{figureId:a.id},querySelector:()=>({})}))}};
-  const items=explorationCast(v,{width:52,size:30,pitch:45},1234);
+  const room=createRoomSource()({gm:true,map:{id:"m",width:300,height:300}});
+  const items=explorationCast(v,{width:52,size:30,pitch:45},1234,room);
   expect(items.map(i=>i.model)).toEqual(['astrid','lyra','evalin','guard']);
   expect(items[0]).toMatchObject({x:104,y:90,r:30,angle:Math.PI/2});
   expect(items[3].angle).toBeCloseTo(-Math.PI/2);
   expect(items[1].data.clip).toBe('idle');
   expect(items[2].data.armed).toBe(false);
+});
+
+it('drops projected hit targets in revoked rooms, hidden islands and on other maps',()=>{
+  const map={id:'a',width:400,height:300,player_visible:true};
+  const area={shape_type:'rect',shape_data:{x:0,y:0,width:400,height:300},status:'explored'};
+  const hidden={...area,status:'unknown',shape_data:{x:100,y:80,width:10,height:20}};
+  const source={map,areas:[area,hidden]},read=createRoomSource();
+  const row={id:'1',character_id:'1',name:'Astrid Eldhjärta',q:1,r:2,player_visible:true,map_id:'a'};
+  const matrix={e:104,f:90};
+  const actor={dataset:{figureId:'1'},querySelector:()=>({}),transform:{baseVal:{numberOfItems:1,getItem:()=>({matrix})}}};
+  const cast=()=>explorationCast({map,rows:[row],pieces:{children:[actor]}},{width:52,size:30,pitch:45},0,read(source));
+  expect(cast()).toHaveLength(0);
+  matrix.e=121;
+  expect(cast()).toHaveLength(1);
+  row.map_id='b';
+  expect(cast()).toHaveLength(0);
+  row.map_id='a';
+  area.status='unknown';
+  expect(cast()).toHaveLength(0);
+  area.status='explored';map.player_visible=false;
+  expect(cast()).toHaveLength(0);
 });

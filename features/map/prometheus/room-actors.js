@@ -1,5 +1,6 @@
 import {mageFrame,flameFrame} from './magic-events.js';
 import {evalinFrame} from './evalin-events.js';
+import {roomContains} from './room-source.js';
 import {bodyPolygon} from './scene-picking.js';
 import {hexCenter} from '../adventure-hex.js';
 
@@ -18,7 +19,7 @@ export function explorationPose(row,face){
   if(face?.querySelector('[data-fire-size] > [data-summon-pose]'))return 'fire';
 }
 
-export function explorationCast(v,grid,now){
+export function explorationCast(v,grid,now,room){
   const items=[];
   const rows=new Map(v.rows.map(row=>[String(row.id),row]));
   if(v.pending)rows.set(String(v.pending.id),v.pending);
@@ -27,7 +28,7 @@ export function explorationCast(v,grid,now){
     const visual=token.querySelector('[data-face]');
     if(!visual)continue;
     const model=explorationPose(row,visual);
-    if(!model)continue;
+    if(!model||row.map_id!=null&&row.map_id!==v.map.id)continue;
     let [x,y]=hexCenter(grid,row.q,row.r);
     const transforms=token.transform?.baseVal;
     const matrix=transforms?.numberOfItems?transforms.getItem(0).matrix:null;
@@ -37,6 +38,7 @@ export function explorationCast(v,grid,now){
       const offset=new DOMMatrix(getComputedStyle(token).transform);
       x=offset.e;y=offset.f;
     }
+    if(!roomContains(room,x,y))continue;
     const phase=(row.q*1.739+row.r*2.381)%6.28;
     const p={id:row.id,x,y,r:grid.size,model,visual,token,t:0,kind:'miss',
       life:{time:now/1000+phase},angle:0,scale:1};

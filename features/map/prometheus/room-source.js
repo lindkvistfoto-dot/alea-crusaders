@@ -143,11 +143,17 @@ function stoneWalls(room,source,mask){
   room.stoneSections=built.size;
 }
 
+// Keep the viewer's mask local to the reader. Never attach map data to a
+// drawable snapshot. Reuse its exact region test for moving pick targets.
+const origins=new WeakMap();
+export const roomContains=(room,x,y)=>origins.get(room)?.([x,y])===true;
+
 function build(source,rows){
   const {gm,map,config,areas,separate}=source;
   const room={walls:[],doors:[],props:[],stoneSections:0};
   const mask=access(map,areas,!gm&&!separate);
   if(!mask)return room;
+  origins.set(room,mask.inside);
   if(source.lamps?.length)room.lamps=source.lamps.filter(l=>mask.inside([l.x,l.y]));
   const cuts=objectsFor(room,mask,source,rows);
   // Only painted wall faces are architecture. The player's academy RPC

@@ -422,7 +422,7 @@ function sync(map) {
   v.selectFigure=id=>selectPiece(v,id);
   if(figureMenu){
     v.roomDisplay=roomDisplay(v,{menu:figureMenu,viewport,grid:()=>figureGrid(v),
-      current:()=>view===v&&v.campaign===centralCampaignId&&!page.classList.contains('hidden'),
+      current:()=>view===v&&v.gm===adventureCanManage()&&v.campaign===centralCampaignId&&!page.classList.contains('hidden'),
       areas:()=>campaignMapAreas,center:()=>resetMapView(),
       day:()=>typeof campaignDayState!=='undefined'&&campaignDayState?.campaign_id===v.campaign?
         campaignDayState.time_of_day:undefined});

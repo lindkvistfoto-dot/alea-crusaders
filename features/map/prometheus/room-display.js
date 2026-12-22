@@ -17,6 +17,7 @@ export function roomDisplay(v,{menu,viewport,grid,areas,day,center,current,stage
   const motion=matchMedia('(prefers-reduced-motion: reduce)');
   const room=(sections,geometry)=>read({map:v.map,gm:v.gm,config:v.config,
     areas:areas(),lamps:window.aleaKartakademin?.roomLights?.(v.map.id),objects:v.objects?.roomObjects?.(),sections,grid:geometry,active:current()});
+  let lastRoom;
   let pending,scene,frame,timer,due=0,stalled,shown=false,failed=false,closed=false,mode,session;
   function active(){
     return !closed&&current()&&v.ready&&!v.encounter&&v.layer.isConnected&&!v.overview&&
@@ -24,7 +25,7 @@ export function roomDisplay(v,{menu,viewport,grid,areas,day,center,current,stage
   }
   function stop(){
     cancelAnimationFrame(frame);clearTimeout(timer);frame=timer=null;
-    transition.reset();surface.clear();pending?.abort();pending=undefined;
+    lastRoom=null;transition.reset();surface.clear();pending?.abort();pending=undefined;
     scene?.destroy();scene=null;due=0;stalled=null;
     if(shown){menu.endMeasurement();menu.present(null);shown=false;}
   }
@@ -69,7 +70,7 @@ export function roomDisplay(v,{menu,viewport,grid,areas,day,center,current,stage
     try{
       meter.scenePulse(now);
       if(now+1<due)return schedule(due-now);
-      const gridNow=grid(),items=explorationCast(v,gridNow,now),structure=room();
+      const gridNow=grid(),structure=room(),items=explorationCast(v,gridNow,now,structure);
       if(!items.length&&!hasRoom(structure)){
         if(shown||pending)stop();
         return schedule(400);
@@ -85,11 +86,12 @@ export function roomDisplay(v,{menu,viewport,grid,areas,day,center,current,stage
       const sample=meter.sceneSample('idle',null,now,profile.fps);
       const ready=scene.draw(items,rect,sample);
       if(!ready){
+        if(structure!==lastRoom)surface.clear();
         stalled??=now;
         if(now-stalled>15000)return scene.onLoss();
         return schedule();
       }
-      stalled=null;
+      stalled=null;lastRoom=structure;
       if(ready.length||hasRoom(structure)){
         if(!shown){menu.present(center);shown=true;}
         surface.show(scene.canvas,ready,rect.cam,areas());
