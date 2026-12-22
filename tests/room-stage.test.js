@@ -1,5 +1,5 @@
 import {expect,it,vi} from 'vitest';
-import {roomStage} from '../features/map/prometheus/room-stage.js';
+import {roomStage,autoRoom} from '../features/map/prometheus/room-stage.js';
 import {createRoomSource} from '../features/map/prometheus/room-source.js';
 import {explorationPose,explorationCast} from '../features/map/prometheus/room-actors.js';
 import {presets} from '../features/map/prometheus/quality.js';
@@ -92,4 +92,11 @@ it('drops projected hit targets in revoked rooms, hidden islands and on other ma
   expect(cast()).toHaveLength(0);
   area.status='explored';map.player_visible=false;
   expect(cast()).toHaveLength(0);
+});
+
+it('only defers the initial software scene and respects an explicit 3D choice',()=>{
+  expect(autoRoom({software:true},{explicit:false})).toBe(false);
+  expect(autoRoom({software:true},{explicit:true})).toBe(true);
+  expect(autoRoom({software:false},{explicit:false})).toBe(true);
+  expect(autoRoom({software:false},{explicit:true})).toBe(true);
 });

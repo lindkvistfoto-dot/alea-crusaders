@@ -4,7 +4,7 @@ import {framing,cameraMode} from './pixi-camera.js';
 import {presets} from './quality.js';
 import {explorationCast} from './room-actors.js';
 import {roomSurface} from './room-surface.js';
-import {roomStage,hasRoom} from './room-stage.js';
+import {roomStage,hasRoom,autoRoom} from './room-stage.js';
 import {roomNavigation} from './room-navigation.js';
 import {createRoomSource} from './room-source.js';
 
@@ -17,7 +17,7 @@ export function roomDisplay(v,{menu,viewport,grid,areas,day,center,current,stage
   const motion=matchMedia('(prefers-reduced-motion: reduce)');
   const room=(sections,geometry)=>read({map:v.map,gm:v.gm,config:v.config,
     areas:areas(),lamps:window.aleaKartakademin?.roomLights?.(v.map.id),objects:v.objects?.roomObjects?.(),sections,grid:geometry,active:current()});
-  let lastRoom;
+  let lastRoom,deferred=false;
   let pending,scene,frame,timer,due=0,stalled,shown=false,failed=false,closed=false,mode,session;
   function active(){
     return !closed&&current()&&v.ready&&!v.encounter&&v.layer.isConnected&&!v.overview&&
@@ -46,7 +46,12 @@ export function roomDisplay(v,{menu,viewport,grid,areas,day,center,current,stage
     }
     stage.acquire({backend,profile:presets[mode].pixi,signal:request.signal,lost}).then(value=>{
       if(request!==pending||!active()){value.destroy();if(request===pending)stop();return;}
-      scene=value;scene.onLoss=lost;
+      scene=value;
+      if(!autoRoom(scene,menu)){
+        stop();stage.dispose();deferred=true;menu.fallback('software');
+        return;
+      }
+      scene.onLoss=lost;
       menu.fallback(null);schedule();
     }).catch(lost);
   }
@@ -54,12 +59,13 @@ export function roomDisplay(v,{menu,viewport,grid,areas,day,center,current,stage
     if(closed)return;
     if(v.encounter){if(pending||shown)stop();return;}
     if(mode!==menu.mode||session!==v.session){
-      stop();stage.dispose();failed=false;mode=menu.mode;session=v.session;
+      stop();stage.dispose();failed=deferred=false;mode=menu.mode;session=v.session;
     }
     if(!active()||!presets[mode]?.pixi||document.hidden){
       if(pending||shown)stop();
       return;
     }
+    if(deferred&&!menu.explicit){menu.fallback('software');return;}
     if(!failed)schedule();
   }
   function draw(now){
@@ -105,7 +111,7 @@ export function roomDisplay(v,{menu,viewport,grid,areas,day,center,current,stage
     }
   }
   function configure(){
-    failed=false;stop();sync();
+    failed=deferred=false;stop();sync();
   }
   function destroy(){
     closed=true;stop();navigation();stage.dispose();

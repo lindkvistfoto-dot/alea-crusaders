@@ -57,4 +57,8 @@ export function roomStage(open=create){
   return {acquire,dispose:retire};
 }
 
+// A first visit should not lock the page behind a software-rendered Film
+// frame. Respect saved and manual choices on every device.
+export const autoRoom=(scene,menu)=>!scene.software||menu.explicit!==false;
+
 export const hasRoom=room=>!!(room?.walls?.length||room?.doors?.length||room?.props?.length);

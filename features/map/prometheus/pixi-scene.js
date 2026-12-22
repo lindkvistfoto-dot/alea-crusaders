@@ -205,6 +205,6 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false}
       }
       return ready;
     }
-    return {canvas,draw,limit,empty:()=>{cast.update([]);structure?.update({});},destroy,name:device?'WebGPU':'WebGL2'};
+    return {canvas,draw,limit,software,empty:()=>{cast.update([]);structure?.update({});},destroy,name:device?'WebGPU':'WebGL2'};
   }catch(error){destroy();throw error;}
 }
