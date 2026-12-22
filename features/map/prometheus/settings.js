@@ -83,6 +83,14 @@ export function figureSettings(toolbar,apply,getEngine){
     apply(mode);
   });
   const endMeasurement=measurementButton(group,getEngine);
+  // The host creates this toolbar only in DEV. The benchmark has no
+  // campaign session and never installs a second renderer on the board.
+  const test=document.createElement('a');
+  test.className='btn';test.textContent='Testa 8 figurer';
+  test.href='/dev-tests/prometheus-89/index.html';
+  test.title='Öppna ett isolerat 3D-prov i en ny flik';
+  test.target='_blank';test.rel='noopener noreferrer';
+  group.append(test);
   let restore;
   function undock(){
     if(!restore)return;

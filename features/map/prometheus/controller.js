@@ -197,7 +197,7 @@ export function prometheus({view,loadout,soloKit,mode,onFallback,onHexQuality,cr
       globalThis.addEventListener?.(event,arm,{passive:true,signal:unlockEvents.signal});
     }
     watchers=new AbortController();
-    const update=safe(()=>{meter.interrupt();rebind();});
+    const update=safe(()=>{meter.interrupt(document.hidden?'hidden':'pause');rebind();});
     document.addEventListener('visibilitychange',update,{signal:watchers.signal});
     globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').addEventListener?.('change',update,{signal:watchers.signal});
   }

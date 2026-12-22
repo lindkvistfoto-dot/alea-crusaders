@@ -6063,6 +6063,7 @@ function renderCombatMap(){
  const attackTargets=combatCurrentAttackTargets();
  const areaMode=combatAreaPlacementActive&&combatCanManage();
  const gmPlaceMode=!!combatGmPlacementId&&combatCanManage();
+ const placementActor=gmPlaceMode&&combatants.find(c=>String(c.id)===String(combatGmPlacementId));
  const battlefieldPlaceMode=typeof combatBattlefieldBrushKey!=='undefined'&&!!combatBattlefieldBrushKey&&combatCanManage();
  const battlefieldObjectPlaceMode=typeof combatBattlefieldObjectPlacementKey!=='undefined'&&!!combatBattlefieldObjectPlacementKey&&combatCanManage();
  const currentMagic=actor&&combatChosenAction(actor);
@@ -6076,6 +6077,13 @@ function renderCombatMap(){
     parameters:combatBeskyddareAreaParameters(currentMagic.source_data,currentMagic.id)}:null;
  const fields={blocked:[],difficult:[],passage:[]};
  const overfly=!!(readability&&planningActor&&combatFlightCapabilities(planningActor,true).ignore_terrain);
+ // Occupancy for the overlay comes only from this viewer's visible actors.
+ // The placement validator independently checks all blocking footprints.
+ const occupiedKeys=new Set();
+ for(const row of mapActors){
+  if(String(row.id)===String(planningActor?.id||''))continue;
+  for(const pos of combatFootprintCells(row))occupiedKeys.add(combatFootprintKey(pos));
+ }
  const hexes=cells.map(cell=>{
   const cls=['combat-hex'];
   const moveCost=reachable.get(cell.key);
@@ -6110,10 +6118,10 @@ function renderCombatMap(){
   const reachText=moveCost!=null
    ?' · kostnad '+moveCost+(combatDestinationKeepsAction(actor,moveCost)?' · handling kvar':' · full rörelse')
    :'';
-  const occupied=mapActors.some(row=>String(row.id)!==String(planningActor?.id||'')&&combatFootprintCells(row).some(pos=>pos.q===cell.q&&pos.r===cell.r));
+  const occupied=occupiedKeys.has(cell.key);
   if(occupied)cls.push('move-occupied');
   if(previewKey&&cell.key===previewKey&&cell.key!==originKey)cls.push('move-preview');
-  if(gmPlaceMode&&!occupied&&cell.movement_mode!=='blocked'&&combatFootprintCanStand(combatants.find(c=>String(c.id)===String(combatGmPlacementId)),cell.q,cell.r))cls.push('gm-placement-hex');
+  if(placementActor&&!occupied&&cell.movement_mode!=='blocked'&&combatFootprintCanStand(placementActor,cell.q,cell.r,undefined,byCoord))cls.push('gm-placement-hex');
   if(battlefieldPlaceMode||battlefieldObjectPlaceMode)cls.push('battlefield-placement-hex');
   const section=gm&&!planningActor&&cell.stone&&combatAreasForHex(cell.q,cell.r).find(a=>a.parameters?.shape==='stenvagg');
   const clickable=section||combatHexTriggerPlacement||gmPlaceMode||battlefieldPlaceMode||battlefieldObjectPlaceMode||spellAreaMode||areaMode||!!planningActor&&moveCost!=null&&moveCost>0&&!occupied;

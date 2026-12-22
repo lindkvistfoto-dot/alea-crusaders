@@ -1,3 +1,5 @@
+import {frameGaps} from './frame-gaps.js';
+
 // One local, opt-in measurement. No actor, row, session or campaign data.
 const LIMIT=300,SCENE_LIMIT=7200,WARMUP=2000;
 function series(limit=LIMIT){
@@ -41,7 +43,7 @@ function span(){
 // A renderer change, a paused animation or a different clip starts a new
 // interval chain. A fallback never borrows a previous layer's backend.
 function presentationLog(){
-  const groups=new Map(),origins=new Map(),drains=new Set();
+  const groups=new Map(),origins=new Map(),drains=new Set(),gaps=frameGaps();
   let last,receiving=true;
   function accept(sample,backend,width,height,actors,ms){
     const {now,phase,fps,id}=sample;
@@ -59,6 +61,7 @@ function presentationLog(){
     const warm=now-origins.get(backend)>=WARMUP;
     row.all.accept(ms,dt);
     if(warm)row.steady.accept(ms,same&&last.warm?dt:0);
+    const readback=gaps.frame(sample,same,same&&last.warm&&warm,ms,width,height,actors);
     last={row,now,id,warm};
     if(sample.method)row.method=sample.method;
     if(sample.drain){
@@ -66,7 +69,7 @@ function presentationLog(){
       row.attempts++;
       sample.receiveGPU=duration=>{
         if(!receiving||!(duration>0)||!Number.isFinite(duration))return;
-        sample.receiveGPU=null;
+        sample.receiveGPU=null;readback.ms=duration;
         row.all.gpu(duration);
         if(warm)row.steady.gpu(duration);
       };
@@ -77,10 +80,10 @@ function presentationLog(){
       ...data,...all.read(),steady:steady.read()
     }));
   }
-  function stop(){receiving=false;drains.clear();last=null;}
+  function stop(){receiving=false;drains.clear();last=null;gaps.close();}
   return {
-    accept,read,stop,
-    interrupt(){last=null;},
+    accept,read,stop,gaps,
+    interrupt(reason){last=null;gaps.interrupt(reason);},
     async finish(){
       await Promise.allSettled([...drains].map(async drain=>drain()));
       stop();return read();
@@ -104,7 +107,7 @@ export function frameMeter(){
   }
   function snapshot(){
     const out={active,late,webglLate,gpuStatus:gpu,limit:LIMIT,duel:{...presentation},
-      scene:log.read(),sceneLimit:SCENE_LIMIT,warmupMs:WARMUP};
+      scene:log.read(),gaps:log.gaps.read(),sceneLimit:SCENE_LIMIT,warmupMs:WARMUP};
     for(const key in stats)out[key]=stats[key].read();
     return out;
   }
@@ -132,13 +135,14 @@ export function frameMeter(){
     // queries to settle. A new measurement cannot change this report.
     async finish(){
       active=false;
-      const result=snapshot();
-      result.scene=await log.finish();
+      const result=snapshot(),current=log;
+      result.scene=await current.finish();
+      result.gaps=current.gaps.read();
       return result;
     },
     snapshot,
     get token(){return active?generation:0;},
-    interrupt(){previous=raf=undefined;log.interrupt();if(active)generation++;},
+    interrupt(reason){previous=raf=undefined;log.interrupt(reason);if(active)generation++;},
     tick(id,now){
       if(!active)return;
       separate(id);
@@ -146,6 +150,8 @@ export function frameMeter(){
       raf=now;
     },
     pair,
+    scenePulse(now){if(active)log.gaps.pulse(now);},
+    sceneNote(kind){if(active)log.gaps.note(kind);},
     sceneSample(phase,id,now,fps){
       if(!active)return;
       return {token:generation,phase,id,now,fps,start:performance.now()};

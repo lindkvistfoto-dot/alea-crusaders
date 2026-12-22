@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="sv">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Åtta figurer i strid · ALEA Crusaders DEV</title>
+  <link rel="stylesheet" href="./trial.css">
+</head>
+<body>
+  <main>
+    <header>
+      <div>
+        <p class="eyebrow">ALEA CRUSADERS &nbsp; / &nbsp; PROMETHEUS 89 <span>DEV</span></p>
+        <h1>Åtta figurer i strid</h1>
+      </div>
+      <p class="context">Fyra samtidiga dueller i Kryptan <br>3D · Film &nbsp; / &nbsp; Strid · 43°</p>
+    </header>
+    <div class="workspace">
+      <section class="view" aria-label="Stridsvy">
+        <div class="stage">
+          <div class="combat-board" id="board">
+            <svg id="map" class="combat-map-svg" viewBox="90 345 318 164" aria-hidden="true">
+              <image id="floor" width="1100" height="800"/>
+              <g id="figures"></g>
+            </svg>
+          </div>
+        </div>
+        <div class="caption"><span id="status" role="status">Redo för prov</span><strong id="engine">Mål 60 bilder/s</strong></div>
+        <progress value="0" max="62" aria-label="Tid i provet"></progress>
+      </section>
+      <aside>
+        <h2>Bildflyt</h2>
+        <div class="numbers"><output id="fps">–</output> bilder/s <span id="time">62 s</span></div>
+        <form id="config">
+          <label>Renderingsstorlek<select id="resolution">
+            <option value="film">3 840 × 1 945 · Labb 05</option>
+            <option value="square">1 888 × 1 888 · Spelprov</option>
+            <option value="desktop">1 920 × 972</option>
+            <option value="small">960 × 486</option>
+          </select></label>
+          <label>Grafikmotor<select id="backend">
+            <option value="auto">WebGPU i första hand</option>
+            <option value="webgpu">Enbart WebGPU</option>
+            <option value="webgl">Enbart WebGL 2</option>
+          </select></label>
+          <button type="submit" id="go">Starta stresstest</button>
+        </form>
+        <button id="stop" hidden>Avbryt och visa mätning</button>
+        <p>Håll fliken synlig under 2 s uppvärmning och 60 s mätning. Byter du flik avbryts provet.</p>
+        <button id="save" hidden>Spara rapport som JSON</button>
+      </aside>
+    </div>
+    <section id="summary" hidden>
+      <h2 id="outcome" role="status"></h2>
+      <p id="score"></p>
+      <div id="report"></div>
+    </section>
+    <footer>Lokalt grafikprov med Astrid, Lyra, Evalin, en eldsalamander och fyra skelettvakter. Rörelserna är förutbestämda. Provet läser eller ändrar inga kampanjdata.</footer>
+  </main>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
