@@ -16,6 +16,26 @@ const cloudflareBranch = process.env.CF_PAGES === "1" ? process.env.CF_PAGES_BRA
 const isDevelopmentBuild = process.env.CF_PAGES === "1"
   ? process.env.CF_PAGES_BRANCH === "development"
   : process.env.ALEA_BUILD_ENV === "development";
+const includeDevelopmentTests = isDevelopmentBuild || Boolean(cloudflareBranch && cloudflareBranch !== "main");
+// Check the emitted dependency graph. A page that works when built alone
+// can still import the game's startup code when the renderer is shared.
+const trialIsolation = {
+  name: "alea-check-prometheus-trial",
+  apply: "build",
+  generateBundle(_, bundle) {
+    const entries = Object.values(bundle).filter(file => file.type === "chunk" && file.isEntry);
+    const trial = entries.find(file => file.name === "prometheus89");
+    const game = entries.find(file => file.name === "index");
+    if (!trial || !game) this.error("Missing game or PROMETHEUS entry in the DEV build");
+    const pending = new Set([trial.fileName]);
+    for (const name of pending) {
+      if (name === game.fileName) this.error("PROMETHEUS trial imports the main game entry");
+      const file = bundle[name];
+      if (file?.type !== "chunk") continue;
+      for (const dep of [...file.imports, ...file.dynamicImports]) pending.add(dep);
+    }
+  },
+};
 const campaignBookPreview = isDevelopmentBuild || ["preview/campaign-book", "preview/campaign-presentation-admin", "preview/campaign-home-poster", "preview/campaign-admin-scope-v1", "preview/campaign-admin-archive", "preview/campaign-admin-context", "preview/campaign-scope-completion"].includes(cloudflareBranch) ||
   (!cloudflareBranch && process.env.ALEA_CAMPAIGN_BOOK_PREVIEW === "1");
 const olympiaReviewBuild = /^(?:repair|fix)\/olympia-/.test(cloudflareBranch || "");
@@ -76,8 +96,9 @@ export default defineConfig({
     copyStaticTree("alea-copy-legacy", "legacy", "legacy"),
     copyStaticTree("alea-copy-features", "features", "features"),
     copyStaticTree("alea-copy-preview", "preview", "preview"),
-    ...(isDevelopmentBuild || (cloudflareBranch && cloudflareBranch !== "main")
-      ? [copyStaticTree("alea-copy-party-panel-preview", "dev-tests/party-panel", "preview/party-panel"),
+    ...(includeDevelopmentTests
+      ? [trialIsolation,
+         copyStaticTree("alea-copy-party-panel-preview", "dev-tests/party-panel", "preview/party-panel"),
          copyStaticTree("alea-copy-honours-preview", "dev-tests/honours", "preview/honours")]
       : []),
     ...(campaignBookPreview ? [
@@ -141,7 +162,7 @@ export default defineConfig({
     outDir: "dist",
     emptyOutDir: true,
     target: "es2022",
-    ...((isDevelopmentBuild || (cloudflareBranch && cloudflareBranch !== "main"))
+    ...(includeDevelopmentTests
       ? { rollupOptions: { input: { index: resolve("index.html"),
           prometheus89: resolve("dev-tests/prometheus-89/index.html"),
           trophyAtmosphere: resolve("dev-tests/trophy-atmosphere/index.html"),
