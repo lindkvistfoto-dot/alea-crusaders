@@ -3,6 +3,9 @@ import {showReport} from '../../features/map/prometheus/measurement-ui.js';
 import {framing,perspectiveLayer} from '../../features/map/prometheus/pixi-camera.js';
 import {cameraMarkers} from '../../features/map/prometheus/pixi-markers.js';
 import {presets} from '../../features/map/prometheus/quality.js';
+// Keep Pixi in a shared module, independent of the main page's DOM setup.
+// The GPU device and models are still created only after the user starts.
+import {createScene} from '../../features/map/prometheus/pixi-scene.js';
 import {advance,center,duration,modes,positions,poses,radius,scoreSummary,verdict,warmup} from './trial.js';
 
 const $=id=>document.getElementById(id);
@@ -135,7 +138,6 @@ async function start(){
   run.deadline=setTimeout(()=>finish(run,'timeout'),90000);
   try{
     await art.decode().catch(()=>{throw Error('map');});
-    const {createScene}=await import('../../features/map/prometheus/pixi-scene.js');
     const preference=$('backend').value;
     for(const backend of preference==='auto'?['webgpu','webgl']:[preference]){
       if(signal.aborted||run.ending)return;

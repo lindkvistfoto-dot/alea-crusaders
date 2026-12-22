@@ -100,6 +100,22 @@ it.each(['move','plan'])('moves once with the live token and releases stale node
   expect(a.bar.getAttribute('transform')).toBe('translate(2 5) scale(4)');
   markers.clear();
 });
+it('projects consecutive damage labels when the second replaces the first between frames',()=>{
+  const {a,show,markers}=stage();
+  const old=element(),next=element({transform:'translate(40 20)'});
+  a.token.link('.combat-indicator-loss-anchor',old);
+  show('fight');
+  expect(old.getAttribute('transform')).toMatch(/^matrix/);
+  old.remove();
+  a.token.link('.combat-indicator-loss-anchor',next);
+  show('fight');
+  expect(next.getAttribute('transform')).toMatch(/^matrix/);
+  show('portrait');
+  expect(next.getAttribute('visibility')).toBe('hidden');
+  markers.clear();
+  expect(next.getAttribute('transform')).toBe('translate(40 20)');
+  expect(next.getAttribute('visibility')).toBeNull();
+});
 it('centres the falling art over its final footprint without revealing the marker early',()=>{
   const {b,show,markers}=stage();
   const effect={disc:element(),shadow:element(),flying:{height:0,angle:0,scale:1,tilt:1,spread:.94}};

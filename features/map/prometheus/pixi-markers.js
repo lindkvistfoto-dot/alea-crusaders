@@ -69,7 +69,7 @@ function marker(token){
   if(!(r>0&&Number.isFinite(x+y+r)))return;
   const status=token.querySelector('.combat-indicator-status');
   const bar=binding(status),badge=binding(token.querySelector('[data-direct-turn],:scope > .combat-active-turn-badge'));
-  const loss=binding(token.querySelector('.combat-indicator-loss-anchor'));
+  const lossNode=token.querySelector('.combat-indicator-loss-anchor'),loss=binding(lossNode);
   const tip=status?.querySelector('.combat-indicator-help'),help=binding(tip);
   const tipWidth=Number(tip?.querySelector('rect')?.getAttribute('width'));
   const eye=!!status?.querySelector('.combat-indicator-hidden-eye');
@@ -146,7 +146,7 @@ function marker(token){
     for(const node of [coin,bar,badge,loss,help])node?.restore();
     hit?.remove();
   }
-  return {token,children,paint,restore};
+  return {token,children,lossNode,paint,restore};
 }
 
 export function cameraMarkers(){
@@ -166,7 +166,8 @@ export function cameraMarkers(){
     lens=cam;
     for(let i=entries.length-1;i>=0;i--){
       let entry=entries[i];
-      if(entry.children!==entry.token.childElementCount||!entry.token.isConnected){
+      // A second hit can replace the damage label without changing the count.
+      if(entry.children!==entry.token.childElementCount||!entry.token.isConnected||entry.lossNode?.isConnected===false){
         entry.restore();
         entry=entry.token.isConnected&&marker(entry.token);
         if(!entry){entries.splice(i,1);continue;}
