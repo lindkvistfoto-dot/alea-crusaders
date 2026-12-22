@@ -3,7 +3,7 @@ import {showReport} from '../../features/map/prometheus/measurement-ui.js';
 import {framing,perspectiveLayer} from '../../features/map/prometheus/pixi-camera.js';
 import {cameraMarkers} from '../../features/map/prometheus/pixi-markers.js';
 import {presets} from '../../features/map/prometheus/quality.js';
-import {advance,center,duration,modes,positions,poses,radius,verdict,warmup} from './trial.js';
+import {advance,center,duration,modes,positions,poses,radius,scoreSummary,verdict,warmup} from './trial.js';
 
 const $=id=>document.getElementById(id);
 const map=$('map'),board=$('board'),progress=document.querySelector('progress');
@@ -67,10 +67,7 @@ async function finish(run,reason){
     duration,warmup,actors:8,measured:run.steadyAt==null?0:run.last-run.steadyAt,results:data};
   $('outcome').textContent=verdict(row,elapsed,complete);
   const score=row?.steady;
-  $('score').textContent=score?.interval?
-    'Efter uppvärmning · '+number(score.fps)+' bilder/s · P95 '+number(score.interval.p95)+' ms · '+
-      number(100*score.over50/score.interval.count)+' % av intervallen över 50 ms.':
-    'För få bilder efter uppvärmning. Kör hela provet i en synlig flik.';
+  $('score').textContent=scoreSummary(score);
   $('fps').textContent=score?.interval?number(score.fps):'–';
   $('report').replaceChildren();showReport($('report'),data,{mode:'film3d'});
   $('summary').hidden=false;$('save').hidden=!row;

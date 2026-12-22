@@ -4,7 +4,7 @@ import {Container3D} from '@pixi/3d';
 import {frameMeter} from '../features/map/prometheus/frame-meter.js';
 import {sceneModels} from '../features/map/prometheus/pixi-scene.js';
 import {presets} from '../features/map/prometheus/quality.js';
-import {advance,center,duration,positions,poses,radius,verdict,warmup} from '../dev-tests/prometheus-89/trial.js';
+import {advance,center,duration,positions,poses,radius,scoreSummary,verdict,warmup} from '../dev-tests/prometheus-89/trial.js';
 
 afterEach(()=>vi.unstubAllGlobals());
 
@@ -62,6 +62,13 @@ it('does not count a stalled warm-up as part of the minute or hide a final long 
   expect(row.steady.interval.max).toBe(60000);
   expect(row.steady.over50).toBe(1);
   expect(verdict(row,run.elapsed,true)).toMatch(/utanför/);
+});
+
+it('keeps one long stall visible even when the average and P95 look normal',()=>{
+  const score={interval:{count:3489,p95:16.8,max:1866.6},over50:1,fps:58.15};
+  const text=scoreSummary(score).replace(/\s/g,' ');
+  expect(text).toContain('1 av 3 489 intervall över 50 ms (0,03 %)');
+  expect(text).toContain('Längsta intervall 1 866,6 ms');
 });
 
 it('applies all three Labb 05 bounds only to complete hardware runs',()=>{

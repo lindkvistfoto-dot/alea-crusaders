@@ -53,6 +53,15 @@ export function poses(ms){
   });
 }
 
+export function scoreSummary(score){
+  if(!score?.interval)return 'För få bilder efter uppvärmning för att mäta bildflytet.';
+  const {fps,interval,over50}=score;
+  const fmt=n=>n.toLocaleString('sv-SE',{maximumFractionDigits:2});
+  return 'Efter uppvärmning · '+fmt(fps)+' bilder/s · P95 '+fmt(interval.p95)+' ms · '+
+    over50+' av '+fmt(interval.count)+' intervall över 50 ms ('+fmt(100*over50/interval.count)+' %) · '+
+    'Längsta intervall '+fmt(interval.max)+' ms.';
+}
+
 // Never credit an incomplete cast, hidden tab, partial sample or software
 // rendering with passing the hardware test. Intervals include skipped ticks.
 export function verdict(row,elapsed,complete){
