@@ -94,7 +94,9 @@ export function figureSettings(toolbar,apply,getEngine){
   resolution.id='prometheusFilmResolution';
   resolution.setAttribute('aria-label','Renderingsupplösning i förhållande till skärmen');
   resolution.title='Auto följer minst skärmens upplösning. Högre val ger fler bildpunkter upp till grafikkortets gräns.';
-  for(const [text,value] of [['Film · Auto','0'],['Skärm · 1×','1'],['Skärm · 1,5×','1.5'],['Skärm · 2×','2'],['Skärm · 3×','3']])
+  const autoScale=new Option('Film · Auto','0');
+  resolution.add(autoScale);
+  for(const [text,value] of [['Skärm · 1×','1'],['Skärm · 1,5×','1.5'],['Skärm · 2×','2'],['Skärm · 3×','3']])
     resolution.add(new Option(text,value));
   resolution.value='0';
   const custom=new Option('Egen skala…','custom');
@@ -126,11 +128,11 @@ export function figureSettings(toolbar,apply,getEngine){
   try{chosen=window.localStorage.getItem('alea.dev.prometheus.camera');}catch{}
   function options(){
     const max=mode==='max3d';
-    resolution.options[0].textContent=max?'MAX · Auto':'Film · Auto';
+    autoScale.textContent=max?'MAX · Auto':'Film · Auto';
     if(max)resolution.add(custom);
     else{
       if(resolution.value==='custom')resolution.value='0';
-      custom.remove();
+      if(custom.parentNode)custom.remove();
     }
     camera.hidden=!presets[mode].pixi;
     camera.value=cameraMode(chosen,presets[mode].pixi);

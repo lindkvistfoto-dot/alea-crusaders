@@ -2,8 +2,8 @@
 
 blender -t 2 -b --disable-autoexec Astrid_86.blend --python-exit-code 1 \
   --python pack-hair.py -- hair-raw.npz
-OPENBLAS_NUM_THREADS=1 python pack-hair.py motion86.npz hair-raw.npz hair/
-motion86.npz is the output of 87/extract86.py. Blender units are decimetres.
+OPENBLAS_NUM_THREADS=1 python pack-hair.py full.npz hair-raw.npz hair/
+full.npz is the output of extract-max.py. Blender units are decimetres.
 """
 import gzip
 import json
