@@ -1,5 +1,5 @@
 import {groundWindow} from '../features/map/prometheus/ground-window.js';
-import {bodyPolygon} from '../features/map/prometheus/scene-picking.js';
+import {bodyPolygon,touchTargets} from '../features/map/prometheus/scene-picking.js';
 import {readFileSync} from 'node:fs';
 import {expect,it,vi} from 'vitest';
 import {framing,screenPoint,project,perspectiveLayer,groundMatrix,unproject} from '../features/map/prometheus/pixi-camera.js';
@@ -141,4 +141,27 @@ it.each(['map','fight','low','duel','portrait'])('covers the rotated lighting ca
   }
   expect(covered).toBeGreaterThan(10);
   expect(groundWindow(null,viewport,image)).toEqual({width:720,height:540,top:0,left:0});
+});
+
+it('uses the exact touch when the browser snaps to a neighbour and cancels on drag or removal',()=>{
+  let visible=true;
+  const svg=new EventTarget();
+  svg.querySelector=()=>null;
+  const hero={onclick:vi.fn(),isConnected:true},neighbour={};
+  const body={ownerSVGElement:svg,hasAttribute:k=>k==='data-prometheus-body',closest:()=>hero};
+  svg.ownerDocument={elementFromPoint:()=>visible?body:null};
+  svg.closest=()=>neighbour;
+  const dispose=touchTargets(svg);
+  const emit=(type,x=106)=>{const event=Object.assign(new Event(type,{cancelable:true}),
+    {pointerType:'touch',pointerId:30,isPrimary:true,clientX:x,clientY:174});
+    svg.dispatchEvent(event);return event;};
+  expect(emit('pointerdown').prometheusBody).toBe(body);
+  expect(emit('click',115).defaultPrevented).toBe(true);
+  expect(hero.onclick).toHaveBeenCalledTimes(1);
+  emit('pointerdown');emit('pointermove',140);emit('click');
+  emit('pointerdown');emit('pointercancel');emit('click');
+  emit('pointerdown');visible=false;emit('click');
+  visible=true;dispose();
+  emit('pointerdown');emit('click');
+  expect(hero.onclick).toHaveBeenCalledTimes(1);
 });

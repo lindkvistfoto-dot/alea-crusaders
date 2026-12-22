@@ -46,7 +46,7 @@ export function connectEncounterCamera(context) {
     combatMapLastPointerType=event.pointerType;
     if(!pointers.size)dragged=false;
     pointers.set(event.pointerId,{x:event.clientX,y:event.clientY,startX:event.clientX,startY:event.clientY});
-    const id=event.target.closest('[data-token-id]')?.dataset.tokenId;
+    const id=(event.prometheusBody||event.target).closest('[data-token-id]')?.dataset.tokenId;
     if(id)context.select(combatants.find(actor=>actor.id===id)?.source_instance_key);
   };
   window.combatMapPointerMove=event=>{

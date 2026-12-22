@@ -49,17 +49,21 @@ function order(list){
 
 export function bodyPicking(){
   const shapes=new Map();
-  let original=[],bearing;
+  let original=[],bearing,disposeTouches;
   function clear(){
     for(const shape of shapes.values())shape.remove();
     shapes.clear();
     order(original.filter(t=>t.isConnected));
     original=[];bearing=null;
+    disposeTouches?.();disposeTouches=null;
   }
   function show(cam,items,entries,changed){
     if(!entries.length||cam.unit||cam.face)return clear();
     const actors=new Map(items.map(item=>[item.visual,item]));
-    if(!original.length)original=entries.map(e=>e.token);
+    if(!original.length){
+      original=entries.map(e=>e.token);
+      disposeTouches=touchTargets(original[0].ownerSVGElement);
+    }
     if(!bearing||bearing.tx!==cam.tx||bearing.tz!==cam.tz){
       const depths=new Map(entries.map(({token:t,visual})=>{
         const {x,y}=visual.dataset;
@@ -90,4 +94,42 @@ export function bodyPicking(){
     }
   }
   return {clear,show};
+}
+
+// On touch Chromium can snap the click to an adjacent status control even
+// though the pointer coordinates hit the body. Preserve an exact body tap
+// only within the same SVG, gesture and currently visible silhouette.
+export function touchTargets(map){
+  if(!map?.addEventListener)return;
+  let tap;
+  const controller=new AbortController(),options={capture:true,signal:controller.signal};
+  function under(x,y){
+    const body=map.ownerDocument.elementFromPoint(x,y);
+    return body?.hasAttribute('data-prometheus-body')&&body.ownerSVGElement===map?body:null;
+  }
+  map.addEventListener('pointerdown',event=>{
+    tap=null;
+    if(event.pointerType!=='touch'||!event.isPrimary||map.querySelector('.movement-planning'))return;
+    const body=under(event.clientX,event.clientY);
+    const token=body?.closest('.combat-token-group');
+    if(!token||!event.target.closest('.combat-token-group'))return;
+    event.prometheusBody=body;
+    tap={token,body,id:event.pointerId,x:event.clientX,y:event.clientY};
+  },options);
+  map.addEventListener('pointercancel',()=>{tap=null;},options);
+  map.addEventListener('pointermove',event=>{
+    if(tap&&Math.hypot(event.clientX-tap.x,event.clientY-tap.y)>8)tap=null;
+  },options);
+  map.addEventListener('click',event=>{
+    const saved=tap;
+    tap=null;
+    if(!saved||event.pointerType!=='touch'||event.pointerId!==saved.id)return;
+    const {token,body,x,y}=saved,actual=event.target.closest('.combat-token-group');
+    if(!actual||actual===token&&!event.target.closest('.combat-indicator-status')||
+       !token.isConnected||under(x,y)!==body||typeof token.onclick!=='function')return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    token.onclick(event);
+  },options);
+  return ()=>controller.abort();
 }
