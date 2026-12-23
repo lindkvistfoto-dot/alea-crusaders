@@ -436,7 +436,12 @@ function sync(map) {
       grid:()=>figureGrid(v),areas:()=>campaignMapAreas,
       allowed:()=>view===v&&v.ready&&!v.encounter&&!v.objects?.active&&!drag&&!press&&
         !v.placingCompanion&&!window.aleaDetailMaps?.picking()&&!page.classList.contains('hidden'),
-      zoom:()=>zoomTo('person')
+      canMove:row=>ready(v)&&v.hexLoaded&&!v.pausedEncounter&&!row.unavailable,
+      move:row=>arm(row),zoom:()=>zoomTo('person'),
+      center:(x,y)=>{
+        mapView.fitted=false;mapView.x=-x*mapView.scale;mapView.y=-y*mapView.scale;applyMapTransform();
+      },
+      inspect:area=>openMapLocationInfoByArea(area.id)
     });
     v.roomDisplay=roomDisplay(v,{menu:figureMenu,viewport,grid:()=>figureGrid(v),
       current:()=>view===v&&v.gm===adventureCanManage()&&v.campaign===centralCampaignId&&!page.classList.contains('hidden'),

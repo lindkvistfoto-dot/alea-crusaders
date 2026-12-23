@@ -166,7 +166,11 @@ export function connectDesktopBattle(context){
           bounds.left-frame.left+width/2,bounds.top-frame.top+height/2);
       }else combatMapZoomAt(null,null,Math.max(3,combatMapView.zoom));
     }
-    const dx=box.x+box.width/2-mid(0),dy=box.y+box.height/2-mid(1);
+    center(mid(0),mid(1));
+  }
+  function center(x,y){
+    const box=surface().viewBox.baseVal;
+    const dx=box.x+box.width/2-x,dy=box.y+box.height/2-y;
     if(context.camera){
       const {scale}=context.camera();
       context.pan(dx*scale,dy*scale);
@@ -188,9 +192,9 @@ export function connectDesktopBattle(context){
       combatMapApplyView();
     }
   }
-  battlePicking(host,context,surface,id=>focus('KeyC',id));
+  const actions=battlePicking(host,context,surface,id=>focus('KeyC',id),focus,center);
   const detach=desktopCamera(host,{
-    surface,context,menu:context.desktopMenu,focus,reset:()=>combatMapResetView(),
+    surface,context,actions,menu:context.desktopMenu,focus,reset:()=>combatMapResetView(),
     active:()=>context.active&&!combatMovementDrag&&!window.frameElement?.inert&&
       !document.documentElement.classList.contains('adventure-encounter-report'),
     move:context.camera?null:separate

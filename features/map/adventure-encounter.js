@@ -412,6 +412,10 @@ window.aleaAdventureEncounterContext=child=>{
   const battleRows=()=>view.separateBoard?.rows||view.rows;
   const battleMap=()=>view.separateBoard?.map||view.map;
   return {id,viewport,observeEncounter:view.observeEncounter,reportOpening:view.reportOpening,
+    menuObject(point){
+      if(mounted===entry&&!view.separateBoard&&!entry.paused&&view.encounter===id)
+        return view.objects?.menuObject(point);
+    },
     get separateBattle(){return Boolean(view.separateBoard);},
     acquireRoom:view.separateBoard?undefined:view.roomDisplay?.acquire,
     sharedRoom:(sections,grid)=>!view.separateBoard&&view.roomDisplay?.room(sections,grid),

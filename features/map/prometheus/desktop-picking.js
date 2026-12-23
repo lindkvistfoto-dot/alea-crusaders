@@ -1,3 +1,4 @@
+import {rangeLabel} from './arcane-menu.js';
 import {hexCenter,nearestHex} from '../adventure-hex.js';
 import {areaPoints,mapPointer} from '../polygon-edit-geometry.js';
 import {contains} from '../kartakademin-geometry.js';
@@ -51,11 +52,21 @@ export function feedback(doc){
     hint.style.left=Math.max(2,Math.min(w-hint.offsetWidth-5,e.clientX+15))+'px';
     hint.style.top=(e.clientY+50>h?e.clientY-39:e.clientY+16)+'px';
   }
+  let line,timer;
+  function clearLine(){clearTimeout(timer);line?.remove();}
+  function measure(parent,a,b,e,label){
+    clearLine();
+    line=doc.createElementNS('http://www.w3.org/2000/svg','line');
+    line.style.cssText='pointer-events:none;vector-effect:non-scaling-stroke;stroke-width:3;stroke:#ffda8b;stroke-dasharray:6 4';
+    for(const [key,n] of Object.entries({x1:a[0],y1:a[1],x2:b[0],y2:b[1]}))line.setAttribute(key,n);
+    parent.append(line);show(e,label);
+    timer=setTimeout(()=>{clearLine();if(hint.textContent===label)hint.remove();},4000);
+  }
   const hide=()=>{hint.remove();mark('hover');};
-  return {show,hide,mark,clear(){hide();mark('selected');}};
+  return {show,hide,mark,measure,clear(){clearLine();hide();mark('selected');}};
 }
 
-export function explorationPicking(viewport,v,{grid,areas,allowed,zoom}){
+export function explorationPicking(viewport,v,{grid,areas,allowed,zoom,canMove,move,center,inspect}){
   const ui=feedback(document),pair=doublePick(),ctrl=new AbortController();
   const options={signal:ctrl.signal,capture:true};
   const cell=e=>!v.overview&&visibleCell(grid(),mapPointer(e,v.layer),v.map,v.gm,areas());
@@ -86,6 +97,47 @@ export function explorationPicking(viewport,v,{grid,areas,allowed,zoom}){
   },options);
   window.addEventListener('blur',ui.hide,options);
   return {
+    actions(e){
+      if(!inside(e))return;
+      ui.hide();pair(null);
+      const point=mapPointer(e,v.layer),id=!e.altKey&&token(e)?.dataset.figureId;
+      const session=v.session;
+      return ()=>{
+        if(!inside(e)||v.session!==session||!point||!grid())return;
+        const row=id&&v.rows.find(r=>r.id===id);
+        if(id&&(!row||(!v.gm&&row.player_visible===false)))return;
+        const hex=visibleCell(grid(),point,v.map,v.gm,areas());
+        const object=!row&&!e.altKey&&v.objects?.menuObject?.(point);
+        if(!row&&!object&&!hex)return;
+        const location=row||hex;
+        const [x,y]=row?hexCenter(grid(),row.q,row.r):object?point:hexCenter(grid(),hex.q,hex.r);
+        const title=row?.name||object?.title||('Hex '+hex.q+', '+hex.r);
+        const items=object?.items?.slice()||[];
+        if(row){
+          const choose=()=>v.selectFigure(row.id);
+          items.push({id:'select',label:'Välj',run:choose});
+          if(canMove(row))items.push({id:'move',label:'Flytta',run:()=>{choose();move(row);}});
+          const portrait=row.character_id&&document.querySelector('.arcane-character-rail [data-character="'+CSS.escape(row.character_id)+'"]');
+          if(portrait&&!portrait.matches(':disabled')&&portrait.getClientRects().length)
+            items.push({id:'inspect',label:'Rollperson',run:()=>portrait.click()});
+          items.push({id:'zoom',label:'Närbild',run:()=>{choose();zoom();}});
+        }else{
+          if(hex)items.push({id:'pin',label:'Markera',run:()=>ui.mark('selected',v.pieces.parentNode,hex.points)});
+          const room=areas().find(a=>(!a.map_id||a.map_id===v.map.id)&&
+            (v.gm||a.status==='explored'&&a.player_visible!==false&&a.visible_to_players!==false)&&contains(areaPoints(a),point));
+          if(room)items.push({id:'inspect',label:'Visa rum',run:()=>inspect(room)});
+        }
+        items.push({id:'focus',label:'Centrera',run:()=>center(x,y)});
+        const from=v.rows.find(r=>r.id===v.selected);
+        const distance=rangeLabel(from,location);
+        if(distance&&from!==row)items.push({id:'measure',label:distance,run:()=>{
+          const a=hexCenter(grid(),from.q,from.r),b=hexCenter(grid(),location.q,location.r);
+          ui.measure(v.pieces.parentNode,a,b,e,distance);
+        }});
+        return {key:[session,id||object?.id,x,y,v.selected].join('/'),title,
+          subtitle:object?.subtitle||(row?'Hex '+row.q+', '+row.r:'Karta'),items};
+      };
+    },
     down(e){
       if(e.pointerType!=='mouse'||!inside(e))return false;
       ui.hide();
