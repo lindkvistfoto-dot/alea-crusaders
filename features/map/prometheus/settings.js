@@ -201,7 +201,7 @@ export function figureSettings(toolbar,apply,getEngine){
   help.type='button';help.className='btn';help.textContent='Styrning';
   const hints=document.createElement('span');
   hints.hidden=true;hints.style.flexBasis='100%';
-  hints.textContent='Med pekaren över kartan: Dra med vänster på marken eller med mushjulet för att panorera. Rulla för zoom. Högerdra i 3D för att vrida och luta. WASD panorerar, Shift ökar farten, +/− zoomar. Q/E vrider 60° eller steglöst vid långt tryck. R/F lutar. 1–5 väljer kamera, N ger norr och Home eller 0 visar hela kartan. C centrerar på markerad figur, G på gruppen och mellanslag på den som har turen.';
+  hints.textContent='Med pekaren över kartan: Dra med vänster på marken eller med mushjulet för att panorera. Rulla för zoom. Högerdra i 3D för att vrida och luta. WASD panorerar, Shift ökar farten, +/− zoomar. Q/E vrider 60° eller steglöst vid långt tryck. R/F lutar. 1–5 väljer kamera, N ger norr och Home eller 0 visar hela kartan. C centrerar på markerad figur, G på gruppen och mellanslag på den som har turen. Dubbelklicka på en figur för närbild. Alt + klick väljer hexen under figuren. I strid kan du dra till en tillåten hex, bekräfta med Enter eller avbryta med Esc.';
   help.setAttribute('aria-expanded','false');
   help.onclick=()=>{hints.hidden=!hints.hidden;help.setAttribute('aria-expanded',String(!hints.hidden));};
   group.append(help,hints);

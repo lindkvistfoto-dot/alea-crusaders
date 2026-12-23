@@ -1,3 +1,4 @@
+import {explorationPicking} from './prometheus/desktop-picking.js';
 import {roomDisplay} from './prometheus/room-display.js';
 import {throughWalls} from './wall-passages.js';
 import './icarus.js';
@@ -401,6 +402,7 @@ function close(resetSetup=true) {
   cancel();
   clearInterval(view?.encounterTimer);
   releaseSeparateBoard(view);
+  view?.picking?.destroy();
   view?.roomDisplay?.destroy();
   view?.hexLayer.destroy();view?.objects?.destroy();
   view?.layer.remove(); view=null;
@@ -430,6 +432,12 @@ function sync(map) {
     applyMapTransform();
   };
   if(figureMenu){
+    v.picking=explorationPicking(viewport,v,{
+      grid:()=>figureGrid(v),areas:()=>campaignMapAreas,
+      allowed:()=>view===v&&v.ready&&!v.encounter&&!v.objects?.active&&!drag&&!press&&
+        !v.placingCompanion&&!window.aleaDetailMaps?.picking()&&!page.classList.contains('hidden'),
+      zoom:()=>zoomTo('person')
+    });
     v.roomDisplay=roomDisplay(v,{menu:figureMenu,viewport,grid:()=>figureGrid(v),
       current:()=>view===v&&v.gm===adventureCanManage()&&v.campaign===centralCampaignId&&!page.classList.contains('hidden'),
       areas:()=>campaignMapAreas,center:()=>resetMapView(),
@@ -578,6 +586,7 @@ async function readRows(v,knownEncounter) {
     if(!encounter && (v.encounter||v.pausedEncounter))window.aleaGroupEndings?.refresh();
     v.pausedEncounter=encounter?.status==='paused'?encounter.id:null;
     v.encounter=v.pausedEncounter?null:encounter?.id;
+    if(v.encounter)v.picking?.clear();
     v.gathered=isGatheredBattle(encounter);
     const previous=v.rows;
     v.rows=rows;setHex(v,hex);v.ready=true;
@@ -598,7 +607,7 @@ async function readRows(v,knownEncounter) {
 function sessionChanged(campaign,id) {
   const v=view;
   if (!v||v.campaign!==campaign||v.session===id)return;
-  cancel();notice();releaseSeparateBoard(v);v.hexLoaded=false;v.place=null;v.draft=null;v.draftMode=false;v.draftError=false;v.session=id;v.modeReading=null;v.modeEncounters=null;v.encounter=null;v.pausedEncounter=null;v.gathered=false;setHex(v,null);v.pending=null;v.busy=false;v.ready=false;v.rows=[];v.layer.removeAttribute('data-gm');
+  v.picking?.clear();cancel();notice();releaseSeparateBoard(v);v.hexLoaded=false;v.place=null;v.draft=null;v.draftMode=false;v.draftError=false;v.session=id;v.modeReading=null;v.modeEncounters=null;v.encounter=null;v.pausedEncounter=null;v.gathered=false;setHex(v,null);v.pending=null;v.busy=false;v.ready=false;v.rows=[];v.layer.removeAttribute('data-gm');
   renderPieces(v);renderBoard(v);v.reading=readRows(v);
 }
 async function refresh() {
@@ -1021,6 +1030,9 @@ document.addEventListener('pointerdown',e=>{
   const v=view;
   if(!v?.ready || (v.objects?.active&&viewport.contains(e.target)))return;
   const point={clientX:e.clientX,clientY:e.clientY};
+  if(v.picking?.down(e)){
+    swallowClick=true;e.preventDefault();e.stopImmediatePropagation();return;
+  }
   if(v.placingCompanion&&viewport.contains(e.target)&&!v.encounter&&!v.pausedEncounter&&!v.draftMode){
     const grid=figureGrid(v),id=v.placingCompanion;
     const cell=grid&&nearestHex(grid,mapPointer(point,v.layer));
@@ -1088,7 +1100,7 @@ document.addEventListener('pointerup',e=>{
 document.addEventListener('click',e=>{if(swallowClick){swallowClick=false;e.preventDefault();e.stopImmediatePropagation();}},true);
 document.addEventListener('pointercancel',cancel,true);
 document.addEventListener('lostpointercapture',e=>{if(drag?.pointerId===e.pointerId && e.target===document.documentElement)cancel();},true);
-document.addEventListener('keydown',e=>{if(e.key==='Escape')cancel();});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){view?.picking?.clear();cancel();}});
 window.addEventListener('blur',cancel);
 window.addEventListener('scroll',updatePointer,true);
 window.addEventListener('resize',updatePointer);

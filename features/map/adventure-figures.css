@@ -275,3 +275,10 @@ html.adventure-tactical-overlay {overflow:hidden;color-scheme:normal}
   font-display:swap;
   src:url('../combat/fonts/cormorant-garamond-bold.woff') format('woff');
 }
+
+@media (hover:hover) and (pointer:fine) {
+  .adventure-figure-layer [data-figure-id]:hover > polygon[aria-hidden="true"][fill="transparent"],
+  .combat-map-svg .combat-token-group:hover > [data-prometheus-body] {
+    stroke:#fff0bd;stroke-opacity:.72;stroke-width:1.6;vector-effect:non-scaling-stroke;
+  }
+}
