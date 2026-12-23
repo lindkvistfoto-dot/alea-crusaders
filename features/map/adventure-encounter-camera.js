@@ -1,3 +1,4 @@
+import {battlePicking} from './prometheus/battle-picking.js';
 import {desktopCamera} from './prometheus/desktop-camera.js';
 import {sharedGround,moveGround} from './prometheus/shared-ground.js';
 import {adventureTacticalReadability} from './adventure-tactical-readability.js';
@@ -48,7 +49,7 @@ export function connectEncounterCamera(context) {
     if(!pointers.size)dragged=false;
     pointers.set(event.pointerId,{x:event.clientX,y:event.clientY,startX:event.clientX,startY:event.clientY});
     const id=(event.prometheusBody||event.target).closest('[data-token-id]')?.dataset.tokenId;
-    if(id)context.select(combatants.find(actor=>actor.id===id)?.source_instance_key);
+    if(id&&!event.altKey)context.select(combatants.find(actor=>actor.id===id)?.source_instance_key);
   };
   window.combatMapPointerMove=event=>{
     if(combatMovementDrag)return originalMove(event);
@@ -140,9 +141,9 @@ export function connectEncounterCamera(context) {
 export function connectDesktopBattle(context){
   const host=document.getElementById('combatBody');
   const surface=()=>host.querySelector('.combat-map-svg');
-  function focus(key){
+  function focus(key,inspect){
     const map=surface(),box=map.viewBox.baseVal;
-    const target=key==='Space'?activeCombat?.active_actor_id:combatSelectedTargetId;
+    const target=inspect??(key==='Space'?activeCombat?.active_actor_id:combatSelectedTargetId);
     const points=[];
     for(const node of map.querySelectorAll('.combat-token-group[data-token-id]')){
       const actor=combatants.find(a=>a.id===node.dataset.tokenId);
@@ -156,6 +157,15 @@ export function connectDesktopBattle(context){
       const values=points.map(p=>p[i]);
       return (Math.min(...values)+Math.max(...values))/2;
     };
+    if(inspect){
+      if(context.camera){
+        const {width,height,scale}=context.camera();
+        const pitch=combatRuntimeGeometry()?.xPitch;
+        const bounds=context.viewport.getBoundingClientRect(),frame=window.frameElement.getBoundingClientRect();
+        if(pitch>0)context.zoom(Math.max(1,Math.min(width,height)/(4*pitch*scale)),
+          bounds.left-frame.left+width/2,bounds.top-frame.top+height/2);
+      }else combatMapZoomAt(null,null,Math.max(3,combatMapView.zoom));
+    }
     const dx=box.x+box.width/2-mid(0),dy=box.y+box.height/2-mid(1);
     if(context.camera){
       const {scale}=context.camera();
@@ -178,6 +188,7 @@ export function connectDesktopBattle(context){
       combatMapApplyView();
     }
   }
+  battlePicking(host,context,surface,id=>focus('KeyC',id));
   const detach=desktopCamera(host,{
     surface,context,menu:context.desktopMenu,focus,reset:()=>combatMapResetView(),
     active:()=>context.active&&!combatMovementDrag&&!window.frameElement?.inert&&

@@ -837,7 +837,9 @@ export function installPlayerTurns(context,rpc,socket){
       pendingAttack.reload=true;
       return true;
     },awaitingTurnBoard,recoverRound:()=>primeRound(),
-    decision:receiveDecision,get revision(){return receiptEpoch;},resolvingDefense,draftFor:draft?.get,discardDraft:draft?.clear,keepOrigin:!gm&&socket.serverStep,adjacentOnly:!gm&&socket.serverStep&&!shortRoutes,shortRoutes,
+    decision:receiveDecision,get revision(){return receiptEpoch;},resolvingDefense,draftFor:draft?.get,discardDraft:draft?.clear,
+    get keepOrigin(){return (!gm&&socket.serverStep)||Boolean(context.desktopMenu&&combatMapLastPointerType==='mouse');},
+    adjacentOnly:!gm&&socket.serverStep&&!shortRoutes,shortRoutes,
     get deciding(){return working||localBusy>0;},
     accept:next=>read(epoch,false,next),get version(){return state?.version;},get summons(){return state?.summons||[];},
     async other(actor){
