@@ -1,3 +1,4 @@
+import {objectAt} from './prometheus/arcane-objects.js';
 import {defaultPassageDepth,thresholdDepth,wallPassages} from './wall-passages.js';
 import {secretEye} from './secret-door.js';
 import './object-library.css';
@@ -395,6 +396,8 @@ export function createObjectEditor({map,parent,before,live,manager,getScale,onPa
     if(!manager||pending||disposed)return;
     if(origin==='eye'){
       if(!rowById(id)?.secret_door||(!active&&!live)||(live&&!adventureCanManage()))return;
+    }else if(origin==='wheel'){
+      if(!live||!shown||active||!loaded||readError||!adventureCanManage()||!rowById(id))return;
     }else if(origin==='room'){
       if(!live||!adventureCanManage()||!roomHost?.isConnected||!roomInstances(roomArea,rows,areas()).some(o=>o.id===id))return;
     }else if(!active)return;
@@ -584,6 +587,19 @@ export function createObjectEditor({map,parent,before,live,manager,getScale,onPa
     draw();list();inspect();
   }
   const api={map,live,panel,refresh,draw,syncEyes,editing,
+    menuObject(point){
+      if(!live||!shown||active||disposed||!loaded||readError||pending||!valid(point))return;
+      const hit=objectAt(point,{rows,definition:entry,manager,areas:manager?[]:areas(),mapId:map.id,
+        size:(row,def)=>geometry().pixelSize(def,getScale()*Number(row.scale_factor??1))});
+      if(!hit)return;
+      const {id,title,subtitle,change}=hit;
+      const items=[];
+      if(change!==undefined&&adventureCanManage()){
+        items.push({id:change===-1?'open':'close',label:change===-1?'Öppna':'Stäng',
+          run:()=>save('edit',id,lockPatch(rowById(id),change),'wheel')});
+      }
+      return {id,title,subtitle,items};
+    },
     roomObjects(){
       return live&&shown&&!active&&!disposed&&!readError&&loaded?{rows,definition:entry,player:!manager}:null;
     },

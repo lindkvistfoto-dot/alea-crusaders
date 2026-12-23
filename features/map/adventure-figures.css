@@ -282,3 +282,33 @@ html.adventure-tactical-overlay {overflow:hidden;color-scheme:normal}
     stroke:#fff0bd;stroke-opacity:.72;stroke-width:1.6;vector-effect:non-scaling-stroke;
   }
 }
+
+/* PROMETHEUS 98 · the wheel stays in the local document's top layer. */
+dialog.alea-arcane-wheel {
+  position:fixed;inset:auto;box-sizing:border-box;overflow:visible;margin:0;padding:0;
+  max-width:none;max-height:none;isolation:isolate;color:#fce9bf;border:2px solid #b89459;border-radius:50%;
+  background:radial-gradient(circle,#111e26 0 23%,#745830 23.5%,#1d3039 24% 26%,#867045 26.4%,transparent 27% 46%,#b6975c 46.5%,#172021 47%),
+    repeating-conic-gradient(from 2deg,#b0925644 0 .55deg,transparent .6deg 15deg),radial-gradient(#294451,#10191f);
+  box-shadow:0 12px 38px #000b,0 0 0 4px #181613,0 0 0 5px #ad8954,inset 0 0 25px #000c;
+}
+.alea-arcane-wheel::backdrop{background:#050a121c}
+.alea-arcane-wheel button {
+  position:absolute;display:flex;flex-direction:column;justify-content:center;align-items:center;
+  box-sizing:border-box;transform:translate(-50%,-50%);margin:0;padding:2px;gap:3px;
+  min-width:0;min-height:0;width:25%;height:20%;border-radius:48%;border:1px solid #9c8050;
+  background:radial-gradient(ellipse at 50% 20%,#2d434c,#10191f 85%);color:#fff0d2;
+  font:600 13px/1.05 Georgia,serif;text-align:center;text-transform:none;letter-spacing:normal;white-space:normal;
+  box-shadow:inset 0 0 0 3px #10181c,0 2px 6px #000b;cursor:pointer;
+}
+.alea-arcane-wheel button:is(:hover,:focus-visible){
+  color:#fff9dd;border-color:#ffe8a6;background:radial-gradient(#435e64,#172633);
+  box-shadow:inset 0 0 0 2px #122630,0 0 12px #fbcb70ad;outline:1px solid #ffe4a0;outline-offset:2px;
+}
+.alea-arcane-wheel .arcane-hub{left:50%;top:50%;width:40%;height:38%;padding:0 12px;border-radius:50%;gap:6px;background:radial-gradient(#22353e,#10191e)}
+.alea-arcane-wheel strong{font:600 15px/1.1 Georgia,serif;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+.alea-arcane-wheel small{color:#e6c286;font:12px/1.1 Georgia,serif}
+.alea-arcane-wheel :is(img,svg){display:block;width:26px;height:26px;object-fit:contain;pointer-events:none}
+.alea-arcane-wheel svg{background:none;fill:none;stroke:#f6d99f;stroke-width:1.55;stroke-linecap:round;stroke-linejoin:round}
+.alea-arcane-wheel.compact[open]{display:flex;flex-wrap:wrap;justify-content:center;inset:0;margin:auto;gap:6px;width:min(330px,94vw);max-height:90vh;overflow:auto;padding:8px;border-radius:14px;background:#17242c}
+.alea-arcane-wheel.compact button{position:static;transform:none;width:45%;height:60px;border-radius:7px}
+.alea-arcane-wheel.compact .arcane-hub{width:100%;height:auto;padding:9px}

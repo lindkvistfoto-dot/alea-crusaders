@@ -1,3 +1,4 @@
+import {battleChoices} from './arcane-battle.js';
 import {doublePick,feedback} from './desktop-picking.js';
 
 const tokenSelector='.combat-token-group[data-token-id]';
@@ -59,7 +60,7 @@ function dragGuide(actor){
   };
 }
 
-export function battlePicking(host,context,surface,inspect){
+export function battlePicking(host,context,surface,inspect,focus,center){
   const events=new AbortController(),options={capture:true,signal:events.signal};
   const ui=feedback(document),pair=doublePick();
   let alt,drag,guide,over=false;
@@ -94,10 +95,7 @@ export function battlePicking(host,context,surface,inspect){
   on(host,'pointerdown',e=>{
     if(e.pointerType!=='mouse'||!inside(e))return;
     ui.hide();alt=null;
-    if(e.button!==0){
-      if(e.button===2&&e.target.closest('.combat-token-group.movement-planning')&&!context.desktopMenu?.canOrbit())stop(e);
-      return;
-    }
+    if(e.button!==0)return;
     if(e.altKey){
       stop(e);pair(null);combatMovementLastClick=null;
       alt={x:e.clientX,y:e.clientY,id:e.pointerId};
@@ -200,4 +198,11 @@ export function battlePicking(host,context,surface,inspect){
   on(host,'lostpointercapture',e=>{if(drag?.pointerId===e.pointerId)abort();});
   on(window,'blur',abort);
   on(window,'pagehide',()=>{abort();events.abort();});
+  return e=>{
+    if(!inside(e)||e.target.closest('[role="button"]'))return;
+    ui.hide();pair(null);
+    const map=surface(),id=!e.altKey&&e.target.closest(tokenSelector)?.dataset.tokenId;
+    const hit=under(e),point=combatSvgPoint(e,map);
+    return ()=>battleChoices({host,context,map,id,hit,point,ui,focus,center,e});
+  };
 }

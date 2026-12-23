@@ -1,3 +1,4 @@
+import {arcaneMenu} from './arcane-menu.js';
 import {moveGround} from './shared-ground.js';
 
 const presets=['map','fight','low','duel','portrait'];
@@ -9,10 +10,10 @@ function consume(e){e.preventDefault();e.stopImmediatePropagation();}
 
 // One installation per map lifetime. Both the embedded battle and the
 // adventure send screen coordinates to their own ground projection.
-export function desktopCamera(host,{surface,active,menu,context,focus,reset,move,projection}){
+export function desktopCamera(host,{surface,active,menu,context,focus,reset,move,projection,actions}){
   const doc=host.ownerDocument,win=doc.defaultView;
   const abort=new AbortController(),options={capture:true,signal:abort.signal};
-  const held=new Map();
+  const held=new Map(),wheel=arcaneMenu(doc);
   let over=false,drag,frame,last,previousMiddle,fast=false,blockMenu=false;
   // Before the first click the top document still owns keyboard focus.
   // Never steal focus from a form, or leave listeners on a discarded frame.
@@ -49,9 +50,9 @@ export function desktopCamera(host,{surface,active,menu,context,focus,reset,move
     if(e.pointerType!=='mouse'||(e.buttons&1)||!available()||!inside(e))return;
     blockMenu=false;
     if(e.button!==1&&e.button!==2)return;
-    if(e.button===2&&!menu.canOrbit())return;
+    if(e.button===2&&!actions&&!menu.canOrbit())return;
     consume(e);
-    drag={id:e.pointerId,button:e.button,at:point(e),moved:false};
+    drag={id:e.pointerId,button:e.button,at:point(e),moved:false,start:e};
     host.setPointerCapture(e.pointerId);
   });
   on(host,'pointermove',e=>{
@@ -70,14 +71,23 @@ export function desktopCamera(host,{surface,active,menu,context,focus,reset,move
     if(!drag||drag.id!==e.pointerId)return;
     consume(e);
     const tap=drag.button===1&&!drag.moved&&available();
+    const start=drag.start;
+    const open=actions&&drag.button===2&&!drag.moved&&available()&&
+      Math.hypot(start.clientX-e.clientX,start.clientY-e.clientY)<=5;
     release();
+    if(open){
+      clear();blockMenu=true;
+      const build=actions(start);
+      if(build)wheel.open(point(start),build);
+      return;
+    }
     if(tap&&previousMiddle&&e.timeStamp-previousMiddle.time<350&&
        Math.hypot(e.clientX-previousMiddle.x,e.clientY-previousMiddle.y)<6){
       previousMiddle=null;home();
     }else previousMiddle=tap?{...point(e),time:e.timeStamp}:null;
   });
   on(host,'contextmenu',e=>{
-    if(e.button===2&&(blockMenu||drag?.button===2||inside(e)&&available()&&menu.canOrbit()))consume(e);
+    if(e.button===2&&(blockMenu||drag?.button===2||inside(e)&&available()&&(actions||menu.canOrbit())))consume(e);
   });
   on(host,'auxclick',e=>{if(e.button===1&&available()&&(inside(e)||e.target===host))consume(e);});
   for(const type of ['pointercancel','lostpointercapture'])on(host,type,e=>{
@@ -134,5 +144,5 @@ export function desktopCamera(host,{surface,active,menu,context,focus,reset,move
   }
   on(doc,'visibilitychange',clear);
   on(host,'pointerleave',()=>{over=false;if(!drag)clear();});
-  return ()=>{clear();abort.abort();};
+  return ()=>{wheel.close();clear();abort.abort();};
 }

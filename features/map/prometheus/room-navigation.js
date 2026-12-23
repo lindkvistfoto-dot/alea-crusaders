@@ -14,7 +14,7 @@ export function roomNavigation(viewport,v,menu,current,center){
   const detach=menu&&desktopCamera(viewport,{
     menu,context,reset:center,surface:()=>viewport,
     active:()=>current()&&v.ready&&!v.encounter&&!v.overview&&!v.objects?.active&&!mapPointers.size,
-    focus:key=>v.focusCamera(key),
+    focus:key=>v.focusCamera(key),actions:e=>v.picking?.actions(e),
     projection:()=>v.layer?.prometheusProjection
   });
   function projection(e){
