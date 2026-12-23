@@ -6,8 +6,10 @@ const read=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
 const app=read('legacy/app.js');
 const css=read('features/character/current-equipment-gandalf.css');
 const artCss=read('features/equipment/art.css');
-const selection=app.slice(app.indexOf('function clearTwoHandIfNeeded(){'),app.indexOf('/* v0.35.09 — Food & provisions',app.indexOf('function clearTwoHandIfNeeded(){')));
-const render=app.slice(app.indexOf('function renderCurrentEquipment(){'),app.indexOf('function openCurrentEquipment(){'));
+const roles=read('features/character/arm-roles.js')+'\n'+
+ app.slice(app.indexOf('function equipmentSwordSlot('),app.indexOf('function setMax('))+'\n';
+const selection=roles+app.slice(app.indexOf('function clearTwoHandIfNeeded(){'),app.indexOf('/* v0.35.09 — Food & provisions',app.indexOf('function clearTwoHandIfNeeded(){')));
+const render=roles+app.slice(app.indexOf('function renderCurrentEquipment(){'),app.indexOf('function openCurrentEquipment(){'));
 const twohand=app.slice(app.indexOf('function twoHandDisplayProfile(item){'),app.indexOf('function showCurrentEquipmentProjectileInfo(){'));
 
 function fixture(hands=2){
@@ -78,13 +80,17 @@ describe('Sammanhängande tvåhandsruta',()=>{
   expect(el.innerHTML).not.toContain('<twohand/>');
   expect(el.innerHTML).toContain('<leftHand/>');
   expect(el.innerHTML).toContain('<rightHand/>');
+  expect(el.innerHTML).toContain('<leftHand/><rightHand/>');
+  current.derived={Svärdshand:'Höger'};
+  runInNewContext('renderCurrentEquipment();',ctx);
+  expect(el.innerHTML).toContain('<rightHand/><leftHand/>');
  });
  it('renders a weapon image in the middle and the item name below the continuous frame',()=>{
   const ctx={window:{aleaEquipmentArt:{imageTag:()=>'<img class="gandalf-equip-art">'}},
    ruleWeaponForItem:()=>({image_path:'weapon/example.webp'}),
    escAttr:x=>String(x)};
   runInNewContext(twohand,ctx);
-  const html=ctx.gandalfTwoHandSlotHtml({name:'Stav'});
+  const html=ctx.gandalfTwoHandSlotHtml({name:'Stav'},'leftHand');
   expect(html).toContain('gandalf-equip-twohand');
   expect(html).toContain('<span class="gandalf-equip-face" data-twohand-profile="staff" style="');
   expect(html).toContain('><img class="gandalf-equip-art"></span>');
@@ -92,8 +98,9 @@ describe('Sammanhängande tvåhandsruta',()=>{
   expect(html).toContain('--twohand-scale:1.58');
   expect(html).toContain('<span class="gandalf-equip-label"><b>Stav</b><small>Båda händerna</small></span>');
   expect(html).toContain("openCurrentEquipmentPicker('leftHand')");
+  expect(ctx.gandalfTwoHandSlotHtml({name:'Stav'},'rightHand')).toContain("openCurrentEquipmentPicker('rightHand')");
   ctx.window.aleaEquipmentArt.imageTag=()=> '';
-  expect(ctx.gandalfTwoHandSlotHtml({name:'Stav'})).toContain('gandalf-equip-value');
+  expect(ctx.gandalfTwoHandSlotHtml({name:'Stav'},'leftHand')).toContain('gandalf-equip-value');
  });
  it('classifies master-register weapon types with crossbow ahead of bow and polearm ahead of axe',()=>{
   let rule={};
@@ -137,7 +144,7 @@ describe('Sammanhängande tvåhandsruta',()=>{
   const before=JSON.stringify(rule);
   ctx.twoHandDisplayProfile({name:'Trästav'});
   expect(JSON.stringify(rule)).toBe(before);
-  expect(app).toContain("currentEquipSlotHtml('leftHand')+currentEquipSlotHtml('rightHand')");
+  expect(app).toContain("currentEquipSlotHtml(main)+currentEquipSlotHtml(other)");
   expect(app).toContain("Number(left.hands)===2&&equipRefEquals(left,right)");
  });
  it('uses a real continuous tall frame, not two stacked square backgrounds',()=>{
@@ -150,6 +157,6 @@ describe('Sammanhängande tvåhandsruta',()=>{
   expect(css).not.toContain('.gandalf-equip-twohand .gandalf-equip-face::after');
   expect(css).not.toContain('background-size:100% 50%,100% 50%');
   expect(artCss).toContain('.gandalf-equip-twohand .gandalf-equip-art');
-  expect(css).toContain('.gandalf-equip-projectiles{top:53%');
+  expect(css).toContain('.gandalf-equip-twohand + .gandalf-equip-projectiles{top:53%');
  });
 });

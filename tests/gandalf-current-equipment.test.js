@@ -34,8 +34,10 @@ describe('Gandalf – aktuell utrustning',()=>{
  });
  it('retains equipment pickers and existing single/two handed mechanics',()=>{
    expect(app).toContain("onclick=\"openCurrentEquipmentPicker(");
-   expect(app).toContain("currentEquipSlotHtml('leftHand')+currentEquipSlotHtml('rightHand')");
-   expect(app).toContain("gandalfTwoHandSlotHtml(leftItem)");
+   expect(css).toContain('[data-sword-slot="rightHand"] .gandalf-equip-rightHand{top:1%}');
+   expect(css).toContain('[data-sword-slot="rightHand"] .gandalf-equip-leftHand{top:30%}');
+   expect(app).toContain("currentEquipSlotHtml(main)+currentEquipSlotHtml(other)");
+   expect(app).toContain("gandalfTwoHandSlotHtml(leftItem,main)");
    expect(app).toContain("Number(left.hands)===2&&equipRefEquals(left,right)");
    expect(app).toContain("if(g.hands===2){eq.leftHand={...ref};eq.rightHand={...ref}}");
    expect(css).toContain('.gandalf-equip-twohand');
@@ -61,8 +63,8 @@ describe('Gandalf – aktuell utrustning',()=>{
    expect(css).toContain('inset:1% 25% 1% 25%');
    expect(css).toContain('justify-content:center');
    expect(css).toContain('.gandalf-equip-leftHand{top:1%;right:1%;left:auto;width:23%}');
-   expect(css).toContain('.gandalf-equip-rightHand{top:27%;right:1%;left:auto;width:23%}');
-   expect(css).toContain('.gandalf-equip-projectiles{top:53%;right:1%;left:auto;width:23%}');
+   expect(css).toContain('.gandalf-equip-rightHand{top:30%;right:1%;left:auto;width:23%}');
+   expect(css).toContain('.gandalf-equip-projectiles{top:59%;right:1%;left:auto;width:23%}');
    expect(css).toContain('.gandalf-equip-twohand{top:1%;right:1%;left:auto;width:23%;height:46%;gap:2px}');
    expect(css).toContain('background-image:url("./assets/alea-frame-tall-transparent.png")');
    expect(css).not.toContain('.gandalf-equip-twohand .gandalf-equip-face::after');
