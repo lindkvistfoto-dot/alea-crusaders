@@ -1,3 +1,4 @@
+import {desktopCamera} from './prometheus/desktop-camera.js';
 import {sharedGround,moveGround} from './prometheus/shared-ground.js';
 import {adventureTacticalReadability} from './adventure-tactical-readability.js';
 
@@ -132,4 +133,56 @@ export function connectEncounterCamera(context) {
   if(cameraDock)resize.observe(cameraDock);
   window.addEventListener('pagehide',()=>resize.disconnect(),{once:true});
   return layout;
+}
+
+// A separate scene owns its viewBox. A shared room instead uses the parent
+// map transform, including the frame offset and the adventure zoom bounds.
+export function connectDesktopBattle(context){
+  const host=document.getElementById('combatBody');
+  const surface=()=>host.querySelector('.combat-map-svg');
+  function focus(key){
+    const map=surface(),box=map.viewBox.baseVal;
+    const target=key==='Space'?activeCombat?.active_actor_id:combatSelectedTargetId;
+    const points=[];
+    for(const node of map.querySelectorAll('.combat-token-group[data-token-id]')){
+      const actor=combatants.find(a=>a.id===node.dataset.tokenId);
+      if(!combatIndicatorActorVisible(actor,context.gm))continue;
+      if(key==='KeyG'?actor.side!=='heroes':actor.id!==target)continue;
+      const data=node.querySelector('[data-icarus]')?.dataset;
+      if(data&&Number.isFinite(+data.x + +data.y))points.push([+data.x,+data.y]);
+    }
+    if(!points.length)return;
+    const mid=i=>{
+      const values=points.map(p=>p[i]);
+      return (Math.min(...values)+Math.max(...values))/2;
+    };
+    const dx=box.x+box.width/2-mid(0),dy=box.y+box.height/2-mid(1);
+    if(context.camera){
+      const {scale}=context.camera();
+      context.pan(dx*scale,dy*scale);
+    }else{
+      combatMapPreset=null;
+      combatMapView.x-=dx;combatMapView.y-=dy;
+      combatMapApplyView();
+    }
+  }
+  function separate(map,a,b,factor){
+    if(map.prometheusProjection||factor!==1){
+      combatMapZoomAt(b.x,b.y,combatMapView.zoom*factor,a.x,a.y);
+    }else{
+      const box=map.viewBox.baseVal;
+      const scale=Math.min(map.clientWidth/box.width,map.clientHeight/box.height);
+      if(!scale)return;
+      combatMapPreset=null;
+      combatMapView.x-=(b.x-a.x)/scale;combatMapView.y-=(b.y-a.y)/scale;
+      combatMapApplyView();
+    }
+  }
+  const detach=desktopCamera(host,{
+    surface,context,menu:context.desktopMenu,focus,reset:()=>combatMapResetView(),
+    active:()=>context.active&&!combatMovementDrag&&!window.frameElement?.inert&&
+      !document.documentElement.classList.contains('adventure-encounter-report'),
+    move:context.camera?null:separate
+  });
+  window.addEventListener('pagehide',detach,{once:true});
 }

@@ -420,6 +420,15 @@ function sync(map) {
   view={map,campaign,gm,layer,pieces,lights,hexLayer,hex:{prefs:{...defaults},round:0,epoch:0,budgets:{}},session:undefined,rows:[],open:false,ready:false,version:0,category:'character',hidden:true,prepared:new Set()};
   const v=view;
   v.selectFigure=id=>selectPiece(v,id);
+  v.focusCamera=key=>{
+    if(key==='KeyG')return zoomTo('group');
+    const row=v.rows.find(r=>r.id===v.selected);
+    const grid=figureGrid(v);
+    if(!row||!grid)return;
+    const [x,y]=hexCenter(grid,row.q,row.r);
+    mapView.fitted=false;mapView.x=-x*mapView.scale;mapView.y=-y*mapView.scale;
+    applyMapTransform();
+  };
   if(figureMenu){
     v.roomDisplay=roomDisplay(v,{menu:figureMenu,viewport,grid:()=>figureGrid(v),
       current:()=>view===v&&v.gm===adventureCanManage()&&v.campaign===centralCampaignId&&!page.classList.contains('hidden'),

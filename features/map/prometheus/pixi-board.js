@@ -295,7 +295,7 @@ export function pixiBoard({view,mode,loadout,soloKit,magic,clock,meter,onFallbac
       const camera=items.length||!['duel','portrait'].includes(mode)?mode:'map';
       const rect=transition.frame(framing(map,anchors,profile,cameraMode(camera,profile),
         cue?.row?.combatant_id||s.focus||s.fight.active_actor_id,cue?.victim,s.yaw,
-        {scale:s.filmScale,limit:scene.limit})||viewport(anchors,profile,scene.limit),now,s.planning||!s.motion);
+        {pitch:s.pitch,scale:s.filmScale,limit:scene.limit})||viewport(anchors,profile,scene.limit),now,s.planning||!s.motion);
       rect.room=room;
       rect.projectGround=s.root?.prometheusGround;
       rect.film=profile.shadows==='ultra'&&!rect.projectGround;
