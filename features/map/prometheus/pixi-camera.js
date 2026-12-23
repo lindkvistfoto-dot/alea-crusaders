@@ -21,6 +21,7 @@ export function framing(map,items,profile,mode,focus,opponent,rotation=0,output)
   // pointer ray all consume the same camera basis as the character pass.
   let span=ch/(scale*r)*(ortho?1:.91),yaw=Number.isFinite(rotation)?rotation:0;
   let tilt=ortho?80:mode==='low'?35:43;
+  if(!near&&Number.isFinite(output?.pitch))tilt=Math.min(90,Math.max(20,output.pitch));
   if(ortho)mid=0;
   if(near){
     const tall=a.model==='grave'||!face&&b?.model==='grave';

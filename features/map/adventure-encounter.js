@@ -26,7 +26,7 @@ import {syncFire} from './salamander-fire.js';
 import {elementalRounds,firstTurns,expiring,playDepartures} from './elemental-rounds.js';
 import {arrivalMs,trackArrivals} from './salamander-arrival.js';
 import {fireGrade,firePose,encounterLights} from './salamander.js';
-import {connectEncounterCamera} from './adventure-encounter-camera.js';
+import {connectEncounterCamera,connectDesktopBattle} from './adventure-encounter-camera.js';
 import {adventureTacticalReadability} from './adventure-tactical-readability.js';
 import {figureTravel,landFigure} from './living-hex.js';
 import {encounterPartyPreflight} from './adventure-encounter-party.js';
@@ -462,6 +462,8 @@ window.aleaAdventureEncounterContext=child=>{
     get actorHexes(){return view.hex?.prefs?.actors;},
     get figureMode(){return figureMenu?.mode;},
     get figureCamera(){return figureMenu?.camera;},
+    get desktopMenu(){return figureMenu;},
+    get figurePitch(){return figureMenu?.pitch;},
     get figureYaw(){return figureMenu?.yaw;},
     get filmScale(){return figureMenu?.filmScale;},
     get timeOfDay(){
@@ -629,7 +631,7 @@ export async function enterEmbeddedEncounter(){
            activeCombat.campaign_id!==centralCampaignId||window.ALEA_SUPABASE_CONFIG?.name!=='development')return null;
         const presented=context.presented&&!document.hidden&&context.motion!==0&&!reduced();
         return {room:architecture,roomRadius:combatRuntimeGeometry()?.size,acquireRoom:context.acquireRoom,
-          camera:context.figureCamera,yaw:context.figureYaw,filmScale:context.filmScale,timeOfDay:context.timeOfDay,focus:combatSelectedTargetId,fight:activeCombat,actors:combatants,actions:combatActions,viewer:user+'/'+Boolean(context.gm),
+          camera:context.figureCamera,yaw:context.figureYaw,pitch:context.figurePitch,filmScale:context.filmScale,timeOfDay:context.timeOfDay,focus:combatSelectedTargetId,fight:activeCombat,actors:combatants,actions:combatActions,viewer:user+'/'+Boolean(context.gm),
           evalinKit:c=>evalinKit(combatAttackProfile(c),combatAvailableWeapons(c),combatWeaponKey),
           visibleFire:id=>fire.some(light=>light.id==='summon:'+id),
           defeatedArt:typeof combatDefeatedArtUrl==='string'?combatDefeatedArtUrl:null,
@@ -1666,6 +1668,7 @@ export async function enterEmbeddedEncounter(){
       await context.refresh();
     }
   };
+  if(context.desktopMenu)connectDesktopBattle(context);
   const layout=context.camera?connectEncounterCamera(context):()=>{
     const page=document.getElementById('combatPage');
     if(!page.classList.contains('hidden'))context.height(Math.ceil(page.getBoundingClientRect().height));

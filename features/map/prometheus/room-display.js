@@ -13,7 +13,7 @@ import {createRoomSource} from './room-source.js';
 export function roomDisplay(v,{menu,viewport,grid,areas,day,center,current,stage=roomStage()}){
   const read=createRoomSource(),surface=roomSurface(v,viewport);
   const transition=cameraTransition(),meter=frameMeter();
-  const navigation=roomNavigation(viewport,v);
+  const navigation=roomNavigation(viewport,v,menu,current,center);
   const motion=matchMedia('(prefers-reduced-motion: reduce)');
   const room=(sections,geometry)=>read({map:v.map,gm:v.gm,config:v.config,
     areas:areas(),lamps:window.aleaKartakademin?.roomLights?.(v.map.id),objects:v.objects?.roomObjects?.(),sections,grid:geometry,active:current()});
@@ -85,7 +85,7 @@ export function roomDisplay(v,{menu,viewport,grid,areas,day,center,current,stage
       if(!scene)return;
       const anchors=items.length?items:[{r:gridNow.size,x:0,y:0}];
       const camera=items.length||!['portrait','duel'].includes(menu.camera)?cameraMode(menu.camera):'map';
-      const target=framing(v.layer,anchors,profile,camera,v.selected,null,menu.yaw,{scale:menu.filmScale,limit:scene.limit});
+      const target=framing(v.layer,anchors,profile,camera,v.selected,null,menu.yaw,{pitch:menu.pitch,scale:menu.filmScale,limit:scene.limit});
       if(!target){surface.clear();return schedule(160);}
       const rect=transition.frame(target,now);
       rect.room=structure;rect.timeOfDay=day();
