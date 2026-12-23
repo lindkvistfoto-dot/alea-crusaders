@@ -2953,14 +2953,12 @@ function combatItemSpellSources(combatant){
  const profile=combatAttackProfile(combatant);
  // Read CURRENT owned items if loaded; retain combat snapshot as fallback.
  const day=typeof campaignDayState!=='undefined'?Number(campaignDayState?.day_number)||null:null;
- return projection.list(profile,Array.isArray(ruleSpells)?ruleSpells:[],day)
+ return projection.list(profile,combatSpellRegistry(),day)
 }
 function combatSpellOptions(combatant){
- const registry=Array.isArray(ruleSpells)?ruleSpells:[];
  const spells=Array.isArray(combatant?.state?.attack_profile?.spells)?combatant.state.attack_profile.spells:[];
  const learned=spells.map(spell=>{
-  const rule=registry.find(row=>(spell?.rule_id&&String(row.id)===String(spell.rule_id))||
-   String(row.name||'').localeCompare(String(spell?.name||''),'sv',{sensitivity:'base'})===0);
+  const rule=combatLearnedSpellRule(spell);
   return rule?{...rule,...spell,rule_id:rule.id,
    image_path:rule.image_path||null,image_focus_x:rule.image_focus_x??80,image_focus_y:rule.image_focus_y??78,
    icon_path:rule.icon_path??null,icon_focus_x:rule.icon_focus_x??50,icon_focus_y:rule.icon_focus_y??50,icon_zoom:rule.icon_zoom??120,
@@ -2980,6 +2978,23 @@ function combatSpellOptions(combatant){
   duration_text:entry.rule.duration_text||''
  }));
  return [...learned,...granted]
+}
+function combatSpellRegistry(){
+ if(typeof ruleSpells==='undefined')return [];
+ const registry=Array.isArray(ruleSpells)?ruleSpells:[];
+ return registry
+}
+function combatLearnedSpellRule(spell){
+ return combatSpellRegistry().find(row=>(spell?.rule_id&&String(row.id)===String(spell.rule_id))||
+  String(row.name||'').localeCompare(String(spell?.name||''),'sv',{sensitivity:'base'})===0)
+}
+// The turn row only needs the first usable spell, not the entire illustrated chooser.
+function combatHasTurnMagic(actor){
+ const spells=actor?.state?.attack_profile?.spells;
+ return (Array.isArray(spells)&&spells.some(spell=>{
+  const rule=combatLearnedSpellRule(spell);
+  return rule&&(spell?.name??rule.name)
+ }))||combatItemSpellSources(actor).some(item=>item.ready===true)
 }
 function combatSpellKey(spell){return String(spell?.item_spell?.key||spell?.rule_id||spell?.name||'spell')}
 function combatSpellArtPath(path){
@@ -7606,14 +7621,22 @@ function combatTurnPortraitHtml(combatant){
   (url?'<img src="'+escAttr(url)+'" alt="">':'<b class="combat-turn-portrait-initials" aria-hidden="true">'+escAttr(initials)+'</b>')+
  '</span>'
 }
-function combatTurnActionState(combatant){
+function combatTurnActionState(combatant,action,def){
  if(!combatant)return{key:'none',label:'Ingen handling'};
- if(combatPendingParryOpportunity()||combatPendingAntimagic())return{key:'reaction',label:'Reaktion'};
+ // A defense can still be in flight after the last local option disappears.
+ const result=action?.result;
+ if((result?.awaiting_parry===true&&!result.hit_resolved&&!result.parry_decision)||
+    result?.awaiting_antimagic===true||combatPendingParryOpportunity()||combatPendingAntimagic()){
+  return{key:'reaction',label:'Reaktion'}
+ }
  if(combatIsMovementPlanning(combatant))return{key:'move',label:'Förflyttning'};
- const action=combatChosenAction(combatant),def=combatActionDefinition(action);
  if(def?.type==='attack'||def?.key==='attack')return{key:'attack',label:'Attack'};
- if(def?.key==='spell_cast')return{key:'spell',label:action?.source_data?.spell_prepared?'Magi · '+(action.source_data.spell_name||'förberedd'):'Förbered magi'};
- if(def)return{key:'other',label:'Övriga handlingar'};
+ if(def?.key==='spell_cast'){
+  const label=action.source_data?.spell_prepared?'Magi · '+(action.source_data.spell_name||'förberedd'):'Förbered magi';
+  return{key:'spell',label:action.status==='resolved'?'Magi':label}
+ }
+ if(def?.type==='other')return{key:'other',label:'Övriga handlingar'};
+ if(def)return{key:'none',label:def.automatic?'Förflyttning':def.label};
  return{key:'none',label:'Redo'}
 }
 /* Real master artwork for the active combatant: equipped weapons, shield,
@@ -7831,8 +7854,31 @@ function combatMountToggleHtml(actor){
   '<span class="arcane-mount-drag" role="slider" tabindex="0" aria-label="Vrid mounted-visaren" aria-valuemin="0" aria-valuemax="1" aria-valuenow="'+(mounted?'1':'0')+'" onpointerdown="combatMountPointerStart(event,'+actorId+')" onpointermove="combatMountPointerMove(event)" onpointerup="combatMountPointerEnd(event)" onpointercancel="combatMountPointerEnd(event)" onkeydown="if(event.key===&#39;ArrowUp&#39;||event.key===&#39;Home&#39;){combatSetMountMode('+actorId+',&#39;walk&#39;);event.preventDefault()}else if(event.key===&#39;ArrowDown&#39;||event.key===&#39;End&#39;){combatSetMountMode('+actorId+',&#39;mounted&#39;);event.preventDefault()}"></span>'+
  '</div>';
 }
+function combatTurnSealHtml(seal){
+ if(!seal)return '';
+ const glyph=seal==='done'?'<path d="m3.7 12.5 5.1 5.3L20.2 6" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="3.5"/>':
+  seal==='end'?'<path d="M3 12h17M13 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>':
+  seal==='wait'?'<circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" stroke-width="2.3"/><path d="M12 5.5V12l4 2" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2.25"/>':
+  '<path d="M6.6 10V7.5a5.4 5.4 0 1 1 10.8 0V10" fill="none" stroke="currentColor" stroke-width="2.7"/><path fill="currentColor" fill-rule="evenodd" d="M5 9h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2zm7 3.5a1.8 1.8 0 0 0-1 3.3V19h2v-3.2a1.8 1.8 0 0 0-1-3.3z"/>';
+ return '<span class="combat-turn-seal" aria-hidden="true">'+
+  (seal==='half'?'½':'<svg viewBox="0 0 24 24" focusable="false">'+glyph+'</svg>')+'</span>'
+}
+function combatTurnToolHtml(actor,{key,label,title=label,command,icon,enabled,seal,note,active,chosen,controls='',menu=''}){
+ const mark=seal||(enabled?'':'locked');
+ const hint=note||({done:'Utförd',locked:'Låst',wait:'Inväntar besked',end:'Inga fler handlingar eller steg kvar'})[mark];
+ const describe=text=>escAttr(hint?text+' · '+hint:text);
+ const classes=(active?' active':'')+(chosen?' chosen':'');
+ return '<div class="combat-row-tool combat-turn-action-tool '+key+'-tool"'+(mark?' data-turn-seal="'+mark+'"':'')+
+  (!enabled?' title="'+describe(title)+'"':'')+'>'+
+  '<button type="button" class="combat-row-tool-btn combat-row-'+key+classes+'" title="'+describe(title)+'" aria-label="'+describe(label)+'"'+controls+
+  ' onclick="'+command+'(event,\''+actor.id+'\')"'+(enabled?'':' disabled')+'>'+
+  (icon?'<img class="combat-row-tool-icon" src="'+icon+'" alt="" aria-hidden="true">':'<span class="combat-magic-glyph" aria-hidden="true">✦</span>')+
+  '</button>'+combatTurnSealHtml(mark)+menu+'</div>'
+}
 function combatTurnPanelHtml(){
- const actor=combatActiveActor(),canManage=combatCanManage(),state=combatTurnActionState(actor);
+ const actor=combatActiveActor(),canManage=combatCanManage();
+ const action=combatSpellAttemptThisRound(actor)||combatChosenAction(actor),def=combatActionDefinition(action);
+ const state=combatTurnActionState(actor,action,def);
  const roundCharacter=actor?.source_type==='character'&&typeof chars!=='undefined'?
   (chars||[]).find(c=>String(c._dbId||'')===String(actor.source_id||'')):null;
  const canAdjustRound=!!actor&&(canManage||(!!roundCharacter&&typeof canEditCharacter==='function'&&canEditCharacter(roundCharacter)));
@@ -7855,16 +7901,29 @@ function combatTurnPanelHtml(){
     :'<span>Inväntar aktiv kombatant…</span>')+'</div>'+
   '</div>'
  }
- const defeated=actor.status==='dead';
- const planning=combatIsMovementPlanning(actor);
- const chosenDef=combatActionDefinition(combatChosenAction(actor));
- const attackChosen=chosenDef?.key==='attack',magicChosen=chosenDef?.key==='spell_cast',otherChosen=!!chosenDef&&!attackChosen&&!magicChosen;
- const actionOpen=String(combatActionMenuId||'')===String(actor.id);
- const otherOpen=actionOpen&&combatActionMenuKind==='other',magicOpen=actionOpen&&combatActionMenuKind==='magic';
- const canMove=!defeated&&!combatCannotMove(actor)&&combatCanPlanMovement(actor),canAction=!defeated&&!combatCannotAct(actor)&&combatCanUseActionMenu(actor),canEnd=!defeated&&combatCanEndTurn(actor);
+ const defeated=actor.status==='dead',planning=combatIsMovementPlanning(actor);
+ const attackChosen=def?.type==='attack',magicChosen=def?.type==='spell',otherChosen=def?.type==='other';
+ const otherOpen=String(combatActionMenuId||'')===String(actor.id)&&combatActionMenuKind==='other';
+ const waiting=state.key==='reaction'||['reserved','pending','resolving'].includes(action?.status);
+ const resolved=action?.status==='resolved'&&!waiting;
+ const actionSeal=chosen=>!chosen?'':waiting?'wait':resolved?'done':'';
+ const casting=magicChosen&&action.status==='planned'&&action.source_data?.casting_spell;
+ const prepared=magicChosen&&action.status==='planned'&&action.source_data?.spell_prepared;
+ const canAction=!defeated&&!waiting&&combatCanUseActionMenu(actor);
  const canOtherAction=canAction&&!combatShieldReactionUsed(actor);
+ const canMagic=canOtherAction&&(casting||prepared||combatHasTurnMagic(actor));
+ const canEnd=!defeated&&combatCanEndTurn(actor);
  const moveTitle=planning?((Number(combatMovementPlan?.cost)||0)>0?'Lås förflyttning':'Avbryt förflyttning'):'Planera förflyttning';
  const maximum=combatMovementMaximum(actor),remaining=combatMovementBudget(actor),spent=Math.max(0,maximum-remaining);
+ // The meter shows raw movement. The map can stop at half after an action,
+ // while an automatic move_full row can exist before the last step.
+ const allowance=combatMovementAllowance(actor),half=combatHalfMoveLimit(actor);
+ const canMove=!defeated&&!waiting&&combatCanPlanMovement(actor)&&(planning||allowance>0);
+ const moveDone=spent>0&&(remaining===0||(resolved&&allowance===0));
+ const moveSeal=moveDone?'done':half>0&&spent>=half?'half':'';
+ const moveNote=moveDone?(remaining===0?'Hel förflyttning klar':'Halv förflyttning klar · inga fler steg kvar'):
+  moveSeal==='half'?'Halv förflyttning klar':'';
+ const suggestEnd=canEnd&&!canMove&&!canAction&&!planning&&!waiting&&action?.status!=='planned';
  const kpCurrent=actor.current_kp==null?'—':actor.current_kp,kpMax=actor.max_kp==null?'—':actor.max_kp;
  const showVitals=canManage||combatPublicVitals(actor);
  const psyCurrent=actor.current_psy==null?'—':actor.current_psy,psyMax=actor.max_psy==null?'—':actor.max_psy;
@@ -7878,11 +7937,21 @@ function combatTurnPanelHtml(){
     '<div><span>PSY</span><b>'+psyCurrent+'/'+psyMax+'</b><div class="combat-vital-meter"><i class="combat-vital-fill psy" style="width:'+combatTurnVitalPercent(psyCurrent,psyMax)+'%"></i></div></div>':'')+
    '</div>'+
    '<div class="combat-turn-actions">'+
-    '<div class="combat-row-tool combat-turn-action-tool move-tool"><button type="button" class="combat-row-tool-btn combat-row-move'+(state.key==='move'?' active':'')+'" title="'+moveTitle+'" aria-label="'+moveTitle+'" onclick="combatMovementButton(event,\''+actor.id+'\')" '+(!canMove?'disabled':'')+'><img class="combat-row-tool-icon" src="./assets/combat-actions/movement.svg?v=0.33.79" alt="" aria-hidden="true"></button></div>'+
-    '<div class="combat-row-tool combat-turn-action-tool attack-tool"><button type="button" class="combat-row-tool-btn combat-row-attack'+(state.key==='attack'?' active':'')+(attackChosen?' chosen':'')+'" title="Attack" aria-label="Attack" onclick="combatAttackButton(event,\''+actor.id+'\')" '+(!canAction?'disabled':'')+'><img class="combat-row-tool-icon" src="./assets/combat-actions/attack.svg?v=0.33.79" alt="" aria-hidden="true"></button>'+combatRowAttackMenuHtml(actor)+'</div>'+
-    '<div class="combat-row-tool combat-turn-action-tool magic-tool"><button type="button" class="combat-row-tool-btn combat-row-magic'+(state.key==='spell'?' active':'')+(magicChosen?' chosen':'')+'" title="'+(combatChosenAction(actor)?.source_data?.spell_prepared?'Slunga besvärjelse':'Förbered besvärjelse')+'" aria-label="Magi" aria-controls="combatActionPanel" aria-expanded="'+(magicChosen?'true':'false')+'" onclick="combatMagicButton(event,\''+actor.id+'\')" '+(!canOtherAction?'disabled':'')+'><span class="combat-magic-glyph" aria-hidden="true">✦</span></button></div>'+
-    '<div class="combat-row-tool combat-turn-action-tool action-tool"><button type="button" class="combat-row-tool-btn combat-row-action'+(state.key==='other'||otherOpen?' active':'')+(otherChosen?' chosen':'')+'" title="Andra handlingar" aria-label="Andra handlingar" aria-controls="combatActionPanel" aria-expanded="'+(otherOpen||otherChosen?'true':'false')+'" onclick="toggleCombatOtherActionsMenu(event,\''+actor.id+'\')" '+(!canOtherAction?'disabled':'')+'><img class="combat-row-tool-icon" src="./assets/combat-actions/other-actions.svg?v=0.33.79" alt="" aria-hidden="true"></button></div>'+
-    '<div class="combat-row-tool combat-turn-action-tool end-tool"><button type="button" class="combat-row-tool-btn combat-row-end" title="Avsluta drag" aria-label="Avsluta drag" onclick="endCombatTurn(event,\''+actor.id+'\')" '+(!canEnd?'disabled':'')+'><img class="combat-row-tool-icon" src="./assets/combat-actions/end-round.svg?v=0.33.79" alt="" aria-hidden="true"></button></div>'+
+    combatTurnToolHtml(actor,{key:'move',label:moveTitle,command:'combatMovementButton',
+     icon:'./assets/combat-actions/movement.svg?v=0.33.79',enabled:canMove,active:planning,seal:moveSeal,note:moveNote})+
+    combatTurnToolHtml(actor,{key:'attack',label:'Attack',command:'combatAttackButton',
+     icon:'./assets/combat-actions/attack.svg?v=0.33.79',enabled:canAction&&!casting,active:state.key==='attack',
+     chosen:attackChosen,seal:actionSeal(attackChosen),menu:combatRowAttackMenuHtml(actor)})+
+    combatTurnToolHtml(actor,{key:'magic',label:'Magi',title:!canMagic?'Magi':prepared?'Slunga besvärjelse':'Förbered besvärjelse',
+     command:'combatMagicButton',enabled:canMagic,active:state.key==='spell',chosen:magicChosen,seal:actionSeal(magicChosen),
+     note:canOtherAction&&!canMagic?'Inga tillgängliga besvärjelser':'',
+     controls:' aria-controls="combatActionPanel" aria-expanded="'+(magicChosen?'true':'false')+'"'})+
+    combatTurnToolHtml(actor,{key:'action',label:'Andra handlingar',command:'toggleCombatOtherActionsMenu',
+     icon:'./assets/combat-actions/other-actions.svg?v=0.33.79',enabled:canOtherAction&&!casting,active:state.key==='other'||otherOpen,
+     chosen:otherChosen,seal:actionSeal(otherChosen),
+     controls:' aria-controls="combatActionPanel" aria-expanded="'+(otherOpen||otherChosen?'true':'false')+'"'})+
+    combatTurnToolHtml(actor,{key:'end',label:'Avsluta drag',command:'endCombatTurn',
+     icon:'./assets/combat-actions/end-round.svg?v=0.33.79',enabled:canEnd,seal:suggestEnd?'end':''})+
    '</div>'+
   '</div>'+
   '<div class="combat-turn-stats">'+combatTurnEquipmentHtml(actor)+'</div>'+
