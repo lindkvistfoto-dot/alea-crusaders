@@ -2,6 +2,7 @@ import {battlePicking} from './prometheus/battle-picking.js';
 import {desktopCamera} from './prometheus/desktop-camera.js';
 import {sharedGround,moveGround} from './prometheus/shared-ground.js';
 import {adventureTacticalReadability} from './adventure-tactical-readability.js';
+import {connectOlympusBattle} from './olympus/battle.js';
 
 // The adventure page owns the painted surface, projection and camera. The
 // embedded document draws interactive tactical SVG in the same coordinates.
@@ -141,7 +142,8 @@ export function connectEncounterCamera(context) {
 export function connectDesktopBattle(context){
   const host=document.getElementById('combatBody');
   const surface=()=>host.querySelector('.combat-map-svg');
-  function focus(key,inspect){
+  connectOlympusBattle(context,host,surface,id=>focus('KeyC',id,false));
+  function focus(key,inspect,zoom=true){
     const map=surface(),box=map.viewBox.baseVal;
     const target=inspect??(key==='Space'?activeCombat?.active_actor_id:combatSelectedTargetId);
     const points=[];
@@ -157,7 +159,7 @@ export function connectDesktopBattle(context){
       const values=points.map(p=>p[i]);
       return (Math.min(...values)+Math.max(...values))/2;
     };
-    if(inspect){
+    if(inspect&&zoom){
       if(context.camera){
         const {width,height,scale}=context.camera();
         const pitch=combatRuntimeGeometry()?.xPitch;

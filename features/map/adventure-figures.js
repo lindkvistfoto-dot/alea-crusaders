@@ -8,6 +8,8 @@ import {figureMenu,currentEncounter,startEncounter,startPreparedEncounter,separa
 import {readPanelTurn,renderAdventurePanels} from './adventure-panels.js';
 import {campaignEncounterQuery,desktopMapModes,isGatheredBattle} from './adventure-mode-status.js';
 import {createObjectEditor} from './object-library.js';
+import {bindOlympus} from './olympus/map.js';
+import {olympusBattle} from './adventure-encounter.js';
 import './adventure-figures.css';
 import './terrain-shimmer.css';
 import {adventureOverviewMarker} from './adventure-overview-marker.js';
@@ -265,7 +267,7 @@ function renderModes(v) {
   const modes=desktop ? desktopMapModes({maps:campaignMaps.filter(m=>v?.gm || m.player_visible),campaign:centralCampaignId,
     explorationId:campaignActiveMapId,session:v?.session,rows:v?.modeEncounters,local}) : null;
   const battleHere=Boolean(v?.encounter || v?.hex.round);
-  for(const button of modeSwitch.querySelectorAll('button')){
+  for(const button of modeSwitch.querySelectorAll('button[data-mode]')){
     const battle=button.dataset.mode==='battle',selected=battle===battleHere;
     const target=battle ? modes?.battleMap : campaignActiveMapId;
     const alreadyMounted=battle && target===v?.separateBoard?.map.id;
@@ -326,6 +328,7 @@ function renderBoard(v) {
   v?.roomDisplay?.sync();
   renderAdventurePanels(v);
   renderModes(v);
+  v?.olympus?.update();
   const owner=canManageCampaignMaps();
   const context=adventurePlayerPreview?'Spelarvy':v?.map.name||'Karta';
   const scenes=v?.gm&&!v.rows.length?(v.scenes||[]):[];
@@ -402,6 +405,7 @@ function close(resetSetup=true) {
   cancel();
   clearInterval(view?.encounterTimer);
   releaseSeparateBoard(view);
+  view?.olympus?.destroy();
   view?.picking?.destroy();
   view?.roomDisplay?.destroy();
   view?.hexLayer.destroy();view?.objects?.destroy();
@@ -413,6 +417,9 @@ function sync(map) {
   if (!map?.image_url || !centralCampaignId || page.classList.contains('hidden')) { if(view)close(false);else renderBoard(null); return; }
   const gm=adventureCanManage(), campaign=centralCampaignId;
   if (view?.map.id===map.id && view.gm===gm && view.campaign===campaign) { view.map=map;renderBoard(view);return; }
+  // Keep the windows only on a direct switch between maps owned by the
+  // same GM in this campaign. The previous map is scrubbed synchronously.
+  const reuse=gm&&view?.campaign===campaign&&view.olympus?.handoff(supabaseSession?.user?.id);
   close(false);
   const layer=svg('svg',{class:'adventure-figure-layer',width:'100%',height:'100%'});
   const bounds=svg('svg',{width:map.width,height:map.height,overflow:'hidden'});
@@ -443,6 +450,38 @@ function sync(map) {
       },
       inspect:area=>openMapLocationInfoByArea(area.id)
     });
+    const user=supabaseSession?.user?.id;
+    if(gm&&user){
+      v.olympus=bindOlympus({v,user,reuse,anchor:modeSwitch,viewport,menu:figureMenu,sourceField,
+        battle:()=>olympusBattle(v),ready:()=>ready(v),idle:()=>!press&&!drag,
+        authorized:()=>view===v&&v.gm&&user===supabaseSession?.user?.id&&
+          v.map.id===activeCampaignMap?.id&&canReadSources(v.campaign),
+        begin(ticket,point){
+          if(!ticket.valid()||!begin(v,ticket.source.row,point?'native':'armed',point,null))return false;
+          drag.ticket=ticket;
+          ghost.style.opacity='.76';
+          const token=drag;
+          // Start with the fallback immediately, even when the art is cold.
+          if(!token.row.id)void prepare(v,[token.row]).then(()=>{
+            if(drag!==token||!ticket.valid())return;
+            const drawing=tokenArt(token.row,100,'lift');
+            if(drawing)ghost.innerHTML=drawing;
+          }).catch(()=>{});
+          if(!point)viewport.scrollIntoView({block:'nearest',behavior:'instant'});
+          return true;
+        },
+        move(ticket,point){
+          if(drag?.ticket!==ticket)return;
+          drag.point=point;updatePointer();
+        },
+        release(ticket){
+          if(drag?.ticket!==ticket||!ticket.valid())return ticket.cancel();
+          if(drag.search){drag.released=true;return;}
+          void persist();
+        },
+        clear(ticket){if(drag?.ticket===ticket)cancel();}
+      });
+    }
     v.roomDisplay=roomDisplay(v,{menu:figureMenu,viewport,grid:()=>figureGrid(v),
       current:()=>view===v&&v.gm===adventureCanManage()&&v.campaign===centralCampaignId&&!page.classList.contains('hidden'),
       areas:()=>campaignMapAreas,center:()=>resetMapView(),
@@ -634,7 +673,9 @@ function stopPress() {
   press=null;
 }
 function cancel() {
+  const ticket=drag?.ticket;
   stopPress();drag?.v.hexLayer.clear();ghost?.remove();ghost=null;drag=null;
+  ticket?.cancel();
   if(status.querySelector('[data-cancel]'))notice();
 }
 function hexRead(v){
@@ -700,7 +741,7 @@ function begin(v,row,mode,point,pointerId) {
 function updatePointer() {
   if(!drag?.point||!ghost)return;
   const {v,point,row}=drag;
-  if(!ready(v)){cancel();return;}
+  if(!ready(v)||(drag.ticket&&!drag.ticket.valid())){cancel();return;}
   const over=viewport.contains(document.elementFromPoint(point.clientX,point.clientY));
   const at=over?mapPointer(point,v.layer):null;
   const width=over?v.grid.width*mapScreenScale(v.layer).scaleX:54;
@@ -760,6 +801,7 @@ async function change(v,request,optimistic,journey) {
         v.rows=[...v.rows.filter(r=>r.id!==saved.id && !(saved.character_id && r.character_id===saved.character_id)),saved];
       }
       notice();
+      return true;
     }
   } catch(error) {
     if(journey)v.hexLayer.stop(journey.row.id);
@@ -768,18 +810,24 @@ async function change(v,request,optimistic,journey) {
     if(view===v&&v.session===session){v.pending=null;v.busy=false;renderPieces(v);await readRows(v);}
   }
 }
-function persist() {
-  const {v,row,cell,route}=drag;
+async function persist() {
+  const {v,row,cell,route,ticket}=drag;
+  if(ticket&&!ticket.valid()){cancel();return;}
+  if(ticket){drag.ticket=null;ticket.committing();}
+  const saved=await savePlacement(v,row,cell,route);
+  ticket?.complete(saved);
+}
+function savePlacement(v,row,cell,route) {
   if(!cell)v.hexLayer.reject(drag.rejected);
   cancel();if(!cell||!ready(v)||v.objects.blocks([cell.x,cell.y]))return;
   const position={q:cell.q,r:cell.r},headers={Prefer:'return=representation'};
   const record={player_visible:true,...row,...position,id:row.id||crypto.randomUUID()};
   if(v.draftMode){
     const rows=[...v.rows.filter(r=>r.id!==record.id),record];
-    void change(v,()=>saveDraft(v,rows));
+    return change(v,()=>saveDraft(v,rows));
   } else if(row.id){
     const request_id=crypto.randomUUID();
-    void change(v,()=>hexCommand(v,'move',{id:row.id,from:[row.q,row.r],path:route.map(c=>[c.q,c.r]),request_id}),record,{row,path:route});
+    return change(v,()=>hexCommand(v,'move',{id:row.id,from:[row.q,row.r],path:route.map(c=>[c.q,c.r]),request_id}),record,{row,path:route});
   } else {
     const body={...row,...position,campaign_id:v.campaign,session_id:v.session,map_id:v.map.id};
     // Omit id and visibility on hero upsert. A second GM dragging the
@@ -787,7 +835,7 @@ function persist() {
     if(row.character_id){delete body.player_visible;headers.Prefer+=',resolution=merge-duplicates';}
     else body.id=record.id;
     const url=table+'?select=id'+(row.character_id?'&on_conflict=session_id,character_id':'');
-    void change(v,()=>dbJson(url,{method:'POST',headers,body:JSON.stringify(body)}),record);
+    return change(v,()=>dbJson(url,{method:'POST',headers,body:JSON.stringify(body)}),record);
   }
 }
 async function arm(row) {
@@ -1078,7 +1126,9 @@ document.addEventListener('pointerdown',e=>{
   const p=press={v,row,token,id:e.pointerId,point,start:point};
   p.timer=setTimeout(()=>lift(p),170);
 },true);
-document.addEventListener('dragstart',e=>{if(press||drag)e.preventDefault();},true);
+document.addEventListener('dragstart',e=>{
+  if((press||drag)&&!e.target.closest?.('.ol-work [draggable=true]'))e.preventDefault();
+},true);
 document.addEventListener('pointermove',e=>{
   const point={clientX:e.clientX,clientY:e.clientY};
   if(press?.id===e.pointerId){
@@ -1105,15 +1155,21 @@ document.addEventListener('pointerup',e=>{
 document.addEventListener('click',e=>{if(swallowClick){swallowClick=false;e.preventDefault();e.stopImmediatePropagation();}},true);
 document.addEventListener('pointercancel',cancel,true);
 document.addEventListener('lostpointercapture',e=>{if(drag?.pointerId===e.pointerId && e.target===document.documentElement)cancel();},true);
-document.addEventListener('keydown',e=>{if(e.key==='Escape'){view?.picking?.clear();cancel();}});
-window.addEventListener('blur',cancel);
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'){view?.picking?.clear();view?.olympus?.placement.stop();cancel();}
+});
+window.addEventListener('blur',()=>{
+  // The GM can switch windows between choosing a figure and clicking a hex.
+  if(drag?.ticket&&drag.pointerId==null)return;
+  cancel();
+});
 window.addEventListener('scroll',updatePointer,true);
 window.addEventListener('resize',updatePointer);
 new MutationObserver(()=>{if(page.classList.contains('hidden')){adventureRequestedMap=null;close();}}).observe(page,{attributes:true,attributeFilter:['class']});
 function mountRoomObjects(panel,area){
   if(!view?.gm||!adventureCanManage()||view.map.id!==activeCampaignMap?.id)return;
   const host=document.createElement('section');host.className='map-location-section living-room-objects';
-  panel.append(host);view.objects.room(host,area);
+  panel.append(host);view.objects.room(host,area);view.olympusSync?.();
 }
 function entranceHex(event){
  const v=view;

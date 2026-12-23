@@ -224,6 +224,15 @@ export function figureSettings(toolbar,apply,getEngine){
       if(camera.hidden||unavailable||!Object.hasOwn(cameras,id))return false;
       camera.value=id;camera.dispatchEvent(new Event('change'));return true;
     },
+    // Recall a GM view without changing the saved default or renderer.
+    restoreCamera({camera:id,yaw,pitch:tilt}){
+      if(camera.hidden||unavailable||!Object.hasOwn(cameras,id))return;
+      endMeasurement();
+      chosen=camera.value=id;
+      angle=yaw*180/Math.PI;
+      pitch=tilt;
+      updateOrbit();getEngine?.()?.redraw?.();
+    },
     orbit(dx,dy){
       if(!enabled())return;
       if(dy){

@@ -276,6 +276,7 @@ function conceal(entry){
   entry.clearGround?.();
   if(!entry.view.separateBoard)window.aleaKartakademin?.setFire?.(entry.view.map.id,true,null);
   entry.frame.hidden=true;entry.frame.inert=true;
+  entry.view.olympusSync?.();
   work.classList.remove('encounter-active','encounter-on-separate-map','encounter-report');
   work.style.removeProperty('--encounter-height');
 }
@@ -300,6 +301,7 @@ function reveal(entry){
   if(figureMenu&&entry.frame.contentWindow?.aleaPrometheus)
     figureMenu.present?.(()=>entry.frame.contentWindow?.combatMapResetView?.());
   entry.layout?.();
+  entry.view.olympusSync?.();
   // The initial board read ran while the iframe was inert. Bind its current
   // tokens now without confirming or replaying an attack a second time.
   presentedEngine()?.redraw?.();
@@ -405,6 +407,10 @@ window.addEventListener?.('alea-map-doors-changed',event=>{
   if(map?.id===event.detail)void mounted.frame.contentWindow?.aleaOpenSpell?.refreshDoors();
 });
 export function syncEncounterCamera(){mounted?.applyCamera?.();}
+export function olympusBattle(view){
+  if(!view?.gm||mounted?.view!==view)return null;
+  return mounted.olympusBattle?.()??null;
+}
 // The child can only attach to the frame created for this map and session.
 window.aleaAdventureEncounterContext=child=>{
   if(!mounted || mounted.frame.contentWindow!==child)return null;
@@ -461,6 +467,12 @@ window.aleaAdventureEncounterContext=child=>{
     },
     height(height){if(mounted===entry && !frame.hidden)work.style.setProperty('--encounter-height',height+'px');},
     attach(api){Object.assign(entry,api);},ready:entry.ready,fail:entry.fail,
+    olympusActive(user){
+      return this.active&&this.presented&&frame.isConnected&&view.ready&&view.gm&&
+        !entry.paused&&!entry.report&&!entry.finishing&&view.campaign===centralCampaignId&&
+        user===supabaseSession?.user?.id&&adventureCanManage();
+    },
+    olympusSync(){if(mounted===entry)view.olympusSync?.();},
     livingHex:window.ALEA_SUPABASE_CONFIG?.name==='development',
     get hexLevel(){return currentHexLevel(document.documentElement);},
     get actorHexes(){return view.hex?.prefs?.actors;},
@@ -492,6 +504,7 @@ window.aleaAdventureEncounterContext=child=>{
       figureMenu?.present?.(null);
       entry.clearGround?.();
       entry.report=true;
+      view.olympusSync?.();
       entry.frame.hidden=false;entry.frame.inert=false;
       entry.frame.title='Sammanfattning av avslutad strid';
       work.classList.add('encounter-active','encounter-on-separate-map','encounter-report');
