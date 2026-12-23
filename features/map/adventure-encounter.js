@@ -603,11 +603,16 @@ export async function enterEmbeddedEncounter(){
     const token=document.querySelector('[data-token-id="'+CSS.escape(move.combatantId)+'"]');
     if(!grid||!token)return;
     combatMovementAnimation=null;
-    if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;
     const route=committedRoute?.id===move.combatantId?committedRoute.path:[];
     committedRoute=null;
+    if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;
     const end=route.findIndex(c=>c.q===move.toQ && c.r===move.toR);
     const cells=[{q:move.fromQ,r:move.fromR},...(end<0?[{q:move.toQ,r:move.toR}]:route.slice(0,end+1))];
+    if(responsive&&context.gm){
+      if(context.active&&context.presented&&activeCombat?.id===context.id&&combatCanManage()&&!document.hidden)
+        travel.replay(move.combatantId,cells.map(c=>[c.q,c.r]));
+      return;
+    }
     const points=cells.map(c=>[grid.xPitch*(c.q-move.toQ+(c.r-move.toR)/2),grid.rowPitch*(c.r-move.toR)]);
     const {keyframes,duration}=figureTravel(points,context.motion);
     const release=window.aleaPrometheus?.travel(move.combatantId,performance.now(),duration,points,token);
@@ -798,10 +803,19 @@ export async function enterEmbeddedEncounter(){
     read:readRouteBoard,
     load:(id,options)=>loadActiveCombat(id,options)});
   if((tempo||battle)&&context.gm)window.aleaTempoIdentities=new Map();
-  if(battle){
-    window.aleaGmBattle=battle;
-    window.aleaLiveBoardRendered=rows=>travel.render(rows.map(r=>({id:r.id,cell:[r.q,r.r],
-      token:document.querySelector('[data-token-id="'+CSS.escape(r.id)+'"]')})),combatRuntimeGeometry());
+  if(battle)window.aleaGmBattle=battle;
+  if(battle||responsive&&context.gm){
+    window.aleaLiveBoardRendered=rows=>{
+      travel.render(rows.map(r=>({id:r.id,cell:[r.q,r.r],
+        token:document.querySelector('[data-token-id="'+CSS.escape(r.id)+'"]')})),combatRuntimeGeometry());
+      // Special moves and shared boards may have no early GM cue. Set the
+      // origin on the replacement SVG before Pixi can draw the destination.
+      // Already playing moves have consumed the animation in the commit.
+      if(responsive&&combatMovementAnimation){
+        try{window.combatAnimateCommittedMovement();}
+        catch(error){travel.clear();console.warn('Kunde inte visa den bekräftade förflyttningen',error);}
+      }
+    };
   }
   function showTurnMarker(token,x,y,g,until){
       const svg=token.ownerSVGElement;

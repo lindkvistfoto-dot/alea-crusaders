@@ -9,7 +9,7 @@ function submit(m,now,extra={}){
     software=false,drain,resize,cpu=1}=extra;
   m.scenePulse(now);
   const s=m.sceneSample(phase,clip,now,60);
-  Object.assign(s,{camera,drain,resize,software,start:performance.now()-cpu});
+  Object.assign(s,{camera,drain,resize,software,round:extra.round,movement:extra.movement,start:performance.now()-cpu});
   m.sceneFrame(s,'WebGPU',width,1888,actors);
   return s;
 }
@@ -132,6 +132,20 @@ function reportText(report){
   showReport(el(),report,{mode:'film3d'});
   return all;
 }
+it('shows only observed round and movement boundaries, without actor names or IDs',()=>{
+  const m=frameMeter();m.start();
+  submit(m,0,{round:2,movement:'private-id'});
+  submit(m,100,{round:3,movement:'evalin'});
+  submit(m,250,{round:3,movement:'lyra'});
+  submit(m,1566.5,{round:3,movement:'lyra'});
+  const report=m.stop();
+  expect(report.gaps.peaks[0]).toMatchObject({fromRound:3,round:3,fromMovement:'lyra',movement:'lyra'});
+  expect(JSON.stringify(report)).not.toContain('private-id');
+  const ui=reportText(report);
+  expect(ui).toContain('Runda 3 · Lyra i rörelse');
+  expect(ui).toContain('Runda 2 → 3 · Evalin i rörelse efter avbrottet');
+  expect(ui).toContain('Evalin i rörelse före avbrottet · Lyra i rörelse efter avbrottet');
+});
 
 it.each([['stress',false],['stress',true],['action',true]])('never declares parity for %s or software=%s', (phase,software)=>{
   const m=frameMeter();m.start();

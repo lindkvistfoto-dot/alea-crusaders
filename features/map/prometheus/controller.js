@@ -484,14 +484,16 @@ export function prometheus({view:readView,canRefresh,kitsFor,loadout=(actor,...a
   function travel(id,start,duration,points,token,times,quick){
     if(!token)return magic.travel(id,start,duration,points,times,quick);
     const s=view();
-    if(quality.flat||!s?.enabled||!s.motion||!token?.isConnected)return;
+    if(quality.flat||!(s?.enabled||board.active&&s?.planning)||!s.motion||document.hidden||!token.isConnected)return;
     const actor=s.actors.find(x=>x.id===id);
-    if(!actor?.visible_to_players||actor.status!=='active'||actor.state?.in_reserve)return;
-    // The pair is an absolute map overlay. Give both tokens back to the
-    // moving SVG until it has landed, including after a board replacement.
+    if(actor?.visible_to_players!==true||actor.status!=='active'||actor.state?.in_reserve||
+      token.dataset.tokenId!=null&&token.dataset.tokenId!==String(id))return;
+    // A confirmed move may arrive while the GM still has the plan open.
+    // Mark each token first. The ordinary redraw binds the whole replacement
+    // board once, after all animations have resumed at their original offsets.
     const stamp=String(++serial);
     token.dataset.prometheusMoving=stamp;
-    if(!playing)board.sync(s);
+    if(board.active)board.travel(id,token,start,points);
     if(playing&&(playing.a.id===id||playing.b.id===id))cancel();
     const pair=idlePair(s);
     if(pair&&(pair.a.id===id||pair.b.id===id))idle.stop();
@@ -500,7 +502,7 @@ export function prometheus({view:readView,canRefresh,kitsFor,loadout=(actor,...a
       if(token.dataset.prometheusMoving!==stamp)return;
       delete token.dataset.prometheusMoving;
       if(typeof release==='function')release();
-      if(token.isConnected&&!quality.flat)restPair(view());
+      if(token.isConnected&&!quality.flat&&!board.active)restPair(view());
     });
   }
   return {beginRefresh,impact:safe(clock.impact),loss:safe(clock.loss),travel:safe(travel),eld:magic.eld,flame:magic.flame,configure:safe(configure),stats:()=>({...quality.snapshot(),scene:board.stats(),backend,renderWidth,gpuReady,gpuReason,...idle.stats(),magic:magic.stats()}),

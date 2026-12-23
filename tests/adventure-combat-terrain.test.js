@@ -70,3 +70,26 @@ it('applies the terrain check while selecting an alternate route rather than pai
  context.combatMovementAllowance=()=>1;
  expect(context.combatReachableHexes(actor).has('2,2')).toBe(false);
 });
+
+it('reuses routes within a preview and checks the live board again on confirmation',()=>{
+ const source=readFileSync(new URL('../features/combat/runtime.js',import.meta.url),'utf8');
+ const start=source.indexOf('function combatReachableHexes(');
+ const end=source.indexOf('function combatEnteredHexKeys(',start);
+ const actor={q:0,r:0},cells=[];
+ for(let q=-3;q<=3;q++)for(let r=-3;r<=3;r++)cells.push({key:q+','+r});
+ let checks=0,blocked=false;
+ const context={combatRuntimeHexCells:()=>cells,combatCannotMove:()=>false,activeCombat:{phase:'movement'},
+  combatMovementAllowance:()=>2,combatFlightCapabilities:()=>({ignore_terrain:false}),
+  combatFootprintCanStand:(_actor,q,r)=>{checks++;return !(blocked&&q===1&&r===0);},
+  combatMentalMovementAllowed:()=>true,combatFootprintCells:(_actor,q,r)=>[{q,r}],combatFootprintKey:c=>c.q+','+c.r,
+  combatHexNeighbors:(q,r)=>[[q+1,r],[q-1,r],[q,r+1],[q,r-1],[q+1,r-1],[q-1,r+1]]};
+ runInNewContext(source.slice(start,end),context);
+ const reachable=context.combatReachableHexes(actor);
+ expect(reachable.size).toBe(19);
+ expect(checks).toBe(18);
+ expect(context.combatMovementHexPath(actor,2,0,reachable)).toEqual({cost:2,path:[{q:1,r:0},{q:2,r:0}]});
+ expect(checks).toBe(18);
+ blocked=true;
+ expect(context.combatMovementHexPath(actor,2,0)).toBeNull();
+ expect(checks).toBeGreaterThan(18);
+});
