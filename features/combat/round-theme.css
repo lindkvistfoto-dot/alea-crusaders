@@ -260,6 +260,16 @@
     letter-spacing:0;
   }
 }
+/* The desktop combat panel only occupies one quarter of the viewport. */
+@media(min-width:1024px) and (max-width:1279px){
+  .combat-turn-panel .combat-turn-actions .move-tool{--round-action-label:"FLYTTA"}
+}
+@media(min-width:1280px){
+  .combat-turn-panel .combat-turn-actions .move-tool::after{
+    font-size:min(.6vw,9px);
+    letter-spacing:0;
+  }
+}
 @media(prefers-reduced-motion:reduce){
   .combat-turn-panel .combat-turn-actions .combat-row-tool-btn{transition:none}
 }
@@ -311,6 +321,100 @@
 }
 @media(prefers-reduced-motion:reduce){
  .combat-turn-panel .combat-turn-actions .combat-row-tool-btn{transition:none}
+}
+
+/* Keep seals separate from the dimmed sprites and outside the row layout. */
+.combat-turn-actions .combat-turn-seal{
+  position:absolute;
+  z-index:2;
+  left:50%;
+  bottom:0;
+  transform:translateX(12%);
+  width:min(46%,clamp(19px,2.4vw,28px));
+  min-height:0;
+  aspect-ratio:1;
+  box-sizing:border-box;
+  display:grid;
+  place-items:center;
+  pointer-events:none;
+  border:1px solid #dbb078;
+  border-radius:50%;
+  background:radial-gradient(circle at 50% 5%,#574e43,#231f1b 80%);
+  box-shadow:0 1px 3px #000e,0 0 0 1px #1a100b,inset 0 0 0 1px #ffffff1a;
+  color:#e2d7c7;
+  font:700 14px/1 Georgia,serif;
+}
+.combat-turn-seal svg{width:68%;height:68%}
+/* In the adventure frame the label contributes to the wrapper height.
+   Anchor to the square button (min(100%, 3.4rem)) above the label. */
+.adventure-encounter-document .combat-turn-actions .combat-turn-seal{
+  top:0;
+  bottom:auto;
+  width:min(46%,1.56rem);
+  margin-top:min(54%,1.84rem);
+}
+.combat-turn-actions :is([data-turn-seal="half"],[data-turn-seal="done"]) > .combat-turn-seal{
+  background:radial-gradient(circle at 55% 0%,#266e5b,#083d31 75%);
+  border-color:#9cddbb;
+  color:#c3ffe2;
+}
+.combat-turn-actions [data-turn-seal="done"] .combat-turn-seal svg{width:78%;height:78%}
+.combat-turn-panel .combat-turn-actions [data-turn-seal="done"] > .combat-row-tool-btn{
+  filter:grayscale(.72) brightness(.76);
+  opacity:.9;
+}
+.combat-turn-panel .combat-turn-actions [data-turn-seal="locked"] > .combat-row-tool-btn{
+  filter:grayscale(1) brightness(.66);
+  opacity:.74;
+}
+.combat-turn-panel .combat-turn-actions .combat-turn-action-tool:is([data-turn-seal="half"],[data-turn-seal="done"])::after{
+  color:#a7f4ce;
+}
+.combat-turn-panel .combat-turn-actions .combat-turn-action-tool[data-turn-seal="locked"]::after{
+  color:#b4aca0;
+}
+
+.combat-turn-actions [data-turn-seal="wait"] > .combat-turn-seal{
+  background:radial-gradient(circle at 50% 5%,#725230,#382516 80%);
+  border-color:#c49b66;
+  color:#efdbc1;
+}
+
+/* Player sync can suspend the whole board, the row or just the end button. */
+.combat-turn-actions [data-turn-seal="end"] > .combat-turn-seal{display:none}
+.combat-turn-panel .combat-turn-actions [data-turn-seal="end"]:has(
+  > .combat-row-end:enabled:not([inert],[inert] *,[aria-busy="true"],[data-gm-receipt],[data-gm-receipt] *)
+){
+  & > .combat-turn-seal{
+    display:grid;
+    background:linear-gradient(#ffdf87,#d9913b);
+    color:#221604;
+    border-color:#ffe3a2;
+  }
+  & > .combat-row-end{background-position:100% 100%!important}
+  &::after{
+    color:#ffe191;
+    text-shadow:0 0 7px #ffae35b0;
+  }
+  /* Animate only the halo's opacity. Keep the arrow and selected sprite steady. */
+  & > .combat-row-end::after{
+    content:"";
+    position:absolute;
+    pointer-events:none;
+    inset:8%;
+    height:auto;
+    background:none;
+    border-radius:22%;
+    box-shadow:0 0 8px 2px #fdb139cc,0 0 14px 3px #ec820f75;
+    opacity:.55;
+    @media(prefers-reduced-motion:no-preference){
+      animation:combat-turn-halo 2.25s ease-in-out infinite;
+    }
+  }
+}
+@keyframes combat-turn-halo{
+  0%,100%{opacity:.1}
+  50%{opacity:1}
 }
 
 /* Phase 4 – ornamental outer frame. One artwork rotated through four corners.
