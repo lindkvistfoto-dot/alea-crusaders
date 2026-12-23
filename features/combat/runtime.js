@@ -509,6 +509,7 @@ function combatSourceStats(sceneCombatant,sources){
   equipment:Array.isArray(data.equipment)?data.equipment:[],
   currentEquipment:data.currentEquipment&&typeof data.currentEquipment==='object'?data.currentEquipment:null,
   shields:sourceShields,armor:sourceArmor,projectiles:Array.isArray(data.projectiles)?data.projectiles:[],
+  ...(sceneCombatant.source_type==='character'&&globalThis.aleaArmRoles?{swordSlot:globalThis.aleaArmRoles.resolve(data)}:{}),
   damage_bonus:derived.Skadebonus??derived.skadebonus??null,
   ambidextrous:attributes.ambidextrous===true||data.ambidextrous===true,
   spells:(Array.isArray(data.spells)?data.spells:(Array.isArray(source?.spells)?source.spells:[])).map(spell=>{
@@ -2707,7 +2708,9 @@ function combatWeaponAttackHint(weapon,combatant){
  const key=String(combatWeaponKey(weapon));
  const right=eq.rightHand?.kind==='weapon'&&String(eq.rightHand.itemId)===key;
  const left=eq.leftHand?.kind==='weapon'&&String(eq.leftHand.itemId)===key;
- const hand=right&&left?'Båda händerna':right?'Höger hand':left?'Vänster hand':'';
+ const roles=combatant?.source_type==='character'&&globalThis.aleaArmRoles;
+ const hand=right&&left?'Båda händerna':roles&&(right||left)?
+  roles.label(profile.swordSlot||roles.resolve(profile),right?'rightHand':'leftHand'):right?'Höger hand':left?'Vänster hand':'';
  const freeHand=profile.ambidextrous===true&&hand&&(left!==right)?' · Ambidextri':'';
  const category=combatWeaponCategory(weapon),fv=combatAttackFv(weapon,combatant);
  const fvText=(hand?hand+' · ':'')+(fv==null?'FV —':'FV '+fv)+freeHand+' · ';
@@ -4194,6 +4197,7 @@ function combatAttackProfile(combatant){
  if(!src)return{
   weapons:Array.isArray(stored.weapons)?stored.weapons:[],
   currentEquipment:stored.currentEquipment||null,
+  swordSlot:stored.swordSlot||globalThis.aleaArmRoles?.resolve(stored),
   shields:Array.isArray(stored.shields)?stored.shields:[],
   armor:Array.isArray(stored.armor)?stored.armor:[],equipment:Array.isArray(stored.equipment)?stored.equipment:[],projectiles:Array.isArray(stored.projectiles)?stored.projectiles:[],
   damage_bonus:stored.damage_bonus??null,
@@ -4216,6 +4220,9 @@ function combatAttackProfile(combatant){
   ...stored,
   weapons:Array.isArray(data.weapons)?data.weapons:(Array.isArray(src.weapons)?src.weapons:(Array.isArray(stored.weapons)?stored.weapons:[])),
   currentEquipment:data.currentEquipment||stored.currentEquipment||null,
+  ...(combatant.source_type==='character'&&globalThis.aleaArmRoles?{
+   swordSlot:globalThis.aleaArmRoles.explicit(data)||stored.swordSlot||globalThis.aleaArmRoles.resolve({...stored,...data})
+  }:{}),
   shields,armor,equipment:Array.isArray(data.equipment)?data.equipment:(Array.isArray(stored.equipment)?stored.equipment:[]),projectiles:Array.isArray(data.projectiles)?data.projectiles:(Array.isArray(stored.projectiles)?stored.projectiles:[]),
   damage_bonus:derived.Skadebonus??derived.skadebonus??stored.damage_bonus??null,
   sty:combatNumber(combatEffectiveAttribute(combatant,'STY'),sty),
@@ -4717,7 +4724,8 @@ function combatPrimaryHandWeapon(combatant,mode='auto'){
  const profile=combatAttackProfile(combatant),eq=profile.currentEquipment||{};
  const preferred=String(eq.mainHand||eq.primaryHand||eq.dominantHand||
   profile.mainHand||profile.primaryHand||profile.dominantHand||profile.dominant_hand||'right').toLowerCase();
- const main=/^(left|vänster)/.test(preferred)?'leftHand':'rightHand';
+ const roles=combatant?.source_type==='character'&&globalThis.aleaArmRoles;
+ const main=roles?(profile.swordSlot||roles.resolve(profile)):(/^(left|vänster)/.test(preferred)?'leftHand':'rightHand');
  const options=combatAttackWeaponOptions(combatant,mode);
  const equipped=slot=>{
   const ref=eq[slot];
@@ -7615,8 +7623,12 @@ function combatTurnEquipmentHtml(combatant){
   }
   return imageTile('empty',label,null,null)
  };
- // The labels describe the equipped side, not assumed handedness or shield role.
- const separateHands=()=>hand('rightHand','Höger hand')+hand('leftHand','Vänster hand');
+ const separateHands=()=>{
+  const roles=combatant?.source_type==='character'&&globalThis.aleaArmRoles;
+  if(!roles)return hand('rightHand','Höger hand')+hand('leftHand','Vänster hand');
+  const main=profile.swordSlot||roles.resolve(profile),other=roles.opposite(main);
+  return hand(main,roles.label(main,main))+hand(other,roles.label(main,other))
+ };
  let hands;
  if(merged){
   const item=itemForRef(left,'weapon');
