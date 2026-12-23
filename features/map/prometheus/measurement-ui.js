@@ -92,12 +92,12 @@ function showGaps(panel,data){
   }
 }
 
-function showGroup(panel,row){
+function showGroup(panel,row,free){
   const pixi=row.backend.startsWith('PixiJS');
   const label=pixi?row.backend:'Tidigare visning · '+row.backend;
   const card=section(panel,names[row.phase]+' · '+label);
   const size=row.width?row.width+(row.height?' × '+row.height:'')+' px':'';
-  const config=[row.frames+' bilder',row.goal?'mål '+row.goal+' bilder/s':'',
+  const config=[row.frames+' bilder',free&&pixi?'fri bildtakt':row.goal?'mål '+row.goal+' bilder/s':'',
     size?'senaste bild '+size:'',row.actors?row.actors+(row.actors===1?' figur':' figurer'):''];
   if(row.camera){
     config.unshift(cameras[row.camera]);
@@ -115,7 +115,8 @@ function showGroup(panel,row){
       const detail=el('details','');
       detail.append(el('summary','Efter 2 s uppvärmning','cursor:pointer;'+gold),note(result(row.steady)));
       detail.append(table([['Bildintervall',row.steady.interval],['CPU-arbete',row.steady.cpu],['GPU-tid',row.steady.gpu]]));
-      if(row.steady.interval.count<60)detail.append(note('Färre än 60 intervall. Mät fler bilder före jämförelse med Labb 05.'));
+      if(free)detail.append(note('Jämför Astrid MAX och Film med fri bildtakt vid samma upplösning, kameravinkel och antal figurer.'));
+      else if(row.steady.interval.count<60)detail.append(note('Färre än 60 intervall. Mät fler bilder före jämförelse med Labb 05.'));
       else if(row.phase==='stress'||row.software){
         detail.append(note('Jämförelsen med Labb 05 kräver ett fullföljt prov på fysisk GPU med samma kameravinkel, upplösning och antal figurer.'));
       }else if(row.goal===60){
@@ -132,6 +133,7 @@ function showGroup(panel,row){
 export function showReport(panel,report,stats){
   const groups=report.scene||[];
   const label=presets[stats?.mode]?.label;
+  const free=stats?.mode==='max3d'||stats?.free;
   const title=label?'Bildflyt i DEV · '+label:'Bildflyt i DEV';
   panel.append(el('strong',title,'font-size:1.16rem'));
   if(!groups.length&&!report.webglWorker){
@@ -143,7 +145,7 @@ export function showReport(panel,report,stats){
   }else if(!groups.some(row=>row.phase==='stress'))panel.append(note('Ingen duell registrerades. Mät från före hugget tills rörelsen är klar.'));
   showGaps(panel,report.gaps);
   for(const phase of Object.keys(names)){
-    for(const row of groups)if(row.phase===phase)showGroup(panel,row);
+    for(const row of groups)if(row.phase===phase)showGroup(panel,row,free);
   }
   if(report.roundTrip||report.put){
     const card=section(panel,'Tidigare duellvisning · överföring');
@@ -167,7 +169,7 @@ export function showReport(panel,report,stats){
   }
   if(groups.some(row=>row.backend.startsWith('PixiJS'))){
     info.append(note('PixiJS · CPU omfattar förberedelse och inlämning. GPU mäts för var sjätte bild när stödet finns. Ofärdiga och ogiltiga GPU-prov utelämnas. Tiderna överlappar och ska inte summeras.'));
-    info.append(note('Översikten inkluderar uppvärmning. Jämförelsen med Labb 05 utesluter de första två sekunderna från första bilden med respektive renderare.'));
+    info.append(note('Översikten inkluderar uppvärmning. Mätningen efter uppvärmning börjar två sekunder efter den första bilden med respektive renderare.'));
   }
   info.append(note('Tabellerna visar upp till '+number(report.sceneLimit,0)+' senaste prover per rad i scenen och '+report.limit+
     ' för bildpuls och separata lager. Bildtakt och långa intervall avser hela mätperioden i respektive grupp.'));

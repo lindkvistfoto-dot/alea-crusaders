@@ -183,7 +183,14 @@ function decode(bytes){
 // Y up, +Z forward. Anchor between the ankles. Joint matrices include both
 // the body and clothing armatures and the authored rigid attachment tracks.
 export function createAstrid86(bytes,profile={}){
-  const {motion,groups}=decode(bytes);
+  return astridRig(decode(bytes),profile);
+}
+
+// Shared rig, contact clock, defences and hit zones for Film and MAX.
+// MAX adds the authored morphs before skinning. Geometry is selected once
+// when loading, never by viewing distance or by the size of the viewport.
+export function astridRig({motion,groups},profile,expression){
+  const targets=[];
   const palette=new Float32Array(JOINTS*16);
   const skeleton=new Skeleton({
     parent:new Int16Array(JOINTS).fill(-1),
@@ -191,27 +198,35 @@ export function createAstrid86(bytes,profile={}){
   });
   const node=new Container3D(),shield=new Container3D();
   const marked=[];
-  for(const [name,attributes] of groups){
-    const [roughness,metallic]=layers[name];
-    const mark=profile.shadows&&!['wood','rim','boss','blade'].includes(name);
+  for(const [name,attributes,details] of groups){
+    const [roughness,metallic]=details?[details.roughness,details.metallic]:layers[name];
+    const glass=name==='cornea';
+    const mark=!glass&&profile.shadows&&!['wood','rim','boss','blade'].includes(name);
     const colors1=mark?hitMask('astrid',attributes):undefined;
-    const geometry=new Geometry3D({...attributes,colors1,quantizeNormals:false,interleave:false});
+    const geometry=new Geometry3D({...attributes,colors1,quantizeNormals:false,interleave:false,
+      ...(details?{dynamic:true}:{})});
     const surface=profile.shadows||profile.fps===60;
-    const extraBits=surface?[finish('astrid',{name:name==='wood'?'oak':name,metallic},!!profile.shadows)]:[];
+    const extraBits=surface&&!glass&&name!=='mouth'?[finish('astrid',{name:name==='wood'?'oak':name,metallic},!!profile.shadows)]:[];
     if(mark)extraBits.push(hitBit);
     const material=name==='eyes'&&!surface?new FlatMaterial({vertexColors:true}):
-      new Material3D({roughness:name==='eyes'?.28:roughness,metallic,baseColor:0xffffff,vertexColors:true,extraBits});
+      new Material3D({roughness:name==='eyes'?.28:roughness,metallic,baseColor:0xffffff,vertexColors:true,extraBits,
+        ...(glass?{alphaMode:'blend',alpha:.075}:{})});
     // Mirroring for a left-handed kit reverses the winding, but the
     // authored surface normals must continue facing outwards.
     material.state.culling=false;
-    const mesh=new Mesh3D({geometry,material,skeleton,castShadow:true,receiveShadow:true});
+    const mesh=new Mesh3D({geometry,material,skeleton,castShadow:!glass,receiveShadow:true});
+    if(details?.keys.length)targets.push({mesh,keys:details.keys});
     const parent=['wood','rim','boss'].includes(name)?shield:node;
     parent.addChild(mesh);
     if(mark)marked.push(mesh);
   }
   node.addChild(shield);
   shield.visible=false;
-  function pose(frame){
+  function pose(frame,life,incoming=false){
+    if(expression){
+      const values=expression(frame,life,incoming);
+      for(const {mesh,keys} of targets)for(let i=0;i<keys.length;i++)mesh.weights[i]=values[keys[i]];
+    }
     const f=Math.min(FRAMES-1,Math.max(0,frame-1));
     const a=Math.min(FRAMES-2,Math.floor(f)),d=f-a;
     for(let k=a*STRIDE,j=0;j<palette.length;k+=12,j+=16){
@@ -235,7 +250,7 @@ export function createAstrid86(bytes,profile={}){
     // the pose that belongs to a particular instant.
     const frame=pose86(incoming?0:t,life);
     // Let idle motion fade out as the shoulders meet the ground.
-    pose(incoming&&kind==='down'?frame+(1-frame)*phase(t,1.38,2.4):frame);
+    pose(incoming&&kind==='down'?frame+(1-frame)*phase(t,1.38,2.4):frame,life,incoming);
     if(incoming&&t>0)defend(palette,t,kind,defense);
   }
   pose(1);

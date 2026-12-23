@@ -8,8 +8,10 @@ export function outputSize(width,height,profile,{dpr=globalThis.devicePixelRatio
     // Automatic Film preserves the previous supersampling on smaller
     // screens. Native pixels always win, even on an ultrawide or 5K screen.
     const native=Number.isFinite(dpr)&&dpr>0?dpr:1;
-    const reference=Math.min(2.5,3840/longest,Math.sqrt(8294400/(width*height)));
-    density=scale>0?native*scale:Math.max(native,reference);
+    // MAX keeps the same automatic supersampling even beyond the Film
+    // budget. The user can also choose any explicit native multiplier.
+    const reference=profile.astridMax?2.5:Math.min(2.5,3840/longest,Math.sqrt(8294400/(width*height)));
+    density=Number.isFinite(scale)&&scale>0?native*scale:Math.max(native,reference);
   }else{
     density=Math.min(profile.limit/longest,profile.shadows?2:profile.fps===30?1:1.5);
   }

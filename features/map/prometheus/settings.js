@@ -34,7 +34,7 @@ export function figureSettings(toolbar,apply,getEngine){
   retry.textContent='Prova 3D igen';
   retry.addEventListener('click',()=>{explicit=true;apply(mode);});
   select.id='prometheusQuality';
-  select.title='3D delar en scen för synliga figurer. Realism och Film lägger till skuggor. Auto anpassar detalj och bildtakt på den här enheten. Mellan begränsar detaljnivån. Sparläge pausar vilorörelser. 2D visar kartans vanliga figurer.';
+  select.title='Realism och Film lägger till skuggor. Astrid MAX laddar den mest detaljerade modellen och kan kräva mycket grafikminne. Auto anpassar detalj och bildtakt. Sparläge pausar vilorörelser. 2D visar kartans vanliga figurer.';
   setHexLevel(document.documentElement,presets[mode].max);
   for(const [id,p] of Object.entries(presets))select.add(new Option(p.label,id));
   select.value=mode;
@@ -92,22 +92,48 @@ export function figureSettings(toolbar,apply,getEngine){
   });
   const resolution=document.createElement('select');
   resolution.id='prometheusFilmResolution';
-  resolution.setAttribute('aria-label','Filmupplösning i förhållande till skärmen');
-  resolution.title='Film · Auto följer minst skärmens upplösning. Högre val ger fler bildpunkter upp till grafikkortets gräns.';
-  for(const [text,value] of [['Film · Auto','0'],['Skärm · 1×','1'],['Skärm · 1,5×','1.5'],['Skärm · 2×','2'],['Skärm · 3×','3']])
+  resolution.setAttribute('aria-label','Renderingsupplösning i förhållande till skärmen');
+  resolution.title='Auto följer minst skärmens upplösning. Högre val ger fler bildpunkter upp till grafikkortets gräns.';
+  const autoScale=new Option('Film · Auto','0');
+  resolution.add(autoScale);
+  for(const [text,value] of [['Skärm · 1×','1'],['Skärm · 1,5×','1.5'],['Skärm · 2×','2'],['Skärm · 3×','3']])
     resolution.add(new Option(text,value));
   resolution.value='0';
-  resolution.addEventListener('change',()=>{endMeasurement();getEngine?.()?.redraw?.();});
+  const custom=new Option('Egen skala…','custom');
+  const factor=document.createElement('input');
+  factor.type='number';factor.min='1';factor.step='any';factor.value='4';
+  factor.style.width='6rem';
+  factor.setAttribute('aria-label','Skala i gånger skärmens upplösning');
+  factor.title='Välj en skala från 1×. Större värden kräver mer grafikminne.';
+  const multiplier=document.createElement('label');
+  multiplier.append('Skala ',factor,' ×');
+  function resize(){
+    multiplier.hidden=resolution.hidden||resolution.value!=='custom';
+    endMeasurement();getEngine?.()?.redraw?.();
+  }
+  factor.addEventListener('change',()=>{
+    if(!factor.value||!factor.validity.valid)factor.value='1';
+    resize();
+  });
+  resolution.addEventListener('change',resize);
   function updateOrbit(){
     orbit.style.display=enabled()?'inline-flex':'none';
     whole.hidden=!fit||camera.hidden||unavailable;
-    resolution.hidden=mode!=='film3d'||unavailable;
+    resolution.hidden=presets[mode].pixi?.shadows!=='ultra'||unavailable;
+    multiplier.hidden=resolution.hidden||resolution.value!=='custom';
     reset.textContent=angle+'°';slider.value=String(angle);
     slider.setAttribute('aria-valuetext',angle+' grader');
     reset.setAttribute('aria-label','Kartans riktning är '+angle+'°. Återställ till 0°');
   }
   try{chosen=window.localStorage.getItem('alea.dev.prometheus.camera');}catch{}
   function options(){
+    const max=mode==='max3d';
+    autoScale.textContent=max?'MAX · Auto':'Film · Auto';
+    if(max)resolution.add(custom);
+    else{
+      if(resolution.value==='custom')resolution.value='0';
+      if(custom.parentNode)custom.remove();
+    }
     camera.hidden=!presets[mode].pixi;
     camera.value=cameraMode(chosen,presets[mode].pixi);
     updateOrbit();
@@ -121,7 +147,7 @@ export function figureSettings(toolbar,apply,getEngine){
     getEngine?.()?.redraw?.();
   });
   group.style.flexWrap='wrap';
-  group.append(label,camera,whole,orbit,resolution,status);
+  group.append(label,camera,whole,orbit,resolution,multiplier,status);
   function fallback(reason){
     unavailable=!!reason&&reason!=='webgl'&&reason!=='webgl-slow';
     updateOrbit();
@@ -147,7 +173,7 @@ export function figureSettings(toolbar,apply,getEngine){
     explicit=true;mode=validMode(select.value);
     try{window.localStorage.setItem(key,mode);}catch{}
     setHexLevel(document.documentElement,presets[mode].max);
-    options();fallback(null);
+    options();fallback(null);updateTest();
     apply(mode);
   });
   const endMeasurement=measurementButton(group,getEngine);
@@ -155,7 +181,10 @@ export function figureSettings(toolbar,apply,getEngine){
   // campaign session and never installs a second renderer on the board.
   const test=document.createElement('a');
   test.className='btn';test.textContent='Testa 8 figurer';
-  test.href='/dev-tests/prometheus-89/index.html';
+  function updateTest(){
+    test.href='/dev-tests/prometheus-89/index.html'+(mode==='max3d'?'?mode=max3d':'');
+  }
+  updateTest();
   test.title='Öppna ett isolerat 3D-prov i en ny flik';
   test.target='_blank';test.rel='noopener noreferrer';
   group.append(test);
@@ -172,7 +201,10 @@ export function figureSettings(toolbar,apply,getEngine){
   }
   return {get explicit(){return explicit;},get mode(){return mode;},get camera(){return camera.value;},
     get yaw(){return enabled()?angle*Math.PI/180:0;},
-    get filmScale(){return mode==='film3d'?Number(resolution.value):0;},
+    get filmScale(){
+      if(presets[mode].pixi?.shadows!=='ultra')return 0;
+      return resolution.value==='custom'?Math.max(1,Number(factor.value)||1):Number(resolution.value);
+    },
     present(reset){fit=reset;updateOrbit();},
     resetRotation(){angle=0;updateOrbit();},fallback,endMeasurement,dock,undock};
 }

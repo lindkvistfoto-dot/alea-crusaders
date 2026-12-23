@@ -1,0 +1,124 @@
+{
+  "motion": [
+    "motion-0-186f13e0e2b00935.bin"
+  ],
+  "batches": [
+    [
+      "surface-0-0-e405f34d05d1f7d3.bin",
+      "surface-0-1-a3aac749446e0d59.bin",
+      "surface-0-2-76b97b2a3f0b52be.bin",
+      "surface-0-3-d320a59d29ace85b.bin",
+      "surface-0-4-05d3832dff552996.bin",
+      "surface-0-5-87b5624cc390dbca.bin",
+      "surface-0-6-bb21aa854786bd71.bin",
+      "surface-0-7-170b4586df49cda0.bin",
+      "surface-0-8-447ab565b1e8312a.bin"
+    ],
+    [
+      "surface-1-0-f4285774272097b8.bin",
+      "surface-1-1-a527c5d60764e8cd.bin",
+      "surface-1-2-6f4802e525044b07.bin",
+      "surface-1-3-cfddf84b9fb14742.bin"
+    ],
+    [
+      "surface-2-0-a0333f238b572571.bin",
+      "surface-2-1-0d9765c7015ae452.bin",
+      "surface-2-2-91eb0d55de86796b.bin",
+      "surface-2-3-192ed53fdd07e1c9.bin"
+    ],
+    [
+      "surface-3-0-4c0eca2bc7a0c060.bin",
+      "surface-3-1-706abb1ca79ff7a6.bin"
+    ],
+    [
+      "surface-4-0-b4bd6347a3bd49e5.bin",
+      "surface-4-1-7a0c68f7cb0fe890.bin"
+    ],
+    [
+      "surface-5-0-c615379dd752bbfa.bin",
+      "surface-5-1-73bfc3f89dde7c01.bin"
+    ],
+    [
+      "surface-6-0-f48fa841ad9e2d4e.bin",
+      "surface-6-1-760a06fb057da32b.bin",
+      "surface-6-2-b9aebc5db7f9a4ff.bin"
+    ],
+    [
+      "surface-7-0-fdfc581faf18e14d.bin",
+      "surface-7-1-532733d722fd840a.bin"
+    ],
+    [
+      "surface-8-0-7410802d6113b767.bin",
+      "surface-8-1-1f6a3690cf4cb675.bin"
+    ],
+    [
+      "surface-9-0-f7fc1ddbfc12ad7d.bin",
+      "surface-9-1-77df1f584b7990c2.bin",
+      "surface-9-2-6c4bee3c2975813c.bin",
+      "surface-9-3-21bc14ed8bbb7beb.bin"
+    ],
+    [
+      "surface-10-0-3ae09cbc0e9c51ca.bin"
+    ]
+  ],
+  "triangles": {
+    "skin": 1337264,
+    "cloth": 279522,
+    "mouth": 4080,
+    "eyes": 92160,
+    "cornea": 21504,
+    "hair": 165744,
+    "leather": 976476,
+    "metal": 177348,
+    "gold": 477364,
+    "blade": 396,
+    "wood": 864,
+    "rim": 912,
+    "boss": 288,
+    "strands": 6258340
+  },
+  "sourceTriangles": 3531858,
+  "hair": [
+    "hair-00-8123aa41ae8d1463.bin",
+    "hair-01-4e6ef749e9f59a0f.bin",
+    "hair-02-3e0d34ca446b9608.bin",
+    "hair-03-9920af299152ccb1.bin",
+    "hair-04-7f7bd793ac85cdf4.bin",
+    "hair-05-b4aefeec43c8651d.bin",
+    "sway-06-8bdd44c6936834c4.bin",
+    "hair-06-7d76f9005886022e.bin",
+    "sway-07-8a6162f1c7b5f257.bin",
+    "hair-07-3d19a6978bf26b7f.bin",
+    "sway-08-9d1fae9f214c82fb.bin",
+    "hair-08-447053381c057907.bin",
+    "sway-09-a813c582fdfd2584.bin",
+    "hair-09-126ae99973525f77.bin",
+    "sway-10-44cc080188845c60.bin",
+    "hair-10-38a368cabe1669d7.bin",
+    "sway-11-7109d9868e1955d3.bin",
+    "hair-11-93e9ee4780813d5b.bin",
+    "sway-12-72b563798b9270b0.bin",
+    "hair-12-7a40376e976f50c7.bin",
+    "sway-13-72b563798b9270b0.bin",
+    "hair-13-45d4fac331187946.bin",
+    "sway-14-b448fc3a532dcf65.bin",
+    "hair-14-9d7e962f3a4a0d76.bin",
+    "sway-15-db6c27eb9b4c2152.bin",
+    "hair-15-9178b3ce6a3da3dc.bin",
+    "sway-16-d63a9197f6962848.bin",
+    "hair-16-49b79a745c8e70da.bin",
+    "hair-17-45dac3b2ed323a80.bin",
+    "sway-18-a8bc0efffc50ed19.bin",
+    "hair-18-d0f85d151cb1f90f.bin",
+    "sway-19-c7b23b56b0a61d46.bin",
+    "hair-19-114fa49cf4055192.bin",
+    "sway-20-f2ad03b734a80be5.bin",
+    "hair-20-37081219fa3a1623.bin",
+    "sway-21-286a0189ce7bb28e.bin",
+    "hair-21-e64b99e0bf4287e8.bin"
+  ],
+  "hairCurves": 48484,
+  "hairSamples": 3177654,
+  "bytes": 62471388,
+  "total": 9792262
+}

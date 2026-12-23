@@ -10,10 +10,10 @@
   <main>
     <header>
       <div>
-        <p class="eyebrow">ALEA CRUSADERS &nbsp; / &nbsp; PROMETHEUS 89 <span>DEV</span></p>
+        <p class="eyebrow">ALEA CRUSADERS &nbsp; / &nbsp; PROMETHEUS <span id="version">89</span> <span>DEV</span></p>
         <h1>Åtta figurer i strid</h1>
       </div>
-      <p class="context">Fyra samtidiga dueller i Kryptan <br>3D · Film &nbsp; / &nbsp; Strid · 43°</p>
+      <p class="context">Fyra samtidiga dueller i Kryptan <br><span id="model">3D · Film</span> &nbsp; / &nbsp; Strid · 43°</p>
     </header>
     <div class="workspace">
       <section class="view" aria-label="Stridsvy">
@@ -32,20 +32,28 @@
         <h2>Bildflyt</h2>
         <div class="numbers"><output id="fps">–</output> bilder/s <span id="time">62 s</span></div>
         <form id="config">
+          <label>Figurer<select id="quality">
+            <option value="film3d">3D · Film</option>
+            <option value="max3d">3D · Astrid MAX</option>
+          </select></label>
           <label>Renderingsstorlek<select id="resolution">
             <option value="film">3 840 × 1 945 · Labb 05</option>
             <option value="square">1 888 × 1 888 · Spelprov</option>
             <option value="desktop">1 920 × 972</option>
             <option value="small">960 × 486</option>
+            <option value="custom">Egen bredd…</option>
           </select></label>
+          <label id="custom" hidden>Bredd i pixlar<input id="width" type="number" step="1" min="1" required disabled value="5120"></label>
           <label>Grafikmotor<select id="backend">
             <option value="auto">WebGPU i första hand</option>
             <option value="webgpu">Enbart WebGPU</option>
             <option value="webgl">Enbart WebGL 2</option>
           </select></label>
+          <label id="pace"><input type="checkbox" id="free"> Fri bildtakt för Film</label>
           <button type="submit" id="go">Starta stresstest</button>
         </form>
         <button id="stop" hidden>Avbryt och visa mätning</button>
+        <p id="max-note" hidden>Astrid MAX kräver mer grafikminne och kör med fri bildtakt. Jämför med Film på samma enhet och i samma upplösning.</p>
         <p>Håll fliken synlig under 2 s uppvärmning och 60 s mätning. Byter du flik avbryts provet.</p>
         <button id="save" hidden>Spara rapport som JSON</button>
       </aside>

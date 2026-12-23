@@ -133,14 +133,20 @@ it('retries WebGL2 only once after device loss and hands control back if both pa
   board.stop();
 });
 
-it('respects disabled motion and bounds both dimensions in all four profiles',()=>{
+it('respects disabled motion and both profile and device limits on large maps',()=>{
   const {board,s,open}=fixture();
   s.motion=false;expect(board.sync(s)).toBe(false);
   expect(open).not.toHaveBeenCalled();
   for(const profile of Object.values(presets).filter(p=>p.pixi)){
-    const r=viewport([{x:0,y:0,r:1},{x:5100,y:3100,r:1}],profile.pixi);
-    expect(Math.max(r.w,r.h)).toBe(profile.pixi.limit);
-    expect(r.cx).toBe(2550);
+    for(const [x,y] of [[5100,3100],[3100,5100]]){
+      const items=[{x:0,y:0,r:1},{x,y,r:1}];
+      const r=viewport(items,profile.pixi,16384);
+      expect(Math.max(r.w,r.h)).toBe(profile.pixi.astridMax?16384:profile.pixi.limit);
+      expect(r.cx).toBe(x/2);
+      expect(r.cy).toBe(y/2);
+      const small=viewport(items,profile.pixi,1024);
+      expect(Math.max(small.w,small.h)).toBe(1024);
+    }
   }
 });
 

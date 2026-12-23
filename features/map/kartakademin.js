@@ -43,7 +43,7 @@ async function load(map, manager = canManageCampaignMaps()) {
 
 function mount(host, map, readCamera, battle=false) {
   const film=Boolean((battle||readCamera)&&window.ALEA_SUPABASE_CONFIG?.name==='development'&&
-    (document.getElementById('prometheusQuality')||(battle&&window.parent.document.getElementById('prometheusQuality')))?.value==='film3d');
+    ['film3d','max3d'].includes((document.getElementById('prometheusQuality')||(battle&&window.parent.document.getElementById('prometheusQuality')))?.value));
   const view = { host, map, renderer: null };
   host.dataset.kartakademinMount = map.id;
   view.ready = (rendererModule ??= import('./kartakademin-renderer.js')).then(module => module.mountLighting(host, map, readCamera, film)).then(renderer => {

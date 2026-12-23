@@ -10,7 +10,8 @@ import {advance,center,duration,modes,positions,poses,radius,scoreSummary,verdic
 
 const $=id=>document.getElementById(id);
 const map=$('map'),board=$('board'),progress=document.querySelector('progress');
-const profile=presets.film3d.pixi;
+if(new URLSearchParams(location.search).get('mode')==='max3d')$('quality').value='max3d';
+const free=()=>$('quality').value==='max3d'||$('free').checked;
 const number=n=>n.toLocaleString('sv-SE',{maximumFractionDigits:1});
 let active,viewer,report;
 
@@ -31,8 +32,14 @@ for(const {x,y,id,model} of positions){
     '<rect class="combat-indicator-bar-track" x="-17" y="0" width="34" height="5" rx="2.5"/>'+
     '<rect class="combat-indicator-bar-fill" x="-16" y="1" width="32" height="3" rx="1.5"/></g></g>');
 }
+function dimensions(){
+  const known=modes[$('resolution').value];
+  if(known)return known;
+  const w=$('width').valueAsNumber;
+  return Number.isSafeInteger(w)&&w>0?[w,Math.max(1,Math.round(w*modes.film[1]/modes.film[0]))]:modes.film;
+}
 function layout(){
-  const [w,h]=modes[$('resolution').value];
+  const [w,h]=dimensions();
   const height=Math.max(6.7,11.4*h/w)*radius/.91,width=height*w/h;
   board.style.aspectRatio=w+' / '+h;
   board.style.maxWidth='min(100%,'+(w/h*68)+'vh)';
@@ -48,13 +55,21 @@ function release(){
 }
 function reset(){
   release();layout();
+  const max=$('quality').value==='max3d';
+  $('model').textContent=presets[$('quality').value].label;
+  $('version').textContent=max?'94':'89';
+  $('max-note').hidden=!max;
+  $('pace').hidden=max;
+  $('resolution').options[0].textContent=free()?'3 840 × 1 945':'3 840 × 1 945 · Labb 05';
+  $('custom').hidden=$('width').disabled=$('resolution').value!=='custom';
   $('summary').hidden=true;$('save').hidden=true;
-  $('status').textContent='Redo för prov';$('engine').textContent='Mål 60 bilder/s';
+  $('status').textContent='Redo för prov';$('engine').textContent=free()?'Fri bildtakt':'Mål 60 bilder/s';
   $('fps').textContent='–';$('time').textContent='62 s';progress.value=0;
 }
 function controls(running){
   $('go').hidden=running;$('stop').hidden=!running;
-  $('backend').disabled=running;$('resolution').disabled=running;
+  for(const id of ['backend','resolution','quality','free'])$(id).disabled=running;
+  $('width').disabled=running||$('custom').hidden;
 }
 async function finish(run,reason){
   if(active!==run||run.ending)return;
@@ -66,17 +81,22 @@ async function finish(run,reason){
   const row=data.scene.find(r=>r.phase==='stress');
   const complete=reason==='complete'&&!!row;
   const elapsed=run.elapsed;
-  report={version:89,mode:'film3d',camera:'fight',width:run.w,height:run.h,reason,elapsed,
+  const reference=!run.free&&run.w===modes.film[0]&&run.h===modes.film[1];
+  report={version:run.profile.astridMax?94:89,mode:run.mode,camera:'fight',width:run.w,height:run.h,
+    frameRateLimit:run.free?null:60,reference,reason,elapsed,
     duration,warmup,actors:8,measured:run.steadyAt==null?0:run.last-run.steadyAt,results:data};
-  $('outcome').textContent=verdict(row,elapsed,complete);
+  $('outcome').textContent=reference?verdict(row,elapsed,complete):
+    !complete?'Avbrutet prov':row.software?'Mjukvarurendering · inget hårdvaruresultat':
+    presets[run.mode].label+' · '+(run.free?'fri bildtakt':'mål 60 bilder/s');
   const score=row?.steady;
   $('score').textContent=scoreSummary(score);
   $('fps').textContent=score?.interval?number(score.fps):'–';
-  $('report').replaceChildren();showReport($('report'),data,{mode:'film3d'});
+  $('report').replaceChildren();showReport($('report'),data,{mode:run.mode,free:run.free});
   $('summary').hidden=false;$('save').hidden=!row;
   const messages={complete:'Prov klart',hidden:'Avbrutet när fliken doldes',stopped:'Avbrutet',
     lost:'Grafikmotorn tappade kontakten',unavailable:'Kunde inte starta grafikmotorn. Prova WebGL 2.',
-    timeout:'Ingen färdig bild inom 90 s',map:'Kartan kunde inte läsas in',failed:'Provet avbröts av ett renderingsfel'};
+    timeout:'Ingen färdig bild inom 90 s',map:'Kartan kunde inte läsas in',failed:'Provet avbröts av ett renderingsfel',
+    limit:'Grafikmotorn stöder högst '+run.scene?.limit+' px per sida. Välj en mindre bild.'};
   $('status').textContent=messages[reason];
   if(!complete)release();
   active=null;$('stop').disabled=false;controls(false);
@@ -85,10 +105,10 @@ function tick(run,now){
   if(run.ending||active!==run)return;
   try{
     if(document.hidden)return void finish(run,'hidden');
-    const {scene,layer,meter,w,h}=run;
+    const {scene,layer,meter,w,h,profile}=run;
     meter.scenePulse(now);
     if(now+1>=run.due){
-      const sample=meter.sceneSample('stress',1,now,60);
+      const sample=meter.sceneSample('stress',1,now,run.free?null:60);
       const ms=run.start==null?0:now-run.start;
       const items=poses(ms);
       const rect=framing(map,items,profile,'fight');
@@ -120,7 +140,7 @@ function tick(run,now){
           progress.value=progress.max;$('time').textContent='0 s';
           return void finish(run,'complete');
         }
-        run.due=run.due&&now-run.due<1000/60?run.due+1000/60:now+1000/60;
+        if(!run.free)run.due=run.due&&now-run.due<1000/60?run.due+1000/60:now+1000/60;
       }
     }
     if(now-run.last>90000)return void finish(run,'timeout');
@@ -130,9 +150,9 @@ function tick(run,now){
 async function start(){
   if(active||document.hidden)return;
   reset();controls(true);
-  $('status').textContent='Laddar figurer och ljus…';
-  const [w,h]=modes[$('resolution').value];
-  const run=active=viewer={w,h,abort:new AbortController(),meter:frameMeter(),
+  const [w,h]=dimensions(),mode=$('quality').value,profile=presets[mode].pixi;
+  $('status').textContent=profile.astridMax?'Laddar Astrid MAX (62,5 MB) och övriga figurer…':'Laddar figurer och ljus…';
+  const run=active=viewer={w,h,mode,profile,free:free(),abort:new AbortController(),meter:frameMeter(),
     markers:cameraMarkers(),elapsed:0,due:0,frames:0,last:performance.now()};
   const {signal}=run.abort;
   run.deadline=setTimeout(()=>finish(run,'timeout'),90000);
@@ -150,18 +170,18 @@ async function start(){
     }
     if(run.ending||signal.aborted){run.scene?.destroy();return;}
     if(!run.scene)return void finish(run,'unavailable');
+    if(Math.max(w,h)>run.scene.limit)return void finish(run,'limit');
     run.layer=perspectiveLayer(map,run.scene.canvas);
     run.meter.start();run.last=performance.now();
     run.raf=requestAnimationFrame(t=>tick(run,t));
   }catch(error){void finish(run,error.message==='map'?'map':'failed');}
 }
 $('config').addEventListener('submit',e=>{e.preventDefault();void start();});
-$('resolution').addEventListener('change',reset);
-$('backend').addEventListener('change',reset);
+$('config').addEventListener('change',reset);
 $('stop').addEventListener('click',()=>{if(active)void finish(active,'stopped');});
 new ResizeObserver(()=>{
   if(active||!viewer?.lastItems)return;
-  const rect=framing(map,viewer.lastItems,profile,'fight');
+  const rect=framing(map,viewer.lastItems,viewer.profile,'fight');
   if(!rect)return;
   viewer.layer.place(rect.cam);
   viewer.markers.show(map,rect,viewer.lastItems);
@@ -177,7 +197,7 @@ $('save').addEventListener('click',()=>{
   if(!report)return;
   const a=document.createElement('a');
   a.href=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}));
-  a.download='PROMETHEUS_89_'+report.width+'x'+report.height+'.json';
+  a.download='PROMETHEUS_'+report.version+'_'+report.width+'x'+report.height+(report.frameRateLimit?'':'_fri')+'.json';
   a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 });
 reset();

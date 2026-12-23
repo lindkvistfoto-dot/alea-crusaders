@@ -5,7 +5,7 @@ main{width:min(1580px,96%);margin:auto;padding:clamp(18px,4vw,50px) 2%}
 header,.caption,.numbers{display:flex;align-items:center;justify-content:space-between;gap:12px}
 header{margin-bottom:22px;border-bottom:1px solid var(--line);padding-bottom:18px}
 .eyebrow{letter-spacing:.18em;font-size:.73rem;font-weight:650;color:var(--gold);margin:0 0 8px}
-.eyebrow span{letter-spacing:.04em;border:1px solid #aa5a49;background:#592922;padding:2px 6px;border-radius:4px}
+.eyebrow span:last-child{letter-spacing:.04em;border:1px solid #aa5a49;background:#592922;padding:2px 6px;border-radius:4px}
 h1,h2{font:normal clamp(2rem,4vw,3.8rem)/1.07 Georgia,serif;margin:0}
 h2{font-size:1.55rem;color:var(--gold)}
 .context,aside p,footer,#score{font-size:.92rem;color:#c2c9c4}
@@ -28,8 +28,12 @@ progress::-webkit-progress-value{background:var(--gold)}
 .numbers{margin:6px 0 14px;justify-content:start;gap:5px;align-items:baseline;color:#c9d2cf}
 output{font-size:2rem;color:#fff4db;font-variant-numeric:tabular-nums}
 #time{margin-left:auto}
-select,button{display:block;width:100%;color:inherit;background:#0d1a21;border:1px solid #8e7858;font:inherit;border-radius:5px;padding:10px;cursor:pointer}
-select{margin:6px 0 18px;font-size:.94rem}
+select,button,input{display:block;width:100%;color:inherit;background:#0d1a21;border:1px solid #8e7858;font:inherit;border-radius:5px;padding:10px;cursor:pointer}
+select,input{margin:6px 0 14px;font-size:.94rem}
+input{cursor:text}
+#pace{display:flex;align-items:center;gap:8px;margin-bottom:16px;cursor:pointer}
+#free{margin:0;width:18px;height:18px;accent-color:var(--gold);cursor:pointer}
+#max-note{color:var(--gold)}
 label{color:#e0e5df;font-size:.9rem}
 #go{background:#e7c38c;color:#241a0e;font-weight:680}
 button:hover,select:hover{border-color:#ffe8b5;filter:brightness(1.09)}
