@@ -44,7 +44,11 @@ export function figureSettings(toolbar,apply,getEngine){
   const camera=document.createElement('select');
   camera.id='prometheusCamera';camera.setAttribute('aria-label','Kamera');
   camera.title='Stridskamera. Karta återgår till samma zoom och utsnitt.';
-  for(const [id,title] of Object.entries(cameras))camera.add(new Option(title,id));
+  const cameraOptions=Object.entries(cameras).map(([id,title])=>{
+    const option=new Option(title,id);
+    camera.add(option);
+    return {option,id,title};
+  });
   let chosen,restore,fit,pitch,angle=0,unavailable=false;
   // The toolbar moves between documents. Keep its controls and the
   // camera local to the viewer. A quality change never picks a new angle.
@@ -123,8 +127,8 @@ export function figureSettings(toolbar,apply,getEngine){
     multiplier.hidden=resolution.hidden||resolution.value!=='custom';
     const rounded=Math.round(angle)%360;
     reset.textContent=rounded+'°';slider.value=String(rounded);
-    for(const option of camera.options){
-      const label=option.value===camera.value&&pitch!=null?'Fri · '+Math.round(pitch)+'°':cameras[option.value];
+    for(const {option,id,title} of cameraOptions){
+      const label=id===camera.value&&pitch!=null?'Fri · '+Math.round(pitch)+'°':title;
       if(option.textContent!==label)option.textContent=label;
     }
     slider.setAttribute('aria-valuetext',rounded+' grader');
