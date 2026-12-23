@@ -642,6 +642,14 @@ export async function enterEmbeddedEncounter(){
       mode:context.figureMode,onHexQuality:level=>{
         setHexLevel(document.documentElement,level);context.hexQuality?.(level);
       },onFallback:reason=>context.figureFallback?.(reason),
+      // A GM refresh is always scoped to this frame's one encounter,
+      // including legacy requests with no explicit combat ID.
+      canRefresh:s=>context.gm&&context.active&&context.presented&&!combatMovementPlan&&combatCanManage()&&
+        context.id===s.fight.id&&centralCampaignId===s.fight.campaign_id&&
+        s.viewer===supabaseSession?.user?.id+'/true'&&context.motion!==0&&!reduced()&&
+        window.ALEA_SUPABASE_CONFIG?.name==='development'&&
+        (!activeCombat||activeCombat.id===context.id&&activeCombat.status==='active'&&
+          activeCombat.campaign_id===centralCampaignId&&(combatants===s.actors||combatants.length===0)),
       view(){
         const user=supabaseSession?.user?.id;
         if(!context.active||!user||activeCombat?.id!==context.id||activeCombat.status!=='active'||
@@ -653,7 +661,8 @@ export async function enterEmbeddedEncounter(){
           visibleFire:id=>fire.some(light=>light.id==='summon:'+id),
           defeatedArt:typeof combatDefeatedArtUrl==='string'?combatDefeatedArtUrl:null,
           glow:context.glow,root:document.getElementById('combatBody'),motion:context.motion!==0&&!reduced(),
-          enabled:presented&&!combatMovementPlan,planning:presented&&!!combatMovementPlan};
+          enabled:presented&&!combatMovementPlan,planning:presented&&!!combatMovementPlan,
+          suspended:context.presented&&document.hidden};
       },
       soloKit(actor){
         if(combatFootprintCells(actor).length!==1)return null;
@@ -762,7 +771,8 @@ export async function enterEmbeddedEncounter(){
     window.parent.dispatchEvent(new window.parent.CustomEvent('alea-encounter-health',{detail}));
   }
   function stopHealth(){
-    window.aleaPrometheus?.stop();
+    try{window.aleaPrometheus?.stop();}
+    catch(error){console.warn('Kunde inte stänga 3D-scenen',error);}
     feedback?.stop();
     clearTimeout(decisionTimer);decisionTimer=null;recovery?.stop();viewer?.stop();nearby?.clear();edgeRequest++;
     window.aleaTempoIdentities?.clear();presentation?.cancel();receipts?.clear();
@@ -1509,13 +1519,16 @@ export async function enterEmbeddedEncounter(){
     centralCampaignId===KANDRA_CAMPAIGN &&
     ALEA_SUPABASE_CONFIG.url==='https://wkiuyklzzroavclnsxna.supabase.co';
   async function restartTestFight(){
-    if(!restartScope||!restartReady||restarting||!context.active||combatStopBusy)return;
-    restarting=true;restartError='';window.renderCombatGmControls();
+    const available=()=>restartScope&&restartReady&&context.active&&!combatStopBusy&&
+      activeCombat?.id===context.id&&activeCombat.status==='active'&&!pendingOpening();
+    if(restarting||!available())return;
+    restarting=true;restartError='';
     try{
+      renderEncounterActions();
       const confirmed=await context.confirm('Starta om teststriden?',
         'Startpositioner, KP, PSY, hjältepoäng, ammunition och sparade föremålsladdningar återställs. Den gamla loggen sparas. Tryck på Play när du vill slå nytt initiativ.',
         'Starta om teststrid',true);
-      if(!confirmed||!context.active)return;
+      if(!confirmed||!available())return;
       // Finish the local debounced item-use saves before restoring the
       // database checkpoint; otherwise they can replay old consumption.
       if(typeof centralSaveTimer!=='undefined'&&centralSaveTimer){
@@ -1523,7 +1536,7 @@ export async function enterEmbeddedEncounter(){
         centralSaveTimer=null;
         if(typeof syncCharacterToCentral==='function')for(const c of chars)await syncCharacterToCentral(c);
       }
-      if(!context.active)return;
+      if(!available())return;
       const replacement=await dbJson('rpc/restart_kandra_encounter',{method:'POST',headers,
         body:JSON.stringify({p_encounter:context.id})});
       if(typeof replacement!=='string'||replacement===context.id)throw Error('Omstarten kunde inte bekräftas.');
@@ -1532,7 +1545,7 @@ export async function enterEmbeddedEncounter(){
       // A retry is tied to the old attempt and returns its existing successor.
       restartError=error?.message||'Omstarten kunde inte bekräftas. Försök igen.';
       await context.refresh();
-    }finally{restarting=false;window.renderCombatGmControls();}
+    }finally{restarting=false;renderEncounterActions();}
   }
   const pendingOpening=()=>activeCombat?.id===context.id&&
     !activeCombat.active_actor_id&&isGatheredBattle({...activeCombat,opening:activeCombat.settings?.opening_initiative});
@@ -1590,6 +1603,7 @@ export async function enterEmbeddedEncounter(){
     try{sessionStorage.setItem(openingStorageKey(round),'1')}catch(_){}
   }
   window.renderCombatGmControls=()=>{
+    renderEncounterActions();
     turns.paint();
     if(!context.gm&&window.aleaElementals&&activeCombat?.phase==='movement'){
       const last=combatLogRows?.findLast(row=>['turn_end','turn_undo'].includes(row.event_type));
@@ -1624,10 +1638,18 @@ export async function enterEmbeddedEncounter(){
       }
       board.before(panel);
     }
+  };
+  // The GM must be able to stop or retry even if the initiative animation
+  // or turn panel cannot be painted. A retry only updates these buttons.
+  function renderEncounterActions(){
     const host=document.getElementById('combatGmControls');
     if(!host||!context.gm)return;
-    host.classList.remove('hidden');
     host.replaceChildren();
+    if(activeCombat?.id!==context.id||!['active','paused'].includes(activeCombat.status)){
+      host.classList.add('hidden');
+      return;
+    }
+    host.classList.remove('hidden');
     const finish=document.createElement('button');
     finish.type='button';finish.className='btn combat-stop-btn';finish.textContent='Avsluta strid';
     finish.disabled=combatStopBusy||restarting;
@@ -1643,7 +1665,7 @@ export async function enterEmbeddedEncounter(){
         const error=document.createElement('p');error.setAttribute('role','alert');error.textContent=restartError;host.append(error);
       }
     }
-  };
+  }
   combatSelectedSceneId=null;
   window.loadCombatRuntimeBackground=async()=>{
     combatRuntimeMapUrl=context.camera?'':context.map.image_url;
@@ -1655,7 +1677,7 @@ export async function enterEmbeddedEncounter(){
   const finish=combatFinishAndRecover;
   let finishing=false;
   window.combatFinishAndRecover=async()=>{
-    if(finishing || !context.gm)return;
+    if(finishing||restarting||!context.gm||(!context.active&&!context.finishingPaused)||activeCombat?.id!==context.id)return;
     finishing=true;
     context.finishing(true);
     try {
@@ -1734,7 +1756,7 @@ export async function enterEmbeddedEncounter(){
     if(context.gm)window.aleaReturnToExploration=()=>window.combatFinishAndRecover();
     if(restartScope)void dbJson('rpc/can_restart_kandra_encounter',{method:'POST',headers,
       body:JSON.stringify({p_encounter:context.id})}).then(allowed=>{
-        restartReady=allowed===true;window.renderCombatGmControls();
+        restartReady=allowed===true;renderEncounterActions();
       }).catch(()=>{});
     context.ready?.();
   }catch(error){context.fail?.(error);}

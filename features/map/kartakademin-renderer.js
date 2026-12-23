@@ -112,12 +112,13 @@ export async function mountLighting(host, map, readCamera, film = false) {
     lightmap.scale.copyFrom(scene.scale);
     const ambient = new Graphics();
     lightmap.addChild(ambient);
-    let lights = [], lamps = [];
+    let lights = [], lamps = [], animated = false;
     app.canvas.className = 'kartakademin-canvas';
     app.canvas.setAttribute('aria-hidden', 'true');
 
     function drawCamera() {
       cameraFrame = undefined;
+      if (destroyed || gl?.isContextLost()) return;
       const camera = readCamera();
       const { x, y, scale:zoom } = camera;
       if (!camera.width || !camera.height) return;
@@ -142,6 +143,7 @@ export async function mountLighting(host, map, readCamera, film = false) {
     }
 
     function paint(time) {
+      if (destroyed || gl?.isContextLost()) return;
       for (const { sprites, light, flame } of lights) {
         const magic = light.type === 'magiskt';
         const phase = time / (magic ? 1250 : light.type === 'eldstad' ? 93 : 140);
@@ -158,8 +160,29 @@ export async function mountLighting(host, map, readCamera, film = false) {
       app.render();
     }
 
+    function tick(time) {
+      frame = undefined;
+      if (destroyed || !app.canvas.isConnected || document.hidden || gl?.isContextLost()) return;
+      paint(time);
+      frame = requestAnimationFrame(tick);
+    }
+
+    // Pixi restores its context, but the light render texture has lost its
+    // contents. Refill it from the authorised scene, without reloading art.
+    function restore() {
+      paint(performance.now());
+      if (!destroyed && animated && frame === undefined) frame = requestAnimationFrame(tick);
+    }
+    function resume() {
+      if (destroyed || !app.canvas.isConnected || document.hidden || gl?.isContextLost()) return;
+      // Reusing a static lightmap only requires presenting the cached scene.
+      app.render();
+      if (animated && frame === undefined) frame = requestAnimationFrame(tick);
+    }
+
     function update(config, areas, positions, previewAll = false, moving = null) {
       cancelAnimationFrame(frame);
+      frame = undefined;
       // PixiJS 8 validates the optional end index against the current child
       // count. Repeated updates can otherwise leave an invalid range behind.
       while (lightmap.children.length > 1) {
@@ -325,19 +348,14 @@ export async function mountLighting(host, map, readCamera, film = false) {
       for (const [slot, entry] of wallProjections) {
         if (!activeWalls.has(slot)) { releaseProjection(entry); wallProjections.delete(slot); }
       }
-      paint(performance.now());
-      if (lights.some(({ light }) => light.motion > 0)) {
-        const tick = time => {
-          if (destroyed || !app.canvas.isConnected) return;
-          if (!document.hidden) paint(time);
-          frame = requestAnimationFrame(tick);
-        };
-        frame = requestAnimationFrame(tick);
-      }
+      animated = lights.some(({ light }) => light.motion > 0);
+      restore();
     }
 
     function destroy() {
       destroyed = true;
+      app.canvas.removeEventListener('webglcontextrestored', restore);
+      document.removeEventListener('visibilitychange', resume);
       resizeObserver?.disconnect();
       cancelAnimationFrame(cameraFrame);
       cancelAnimationFrame(frame);
@@ -360,7 +378,9 @@ export async function mountLighting(host, map, readCamera, film = false) {
       resizeObserver = new ResizeObserver(syncCamera);
       resizeObserver.observe(host);
     }
-    return { update, syncCamera, destroy, get roomLights(){return lamps;} };
+    app.canvas.addEventListener('webglcontextrestored', restore);
+    document.addEventListener('visibilitychange', resume);
+    return { update, syncCamera, resume, destroy, get roomLights(){return lamps;} };
   } catch (error) {
     resizeObserver?.disconnect();
     cancelAnimationFrame(cameraFrame);

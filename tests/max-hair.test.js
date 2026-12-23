@@ -1,4 +1,4 @@
-import {expect,it} from 'vitest';
+import {expect,it,vi} from 'vitest';
 import {Container3D} from '@pixi/3d';
 import {decodeHair,maxHair} from '../features/map/prometheus/max-hair.js';
 
@@ -37,17 +37,50 @@ it('attaches hair to the portrait joint and restores lashes exactly after blinki
   const palette=new Float32Array(16*76),k=67*16;
   for(let i=0;i<16;i+=5)palette[k+i]=1;
   palette[k+13]=.25;
-  const p=strip.geometry.attributes.aPosition.buffer.data;
-  const initial=p.slice();
+  const buffer=strip.geometry.attributes.aPosition.buffer;
+  const initial=buffer.data.slice(),upload=vi.spyOn(buffer,'update');
+  const {morphTargets,tracks}=decodeHair(sample());
+  expect(tracks).toEqual(['blink']);
+  expect(strip.geometry.morphTargetCount).toBe(1);
+  const delta=morphTargets[0].positions;
+  const y=edge=>buffer.data[4*edge+1]+strip.weights[0]*delta[3*edge+1];
   hair.pose(palette,{blink:.5});
   expect(strip.parent.position.y).toBe(.25);
-  expect(p[1]).toBeCloseTo(1.6-.00245,6);
-  expect(p[5]).toBe(p[1]);
-  expect(p[7]).toBe(initial[7]);
+  expect(y(0)).toBeCloseTo(1.6-.00245,6);
+  expect(y(1)).toBe(y(0));
   hair.pose(palette,{blink:1});
-  expect(p[1]).toBeCloseTo(1.6-.0049,6);
+  expect(y(0)).toBeCloseTo(1.6-.0049,6);
   hair.pose(palette,{});
-  expect(p).toEqual(initial);
+  expect(y(0)).toBe(initial[1]);
+  expect(upload).not.toHaveBeenCalled();
+  expect(buffer.data).toEqual(initial);
+  actor.destroy({children:true,geometry:true,material:true});
+});
+
+it('maps sparse expression channels to both ribbon edges without re-uploading the geometry',()=>{
+  const base=new Uint8Array(sample());
+  const data=new Uint8Array(base.length+30);
+  data.set(base);
+  data[12]=10; // eyes, blink
+  data.set(base.subarray(-30),base.length);
+  const {tracks,morphTargets}=decodeHair(data.buffer);
+  expect(tracks).toEqual(['eyes','blink']);
+  for(const {positions} of morphTargets){
+    expect(positions.length).toBe(5*2*3);
+    for(let i=0;i<positions.length;i+=6){
+      expect(positions[i+1]).toBeCloseTo(-.0049,8);
+      expect(positions.subarray(i,i+3)).toEqual(positions.subarray(i+3,i+6));
+    }
+  }
+  const actor=new Container3D(),hair=maxHair(actor),strip=hair.add(data.buffer);
+  const palette=new Float32Array(16*76);
+  for(let i=0;i<16;i+=5)palette[67*16+i]=1;
+  const upload=vi.spyOn(strip.geometry.attributes.aPosition.buffer,'update');
+  hair.pose(palette,{eyes:.125,focus:.5,blink:.75});
+  expect([...strip.weights]).toEqual([.125,.75]);
+  hair.pose(palette,{blink:.25});
+  expect([...strip.weights]).toEqual([0,.25]);
+  expect(upload).not.toHaveBeenCalled();
   actor.destroy({children:true,geometry:true,material:true});
 });
 

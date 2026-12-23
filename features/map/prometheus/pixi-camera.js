@@ -154,8 +154,8 @@ export function perspectiveLayer(map,canvas,projectGround){
       return screenPoint(lens,holder.getBoundingClientRect(),x,y,ratio*current.viewWidth/box.width);
     }};
   }
-  function remove(){
-    projectGround?.(null);
+  function remove(keepGround=false){
+    if(!keepGround)projectGround?.(null);
     delete map.prometheusProjection;
     holder.remove();
     for(const undo of restore.reverse())undo();

@@ -17,7 +17,7 @@ export function roomDisplay(v,{menu,viewport,grid,areas,day,center,current,stage
   const motion=matchMedia('(prefers-reduced-motion: reduce)');
   const room=(sections,geometry)=>read({map:v.map,gm:v.gm,config:v.config,
     areas:areas(),lamps:window.aleaKartakademin?.roomLights?.(v.map.id),objects:v.objects?.roomObjects?.(),sections,grid:geometry,active:current()});
-  let lastRoom,deferred=false;
+  let lastRoom,lastRows,deferred=false,suspended=false;
   let pending,scene,frame,timer,due=0,stalled,shown=false,failed=false,closed=false,mode,session;
   function active(){
     return !closed&&current()&&v.ready&&!v.encounter&&v.layer.isConnected&&!v.overview&&
@@ -25,7 +25,8 @@ export function roomDisplay(v,{menu,viewport,grid,areas,day,center,current,stage
   }
   function stop(){
     cancelAnimationFrame(frame);clearTimeout(timer);frame=timer=null;
-    lastRoom=null;transition.reset();surface.clear();pending?.abort();pending=undefined;
+    lastRoom=lastRows=null;suspended=false;transition.reset();surface.clear();pending?.abort();pending=undefined;
+    if(scene)meter.sceneEvent('stop');
     scene?.destroy();scene=null;due=0;stalled=null;
     if(shown){menu.endMeasurement();menu.present(null);shown=false;}
   }
@@ -39,16 +40,18 @@ export function roomDisplay(v,{menu,viewport,grid,areas,day,center,current,stage
     const request=pending=new AbortController();
     function lost(){
       if(request!==pending||closed)return;
+      const retry=backend==='webgpu';
+      if(active()&&!document.hidden)meter.sceneEvent(retry?'retry':'fallback');
       stop();
-      if(!active())return;
-      if(backend==='webgpu')open('webgl');
+      if(!active()||document.hidden)return;
+      if(retry)open('webgl');
       else {failed=true;menu.fallback('pixi');}
     }
     stage.acquire({backend,profile:presets[mode].pixi,signal:request.signal,lost}).then(value=>{
       if(request!==pending||!active()){value.destroy();if(request===pending)stop();return;}
-      scene=value;
+      scene=value;meter.sceneEvent('start');
       if(!autoRoom(scene,menu)){
-        stop();stage.dispose();deferred=true;menu.fallback('software');
+        meter.sceneEvent('fallback');stop();stage.dispose();deferred=true;menu.fallback('software');
         return;
       }
       scene.onLoss=lost;
@@ -61,10 +64,22 @@ export function roomDisplay(v,{menu,viewport,grid,areas,day,center,current,stage
     if(mode!==menu.mode||session!==v.session){
       stop();stage.dispose();failed=deferred=false;mode=menu.mode;session=v.session;
     }
-    if(!active()||!presets[mode]?.pixi||document.hidden){
+    if(!active()||!presets[mode]?.pixi){
       if(pending||shown)stop();
       return;
     }
+    if(document.hidden){
+      if(!suspended&&pending)meter.sceneEvent('suspend');
+      suspended=true;
+      meter.interrupt('hidden');
+      cancelAnimationFrame(frame);clearTimeout(timer);frame=timer=null;
+      due=0;stalled=null;
+      return;
+    }
+    // A player may have received a narrower discovery mask while hidden.
+    // In that case wait for a fresh authorised frame before showing the overlay.
+    if(suspended&&!v.gm&&shown&&(lastRows!==v.rows||lastRoom!==room()))surface.clear();
+    suspended=false;
     if(deferred&&!menu.explicit){menu.fallback('software');return;}
     if(!failed)schedule();
   }
@@ -97,7 +112,7 @@ export function roomDisplay(v,{menu,viewport,grid,areas,day,center,current,stage
         if(now-stalled>15000)return scene.onLoss();
         return schedule();
       }
-      stalled=null;lastRoom=structure;
+      stalled=null;lastRoom=structure;lastRows=v.rows;
       if(ready.length||hasRoom(structure)){
         if(!shown){menu.present(center);shown=true;}
         surface.show(scene.canvas,ready,rect.cam,areas());

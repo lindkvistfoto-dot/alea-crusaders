@@ -136,13 +136,21 @@ export function showReport(panel,report,stats){
   const free=stats?.mode==='max3d'||stats?.free;
   const title=label?'Bildflyt i DEV · '+label:'Bildflyt i DEV';
   panel.append(el('strong',title,'font-size:1.16rem'));
+  const events=report.events;
+  if(events&&(Object.values(events).some(Boolean)||groups.some(row=>row.backend?.startsWith('PixiJS')))){
+    panel.append(note('3D under mätningen · starter '+events.start+' · stängningar '+events.stop+
+      ' · flikpauser '+events.suspend+' · kartomritningar med bevarad 3D '+events.rebind+
+      ' · försök med WebGL 2 '+events.retry+' · växlingar till reservvisning '+events.fallback+
+      ' · påbörjade dueller '+events.duel));
+  }
   if(!groups.length&&!report.webglWorker){
     panel.append(note('Inga bilder registrerades. Starta mätningen när figurerna syns.'));
     return;
   }
   if(report.duel.last){
     panel.append(note('Duell · '+report.duel.gpu+' GPU-bilder och '+report.duel.cpu+' CPU-bilder. Varje renderare redovisas separat.'));
-  }else if(!groups.some(row=>row.phase==='stress'))panel.append(note('Ingen duell registrerades. Mät från före hugget tills rörelsen är klar.'));
+  }else if(events?.duel)panel.append(note('Duellen startade men ingen bildruta från den registrerades.'));
+  else if(!groups.some(row=>row.phase==='stress'))panel.append(note('Ingen duell registrerades. Mät från före hugget tills rörelsen är klar.'));
   showGaps(panel,report.gaps);
   for(const phase of Object.keys(names)){
     for(const row of groups)if(row.phase===phase)showGroup(panel,row,free);
@@ -167,7 +175,7 @@ export function showReport(panel,report,stats){
     info.append(note('Bildpuls visar hur ofta webbläsaren anropade animationen under en duell. Färre bilder kan ha ritats.'));
     info.append(table([['Bildpuls',report.raf]]));
   }
-  if(groups.some(row=>row.backend.startsWith('PixiJS'))){
+  if(groups.some(row=>row.backend?.startsWith('PixiJS'))){
     info.append(note('PixiJS · CPU omfattar förberedelse och inlämning. GPU mäts för var sjätte bild när stödet finns. Ofärdiga och ogiltiga GPU-prov utelämnas. Tiderna överlappar och ska inte summeras.'));
     info.append(note('Översikten inkluderar uppvärmning. Mätningen efter uppvärmning börjar två sekunder efter den första bilden med respektive renderare.'));
   }

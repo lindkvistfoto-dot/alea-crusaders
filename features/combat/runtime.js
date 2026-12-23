@@ -3614,7 +3614,17 @@ async function loadActiveCombat(combatId=null,{preserveSelectedTarget=false,gmSt
    combatId&&activeCombat?.id===combatId&&activeCombat.campaign_id===centralCampaignId;
  const previous=retain?{activeCombat,combatants,combatHexes,combatBattlefieldObjects,combatHexTriggers,combatActions,combatLogRows,combatActiveEffects,combatAreaEffects,combatSelectedTargetId,combatRuntimeMapUrl,combatRuntimeMapMeta,combatRuntimeMapError,combatIndicatorSnapshot}:null;
  const reset=()=>{activeCombat=null;combatants=[];combatHexes=[];combatBattlefieldObjects=[];combatHexTriggers=[];combatActions=[];combatLogRows=[];combatActiveEffects=[];combatAreaEffects=[];combatSelectedTargetId=null;combatRuntimeMapUrl='';combatRuntimeMapMeta=null;combatRuntimeMapError='';};
- if(!retain)reset();
+ // The embedded GM can keep painting the last authorised board while the
+ // command state is empty. Never expose that picture to another command.
+ let endRefresh;
+ const releasePicture=()=>{
+  if(typeof endRefresh==='function')try{endRefresh()}catch{}
+  endRefresh=null;
+ };
+ if(!retain){
+  if(centralCampaignId)try{endRefresh=globalThis.aleaPrometheus?.beginRefresh?.(combatId)}catch{}
+  reset();
+ }
  if(!centralCampaignId){renderCombat();return null}
  try{
   const instanceQuery=combatId
@@ -3647,13 +3657,16 @@ async function loadActiveCombat(combatId=null,{preserveSelectedTarget=false,gmSt
     snapshot?(gmRead?snapshot.triggers:[]):dbJson('combat_log?combat_id=eq.'+cid+'&event_type=eq.gm_hex_trigger&select=*&order=created_at.desc,id.desc').catch(error=>{console.warn('Hexutlösare kunde inte läsas in',error);return []}),
     snapshot?snapshot.indicators:combatReadIndicatorRows(cid).catch(error=>{console.warn('Stridens sparade status kunde inte läsas',error);return null})
    ]);
+   // Publish actors and their confirmed actions together. Even a single
+   // frame with an empty action list would invalidate an ongoing duel.
    combatants=Array.isArray(data[0])?data[0]:[];
+   combatActions=Array.isArray(data[2])?data[2]:[];
+   releasePicture();
    await combatLoadActorImageSources();
    await combatHydrateFigureIdentity();
    combatHexes=Array.isArray(data[1])?data[1]:[];
    combatBattlefieldObjects=Array.isArray(data[4])?data[4]:[];
    combatHexTriggers=Array.isArray(data[5])?data[5]:[];
-   combatActions=Array.isArray(data[2])?data[2]:[];
    combatMagicCarouselRecordCasts();
    combatLogRows=(Array.isArray(data[3])?data[3]:[]).reverse();
    combatIndicatorSnapshot=data[6]&&['active','paused'].includes(activeCombat.status)
@@ -3691,10 +3704,12 @@ async function loadActiveCombat(combatId=null,{preserveSelectedTarget=false,gmSt
    return activeCombat;
   }
   reset();
+ }finally{
+  releasePicture();
  }
  if(!activeCombat){reset();combatIndicatorSnapshot=null;}
  renderCombat();renderCombatGmControls();
- globalThis.aleaPrometheus?.confirmed();
+ combatUpdatePrometheus('confirmed');
  window.aleaEncounterRendered?.(Boolean(activeCombat));return activeCombat
 }
 // Spelarnas stridsvy följer SL:s Play/Reset utan att visa dolda, förberedda scener.
@@ -4370,15 +4385,19 @@ async function combatFinishAndRecover(){
   ' Striden kan inte återupptas efter avslut.';
  const suggested=combatAllEnemiesDefeated(combatants)?'enemies_defeated':'interrupted';
  const combatId=activeCombat.id;
+ // A busy button must never require a redraw of the active 3D scene.
+ // Refresh it on cancellation too: a live update may have disabled it
+ // while the confirmation dialog was open.
+ const updateControls=()=>{
+  try{renderCombatGmControls()}
+  catch(error){console.warn('Kunde inte uppdatera SL-kontrollerna vid avslut',error)}
+ };
  combatStopBusy=true;
- let reason;
- try{
-  reason=await (window.aleaAskEncounterFinishReason||combatAskFinishReason)(prompt,suggested);
- }finally{combatStopBusy=false}
- if(!reason||activeCombat?.id!==combatId||!['active','paused'].includes(activeCombat.status))return;
- combatStopBusy=true;renderCombat();
  let finished=false;
  try{
+  const reason=await (window.aleaAskEncounterFinishReason||combatAskFinishReason)(prompt,suggested);
+  if(!reason||activeCombat?.id!==combatId||!['active','paused'].includes(activeCombat.status))return;
+  updateControls();
   const result=await submitGroupEnding('rpc/combat_finish_and_recover_with_reason',{method:'POST',body:JSON.stringify({
    p_combat_id:combatId,p_allow_recovery:allow,p_percent:allow?percent:85,p_reason:reason})});
   finished=true;
@@ -4407,7 +4426,8 @@ async function combatFinishAndRecover(){
   }else alert('Kunde inte avsluta striden: '+(error?.message||error));
  }finally{
   combatStopBusy=false;
-  renderCombat();
+  if(finished&&activeCombat?.id===combatId&&activeCombat.status==='completed')renderCombat();
+  else updateControls();
  }
 }
 function combatAttackWeaponOptions(combatant,mode='auto'){
@@ -8832,6 +8852,15 @@ function combatGmToolboxHtml(){
  if(!combatCanManage()||!activeCombat)return '';
  return '<section id="combatGmToolbox" class="combat-gm-toolbox"><h3>SL · Stridskontroll</h3><p class="combat-action-note">Skapa områden och tilldela effekter i striden. Regeldefinitioner finns i Administration → Effekter.</p>'+combatGmPlacementHtml()+combatSummonPanelHtml()+combatAreasAdminHtml()+combatEffectsAdminHtml()+combatAmmoSummaryHtml()+'</section>'
 }
+// An optional renderer must never block the SL controls or the completion
+// notification for a successful read, even if its own cleanup also fails.
+function combatUpdatePrometheus(method){
+ try{globalThis.aleaPrometheus?.[method]?.()}
+ catch(error){
+  try{globalThis.aleaPrometheus?.stop?.()}catch{}
+  console.warn('Kunde inte uppdatera 3D-scenen',error);
+ }
+}
 function renderCombat(){
  let body=$('combatBody'),sub=$('combatSubtitle');if(!body)return;
  const magicScrollTop=body.querySelector('.combat-spell-catalog')?.scrollTop||0;
@@ -8883,7 +8912,7 @@ function renderCombat(){
   if(nextSpellList)nextSpellList.scrollTop=magicScrollTop;
  }
  window.aleaLiveBoardRendered?.(combatants);
- globalThis.aleaPrometheus?.redraw();
+ combatUpdatePrometheus('redraw');
  globalThis.aleaEncounterFire?.(body);
  globalThis.aleaJordvag?.sync(body,combatants);
  globalThis.aleaOpenSpell?.sync(body,activeCombat,combatActions,combatRuntimeGeometry());
