@@ -96,7 +96,7 @@ it('keeps a MAX scene through delayed GM selection, attack and reread and plays 
   expect.soft(scene.destroy).not.toHaveBeenCalled();
   const report=engine.measurement.stop();
   expect.soft(report.gaps.reasons.scene).toBe(0);
-  expect(report.events).toEqual({start:1,stop:0,suspend:0,rebind:3,retry:0,fallback:0,duel:1});
+  expect(report.events).toEqual({start:1,stop:0,suspend:0,rebind:3,retry:0,fallback:0,duel:1,queue:0});
   expect(report.duel.gpu).toBeGreaterThan(0);
   expect(scene.draw.mock.lastCall[0].some(p=>p.t)).toBe(false);
   engine.stop();

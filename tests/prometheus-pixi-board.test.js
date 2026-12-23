@@ -297,3 +297,27 @@ it('clears the cached image immediately if room visibility changes on the same b
   expect(visuals.a.style.opacity).toBe('.85');
   board.stop();
 });
+
+it('revalidates cached token selectors and rediscovers a pose after an in-place change',async()=>{
+  const {s,board,map,frame,visuals}=fixture();
+  const current=map.querySelector;
+  const lookup=vi.spyOn(map,'querySelector');
+  const hero=visuals.a;
+  hero.matches=vi.fn(()=>true);
+  visuals.b.matches=()=>true;
+  board.sync(s);await flush();frame();
+  expect(lookup).toHaveBeenCalledTimes(2);
+  frame(30);frame(60);
+  expect(lookup).toHaveBeenCalledTimes(2);
+  expect(hero.matches).toHaveBeenCalledWith(expect.stringContaining(':not(.defeated)'));
+  hero.matches.mockReturnValue(false);
+  lookup.mockImplementation(selector=>selector.includes('data-token-id="a"')?null:current(selector));
+  frame(90);
+  expect(hero.style.opacity).toBe('.85');
+  lookup.mockImplementation(current);
+  hero.matches.mockReturnValue(true);
+  await vi.advanceTimersByTimeAsync(241);
+  frame(120);
+  expect(hero.style.opacity).toBe('0');
+  board.stop();
+});

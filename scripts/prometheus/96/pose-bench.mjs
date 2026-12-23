@@ -11,6 +11,20 @@ import {presets} from '../../../features/map/prometheus/quality.js';
 
 const root=new URL('../../../',import.meta.url);
 const assets=new URL('features/map/prometheus/',root);
+// Count each shared vertex or index buffer once, including equipment.
+// Textures, morph targets and backend-specific allocations are separate.
+function geometryBytes(root){
+  const buffers=new Set();
+  function visit({geometry,children}){
+    if(geometry){
+      for(const {buffer} of Object.values(geometry.attributes))buffers.add(buffer);
+      if(geometry.indexBuffer)buffers.add(geometry.indexBuffer);
+    }
+    for(const child of children||[])visit(child);
+  }
+  visit(root);
+  return [...buffers].reduce((sum,buffer)=>sum+buffer.data.byteLength,0);
+}
 // Resolve the same JSON and shader imports as the client, without a port.
 const vite=await createServer({root:fileURLToPath(root),configFile:false,
   server:{middlewareMode:true,watch:null,hmr:false},optimizeDeps:{noDiscovery:true}});
@@ -23,7 +37,8 @@ try{
     assert.ok(file.href.startsWith(assets.href)&&file.pathname.endsWith('.bin'));
     return new Response(await readFile(file));
   };
-  cast=sceneModels({root:new Container3D()},controller.signal,presets.max3d.pixi);
+  const view={root:new Container3D()};
+  cast=sceneModels(view,controller.signal,presets.max3d.pixi);
   const rect={cx:center[0],cy:center[1],r:radius,cam:{mode:'fight'}};
   const frames=Array.from({length:3600},(_,i)=>poses(i*1000/60));
   const deadline=performance.now()+120000;
@@ -35,6 +50,7 @@ try{
   cast.update(frames[0],rect,sample);
   assert.equal(sample.drawn,8);
   assert.equal(sample.triangles,10957810);
+  console.log({scope:'Cast vertex and index buffers',bytes:geometryBytes(view.root)});
 
   for(let i=0;i<600;i++)cast.update(frames[i],rect);
   const ms=frames.map(items=>{

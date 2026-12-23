@@ -95,3 +95,27 @@ it('bounds directional shadows by visible architecture and clears bounds on exit
   expect(rect.roomBounds).toBeUndefined();
   stage.destroy();
 });
+
+it('reuses unchanged cutaways until a ray, camera value or authorised room changes',()=>{
+  const {show,stage,rect}=setup({walls:[wall]});
+  const actor={...hero};
+  const [first]=show([actor]);
+  const bounds=rect.roomBounds;
+  expect(first.scale.y).toBeLessThan(.10);
+  rect.cam={...rect.cam};
+  show([{...actor,t:1.343}]);
+  expect(rect.roomBounds).toBe(bounds);
+  actor.dx=140;
+  show([actor]);
+  expect(first.scale.y).toBe(1);
+  actor.dx=0;
+  show([actor]);
+  expect(first.scale.y).toBeLessThan(.10);
+  rect.cam.tz=-1;
+  show([actor]);
+  expect(first.scale.y).toBe(1);
+  rect.room={walls:[]};
+  expect(show([actor])).toHaveLength(0);
+  expect(rect.roomBounds).toBeUndefined();
+  stage.destroy();
+});

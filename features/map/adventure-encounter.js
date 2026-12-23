@@ -1,6 +1,6 @@
 import {currentHexLevel,setHexLevel} from './hex-presentation.js';
 import {createRoomSource} from './prometheus/room-source.js';
-import {encounterKit,grave,graveKit} from './prometheus/events.js';
+import {kitsForActor} from './prometheus/events.js';
 import {evalinKit} from './prometheus/evalin-events.js';
 import {figureSettings} from './prometheus/settings.js';
 import {prometheus} from './prometheus/controller.js';
@@ -664,20 +664,7 @@ export async function enterEmbeddedEncounter(){
           enabled:presented&&!combatMovementPlan,planning:presented&&!!combatMovementPlan,
           suspended:context.presented&&document.hidden};
       },
-      soloKit(actor){
-        if(combatFootprintCells(actor).length!==1)return null;
-        return graveKit(combatAttackProfile(actor),null,null,visualHand,combatWeaponKey);
-      },
-      loadout(actor,target,key,weapon,parry,incoming){
-        if(grave(target)){
-          if(actor.id===target.id)return 'solo-grave';
-          if(combatFootprintCells(actor).length!==1)return null;
-          return graveKit(combatAttackProfile(actor),key||combatWeaponKey(weapon),parry,visualHand,combatWeaponKey,incoming);
-        }
-        if(combatFootprintCells(actor).length!==1||combatFootprintCells(target).length!==1)return null;
-        return encounterKit(combatAttackProfile(actor),combatAttackProfile(target),
-          key||combatWeaponKey(weapon),parry,visualHand,combatWeaponKey,incoming);
-      }
+      kitsFor:actor=>kitsForActor(actor,combatAttackProfile,combatFootprintCells,visualHand,combatWeaponKey)
     });
     let playing,lastRound;
     window.aleaElementals={

@@ -107,6 +107,7 @@ export function roomDisplay(v,{menu,viewport,grid,areas,day,center,current,stage
       const sample=meter.sceneSample('idle',null,now,profile.fps);
       const ready=scene.draw(items,rect,sample);
       if(!ready){
+        meter.sceneNote('queue');
         if(structure!==lastRoom)surface.clear();
         stalled??=now;
         if(now-stalled>15000)return scene.onLoss();

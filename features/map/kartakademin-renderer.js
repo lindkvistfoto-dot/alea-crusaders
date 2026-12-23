@@ -10,7 +10,7 @@ export async function mountLighting(host, map, readCamera, film = false) {
   const app = new Application();
   let lightTexture, target, frame, imageTexture;
   let destroyed = false;
-  let resizeObserver, cameraFrame, bitmap;
+  let resizeObserver, bitmap;
   const projections = new Map();
   const wallProjections = new Map();
   function releaseProjection(entry) {
@@ -116,30 +116,42 @@ export async function mountLighting(host, map, readCamera, film = false) {
     app.canvas.className = 'kartakademin-canvas';
     app.canvas.setAttribute('aria-hidden', 'true');
 
-    function drawCamera() {
-      cameraFrame = undefined;
-      if (destroyed || gl?.isContextLost()) return;
+    let cameraDirty = Boolean(readCamera), previous;
+    function applyCamera() {
+      cameraDirty = false;
       const camera = readCamera();
       const { x, y, scale:zoom } = camera;
-      if (!camera.width || !camera.height) return;
+      if (!camera.width || !camera.height) {
+        previous = undefined;
+        return false;
+      }
       const matrix = host.prometheusGroundMatrix;
       const { left, top, width:w, height:h } = groundWindow(matrix, camera, map);
       const density = Math.min(window.devicePixelRatio || 1, limit > 0 ? limit / Math.max(w, h) : Infinity);
-      if (app.screen.width !== w || app.screen.height !== h || app.renderer.resolution !== density) {
-        app.renderer.resize(w, h, density);
+      // Pixi rounds the backing store to physical pixels. Compare requested
+      // dimensions so fractional DPR cannot force repeated resizes.
+      const projected = Boolean(matrix), parent = app.canvas.parentNode;
+      const resize = !previous || previous.w !== w || previous.h !== h || previous.density !== density;
+      const layout = resize || previous.left !== left || previous.top !== top || previous.projected !== projected;
+      if (!layout && previous.x === x && previous.y === y && previous.zoom === zoom && previous.parent === parent) return false;
+      if (resize) app.renderer.resize(w, h, density);
+      if (layout) {
+        const style = app.canvas.style;
+        style.left = projected ? left + 'px' : '';
+        style.top = projected ? top + 'px' : '';
+        style.width = projected ? w + 'px' : '';
+        style.height = projected ? h + 'px' : '';
       }
-      const style = app.canvas.style;
-      style.left = matrix ? left + 'px' : '';
-      style.top = matrix ? top + 'px' : '';
-      style.width = matrix ? w + 'px' : '';
-      style.height = matrix ? h + 'px' : '';
       scene.position.set(x - left, y - top);
       scene.scale.set(zoom);
       roomBlur.strength = 7 * zoom / scale;
-      app.render();
+      previous = { x, y, zoom, left, top, w, h, density, projected, parent };
+      return true;
     }
     function syncCamera() {
-      if (readCamera && cameraFrame === undefined) cameraFrame = requestAnimationFrame(drawCamera);
+      if (!readCamera || destroyed) return;
+      cameraDirty = true;
+      schedule();
     }
 
     function paint(time) {
@@ -160,24 +172,34 @@ export async function mountLighting(host, map, readCamera, film = false) {
       app.render();
     }
 
+    // A moving camera and animated lights share one presentation. The
+    // lightmap still samples the exact timestamp of every animation frame.
+    function schedule() {
+      if (!destroyed && frame === undefined && (animated || cameraDirty)) frame = requestAnimationFrame(tick);
+    }
     function tick(time) {
       frame = undefined;
       if (destroyed || !app.canvas.isConnected || document.hidden || gl?.isContextLost()) return;
-      paint(time);
-      frame = requestAnimationFrame(tick);
+      const moved = cameraDirty && applyCamera();
+      if (animated) paint(time);
+      else if (moved) app.render();
+      schedule();
     }
 
     // Pixi restores its context, but the light render texture has lost its
     // contents. Refill it from the authorised scene, without reloading art.
     function restore() {
+      if (destroyed || gl?.isContextLost()) return;
+      if (cameraDirty) applyCamera();
       paint(performance.now());
-      if (!destroyed && animated && frame === undefined) frame = requestAnimationFrame(tick);
+      schedule();
     }
     function resume() {
       if (destroyed || !app.canvas.isConnected || document.hidden || gl?.isContextLost()) return;
       // Reusing a static lightmap only requires presenting the cached scene.
+      if (readCamera) applyCamera();
       app.render();
-      if (animated && frame === undefined) frame = requestAnimationFrame(tick);
+      schedule();
     }
 
     function update(config, areas, positions, previewAll = false, moving = null) {
@@ -357,7 +379,6 @@ export async function mountLighting(host, map, readCamera, film = false) {
       app.canvas.removeEventListener('webglcontextrestored', restore);
       document.removeEventListener('visibilitychange', resume);
       resizeObserver?.disconnect();
-      cancelAnimationFrame(cameraFrame);
       cancelAnimationFrame(frame);
       lightmap.destroy({ children: true });
       app.destroy({ removeView: true }, { children: true });
@@ -374,7 +395,7 @@ export async function mountLighting(host, map, readCamera, film = false) {
 
     host.prepend(app.canvas);
     if (readCamera) {
-      drawCamera();
+      if (!gl?.isContextLost() && applyCamera()) app.render();
       resizeObserver = new ResizeObserver(syncCamera);
       resizeObserver.observe(host);
     }
@@ -383,7 +404,7 @@ export async function mountLighting(host, map, readCamera, film = false) {
     return { update, syncCamera, resume, destroy, get roomLights(){return lamps;} };
   } catch (error) {
     resizeObserver?.disconnect();
-    cancelAnimationFrame(cameraFrame);
+    cancelAnimationFrame(frame);
     if (app.renderer) app.destroy({ removeView: true }, { children: true });
     target?.destroy(true);
     lightTexture?.destroy(true);

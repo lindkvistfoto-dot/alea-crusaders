@@ -30,22 +30,32 @@ export function unpackMaxSurface(bytes){
   for(const [[name,roughness,metallic],n,count,len,targets] of specs){
     check(typeof name==='string'&&Number.isFinite(roughness+metallic)&&Array.isArray(targets));
     check([n,count,len].every(Number.isSafeInteger)&&count>0&&count%3===0&&len>=count);
-    const positions=planes(n,Float32Array,3),normals=vector(n,1/32767);
+    // The packer already writes signed normalized 16-bit normals. Pixi
+    // feeds them to the shader as floats, without a second quantization.
+    // Morph deltas below have their own scales and still need expansion.
+    const positions=planes(n,Float32Array,3),normals=planes(n,Int16Array,3);
+    check(!normals.includes(-32768));
     const rgb=planes(n,Uint8Array,3),joints=planes(n,Uint8Array,4),w=planes(n,Uint16Array,4);
-    const colors=new Float32Array(4*n),weights=new Float32Array(4*n);
+    const colors=new Float32Array(4*n);
+    let rigid=true;
     for(let i=0,p=0,k=0;i<n;i++,p+=3,k+=4){
       check(Number.isFinite(positions[p]+positions[p+1]+positions[p+2]));
       for(let d=0;d<3;d++)colors[k+d]=colorsLut[rgb[p+d]];
       colors[k+3]=1;
+      check(joints[k]<76&&joints[k+1]<76&&joints[k+2]<76&&joints[k+3]<76);
+      if(w[k+1]||w[k+2]||w[k+3])rigid=false;
+    }
+    // A wholly rigid surface has exactly [1,0,0,0] after normalization.
+    // For blended skin the packed sums can differ, so preserve w / sum.
+    const weights=rigid?new Uint8Array(4*n):new Float32Array(4*n);
+    for(let k=0;k<w.length;k+=4){
       const sum=w[k]+w[k+1]+w[k+2]+w[k+3];
       check(sum>0);
-      for(let d=k;d<k+4;d++){
-        check(joints[d]<76);
-        weights[d]=w[d]/sum;
-      }
+      if(rigid)weights[k]=255;
+      else for(let d=k;d<k+4;d++)weights[d]=w[d]/sum;
     }
     check(at+len<=bytes.byteLength);
-    const stream=new Uint8Array(bytes,at,len),indices=new Uint32Array(count);
+    const stream=new Uint8Array(bytes,at,len),indices=n<65536?new Uint16Array(count):new Uint32Array(count);
     let pos=0,base=0;
     for(let i=0;i<count;i++){
       let x=0,shift=0,byte;

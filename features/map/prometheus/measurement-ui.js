@@ -143,6 +143,12 @@ export function showReport(panel,report,stats){
       ' · försök med WebGL 2 '+events.retry+' · växlingar till reservvisning '+events.fallback+
       ' · påbörjade dueller '+events.duel));
   }
+  if(events?.queue)panel.append(note('Upptagen grafikkö vid '+events.queue+' ritförsök. Den senaste bilden behölls i väntan på nästa.'));
+  if(report.board){
+    const card=section(panel,'Kartans och panelernas HTML');
+    card.append(table([['Omritning',report.board]]));
+    card.append(note('Tiden för att bygga och ersätta stridsvyn mäts separat från 3D-bilderna.'));
+  }
   if(!groups.length&&!report.webglWorker){
     panel.append(note('Inga bilder registrerades. Starta mätningen när figurerna syns.'));
     return;

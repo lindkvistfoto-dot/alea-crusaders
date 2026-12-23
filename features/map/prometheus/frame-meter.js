@@ -95,9 +95,9 @@ export function frameMeter(){
   let generation=0,active=false,stats,duel,previous,raf,late=0,webglLate=0,gpu,presentation,log,events;
   function reset(){
     log?.stop();log=presentationLog();
-    events={start:0,stop:0,suspend:0,rebind:0,retry:0,fallback:0,duel:0};
+    events={start:0,stop:0,suspend:0,rebind:0,retry:0,fallback:0,duel:0,queue:0};
     stats={};presentation={gpu:0,cpu:0};
-    for(const key of ['raf','interval','cpu','roundTrip','put','webglWorker','webglTrip','webglInterval','gpu']){
+    for(const key of ['board','raf','interval','cpu','roundTrip','put','webglWorker','webglTrip','webglInterval','gpu']){
       stats[key]=series();
     }
     late=webglLate=0;gpu='none';duel=previous=raf=undefined;
@@ -153,7 +153,12 @@ export function frameMeter(){
     pair,
     sceneEvent(kind){if(active&&Object.hasOwn(events,kind))events[kind]++;},
     scenePulse(now){if(active)log.gaps.pulse(now);},
-    sceneNote(kind){if(active)log.gaps.note(kind);},
+    board(ms){if(active)stats.board.add(ms);},
+    sceneNote(kind){
+      if(!active)return;
+      if(kind==='queue')events.queue++;
+      log.gaps.note(kind);
+    },
     sceneSample(phase,id,now,fps){
       if(!active)return;
       return {token:generation,phase,id,now,fps,start:performance.now()};

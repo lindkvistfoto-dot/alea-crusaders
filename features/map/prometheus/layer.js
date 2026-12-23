@@ -6,8 +6,7 @@ const svg=name=>document.createElementNS('http://www.w3.org/2000/svg',name);
 const clamp=x=>Math.max(0,Math.min(x,1));
 const ease=x=>clamp(x)**2*(3-2*clamp(x));
 
-export function tokens(root,a,b){
-  const map=root?.querySelector('.combat-board .combat-map-svg');
+export function tokens(root,a,b,map=root?.querySelector('.combat-board .combat-map-svg')){
   if(!map)return;
   const from=token(map,a.id),to=token(map,b.id);
   if(!from||!to||from.closest('[data-prometheus-moving]')||to.closest('[data-prometheus-moving]'))return;
@@ -17,9 +16,28 @@ export function tokens(root,a,b){
   return {...frame,map,from,to,u,v,r,x,y,fromActor:a,toActor:b};
 }
 
+// The tactical SVG can contain thousands of hexes in front of the actors.
+// Recheck the exact selector on the known node instead of searching the grid
+// on every pose. Never cache absence, membership or permission to draw.
+const tokenNodes=new WeakMap();
+export function groundVisual(map,id,planning=false,allowDefeated=false){
+  let nodes=tokenNodes.get(map);
+  if(!nodes)tokenNodes.set(map,nodes=new Map());
+  const key=String(id);
+  let entry=nodes.get(key);
+  if(!entry||entry.planning!==planning||entry.allowDefeated!==allowDefeated){
+    const selector='.combat-token-group[data-token-id="'+CSS.escape(key)+'"]'+
+      (planning?'':':not(.movement-planning)')+(allowDefeated?'':':not(.defeated)')+
+      ' [data-icarus="ground"][data-preparing="0"]';
+    entry={selector,planning,allowDefeated};
+    nodes.set(key,entry);
+  }
+  const {node,selector}=entry;
+  if(node?.isConnected&&map.contains?.(node)&&node.matches?.(selector))return node;
+  return entry.node=map.querySelector(selector);
+}
 function token(map,id){
-  return map.querySelector('.combat-token-group[data-token-id="'+CSS.escape(String(id))+
-    '"]:not(.movement-planning) [data-icarus="ground"][data-preparing="0"]');
+  return groundVisual(map,id,false,true);
 }
 
 // Enlarge only the artwork. Keep the existing hit circle in the same place.

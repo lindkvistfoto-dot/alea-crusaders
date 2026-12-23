@@ -9,7 +9,7 @@ import {SPEED} from './life.js';
 import {END,IMPACT} from './coin.js';
 import {cameraMode,framing,perspectiveLayer} from './pixi-camera.js';
 import {cameraMarkers} from './pixi-markers.js';
-import {tokens,descent} from './layer.js';
+import {tokens,descent,groundVisual} from './layer.js';
 
 const loadScene=options=>import('./pixi-scene.js').then(m=>m.createScene(options));
 const available=s=>(s?.enabled||s?.planning)&&s.motion&&!document.hidden;
@@ -18,8 +18,7 @@ const facing=(a,b)=>Math.atan2(b.x-a.x,b.y-a.y);
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 
 function spot(map,id,model,visual,planning=false){
-  visual??=map.querySelector('.combat-token-group[data-token-id="'+CSS.escape(String(id))+
-    '"]'+(planning?'':':not(.movement-planning)')+':not(.defeated) [data-icarus="ground"][data-preparing="0"]');
+  visual??=groundVisual(map,id,planning);
   if(!visual?.isConnected||!map.contains(visual))return;
   const {size,x,y}=visual.dataset;
   if(!(+size>0&&[+x,+y,+size].every(Number.isFinite)))return;
@@ -79,19 +78,20 @@ function enemyKit(b){
   if(shield||sword)return (same?'right-same-':'right-')+(shield&&sword?'dual':shield?'shield':'weapon');
 }
 
-function cast(s,map,loadout,soloKit,magic,now,cue){
+function cast(s,map,kitsFor,magic,now,cue){
   const result=[],life={time:now/1000},duel=cue?.row&&cue;
   const hero=s.actors.find(c=>duel?c.id===duel.a.id&&heroine(c):astrid(c));
-  const pair=cue&&tokens(s.root,cue.a,cue.b);
+  const pair=cue&&tokens(s.root,cue.a,cue.b,map);
   if(cue&&!pair)return [];
   const a=hero&&spot(map,hero.id,'astrid',duel&&pair.from,s.planning);
+  const resolve=a&&kitsFor(hero);
   let nearest;
   for(const enemy of s.actors){
     const active=cue?.b.id===enemy.id;
     if(!foe(enemy)||!active&&enemy.status!=='active')continue;
     const b=spot(map,enemy.id,grave(enemy)?'grave':'guard',active?pair.to:undefined,s.planning);
     if(!b)continue;
-    const heroKit=a&&loadout(hero,enemy);
+    const heroKit=a&&!(active&&duel)&&resolve(enemy);
     const kit=active?cue.kit:heroKit||enemyKit(enemy);
     if(!kit)continue;
     const pose={kit,life,angle:a?facing(b,a):0,kind:active?cue.kind:'miss',
@@ -105,7 +105,7 @@ function cast(s,map,loadout,soloKit,magic,now,cue){
     if(a&&(heroKit||active&&duel)&&(active||!nearest||nearest.id!==duel?.b.id&&distance(a,b)<distance(a,nearest)))nearest=b;
   }
   if(a){
-    const kit=duel?.kit||soloKit?.(hero)||nearest?.kit;
+    const kit=duel?.kit||resolve()||nearest?.kit;
     if(kit)result.push({...a,kit,t:duel?.t||0,life,angle:nearest?facing(a,nearest):0,
       incoming:!!duel?.incoming,target:!!duel?.incoming,kind:duel?.kind||'miss',defense:duel?.defense,beat:duel?.beat});
   }
@@ -225,7 +225,7 @@ function projection(magic){
   return {clear,show,changed,rebind,count:()=>saved.size+Number(!!drop)};
 }
 
-export function pixiBoard({view,mode,loadout,soloKit,magic,clock,meter,onFallback,resume,land,effects,createScene=loadScene}){
+export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&loadout(actor,target),magic,clock,meter,onFallback,resume,land,effects,createScene=loadScene}){
   let profile=presets[validMode(mode)].pixi;
   const layer=projection(magic),orient=stageFacing(),transition=cameraTransition();
   let retry,paused=false,pending,scene,scope,request,timer,failed=false,cue,number=0,frames=0;
@@ -318,7 +318,7 @@ export function pixiBoard({view,mode,loadout,soloKit,magic,clock,meter,onFallbac
         }
       }
       const sample=meter.sceneSample?.(cue?'duel':'idle',cue?.id,now,profile.fps);
-      const items=orient(cast(s,map,loadout,soloKit,magic,now,cue),s,cue,now);
+      const items=orient(cast(s,map,kitsFor,magic,now,cue),s,cue,now);
       if(layer.changed(items,map))layer.clear();
       const room=s.room?.();
       if(!items.length&&(!hasRoom(room)||!s.roomRadius)){
@@ -390,7 +390,7 @@ export function pixiBoard({view,mode,loadout,soloKit,magic,clock,meter,onFallbac
     if(!pending)start(s);
     if(scene){
       if(cue&&!permitted(s,cue))cue=null;
-      const items=cast(s,map,loadout,soloKit,magic,performance.now(),cue);
+      const items=cast(s,map,kitsFor,magic,performance.now(),cue);
       if(layer.rebind(items,map,scene,room))meter.sceneEvent?.('rebind');
       due=0;schedule();
     }

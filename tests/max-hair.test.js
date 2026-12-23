@@ -32,6 +32,30 @@ it('keeps every control point, separates curves and projects their original radi
   expect(colors[39]).toBe(255);
 });
 
+it('shares only identical ribbon layouts within one actor and releases the last owner once',()=>{
+  const a=new Container3D(),b=new Container3D(),hair=maxHair(a);
+  const first=hair.add(sample()),second=hair.add(sample());
+  const shared=first.geometry.indexBuffer;
+  expect(second.geometry.indexBuffer).toBe(shared);
+  expect(first.geometry.positions).not.toBe(second.geometry.positions);
+  const reversed=sample();
+  new Uint16Array(reversed,16,2).reverse();
+  expect(hair.add(reversed).geometry.indexBuffer).not.toBe(shared);
+  const other=maxHair(b).add(sample()).geometry.indexBuffer;
+  expect(other).not.toBe(shared);
+  const dispose=vi.fn();
+  shared.on('destroy',dispose);
+  first.destroy({geometry:true,material:true});
+  expect(shared.destroyed).toBe(false);
+  expect(second.geometry.indices).toEqual(decodeHair(sample()).indices);
+  a.destroy({children:true,geometry:true,material:true});
+  expect(dispose).toHaveBeenCalledOnce();
+  expect(shared.destroyed).toBe(true);
+  expect(other.destroyed).toBe(false);
+  b.destroy({children:true,geometry:true,material:true});
+  expect(other.destroyed).toBe(true);
+});
+
 it('attaches hair to the portrait joint and restores lashes exactly after blinking',()=>{
   const actor=new Container3D(),hair=maxHair(actor),strip=hair.add(sample());
   const palette=new Float32Array(16*76),k=67*16;

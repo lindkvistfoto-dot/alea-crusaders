@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {gunzipSync} from 'node:zlib';
 import {runInNewContext} from 'node:vm';
-import {arrivals,graveKit,observer,grave,weak,cells} from '../features/map/prometheus/events.js';
+import {arrivals,graveKit,kitsForActor,observer,grave,weak,cells} from '../features/map/prometheus/events.js';
 import {geometry,triangle} from '../features/map/prometheus/grave-space.js';
 import {graveModel,gravePose} from '../features/map/prometheus/grave-model.js';
 import {idlePair} from '../features/map/prometheus/standby.js';
@@ -154,4 +154,28 @@ test('floor clips the emergence, fallen Astrid stays under her own seal and the 
   const hero=new Uint32Array(guardFrame(draw,IMPACT,-Math.PI/2,'left-grave',256,true,scene));
   assert.ok(hero.filter(x=>x>>>24===255).length>260);
   assert.deepEqual(first,frame('miss',1.31,false,null));
+});
+
+test('one visible hero profile per cast, fresh hands and parry checks on the next cast',()=>{
+  const {combatFootprintCells}=dev();
+  const [hero,ghost]=board().actors;
+  const guard={...ghost,id:'b',name_snapshot:'Skelettvakt'};
+  const sword={kind:'weapon',itemId:'s'},shield={kind:'shield',itemId:'h'};
+  const key=w=>w?.id||'';
+  const hand=p=>p.currentEquipment.leftHand.kind==='weapon'?'left':'right';
+  let hands={leftHand:sword,rightHand:shield};
+  const profile=vi.fn(actor=>({
+    currentEquipment:actor===hero?hands:{leftHand:shield,rightHand:sword},
+    weapons:[{id:'s',name:actor===hero?'Dödsbringaren':'Kortsvärd'}]
+  }));
+  const cast=actor=>kitsForActor(actor,profile,combatFootprintCells,hand,key);
+  const resolve=cast(hero);
+  assert.equal(resolve(),'left-grave');
+  assert.equal(resolve(ghost),'left-grave');
+  for(let i=0;i<4;i++)assert.equal(resolve({...guard,id:'b'+i}),'left-dual');
+  assert.equal(profile.mock.calls.filter(([actor])=>actor===hero).length,1);
+  hands={rightHand:sword,leftHand:shield};
+  assert.equal(cast(hero)(guard),'right-same-dual');
+  assert.equal(cast(hero)(guard,'s',null,{item_kind:'shield',item_key:'shield:other'},true),null);
+  assert.equal(cast(ghost)(ghost),'solo-grave');
 });
