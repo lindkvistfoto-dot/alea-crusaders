@@ -1669,7 +1669,7 @@ function swordHandField(){
   '<select class="grund-input" aria-label="Svärdshand" onchange="changeSwordHand(this.value)">'+
   (automatic?'<option value="" selected disabled>Auto · '+name+'</option>':'')+
   ['rightHand','leftHand'].map(side=>'<option value="'+side+'"'+(!automatic&&slot===side?' selected':'')+'>'+roles.side(side)+'</option>').join('')+
-  '</select><small>Vid byte följer utrustningen med till motsatt hand.</small>':
+  '</select><small class="sword-hand-note">När du byter svärdshand byter föremålen plats.</small>':
   '<div class="val">'+name+(automatic?' · Auto':'')+'</div>';
  return '<div class="field"><div class="label">Svärdshand</div>'+value+'</div>'
 }

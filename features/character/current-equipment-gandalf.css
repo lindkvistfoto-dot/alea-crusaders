@@ -208,8 +208,8 @@
 }
 /* Three large right-side slots, vertically stacked outside the centered figure. */
 .gandalf-equip-leftHand{top:1%;right:1%;left:auto;width:23%}
-.gandalf-equip-rightHand{top:27%;right:1%;left:auto;width:23%}
-.gandalf-equip-projectiles{top:53%;right:1%;left:auto;width:23%}
+.gandalf-equip-rightHand{top:30%;right:1%;left:auto;width:23%}
+.gandalf-equip-projectiles{top:59%;right:1%;left:auto;width:23%}
 /* A two-handed weapon merges left/right hand slots into ONE continuous tall
    golden frame. The individual hand slots are not rendered while this is active. */
 .gandalf-equip-twohand{top:1%;right:1%;left:auto;width:23%;height:46%;gap:2px}
@@ -355,4 +355,6 @@
 
 /* Keep the sword slot first independently of anatomical handedness. */
 .gandalf-equip-scene[data-sword-slot="rightHand"] .gandalf-equip-rightHand{top:1%}
-.gandalf-equip-scene[data-sword-slot="rightHand"] .gandalf-equip-leftHand{top:27%}
+.gandalf-equip-scene[data-sword-slot="rightHand"] .gandalf-equip-leftHand{top:30%}
+.gandalf-equip-twohand + .gandalf-equip-projectiles{top:53%}
+.sword-hand-note{display:block;margin-top:.35rem;line-height:1.35}

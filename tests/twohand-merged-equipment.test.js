@@ -157,6 +157,6 @@ describe('Sammanhängande tvåhandsruta',()=>{
   expect(css).not.toContain('.gandalf-equip-twohand .gandalf-equip-face::after');
   expect(css).not.toContain('background-size:100% 50%,100% 50%');
   expect(artCss).toContain('.gandalf-equip-twohand .gandalf-equip-art');
-  expect(css).toContain('.gandalf-equip-projectiles{top:53%');
+  expect(css).toContain('.gandalf-equip-twohand + .gandalf-equip-projectiles{top:53%');
  });
 });
