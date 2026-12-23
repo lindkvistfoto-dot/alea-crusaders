@@ -117,8 +117,12 @@ function inView(part,cam,x,z,radius){
 
 export function roomGeometry(view){
   let group,room,radius,closed=false;
+  // Visibility and cutaways depend only on the authorised room, the lens
+  // and the eye rays. A moving sword or breathing cycle changes none of them.
+  let previous;
   let pieces=new Map();
   function rebuild(next,r){
+    previous=undefined;
     const keep=new Map();
     function add(kind,x,z,angle,w,h,d,build){
       const key=[kind,x,z,angle,w,h,d].join('/');
@@ -131,7 +135,7 @@ export function roomGeometry(view){
         node.rotation.y=-angle;
         group??=view.root.addChild(new Container3D());
         group.addChild(node);
-        part={node,x,z,cos:Math.cos(angle),sin:Math.sin(angle),halfX:w/2,halfZ:d/2,height:h};
+        part={node,x,z,cos:Math.cos(angle),sin:Math.sin(angle),halfX:w/2,halfZ:d/2,height:h,reach:Math.hypot(w/2,d/2)+.08};
       }
       keep.set(key,part);
     }
@@ -147,11 +151,20 @@ export function roomGeometry(view){
     const next=cam&&Number.isFinite(r)&&r>0?rect.room:null;
     if(next!==room||radius!==r)rebuild(next,r);
     if(!group)return;
-    group.position.set(-cx/r,0,-cy/r);
+    const lens=[cx,cy,cam.cw,cam.ch,cam.ortho,cam.tx,cam.tz,cam.c,cam.s,cam.D,cam.mid,cam.k,cam.F];
     const actors=eyeRays(rect,items);
+    if(previous&&lens.every((v,i)=>previous.lens[i]===v)&&actors.length===previous.actors.length&&
+       actors.every((a,i)=>{
+         const b=previous.actors[i];
+         return a.x===b.x&&a.z===b.z&&a.lift===b.lift;
+       })){
+      rect.roomBounds=previous.bounds;
+      return;
+    }
+    group.position.set(-cx/r,0,-cy/r);
     let left=Infinity,top=Infinity,right=-Infinity,bottom=-Infinity,high=0;
     for(const part of pieces.values()){
-      const {x,z,node}=part,reach=Math.hypot(part.halfX,part.halfZ)+.08;
+      const {x,z,node,reach}=part;
       node.visible=inView(part,cam,x-cx/r,z-cy/r,reach);
       if(!node.visible)continue;
       node.scale.y=obscures(part,actors)?Math.min(1,.12/part.height):1;
@@ -160,12 +173,13 @@ export function roomGeometry(view){
       high=Math.max(high,part.height*node.scale.y);
     }
     if(high)rect.roomBounds={left,top,right,bottom,high};
+    previous={lens,actors,bounds:rect.roomBounds};
   }
   function destroy(){
     if(closed)return;
     closed=true;
     if(group)dispose(group);
-    pieces.clear();group=room=null;
+    pieces.clear();group=room=previous=null;
   }
   return {update,destroy};
 }

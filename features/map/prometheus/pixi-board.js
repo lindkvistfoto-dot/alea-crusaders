@@ -9,7 +9,7 @@ import {SPEED} from './life.js';
 import {END,IMPACT} from './coin.js';
 import {cameraMode,framing,perspectiveLayer} from './pixi-camera.js';
 import {cameraMarkers} from './pixi-markers.js';
-import {tokens,descent} from './layer.js';
+import {tokens,descent,groundVisual} from './layer.js';
 
 const loadScene=options=>import('./pixi-scene.js').then(m=>m.createScene(options));
 const available=s=>(s?.enabled||s?.planning)&&s.motion&&!document.hidden;
@@ -18,8 +18,7 @@ const facing=(a,b)=>Math.atan2(b.x-a.x,b.y-a.y);
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 
 function spot(map,id,model,visual,planning=false){
-  visual??=map.querySelector('.combat-token-group[data-token-id="'+CSS.escape(String(id))+
-    '"]'+(planning?'':':not(.movement-planning)')+':not(.defeated) [data-icarus="ground"][data-preparing="0"]');
+  visual??=groundVisual(map,id,planning);
   if(!visual?.isConnected||!map.contains(visual))return;
   const {size,x,y}=visual.dataset;
   if(!(+size>0&&[+x,+y,+size].every(Number.isFinite)))return;
@@ -79,19 +78,20 @@ function enemyKit(b){
   if(shield||sword)return (same?'right-same-':'right-')+(shield&&sword?'dual':shield?'shield':'weapon');
 }
 
-function cast(s,map,loadout,soloKit,magic,now,cue){
+function cast(s,map,kitsFor,magic,now,cue){
   const result=[],life={time:now/1000},duel=cue?.row&&cue;
   const hero=s.actors.find(c=>duel?c.id===duel.a.id&&heroine(c):astrid(c));
-  const pair=cue&&tokens(s.root,cue.a,cue.b);
+  const pair=cue&&tokens(s.root,cue.a,cue.b,map);
   if(cue&&!pair)return [];
   const a=hero&&spot(map,hero.id,'astrid',duel&&pair.from,s.planning);
+  const resolve=a&&kitsFor(hero);
   let nearest;
   for(const enemy of s.actors){
     const active=cue?.b.id===enemy.id;
     if(!foe(enemy)||!active&&enemy.status!=='active')continue;
     const b=spot(map,enemy.id,grave(enemy)?'grave':'guard',active?pair.to:undefined,s.planning);
     if(!b)continue;
-    const heroKit=a&&loadout(hero,enemy);
+    const heroKit=a&&!(active&&duel)&&resolve(enemy);
     const kit=active?cue.kit:heroKit||enemyKit(enemy);
     if(!kit)continue;
     const pose={kit,life,angle:a?facing(b,a):0,kind:active?cue.kind:'miss',
@@ -105,7 +105,7 @@ function cast(s,map,loadout,soloKit,magic,now,cue){
     if(a&&(heroKit||active&&duel)&&(active||!nearest||nearest.id!==duel?.b.id&&distance(a,b)<distance(a,nearest)))nearest=b;
   }
   if(a){
-    const kit=duel?.kit||soloKit?.(hero)||nearest?.kit;
+    const kit=duel?.kit||resolve()||nearest?.kit;
     if(kit)result.push({...a,kit,t:duel?.t||0,life,angle:nearest?facing(a,nearest):0,
       incoming:!!duel?.incoming,target:!!duel?.incoming,kind:duel?.kind||'miss',defense:duel?.defense,beat:duel?.beat});
   }
@@ -122,7 +122,7 @@ function cast(s,map,loadout,soloKit,magic,now,cue){
 // Hide only the artwork represented by an already submitted frame. Leave
 // token groups, pointer targets, hex state, fog and team indicators intact.
 function projection(magic){
-  let layer,plane,ground,drop,ungrade,phase;
+  let layer,plane,ground,drop,ungrade,phase,picture;
   const markers=cameraMarkers();
   const saved=new Map();
   function release(visual){
@@ -137,19 +137,43 @@ function projection(magic){
     drop.visual.style.opacity=drop.opacity;
     drop=null;
   }
-  function clear(){
+  function clear(keepGround=false){
+    picture=null;
     ungrade?.();ungrade=phase=undefined;
     markers.clear();
     endDrop();
-    if(plane)plane.remove();else layer?.remove();
+    if(plane)plane.remove(keepGround);else layer?.remove();
     layer=ground=plane=null;
     for(const visual of saved.keys())release(visual);
   }
   function changed(items,map){
-    const ids=new Set(items.map(p=>p.visual));
-    return layer&&(ground!==map||drop&&!ids.has(drop.visual)||[...saved.keys()].some(v=>!ids.has(v)));
+    if(!layer)return false;
+    if(ground!==map)return true;
+    if(drop&&!items.some(p=>p.visual===drop.visual))return true;
+    for(const visual of saved.keys())if(!items.some(p=>p.visual===visual))return true;
+    return false;
   }
-  function show(items,map,rect,scene,cue,effects){
+  // renderCombat replaces the whole SVG even for a target selection. Move
+  // the last submitted canvas to matching, authorised tokens synchronously.
+  // Never reuse a picture across a change of room, actor, pose kit or cell.
+  function rebind(items,map,scene,room){
+    if(picture&&picture.rect.room!==room)return clear();
+    if(!changed(items,map))return;
+    if(!picture||drop||picture.items.length!==items.length)return clear();
+    const {rect,items:shown}=picture;
+    if(rect.cam&&(map.clientWidth!==rect.cam.cw||map.clientHeight!==rect.cam.ch))return clear();
+    const next=[];
+    for(const old of shown){
+      const p=items.find(item=>item.id===old.id);
+      if(!p||old.moving||p.moving||old.model!==p.model||old.kit!==p.kit||old.scale!==p.scale||
+         old.x!==p.x||old.y!==p.y||old.r!==p.r||old.owner!==p.owner)return clear();
+      next.push({...old,visual:p.visual});
+    }
+    clear(true);
+    show(next,map,rect,scene,null,null,true);
+    return true;
+  }
+  function show(items,map,rect,scene,cue,effects,reused=false){
     if(!items.length&&!hasRoom(rect.room))return clear();
     if(changed(items,map)||layer&&!!plane!==!!rect.cam)clear();
     ground=map;
@@ -157,6 +181,7 @@ function projection(magic){
       ungrade?.();phase=rect.timeOfDay;ungrade=filmGround(map,phase);
     }
     if(rect.cam){
+      if(!plane)map.closest?.('#combatBody')?.prometheusMask?.(map);
       plane??=perspectiveLayer(map,scene.canvas,rect.projectGround);
       plane.place(rect.cam);
       layer=plane.holder;
@@ -185,21 +210,22 @@ function projection(magic){
         continue;
       }
       if(saved.has(visual)){
-        if(owner)magic.painted?.(item,rect);
+        if(owner&&!reused)magic.painted?.(item,rect);
         continue;
       }
       if(owner)magic.share(owner,true);
       const node=visual.querySelector('[data-face]')||visual;
       saved.set(visual,{node,opacity:node.style.opacity,owner});
       node.style.opacity='0';
-      if(owner)magic.painted?.(item,rect);
+      if(owner&&!reused)magic.painted?.(item,rect);
     }
     markers.show(map,rect,items,drop);
+    picture={items,rect};
   }
-  return {clear,show,changed,count:()=>saved.size+Number(!!drop)};
+  return {clear,show,changed,rebind,count:()=>saved.size+Number(!!drop)};
 }
 
-export function pixiBoard({view,mode,loadout,soloKit,magic,clock,meter,onFallback,resume,land,effects,createScene=loadScene}){
+export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&loadout(actor,target),magic,clock,meter,onFallback,resume,land,effects,createScene=loadScene}){
   let profile=presets[validMode(mode)].pixi;
   const layer=projection(magic),orient=stageFacing(),transition=cameraTransition();
   let retry,paused=false,pending,scene,scope,request,timer,failed=false,cue,number=0,frames=0;
@@ -207,6 +233,16 @@ export function pixiBoard({view,mode,loadout,soloKit,magic,clock,meter,onFallbac
   const loaded=new Map();
   function cancel(){
     cancelAnimationFrame(request);clearTimeout(timer);request=timer=null;
+  }
+  function suspend(s){
+    if(!document.hidden||!s?.motion||!(s.suspended||s.enabled||s.planning)||
+       !pending||scope!==sessionKey(s))return false;
+    // Keep ownership, canvas and GPU assets, but no offscreen callbacks,
+    // delayed contacts or watchdog time carried over from a background tab.
+    if(!paused)meter.sceneEvent?.('suspend');
+    paused=true;cancel();cue=null;due=0;stalled=null;
+    if(measuredMap!==mapOf(s))layer.clear();
+    return true;
   }
   function hide(){
     paused=true;transition.reset();cancel();cue=null;due=0;stalled=null;layer.clear();
@@ -217,12 +253,14 @@ export function pixiBoard({view,mode,loadout,soloKit,magic,clock,meter,onFallbac
     hide();loaded.clear();orient.reset();
     pending?.abort();pending=null;scope=null;
     const old=scene;scene=null;
+    if(old)meter.sceneEvent?.('stop');
     try{old?.destroy();}catch{}
   }
   function configure(mode){
     stop();profile=presets[validMode(mode)].pixi;failed=false;
   }
   function fail(){
+    meter.sceneEvent?.('fallback');
     stop();failed=true;magic.useShared?.(false);onFallback?.('pixi');resume();
   }
   function start(s,backend='webgpu'){
@@ -235,13 +273,16 @@ export function pixiBoard({view,mode,loadout,soloKit,magic,clock,meter,onFallbac
       stop();
       if(wasPaused)return;
       const state=view();
-      if(backend==='webgpu'&&available(state)&&sessionKey(state)===sessionKey(s))start(state,'webgl');
+      if(backend==='webgpu'&&available(state)&&sessionKey(state)===sessionKey(s)){
+        meter.sceneEvent?.('retry');
+        start(state,'webgl');
+      }
       else if(available(state))fail();
     };
     retry=lost;
     (s.acquireRoom||createScene)({profile,backend,signal:operation.signal,lost}).then(next=>{
       if(operation!==pending){next.destroy();return;}
-      scene=next;
+      scene=next;meter.sceneEvent?.('start');
       if(!paused)schedule();
     }).catch(lost);
   }
@@ -258,6 +299,7 @@ export function pixiBoard({view,mode,loadout,soloKit,magic,clock,meter,onFallbac
     try{
       meter.scenePulse?.(now);
       const s=view(),map=mapOf(s);
+      if(suspend(s))return;
       if(!scene||!available(s)||scope!==sessionKey(s)||!map?.isConnected)return stop();
       if(measuredMap&&map!==measuredMap)meter.sceneNote?.('map');
       measuredMap=map;
@@ -276,7 +318,7 @@ export function pixiBoard({view,mode,loadout,soloKit,magic,clock,meter,onFallbac
         }
       }
       const sample=meter.sceneSample?.(cue?'duel':'idle',cue?.id,now,profile.fps);
-      const items=orient(cast(s,map,loadout,soloKit,magic,now,cue),s,cue,now);
+      const items=orient(cast(s,map,kitsFor,magic,now,cue),s,cue,now);
       if(layer.changed(items,map))layer.clear();
       const room=s.room?.();
       if(!items.length&&(!hasRoom(room)||!s.roomRadius)){
@@ -293,9 +335,13 @@ export function pixiBoard({view,mode,loadout,soloKit,magic,clock,meter,onFallbac
       const mode=s.planning&&['duel','portrait'].includes(s.camera)?'fight':s.camera;
       const anchors=items.length?items:[{r:s.roomRadius,x:0,y:0}];
       const camera=items.length||!['duel','portrait'].includes(mode)?mode:'map';
-      const rect=transition.frame(framing(map,anchors,profile,cameraMode(camera,profile),
+      const target=framing(map,anchors,profile,cameraMode(camera,profile),
         cue?.row?.combatant_id||s.focus||s.fight.active_actor_id,cue?.victim,s.yaw,
-        {pitch:s.pitch,scale:s.filmScale,limit:scene.limit})||viewport(anchors,profile,scene.limit),now,s.planning||!s.motion);
+        {pitch:s.pitch,scale:s.filmScale,limit:scene.limit});
+      // During a resize the SVG can briefly measure zero. Keep the last
+      // projection instead of reallocating an unrelated full-map canvas.
+      if(!target&&map.viewBox?.baseVal){stalled=null;return schedule(80);}
+      const rect=transition.frame(target||viewport(anchors,profile,scene.limit),now,s.planning||!s.motion);
       rect.room=room;
       rect.projectGround=s.root?.prometheusGround;
       rect.film=profile.shadows==='ultra'&&!rect.projectGround;
@@ -331,7 +377,10 @@ export function pixiBoard({view,mode,loadout,soloKit,magic,clock,meter,onFallbac
   }
   function sync(s){
     if(!profile||failed)return false;
-    if(!available(s)||!hasRoom(s.room?.())&&!s.actors.some(c=>astrid(c)||foe(c)&&c.status==='active'||modelOf(c,s.fight.round_number))){
+    if(suspend(s))return true;
+    if(!available(s)){stop();return false;}
+    const room=s.room?.();
+    if(!hasRoom(room)&&!s.actors.some(c=>astrid(c)||foe(c)&&c.status==='active'||modelOf(c,s.fight.round_number))){
       stop();return false;
     }
     if(scope!==sessionKey(s))stop();
@@ -341,7 +390,8 @@ export function pixiBoard({view,mode,loadout,soloKit,magic,clock,meter,onFallbac
     if(!pending)start(s);
     if(scene){
       if(cue&&!permitted(s,cue))cue=null;
-      if(layer.changed(cast(s,map,loadout,soloKit,magic,performance.now(),cue),map))layer.clear();
+      const items=cast(s,map,kitsFor,magic,performance.now(),cue);
+      if(layer.rebind(items,map,scene,room))meter.sceneEvent?.('rebind');
       due=0;schedule();
     }
     return true;
@@ -351,6 +401,7 @@ export function pixiBoard({view,mode,loadout,soloKit,magic,clock,meter,onFallbac
   }
   function attack(s,next,kit){
     if(scope!==sessionKey(s)||!has(next.a,next.b)||!tokens(s.root,next.a,next.b)||!permitted(s,next))return false;
+    meter.sceneEvent?.('duel');
     const beat=next.incoming||next.kind==='parry'||next.kind==='down'?1.30:1.343;
     cue={...next,kit,beat,id:'scene-'+(++number),start:performance.now(),contact:clock.begin(s,next.row),t:0,
       banish:grave(next.b)&&!next.incoming&&next.kind==='down'};

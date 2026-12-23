@@ -42,8 +42,25 @@ function releaseFrames(p){
 
 // This controller is installed only in a normal DEV encounter frame. All
 // operations are best-effort, including the synchronous calls from runtime.
-export function prometheus({view,loadout,soloKit,mode,onFallback,onHexQuality,createWorker=()=>new Worker(
+export function prometheus({view:readView,canRefresh,kitsFor,loadout=(actor,...args)=>kitsFor(actor)(...args),mode,onFallback,onHexQuality,createWorker=()=>new Worker(
   new URL('./worker.js',import.meta.url),{type:'module',name:'PROMETHEUS 39'})}){
+  // Only the renderer may borrow the last presented GM view during a
+  // same-fight read. Retire it on exit, user change or a superseding read.
+  let reading;
+  function view(){
+    if(!reading)return readView();
+    if(!canRefresh(reading)){reading=null;return readView();}
+    return document.hidden?{...reading,enabled:false,planning:false,suspended:true}:reading;
+  }
+  function beginRefresh(id){
+    if(!canRefresh||!board.active)return;
+    const s=view();
+    reading=null;
+    if(!(s?.enabled||s?.suspended)||!s.motion||(id!=null&&id!==s.fight.id)||!canRefresh(s))return;
+    const room=s.room?.();
+    const snapshot=reading={...s,enabled:true,suspended:false,room:()=>room};
+    return ()=>{if(reading===snapshot)reading=null;};
+  }
   let backend,renderWidth,gpuReady,gpuReason,calibration;
   let quality=adaptiveQuality(mode);
   let magicLevel=2,decoration;
@@ -72,7 +89,7 @@ export function prometheus({view,loadout,soloKit,mode,onFallback,onHexQuality,cr
       buffer=null;
     }
   });
-  const board=pixiBoard({view,mode,loadout,soloKit,magic,clock,meter,onFallback,
+  const board=pixiBoard({view,mode,loadout,kitsFor,magic,clock,meter,onFallback,
     resume:safe(()=>{confirmed();magic.sync();}),
     effects:{level:()=>decoration,get glow(){return view()?.glow;}},
     land(){try{audio()?.playLocalEvent?.(bell??=toll());}catch{}}
@@ -151,6 +168,7 @@ export function prometheus({view,loadout,soloKit,mode,onFallback,onHexQuality,cr
     finally{releaseFrames(old);old?.layer?.remove();}
   }
   function stop(){
+    reading=null;
     meter.interrupt();
     board.stop();clock.reset();magic.stop();
     cancel();idle.stop();watchers?.abort();worker?.terminate();worker=null;ready=false;inFlight=false;
@@ -197,7 +215,11 @@ export function prometheus({view,loadout,soloKit,mode,onFallback,onHexQuality,cr
       globalThis.addEventListener?.(event,arm,{passive:true,signal:unlockEvents.signal});
     }
     watchers=new AbortController();
-    const update=safe(()=>{meter.interrupt(document.hidden?'hidden':'pause');rebind();});
+    const update=safe(()=>{
+      meter.interrupt(document.hidden?'hidden':'pause');
+      if(board.active&&!document.hidden)magic.sync();
+      rebind();
+    });
     document.addEventListener('visibilitychange',update,{signal:watchers.signal});
     globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').addEventListener?.('change',update,{signal:watchers.signal});
   }
@@ -389,7 +411,7 @@ export function prometheus({view,loadout,soloKit,mode,onFallback,onHexQuality,cr
     const cue=observe(s),arrival=arrive(s);
     if(cue||!s.enabled||playing)entry=null;
     else if(arrival)entry=arrival;
-    if(s.motion&&!playing&&!cue){
+    if(!board.active&&s.motion&&!playing&&!cue){
       const a=s.actors.find(astrid);
       // Cache six bearings per distinct visible kit, regardless of guard count.
       const kits=new Set();
@@ -403,7 +425,7 @@ export function prometheus({view,loadout,soloKit,mode,onFallback,onHexQuality,cr
       prepare(kits);
     }
     if(!s.enabled){
-      if(board.active&&s.planning)return rebind();
+      if(board.active&&(s.planning||s.suspended))return rebind();
       board.stop();idle.stop();return cancel();
     }
     if(emerge(s))return;
@@ -481,8 +503,9 @@ export function prometheus({view,loadout,soloKit,mode,onFallback,onHexQuality,cr
       if(token.isConnected&&!quality.flat)restPair(view());
     });
   }
-  return {impact:safe(clock.impact),loss:safe(clock.loss),travel:safe(travel),eld:magic.eld,flame:magic.flame,configure:safe(configure),stats:()=>({...quality.snapshot(),scene:board.stats(),backend,renderWidth,gpuReady,gpuReason,...idle.stats(),magic:magic.stats()}),
-    measurement:{start:meter.start,stop:meter.stop,finish:meter.finish,snapshot:meter.snapshot},
+  return {beginRefresh,impact:safe(clock.impact),loss:safe(clock.loss),travel:safe(travel),eld:magic.eld,flame:magic.flame,configure:safe(configure),stats:()=>({...quality.snapshot(),scene:board.stats(),backend,renderWidth,gpuReady,gpuReason,...idle.stats(),magic:magic.stats()}),
+    measurement:{start:meter.start,stop:meter.stop,finish:meter.finish,snapshot:meter.snapshot,
+      get board(){return meter.token?meter.board:null;}},
     confirmed:safe(()=>{confirmed();if(!quality.flat)magic.sync(true);}),
-    redraw:safe(()=>{rebind();if(!quality.flat)magic.sync();}),handles:safe(handles),stop:safe(stop)};
+    redraw:safe(()=>{if(!quality.flat)magic.sync();rebind();}),handles:safe(handles),stop:safe(stop)};
 }

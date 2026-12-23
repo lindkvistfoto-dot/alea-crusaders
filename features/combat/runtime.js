@@ -3614,7 +3614,17 @@ async function loadActiveCombat(combatId=null,{preserveSelectedTarget=false,gmSt
    combatId&&activeCombat?.id===combatId&&activeCombat.campaign_id===centralCampaignId;
  const previous=retain?{activeCombat,combatants,combatHexes,combatBattlefieldObjects,combatHexTriggers,combatActions,combatLogRows,combatActiveEffects,combatAreaEffects,combatSelectedTargetId,combatRuntimeMapUrl,combatRuntimeMapMeta,combatRuntimeMapError,combatIndicatorSnapshot}:null;
  const reset=()=>{activeCombat=null;combatants=[];combatHexes=[];combatBattlefieldObjects=[];combatHexTriggers=[];combatActions=[];combatLogRows=[];combatActiveEffects=[];combatAreaEffects=[];combatSelectedTargetId=null;combatRuntimeMapUrl='';combatRuntimeMapMeta=null;combatRuntimeMapError='';};
- if(!retain)reset();
+ // The embedded GM can keep painting the last authorised board while the
+ // command state is empty. Never expose that picture to another command.
+ let endRefresh;
+ const releasePicture=()=>{
+  if(typeof endRefresh==='function')try{endRefresh()}catch{}
+  endRefresh=null;
+ };
+ if(!retain){
+  if(centralCampaignId)try{endRefresh=globalThis.aleaPrometheus?.beginRefresh?.(combatId)}catch{}
+  reset();
+ }
  if(!centralCampaignId){renderCombat();return null}
  try{
   const instanceQuery=combatId
@@ -3647,13 +3657,16 @@ async function loadActiveCombat(combatId=null,{preserveSelectedTarget=false,gmSt
     snapshot?(gmRead?snapshot.triggers:[]):dbJson('combat_log?combat_id=eq.'+cid+'&event_type=eq.gm_hex_trigger&select=*&order=created_at.desc,id.desc').catch(error=>{console.warn('Hexutlösare kunde inte läsas in',error);return []}),
     snapshot?snapshot.indicators:combatReadIndicatorRows(cid).catch(error=>{console.warn('Stridens sparade status kunde inte läsas',error);return null})
    ]);
+   // Publish actors and their confirmed actions together. Even a single
+   // frame with an empty action list would invalidate an ongoing duel.
    combatants=Array.isArray(data[0])?data[0]:[];
+   combatActions=Array.isArray(data[2])?data[2]:[];
+   releasePicture();
    await combatLoadActorImageSources();
    await combatHydrateFigureIdentity();
    combatHexes=Array.isArray(data[1])?data[1]:[];
    combatBattlefieldObjects=Array.isArray(data[4])?data[4]:[];
    combatHexTriggers=Array.isArray(data[5])?data[5]:[];
-   combatActions=Array.isArray(data[2])?data[2]:[];
    combatMagicCarouselRecordCasts();
    combatLogRows=(Array.isArray(data[3])?data[3]:[]).reverse();
    combatIndicatorSnapshot=data[6]&&['active','paused'].includes(activeCombat.status)
@@ -3691,10 +3704,13 @@ async function loadActiveCombat(combatId=null,{preserveSelectedTarget=false,gmSt
    return activeCombat;
   }
   reset();
+ }finally{
+  releasePicture();
  }
  if(!activeCombat){reset();combatIndicatorSnapshot=null;}
- renderCombat();renderCombatGmControls();
- globalThis.aleaPrometheus?.confirmed();
+ // Each render path paints its controls after replacing the combat shell.
+ renderCombat();
+ combatUpdatePrometheus('confirmed');
  window.aleaEncounterRendered?.(Boolean(activeCombat));return activeCombat
 }
 // Spelarnas stridsvy följer SL:s Play/Reset utan att visa dolda, förberedda scener.
@@ -4162,16 +4178,32 @@ function combatIgnoresSightObstacle(actor,cell){
    (m.see_through_fog===true&&/(?:dimma|fog|mist)/.test(tags))
  })
 }
+// Cards, the action panel and the map read the same targets during a single
+// synchronous HTML build. Discard both the targets and their terrain before
+// touching the DOM. Commands and nested renders always start a fresh read.
+let combatTargetSnapshot=null;
+function combatWithTargetSnapshot(read){
+ const previous=combatTargetSnapshot;
+ combatTargetSnapshot={};
+ try{return read()}
+ finally{combatTargetSnapshot=previous}
+}
 function combatHasLineOfSight(actor,target){
  if(!actor||!target)return false;
  if(actor.id!==target.id&&(actor.state?.jordvag?.inside||target.state?.jordvag?.inside))return false;
- const terrain=new Map(combatRuntimeHexCells().map(cell=>[cell.key,cell]));
+ let terrain=combatTargetSnapshot?.terrain;
  const flight=combatFlightCapabilities(actor);
  return combatFootprintCells(actor).some(a=>combatFootprintCells(target).some(b=>{
   if(globalThis.aleaOpenSpell?.obscures(a,b,combatRuntimeGeometry()))return false;
   const line=combatHexLine(a,b);
+  if(line.length<=2)return true;
+  if(!terrain){
+   const cells=combatRuntimeHexCells();
+   terrain={cells,byCoord:new Map(cells.map(cell=>[cell.key,cell]))};
+   if(combatTargetSnapshot)combatTargetSnapshot.terrain=terrain;
+  }
   for(let i=1;i<line.length-1;i++){
-   const cell=terrain.get(line[i].q+','+line[i].r);
+   const cell=terrain.byCoord.get(line[i].q+','+line[i].r);
    if(combatTerrainIsWall(cell))return false;
    if(cell?.sight_mode==='blocked'&&!flight.ignore_terrain)return false;
    if(cell?.sight_mode==='obscuring'&&!combatIgnoresSightObstacle(actor,cell))return false
@@ -4370,15 +4402,19 @@ async function combatFinishAndRecover(){
   ' Striden kan inte återupptas efter avslut.';
  const suggested=combatAllEnemiesDefeated(combatants)?'enemies_defeated':'interrupted';
  const combatId=activeCombat.id;
+ // A busy button must never require a redraw of the active 3D scene.
+ // Refresh it on cancellation too: a live update may have disabled it
+ // while the confirmation dialog was open.
+ const updateControls=()=>{
+  try{renderCombatGmControls()}
+  catch(error){console.warn('Kunde inte uppdatera SL-kontrollerna vid avslut',error)}
+ };
  combatStopBusy=true;
- let reason;
- try{
-  reason=await (window.aleaAskEncounterFinishReason||combatAskFinishReason)(prompt,suggested);
- }finally{combatStopBusy=false}
- if(!reason||activeCombat?.id!==combatId||!['active','paused'].includes(activeCombat.status))return;
- combatStopBusy=true;renderCombat();
  let finished=false;
  try{
+  const reason=await (window.aleaAskEncounterFinishReason||combatAskFinishReason)(prompt,suggested);
+  if(!reason||activeCombat?.id!==combatId||!['active','paused'].includes(activeCombat.status))return;
+  updateControls();
   const result=await submitGroupEnding('rpc/combat_finish_and_recover_with_reason',{method:'POST',body:JSON.stringify({
    p_combat_id:combatId,p_allow_recovery:allow,p_percent:allow?percent:85,p_reason:reason})});
   finished=true;
@@ -4407,7 +4443,8 @@ async function combatFinishAndRecover(){
   }else alert('Kunde inte avsluta striden: '+(error?.message||error));
  }finally{
   combatStopBusy=false;
-  renderCombat();
+  if(finished&&activeCombat?.id===combatId&&activeCombat.status==='completed')renderCombat();
+  else updateControls();
  }
 }
 function combatAttackWeaponOptions(combatant,mode='auto'){
@@ -5489,6 +5526,10 @@ async function rollCombatTestFireball(actorId,targetId){
  }finally{progress?.finish()}
 }
 function combatCurrentAttackTargets(){
+ if(!combatTargetSnapshot)return combatWithTargetSnapshot(combatComputeAttackTargets);
+ return combatTargetSnapshot.targets??=combatComputeAttackTargets()
+}
+function combatComputeAttackTargets(){
  const actor=combatActiveActor(),action=combatChosenAction(actor),def=combatActionDefinition(action);
  if(!actor||combatCannotAct(actor))return new Map();
  if(action?.source_data?.casting_spell===true&&['status','heal'].includes(action.source_data.magic_binding?.kind))return new Map(combatSpellEffectTargets(actor,action).map(target=>[String(target.id),{mode:'magic',distance:combatAxialDistance(actor,target)}]));
@@ -6058,7 +6099,8 @@ function renderCombatMap(){
  const readability=typeof window==='undefined'?null:window.aleaAdventureTacticalReadability;
  const gm=combatCanManage(),mapActors=combatants.filter(c=>combatIndicatorActorVisible(c,gm));
  const indicator=combatIndicatorSnapshot;
- const cells=combatRuntimeHexCells(),byCoord=new Map(cells.map(cell=>[cell.key,cell]));
+ const sightGrid=typeof combatTargetSnapshot==='undefined'?null:combatTargetSnapshot?.terrain;
+ const cells=sightGrid?.cells||combatRuntimeHexCells(),byCoord=sightGrid?.byCoord||new Map(cells.map(cell=>[cell.key,cell]));
  const actor=combatActiveActor(),planningActor=combatMovementPlanningActor();
  const reachable=planningActor?combatReachableHexes(planningActor):new Map();
  const originKey=planningActor?((Number(planningActor.q)||0)+','+(Number(planningActor.r)||0)):'';
@@ -6092,7 +6134,16 @@ function renderCombatMap(){
   if(String(row.id)===String(planningActor?.id||''))continue;
   for(const pos of combatFootprintCells(row))occupiedKeys.add(combatFootprintKey(pos));
  }
- const hexes=cells.map(cell=>{
+ // Keep only numeric corner geometry, never labels, actors, permissions
+ // or interaction state. ViewBox changes do not change map coordinates.
+ const corners=renderCombatMap.corners??=[];
+ corners.length=cells.length;
+ const radius=g.size*.97;
+ const hexes=cells.map((cell,index)=>{
+  let shape=corners[index];
+  if(!shape||shape.x!==cell.x||shape.y!==cell.y||shape.radius!==radius){
+   shape=corners[index]={x:cell.x,y:cell.y,radius,points:combatHexPoints(cell.x,cell.y,radius)};
+  }
   const cls=['combat-hex'];
   const moveCost=reachable.get(cell.key);
   const wall=combatTerrainIsWall(cell);
@@ -6137,7 +6188,7 @@ function renderCombatMap(){
    areaMode?'onclick="combatChooseAreaCenter(event,'+cell.q+','+cell.r+')"':
    section?'onclick="combatStoneChange(\''+section.id+'\')"':
    clickable?'onclick="previewCombatMovementToHex(event,'+cell.q+','+cell.r+')"':'';
-  return '<polygon class="'+cls.join(' ')+'" data-q="'+cell.q+'" data-r="'+cell.r+'" data-move-cost="'+(moveCost==null?'':moveCost)+'" '+click+' points="'+combatHexPoints(cell.x,cell.y,g.size*.97)+'"><title>Hex '+cell.q+','+cell.r+' · rörelse '+terrainLabel+' · sikt '+cell.sight_mode+(section?' · Stenvägg '+Number(section.parameters.hp)+' KP · ge skada':'')+reachText+(occupied?' · upptagen':'')+(combatHexTriggerPlacement?' · välj för händelseutlösare':'')+(triggerSelected?' · vald för händelseutlösare':'')+'</title></polygon>'
+  return '<polygon class="'+cls.join(' ')+'" data-q="'+cell.q+'" data-r="'+cell.r+'" data-move-cost="'+(moveCost==null?'':moveCost)+'" '+click+' points="'+shape.points+'"><title>Hex '+cell.q+','+cell.r+' · rörelse '+terrainLabel+' · sikt '+cell.sight_mode+(section?' · Stenvägg '+Number(section.parameters.hp)+' KP · ge skada':'')+reachText+(occupied?' · upptagen':'')+(combatHexTriggerPlacement?' · välj för händelseutlösare':'')+(triggerSelected?' · vald för händelseutlösare':'')+'</title></polygon>'
  }).join('');
  const terrain=hexes+(readability?.terrainOverlay(fields,g,!!planningActor)||'');
  // Visual guide only: the exact server-validated route, never a straight shortcut.
@@ -8832,6 +8883,15 @@ function combatGmToolboxHtml(){
  if(!combatCanManage()||!activeCombat)return '';
  return '<section id="combatGmToolbox" class="combat-gm-toolbox"><h3>SL · Stridskontroll</h3><p class="combat-action-note">Skapa områden och tilldela effekter i striden. Regeldefinitioner finns i Administration → Effekter.</p>'+combatGmPlacementHtml()+combatSummonPanelHtml()+combatAreasAdminHtml()+combatEffectsAdminHtml()+combatAmmoSummaryHtml()+'</section>'
 }
+// An optional renderer must never block the SL controls or the completion
+// notification for a successful read, even if its own cleanup also fails.
+function combatUpdatePrometheus(method){
+ try{globalThis.aleaPrometheus?.[method]?.()}
+ catch(error){
+  try{globalThis.aleaPrometheus?.stop?.()}catch{}
+  console.warn('Kunde inte uppdatera 3D-scenen',error);
+ }
+}
 function renderCombat(){
  let body=$('combatBody'),sub=$('combatSubtitle');if(!body)return;
  const magicScrollTop=body.querySelector('.combat-spell-catalog')?.scrollTop||0;
@@ -8860,30 +8920,17 @@ function renderCombat(){
  }
  const gm=combatCanManage();
  if(combatants.some(c=>c.status==='dead'&&combatIndicatorActorVisible(c,gm)))combatLoadDefeatedArt();
- const participantHtml=combatParticipantListHtml(gm);
- let logHtml=combatLogRows.map(x=>{
-  const message=combatVisibleLogText(x,combatants,gm);
-  return message==null?'':'<div class="combat-log-row"><span class="combat-log-phase">'+escAttr(combatPhaseLabel(x.phase))+'</span>'+escAttr(message)+'</div>'
- }).join('')||'<div class="combat-log-row">Ingen stridshändelse loggad ännu.</div>';
- if(combatantDetailCombatantId&&!combatants.some(c=>String(c.id)===String(combatantDetailCombatantId)))combatantDetailCombatantId=null;
- body.innerHTML='<div class="combat-shell combat-shell-live">'+
-  '<div class="combat-left-column">'+combatTurnPanelHtml()+'<div id="combatActionPanel">'+combatAttackPanelHtml()+'</div></div>'+
-  '<div class="combat-center-column">'+
-   '<div class="combat-board-wrap">'+combatGmPlacementHintHtml()+
-    '<div class="combat-board" style="'+combatMapFrameStyle()+'">'+renderCombatMap()+combatMapPresetsHtml()+'</div>'+combatMapFooterHtml()+
-   '</div>'+
-   '<div class="combat-below-map">'+combatSlControlBoardHtml(logHtml)+
-    '<section class="combat-log"><h3>Stridslogg</h3><div class="combat-log-list">'+logHtml+'</div></section>'+
-   '</div>'+
-  '</div>'+
-  '<aside class="combat-panel combat-participants"><h3>Turordning</h3><div class="combat-participant-list">'+participantHtml+'</div>'+(window.aleaCombatArtViewer?.html?.(activeCombat.id)||'')+'</aside>'+
- '</div>'+combatantDetailsPopupHtml();
+ // This synchronous work happens outside Pixi's animation callback.
+ const recordBoard=globalThis.aleaPrometheus?.measurement?.board;
+ const started=recordBoard&&performance.now();
+ body.innerHTML=combatWithTargetSnapshot(()=>combatLiveShellHtml(gm));
+ if(recordBoard)try{recordBoard(performance.now()-started)}catch{}
  if(magicScrollTop){
   const nextSpellList=body.querySelector('.combat-spell-catalog');
   if(nextSpellList)nextSpellList.scrollTop=magicScrollTop;
  }
  window.aleaLiveBoardRendered?.(combatants);
- globalThis.aleaPrometheus?.redraw();
+ combatUpdatePrometheus('redraw');
  globalThis.aleaEncounterFire?.(body);
  globalThis.aleaJordvag?.sync(body,combatants);
  globalThis.aleaOpenSpell?.sync(body,activeCombat,combatActions,combatRuntimeGeometry());
@@ -8899,6 +8946,26 @@ function renderCombat(){
  window.aleaCombatArtViewer?.render?.();
  window.aleaCombatArtViewer?.bind?.(body);
  void combatSyncActiveSpellArtwork();
+}
+function combatLiveShellHtml(gm){
+ const participantHtml=combatParticipantListHtml(gm);
+ let logHtml=combatLogRows.map(x=>{
+  const message=combatVisibleLogText(x,combatants,gm);
+  return message==null?'':'<div class="combat-log-row"><span class="combat-log-phase">'+escAttr(combatPhaseLabel(x.phase))+'</span>'+escAttr(message)+'</div>'
+ }).join('')||'<div class="combat-log-row">Ingen stridshändelse loggad ännu.</div>';
+ if(combatantDetailCombatantId&&!combatants.some(c=>String(c.id)===String(combatantDetailCombatantId)))combatantDetailCombatantId=null;
+ return '<div class="combat-shell combat-shell-live">'+
+  '<div class="combat-left-column">'+combatTurnPanelHtml()+'<div id="combatActionPanel">'+combatAttackPanelHtml()+'</div></div>'+
+  '<div class="combat-center-column">'+
+   '<div class="combat-board-wrap">'+combatGmPlacementHintHtml()+
+    '<div class="combat-board" style="'+combatMapFrameStyle()+'">'+renderCombatMap()+combatMapPresetsHtml()+'</div>'+combatMapFooterHtml()+
+   '</div>'+
+   '<div class="combat-below-map">'+combatSlControlBoardHtml(logHtml)+
+    '<section class="combat-log"><h3>Stridslogg</h3><div class="combat-log-list">'+logHtml+'</div></section>'+
+   '</div>'+
+  '</div>'+
+  '<aside class="combat-panel combat-participants"><h3>Turordning</h3><div class="combat-participant-list">'+participantHtml+'</div>'+(window.aleaCombatArtViewer?.html?.(activeCombat.id)||'')+'</aside>'+
+ '</div>'+combatantDetailsPopupHtml();
 }
 
 /* Update the artwork while a player remains on the battle screen. */

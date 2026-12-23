@@ -1586,9 +1586,15 @@ window.aleaKartakademin.battleLighting=function(map,gm){
   function draw(){
     const image=document.querySelector('.combat-map-svg .combat-map-background');
     if(!view?.renderer||!image||closed)return;
-    image.after(layer);
+    // Keep a connected WebGL surface in place. A fresh tactical SVG needs
+    // the existing surface and a new presentation, even for static light.
+    const moved=image.nextElementSibling!==layer;
+    if(moved)image.after(layer);
     const key=JSON.stringify(lights);
-    if(key===previous)return;
+    if(key===previous){
+      if(moved)view.renderer.resume();
+      return;
+    }
     const config=litMap(state,passages);
     view.renderer.update(withFire(config,lights),[],state.data.positions,true);
     previous=key;
@@ -1613,7 +1619,10 @@ window.aleaKartakademin.battleLighting=function(map,gm){
     }
   }
   void reload();
-  window.addEventListener('pagehide',()=>{closed=true;dispose(view);},{once:true});
+  window.addEventListener('pagehide',event=>{
+    if(event.persisted||closed)return;
+    closed=true;dispose(view);
+  });
   const update=sources=>{lights=sources;queueMicrotask(draw);};
   update.reload=reload;
   update.roomLights=()=>!closed?view?.renderer?.roomLights:null;

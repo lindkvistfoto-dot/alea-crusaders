@@ -96,6 +96,23 @@ export function graveKit(hero,key,parry,visualHand,weaponKey,incoming=false){
   return visualHand(hero,id)+'-grave';
 }
 
+// One cast can include a whole line of guards. Share the hero's equipment
+// only within that synchronous cast, never between frames or commands.
+export function kitsForActor(actor,profile,footprint,visualHand,weaponKey){
+  const single=footprint(actor).length===1;
+  let hero;
+  return (target,key,weapon,parry,incoming)=>{
+    const ghost=target&&grave(target);
+    if(ghost&&actor.id===target.id)return 'solo-grave';
+    if(!single||target&&!ghost&&footprint(target).length!==1)return null;
+    hero??=profile(actor);
+    if(!target)return graveKit(hero,null,null,visualHand,weaponKey);
+    const id=key||weaponKey(weapon);
+    if(ghost)return graveKit(hero,id,parry,visualHand,weaponKey,incoming);
+    return encounterKit(hero,profile(target),id,parry,visualHand,weaponKey,incoming);
+  };
+}
+
 export function direction(a,b){
   const near=contact(a,b);
   if(!near)return null;

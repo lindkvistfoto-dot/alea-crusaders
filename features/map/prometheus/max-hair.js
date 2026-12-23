@@ -2,6 +2,7 @@
 // component is the signed radius. Expand the two edges in the camera/light
 // plane in each pass so a strand never turns edge-on during an orbit.
 import {Box,Container3D,Geometry3D,Material3D,Matrix4,Mesh3D,Quaternion,Vector3} from '@pixi/3d';
+import {Buffer as PixiBuffer,BufferUsage} from 'pixi.js';
 import {finish} from './pixi-surfaces.js';
 
 const ribbon={
@@ -38,9 +39,18 @@ function checked(ok){
   if(!ok)throw Error('Astrid MAX hair data');
 }
 
+// Mesh destruction releases each geometry's buffers. Keep an immutable
+// index buffer alive until the last strip with this exact layout leaves.
+class RibbonIndices extends PixiBuffer{
+  owners=0;
+  destroy(){
+    if(this.owners>0&&--this.owners===0)super.destroy();
+  }
+}
+
 // Small typed arrays per HTTP chunk. No JS objects per vertex, no duplicated
 // skin weights: all strands are rigid children of the portrait attachment.
-export function decodeHair(bytes){
+export function decodeHair(bytes,layouts){
   checked(bytes.byteLength>=16);
   const view=new DataView(bytes);
   const curves=view.getUint32(4,true),count=view.getUint32(8,true);
@@ -61,10 +71,21 @@ export function decodeHair(bytes){
     return data;
   }
   const center=read(Int32Array,3),radius=read(Uint16Array,1),tint=read(Uint8Array,3);
-  const shapes=tracks.map(name=>({name,delta:read(Int16Array,3),weight:0}));
+  // Brows and lashes use the same GPU morph pass as the face. Both edges
+  // follow the original control point. Never morph the signed radius (w).
+  const morphTargets=tracks.map(()=>{
+    const delta=read(Int16Array,3),positions=new Float32Array(count*6);
+    for(let i=0,j=0;i<delta.length;i+=3,j+=6){
+      for(let d=0;d<3;d++)positions[j+d]=positions[j+d+3]=delta[i+d]*1e-6;
+    }
+    return {positions};
+  });
   for(let pass=0;pass<2;pass++)for(let i=3;i<center.length;i++)center[i]+=center[i-3];
   const positions=new Float32Array(count*8),normals=new Int8Array(count*6),colors=new Uint8Array(count*8);
-  const indices=new (count*2<=65536?Uint16Array:Uint32Array)((count-curves)*6);
+  // The full ordered list of curve lengths determines every triangle.
+  const key=layouts&&lengths.join(',');
+  let shared=layouts?.get(key);
+  const indices=shared?null:new (count*2<=65536?Uint16Array:Uint32Array)((count-curves)*6);
   let left=Infinity,top=Infinity,back=Infinity,right=-Infinity,bottom=-Infinity,front=-Infinity;
   let index=0,first=0;
   for(const length of lengths){
@@ -88,7 +109,7 @@ export function decodeHair(bytes){
       colors[p+1]=colors[p+5]=tint[i+1];
       colors[p+2]=colors[p+6]=tint[i+2];
       colors[p+3]=colors[p+7]=255;
-      if(j!==last){
+      if(indices&&j!==last){
         const v=2*j;
         indices[index++]=v;indices[index++]=v+2;indices[index++]=v+1;
         indices[index++]=v+1;indices[index++]=v+2;indices[index++]=v+3;
@@ -97,28 +118,12 @@ export function decodeHair(bytes){
     first=last+1;
   }
   const bounds3D=new Box(new Vector3(left,top,back),new Vector3(right,bottom,front));
-  return {positions,normals,colors,indices,bounds3D,kind,shapes};
-}
-
-function facialStrands(geometry,shapes){
-  const buffer=geometry.attributes.aPosition.buffer,points=buffer.data;
-  const base=points.slice();
-  return expression=>{
-    let changed=false;
-    for(const shape of shapes){
-      const value=expression?.[shape.name]??0;
-      if(shape.weight!==value){changed=true;shape.weight=value;}
-    }
-    if(!changed)return;
-    for(let i=0,j=0;i<points.length;i+=8,j+=3){
-      for(let axis=0;axis<3;axis++){
-        let delta=0;
-        for(let k=0;k<shapes.length;k++)delta+=shapes[k].weight*shapes[k].delta[j+axis];
-        points[i+axis]=points[i+axis+4]=base[i+axis]+delta*1e-6;
-      }
-    }
-    buffer.update();
-  };
+  if(layouts&&!shared){
+    shared=new RibbonIndices({data:indices,usage:BufferUsage.INDEX|BufferUsage.COPY_DST});
+    layouts.set(key,shared);
+    shared.once('destroy',()=>layouts.delete(key));
+  }
+  return {positions,normals,colors,indices:shared??indices,bounds3D,kind,tracks,morphTargets};
 }
 
 // P82's Blender Geometry Nodes sum the animated anchor, length and tip
@@ -181,7 +186,7 @@ function displacement(material,{groups,tracks}){
 
 export function maxHair(node){
   const root=node.addChild(new Container3D()),matrix=new Matrix4(),rotation=new Quaternion();
-  const deform=[],motions=[];
+  const deform=[],motions=[],layouts=new Map();
   let pending;
   function add(bytes){
     if(bytes.byteLength>=4&&new DataView(bytes).getUint32(0,false)===0x4d543934){
@@ -191,7 +196,7 @@ export function maxHair(node){
     }
     const sway=pending;
     pending=null;
-    const {positions,normals,colors,indices,bounds3D,kind,shapes}=decodeHair(bytes);
+    const {positions,normals,colors,indices,bounds3D,kind,tracks,morphTargets}=decodeHair(bytes,layouts);
     if(sway)checked(sway.weights.length===positions.length&&!kind);
     const bits=kind?[]:[finish('astrid',{name:'hair',metallic:0},true)];
     if(sway)bits.push(motionBit(sway.groups));
@@ -199,16 +204,18 @@ export function maxHair(node){
     // would otherwise retain a duplicate of millions of strands' vertices.
     const geometry=new Geometry3D({
       positions:{format:'float32x4',buffer:{data:positions}},normals,colors,colors1:sway?.weights,indices,bounds3D,
-      extraBits:[ribbon],dynamic:true,interleave:false,quantizeNormals:false
+      morphTargets,extraBits:[ribbon],dynamic:true,interleave:false,quantizeNormals:false
     });
+    indices.owners++;
     const material=new Material3D({
       roughness:[.37,.49,.42][kind],metallic:0,baseColor:0xffffff,vertexColors:true,
       extraBits:bits
     });
     material.state.culling=false;
     if(sway)motions.push(displacement(material,sway));
-    if(shapes.length)deform.push(facialStrands(geometry,shapes));
-    return root.addChild(new Mesh3D({geometry,material,castShadow:true,receiveShadow:true}));
+    const mesh=root.addChild(new Mesh3D({geometry,material,castShadow:true,receiveShadow:true}));
+    if(tracks.length)deform.push({mesh,tracks});
+    return mesh;
   }
   function pose(palette,expression,frame=1){
     const k=identityJoint*16;
@@ -216,7 +223,9 @@ export function maxHair(node){
     root.position.set(palette[k+12],palette[k+13],palette[k+14]);
     root.quaternion=rotation.setFromRotationMatrix(matrix).normalize();
     for(const move of motions)move(frame);
-    for(const update of deform)update(expression);
+    for(const {mesh,tracks} of deform){
+      for(let i=0;i<tracks.length;i++)mesh.weights[i]=expression?.[tracks[i]]??0;
+    }
   }
   return {add,pose};
 }

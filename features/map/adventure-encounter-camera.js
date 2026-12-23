@@ -127,7 +127,15 @@ export function connectEncounterCamera(context) {
         clip.append(shape);
       }
     }
-    new MutationObserver(maskTactics).observe(shell,{childList:true});
+    // A replacement SVG may display the previous GPU frame immediately.
+    // Install its own player mask before the compositor sees the canvas.
+    shell.prometheusMask=svg=>{
+      if(!svg.querySelector('#encounter-discovery'))maskTactics();
+    };
+    new MutationObserver(()=>{
+      const svg=shell.querySelector('.combat-map-svg');
+      if(svg)shell.prometheusMask(svg);
+    }).observe(shell,{childList:true});
     window.aleaUpdateTacticalDiscovery=maskTactics;
   }
   const resize=new ResizeObserver(layout);

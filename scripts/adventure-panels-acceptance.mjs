@@ -66,7 +66,7 @@ async function scenario(mobile) {
         assert.deepEqual(values.p_actors.map(a=>[a.figure_id,a.q,a.r]),[[hero.id,hero.q,hero.r],[guard.id,guard.q,guard.r]]);
         assert.equal(new Set(values.p_initiative.order).size,2);
         actors=values.p_actors.map(a=>({...a,source_instance_key:a.figure_id}));
-        starts++;nativeFight=randomUUID();hex.round=0;hex.paused=0;
+        starts++;nativeFight=randomUUID();nativePaused=false;finishedSettings=null;hex.round=0;hex.paused=0;
         await notifyOthers();return nativeFight;
       }
       if(key==='rpc/combat_finish_and_recover_with_reason'){
@@ -439,14 +439,31 @@ async function scenario(mobile) {
       await gm.page.getByRole('button',{name:'Avsluta strid',exact:true}).click();
     }
     await confirmation.getByRole('combobox',{name:'Hur slutade striden?'}).selectOption('party_fled');
+    // Desktop closes a live board even if the 3D renderer fails. On touch,
+    // keep the ordinary paused-board path as the control case.
+    if(!mobile)await gm.page.locator('.adventure-encounter-frame').evaluate(frame=>{
+      const child=frame.contentWindow,engine=child.aleaPrometheus;
+      child.aleaPrometheus={...engine,
+        redraw(){throw Error('Simulated 3D redraw failure');},
+        stop(){
+          child.aleaPrometheus=engine;
+          engine?.stop();
+          window.testCleanupAttempted=true;
+          throw Error('Simulated 3D cleanup failure');
+        }
+      };
+    });
     await confirmation.locator('#appConfirmOk').click();
     const end=finishPanel.getByRole('button',{name:'Tillbaka till utforskning'});
     await end.waitFor();
+    if(!mobile)assert.equal(await gm.page.evaluate(()=>window.testCleanupAttempted),true);
+    assert.equal(await finishPanel.locator('.combat-stop-btn').count(),0);
     await gm.page.evaluate(()=>window.aleaAdventureFigures.refresh());
     assert.equal(await end.isVisible(),true);
     assert.ok((await finishPanel.locator('.combat-finish-report').innerText()).includes('Äventyrarna flyr'));
     assert.equal(await player.page.locator('.adventure-encounter-frame').count(),0);
     assert.equal(finishCount,1);
+    const closedFight=nativeFight;
     await end.click();
     nativeFight=null;
     for(const {page} of clients){
@@ -455,6 +472,13 @@ async function scenario(mobile) {
       assert.equal(await page.locator('.mapworkarea').isVisible(),true);
       assert.ok(await page.locator('[data-figure-id="'+hero.id+'"]').count());
     }
+    if(!await start.isVisible())await toggle.click();
+    await start.click();
+    for(const {page} of clients){
+      await page.frameLocator('.adventure-encounter-frame').locator('.combat-map-svg').waitFor();
+      assert.equal(await page.locator('.adventure-encounter-frame').count(),1);
+    }
+    assert.equal(starts,2);assert.notEqual(nativeFight,closedFight);assert.equal(finishCount,1);
   }finally{for(const c of clients) await c.page.close();}
 }
 

@@ -255,3 +255,69 @@ it('keeps scheduled frames when another RAF callback redraws first for 1.87 seco
   board.stop();
   expect(live.size).toBe(0);
 });
+
+it('rebinds matching tokens before the next submission but rejects a moved actor',async()=>{
+  const {s,b,board,scene,map,frame,replace,visuals,meter}=fixture();
+  board.sync(s);await flush();frame();
+  replace();board.sync(s);
+  expect(visuals.a.style.opacity).toBe('0');
+  expect(map.children[0].children).toContain(scene.canvas);
+  scene.draw.mockReturnValueOnce(null);
+  frame(25);
+  expect(visuals.b.style.opacity).toBe('0');
+  expect(meter.sceneFrame).toHaveBeenCalledOnce();
+  b.q=3;
+  replace();board.sync(s);
+  expect(map.children).toHaveLength(0);
+  expect(visuals.a.style.opacity).toBe('.85');
+  board.stop();
+});
+
+it('does not resize to a token-only canvas while the live map measures zero',async()=>{
+  const {s,board,scene,map,frame,visuals,open}=fixture();
+  board.sync(s);await flush();frame();
+  map.viewBox={baseVal:{width:670,height:740}};
+  map.clientWidth=0;map.clientHeight=740;
+  frame(30);
+  expect(scene.draw).toHaveBeenCalledOnce();
+  expect(visuals.a.style.opacity).toBe('0');
+  expect(open).toHaveBeenCalledOnce();
+  board.stop();
+});
+
+it('clears the cached image immediately if room visibility changes on the same board',async()=>{
+  const {s,board,frame,map,visuals}=fixture();
+  const room={walls:[{}]};
+  s.room=()=>room;
+  board.sync(s);await flush();frame();
+  expect(visuals.a.style.opacity).toBe('0');
+  s.room=()=>undefined;
+  board.sync(s);
+  expect(map.children).toHaveLength(0);
+  expect(visuals.a.style.opacity).toBe('.85');
+  board.stop();
+});
+
+it('revalidates cached token selectors and rediscovers a pose after an in-place change',async()=>{
+  const {s,board,map,frame,visuals}=fixture();
+  const current=map.querySelector;
+  const lookup=vi.spyOn(map,'querySelector');
+  const hero=visuals.a;
+  hero.matches=vi.fn(()=>true);
+  visuals.b.matches=()=>true;
+  board.sync(s);await flush();frame();
+  expect(lookup).toHaveBeenCalledTimes(2);
+  frame(30);frame(60);
+  expect(lookup).toHaveBeenCalledTimes(2);
+  expect(hero.matches).toHaveBeenCalledWith(expect.stringContaining(':not(.defeated)'));
+  hero.matches.mockReturnValue(false);
+  lookup.mockImplementation(selector=>selector.includes('data-token-id="a"')?null:current(selector));
+  frame(90);
+  expect(hero.style.opacity).toBe('.85');
+  lookup.mockImplementation(current);
+  hero.matches.mockReturnValue(true);
+  await vi.advanceTimersByTimeAsync(241);
+  frame(120);
+  expect(hero.style.opacity).toBe('0');
+  board.stop();
+});

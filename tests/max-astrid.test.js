@@ -1,7 +1,7 @@
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {afterEach,expect,it,vi} from 'vitest';
-import {Container3D} from '@pixi/3d';
+import {Container3D,Geometry3D,getAttributeData} from '@pixi/3d';
 import {maxAssets,createMax} from '../features/map/prometheus/astrid-max.js';
 import {unpackMaxMotion,unpackMaxSurface} from '../features/map/prometheus/max-mesh.js';
 import {sceneModels} from '../features/map/prometheus/pixi-scene.js';
@@ -12,6 +12,42 @@ const profile=presets.max3d.pixi;
 const chunks=[...maxAssets.motion,...maxAssets.batches.flat(),...maxAssets.hair];
 const read=url=>readFileSync(typeof url==='string'?new URL('..'+url,import.meta.url):url);
 afterEach(()=>vi.unstubAllGlobals());
+
+// Two faces in the same byte-plane layout as the MAX packer. Include a
+// non-unit weight sum so fixed 1/65535 normalization would fail the test.
+function surface(weights){
+  const header=new TextEncoder().encode(JSON.stringify([[['skin',.6,0],3,6,6,[]]]));
+  const normals=new Int16Array([32767,0,0,0,-32767,0,-123,321,32765]);
+  const data=new Uint8Array(8+header.length+3*(12+6+3+4+8)+6);
+  data.set([65,57,52,77]);
+  new DataView(data.buffer).setUint32(4,header.length,true);
+  data.set(header,8);
+  let at=8+header.length;
+  for(const a of [new Float32Array(9),normals,new Uint8Array(9),new Uint8Array(12),new Uint16Array(weights)]){
+    const bytes=new Uint8Array(a.buffer),stride=bytes.length/3;
+    for(let d=0;d<stride;d++)for(let i=d;i<bytes.length;i+=stride)data[at++]=bytes[i];
+  }
+  data.set([0,2,2,0,4,1],at);
+  const [[,attributes]]=unpackMaxSurface(data.buffer);
+  return {attributes,normals};
+}
+
+it('preserves the published normals and skin weights in compact MAX buffers',()=>{
+  for(const rigid of [true,false]){
+    const {attributes,normals}=surface([65535,0,0,0,25,0,0,0,1,rigid?0:2,0,0]);
+    const g=new Geometry3D({...attributes,quantizeNormals:false,interleave:false,dynamic:true});
+    try{
+      expect(g.indices).toEqual(new Uint16Array([0,1,2,0,2,1]));
+      expect(g.attributes.aNormal.format).toBe('snorm16x4');
+      expect(getAttributeData(g,'aNormal',3)).toEqual(Float32Array.from(normals,n=>n/32767));
+      expect(g.attributes.aWeights.format).toBe(rigid?'unorm8x4':'float32x4');
+      expect(getAttributeData(g,'aWeights',4)).toEqual(new Float32Array([
+        1,0,0,0,1,0,0,0,rigid?1:1/3,rigid?0:2/3,0,0
+      ]));
+    }finally{g.destroy(true);}
+  }
+  expect(()=>surface(new Uint16Array(12))).toThrow(/Astrid MAX/);
+});
 
 it('verifies every published MAX chunk and reports an incomplete model',async()=>{
   let total=0;

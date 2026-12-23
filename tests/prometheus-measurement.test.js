@@ -270,3 +270,27 @@ test('WebGPU timestamps bracket one Pixi submission and async results are attrib
     assert.deepEqual(runners.postrender.items,[encoder]);
   }finally{vi.unstubAllGlobals();}
 });
+
+test('separates opt-in board timings and occupied queue counts from rendered frames',()=>{
+  const engine=prometheus({mode:'max3d',view:()=>null});
+  const m=engine.measurement;
+  assert.equal(m.board,null);
+  m.start();
+  m.board(12.5);m.board(19);
+  const report=m.stop();
+  assert.equal(report.board.count,2);
+  assert.equal(report.board.max,19);
+  assert.equal(report.cpu,null);
+  assert.deepEqual(report.scene,[]);
+  assert.equal(m.board,null);
+  m.start();
+  assert.equal(m.stop().board,null);
+  const meter=frameMeter();
+  meter.start();
+  meter.sceneNote('queue');meter.sceneNote('map');meter.sceneNote('queue');
+  assert.equal(meter.stop().events.queue,2);
+  meter.sceneNote('queue');
+  assert.equal(meter.snapshot().events.queue,2);
+  meter.start();
+  assert.equal(meter.stop().events.queue,0);
+});
