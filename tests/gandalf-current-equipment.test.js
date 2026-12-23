@@ -34,8 +34,10 @@ describe('Gandalf – aktuell utrustning',()=>{
  });
  it('retains equipment pickers and existing single/two handed mechanics',()=>{
    expect(app).toContain("onclick=\"openCurrentEquipmentPicker(");
-   expect(app).toContain("currentEquipSlotHtml('leftHand')+currentEquipSlotHtml('rightHand')");
-   expect(app).toContain("gandalfTwoHandSlotHtml(leftItem)");
+   expect(css).toContain('[data-sword-slot="rightHand"] .gandalf-equip-rightHand{top:1%}');
+   expect(css).toContain('[data-sword-slot="rightHand"] .gandalf-equip-leftHand{top:27%}');
+   expect(app).toContain("currentEquipSlotHtml(main)+currentEquipSlotHtml(other)");
+   expect(app).toContain("gandalfTwoHandSlotHtml(leftItem,main)");
    expect(app).toContain("Number(left.hands)===2&&equipRefEquals(left,right)");
    expect(app).toContain("if(g.hands===2){eq.leftHand={...ref};eq.rightHand={...ref}}");
    expect(css).toContain('.gandalf-equip-twohand');

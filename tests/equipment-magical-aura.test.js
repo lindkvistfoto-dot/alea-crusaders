@@ -24,10 +24,10 @@ const hand=(x,kind='weapon')=>({currentEquipment:{leftHand:{kind,itemId:'sword'}
 
 function slotMarkup(x,artwork=true){
  const source=piece(app,'function currentEquipSlotHtml(', '/* Narsil-style:');
- const factory=new Function('current','equipItemByRef','CURRENT_EQUIP_LABELS','window','currentEquipmentItemArtPath','escAttr',
+ const factory=new Function('current','equipItemByRef','equipmentSlotLabel','window','currentEquipmentItemArtPath','escAttr',
   source+'return currentEquipSlotHtml;');
  const c=hand(x);
- const render=factory(c,()=>x,{leftHand:'Vänster hand'},
+ const render=factory(c,()=>x,()=> 'Svärdsarm',
   {...win,aleaEquipmentArt:{imageTag:artwork?art.imageTag:()=>''}},
   ()=>artwork?'weapon/test.webp':null,escape);
  return render('leftHand');
@@ -38,7 +38,7 @@ function twoHandMarkup(x){
   source+'return gandalfTwoHandSlotHtml;');
  const render=factory(win,()=>({image_path:'weapon/test.webp'}),escape,
   ()=>({type:'sword',rotate:-15,scale:1.4,x:5,y:10,width:90,height:62}));
- return render(x);
+ return render(x,'rightHand');
 }
 function combatMarkup(x,twoHands=false,second=null){
  const source=piece(combat,'function combatShieldKey(', 'function combatParryOptions(')+

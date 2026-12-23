@@ -1,3 +1,5 @@
+import {encounterKit} from '../features/map/prometheus/events.js';
+import {hitContact} from '../features/map/prometheus/hit-zones.js';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 import {it,expect} from 'vitest';
@@ -86,4 +88,43 @@ it('keeps arm identity locked in battle and while previewing a weapon switch',()
  x.combatWeaponSwitchSession={original:structuredClone(x.current.currentEquipment)};
  x.current.currentEquipment={};
  expect(x.equipmentSwordSlot()).toBe('leftHand');
+});
+
+it('carries the same arm roles through combat snapshots, parries and anatomical hit zones',()=>{
+ const x=setup(),c=x.current;
+ c._dbId='A';
+ Object.assign(x,{combatNumber:(v,d)=>v==null?d:Number(v),combatStateValue:()=>null,combatEffectiveAttribute:()=>null});
+ runInNewContext([
+  section(combat,'combatSourceStats','combatLoadSceneRuntimeData').replace(/async\s*$/,''),
+  section(combat,'combatAttackProfile','combatWeaponCategory')
+ ].join('\n'),x);
+ const who={source_type:'character',source_id:'A'};
+ const enemy={weapons:[{name:'Kortsvärd',equipId:'e'}],currentEquipment:{rightHand:{kind:'weapon',itemId:'e'}}};
+ const visual=(o,id)=>o.currentEquipment.leftHand?.itemId===id?'left':'right';
+ const palette=Float32Array.from({length:76*16},(_,i)=>Number(i%16%5===0));
+ for(const side of ['leftHand','rightHand']){
+  x.changeSwordHand(side);
+  const state=x.combatSourceStats(who,{characters:new Map([['A',{data:c}]])});
+  for(const chars of [[],[c]]){
+   x.chars=chars;
+   const profile=x.combatAttackProfile({...who,state});
+   expect(profile.swordSlot).toBe(side);
+   for(const item of ['weapon','shield']){
+    const parry={item_kind:item,item_key:item==='shield'?'shield:b':'weapon:s'};
+    const kit=encounterKit(profile,enemy,'e',parry,visual,w=>w.equipId,true);
+    const mirror=side==='leftHand'?-1:1;
+    expect(kit.startsWith(side.slice(0,-4)+'-')).toBe(true);
+    const actor={node:{toGlobal:v=>({...v,x:v.x*mirror})},palette};
+    const pose={kit,model:'astrid',t:1.3,beat:1.3,target:true,shown:true,kind:'parry',defense:item};
+    const contact=hitContact(pose,actor);
+    expect(contact.item).toBe(item);
+    expect(Math.sign(contact.x)).toBe(mirror*(item==='shield'?1:-1));
+    for(const hitZone of ['left_arm','right_arm']){
+     const point=hitContact({...pose,kind:'hit',hitZone},actor);
+     expect(point.zone).toBe(hitZone);
+     expect(Math.sign(point.x)).toBe(hitZone==='left_arm'?1:-1);
+    }
+   }
+  }
+ }
 });

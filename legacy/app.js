@@ -2556,7 +2556,7 @@ function twoHandDisplayProfile(item){
  else if(/yxa|axe|hatchet/.test(descriptors))type='axe';
  return {type,...profiles[type]};
 }
-function gandalfTwoHandSlotHtml(item){
+function gandalfTwoHandSlotHtml(item,main){
  const art=window.aleaEquipmentArt?.imageTag(item?.imageOverridePath||window.aleaHermesAssetResolver?.reference(ruleWeaponForItem(item)))||'';
  const magical=!!item&&(window.aleaCharacterItemMagic?.magical?.(item)??(item.isMagical===true||item.magic?.enabled===true));
  const magicBadge=magical?'<span class="alea-magic-item-dot" aria-hidden="true"><img src="./features/character/assets/alea-magic-item-sigil.png" alt="" loading="lazy"></span>':'';
@@ -2571,7 +2571,7 @@ function gandalfTwoHandSlotHtml(item){
   '--twohand-height:'+profile.height+'%'
  ].join(';');
  return '<button type="button" class="gandalf-equip-slot gandalf-equip-twohand equipped'+(magical?' magical':'')+(magical&&!art?' magical-no-art':'')+'" '+
-  'onclick="openCurrentEquipmentPicker(\''+equipmentSwordSlot()+'\')" aria-label="Tvåhandsvapen: '+name+', upptar båda händerna. Klicka för att byta eller ta bort.">'+
+  'onclick="openCurrentEquipmentPicker(\''+main+'\')" aria-label="Tvåhandsvapen: '+name+', upptar båda händerna. Klicka för att byta eller ta bort.">'+
   '<span class="gandalf-equip-face" data-twohand-profile="'+profile.type+'" style="'+cssVars+'">'+
    (art||'<span class="gandalf-equip-value">'+name+'</span>')+(typeof currentEquipmentMagicSparkHtml==='function'?currentEquipmentMagicSparkHtml(magical):'')+magicBadge+'</span>'+
   '<span class="gandalf-equip-label"><b>'+name+'</b><small>Båda händerna</small></span></button>'
@@ -2651,7 +2651,7 @@ function renderCurrentEquipment(){
  const eq=current.currentEquipment,left=eq.leftHand,right=eq.rightHand,leftItem=equipItemByRef(current,left);
  const two=leftItem&&left?.kind==='weapon'&&Number(left.hands)===2&&equipRefEquals(left,right);
  const main=equipmentSwordSlot(),other=globalThis.aleaArmRoles.opposite(main);
- const hands=two?gandalfTwoHandSlotHtml(leftItem):currentEquipSlotHtml(main)+currentEquipSlotHtml(other);
+ const hands=two?gandalfTwoHandSlotHtml(leftItem,main):currentEquipSlotHtml(main)+currentEquipSlotHtml(other);
  const intro=$('currentEquipmentModal')?.querySelector?.('.current-equipment-intro');
  if(intro)intro.textContent='Svärdsarm · '+globalThis.aleaArmRoles.side(main).toLowerCase()+' hand. Sköldarm · '+globalThis.aleaArmRoles.side(other).toLowerCase()+' hand. Välj ett fält för att byta utrustning. Tvåhandsvapen upptar båda händerna.';
  const combatEquipmentNote=combatWeaponSwitchSession?'<div class="current-equip-combat-note">Byta/dra vapen · Välj vapen eller sköld för svärdsarm och sköldarm. Övrig utrustning är låst.</div>':(combatEquipmentIsLocked()?'<div class="current-equip-combat-note">Utrustningen är låst under pågående strid.</div>':'');
