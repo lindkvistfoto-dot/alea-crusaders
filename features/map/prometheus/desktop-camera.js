@@ -14,8 +14,12 @@ export function desktopCamera(host,{surface,active,menu,context,focus,reset,move
   const abort=new AbortController(),options={capture:true,signal:abort.signal};
   const held=new Map();
   let over=false,drag,frame,last,previousMiddle,fast=false,blockMenu=false;
+  // Before the first click the top document still owns keyboard focus.
+  // Never steal focus from a form, or leave listeners on a discarded frame.
+  const parent=win.frameElement?win.parent:null;
+  const blocked=root=>[...root.querySelectorAll(modal)].some(el=>el.getClientRects().length);
   const available=()=>active()&&!doc.hidden&&host.isConnected&&host.getClientRects().length&&
-    ![...doc.querySelectorAll(modal)].some(el=>el.getClientRects().length);
+    !blocked(doc)&&(!parent||!blocked(parent.document));
   function navigate(a,b,factor=1){
     const map=surface();
     if(!map)return;
@@ -96,7 +100,7 @@ export function desktopCamera(host,{surface,active,menu,context,focus,reset,move
     if(turn||tilt)menu.orbit(turn*110*speed,tilt*45*speed);
     if(held.size)frame=win.requestAnimationFrame(tick);
   }
-  on(win,'keydown',e=>{
+  function keydown(e){
     if(e.defaultPrevented||e.isComposing||e.altKey||e.ctrlKey||e.metaKey||
        e.target.closest?.(controls)||!over||!available()||!surface())return;
     fast=e.shiftKey;
@@ -113,8 +117,8 @@ export function desktopCamera(host,{surface,active,menu,context,focus,reset,move
     else if(['Space','KeyC','KeyG'].includes(key)){if(!e.repeat)focus(key);}
     else return;
     consume(e);
-  });
-  on(win,'keyup',e=>{
+  }
+  function keyup(e){
     fast=e.shiftKey;
     const start=held.get(e.code);
     if(start===undefined)return;
@@ -122,8 +126,12 @@ export function desktopCamera(host,{surface,active,menu,context,focus,reset,move
     if(['KeyQ','KeyE'].includes(e.code)&&win.performance.now()-start<220&&available()&&
        !e.target.closest?.(controls))menu.orbit(e.code==='KeyE'?60:-60,0);
     consume(e);
-  });
-  on(win,'blur',clear);
+  }
+  for(const scope of parent?[win,parent]:[win]){
+    on(scope,'keydown',keydown);
+    on(scope,'keyup',keyup);
+    on(scope,'blur',clear);
+  }
   on(doc,'visibilitychange',clear);
   on(host,'pointerleave',()=>{over=false;if(!drag)clear();});
   return ()=>{clear();abort.abort();};

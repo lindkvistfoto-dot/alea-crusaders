@@ -2,12 +2,13 @@ import {expect,it,vi} from 'vitest';
 import {desktopCamera} from '../features/map/prometheus/desktop-camera.js';
 import {framing,screenPoint,project} from '../features/map/prometheus/pixi-camera.js';
 
-function setup(){
+function setup(parent){
   let now=0,tick,editing=false;
   const win=Object.assign(new EventTarget(),{
     performance:{now:()=>now},requestAnimationFrame:cb=>{tick=cb;return 1;},
     cancelAnimationFrame:()=>{tick=null;},closest:()=>editing
   });
+  if(parent)Object.assign(win,{parent,frameElement:{}});
   const doc=Object.assign(new EventTarget(),{defaultView:win,querySelectorAll:()=>[]});
   const host=Object.assign(new EventTarget(),{
     ownerDocument:doc,isConnected:true,getClientRects:()=>[{}],contains:()=>true,
@@ -67,4 +68,12 @@ it.each(['map','fight','low'])('keeps ground picking aligned at custom pitch in 
   const [x,y]=project(cam,1,0,-2);
   const p=screenPoint(cam,{left:0,top:0,width:800,height:600},x,y);
   expect(p.x).toBeCloseTo(440);expect(p.y).toBeCloseTo(220);
+});
+it('accepts keys before the first battle click and removes parent handlers on exit',()=>{
+  const parent=Object.assign(new EventTarget(),{document:{querySelectorAll:()=>[]}});
+  const {menu,dispose}=setup(parent);
+  const north=()=>parent.dispatchEvent(Object.assign(new Event('keydown'),{code:'KeyN'}));
+  menu.north=vi.fn();
+  north();dispose();north();
+  expect(menu.north).toHaveBeenCalledTimes(1);
 });
