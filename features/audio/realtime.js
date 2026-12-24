@@ -1,3 +1,4 @@
+import {retryWake} from '../map/dev-pressure.js';
 /* Alea Crusaders v0.35.23 – authenticated, campaign-scoped audio Realtime.
  * State changes and one-shot sound identifiers contain no secret data.
  */
@@ -30,7 +31,9 @@ export function createAudioRealtime({
   state.socket.send(JSON.stringify({topic:target,event,payload,ref,join_ref:joinRef}));
   return ref
  }
+ const retry=retryWake(state,tick);
  function close(){
+  retry.cancel();
   state.serial++;state.connected=false;state.connecting=false;
   if(state.heartbeat){timers.clearInterval(state.heartbeat);state.heartbeat=null}
   if(state.socket){
@@ -47,6 +50,7 @@ export function createAudioRealtime({
   close();
   if(!authorized()){notify('Frånkopplad');return}
   state.nextAttempt=clock()+state.retryMs;
+  retry.schedule();
   state.retryMs=Math.min(30000,state.retryMs*2);
   notify('Reservsynk · återansluter')
  }

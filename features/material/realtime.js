@@ -1,3 +1,4 @@
+import {retryWake} from '../map/dev-pressure.js';
 /* Galadriel v0.34.87: RLS-scoped PostgreSQL change notifications.
  * No secrets are sent in change payloads: only revision counters.
  */
@@ -36,7 +37,9 @@ export function createGaladriel({
   state.socket.send(JSON.stringify({topic:topicName,event,payload,ref,join_ref:joinRef}));
   return ref;
  }
+ const retry=retryWake(state,tick);
  function closeSocket(){
+  retry.cancel();
   state.serial++;state.connected=false;state.connecting=false;
   if(state.heartbeat){timers.clearInterval(state.heartbeat);state.heartbeat=null;}
   const socket=state.socket;state.socket=null;
@@ -78,6 +81,7 @@ export function createGaladriel({
   closeSocket();
   if(!credentials()){emitStatus('Vilande');return;}
   state.nextAttempt=clock()+state.retryMs;
+  retry.schedule();
   state.retryMs=Math.min(30000,state.retryMs*2);
   emitStatus('Reservläge · återansluter');
  }
