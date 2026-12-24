@@ -1,5 +1,6 @@
 import {cameraTransition} from './camera-transition.js';
 import {frameMeter} from './frame-meter.js';
+import {queuePressure} from './pixi-timing.js';
 import {framing,cameraMode} from './pixi-camera.js';
 import {presets} from './quality.js';
 import {explorationCast} from './room-actors.js';
@@ -13,12 +14,13 @@ import {createRoomSource} from './room-source.js';
 export function roomDisplay(v,{menu,viewport,grid,areas,day,center,current,stage=roomStage()}){
   const read=createRoomSource(),surface=roomSurface(v,viewport);
   const transition=cameraTransition(),meter=frameMeter();
+  const pressure=queuePressure(meter);
   const navigation=roomNavigation(viewport,v,menu,current,center);
   const motion=matchMedia('(prefers-reduced-motion: reduce)');
   const room=(sections,geometry)=>read({map:v.map,gm:v.gm,config:v.config,
     areas:areas(),lamps:window.aleaKartakademin?.roomLights?.(v.map.id),objects:v.objects?.roomObjects?.(),sections,grid:geometry,active:current()});
   let lastRoom,lastRows,deferred=false,suspended=false;
-  let pending,scene,frame,timer,due=0,stalled,shown=false,failed=false,closed=false,mode,session;
+  let pending,scene,frame,timer,due=0,shown=false,failed=false,closed=false,mode,session;
   function active(){
     return !closed&&current()&&v.ready&&!v.encounter&&v.layer.isConnected&&!v.overview&&
       !v.objects?.active&&v.hex?.prefs?.motion!==0&&!motion.matches&&!!grid()?.size;
@@ -27,7 +29,7 @@ export function roomDisplay(v,{menu,viewport,grid,areas,day,center,current,stage
     cancelAnimationFrame(frame);clearTimeout(timer);frame=timer=null;
     lastRoom=lastRows=null;suspended=false;transition.reset();surface.clear();pending?.abort();pending=undefined;
     if(scene)meter.sceneEvent('stop');
-    scene?.destroy();scene=null;due=0;stalled=null;
+    scene?.destroy();scene=null;due=0;pressure.reset();
     if(shown){menu.endMeasurement();menu.present(null);shown=false;}
   }
   function schedule(delay=0){
@@ -73,7 +75,7 @@ export function roomDisplay(v,{menu,viewport,grid,areas,day,center,current,stage
       suspended=true;
       meter.interrupt('hidden');
       cancelAnimationFrame(frame);clearTimeout(timer);frame=timer=null;
-      due=0;stalled=null;
+      due=0;pressure.reset();
       return;
     }
     // A player may have received a narrower discovery mask while hidden.
@@ -98,6 +100,10 @@ export function roomDisplay(v,{menu,viewport,grid,areas,day,center,current,stage
       }
       if(!pending)return open();
       if(!scene)return;
+      if(!pressure.ready(scene,now)){
+        if(structure!==lastRoom)surface.clear();
+        return schedule();
+      }
       const anchors=items.length?items:[{r:gridNow.size,x:0,y:0}];
       const camera=items.length||!['portrait','duel'].includes(menu.camera)?cameraMode(menu.camera):'map';
       const target=framing(v.layer,anchors,profile,camera,v.selected,null,menu.yaw,{pitch:menu.pitch,scale:menu.filmScale,limit:scene.limit});
@@ -107,13 +113,11 @@ export function roomDisplay(v,{menu,viewport,grid,areas,day,center,current,stage
       const sample=meter.sceneSample('idle',null,now,profile.fps);
       const ready=scene.draw(items,rect,sample);
       if(!ready){
-        meter.sceneNote('queue');
+        pressure.blocked(now);
         if(structure!==lastRoom)surface.clear();
-        stalled??=now;
-        if(now-stalled>15000)return scene.onLoss();
         return schedule();
       }
-      stalled=null;lastRoom=structure;lastRows=v.rows;
+      pressure.released();lastRoom=structure;lastRows=v.rows;
       if(ready.length||hasRoom(structure)){
         if(!shown){menu.present(center);shown=true;}
         surface.show(scene.canvas,ready,rect.cam,areas());

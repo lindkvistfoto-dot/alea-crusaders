@@ -1,4 +1,4 @@
-import {frameGaps} from './frame-gaps.js';
+import {frameGaps,missedFrames,stageNames} from './frame-gaps.js';
 
 // One local, opt-in measurement. No actor, row, session or campaign data.
 const LIMIT=300,SCENE_LIMIT=7200,WARMUP=2000;
@@ -20,22 +20,25 @@ function series(limit=LIMIT){
 
 // A 60-second run at 60 fps fits in the local percentile window. FPS and
 // the number of long intervals always cover all accepted samples.
-function span(){
+function span(goal){
   const interval=series(SCENE_LIMIT),cpu=series(SCENE_LIMIT),gpu=series(SCENE_LIMIT);
-  let frames=0,elapsed=0,over50=0;
+  let frames=0,elapsed=0,over50=0,short=0,missed=0,longest=0;
   return {
     accept(ms,dt){
       frames++;cpu.add(ms);
       if(dt>0){
         interval.add(dt);elapsed+=dt;
-        if(dt>50)over50++;
+        const lost=missedFrames(dt,goal);
+        missed+=lost;
+        longest=Math.max(longest,dt);
+        if(dt>50)over50++;else if(lost)short++;
       }
     },
     gpu:ms=>gpu.add(ms),
     read(){
       const steps=interval.read();
       return {frames,interval:steps,cpu:cpu.read(),gpu:gpu.read(),
-        fps:elapsed>0?1000*steps.count/elapsed:null,over50};
+        fps:elapsed>0?1000*steps.count/elapsed:null,over50,missed,short,longest};
     }
   };
 }
@@ -50,7 +53,7 @@ function presentationLog(){
     const key=[backend,phase,fps,sample.camera].join('/');
     if(!origins.has(backend))origins.set(backend,now);
     if(!groups.has(key))groups.set(key,{
-      backend,phase,goal:fps,all:span(),steady:span(),method:null,attempts:0
+      backend,phase,goal:fps,all:span(fps),steady:span(fps),method:null,attempts:0
     });
     const row=groups.get(key);
     Object.assign(row,{width,height,actors});
@@ -93,9 +96,11 @@ function presentationLog(){
 
 export function frameMeter(){
   let generation=0,active=false,stats,duel,previous,raf,late=0,webglLate=0,gpu,presentation,log,events;
+  let stages,queue;
   function reset(){
     log?.stop();log=presentationLog();
     events={start:0,stop:0,suspend:0,rebind:0,flat:0,retry:0,fallback:0,duel:0,queue:0};
+    stages={};queue={count:0,total:0,max:0,approximate:0};
     stats={};presentation={gpu:0,cpu:0};
     for(const key of ['board','raf','interval','cpu','roundTrip','put','webglWorker','webglTrip','webglInterval','gpu']){
       stats[key]=series();
@@ -107,9 +112,10 @@ export function frameMeter(){
     if(duel!==id){duel=id;previous=raf=undefined;}
   }
   function snapshot(){
-    const out={active,late,webglLate,gpuStatus:gpu,limit:LIMIT,duel:{...presentation},
+    const out={active,late,webglLate,gpuStatus:gpu,limit:LIMIT,duel:{...presentation},queue:{...queue},stages:{},
       scene:log.read(),events:{...events},gaps:log.gaps.read(),sceneLimit:SCENE_LIMIT,warmupMs:WARMUP};
     for(const key in stats)out[key]=stats[key].read();
+    for(const [key,value] of Object.entries(stages))out.stages[key]=value.read();
     return out;
   }
   function pair(token,id,now,fps,render,elapsed,put,backend,width,sample){
@@ -154,6 +160,17 @@ export function frameMeter(){
     sceneEvent(kind){if(active&&Object.hasOwn(events,kind))events[kind]++;},
     scenePulse(now){if(active)log.gaps.pulse(now);},
     board(ms){if(active)stats.board.add(ms);},
+    stage(key,start,end=performance.now()){
+      if(!active||typeof key!=='string'||!Object.hasOwn(stageNames,key)||!Number.isFinite(start)||!Number.isFinite(end)||start>end)return;
+      (stages[key]??=series(SCENE_LIMIT)).add(end-start);
+      log.gaps.stage(key,start,end);
+    },
+    sceneQueue(ms,approximate=false){
+      if(!active||!Number.isFinite(ms)||ms<0)return;
+      queue.count++;queue.total+=ms;queue.max=Math.max(queue.max,ms);
+      if(approximate)queue.approximate++;
+      log.gaps.queue(ms,!!approximate);
+    },
     sceneNote(kind){
       if(!active)return;
       if(kind==='queue')events.queue++;

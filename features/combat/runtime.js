@@ -3818,10 +3818,78 @@ function closeCombat(){
  else if(combatReturn==='admin'&&activeUser()?.admin){$('admin').classList.remove('hidden')}
  else{$('home').classList.remove('hidden');renderCards()}
 }
+// Only local presentation changes on the same DEV board can skip a rebuild.
+// No command, hit test or authorisation decision uses this presentation record.
+const combatLocalBoards=new WeakMap();
+function combatBoardViewer(){
+ return typeof supabaseSession!=='undefined'?supabaseSession?.user?.id:activeUser()?.id
+}
+function combatBoardRow(c){
+ return [c,c.q,c.r,c.side,c.status,c.visible_to_players,c.current_kp,c.current_psy,c.movement_remaining,
+  c.state,c.state?.in_reserve,c.state?.footprint?.shape,c.state?.footprint?.facing]
+}
+function combatRememberBoard(body,gm,road){
+ if(!globalThis.aleaPrometheus||globalThis.ALEA_SUPABASE_CONFIG?.name!=='development')return;
+ const panel=body.querySelector('#combatActionPanel'),svg=body.querySelector('.combat-map-svg');
+ if(!panel||!svg)return;
+ const actor=combatActiveActor();
+ combatLocalBoards.set(panel,{panel,svg,body,gm,actor,fight:activeCombat,round:activeCombat.round_number,
+  viewer:combatBoardViewer(),campaign:centralCampaignId,road,action:combatChosenAction(actor),rows:combatants,
+  actions:combatActions,actionCount:combatActions?.length,roster:combatants.map(combatBoardRow),
+  keepOrigin:Boolean(globalThis.aleaPlayerTurns?.keepOrigin||globalThis.aleaGmBattle?.keepOrigin)});
+}
+function combatLocalBoard(actor){
+ if(!globalThis.aleaPrometheus||globalThis.ALEA_SUPABASE_CONFIG?.name!=='development'||
+    activeCombat?.status!=='active'||activeCombat.phase!=='movement'||!actor||combatDiceBusy||
+    combatMovementCommitting||combatantDetailCombatantId||combatActionMenuId||combatSceneSelectionIsPreview()||
+    globalThis.aleaCombatFeedback?.locked||globalThis.aleaPlayerTurns?.deciding)return;
+ const panel=$('combatActionPanel'),state=combatLocalBoards.get(panel);
+ if(!state||!state.svg.isConnected||!state.body.contains(state.svg)||state.gm!==combatCanManage()||
+    state.viewer!==combatBoardViewer()||state.campaign!==centralCampaignId||state.fight!==activeCombat||state.round!==activeCombat.round_number||
+    state.actor!==actor||state.action!==combatChosenAction(actor)||state.rows!==combatants||
+    state.actions!==combatActions||state.actionCount!==combatActions?.length||
+    state.roster.length!==combatants.length||combatants.some((c,i)=>
+     combatBoardRow(c).some((value,j)=>state.roster[i][j]!==value))||
+    combatPendingParryOpportunity()||combatPendingAntimagic())return;
+ return state
+}
+function combatPaintTarget(actor,id,pickerOnly=false){
+ const state=combatLocalBoard(actor);
+ if(!state||combatMovementPlan||!state.panel.querySelector('.combat-mini-attack.planning .combat-confirm-attack')||
+    state.body.querySelector('.combat-row-action-menu'))return false;
+ const {panel,svg,body}=state;
+ const stage=globalThis.aleaPrometheus.measurement?.stage,start=stage&&performance.now();
+ const rows=body.querySelectorAll('.combat-participant-list .combatant-card[data-combatant-id]');
+ const html=combatWithTargetSnapshot(()=>{
+  const targets=combatCurrentAttackTargets();
+  // Doors, weapon choices and effects can change while the picker is open.
+  // Refresh all range indicators if the eligible set has changed.
+  if(!rows.length||Array.from(rows).some(row=>row.classList.contains('attack-target')!==targets.has(row.dataset.combatantId)))return;
+  if(!pickerOnly)combatSelectedTargetId=id&&String(id)!==String(actor.id)&&targets.has(String(id))&&
+   String(combatSelectedTargetId||'')!==String(id)?id:null;
+  return combatAttackPanelHtml()
+ });
+ if(!html)return false;
+ panel.innerHTML=html;
+ for(const row of rows)row.classList.toggle('selected',row.dataset.combatantId===combatSelectedTargetId);
+ for(const token of svg.querySelectorAll('.combat-token-group[data-token-id]')){
+  const selected=token.dataset.tokenId===combatSelectedTargetId;
+  // Encounter artwork under data-face is independent of targeting.
+  for(const node of token.querySelectorAll('[data-icarus] > .combat-token,[data-icarus] > .combat-miniature'))
+   node.classList.toggle('selected',selected);
+  for(const hex of token.querySelectorAll('.combat-footprint-hex'))
+   hex.setAttribute('stroke-width',selected||token.classList.contains('active-turn')?'3':'1.8');
+ }
+ globalThis.aleaPlayerTurns?.paint?.();
+ void window.aleaHitFigures?.hydrate?.(panel);
+ if(stage)stage('target',start);
+ return true
+}
 function selectCombatTarget(id){
  if(globalThis.aleaCombatFeedback?.locked||(typeof combatMissPending==='function'&&combatMissPending(combatActiveActor())))return;
  if(combatActionMenuId&&String(combatActionMenuId)!==String(id||''))combatActionMenuId=null;
  const actor=combatActiveActor(),action=combatChosenAction(actor),def=combatActionDefinition(action);
+ if(def?.type==='attack'&&action?.status==='planned'&&combatPaintTarget(actor,id))return;
  if(actor&&(def?.type==='attack'||action?.source_data?.test_fireball===true||
   (action?.source_data?.casting_spell===true&&['damage','status','heal'].includes(action.source_data?.magic_binding?.kind)))&&action?.status==='planned'){
   if(id&&String(id)===String(actor.id)&&(def?.type==='attack'||action?.source_data?.test_fireball===true||
@@ -4001,7 +4069,7 @@ function combatAirCorridor(cell){
 function combatFootprintCanStand(actor,q,r,facing=combatFootprintFacing(actor),terrain=null,transit=false){
  if(!actor)return false;
  terrain=terrain||new Map(combatRuntimeHexCells().map(cell=>[cell.key,cell]));
- const footprint=combatFootprintCells(actor,q,r,facing);
+ const footprint=terrain.placement||combatFootprintCells(actor,q,r,facing);
  // A wall between occupied cells can leave every individual centre passable.
  // Only the GM has the complete edge geometry. Player travel uses authorised edges.
  const ground=globalThis.aleaAdventureCombatTerrain;
@@ -4016,13 +4084,69 @@ function combatFootprintCanStand(actor,q,r,facing=combatFootprintFacing(actor),t
  return footprint.length>0&&footprint.every(cell=>{
   const found=terrain.get(combatFootprintKey(cell));
   return found&&!found.adventure_movement_blocked&&!combatTerrainIsWall(found)&&(found.movement_mode!=='blocked'||(transit&&combatAirCorridor(found)))
- })&&!combatMovementOccupied(actor,q,r,facing)
+ })&&!(terrain.occupied?footprint.some(c=>terrain.occupied.has(combatFootprintKey(c))):combatMovementOccupied(actor,q,r,facing))
+}
+// The desktop board keeps the token at the starting hex until the move is
+// confirmed. Only the guide, destination and action text need to change.
+function combatPaintRoad(actor,reachable,byCoord){
+ const state=combatLocalBoard(actor);
+ if(!state?.keepOrigin||!(globalThis.aleaPlayerTurns?.keepOrigin||globalThis.aleaGmBattle?.keepOrigin)||
+    globalThis.aleaPlayerTurns?.shortRoutes||reachable.routes||!state.panel.querySelector('.combat-movement-panel'))return false;
+ const {body,svg,panel}=state;
+ const button=body.querySelector('.combat-row-move.active');
+ if(!button||button.disabled)return false;
+ const {q,r,cost}=combatMovementPlan;
+ const path=cost?combatMovementHexPath(actor,q,r,reachable)?.path:[];
+ if(!path)return false;
+ const stage=globalThis.aleaPrometheus.measurement?.stage,start=stage&&performance.now();
+ const layer=svg.querySelector('[data-movement-road]');
+ if(!layer||state.road?.size!==reachable.size)return false;
+ // Re-evaluate the exact costs, including intervening terrain changes.
+ for(const [key,cost] of reachable)if(state.road.get(key)!==cost)return false;
+ const nodes=[],points=[];
+ for(const step of path){
+  const node=svg.querySelector('.combat-hex[data-q="'+step.q+'"][data-r="'+step.r+'"]:not(.combat-movement-hit)');
+  if(!node)return false;
+  nodes.push(node);
+ }
+ for(const step of [actor,...path]){
+  const cell=byCoord.get(combatFootprintKey(step));
+  if(!cell)return false;
+  points.push(cell.x+','+cell.y);
+ }
+ for(const old of svg.querySelectorAll('.yellow-brick-road,.move-preview'))old.classList.remove('yellow-brick-road','move-preview');
+ let line=layer.querySelector('.yellow-brick-road-line');
+ if(!cost)line?.remove();
+ else{
+  for(const hex of nodes){
+   hex.classList.add('yellow-brick-road');
+   if(+hex.dataset.q===q&&+hex.dataset.r===r)hex.classList.add('move-preview');
+  }
+  if(!line){
+   line=document.createElementNS('http://www.w3.org/2000/svg','polyline');
+   line.setAttribute('class','yellow-brick-road-line');line.setAttribute('fill','none');
+   line.setAttribute('pointer-events','none');line.setAttribute('aria-hidden','true');
+   layer.append(line);
+  }
+  line.setAttribute('points',points.join(' '));
+ }
+ const title=cost?'Lås förflyttning':'Avbryt förflyttning';
+ button.title=title+button.title.slice(button.title.split(' · ')[0].length);
+ button.setAttribute('aria-label',button.title);
+ panel.innerHTML=combatMovementPanelHtml();
+ globalThis.aleaPlayerTurns?.paint?.();
+ if(stage)stage('road',start);
+ return true
 }
 function combatSetMovementPreview(q,r,{render=true}={}){
  const actor=combatMovementPlanningActor();if(!actor)return false;
  q=Number(q);r=Number(r);
- const key=q+','+r,reachable=combatReachableHexes(actor),cost=reachable.get(key);
- if(cost==null||(!reachable.routes&&!combatFootprintCanStand(actor,q,r)))return false;
+ const cells=combatRuntimeHexCells();
+ const key=q+','+r,reachable=combatReachableHexes(actor,cells),cost=reachable.get(key);
+ if(cost==null)return false;
+ const byCoord=new Map();
+ for(const cell of cells)byCoord.set(cell.key,cell);
+ if(!reachable.routes&&!combatFootprintCanStand(actor,q,r,undefined,byCoord))return false;
  combatMovementPlan={...combatMovementPlan,q,r,cost:Number(cost)||0,overflight:combatFlightCapabilities(actor,true).ignore_terrain};
  if(globalThis.aleaPlayerTurns?.shortRoutes){
   const parent=reachable.predecessors.get(key);
@@ -4030,7 +4154,7 @@ function combatSetMovementPreview(q,r,{render=true}={}){
   const [x,y]=(parent||'').split(',').map(Number);
   combatMovementPlan.shortPath=parent===start?[{q,r}]:reachable.predecessors.get(parent)===start?[{q:x,r:y},{q,r}]:null;
  }
- if(render)renderCombat();
+ if(render&&!combatPaintRoad(actor,reachable,byCoord))renderCombat();
  return true
 }
 function previewCombatMovementToHex(event,q,r){
@@ -4214,9 +4338,9 @@ function combatIgnoresSightObstacle(actor,cell){
 // synchronous HTML build. Discard both the targets and their terrain before
 // touching the DOM. Commands and nested renders always start a fresh read.
 let combatTargetSnapshot=null;
-function combatWithTargetSnapshot(read){
+function combatWithTargetSnapshot(read,snapshot={}){
  const previous=combatTargetSnapshot;
- combatTargetSnapshot={};
+ combatTargetSnapshot=snapshot;
  try{return read()}
  finally{combatTargetSnapshot=previous}
 }
@@ -5611,9 +5735,16 @@ function combatDestinationKeepsAction(combatant,pathCost){
  if(!combatant||pathCost==null)return false;
  return combatMovementSpent(combatant)+Number(pathCost)<=combatHalfMoveLimit(combatant)
 }
-function combatReachableHexes(combatant){
- const cells=combatRuntimeHexCells();
- const cellByKey=new Map(cells.map(cell=>[cell.key,cell]));
+function combatReachableHexes(combatant,cells){
+ const stage=globalThis.aleaPrometheus?.measurement?.stage;
+ const start=stage&&performance.now();
+ const result=combatFindReachableHexes(combatant,cells||combatRuntimeHexCells());
+ if(stage)stage('reach',start);
+ return result
+}
+function combatFindReachableHexes(combatant,cells){
+ const cellByKey=new Map();
+ for(const cell of cells)cellByKey.set(cell.key,cell);
  const adventureTerrain=typeof window==='undefined'?null:window.aleaAdventureCombatTerrain;
  const out=new Map(),predecessors=new Map();
  out.predecessors=predecessors;
@@ -5631,34 +5762,48 @@ function combatReachableHexes(combatant){
  // Keep transit nodes in the search tree, but never offer them as destinations.
  const distances=new Map([[startKey,0]]);
  if(!cellByKey.has(startKey))return out;
- const frontier=[{key:startKey,cost:0}];
+ // Scope occupancy to this search. The overlay still gets visible rows
+ // only, while this validator honours every footprint in the local roster.
+ const occupied=cellByKey.occupied=new Set();
+ if(typeof combatants!=='undefined')for(const other of combatants){
+  if(other.status==='removed'||String(other.id)===String(combatant.id||''))continue;
+  for(const c of combatFootprintCells(other))occupied.add(combatFootprintKey(c));
+ }
+ // Ordinary paths have integer costs of one or two. FIFO cost buckets
+ // preserve the stable tie order without sorting the frontier at each hex.
+ // Rotate once per search. This private grid and its candidate footprint
+ // are discarded together. Only keys, costs and predecessors leave the loop.
+ const offsets=combatFootprintCells(combatant,0,0);
+ const footprint=cellByKey.placement=offsets.map(()=>({q:0,r:0}));
+ const frontier=[[startKey]];
  out.set(startKey,0);
-
- while(frontier.length){
-  frontier.sort((a,b)=>a.cost-b.cost);
-  const current=frontier.shift();
-  if(current.cost!==distances.get(current.key)||current.cost>=budget)continue;
-  const [q,r]=current.key.split(',').map(Number);
+ out.checkedOccupancy=true;
+ for(let cost=0;cost<frontier.length&&cost<budget;cost++)for(const currentKey of frontier[cost]||[]){
+  if(cost!==distances.get(currentKey))continue;
+  const [q,r]=currentKey.split(',').map(Number);
   for(const [nq,nr] of combatHexNeighbors(q,r)){
    const key=nq+','+nr,cell=cellByKey.get(key);
    // Every step costs at least one. Skip expensive footprint and wall tests
    // when even an unobstructed step cannot improve the recorded path.
    const known=distances.get(key);
-   if(known!=null&&known<=current.cost+1)continue;
+   if(known!=null&&known<=cost+1)continue;
+   for(let i=0;i<offsets.length;i++){
+    footprint[i].q=nq+offsets[i].q;
+    footprint[i].r=nr+offsets[i].r;
+   }
    if(!cell||!combatFootprintCanStand(combatant,nq,nr,undefined,cellByKey,flight.ignore_terrain))continue;
-   const footprint=combatFootprintCells(combatant,nq,nr);
    // Each occupied hex crosses an edge, including the ones away from the anchor.
    if(adventureTerrain&&footprint.some(c=>adventureTerrain.step(c.q+q-nq,c.r+r-nr,c.q,c.r)===false))continue;
    if(!combatMentalMovementAllowed(combatant,{q,r},{q:nq,r:nr}))continue;
    const stepCost=flight.ignore_terrain?1:footprint.some(c=>cellByKey.get(combatFootprintKey(c))?.movement_mode==='difficult')?2:1;
-   const nextCost=current.cost+stepCost;
+   const nextCost=cost+stepCost;
    if(nextCost>budget)continue;
    if(known==null||nextCost<known){
     distances.set(key,nextCost);
     if(!footprint.some(c=>cellByKey.get(combatFootprintKey(c)).movement_mode==='blocked'))out.set(key,nextCost);
-    predecessors.set(key,current.key);
+    predecessors.set(key,currentKey);
     // Bound the pilot by legs, not cost. A difficult first step may cost two.
-    if(!adjacentOnly&&(!shortRoutes||current.key===startKey))frontier.push({key,cost:nextCost})
+    if(!adjacentOnly&&(!shortRoutes||currentKey===startKey))(frontier[nextCost]??=[]).push(key)
    }
   }
  }
@@ -6122,7 +6267,7 @@ function combatMovementHitTargetsHtml(cells,reachable,planningActor,originKey,g)
  // the active miniature moves over the destination and otherwise steals click #2.
  // The shapes have no visible paint, so existing terrain and token art stay intact.
  return cells.filter(cell=>cell.key!==originKey&&reachable.get(cell.key)>0&&
-  !combatMovementOccupied(planningActor,cell.q,cell.r))
+  (reachable.checkedOccupancy||!combatMovementOccupied(planningActor,cell.q,cell.r)))
   .map(cell=>'<polygon class="combat-hex move-reachable combat-movement-hit" data-q="'+cell.q+'" data-r="'+cell.r+
    '" style="fill:transparent;stroke:none;pointer-events:all;cursor:pointer" onclick="previewCombatMovementToHex(event,'+
    cell.q+','+cell.r+')" points="'+combatHexPoints(cell.x,cell.y,g.size*.97)+
@@ -6145,7 +6290,7 @@ function renderCombatMap(){
  const sightGrid=typeof combatTargetSnapshot==='undefined'?null:combatTargetSnapshot?.terrain;
  const cells=sightGrid?.cells||combatRuntimeHexCells(),byCoord=sightGrid?.byCoord||new Map(cells.map(cell=>[cell.key,cell]));
  const actor=combatActiveActor(),planningActor=combatMovementPlanningActor();
- const reachable=planningActor?combatReachableHexes(planningActor):new Map();
+ const reachable=planningActor?combatReachableHexes(planningActor,cells):new Map();
  const originKey=planningActor?((Number(planningActor.q)||0)+','+(Number(planningActor.r)||0)):'';
  const previewKey=planningActor&&combatMovementPlan?Number(combatMovementPlan.q)+','+Number(combatMovementPlan.r):'';
  // YELLOW BRICK ROAD: highlight the exact costed path used for movement commit.
@@ -6238,8 +6383,13 @@ function renderCombatMap(){
  const roadPoints=previewRoute&&planningActor
   ?[{q:Number(planningActor.q)||0,r:Number(planningActor.r)||0},...previewRoute.path]
    .map(step=>byCoord.get(step.q+','+step.r)).filter(Boolean):[];
- const roadLine=roadPoints.length>1
+ const pathLine=roadPoints.length>1
   ?'<polyline class="yellow-brick-road-line" points="'+roadPoints.map(p=>p.x+','+p.y).join(' ')+'" fill="none" pointer-events="none" aria-hidden="true"/>':'';
+ const localRoad=planningActor&&!reachable.routes&&typeof combatTargetSnapshot!=='undefined'&&combatTargetSnapshot&&
+  globalThis.aleaPrometheus&&globalThis.ALEA_SUPABASE_CONFIG?.name==='development'&&
+  (globalThis.aleaPlayerTurns?.keepOrigin||globalThis.aleaGmBattle?.keepOrigin)&&!globalThis.aleaPlayerTurns?.shortRoutes;
+ if(localRoad)combatTargetSnapshot.road=new Map(reachable);
+ const roadLine=localRoad?'<g data-movement-road>'+pathLine+'</g>':pathLine;
  const areasOverlay=cells.map(cell=>{
   const areas=combatAreasForHex(cell.q,cell.r);
   const preview=combatAreaDraftCenter&&cell.q===combatAreaDraftCenter.q&&cell.r===combatAreaDraftCenter.r;
@@ -6672,7 +6822,10 @@ function combatRefreshInitiativeSidebar(){
  const list=document.querySelector('#combatBody .combat-shell-live .combat-participant-list');
  if(!list)return;
  const focused=list.contains(document.activeElement)?document.activeElement?.closest('[data-combatant-id]')?.dataset.combatantId:null;
- list.innerHTML=combatParticipantListHtml(combatCanManage());
+ const stage=globalThis.aleaPrometheus?.measurement?.stage;
+ const start=stage&&performance.now();
+ list.innerHTML=combatWithTargetSnapshot(()=>combatParticipantListHtml(combatCanManage()));
+ if(stage)stage('sidebar',start);
  if(focused)list.querySelector('[data-combatant-id="'+CSS.escape(focused)+'"]')?.focus({preventScroll:true});
 }
 
@@ -7506,12 +7659,15 @@ function combatTogglePortraitTargetPicker(){
  const actor=combatActiveActor(),action=combatChosenAction(actor);
  if(combatActionDefinition(action)?.type!=='attack'||action?.status!=='planned')return;
  combatMobileTargetPickerOpen=!combatMobileTargetPickerOpen;
- renderCombat()
+ if(!combatPaintTarget(actor,null,true))renderCombat()
 }
 function combatChoosePortraitTarget(id){
  if(!combatCurrentAttackTargets().has(String(id)))return;
  combatMobileTargetPickerOpen=false;
- if(String(combatSelectedTargetId||'')===String(id)){renderCombat();return}
+ if(String(combatSelectedTargetId||'')===String(id)){
+  if(!combatPaintTarget(combatActiveActor(),id,true))renderCombat();
+  return
+ }
  selectCombatTarget(id)
 }
 function combatPortraitTargetPickerHtml(targets,target){
@@ -9018,23 +9174,34 @@ function renderCombat(){
  if(combatants.some(c=>c.status==='dead'&&combatIndicatorActorVisible(c,gm)))combatLoadDefeatedArt();
  // This synchronous work happens outside Pixi's animation callback.
  const recordBoard=globalThis.aleaPrometheus?.measurement?.board;
- const started=recordBoard&&performance.now();
- body.innerHTML=combatWithTargetSnapshot(()=>combatLiveShellHtml(gm));
+ const stage=globalThis.aleaPrometheus?.measurement?.stage;
+ const started=(recordBoard||stage)&&performance.now();
+ const snapshot={};
+ body.innerHTML=combatWithTargetSnapshot(()=>combatLiveShellHtml(gm),snapshot);
+ combatRememberBoard(body,gm,snapshot.road);
  if(recordBoard)try{recordBoard(performance.now()-started)}catch{}
+ let mark=stage&&performance.now();
+ if(stage)stage('boardHtml',started,mark);
  if(magicScrollTop){
   const nextSpellList=body.querySelector('.combat-spell-catalog');
   if(nextSpellList)nextSpellList.scrollTop=magicScrollTop;
  }
  window.aleaLiveBoardRendered?.(combatants);
  combatUpdatePrometheus('redraw');
+ if(stage){stage('boardSync',mark);mark=performance.now();}
  globalThis.aleaEncounterFire?.(body);
  globalThis.aleaJordvag?.sync(body,combatants);
  globalThis.aleaOpenSpell?.sync(body,activeCombat,combatActions,combatRuntimeGeometry());
  globalThis.aleaStoneWall?.sync(body,activeCombat.id,combatAreaEffects.filter(row=>combatAreaActive(row)),combatRuntimeGeometry());
  globalThis.aleaIcarus?.sync(body,activeCombat.id,combatActiveEffects,()=>renderCombat(),globalThis.aleaAdventureTacticalReadability?.still,combatActions);
  globalThis.aleaEld?.sync(body,activeCombat,combatants,combatLogRows,gm);
+ if(stage){stage('boardEffects',mark);mark=performance.now();}
  renderCombatGmControls();
- requestAnimationFrame(()=>requestAnimationFrame(()=>{combatMapApplyView();combatPositionDiceLayer();combatAnimateCommittedMovement()}))
+ requestAnimationFrame(()=>requestAnimationFrame(()=>{
+  const layout=stage&&performance.now();
+  combatMapApplyView();combatPositionDiceLayer();combatAnimateCommittedMovement();
+  if(stage)stage('boardLayout',layout);
+ }))
  void window.aleaRoundGallery?.activate?.(activeCombat,combatActiveActor());
  void window.aleaHitFigures?.hydrate?.(body);
  void window.aleaSpellArt?.hydrateCombat?.(body);
@@ -9042,6 +9209,7 @@ function renderCombat(){
  window.aleaCombatArtViewer?.render?.();
  window.aleaCombatArtViewer?.bind?.(body);
  void combatSyncActiveSpellArtwork();
+ if(stage)stage('boardArt',mark);
 }
 function combatLiveShellHtml(gm){
  const participantHtml=combatParticipantListHtml(gm);

@@ -162,3 +162,101 @@ it.each([['stress',false],['stress',true],['action',true]])('never declares pari
     expect(ui).not.toContain('Ingen duell');
   }
 });
+
+it('counts short hitches and missed submissions across the full run at the nominal rate',()=>{
+  const m=frameMeter();m.start();
+  let time=0;
+  submit(m,time);
+  for(const ms of [16.7,33.3,50,100]){
+    if(ms===33.3){m.sceneNote('map');m.sceneNote('queue');}
+    submit(m,time+=ms);
+  }
+  for(let i=0;i<7300;i++)submit(m,time+=1000/59.94);
+  const r=m.stop();
+  expect(r.scene[0]).toMatchObject({over50:1,short:2,missed:8,longest:100});
+  expect(r.scene[0].interval.max).toBeLessThan(17);
+  expect(r.scene[0].steady).toMatchObject({over50:0,short:0,missed:0});
+  expect(r.gaps).toMatchObject({missed:8,short:2,withMap:1,withQueue:1,transitionMissed:0});
+  expect(r.gaps.brief.map(g=>g.missed)).toEqual([2,1]);
+  expect(r.gaps.peaks[0].missed).toBe(5);
+  const text=reportText(r);
+  expect(text).toContain('Korta hack upp till 50 ms · 2');
+  expect(text).toContain('längsta intervall i hela gruppen 100,0 ms');
+});
+
+it('does not count intentional 30 fps pacing, tab pauses or phase transitions as in-group losses',()=>{
+  const m=frameMeter();m.start();
+  const idle=now=>m.sceneFrame(m.sceneSample('idle',null,now,30),'WebGPU',100,100,2);
+  idle(0);idle(33.34);idle(66.67);
+  submit(m,300); // different target rate, report the gap without a lost-frame estimate
+  submit(m,333.33,{phase:'duel'});
+  submit(m,400,{phase:'duel',clip:2});
+  m.interrupt('hidden');submit(m,10000);
+  const r=m.stop();
+  expect(r.scene.every(row=>!row.missed&&!row.short)).toBe(true);
+  expect(r.gaps).toMatchObject({missed:0,short:0,transitionMissed:4,transitions:2,shortTransitions:1,pauses:1});
+  expect(r.gaps.peaks[0].missed).toBeNull();
+});
+
+it('retains a bounded, separate selection of brief gaps including the round, without requiring a 50 ms stop',()=>{
+  const m=frameMeter();m.start();
+  for(let i=0;i<101;i++)submit(m,33*i,{round:3,movement:'evalin'});
+  const r=m.stop();
+  expect(r.gaps).toMatchObject({missed:100,short:100,peaks:[]});
+  expect(r.gaps.brief.length).toBe(12);
+  expect(reportText(r)).toContain('Runda 3 · Evalin i rörelse');
+});
+
+it('correlates synchronous stages and GPU pressure observations but never adds up overlapping causes',()=>{
+  const m=frameMeter();
+  m.stage('reach',0,10);m.sceneQueue(20);
+  m.start();submit(m,10);
+  m.stage('boardSync',18,49);m.stage('reach',20,32);m.stage('private-name',15,200);
+  m.sceneNote('queue');m.sceneQueue(12,true);
+  submit(m,43);m.sceneNote('queue');m.sceneQueue(20);submit(m,111);
+  m.sceneQueue(-5);m.sceneQueue(NaN);
+  const r=m.stop();
+  expect(r.stages.reach.max).toBe(12);
+  expect(r.stages.boardSync.count).toBe(1);
+  expect(JSON.stringify(r)).not.toContain('private-name');
+  expect(r.queue).toEqual({count:2,total:32,max:20,approximate:1});
+  expect(r.gaps.brief[0]).toMatchObject({stage:25,stageName:'boardSync',queueMs:12,queueApproximate:true});
+  expect(r.gaps.brief[0].stages).toEqual({boardSync:25,reach:12});
+  expect(r.gaps.peaks[0]).toMatchObject({stage:6,stageName:'boardSync',queueMs:20,queueApproximate:false});
+  expect(reportText(r)).toContain('observerad kötid cirka 12,0 ms');
+  expect(reportText(r)).toContain('Räckviddsberäkning 12,0 ms');
+  m.start();
+  expect(m.snapshot()).toMatchObject({queue:{count:0,total:0},stages:{}});
+  expect(Object.keys(m.stop().stages)).toEqual([]);
+});
+
+it('uses only safe script labels from overlapping long animation frames, independently of long tasks',()=>{
+  let send;
+  vi.stubGlobal('PerformanceObserver',class{
+    static supportedEntryTypes=['long-animation-frame','longtask'];
+    constructor(fn){send=records=>fn({getEntries:()=>records});}
+    observe(options){expect(options.entryTypes).toContain('long-animation-frame');}
+    takeRecords(){return [];}
+    disconnect(){}
+  });
+  const script=(sourceFunctionName,startTime,duration,invokerType='event-listener')=>({
+    sourceFunctionName,startTime,duration,invokerType,sourceURL:'private-url',invoker:'private-invoker'
+  });
+  const m=frameMeter();m.start();
+  submit(m,0);submit(m,90);submit(m,120);
+  send([{entryType:'longtask',startTime:5,duration:72},
+    {entryType:'long-animation-frame',startTime:0,duration:150,scripts:[
+      script('private',0,8),script('combatReachableHexes',40,62),script('private-token',102,45)
+    ]}]);
+  submit(m,180);
+  send([{entryType:'long-animation-frame',startTime:128,duration:70,scripts:[
+    script('constructor',130,55,'private-kind')
+  ]}]);
+  const r=m.stop();
+  expect(r.gaps).toMatchObject({loaf:true,observed:true});
+  expect(r.gaps.peaks[0]).toMatchObject({task:72,script:50,scriptName:'combatReachableHexes'});
+  expect(r.gaps.brief[0]).toMatchObject({task:0,script:18,scriptName:'event-listener'});
+  expect(r.gaps.peaks[1]).toMatchObject({script:50,scriptName:'unknown'});
+  expect(JSON.stringify(r)).not.toMatch(/private|constructor/);
+  expect(reportText(r)).toContain('combatReachableHexes');
+});

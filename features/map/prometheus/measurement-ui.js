@@ -1,5 +1,6 @@
 import {cameras} from './pixi-camera.js';
 import {presets} from './quality.js';
+import {stageNames} from './frame-gaps.js';
 
 const number=(n,d=1)=>n.toLocaleString('sv-SE',{minimumFractionDigits:d,maximumFractionDigits:d});
 const el=(tag,text,css)=>{
@@ -34,9 +35,13 @@ function section(panel,name){
 function result(row){
   if(!row.interval)return 'För få bilder i följd för att mäta bildtakt.';
   return number(row.fps)+' bilder/s · P95 '+number(row.interval.p95)+' ms · '+
-    row.over50+' av '+row.interval.count+' intervall över 50 ms';
+    row.over50+' av '+row.interval.count+' intervall över 50 ms'+
+    (row.missed!=null?' · korta hack '+row.short+' · uppskattat bortfall '+row.missed+' bilder'+
+      (row.interval.count>row.interval.samples?' · längsta intervall i hela gruppen '+number(row.longest)+' ms':''):'');
 }
 
+const invokers={'event-listener':'händelsehanterare','user-callback':'återanrop','resolve-promise':'asynkront svar',
+  'reject-promise':'asynkront fel','classic-script':'skript','module-script':'modul',unknown:'okänd funktion'};
 // Evidence from the exact interval. The longest CPU, GPU and frame times
 // in the aggregate tables can come from three different submissions.
 function observation(gap){
@@ -53,8 +58,13 @@ function observation(gap){
     if(after)marks.push(after+' i rörelse efter avbrottet');
   }
   if(gap.task>0)marks.push('huvudtråden var upptagen i minst '+number(gap.task)+' ms');
+  for(const [key,ms] of Object.entries(gap.stages||{}).sort((a,b)=>b[1]-a[1]).slice(0,3)){
+    marks.push(stageNames[key]+' '+number(ms)+' ms');
+  }
+  if(gap.script)marks.push('skript · '+(invokers[gap.scriptName]||gap.scriptName)+' · '+number(gap.script)+' ms');
   if(gap.pulses)marks.push('högst '+number(gap.longestPulse)+' ms mellan bildpulser');
   if(gap.queue)marks.push('GPU-kön var upptagen vid '+gap.queue+' ritförsök');
+  if(gap.queueMs)marks.push('observerad kötid '+(gap.queueApproximate?'cirka ':'')+number(gap.queueMs)+' ms');
   if(gap.assets)marks.push('modeller laddades vid '+gap.assets+' ritförsök');
   if(gap.empty)marks.push('scenen var tom');
   if(gap.busy)marks.push(gap.busy+' överhoppade ritförsök');
@@ -69,23 +79,30 @@ function observation(gap){
 }
 
 function showGaps(panel,data){
-  if(!data||(!data.peaks.length&&!data.pauses))return;
-  const {count,transitions,peaks,pauses,pausedMs}=data;
-  const worst=peaks[0];
+  if(!data||(!data.peaks.length&&!data.brief?.length&&!data.pauses))return;
+  const {count,transitions,peaks,brief=[],pauses,pausedMs}=data;
+  const worst=peaks[0]||brief[0];
   const label=gap=>gap.transition?names[gap.from]+' → '+names[gap.phase]:names[gap.phase];
   const card=section(panel,worst?'Längsta bildintervall · '+number(worst.ms)+' ms · '+label(worst):'Mätavbrott');
-  const detail=el('details','');
   if(worst){
+    if(data.missed!=null){
+      card.append(note('Uppskattat bortfall inom grupperna · '+number(data.missed,0)+' bilder. '+
+        'Av dessa låg '+data.withQueue+' i intervall med upptagen grafikkö och '+data.withMap+' i intervall med kartbyte. '+
+        'Samma bild kan ingå i båda. Vid gruppbyte med samma måltakt tillkom '+data.transitionMissed+'.'));
+    }
     card.append(note(observation(worst)));
-    const total=count+transitions;
-    detail.append(el('summary',total===1?'Granska intervallet':
-      'Granska '+total+' intervall över 50 ms','cursor:pointer;'+gold));
-    const status=number(count,0)+' inom samma rörelse och '+number(transitions,0)+' vid byten.';
+  }
+  function details(list,title,within,between){
+    if(!list.length)return;
+    const detail=el('details',''),total=within+between;
+    detail.append(el('summary',title+' · '+number(total,0),'cursor:pointer;'+gold));
+    const status=number(within,0)+' inom samma rörelse och '+number(between,0)+' vid byten.';
     detail.append(note(status+' Byten redovisas separat från gruppernas bildtakt.'+
-      (total>peaks.length?' De '+peaks.length+' längsta intervallen visas.':'')));
+      (total>list.length?' De '+list.length+' längsta intervallen visas.':'')));
     detail.append(note('Tiden räknas från första bilden. CPU och GPU gäller bilden precis före intervallet. Flera händelser kan sammanfalla. Orsaken behöver verifieras.'));
     if(!data.observed)detail.append(note('Mätning av långa uppgifter på huvudtråden var inte tillgänglig.'));
-    for(const gap of peaks){
+    if(!data.loaf)detail.append(note('Webbläsaren gav inga uppgifter om skript vid långa bildintervall.'));
+    for(const gap of list){
       const labelTime=number(gap.at/1000,2)+' s · '+label(gap)+' · '+number(gap.ms)+' ms';
       detail.append(el('strong',labelTime,'display:block;margin-top:.7rem'));
       if(gap!==worst)detail.append(note(observation(gap)));
@@ -95,6 +112,8 @@ function showGaps(panel,data){
     }
     card.append(detail);
   }
+  details(peaks,'Intervall över 50 ms',count,transitions);
+  details(brief,'Korta hack upp till 50 ms',data.short,data.shortTransitions);
   if(pauses){
     const labels={hidden:'Dold flik',scene:'Stängd scen',pause:'Annan paus'};
     const counts=Object.entries(data.reasons).filter(([,n])=>n).map(([k,n])=>labels[k]+' × '+n);
@@ -156,10 +175,21 @@ export function showReport(panel,report,stats){
       ' · påbörjade dueller '+events.duel));
   }
   if(events?.queue)panel.append(note('Upptagen grafikkö vid '+events.queue+' ritförsök. Den senaste bilden behölls i väntan på nästa.'));
+  const queue=report.queue;
+  if(queue?.count)panel.append(note('Observerad kötid · '+queue.count+' avslutade väntetider · totalt '+
+    number(queue.total)+' ms · som längst '+number(queue.max)+' ms.'+
+    (queue.approximate?' '+queue.approximate+' uppskattades vid nästa kontroll.':'')));
   if(report.board){
     const card=section(panel,'Kartans och panelernas HTML');
     card.append(table([['Omritning',report.board]]));
     card.append(note('Tiden för att bygga och ersätta stridsvyn mäts separat från 3D-bilderna.'));
+  }
+  const stages=Object.entries(report.stages||{}).map(([key,v])=>[stageNames[key],v]);
+  if(stages.length){
+    const detail=el('details','');
+    detail.append(el('summary','Arbete på huvudtråden','cursor:pointer;'+gold),table(stages),
+      note('Synkront arbete per steg. Stegen kan överlappa. Tider för nätverk och GPU ingår inte.'));
+    panel.append(detail);
   }
   if(!groups.length&&!report.webglWorker){
     panel.append(note('Inga bilder registrerades. Starta mätningen när figurerna syns.'));
@@ -188,7 +218,11 @@ export function showReport(panel,report,stats){
   const info=el('details','','margin:.35rem 0 1rem');
   info.append(el('summary','Så mäts bildflytet','cursor:pointer;'+gold));
   info.append(note('Bildtakt bygger på intervall mellan inlämnade bilder i samma rörelse. P95 är tiden som 95 % av proverna ryms inom. Värdena visar lokal rendering i webbläsaren.'));
-  if(report.gaps?.peaks?.length)info.append(note('En bildpuls är ett anrop från webbläsaren. Scenen kan behöva vänta flera bildpulser på en ledig GPU-kö. För huvudtråden visas den längsta överlappningen med en enskild uppgift på minst 50 ms.'));
+  info.append(note('Bortfall uppskattas genom att avrunda varje intervall till närmaste antal bildperioder vid måltakten, 60 bilder/s för MAX. Korta hack är intervall upp till 50 ms där minst en bild beräknas saknas. Skärmens faktiska visning mäts inte.'));
+  if(report.gaps?.peaks?.length||report.gaps?.brief?.length){
+    info.append(note('En bildpuls är ett anrop från webbläsaren. Kötid mäts från första nekade ritförsök till observerad ledig plats. Den kan även omfatta väntan på huvudtråden.'));
+    info.append(note('För varje avbrott visas de längsta uppmätta överlappningarna med ett steg, en huvudtrådsuppgift på minst 50 ms och ett skript när webbläsaren ger sådana data. Endast kända funktionsnamn visas.'));
+  }
   if(report.raf){
     info.append(note('Bildpuls visar hur ofta webbläsaren anropade animationen under en duell. Färre bilder kan ha ritats.'));
     info.append(table([['Bildpuls',report.raf]]));

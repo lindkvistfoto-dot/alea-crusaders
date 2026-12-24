@@ -52,15 +52,27 @@ function guardResponse(attacker,guard,s,now){
 // Frame objects are transient. Only heading and partner id cross frames.
 export function stageFacing(){
   let scope;
-  const previous=new Map();
+  const previous=new Map(),sides=new Map(),live=new Map();
+  function remember(p,now){
+    let state=previous.get(p.id);
+    if(!state){state={};previous.set(p.id,state);}
+    state.angle=p.angle;state.partner=p.partnerId;state.time=now;
+  }
+  function opponents(a,b){
+    return !!a&&!!b&&a!==b&&sides.get(a.id)!==sides.get(b.id);
+  }
+  function clearFrame(){
+    sides.clear();live.clear();
+  }
   function orient(items,s,duel,now){
     const key=sessionKey(s);
     if(scope!==key){previous.clear();scope=key;}
-    const actors=new Map(s.actors.filter(present).map(a=>[a.id,a]));
-    const live=new Map(items.filter(p=>actors.has(p.id)).map(p=>[p.id,p]));
+    // Build fresh membership without allocating pairs, filtered arrays or
+    // new heading records for every visible model on every animation frame.
+    for(const actor of s.actors)if(present(actor))sides.set(actor.id,actor.side);
+    for(const item of items)if(sides.has(item.id))live.set(item.id,item);
     for(const id of previous.keys())if(!live.has(id))previous.delete(id);
     const active=live.get(s.fight.active_actor_id);
-    const opponents=(a,b)=>!!a&&!!b&&a!==b&&actors.get(a.id).side!==actors.get(b.id).side;
     let a=active,b;
     // Lock an observed action before consulting the next UI selection.
     for(const p of live.values()){
@@ -76,7 +88,7 @@ export function stageFacing(){
     for(const p of items){
       if(duel?.row&&(duel.a.id===p.id||duel.b.id===p.id)){
         p.partnerId=p.id===duel.a.id?duel.b.id:duel.a.id;
-        previous.set(p.id,{angle:p.angle,partner:p.partnerId,time:now});
+        remember(p,now);
         continue;
       }
       if(!live.has(p.id)||duel?.kind==='rise'&&duel.b.id===p.id)continue;
@@ -107,10 +119,14 @@ export function stageFacing(){
           last.angle+Math.sign(delta)*max:goal;
         if(p.data)p.data.angle=p.angle;
       }
-      previous.set(p.id,{angle:p.angle,partner:p.partnerId,time:now});
+      remember(p,now);
     }
     return items;
   }
-  orient.reset=()=>{scope=undefined;previous.clear();};
-  return orient;
+  function frame(items,s,duel,now){
+    try{return orient(items,s,duel,now);}
+    finally{clearFrame();}
+  }
+  frame.reset=()=>{scope=undefined;previous.clear();};
+  return frame;
 }
