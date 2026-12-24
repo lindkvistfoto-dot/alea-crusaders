@@ -102,10 +102,10 @@ export function installPlayerTurns(context,rpc,socket){
   const pendingText={attack:'Anfall',parry:'Parering',pass:'Ta smällen',cast:'Magi',
     counter:'Antimagi',declineCounter:'Avstå antimagi'};
   const shortRoutes=Boolean(!gm&&socket.serverStep&&socket.shortRoutes);
-  function waitForDecision(){
+  function waitForDecision(ms){
     return new Promise(resolve=>{
       const done=()=>{clearTimeout(timer);wakeDecision=null;resolve();};
-      const timer=setTimeout(done,400);
+      const timer=setTimeout(done,ms);
       wakeDecision=done;
     });
   }
@@ -716,7 +716,7 @@ export function installPlayerTurns(context,rpc,socket){
       }
       if(direct){feedback='Handlingen behöver SL:s stridsvy …';paint();}
       const deadline=Date.now()+125000;
-      let poll=true;
+      let poll=true,wait=400;
       do{
         if(poll)await refresh();
         if(!enabled()||generation!==epoch)return false;
@@ -732,11 +732,14 @@ export function installPlayerTurns(context,rpc,socket){
         if(state.result==='failed')throw Error('Handlingen kunde inte bekräftas. Kontrollera tur, mål och stridslogg.');
         // The private turn notification can finish this wait. A supplied
         // signal only wakes the reader, it never confirms a decision.
-        if(shortRoutes||feedback){
-          await waitForDecision();
+        if(shortRoutes||feedback||socket.quickFeedback){
+          await waitForDecision(wait);
           if(!enabled()||generation!==epoch)return false;
           poll=state?.ticket!==ticket||state.busy||!['done','failed','expired'].includes(state.result);
         }else await delay(400);
+        // Long dice/defence decisions still wake immediately on a private signal.
+        // Bound fallback reads when a ticket remains outstanding.
+        wait=Math.min(2400,wait*1.6);
       }while(Date.now()<deadline);
       throw Error('Svar saknas. Kontrollera stridsloggen med SL.');
     }catch(error){
@@ -860,7 +863,7 @@ export function installPlayerTurns(context,rpc,socket){
     async start(){
       stop();started=true;
       if(gm)try{close=directChannel({...socket,id,receive:socket.receive||(()=>{}),reconcile:refresh,turn:refresh});}catch{/* polling */}
-      timer=setInterval(()=>{if(gm||!socket.healthy?.())void refresh();},gm?3500:7000);
+      timer=setInterval(()=>{if(!reading&&(gm||!socket.healthy?.()))void refresh();},gm?3500:7000);
       if(!gm)await refresh(true);
       else if(socket.rounds)void primeRound(true);
     }

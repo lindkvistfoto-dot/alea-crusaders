@@ -1013,7 +1013,7 @@ export async function enterEmbeddedEncounter(){
     if(responsive){
       window.aleaBatchCombatAudio=()=>context.active;
       window.aleaRoundTransition=createRoundTransition(context,rpc);
-      window.aleaMeleeDecision=createMeleeDecision(context,rpc,()=>activeCombat);
+      window.aleaMeleeDecision=createMeleeDecision(context,rpc,()=>activeCombat,()=>supabaseSession?.user?.id);
       window.aleaCombatErf=async(id,group,key,reason,{amount})=>{
         try{
           return await rpc('dev_combat_erf',{p_character_id:id,p_item_group:group,p_item_key:key,

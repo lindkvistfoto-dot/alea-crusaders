@@ -220,3 +220,34 @@ it('distinguishes a shield reaction from using the primary action',()=>{
   expect(tools().attack.seal).toBe('locked');
   expect(tools().end.seal).toBe('end');
 });
+
+it('resumes the skeleton hit on Evalin after a lost response without rolling again',async()=>{
+ const {win,actor,act}=turn();
+ const action=act('attack','planned'),target=win.combatants[1];
+ let rolls=0,submissions=0,original,damageWrites=0;
+ const weapon={name:'Kortsvärd',equipId:'w1'};
+ Object.assign(win,{
+  crypto:{randomUUID:()=> 'same-roll'},
+  combatAttackFv:()=>8,combatStartMeleeFx:()=>null,combatDevelopmentWeaponSwing:()=>false,
+  combatExpertRoll:async()=>{rolls++;return {roll:4,confirmation_roll:2,outcome:'special',success:true}},
+  combatCanParryAttack:()=>false,combatAwardAttackErf:async()=>null,combatHideMagicResultPopup(){},
+  combatResolveHitLocation:async()=>({label:'Huvud',key:'head'}),
+  combatResolveDamage:async(a,t,w,full,location,ignore,commit)=>{
+    damageWrites++;
+    await commit({net_damage:4},'Skada');
+  },
+  aleaMeleeDecision:Object.assign(async(a,source,t,result,message,damage)=>{
+    submissions++;
+    expect(message).toContain('T20 4 / kontroll 2');
+    expect(damage).toBe('Skada');
+    original=result;
+    throw Error('Timeout');
+  },{direct:true,resume:()=>original?Promise.resolve({result:original}):null}),
+  dbJson:async()=>{throw Error('Unexpected non-atomic write')}
+ });
+ const run=()=>win.combatResolveAttackAction(actor,target,action,weapon,'melee');
+ await expect(run()).rejects.toThrow('Timeout');
+ expect(await run()).toMatchObject({resolution_id:'same-roll',hit_resolved:true,roll:4,confirmation_roll:2,
+  parry_decision:'unavailable',damage:{net_damage:4},hit_location:{key:'head'}});
+ expect([rolls,damageWrites,submissions]).toEqual([1,1,1]);
+});
