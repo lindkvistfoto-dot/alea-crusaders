@@ -29,6 +29,14 @@ try{
   try{
    assert.equal(await player.frame.getByRole('button',{name:'▶ Play',exact:true}).count(),0);
    assert.equal(await player.frame.locator('[data-token-id="'+actors[2].id+'"]').count(),0);
+   // The overlay expires independently of player-frame and WebGL scheduling.
+   await gm.frame.evaluate(()=>{
+    const observer=new MutationObserver(()=>{
+     const text=document.querySelector('#combatRecordedInitiativeDice span')?.textContent;
+     if(text?.includes('T10')){window.__initiativeSummary=text;observer.disconnect()}
+    });
+    observer.observe(document.getElementById('combatDiceLayer'),{subtree:true,childList:true});
+   });
    await gm.frame.getByRole('button',{name:'▶ Play',exact:true}).click();
    await gm.frame.waitForFunction(()=>activeCombat?.phase==='movement');
    assert.equal(commits,1);
@@ -75,16 +83,16 @@ try{
    await player.frame.evaluate(()=>loadActiveCombat());
    assert.equal(await player.frame.locator(stage).count(),0);
    await Promise.all([gm,player].map(role=>waitForWinner(role.frame,'Skelettvakt')));
-   assert.match(await gm.frame.locator(stage).textContent(),/1\. Skelettvakt .*T10 10 = 20.*2\. Astrid .*T10 5 = 15/);
+   assert.match(await gm.frame.evaluate(()=>window.__initiativeSummary),/1\. Skelettvakt .*T10 10 = 20.*2\. Astrid .*T10 5 = 15/);
    await gm.frame.locator(stage).waitFor({state:'detached'});
    const colored=await gm.frame.evaluate(async()=>{
     const [hero,foe]=combatants;
-    const assertHidden=tag=>{if(getComputedStyle(tag).visibility!=='hidden')throw Error('Label visible before landing');};
+    const assertVisible=tag=>{if(getComputedStyle(tag).visibility!=='visible')throw Error('Label missing before landing');};
     window.alea3dCombatRoll=async specs=>{
      window.__last3d=specs;
      const tag=document.getElementById('combatDiceTag');
      window.__whileRolling=tag?.textContent;
-     assertHidden(tag);
+     assertVisible(tag);
      const host=document.getElementById('combatDiceHost');
      const c=host.querySelector('canvas')||host.appendChild(document.createElement('canvas'));
      c.width=390;c.height=390;
@@ -111,13 +119,31 @@ try{
      labels.push([document.getElementById('combatDiceTag').textContent,window.__whileRolling,window.__last3d[0].themeColor,result.total,prior==null||now-prior>=700]);
      prior=now;
     }
+    const groups=[{kind:'weapon',qty:2,sides:8},{kind:'bonus',qty:1,sides:4}];
+    window.alea3dCombatRoll=async (specs,split)=>{
+     if(!split||specs.length!==2)throw Error('Missing damage groups');
+     window.__plates=[...document.querySelectorAll('.combat-dice-tag')].map(n=>n.textContent);
+     for(const id of ['combatDiceHost','combatBonusHost']){
+      const host=document.getElementById(id);
+      const canvas=host.querySelector('canvas')||host.appendChild(document.createElement('canvas'));
+      canvas.width=canvas.height=300;
+      const ctx=canvas.getContext('2d');ctx.fillStyle='#956531';ctx.fillRect(130,100,40,40);
+     }
+     return [{sides:8,value:6},{sides:8,value:4},{sides:4,value:3}];
+    };
+    const damage=await combatRollDice(groups,'Skada',{kind:'damage',roller:hero,target:foe,groups});
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    const [main,bonus]=[...document.querySelectorAll('.combat-dice-tag[data-landed]')].map(n=>n.getBoundingClientRect());
+    if(!main||!bonus||main.right>bonus.left||main.left<0||bonus.right>innerWidth)throw Error('Damage plates overlap or are missing');
+    labels.push([...window.__plates,damage.total]);
     return labels;
    });
    assert.deepEqual(colored,[
-    ['Färdighetsslag · Astrid','Färdighetsslag · Astrid','#24543d',12,true],
-    ['Kroppsdel · Astrid','Kroppsdel · Astrid','#24543d',12,true],
-    ['Skada · Astrid','Skada · Astrid','#24543d',12,true],
-    ['Sköldparering · Skelettvakt','Sköldparering · Skelettvakt','#6d2723',12,true]
+    ['Attack','Attack','#24543d',12,true],
+    ['Träffområde','Träffområde','#24543d',12,true],
+    ['Skada','Skada','#24543d',12,true],
+    ['Sköldparering','Sköldparering','#6d2723',12,true],
+    ['Skada · 2T8','Skadebonus · 1T4',13]
    ]);
    await gm.frame.locator('#combatDiceTag').waitFor({state:'detached'});
    await gm.frame.evaluate(async()=>{
@@ -238,6 +264,26 @@ try{
      encounter.active_actor_id=results[0].id;encounter.phase='movement';
      encounter.initiative={status:'resolved',order:results.map(item=>item.id)};
      return {status:'resolved'}
+    }
+    // DEV commits the round boundary in two steps, with one receipt per write.
+    if(key==='rpc/dev_round_transition'){
+     const {p_fight,p_actor,p_round,p_initiative}=JSON.parse(options.body);
+     assert.equal(gm,true);
+     assert.equal(p_fight,encounter.id);
+     assert.equal(p_actor,encounter.active_actor_id);
+     assert.equal(p_round,encounter.round_number);
+     if(!p_initiative)encounter.round_number++;
+     encounter.initiative=p_initiative||{status:'pending',order:[],results:[]};
+     encounter.phase=p_initiative?'movement':'initiative';
+     encounter.active_actor_id=encounter.initiative.order[0]??null;
+     for(const result of encounter.initiative.results){
+      const actor=actors.find(a=>a.id===result.combatant_id);
+      actor.state={...actor.state,initiative_rank:result.rank,initiative_total:result.total,initiative_roll:result.die};
+      logs.push({combat_id:p_fight,actor_id:actor.id,round_number:p_round,event_type:'initiative',
+       player_visible:true,created_at:new Date().toISOString(),details:result});
+     }
+     return {id:p_fight,round:encounter.round_number,phase:encounter.phase,actor:encounter.active_actor_id,
+      order:encounter.initiative.order};
     }
     if(key.startsWith('combat_instances?')){
      if(options.method==='PATCH')Object.assign(encounter,JSON.parse(options.body));

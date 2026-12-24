@@ -5059,6 +5059,7 @@ function changeDieCount(s,d){if(diceRolling)return;diceSelection[s]=Math.max(0,M
 function clearDiceSelection(){if(diceRolling)return;DICE_SIDES.forEach(s=>diceSelection[s]=0);renderDicePicker()}
 let diceSubjectGeneration=0;
 function renderDiceSubject(context,rule){
+ $('trayPlate')?.remove?.();
  const image=$('diceSubjectArt'),caption=$('diceSubjectDetails');
  const skill=context?.type==='skill',spell=context?.type==='spell';
  const generation=++diceSubjectGeneration;
@@ -5154,6 +5155,7 @@ function endQuickDieDrag(){
 }
 async function quickRollSingleDie(s){
  if(diceRolling||!DICE_SIDES.includes(s))return;
+ $('trayPlate')?.remove?.();
  diceRolling=true;$('rollDiceBtn').disabled=true;$('diceResult').innerHTML='<div class="muted">Tärningen rullar…</div>';
  let physical=s===3?6:s;
  if(typeof window.alea3dRoll==='function'){
@@ -5303,6 +5305,7 @@ function renderResolvedSkillRoll(ctx,outcome,second=null){
   :`<div class="skill-roll-sequence"><span>Första: <b>${ctx.skillFirstRoll}</b></span><span>Kontroll: <b>${second}</b></span></div>`;
  $('diceResult').innerHTML='<div class="roll-outcome '+meta.cls+'">'+expertOutcomeHtml(outcome)+'</div><div class="dice-result-face" aria-hidden="true">'+ctx.skillFirstRoll+'</div>'+seq+(skillOutcomeEarnsErf(outcome)?'<div id="skillErfAward" class="skill-erf-award">Kontrollerar ERF…</div>':'');
  ctx.skillPhase='done';ctx.skillOutcome=outcome;ctx.skillSecondRoll=second;
+ if($('trayPlate'))$('trayPlate').dataset.outcome=outcome;
  window.aleaJournalRecord?.({event_type:'skill',title:ctx.skillName||'Färdighetsslag',
   actor_name:diceJournalContext?.actor_name||'',outcome,
   chronicle:{...diceJournalContext,skill_key:ctx.skillId||null},
@@ -5461,11 +5464,39 @@ function rollSpell(i,effectGrade=1){
  $('diceResult').innerHTML=`<div class="dice-context">Besvärjelse: <b>${escAttr(name)}</b> · FV <b>${fv}</b> · Effektgrad <b>${effectGrade}</b> · kostnad <b>${effectGrade} PSY</b></div><div class="muted">1T20 förbereds…</div>`;
  scheduleAutomaticDiceRoll();
 }
+function showTrayPlate(ctx){
+ $('trayPlate')?.remove();
+ if(!ctx||!['skill','spell'].includes(ctx.type))return;
+ const plate=document.createElement('div');
+ plate.id='trayPlate';plate.className='combat-dice-tag tray-plate';
+ const name=ctx.type==='skill'?ctx.skillName||'Färdighet':'Besvärjelse';
+ plate.textContent=ctx.skillPhase==='confirm'?'Kontrollslag':name+' · '+(ctx.targetLabel||'FV')+' '+ctx.target;
+ $('diceStage').parentElement.append(plate)
+}
+function positionTrayPlate(plate){
+ const landing=window.aleaCombatDiceLanding;
+ if(!landing||!plate.isConnected)return;
+ const stage=$('diceStage');
+ const die=stage.classList.contains('fallback-only')?stage.querySelector('.svg-die'):null;
+ const canvas=$('dice3dHost').querySelector('canvas');
+ const bounds=die?null:landing.readPaintedDice(canvas);
+ if(!die&&!bounds)return;
+ const rect=(die||canvas).getBoundingClientRect();
+ const box=die?rect:{left:rect.left+bounds.left*rect.width,right:rect.left+bounds.right*rect.width,
+  top:rect.top+bounds.top*rect.height,bottom:rect.top+bounds.bottom*rect.height};
+ const tray=stage.parentElement.getBoundingClientRect();
+ const point=landing.placeLandingLabel(box,stage.getBoundingClientRect(),plate.getBoundingClientRect(),null,true);
+ if(!point||!tray.width||!tray.height)return;
+ plate.style.cssText='transform:none;bottom:auto;left:'+(point.left-tray.left)*100/tray.width+'%;top:'+(point.top-tray.top)*100/tray.height+'%';
+}
 function renderDiceRollResult(rolls,total){
+ const plate=$('trayPlate');
+ if(plate){plate.classList.add('settled');requestAnimationFrame(()=>positionTrayPlate(plate))}
  let detail=rolls.map(r=>r.value).join(' + ');
  if(diceRollContext?.type==='spell'&&rolls.length===1&&rolls[0].sides===20){
   let ctx=diceRollContext,target=Number(ctx.target),roll=Number(rolls[0].value),valid=validDieValue(roll,20),ok=valid&&Number.isFinite(target)&&roll<=target,eg=Math.max(1,Number(ctx.effectGrade)||1);
   let psyText=Number.isFinite(Number(ctx.psyAfter))?` · PSY <b>${ctx.psyBefore} → ${ctx.psyAfter}</b>`:'',outcome=ok?'success':'fail';$('diceResult').innerHTML=`<div class="dice-context">Besvärjelse: <b>${escAttr(ctx.spellName)}</b> · FV <b>${target}</b> · Effektgrad <b>${eg}</b>${psyText}</div>`+'<div class="roll-outcome '+outcome+'">'+expertOutcomeHtml(outcome)+'</div><div class="dice-result-face" aria-label="Slag: '+roll+'">'+roll+'</div>';
+  if(plate)plate.dataset.outcome=outcome;
   window.aleaJournalRecord?.({event_type:'spell',title:ctx.spellName||'Besvärjelse',
    actor_name:diceJournalContext?.actor_name||'',outcome,
    chronicle:{...diceJournalContext,spell_key:ctx.spellKey||null},
@@ -5513,6 +5544,7 @@ if(diceRollContext?.type==='spell'&&specs.length===1&&specs[0]===20){
  save();renderQuickOnly();
 }
 diceRolling=true;$('rollDiceBtn').disabled=true;if(diceRollContext?.type==='skill'&&diceRollContext.skillPhase==='confirm'&&diceRollContext.skillFirstRoll!=null){$('diceResult').innerHTML=skillRollContextLine(diceRollContext)+`<div class="skill-roll-sequence"><span>Första: <b>${diceRollContext.skillFirstRoll}</b></span></div><div class="skill-roll-note">Kontrollslaget rullar…</div>`}else $('diceResult').innerHTML='<div class="muted">Tärningarna rullar…</div>';
+showTrayPlate(specs.length===1&&specs[0]===20?diceRollContext:null);
 let can3d=typeof window.alea3dRoll==='function';
 if(can3d){try{$('diceStage').innerHTML='';$('diceStage').classList.remove('fallback-only');
 let notation=DICE_SIDES.filter(s=>diceSelection[s]).map(s=>({qty:diceSelection[s],sides:s===3?6:s}));

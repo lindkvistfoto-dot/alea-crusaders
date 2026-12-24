@@ -26,15 +26,17 @@ export function readPaintedDice(canvas){
  }catch{return null}
 }
 
-export function placeLandingLabel(dice,view,size,avoid=null){
- const padding=8,gap=9,{width,height}=size;
+export function placeLandingLabel(dice,view,size,avoid=null,below=false){
+ const padding=8,gap=below?5:9,{width,height}=size;
  const bounds={left:view.left+padding,top:view.top+padding,right:view.right-padding,bottom:view.bottom-padding};
  if(width>bounds.right-bounds.left||height>bounds.bottom-bounds.top||
    dice.right<=bounds.left||dice.left>=bounds.right||dice.bottom<=bounds.top||dice.top>=bounds.bottom)return null;
  const clamp=(n,lo,hi)=>Math.max(lo,Math.min(n,hi));
  const centerX=clamp((dice.left+dice.right-width)/2,bounds.left,bounds.right-width);
  const centerY=clamp((dice.top+dice.bottom-height)/2,bounds.top,bounds.bottom-height);
- for(const [left,top] of [[centerX,dice.top-height-gap],[centerX,dice.bottom+gap],
+ const vertical=[[centerX,dice.top-height-gap],[centerX,dice.bottom+gap]];
+ if(below)vertical.reverse();
+ for(const [left,top] of [...vertical,
    [dice.right+gap,centerY],[dice.left-width-gap,centerY]]){
   if(left<bounds.left||top<bounds.top||left+width>bounds.right||top+height>bounds.bottom)continue;
   if(avoid&&left<avoid.right+4&&left+width>avoid.left-4&&top<avoid.bottom+4&&top+height>avoid.top-4)continue;

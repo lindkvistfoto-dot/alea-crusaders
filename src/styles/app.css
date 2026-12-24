@@ -7822,11 +7822,32 @@ body:has(#home:not(.hidden)) #aleaSoundboard{display:none!important}
  font:700 clamp(11px,1.3vw,13px)/1.3 Georgia,serif;letter-spacing:.025em;
  text-align:center;overflow-wrap:anywhere;box-shadow:inset 0 0 0 2px #160e0a,inset 0 0 0 3px #8f66374f,0 3px 10px #000b;
 }
-.combat-dice-tag{position:absolute;z-index:2;visibility:hidden;pointer-events:none}
-.combat-dice-tag[data-landed]{visibility:visible}
-.combat-dice-tag.hero,.combat-roll-plaque.hero{--plaque-accent:#99ad79}
-.combat-dice-tag.enemy,.combat-roll-plaque.enemy{--plaque-accent:#ca8b72}
-.combat-dice-tag.npc,.combat-roll-plaque.npc{--plaque-accent:#7fadcf}
+#combatBonusHost{display:none}
+#combatDiceLayer[data-plates="2"] #combatBonusHost{display:block}
+#combatPage #combatDiceLayer[data-plates] .combat-dice-host{
+ inset:var(--plate-top) auto auto var(--plate-x);
+ width:var(--plate-size);height:var(--plate-size);transform:translateX(-50%);
+}
+.combat-dice-tag{
+ position:absolute;z-index:5;pointer-events:none;text-transform:uppercase;
+ letter-spacing:.06em;line-height:1.35;transition:opacity .82s ease;
+ background:linear-gradient(180deg,#362317f5,#110d0bf5);
+}
+.combat-dice-tag.initiative-fading{opacity:0}
+.combat-dice-tag::after{content:"✦" / "";margin-inline-start:5px;color:var(--plaque-accent);font-size:.77em}
+:is(.combat-dice-tag,.combat-roll-plaque)[data-outcome="success"]{--plate-glow:#86de8a}
+:is(.combat-dice-tag,.combat-roll-plaque):is([data-outcome="fail"],[data-outcome="fumble"]){--plate-glow:#ff7060}
+:is(.combat-dice-tag,.combat-roll-plaque):is([data-outcome="perfect"],[data-outcome="special"]){--plate-glow:#ffd265}
+:is(.combat-dice-tag,.combat-roll-plaque)[data-outcome]{border-color:var(--plate-glow,var(--plaque-accent))}
+@media(prefers-reduced-motion:no-preference){
+ .combat-dice-tag.settled,.combat-roll-plaque[data-outcome]{animation:plate-arrival .68s ease-out}
+ @keyframes plate-arrival{25%{box-shadow:0 0 14px var(--plate-glow,#e6b568),inset 0 0 6px var(--plate-glow,#e6b568)}}
+}
+@media(prefers-reduced-motion:reduce){.combat-dice-tag{transition:none}}
+#dicePage .tray-plate{left:50%;bottom:10%;transform:translateX(-50%);max-width:79%}
+.combat-dice-tag.plate-hero,.combat-roll-plaque.plate-hero{--plaque-accent:#99ad79}
+.combat-dice-tag.plate-enemy,.combat-roll-plaque.plate-enemy{--plaque-accent:#ca8b72}
+.combat-dice-tag.plate-npc,.combat-roll-plaque.plate-npc{--plaque-accent:#7fadcf}
 .combat-dice-tag::before,.combat-roll-plaque::before{
  content:"✦" / "";margin-inline-end:5px;color:var(--plaque-accent);font-size:.77em;
 }

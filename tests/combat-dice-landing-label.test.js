@@ -30,3 +30,13 @@ describe('ARCANE dice landing plaque',()=>{
   expect(placeLandingLabel({left:15,top:15,right:380,bottom:390},view,size)).toBeNull();
  });
 });
+
+it('prefers a close lower edge for plates and keeps damage and bonus in separate lanes',()=>{
+ const size={width:140,height:26},die={left:108,top:88,right:148,bottom:134};
+ const view={left:0,top:0,right:185,bottom:320};
+ expect(placeLandingLabel(die,view,size,null,true)).toEqual({left:37,top:139});
+ expect(placeLandingLabel(die,view,size,{left:0,top:141,right:185,bottom:173},true))
+  .toEqual({left:37,top:57});
+ expect(placeLandingLabel({...die,left:196,right:240},{...view,left:185,right:370},size,null,true))
+  .toEqual({left:193,top:139});
+});
