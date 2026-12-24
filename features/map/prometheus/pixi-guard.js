@@ -147,7 +147,8 @@ function fall(m,t){
   }
 }
 
-function poseGuard(m,motion,{t=0,kind='miss',kit='right-dual',life,incoming,defense}){
+function poseGuard(m,motion,{t=0,kind='miss',kit='right-dual',life,incoming,defense,windup,brace:ready},camera2){
+  if(camera2&&windup){incoming=true;t=windup;}
   const down=!incoming&&kind==='down';
   const parry=!incoming&&kind==='parry';
   const same=kit.includes('-same-');
@@ -209,6 +210,13 @@ function poseGuard(m,motion,{t=0,kind='miss',kit='right-dual',life,incoming,defe
     turn(m,12,16,0,1.093,-.013,0,1,-.23*evade,1);
     turn(m,21,25,0,1.093,-.013,0,1,-.23*evade,1);
   }
+  if(camera2&&ready){
+    // Keep the skull on the attacker and the blade clear of the line
+    // of contact. The actual choice of shield or sword comes later.
+    turn(m,23,25,-.213,1.131,0,1,2,-.53*ready);
+    turn(m,13,16,.213,1.469,0,1,2,-.25*ready);
+    turn(m,5,7,0,1.521,-.019,1,2,.13*ready);
+  }
   if(down&&t>1.52)fall(m,t);
   // Hero hand comes first. The default opponent uses the other hand.
   if(kit.startsWith('left-')===same){
@@ -255,7 +263,7 @@ export async function guardFactory(signal,profile={}){
     const pulse=mark?hitPulse(meshes.filter(mesh=>mesh.label==='body'),true):null;
     function pose(params){
       const kit=params.kit||'right-dual';
-      poseGuard(m,motion,params);
+      poseGuard(m,motion,params,profile.camera2);
       skeleton.dirty=true;
       for(const mesh of meshes){
         mesh.visible=mesh.label==='body'||kit.endsWith('dual')||kit.endsWith(mesh.label);

@@ -245,12 +245,18 @@ export function astridRig({motion,groups},profile,expression){
     node.destroy({children:true,geometry:true,material:true});
     skeleton.destroy();
   }
-  function react({t=0,life,kind,defense,incoming}){
+  function react({t=0,life,kind,defense,incoming,windup,brace}){
     // Sample afresh. A skipped draw, camera change or replay cannot change
     // the pose that belongs to a particular instant.
-    const frame=pose86(incoming?0:t,life);
+    const frame=pose86(incoming?0:profile.camera2&&windup?windup:t,life);
     // Let idle motion fade out as the shoulders meet the ground.
     pose(incoming&&kind==='down'?frame+(1-frame)*phase(t,1.38,2.4):frame,life,incoming);
+    if(profile.camera2&&brace){
+      // Present both options while awaiting the choice of parry.
+      turn(palette,rightForearm,rightElbow,[.11,-.15,-.22],brace);
+      turn(palette,leftArm,leftShoulder,[-.68,-.18,.03],brace);
+      turn(palette,torso,waist,[.06,-.12,-.04],brace);
+    }
     if(incoming&&t>0)defend(palette,t,kind,defense);
   }
   pose(1);

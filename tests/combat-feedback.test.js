@@ -106,11 +106,13 @@ async function viewer(quickFeedback=true){
 }
 it('ends the player wait on an authorised decision without another 400 ms pause',async()=>{
   const v=await viewer();
+  expect(v.turns.camera).toEqual({id:'action',phase:'attack',target:'b'});
   expect(v.label.textContent).toContain('Anfall');
   expect(v.turns.can(v.actor)).toBe(false);
   await v.win.rollCombatAttack('a','b');expect(v.sent()).toBe(1);
   v.finish();await v.turns.refresh();await vi.advanceTimersByTimeAsync(1);
   expect(v.finished()).toBe(true);expect(v.reads()).toBe(3);
+  expect(v.turns.camera).toBeNull();
   expect(v.label.textContent).not.toContain('Inväntar');
   v.turns.stop();
 });

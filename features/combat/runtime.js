@@ -1720,7 +1720,7 @@ async function chooseCombatParry(defenderId,attackActionId,parryKey='',consent){
   result:{reaction_to_action_id:attack.id},player_visible:true
  };
  if(globalThis.aleaCombatFeedback?.current)return;
- const progress=globalThis.aleaCombatFeedback?.begin(attack);
+ const progress=globalThis.aleaCombatFeedback?.begin(attack,'defence');
  if(option.kind==='shield')combatParryConfirmBusy=true;
  try{
   if(existing){
@@ -1807,7 +1807,7 @@ async function declineCombatParry(defenderId,attackActionId){
  const opportunity=combatPendingParryOpportunity();
  if(!opportunity||String(opportunity.defender.id)!==String(defenderId)||String(opportunity.attack.id)!==String(attackActionId)||!combatCanManage()||combatParryConfirmBusy)return;
  if(globalThis.aleaCombatFeedback?.current)return;
- const progress=globalThis.aleaCombatFeedback?.begin(opportunity.attack);
+ const progress=globalThis.aleaCombatFeedback?.begin(opportunity.attack,'damage');
  try{
   const attackMode=opportunity.attack.result?.attack_mode||opportunity.attack.source_data?.mode||'melee';
   const weapon=combatActionWeapon(opportunity.attacker,opportunity.attack,attackMode);
@@ -2085,6 +2085,7 @@ function combatHitLocationRule(profile,tableKey,roll){
 }
 async function combatResolveHitLocation(actor,target,attackMode='melee',defenseMode='none'){
  const progress=globalThis.aleaCombatFeedback?.current;
+ progress?.locating?.();
  const profile=combatHitLocationProfile(target),tableKey=combatHitLocationTableKey(attackMode,defenseMode);
  const table=COMBAT_HIT_LOCATION_TABLES[profile]?.[tableKey];
  if(!table)return null;
@@ -2639,7 +2640,7 @@ async function rollCombatAttack(actorId,targetId){
  const projectileKey=info.mode==='ranged'?combatWeaponProjectileKey(weapon):'';
  if(combatRollingAttacks.has(action.id))return;
  if(globalThis.aleaCombatFeedback?.current)return;
- const progress=globalThis.aleaCombatFeedback?.begin(action);
+ const progress=globalThis.aleaCombatFeedback?.begin(action,'attack',target.id);
  combatRollingAttacks.add(action.id);
  let consumed=false;
  try{

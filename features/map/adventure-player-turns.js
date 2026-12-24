@@ -98,7 +98,7 @@ export function installPlayerTurns(context,rpc,socket){
   const call=(operation,args={})=>rpc('adventure_player_turn',{fight_id:id,operation,args});
   let state=null,started=false,timer,close,working=false,reading=null,again=false,message='',epoch=0;
   let checkingTurn=0,localBusy=0,loadedBoard=null,wakeDecision=null,receiptEpoch=0;
-  let feedback='',lastCommit=null;
+  let feedback='',lastCommit=null,camera=null;
   const pendingText={attack:'Anfall',parry:'Parering',pass:'Ta smällen',cast:'Magi',
     counter:'Antimagi',declineCounter:'Avstå antimagi'};
   const shortRoutes=Boolean(!gm&&socket.serverStep&&socket.shortRoutes);
@@ -562,6 +562,11 @@ export function installPlayerTurns(context,rpc,socket){
     let renderedRoll=false,updateActors=false;
     if(socket.quickFeedback&&Object.hasOwn(pendingText,command.kind))
       feedback=pendingText[command.kind]+' · Inväntar bekräftelse från SL …';
+    // Keep the initiating player's shot alive until a receipt or error.
+    // Other viewers only see the public dice and board.
+    if(command.kind==='attack')camera={id:action,phase:'attack',target:command.target};
+    else if(command.kind==='parry'||command.kind==='pass')
+      camera={id:command.action,phase:command.kind==='parry'?'defence':'damage',target:actor};
     const direct=socket.serverTurns&&who.source_type==='character'&&
       (['move','end'].includes(command.kind)||(command.kind==='select'&&command.key==='other'));
     if(direct)feedback='Servern kontrollerar handlingen …';
@@ -744,7 +749,7 @@ export function installPlayerTurns(context,rpc,socket){
         pendingAttack=null;
         if(reload&&enabled())socket.reload();
       }
-      if(generation===epoch)feedback='';
+      if(generation===epoch){feedback='';camera=null;}
       working=false;
       if(enabled()){
         if(renderedRoll||updateActors)renderDecision(updateActors);
@@ -826,7 +831,7 @@ export function installPlayerTurns(context,rpc,socket){
     }catch{ /* The durable reader still works if no private version is available. */ }
   }
   function stop(){
-    feedback='';lastCommit=null;inbox?.clear();pendingAttack=null;
+    feedback='';lastCommit=null;camera=null;inbox?.clear();pendingAttack=null;
     handed=null;priorTurn=null;projectedTurn=null;lastDecision=null;draft?.clear();wakeDecision?.();epoch++;checkingTurn=0;started=false;state=null;loadedBoard=null;reading=null;again=false;
     clearInterval(timer);close?.();close=null;
   }
@@ -841,6 +846,7 @@ export function installPlayerTurns(context,rpc,socket){
     get keepOrigin(){return (!gm&&socket.serverStep)||Boolean(context.desktopMenu&&combatMapLastPointerType==='mouse');},
     adjacentOnly:!gm&&socket.serverStep&&!shortRoutes,shortRoutes,
     get deciding(){return working||localBusy>0;},
+    get camera(){return camera;},
     accept:next=>read(epoch,false,next),get version(){return state?.version;},get summons(){return state?.summons||[];},
     async other(actor){
       if(!gm)return window.chooseCombatPrimaryAction(actor,'other');

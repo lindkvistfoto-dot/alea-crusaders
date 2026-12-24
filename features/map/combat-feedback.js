@@ -7,7 +7,7 @@ export function combatFeedback(getView,{afterAttack,timing}={}){
     try{return getView();}catch{return null;}
   }
   let current=null;
-  function begin(action){
+  function begin(action,phase,target=action?.target_combatant_id){
     if(current||!action?.id)return;
     const start=view();
     if(!start?.panel||!start.owner||!start.fight||!start.actions?.includes(action))return;
@@ -50,6 +50,8 @@ export function combatFeedback(getView,{afterAttack,timing}={}){
       }catch{clear();}
     }
     const operation={finish,clear,
+      camera:phase?{id:action.id,phase,target}:null,
+      locating(){if(operation.camera)operation.camera.phase='damage';},
       afterAttack(result,preserveSelectedTarget=false){
         if(timing&&damageStart!=null&&valid())timing('damage',performance.now()-damageStart);
         return afterAttack?.({fight,owner,action},result,preserveSelectedTarget);
