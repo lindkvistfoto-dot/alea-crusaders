@@ -22,11 +22,12 @@ const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 // The same confirmed path can be painted from the origin or, after a read,
 // relative to the destination. Keep the two map anchors with the token only.
 const paths=new WeakMap();
+const heldToken=Symbol('heldToken');
 function spot(map,actor,model,visual){
   const {id}=actor;
   // The committed SVG can still carry .movement-planning until replacement.
   // The stricter tokens() check continues to exclude it from duels.
-  visual??=groundVisual(map,id,true);
+  visual??=actor[heldToken]??groundVisual(map,id,true);
   if(!visual?.isConnected||!map.contains(visual))return;
   const {size,x,y}=visual.dataset;
   if(!(+size>0&&[+x,+y,+size].every(Number.isFinite)))return;
@@ -80,21 +81,20 @@ export function viewport(items,profile,limit=Infinity){
     w:Math.max(1,Math.round(width*scale)),h:Math.max(1,Math.round(height*scale))};
 }
 
-function onBoard(s,b){
-  const map=mapOf(s);
-  if(!map?.isConnected)return false;
+function visibleToken(s,b,map=mapOf(s)){
+  if(!map?.isConnected)return;
   const visual=groundVisual(map,b.id,false,b.status==='dead');
-  return visual?.isConnected&&(!s.cameraVisible||s.cameraVisible({id:b.id,visual,x:+visual.dataset.x,y:+visual.dataset.y}));
+  if(visual?.isConnected&&(!s.cameraVisible||s.cameraVisible({id:b.id,visual,x:+visual.dataset.x,y:+visual.dataset.y})))return visual;
 }
 export function visibleDefeat(s,cue){
-  return cue.kind!=='down'||!s.cameraVisible||onBoard(s,cue.incoming?cue.a:cue.b);
+  return cue.kind!=='down'||!s.cameraVisible||!!visibleToken(s,cue.incoming?cue.a:cue.b);
 }
 function permitted(s,cue){
   if(!s.enabled||s.planning)return false;
   if(cue.solo){
     const b=s.actors.find(x=>x.id===cue.victim);
     return s.fight.round_number===cue.round&&s.fight.active_actor_id===cue.turn&&
-      guard(b)&&b.status==='dead'&&b.current_kp===0&&b.q===cue.q&&b.r===cue.r&&onBoard(s,b);
+      guard(b)&&b.status==='dead'&&b.current_kp===0&&b.q===cue.q&&b.r===cue.r&&!!visibleToken(s,b);
   }
   if(cue.kind==='rise'){
     const b=s.actors.find(x=>x.id===cue.b.id);
@@ -304,7 +304,37 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
     return end;
   }
   const loaded=new Map();
-  let guards=new Map();
+  let confirmed=new Map();
+  function model(actor){
+    return guard(actor)?'guard':heroine(actor)?'astrid':grave(actor)?'grave':null;
+  }
+  function standing(s,c){
+    const prior=confirmed.get(c.id);
+    if(prior?.model&&prior.turn===s.fight.active_actor_id&&prior.round===s.fight.round_number&&
+       prior.q===c.q&&prior.r===c.r&&prior.model===model(c))return prior;
+  }
+  // Damage can mutate the live target before the attack receipt arrives.
+  // A remote read also publishes KP before asynchronous hydration finishes.
+  // Keep the submitted pose drawable until fall() consumes the transition.
+  // Never publish the presentation copy to rules, commands or the observer.
+  function staging(s,map,now){
+    if(!s.enabled||s.planning||!confirmed.size)return s;
+    let actors;
+    for(let i=0;i<s.actors.length;i++){
+      const c=s.actors[i];
+      if(c.status!=='dead'||c.current_kp!==0)continue;
+      const prior=standing(s,c);
+      if(!prior||loaded.get(c.id)!==prior.model)continue;
+      const token=visibleToken(s,c,map);
+      if(!token)continue;
+      // Aborted saves must not leave a standing figure indefinitely.
+      prior.until??=now+5000;
+      if(now>=prior.until)continue;
+      actors??=s.actors.slice();
+      actors[i]={...c,status:'active',current_kp:prior.kp,[heldToken]:token};
+    }
+    return actors?{...s,actors}:s;
+  }
   function cancel(){
     cancelAnimationFrame(request);clearTimeout(timer);request=timer=null;
   }
@@ -325,7 +355,7 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
   function stop(){
     if(measuredMap)meter.interrupt?.(document.hidden?'hidden':'scene');
     measuredMap=null;
-    hide();loaded.clear();guards.clear();orient.reset();
+    hide();loaded.clear();confirmed.clear();orient.reset();
     pending?.abort();pending=null;scope=null;
     const old=scene;scene=null;
     if(old)meter.sceneEvent?.('stop');
@@ -393,7 +423,8 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
         }
       }
       const sample=meter.sceneSample?.(cue?'duel':'idle',cue?.id,now,profile.fps);
-      const items=cast(s,map,kitsFor,magic,now,cue);
+      const stageState=staging(s,map,now);
+      const items=cast(stageState,map,kitsFor,magic,now,cue);
       const room=s.room?.();
       rebind(items,map,room);
       if(!items.length)closeup.clear();
@@ -412,7 +443,7 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
         mark('cast',sample?.start);
         return schedule();
       }
-      orient(items,s,cue,now);
+      orient(items,stageState,cue,now);
       let stage=mark('cast',sample?.start);
       if(sample){
         if(!cue&&items.some(p=>p.active||p.moving))sample.phase='action';
@@ -481,7 +512,7 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
     if(suspend(s))return true;
     if(!available(s)){stop();return false;}
     const room=s.room?.();
-    const lastGuard=c=>guard(c)&&c.status==='dead'&&(cue?.solo&&cue.victim===c.id||guards.get(c.id)===c.q+','+c.r);
+    const lastGuard=c=>guard(c)&&c.status==='dead'&&(cue?.solo&&cue.victim===c.id||standing(s,c));
     if(!hasRoom(room)&&!s.actors.some(c=>astrid(c)||foe(c)&&c.status==='active'||modelOf(c,s.fight.round_number)||lastGuard(c))){
       stop();return false;
     }
@@ -492,7 +523,8 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
     if(!pending)start(s);
     if(scene){
       if(cue&&!permitted(s,cue))cue=null;
-      const items=cast(s,map,kitsFor,magic,performance.now(),cue);
+      const now=performance.now();
+      const items=cast(staging(s,map,now),map,kitsFor,magic,now,cue);
       rebind(items,map,room);
       closeup.recheck(s,items,room);
       due=0;schedule();
@@ -504,7 +536,7 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
   }
   function attack(s,next,kit){
     // A delayed action row must not replay a previously observed death.
-    if(next.kind==='down'&&guards.get(next.victim)==='dead')return false;
+    if(next.kind==='down'&&confirmed.get(next.victim)==='dead')return false;
     if(scope!==sessionKey(s)||!has(next.a,next.b)||!tokens(s.root,next.a,next.b)||!permitted(s,next))return false;
     meter.sceneEvent?.('duel');
     const beat=next.incoming||next.kind==='parry'||next.kind==='down'?1.30:1.343;
@@ -518,16 +550,17 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
   // A solo fall borrows the guard already on stage, not a second renderer.
   function fall(s){
     if(!s?.enabled||!s.motion||document.hidden||scope!==sessionKey(s)||
-       globalThis.matchMedia?.('(min-width:1024px)')?.matches===false)return guards.clear();
+       globalThis.matchMedia?.('(min-width:1024px)')?.matches===false)return confirmed.clear();
     const next=new Map();
     let b;
     for(const actor of s.actors){
-      if(!guard(actor)||!onBoard(s,actor))continue;
-      const cell=actor.q+','+actor.r;
-      if(actor.status==='dead'&&actor.current_kp===0&&guards.get(actor.id)===cell)b??=actor;
-      next.set(actor.id,actor.status==='active'?cell:'dead');
+      const rig=model(actor);
+      if(!rig||!visibleToken(s,actor))continue;
+      if(rig==='guard'&&actor.status==='dead'&&actor.current_kp===0&&standing(s,actor))b??=actor;
+      next.set(actor.id,actor.status==='active'?{model:rig,q:actor.q,r:actor.r,kp:actor.current_kp,
+        turn:s.fight.active_actor_id,round:s.fight.round_number}:'dead');
     }
-    guards=next;
+    confirmed=next;
     if(!b||cue||!scene||loaded.get(b.id)!=='guard')return;
     const hero=s.actors.find(astrid);
     const kit=hero&&kitsFor(hero)(b)||enemyKit(b);
