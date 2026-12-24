@@ -11,6 +11,7 @@ const el=(tag,text,css)=>{
 };
 const note=text=>el('p',text,'margin:.5rem 0;color:#d4d8db;font-size:.88rem');
 const names={duel:'Duell',action:'Övrig rörelse',idle:'Gard och vila',stress:'Åttafigursprov'};
+const models={astrid:'Astrid',evalin:'Evalin',lyra:'Lyra',guard:'Skelettvakt',grave:'Gravgast',fire:'Eldsalamander'};
 const gold='color:#f3d9a1';
 
 function table(entries){
@@ -50,7 +51,6 @@ function observation(gap){
     const change=gap.round&&gap.fromRound&&gap.round!==gap.fromRound;
     marks.push('runda '+(change?gap.fromRound+' → '+gap.round:gap.round||gap.fromRound));
   }
-  const models={astrid:'Astrid',evalin:'Evalin',lyra:'Lyra',guard:'Skelettvakt',grave:'Gravgast',fire:'Eldsalamander'};
   const before=models[gap.fromMovement],after=models[gap.movement];
   if(before&&before===after)marks.push(before+' i rörelse');
   else{
@@ -175,6 +175,16 @@ export function showReport(panel,report,stats){
       ' · påbörjade dueller '+events.duel));
   }
   if(events?.queue)panel.append(note('Upptagen grafikkö vid '+events.queue+' ritförsök. Den senaste bilden behölls i väntan på nästa.'));
+  if(report.coverage){
+    const {samples,held,rows}=report.coverage;
+    const card=section(panel,'Figurer i mobilens kartvy');
+    card.append(note(number(samples,0)+' GPU-bilder kontrollerade · föregående bild återanvänd '+held+' gånger.'));
+    for(const [i,row] of rows.entries()){
+      card.append(note((i+1)+'. '+models[row.model]+' · '+row.loss+' bortfall · '+
+        row.empty+' tomma av '+row.samples+' prov.'));
+    }
+    card.append(note('Vi söker täckande pixlar vid varje figur före visning. Bortfall betyder ett tomt prov där föregående visade bild hade täckning i samma stilla vy. Figurer kan överlappa. Skärmens slutbild mäts inte.'));
+  }
   const queue=report.queue;
   if(queue?.count)panel.append(note('Observerad kötid · '+queue.count+' avslutade väntetider · totalt '+
     number(queue.total)+' ms · som längst '+number(queue.max)+' ms.'+

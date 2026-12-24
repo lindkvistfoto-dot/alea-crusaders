@@ -96,10 +96,31 @@ function presentationLog(){
 
 export function frameMeter(){
   let generation=0,active=false,stats,duel,previous,raf,late=0,webglLate=0,gpu,presentation,log,events;
-  let stages,queue;
+  let stages,queue,coverage,slots;
+  // Anonymous per-run slots. Drop the lookup with the session. A late
+  // readback must never report a prior viewer's sample in another run.
+  function recordCoverage(token,actors,seen,missing,held){
+    if(!active||token!==generation)return;
+    coverage.samples++;
+    if(held)coverage.held++;
+    for(let i=0;i<actors.length;i++){
+      const {id,model}=actors[i];
+      if(!['astrid','evalin','lyra','guard','grave','fire'].includes(model))continue;
+      let row=slots.get(id);
+      if(!row||row.model!==model){
+        if(coverage.rows.length>=64)continue;
+        row={model,samples:0,empty:0,loss:0};
+        slots.set(id,row);coverage.rows.push(row);
+      }
+      row.samples++;
+      if(!(seen&(1<<i)))row.empty++;
+      if(missing&(1<<i))row.loss++;
+    }
+  }
   function reset(){
     log?.stop();log=presentationLog();
     events={start:0,stop:0,suspend:0,rebind:0,flat:0,retry:0,fallback:0,duel:0,queue:0};
+    slots=new Map();coverage={samples:0,held:0,rows:[]};
     stages={};queue={count:0,total:0,max:0,approximate:0};
     stats={};presentation={gpu:0,cpu:0};
     for(const key of ['board','raf','interval','cpu','roundTrip','put','webglWorker','webglTrip','webglInterval','gpu']){
@@ -114,6 +135,7 @@ export function frameMeter(){
   function snapshot(){
     const out={active,late,webglLate,gpuStatus:gpu,limit:LIMIT,duel:{...presentation},queue:{...queue},stages:{},
       scene:log.read(),events:{...events},gaps:log.gaps.read(),sceneLimit:SCENE_LIMIT,warmupMs:WARMUP};
+    if(coverage.samples)out.coverage={...coverage,rows:coverage.rows.map(row=>({...row}))};
     for(const key in stats)out[key]=stats[key].read();
     for(const [key,value] of Object.entries(stages))out.stages[key]=value.read();
     return out;
@@ -137,11 +159,11 @@ export function frameMeter(){
   }
   return {
     start(){reset();active=true;generation++;},
-    stop(){active=false;log.stop();return snapshot();},
+    stop(){active=false;slots.clear();log.stop();return snapshot();},
     // Seal CPU data immediately and allow only existing asynchronous GPU
     // queries to settle. A new measurement cannot change this report.
     async finish(){
-      active=false;
+      active=false;slots.clear();
       const result=snapshot(),current=log;
       result.scene=await current.finish();
       result.gaps=current.gaps.read();
@@ -149,7 +171,7 @@ export function frameMeter(){
     },
     snapshot,
     get token(){return active?generation:0;},
-    interrupt(reason){previous=raf=undefined;log.interrupt(reason);if(active)generation++;},
+    interrupt(reason){previous=raf=undefined;log.interrupt(reason);if(active){slots.clear();generation++;}},
     tick(id,now){
       if(!active)return;
       separate(id);
@@ -178,7 +200,9 @@ export function frameMeter(){
     },
     sceneSample(phase,id,now,fps){
       if(!active)return;
-      return {token:generation,phase,id,now,fps,start:performance.now()};
+      const token=generation;
+      return {token,phase,id,now,fps,start:performance.now(),
+        coverage:(...args)=>recordCoverage(token,...args)};
     },
     sceneFrame(sample,name,width,height,actors){
       if(!active||sample?.token!==generation||sample.submitted||!actors)return;

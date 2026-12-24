@@ -1,5 +1,6 @@
 // Loaded on demand by the DEV board. No game state, selectors or network
 // requests for campaign data belong in the renderer.
+import {mobileFrame} from './mobile-frame.js';
 import {roomGeometry} from './room-geometry.js';
 import {hasRoom} from './room-stage.js';
 import {Application,RendererType} from 'pixi.js';
@@ -120,6 +121,7 @@ export function sceneModels(view,signal,profile){
       node.rotation.y=p.angle;
       if(model==='astrid'){
         node.scale.x=p.kit.startsWith('left-')?-1:1;
+        actor.detail?.(rect);
         actor.shield.visible=true;
         actor.react(p);
       }else{
@@ -148,11 +150,11 @@ export function sceneModels(view,signal,profile){
 
 export async function createScene({profile,signal,backend,lost,waitForAll=false}){
   const app=new Application();
-  let cast,gpu,timer,structure,gate,closed=false;
+  let cast,gpu,timer,structure,gate,guard,closed=false;
   function destroy(){
     if(closed)return;
     closed=true;
-    try{gate?.destroy();timer?.destroy();structure?.destroy();cast?.destroy();}
+    try{guard?.destroy();gate?.destroy();timer?.destroy();structure?.destroy();cast?.destroy();}
     finally{
       // The map's lighting application shares Pixi's batch pool. Boolean
       // true would release global resources used by its next camera frame.
@@ -192,12 +194,14 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false}
     const limit=device?.limits.maxTextureDimension2D||
       Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE),gl.getParameter(gl.MAX_RENDERBUFFER_SIZE),...gl.getParameter(gl.MAX_VIEWPORT_DIMS));
     gate=submissionGate(device,gl,failed);
+    if(device&&profile.astridMax&&globalThis.matchMedia?.('(pointer: coarse)')?.matches&&
+       canvas.getContext('webgpu')?.getConfiguration)guard=mobileFrame(device,canvas);
     function draw(items,rect,sample){
       if(!gate.canDraw())return null;
       if(sample)Object.assign(sample,{software,camera:rect.cam?.mode||'map',triangles:0,drawn:0});
       const ready=cast.update(items,rect,sample);
       if(waitForAll&&ready.length!==items.length)return [];
-      if(!ready.length&&!hasRoom(rect.room)){structure?.update({});return ready;}
+      if(!ready.length&&!hasRoom(rect.room)){guard?.reset();structure?.update({});return ready;}
       if(hasRoom(rect.room))structure??=roomGeometry(view);
       structure?.update(rect,ready);
       const {w,h,width,r}=rect;
@@ -221,10 +225,14 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false}
       paintEffects(ready,rect);
       timer.begin(sample);
       try{app.render();}finally{timer.end();}
+      if(guard){
+        if(ready.length!==items.length)guard.reset();
+        else guard.inspect(ready,rect,sample);
+      }
       gate.submitted();
       return ready;
     }
     return {canvas,draw,limit,software,canDraw:gate.canDraw,
-      empty:()=>{gate.detach();cast.update([]);structure?.update({});},destroy,name:device?'WebGPU':'WebGL2'};
+      empty:()=>{guard?.reset();gate.detach();cast.update([]);structure?.update({});},destroy,name:device?'WebGPU':'WebGL2'};
   }catch(error){destroy();throw error;}
 }
