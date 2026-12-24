@@ -202,7 +202,7 @@ export function astridRig({motion,groups},profile,expression){
     const [roughness,metallic]=details?[details.roughness,details.metallic]:layers[name];
     const glass=name==='cornea';
     const mark=!glass&&profile.shadows&&!['wood','rim','boss','blade'].includes(name);
-    const colors1=mark?hitMask('astrid',attributes):undefined;
+    const colors1=mark?(attributes.colors1??hitMask('astrid',attributes)):undefined;
     const geometry=new Geometry3D({...attributes,colors1,quantizeNormals:false,interleave:false,
       ...(details?{dynamic:true}:{})});
     const surface=profile.shadows||profile.fps===60;

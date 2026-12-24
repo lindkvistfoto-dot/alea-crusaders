@@ -17,13 +17,29 @@ export function cameraSubjects(items,s,cue){
 
 export function secondCamera(create=open,meter){
   let pending,scene,retryAt=0,due=0,last,host,lastView,action,caption;
-  function clear(){
+  let previous,quietUntil=0,period=0;
+  // The feed has no border or padding. Let the browser supply its size
+  // after layout instead of forcing it after each map/marker write.
+  let resize,width,height;
+  function observe(feed){
+    if(!globalThis.ResizeObserver)return;
+    resize??=new ResizeObserver(entries=>{
+      for(const entry of entries)if(entry.target===host){
+        width=Math.round(entry.contentRect.width);
+        height=Math.round(entry.contentRect.height);
+      }
+    });
+    resize.observe(feed);
+  }
+  function clear(separate=true){
+    resize?.disconnect();width=height=undefined;
     scene?.canvas.remove();
     if(host)host.closest?.('#combatArtViewer')?.resetCameraLabel?.();
-    last=null;host=null;due=0;
+    last=null;host=null;due=period=0;
+    if(separate)meter?.secondBreak?.();
   }
   function stop(){
-    clear();action=null;
+    clear();action=previous=undefined;quietUntil=0;
     pending?.abort();pending=null;
     const old=scene;scene=null;retryAt=0;
     try{old?.destroy();}catch{}
@@ -53,9 +69,13 @@ export function secondCamera(create=open,meter){
       }
     }catch{clear();}
   }
-  function update(s,items,cue,now,recovering=false){
+  function update(s,items,cue,now,recovering=false,fast=false){
     if(now<retryAt)return;
     try{
+      // Only spend spare desktop MAX headroom on a moving close-up. The
+      // board owns the clock and the first free submission after a stall.
+      if(recovering||now-previous>22)quietUntil=now+750;
+      previous=now;
       const section=s.root?.querySelector?.('#combatArtViewer');
       if(!section?.dataset?.view||section.dataset.battleId!==String(s.fight.id)){
         if(host)clear();
@@ -78,21 +98,27 @@ export function secondCamera(create=open,meter){
       if(!subjects.length||!feed){clear();return;}
       const key=subjects.length===1?String(subjects[0].id):subjects[0].id+'/'+subjects[1].id;
       if(last!==key||host!==feed||lastView!==view){
-        clear();last=key;host=feed;lastView=view;
+        clear(last!==key||lastView!==view);
+        last=key;host=feed;lastView=view;
+        observe(feed);
         const names=subjects.map(p=>s.actors.find(a=>a.id===p.id)?.name_snapshot||'Kombatant');
         caption=names.join(' · ');
       }
-      if(now<due)return;
-      // Give the map the first free submission after a stall. Keep the
-      // already authorised close-up and never queue a catch-up burst.
+      const motion=!!(inspect||cue||subjects.some(p=>p.moving||p.active||p.cue));
+      const rate=!motion?15:fast&&now>=quietUntil&&scene?.name==='WebGPU'&&!scene.software?60:30;
+      const interval=1000/rate;
+      // A new motion must not inherit the rest pose's remaining delay.
+      if(interval>=period&&now+1<due)return;
       if(recovering&&scene?.canvas.parentNode===feed){meter?.secondYield?.();return;}
-      due=now+1000/(inspect||cue||subjects.some(p=>p.moving||p.active||p.cue)?30:15)-1;
-      const w=feed.clientWidth,h=feed.clientHeight;
+      // Preserve fractional cadence on high refresh displays, with no catch-up burst.
+      due=(interval===period&&now-due<interval*.5?due:now)+interval;
+      period=interval;
+      const w=width??feed.clientWidth,h=height??feed.clientHeight;
       if(!w||!h){stop();return;}
       if(!pending)start('webgpu');
       if(!scene)return;
-      if(scene.canDraw&&!scene.canDraw()){meter?.secondBusy?.();return;}
-      const sample=meter?.secondSample?.();
+      if(scene.canDraw&&!scene.canDraw()){quietUntil=now+750;meter?.secondBusy?.();return;}
+      const sample=meter?.secondSample?.(now,motion,rate);
       // The secondary renderer writes contact/marker data only to its copies.
       const actors=subjects.map(p=>({...p}));
       const [a,b]=actors;

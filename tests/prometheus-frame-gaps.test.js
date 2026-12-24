@@ -314,3 +314,18 @@ it('drains independent camera samples without adding a frame to the map or leaki
   expect(reportText(r)).toContain('Kamera 2 · separat mätning');
   expect(m.stop().camera2).toBeNull();
 });
+
+it('measures moving camera 2 submissions across pressure, excluding rest, gallery and tab pauses',()=>{
+  const m=frameMeter();m.start();
+  function frame(t,moving=true,rate=60){
+    m.secondFrame(m.secondSample(t,moving,rate),640,480);
+  }
+  frame(10);frame(27);m.secondYield();frame(77,true,30);
+  frame(110,false,15);frame(1000);m.secondBreak();frame(2000);
+  m.interrupt('hidden');frame(5000);frame(5017);
+  const r=m.stop();
+  expect(r.camera2.motion.interval).toMatchObject({count:3,median:17,max:50});
+  expect(r.camera2.motion.fps).toBeCloseTo(3000/84);
+  expect(r.scene).toHaveLength(0);
+  expect(reportText(r)).toContain('Bildintervall i rörelse');
+});

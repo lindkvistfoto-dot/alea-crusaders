@@ -187,7 +187,7 @@ function projection(magic,meter){
   }
   function changed(items,map){
     if(!layer)return false;
-    if(ground!==map)return true;
+    if(ground!==map||layer.isConnected===false)return true;
     if(drop&&!contains(items,drop.visual))return true;
     for(const visual of saved.keys())if(!contains(items,visual))return true;
     return false;
@@ -441,7 +441,8 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
         frames++;
         meter.sceneFrame?.(sample,scene.name,width,rect.h,ready.length);
       }
-      closeup.update(s,ready,cue,now,recovering);
+      closeup.update(s,ready,cue,now,recovering,
+        profile.astridMax&&scene.name==='WebGPU'&&!scene.software);
       recovering=false;
       const interval=profile.shadows==='ultra'?0:1000/profile.fps;
       due=interval&&due&&now-due<interval?due+interval:now+interval;

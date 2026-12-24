@@ -211,7 +211,9 @@ export function showReport(panel,report,stats){
     const c=report.camera2,box=section(panel,'Kamera 2 · separat mätning');
     box.append(note(c.frames+' bilder'+(c.width?' · '+c.width+' × '+c.height+' px':'')+
       ' · egen kö upptagen '+c.busy+' gånger · lämnade företräde åt kartan '+c.yielded+' gånger.'));
-    if(c.frames)box.append(table([['CPU-arbete',c.cpu],['GPU-tid',c.gpu]]));
+    if(c.motion)box.append(note('Under rörelse · '+number(c.motion.fps)+' bilder/s · '+
+      c.motion.fast+' bilder med mål 60 bilder/s. Kartan har företräde. Vila har mål 15 bilder/s.'));
+    if(c.frames)box.append(table([['Bildintervall i rörelse',c.motion?.interval],['CPU-arbete',c.cpu],['GPU-tid',c.gpu]]));
     if(c.frames&&!c.gpu)box.append(note('GPU-prov för Kamera 2 saknas.'));
   }
   const queue=report.queue;
