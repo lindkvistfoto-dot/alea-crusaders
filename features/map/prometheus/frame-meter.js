@@ -95,7 +95,7 @@ export function frameMeter(){
   let generation=0,active=false,stats,duel,previous,raf,late=0,webglLate=0,gpu,presentation,log,events;
   function reset(){
     log?.stop();log=presentationLog();
-    events={start:0,stop:0,suspend:0,rebind:0,retry:0,fallback:0,duel:0,queue:0};
+    events={start:0,stop:0,suspend:0,rebind:0,flat:0,retry:0,fallback:0,duel:0,queue:0};
     stats={};presentation={gpu:0,cpu:0};
     for(const key of ['board','raf','interval','cpu','roundTrip','put','webglWorker','webglTrip','webglInterval','gpu']){
       stats[key]=series();

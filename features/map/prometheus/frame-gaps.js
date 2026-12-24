@@ -2,11 +2,13 @@
 // application IDs, task attribution objects, or URLs. A coincidence is not
 // evidence that an event blocked the whole frame.
 const PEAKS=24,MAX_TASKS=64;
+const models=new Set(['astrid','evalin','lyra','guard','grave','fire']);
 
 export function frameGaps(){
   const notes={queue:0,map:0,assets:0,empty:0,resize:0,busy:0,cancel:0,restart:0};
   const keys=Object.keys(notes),peaks=[],tasks=[];
   let priorTime,priorPhase,priorCPU,priorGPU,priorWidth,priorHeight,priorActors,origin;
+  let priorRound,priorMovement;
   const reasons={hidden:0,scene:0,pause:0};
   let previousPulse,longestPulse=0,pulses=0,count=0,transitions=0,maxPause=0;
   let observer,observed=false,closed=false,interrupted,pauses=0,pausedMs=0;
@@ -68,6 +70,8 @@ export function frameGaps(){
   }
   function frame(sample,same,steady,cpu,width,height,actors){
     const {now,phase}=sample;
+    const round=Number.isSafeInteger(sample.round)&&sample.round>0?sample.round:null;
+    const movement=models.has(sample.movement)?sample.movement:null;
     if(origin===undefined){
       origin=now;
       listen();
@@ -82,6 +86,12 @@ export function frameGaps(){
         const gap={start:priorTime,end:now,ms:dt,phase,from:priorPhase,transition:!same,steady,
           cpu:priorCPU,readback:priorGPU,pulses,longestPulse,task:0,...notes,
           changed:actors!==priorActors};
+        // The two samples may straddle a round or movement boundary.
+        // Record only the round number and public model types, never actor IDs.
+        if(priorRound)gap.fromRound=priorRound;
+        if(round)gap.round=round;
+        if(priorMovement)gap.fromMovement=priorMovement;
+        if(movement)gap.movement=movement;
         if(sample.resize||width!==priorWidth||height!==priorHeight)gap.resize=Math.max(1,gap.resize);
         for(const t of tasks)overlap(gap,t.start,t.end);
         peaks.push(gap);peaks.sort((a,b)=>b.ms-a.ms);
@@ -90,6 +100,7 @@ export function frameGaps(){
     }
     for(let i=tasks.length-1;i>=0;i--)if(tasks[i].end<=now)tasks.splice(i,1);
     priorTime=now;priorPhase=phase;priorCPU=cpu;
+    priorRound=round;priorMovement=movement;
     priorWidth=width;priorHeight=height;priorActors=actors;
     interrupted=false;clear();
     // Readbacks belong to the preceding submission, even when received

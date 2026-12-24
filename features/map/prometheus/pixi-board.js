@@ -17,20 +17,49 @@ const mapOf=s=>s?.root?.querySelector('.combat-board .combat-map-svg');
 const facing=(a,b)=>Math.atan2(b.x-a.x,b.y-a.y);
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 
-function spot(map,id,model,visual,planning=false){
-  visual??=groundVisual(map,id,planning);
+// The same confirmed path can be painted from the origin or, after a read,
+// relative to the destination. Keep the two map anchors with the token only.
+const paths=new WeakMap();
+function spot(map,actor,model,visual){
+  const {id}=actor;
+  // The committed SVG can still carry .movement-planning until replacement.
+  // The stricter tokens() check continues to exclude it from duels.
+  visual??=groundVisual(map,id,true);
   if(!visual?.isConnected||!map.contains(visual))return;
   const {size,x,y}=visual.dataset;
   if(!(+size>0&&[+x,+y,+size].every(Number.isFinite)))return;
-  const pos={id,model,visual,x:+x,y:+y,r:+size};
-  if(visual.closest('[data-prometheus-moving],.combat-token-group.movement-planning[transform]')||visual.dataset.icarus&&visual.dataset.icarus!=='ground'){
+  const pos={id,model,visual,x:+x,y:+y,r:+size,column:actor.q,row:actor.r};
+  const token=visual.closest('[data-prometheus-moving],.combat-token-group.movement-planning[transform]');
+  if(token||visual.dataset.icarus&&visual.dataset.icarus!=='ground'){
     const base=map.getCTM?.(),world=visual.getCTM?.();
     if(!base||!world)return;
     const point=new DOMPoint(+x,+y).matrixTransform(base.inverse().multiply(world));
     if(!Number.isFinite(point.x+point.y))return;
+    pos.originX=pos.x;pos.originY=pos.y;
     pos.x=point.x;pos.y=point.y;pos.moving=true;
+    if(token?.dataset?.prometheusMoving)pos.travel=paths.get(token);
   }
   return pos;
+}
+
+function samePlacement(a,b){
+  const ax=a.originX??a.x,ay=a.originY??a.y,bx=b.originX??b.x,by=b.originY??b.y;
+  // Hover, dragging and an advancing stride change the transform every
+  // frame. The underlying anchor is stable until the board confirms a move.
+  if(ax===bx&&ay===by)return true;
+  // Some boards move the SVG to a preview cell. The committed actor must
+  // still be at the same hex when changing or cancelling that preview.
+  if((a.preview||b.preview)&&Number.isInteger(a.column)&&Number.isInteger(a.row)&&
+      a.column===b.column&&a.row===b.row)return true;
+  const before=a.travel,after=b.travel;
+  if(!before&&!after||before&&after&&before.start!==after.start)return false;
+  // A move may begin or settle between two submitted frames. A different
+  // cell without a matching path must invalidate the old picture.
+  const same=(x,y)=>Math.abs(x-y)<.01;
+  if(before&&after)return same(ax+before.from[0],bx+after.from[0])&&same(ay+before.from[1],by+after.from[1])&&
+    same(ax+before.to[0],bx+after.to[0])&&same(ay+before.to[1],by+after.to[1]);
+  return before?same(ax+before.to[0],bx)&&same(ay+before.to[1],by):
+    same(ax,bx+after.from[0])&&same(ay,by+after.from[1]);
 }
 
 // Projection authority stays with the current SVG, including zoom, scrolling
@@ -83,13 +112,13 @@ function cast(s,map,kitsFor,magic,now,cue){
   const hero=s.actors.find(c=>duel?c.id===duel.a.id&&heroine(c):astrid(c));
   const pair=cue&&tokens(s.root,cue.a,cue.b,map);
   if(cue&&!pair)return [];
-  const a=hero&&spot(map,hero.id,'astrid',duel&&pair.from,s.planning);
+  const a=hero&&spot(map,hero,'astrid',duel&&pair.from);
   const resolve=a&&kitsFor(hero);
   let nearest;
   for(const enemy of s.actors){
     const active=cue?.b.id===enemy.id;
     if(!foe(enemy)||!active&&enemy.status!=='active')continue;
-    const b=spot(map,enemy.id,grave(enemy)?'grave':'guard',active?pair.to:undefined,s.planning);
+    const b=spot(map,enemy,grave(enemy)?'grave':'guard',active?pair.to:undefined);
     if(!b)continue;
     const heroKit=a&&!(active&&duel)&&resolve(enemy);
     const kit=active?cue.kit:heroKit||enemyKit(enemy);
@@ -110,11 +139,15 @@ function cast(s,map,kitsFor,magic,now,cue){
       incoming:!!duel?.incoming,target:!!duel?.incoming,kind:duel?.kind||'miss',defense:duel?.defense,beat:duel?.beat});
   }
   for(const p of magic.idleActors(s,now)){
-    const pos=spot(map,p.id,p.model,p.visual);
+    const pos=spot(map,p.owner||p,p.model,p.visual);
     if(pos)result.push({...pos,...p});
   }
   if(duel&&(duel.kind==='hit'||duel.kind==='down')){
     for(const action of result)if(action.target)action.hitZone=duel.row.result?.hit_location?.key;
+  }
+  if(s.planning){
+    const preview=result.find(p=>p.id===s.fight.active_actor_id);
+    if(preview)preview.preview=true;
   }
   return result;
 }
@@ -155,19 +188,21 @@ function projection(magic){
   }
   // renderCombat replaces the whole SVG even for a target selection. Move
   // the last submitted canvas to matching, authorised tokens synchronously.
-  // Never reuse a picture across a change of room, actor, pose kit or cell.
+  // Never reuse a picture across a change of room, actor, kit or unlinked cell.
   function rebind(items,map,scene,room){
-    if(picture&&picture.rect.room!==room)return clear();
+    function discard(){clear();return false;}
+    if(picture&&picture.rect.room!==room)return discard();
     if(!changed(items,map))return;
-    if(!picture||drop||picture.items.length!==items.length)return clear();
+    if(!picture||drop||picture.items.length!==items.length)return discard();
     const {rect,items:shown}=picture;
-    if(rect.cam&&(map.clientWidth!==rect.cam.cw||map.clientHeight!==rect.cam.ch))return clear();
+    if(rect.cam&&(map.clientWidth!==rect.cam.cw||map.clientHeight!==rect.cam.ch))return discard();
     const next=[];
     for(const old of shown){
       const p=items.find(item=>item.id===old.id);
-      if(!p||old.moving||p.moving||old.model!==p.model||old.kit!==p.kit||old.scale!==p.scale||
-         old.x!==p.x||old.y!==p.y||old.r!==p.r||old.owner!==p.owner)return clear();
-      next.push({...old,visual:p.visual});
+      if(!p||old.model!==p.model||old.kit!==p.kit||old.scale!==p.scale||old.r!==p.r||old.owner!==p.owner||
+         old.data?.armed!==p.data?.armed||old.data?.mirror!==p.data?.mirror||!samePlacement(old,p))return discard();
+      next.push({...old,visual:p.visual,originX:p.originX??p.x,originY:p.originY??p.y,travel:p.travel,
+        preview:p.preview,column:p.column,row:p.row,moving:p.moving||old.x!==p.x||old.y!==p.y});
     }
     clear(true);
     show(next,map,rect,scene,null,null,true);
@@ -319,8 +354,8 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
       }
       const sample=meter.sceneSample?.(cue?'duel':'idle',cue?.id,now,profile.fps);
       const items=orient(cast(s,map,kitsFor,magic,now,cue),s,cue,now);
-      if(layer.changed(items,map))layer.clear();
       const room=s.room?.();
+      if(layer.changed(items,map))rebind(items,map,room);
       if(!items.length&&(!hasRoom(room)||!s.roomRadius)){
         meter.sceneNote?.('empty');
         layer.clear();loaded.clear();cue=null;scene.empty?.();
@@ -329,7 +364,12 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
       if(cue&&(!items.some(p=>p.id===cue.a.id)||!items.some(p=>p.id===cue.b.id))){
         cue=null;layer.clear();return schedule();
       }
-      if(sample&&!cue&&items.some(p=>p.active||p.moving))sample.phase='action';
+      if(sample){
+        if(!cue&&items.some(p=>p.active||p.moving))sample.phase='action';
+        sample.round=s.fight.round_number;
+        const moving=items.find(p=>p.travel)||items.find(p=>p.moving&&p.id===s.fight.active_actor_id&&p.visual.dataset.icarus!=='air');
+        if(moving)sample.movement=moving.model;
+      }
       // A route preview may change the token's displayed location only.
       // Keep every model warm and lend close-ups a navigable map camera.
       const mode=s.planning&&['duel','portrait'].includes(s.camera)?'fight':s.camera;
@@ -375,6 +415,14 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
       schedule(due-now);
     }catch(error){retry(error);}
   }
+  function rebind(items,map,room){
+    const kept=layer.rebind(items,map,scene,room);
+    if(kept!==undefined)meter.sceneEvent?.(kept?'rebind':'flat');
+  }
+  function travel(id,token,start,points){
+    if(cue&&(cue.a.id===id||cue.b.id===id))cue=null;
+    if(points?.length>1)paths.set(token,{start,from:points[0],to:points.at(-1)});
+  }
   function sync(s){
     if(!profile||failed)return false;
     if(suspend(s))return true;
@@ -391,7 +439,7 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
     if(scene){
       if(cue&&!permitted(s,cue))cue=null;
       const items=cast(s,map,kitsFor,magic,performance.now(),cue);
-      if(layer.rebind(items,map,scene,room))meter.sceneEvent?.('rebind');
+      rebind(items,map,room);
       due=0;schedule();
     }
     return true;
@@ -413,6 +461,6 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
     cue={...next,kit:'solo-grave',id:'scene-'+(++number),start:performance.now(),t:0};
     return true;
   }
-  return {stop,hide,sync,attack,emerge,has,configure,get active(){return !!profile&&!failed;},get failed(){return failed;},
+  return {stop,hide,sync,travel,attack,emerge,has,configure,get active(){return !!profile&&!failed;},get failed(){return failed;},
     stats:()=>profile?{backend:scene?.name,actors:layer.count(),width,frames,fps:profile.fps,failed}:null};
 }

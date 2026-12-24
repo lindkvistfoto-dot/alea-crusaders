@@ -41,6 +41,17 @@ function result(row){
 // in the aggregate tables can come from three different submissions.
 function observation(gap){
   const marks=[];
+  if(gap.round||gap.fromRound){
+    const change=gap.round&&gap.fromRound&&gap.round!==gap.fromRound;
+    marks.push('runda '+(change?gap.fromRound+' → '+gap.round:gap.round||gap.fromRound));
+  }
+  const models={astrid:'Astrid',evalin:'Evalin',lyra:'Lyra',guard:'Skelettvakt',grave:'Gravgast',fire:'Eldsalamander'};
+  const before=models[gap.fromMovement],after=models[gap.movement];
+  if(before&&before===after)marks.push(before+' i rörelse');
+  else{
+    if(before)marks.push(before+' i rörelse före avbrottet');
+    if(after)marks.push(after+' i rörelse efter avbrottet');
+  }
   if(gap.task>0)marks.push('huvudtråden var upptagen i minst '+number(gap.task)+' ms');
   if(gap.pulses)marks.push('högst '+number(gap.longestPulse)+' ms mellan bildpulser');
   if(gap.queue)marks.push('GPU-kön var upptagen vid '+gap.queue+' ritförsök');
@@ -140,6 +151,7 @@ export function showReport(panel,report,stats){
   if(events&&(Object.values(events).some(Boolean)||groups.some(row=>row.backend?.startsWith('PixiJS')))){
     panel.append(note('3D under mätningen · starter '+events.start+' · stängningar '+events.stop+
       ' · flikpauser '+events.suspend+' · kartomritningar med bevarad 3D '+events.rebind+
+      ' · omritningar där föregående 3D-bild släpptes '+(events.flat||0)+
       ' · försök med WebGL 2 '+events.retry+' · växlingar till reservvisning '+events.fallback+
       ' · påbörjade dueller '+events.duel));
   }

@@ -44,9 +44,9 @@ function stage(){
   }
   return {a,b,map,items,markers,show};
 }
-function point(el,x,y,cam,move=0){
+function point(el,x,y,cam,move=0,dy=0){
   const [a,b,c,d,e,f]=el.getAttribute('transform').slice(7,-1).split(' ').map(Number);
-  const u=x*a+y*c+e+move,v=x*b+y*d+f;
+  const u=x*a+y*c+e+move,v=x*b+y*d+f+dy;
   return cam?project(cam,(u-cam.cx)/cam.r,0,(v-cam.cy)/cam.r):[u,v];
 }
 it.each(['map','fight','duel'])('holds the native bar, turn badge and fallen art upright with bounded size in %s',mode=>{
@@ -99,6 +99,23 @@ it.each(['move','plan'])('moves once with the live token and releases stale node
   show('fight');
   expect(a.bar.getAttribute('transform')).toBe('translate(2 5) scale(4)');
   markers.clear();
+});
+it('projects identical status and turn markers before and after a moving token rebases to its destination',()=>{
+  function markersAt(x,y){
+    const {a,items,show,markers}=stage();
+    Object.assign(a.visual.dataset,{x,y});
+    a.token.setAttribute('data-prometheus-moving','1');
+    Object.assign(items[0],{x:90,y:45,moving:true});
+    const cam=show('map');
+    const positions=[a.bar,a.badge].map(el=>point(el,0,0,cam,90-x,45-y));
+    markers.clear();
+    return positions;
+  }
+  const before=markersAt(0,0),after=markersAt(160,80);
+  for(let i=0;i<2;i++){
+    expect(after[i][0]).toBeCloseTo(before[i][0],5);
+    expect(after[i][1]).toBeCloseTo(before[i][1],5);
+  }
 });
 it('projects consecutive damage labels when the second replaces the first between frames',()=>{
   const {a,show,markers}=stage();

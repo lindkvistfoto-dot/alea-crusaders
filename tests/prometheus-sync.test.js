@@ -126,6 +126,52 @@ it('rebinds the original timeline to a replacement token and releases on cancell
   expect(release).toHaveBeenCalledTimes(2);
   live.clear();expect(release).toHaveBeenCalledTimes(3);
 });
+it('keeps the final 3D offset while an early GM cue awaits a slow board read',async()=>{
+  let time=0,land;
+  const release=vi.fn(),cancel=vi.fn();
+  const token={querySelector:()=>null,animate:()=>({finished:new Promise(done=>{land=done;}),cancel})};
+  const live=liveTravel({now:()=>time,motion:()=>80,onTravel:()=>release});
+  const grid={xPitch:20,rowPitch:16};
+  live.render([{id:'evalin',token,cell:[0,0]}],grid);
+  live.move('evalin',[[0,0],[1,0],[1,1]]);
+  time=500;
+  land();await Promise.resolve();
+  expect(release).not.toHaveBeenCalled();
+  time=900;
+  live.render([{id:'evalin',token:{animate:vi.fn()},cell:[1,1]}],grid);
+  expect(release).toHaveBeenCalledOnce();
+  expect(cancel).toHaveBeenCalledOnce();
+  live.clear();
+  expect(release).toHaveBeenCalledOnce();
+});
+
+it('starts a confirmed path on its destination SVG and continues it across target redraws',()=>{
+  let time=100;
+  const grid={xPitch:20,rowPitch:16},route=[[2,3],[3,3],[3,4]];
+  const onTravel=vi.fn((id,start,duration,points,token)=>{token.atBind=token.animation.currentTime;});
+  const live=liveTravel({now:()=>time,motion:()=>80,onTravel});
+  function draw(cell){
+    const token={animate:vi.fn(()=>token.animation={finished:new Promise(()=>{}),cancel:vi.fn()})};
+    live.render([{id:'lyra',cell,token}],grid);
+    return token;
+  }
+  const other=draw([3,5]);
+  expect(live.replay('lyra',route)).toBe(false);
+  expect(other.animate).not.toHaveBeenCalled();
+  const first=draw([3,4]);
+  expect(live.move('lyra',route)).toBe(false);
+  expect(live.replay('lyra',route)).toBe(true);
+  expect(first.atBind).toBe(0);
+  expect(onTravel.mock.calls[0].slice(0,4)).toEqual(['lyra',100,480,[[-30,-16],[-10,-16],[0,0]]]);
+  time+=185;
+  const next=draw([3,4]);
+  expect(first.animation.cancel).toHaveBeenCalledOnce();
+  expect(next.atBind).toBe(185);
+  expect(onTravel.mock.calls[1][1]).toBe(100);
+  live.render([],grid);
+  expect(next.animation.cancel).toHaveBeenCalledOnce();
+});
+
 it('uses actual leg times and follows the first leg ease-out only',()=>{
   const cue={start:50,end:450,times:[0,100,400],angles:[0,1],quick:true};
   expect(travelPose(cue,100).progress).toBeCloseTo(.342,2);

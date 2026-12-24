@@ -35,6 +35,17 @@ function harness({ward=0,armor=5,before=11}={}){
  const weapon={name:'Kastspjut',damage:'1T6+1'};
  return {api:env.api,actor,target,weapon,writes};
 }
+it('explains a missing parry only when a final decision has been recorded',()=>{
+ const {api}=harness();
+ const card=(parry_decision,extra={})=>api.attack({action_type:'attack',result:{
+   outcome:'success',success:true,roll:12,fv:12,hit_resolved:true,attack_mode:'melee',parry_decision,...extra}});
+ expect(card('declined')).toContain('Parering avstådd');
+ expect(card('unavailable')).toContain('Parering ej möjlig');
+ expect(card('not_applicable',{attack_mode:'ranged'})).toContain('Avstånd · ingen parering');
+ expect(card('not_applicable')).not.toContain('ingen parering');
+ expect(card('declined',{awaiting_parry:true,hit_resolved:false})).not.toContain('Parering avstådd');
+ expect(card('declined',{parry:{success:false}})).not.toContain('Parering avstådd');
+});
 describe('Perfect hit penetrates armor v0.35.32',()=>{
  it('perfect Kastspjut hits for 7 without the 5-point ring mail, and flags bypass in event log',async()=>{
   const x=harness();

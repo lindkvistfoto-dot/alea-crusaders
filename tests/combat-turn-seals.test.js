@@ -61,12 +61,83 @@ it.each([[18,8,''],[18,9,'half'],[17,8,'half'],[18,10,'half'],[18,17,'half'],[18
   }
 );
 
-it('leaves legal steps open after an attack and only then suggests ending the turn',()=>{
-  const {actor,act,tools}=turn(4);
+async function roll(win,actor,action,{mode='melee',hit=false,parry=false}={}){
+  const saved=[];
+  Object.assign(win,{
+    crypto:{randomUUID:()=> 'roll-1'},
+    combatAttackFv:()=>13,combatStartMeleeFx:()=>null,combatDevelopmentWeaponSwing:()=>false,
+    combatExpertRoll:async()=>({roll:hit?5:19,outcome:hit?'special':'fail',success:hit}),
+    combatCanParryAttack:()=>parry,combatAwardAttackErf:async()=>null,combatHideMagicResultPopup(){},
+    combatResolveHitLocation:async()=>({label:'Arm'}),combatResolveDamage:async()=>({net_damage:24}),
+    aleaMeleeDecision:async(a,source,target,result)=>{saved.push(result);return {result};},
+    dbJson:async(path,{body})=>{
+      if(path==='combat_log')return;
+      expect(path).toMatch(/^combat_actions\?/);
+      const row=JSON.parse(body);
+      saved.push(row.result);
+      return [{id:action.id,...row}];
+    }
+  });
+  const weapon={name:'Dödsbringaren',equipId:'w1'};
+  await win.combatResolveAttackAction(actor,win.combatants[1],action,weapon,mode);
+  expect(saved).toHaveLength(1);
+  win.combatActions=[{...action,status:'resolved',result:saved[0]}];
+  return win.combatActions[0];
+}
+
+it.each([
+  [5,18,{hit:true}],
+  [1,17,{mode:'ranged'}],
+  [4,18,{hit:true,parry:true}]
+])('charges half after moving %i of %i before attacking',async(spent,max,scenario)=>{
+  const {win,actor,act,tools}=turn(spent,max);
+  const planned=act('attack','planned');
+  const half=Math.floor(max/2);
+  expect(win.combatMovementAllowance(actor)).toBe(half-spent);
+  expect(win.combatTurnPanelHtml()).toContain('<span>Förflyttning</span><b>'+spent+'/'+max+'</b>');
+  const action=await roll(win,actor,planned,scenario);
+  expect(action.result.moved_before_attack).toBe(true);
+  expect(win.combatMovementBudget(actor)).toBe(max-spent);
+  expect(win.combatMovementAllowance(actor)).toBe(0);
+  expect(win.combatCanPlanMovement(actor)).toBe(false);
+  expect([...win.combatReachableHexes(actor).values()].every(cost=>cost===0)).toBe(true);
+  expect(win.combatTurnPanelHtml()).toContain('<span>Förflyttning</span><b>'+half+'/'+max+'</b>');
+  expect(win.combatantCard(actor)).toContain('Förfl. '+(max-half)+'/'+max);
+  runInNewContext('combatantDetailCombatantId=activeCombat.active_actor_id;',win);
+  expect(win.combatantDetailsPopupHtml()).toContain('Förflyttning</span><b>'+(max-half)+' / '+max+'</b>');
+  if(scenario.parry){
+    expect(tools().end.seal).not.toBe('end');
+    Object.assign(action.result,{hit_resolved:true,awaiting_parry:false,parry_decision:'parried'});
+  }
+  expect(tools().move).toMatchObject({enabled:false,seal:'done'});
+  expect(tools().end.seal).toBe('end');
+  win.activeUser=()=>({admin:false});win.centralCampaignRole='player';
+  win.aleaPlayerTurns={can:()=>true};
+  expect(win.combatCanPlanMovement(actor)).toBe(false);
+  expect(tools().end.seal).toBe('end');
+  action.status='cancelled';
+  expect(win.combatMovementAllowance(actor)).toBe(max-spent);
+  expect(tools().move.enabled).toBe(true);
+});
+
+it('keeps the previous movement balance for old rows with no attack order or non-attacks',()=>{
+  const {win,actor,act}=turn(5);
+  act('attack').result={success:true};
+  expect(win.combatMovementAllowance(actor)).toBe(4);
+  act('other').result={moved_before_attack:true};
+  expect(win.combatMovementAllowance(actor)).toBe(4);
+  expect(win.combatTurnPanelHtml()).toContain('<span>Förflyttning</span><b>5/18</b>');
+});
+
+it('allows the half move in several steps after attacking from rest',async()=>{
+  const {win,actor,act,tools}=turn();
   const action=act('attack','planned');
   expect(tools().attack.seal).toBe('');
-  action.status='resolved';
-  action.result={success:false};
+  const saved=await roll(win,actor,action,{mode:'ranged'});
+  expect(saved.result.moved_before_attack).toBe(false);
+  expect(win.combatMovementAllowance(actor)).toBe(9);
+  actor.movement_remaining=14;
+  expect(win.combatMovementAllowance(actor)).toBe(5);
   expect(tools().attack.seal).toBe('done');
   expect(tools().move.enabled).toBe(true);
   expect(tools().end.seal).toBe('');
@@ -75,7 +146,7 @@ it('leaves legal steps open after an attack and only then suggests ending the tu
   expect(row.move).toMatchObject({enabled:false,seal:'done'});
   expect(row.move.button).toContain('Halv förflyttning klar');
   expect(row.end.seal).toBe('end');
-  action.status='cancelled';
+  saved.status='cancelled';
   expect(tools().move).toMatchObject({enabled:true,seal:'half'});
   expect(tools().end.seal).toBe('');
 });

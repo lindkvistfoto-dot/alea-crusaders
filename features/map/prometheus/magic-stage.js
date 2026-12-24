@@ -282,7 +282,7 @@ export function magicStage({view,mode,clock,meter,onLevel,onFallback,duel,worker
       const kit=model==='evalin'?s.evalinKit?.(c):null;
       if(model==='evalin'&&!kit)continue;
       const event=model==='evalin'?duck:magic;
-      const nodes=locate(map,c,shared&&s.planning);
+      const nodes=locate(map,c,shared);
       if(!nodes)continue;
       // Only a player-projected pose with a visible light may be replaced.
       if(model==='fire'&&(!s.visibleFire?.(c.id)||
@@ -367,10 +367,14 @@ export function magicStage({view,mode,clock,meter,onLevel,onFallback,duel,worker
     p.due=0;start();schedule();
   });
   const travel=safe((id,at,duration,points,times,quick)=>{
-    const p=actors.get(id),s=view();
-    if(!p||failed||!s?.enabled||!s.motion||!p.visual.isConnected||
+    const s=view();
+    if(failed||!(s?.enabled||shared&&s?.planning)||!s.motion||
        !(duration>0)||points.length<2||at+duration<=performance.now())return;
-    if(p.model!=='fire'&&p.model!=='evalin')return;
+    // A replacement token can receive the remaining route before the
+    // post-render callback. Reconnect its pose without replaying actions.
+    if(shared&&actors.has(id)&&!actors.get(id).visual.isConnected)sync();
+    const p=actors.get(id);
+    if(!p?.visual.isConnected||p.model!=='fire'&&p.model!=='evalin')return;
     const angles=points.slice(1).map(([x,y],i)=>Math.atan2(x-points[i][0],y-points[i][1]));
     const cue=p.cue={clip:p.model==='fire'?2:'walk',travel:true,angles,times:times?.slice(),quick,start:at,end:at+duration};
     p.due=0;start();schedule();

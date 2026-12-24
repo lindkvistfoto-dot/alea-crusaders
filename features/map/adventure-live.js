@@ -14,17 +14,22 @@ export function liveTravel({now=()=>performance.now(),reduced=()=>false,motion,a
     if(!base||!track||!grid)return;
     const elapsed=now()-track.start;
     if(track.token===base.token&&track.drawn===track.cells.length)return;
+    const settled=same(base.cell,track.cells.at(-1));
+    if(elapsed>=track.duration&&settled){drop(id);return;}
     track.animation?.cancel();
     const points=track.cells.map(([q,r])=>[grid.xPitch*(q-base.cell[0]+(r-base.cell[1])/2),grid.rowPitch*(r-base.cell[1])]);
     const frames=points.map(([x,y],i)=>({transform:'translate('+x+'px,'+y+'px)',offset:track.times[i]/track.duration}));
-    const settled=same(base.cell,track.cells.at(-1));
-    if(elapsed>=track.duration&&settled){drop(id);return;}
     track.token=base.token;track.drawn=track.cells.length;
     // The opted-in step starts on receipt of the authorised cue, including
     // when it arrives between paints. Never backdate it to the input event.
     if(track.quickStart)frames[0].easing='ease-out';
     const animation=base.token.animate(frames,{duration:track.duration,easing:'linear',fill:settled?'none':'forwards'});
     track.animation=animation;
+    // Sample the correct point even if the 3D layer reads the token's
+    // transformation synchronously while binding the replacement SVG.
+    if(track.quickStart&&animation.timeline===base.token.ownerDocument?.timeline&&
+       Number.isFinite(animation.timeline?.currentTime))animation.startTime=track.start;
+    else animation.currentTime=Math.max(0,elapsed);
     // Share the original start and the segment offsets. Replacing the SVG
     // must not restart the stride or accelerate the last leg of a long path.
     if(onTravel){
@@ -32,20 +37,43 @@ export function liveTravel({now=()=>performance.now(),reduced=()=>false,motion,a
       const release=onTravel(id,track.start,track.duration,points,base.token,track.times,track.quickStart);
       track.release=typeof release==='function'?release:null;
     }
-    if(track.quickStart&&animation.timeline===base.token.ownerDocument?.timeline&&
-       Number.isFinite(animation.timeline?.currentTime))animation.startTime=track.start;
-    else animation.currentTime=Math.max(0,elapsed);
     animation.finished.then(()=>{
       if(track.animation!==animation||tracks.get(id)!==track)return;
-      track.release?.();track.release=null;
+      // With a slow read the SVG still has fill:forwards relative to the old
+      // cell. Keep its 3D anchor until the confirmed cell arrives or we drop it.
+      if(settled){track.release?.();track.release=null;tracks.delete(id);}
       const face=base.token.querySelector('[data-face]');
       if(face&&!reduced())landFigure(face);
-      if(settled)tracks.delete(id);
     },()=>{});
   }
   function drop(id){
     const t=tracks.get(id);
     t?.animation?.cancel();t?.release?.();tracks.delete(id);
+  }
+  function start(id,cells,replay){
+    const base=anchors.get(id);
+    if(!base||!grid||cells.length<2||reduced())return false;
+    let t=tracks.get(id);
+    if(replay){
+      // Only a local, committed path may start on a board that already
+      // shows its destination. Incoming cues must still match the origin.
+      if(!same(base.cell,cells.at(-1)))return false;
+      if(t)drop(id);
+      t=null;
+    }else{
+      if(t&&!same(t.cells.at(-1),cells[0])){drop(id);t=null;}
+      if(!t&&!same(base.cell,cells[0]))return false;
+    }
+    if(!t||now()>=t.start+t.duration){
+      if(t)drop(id);
+      t={start:now(),duration:0,cells:[cells[0]],times:[0],quickStart:alignToCue&&cells.length<=3};
+      tracks.set(id,t);
+    }
+    const {step}=figureTravel(cells,motion());
+    for(const cell of cells.slice(1)){
+      t.cells.push(cell);t.duration+=step;t.times.push(t.duration);
+    }
+    paint(id);return true;
   }
   return {
     render(rows,geometry){
@@ -57,23 +85,8 @@ export function liveTravel({now=()=>performance.now(),reduced=()=>false,motion,a
         else paint(id);
       }
     },
-    move(id,cells){
-      const base=anchors.get(id);
-      if(!base||!grid||cells.length<2||reduced())return false;
-      let t=tracks.get(id);
-      if(t&&!same(t.cells.at(-1),cells[0])){drop(id);t=null;}
-      if(!t&&!same(base.cell,cells[0]))return false;
-      if(!t||now()>=t.start+t.duration){
-        if(t)drop(id);
-        t={start:now(),duration:0,cells:[cells[0]],times:[0],quickStart:alignToCue&&cells.length<=3};
-        tracks.set(id,t);
-      }
-      const {step}=figureTravel(cells,motion());
-      for(const cell of cells.slice(1)){
-        t.cells.push(cell);t.duration+=step;t.times.push(t.duration);
-      }
-      paint(id);return true;
-    },
+    move:(id,cells)=>start(id,cells,false),
+    replay:(id,cells)=>start(id,cells,true),
     clear(){for(const id of tracks.keys())drop(id);anchors.clear();}
   };
 }

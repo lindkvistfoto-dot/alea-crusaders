@@ -5,7 +5,7 @@ import {createMeleeDecision} from '../features/map/melee-decision.js';
 
 const [id,campaign,hero,target,attack,parry,user]=Array.from({length:7},()=>crypto.randomUUID());
 const open={resolution_id:crypto.randomUUID(),success:true,attack_mode:'melee',outcome:'success',
-  hit_resolved:false,awaiting_parry:true,roll:8};
+  hit_resolved:false,awaiting_parry:true,roll:8,moved_before_attack:true};
 const erf={item_key:'test',item_group:'skills',amount:1};
 const damage={kp_before:8,kp_after:4,net_damage:4,defeated:false};
 const reaction={success:false,roll:18};
@@ -61,7 +61,8 @@ it('persists each GM decision atomically and rejects stale or duplicate resoluti
   await expect(save({...close,damage:{...damage,kp_before:7}})).rejects.toThrow(/KP/);
   await expect(save(close,'fail')).rejects.toThrow(/check constraint/);
   expect(await state()).toEqual({kp:8,logs:1,awards:1});
-  expect(await save(close)).toMatchObject({current_kp:4,result:{roll:8,parry_decision:'failed'}});
+  expect(await save({...close,moved_before_attack:false})).toMatchObject({
+    current_kp:4,result:{roll:8,parry_decision:'failed',moved_before_attack:true}});
   await expect(save(close)).rejects.toThrow();
   expect(await state()).toEqual({kp:4,logs:3,awards:1});
   await db.exec("update combat_actions set status='planned' where action_type='attack';delete from combat_actions where action_type='parry'");

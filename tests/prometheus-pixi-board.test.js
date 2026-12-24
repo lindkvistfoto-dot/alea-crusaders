@@ -226,6 +226,24 @@ it('projects a dragged route in map coordinates and records a busy queue without
   board.stop();
 });
 
+it('keeps the submitted picture when a route preview changes anchors, but rejects an unrelated move',async()=>{
+  const {s,board,frame,scene,visuals,replace,a}=fixture();
+  board.sync(s);await flush();frame();
+  s.enabled=false;s.planning=true;
+  replace();visuals.a.dataset.x=80;
+  board.sync(s);
+  expect(visuals.a.style.opacity).toBe('0');
+  frame(30);
+  expect(scene.draw.mock.lastCall[0].find(p=>p.id==='a').x).toBe(80);
+  s.planning=false;s.enabled=true;
+  replace();board.sync(s);
+  expect(visuals.a.style.opacity).toBe('0');
+  a.q=4;s.enabled=false;s.planning=true;
+  replace();board.sync(s);
+  expect(visuals.a.style.opacity).toBe('.85');
+  board.stop();
+});
+
 it('keeps scheduled frames when another RAF callback redraws first for 1.87 seconds',async()=>{
   const {s,board,scene}=fixture();
   // Browsers take a snapshot of callback handles at the start of a frame.

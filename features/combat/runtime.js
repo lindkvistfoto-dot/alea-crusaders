@@ -2157,11 +2157,18 @@ function combatHitLocationCameraHtml(hitLocation){
 function combatAttackResultHtml(action){
  if(!action||action.action_type!=='attack'||!action.result?.outcome)return '';
  const result=action.result,outcome=result.outcome,full=result.full_damage===true,meta=combatOutcomeMeta(outcome),hasHit=!!result.hit_location?.label;
+ // Show the recorded decision, without guessing who made it or revealing
+ // hidden equipment. A rolled defense already has its own result below.
+ const defense=result.hit_resolved&&!result.parry&&!result.awaiting_parry&&(
+  result.parry_decision==='declined'?'Parering avstådd':
+  result.parry_decision==='unavailable'?'Parering ej möjlig':
+  result.parry_decision==='not_applicable'&&result.attack_mode==='ranged'?'Avstånd · ingen parering':'');
  return '<div class="combat-attack-result '+escAttr(outcome)+(hasHit?' has-hit-camera':'')+'">'+
   '<div class="combat-attack-result-main">'+
    '<div class="combat-attack-result-heading"><span>Attackslag</span><b><i class="combat-result-icon" aria-hidden="true">'+meta.icon+'</i>'+escAttr(meta.label)+'</b></div>'+
    '<div class="combat-attack-result-rolls"><span>T20 <b>'+result.roll+'</b> mot FV <b>'+result.fv+'</b></span>'+
     (result.confirmation_roll!=null?'<span>Kontrollslag <b>'+result.confirmation_roll+'</b></span>':'')+
+    (defense?'<span>'+defense+'</span>':'')+
    '</div>'+
    (full?'<div class="combat-attack-badges"><strong>FULL SKADA</strong>'+
     (outcome==='perfect'&&(result.damage?.armor_ignored===true||result.awaiting_parry===true)
@@ -2511,6 +2518,9 @@ function combatShowConfirmedMiss(fight,actor,target,action,saved){
 
 async function combatResolveAttackAction(actor,target,action,weapon,attackMode='melee'){
  const fight=activeCombat;
+ // Capture the order at the roll. A planned attack can still be cancelled,
+ // and a later move must not make an attack from rest cost half a move.
+ const movedBeforeAttack=actor.movement_remaining!=null&&Number(actor.movement_remaining)<Number(actor.movement_max);
  const fv=combatAttackFv(weapon,actor);
  if(fv==null)throw new Error((weapon?.name||'Vapnet')+' saknar ett giltigt FV.');
  const label=(weapon?.name||'Vapen')+' · '+actor.name_snapshot+' → '+target.name_snapshot;
@@ -2534,6 +2544,7 @@ async function combatResolveAttackAction(actor,target,action,weapon,attackMode='
  const outcome=rolled.outcome,success=rolled.success,fullDamage=outcome==='special'||outcome==='perfect';
  const result={
   resolution_id:crypto.randomUUID(),
+  moved_before_attack:movedBeforeAttack,
   success,outcome,roll:rolled.roll,confirmation_roll:rolled.confirmation_roll,fv,
   weapon_key:combatWeaponKey(weapon),weapon_name:weapon?.name||'Vapen',
   weapon_class:combatWeaponCategory(weapon)||null,attack_mode:attackMode,
@@ -3966,7 +3977,9 @@ function combatIsMovementPlanning(combatant){
 function combatCanPlanMovement(combatant){
  if(globalThis.aleaCombatFeedback?.locked||combatMissPending(combatant))return false;
  if(globalThis.aleaPlayerTurns?.resolvingDefense?.())return false;
- return !!combatant&&(combatCanManage()||globalThis.aleaPlayerTurns?.can(combatant))&&combatIsActiveTurn(combatant)&&activeCombat?.status==='active'&&activeCombat?.phase==='movement'&&!combatCannotMove(combatant)&&combatMovementBudget(combatant)>0
+ return !!combatant&&(combatCanManage()||globalThis.aleaPlayerTurns?.can(combatant))&&combatIsActiveTurn(combatant)&&
+  activeCombat?.status==='active'&&activeCombat?.phase==='movement'&&!combatCannotMove(combatant)&&combatMovementBudget(combatant)>0&&
+  combatMovementAllowance(combatant)>0
 }
 function combatMovementOccupied(combatant,q,r,facing=combatFootprintFacing(combatant)){
  const proposal={...combatant,q,r,state:{...(combatant?.state||{}),footprint:{shape:combatFootprintShape(combatant),facing}}};
@@ -4119,11 +4132,15 @@ function combatTokenClick(event,combatantId){
 function combatMovementHasUsedMoreThanHalf(combatant){
  return combatMovementSpent(combatant)>combatHalfMoveLimit(combatant)
 }
+function combatAttackSpentHalfMove(action){
+ return action?.action_type==='attack'&&action.status==='resolved'&&action.result?.moved_before_attack===true
+}
 function combatMovementAllowance(combatant){
- const remaining=combatMovementBudget(combatant);
  if(!combatant)return 0;
- if(combatMovementHasUsedMoreThanHalf(combatant))return remaining;
  const action=combatChosenAction(combatant);
+ if(combatAttackSpentHalfMove(action))return 0;
+ const remaining=combatMovementBudget(combatant);
+ if(combatMovementHasUsedMoreThanHalf(combatant))return remaining;
  if(!action)return remaining;
  const def=combatActionDefinition(action);
  if(def?.key==='move_full')return remaining;
@@ -5568,11 +5585,17 @@ function combatComputeAttackTargets(){
  });
  return out
 }
-function combatMovementBudget(combatant){
+// With no action, return the stored balance used by the movement RPC.
+// For turn displays, a move followed by an attack costs
+// at least half the movement. A miss or parry still spends that attack.
+function combatMovementBudget(combatant,action){
  if(!combatant)return 0;
  const remaining=combatNumber(combatant.movement_remaining,null);
  const maximum=combatNumber(combatant.movement_max,0);
- return Math.max(0,remaining==null?maximum:remaining)
+ const balance=Math.max(0,remaining==null?maximum:remaining);
+ if(combatAttackSpentHalfMove(action))
+  return Math.min(balance,maximum-combatHalfMoveLimit(combatant));
+ return balance
 }
 function combatMovementMaximum(combatant){
  return Math.max(0,combatNumber(combatant?.movement_max,0))
@@ -5614,10 +5637,14 @@ function combatReachableHexes(combatant){
  while(frontier.length){
   frontier.sort((a,b)=>a.cost-b.cost);
   const current=frontier.shift();
-  if(current.cost!==distances.get(current.key))continue;
+  if(current.cost!==distances.get(current.key)||current.cost>=budget)continue;
   const [q,r]=current.key.split(',').map(Number);
   for(const [nq,nr] of combatHexNeighbors(q,r)){
    const key=nq+','+nr,cell=cellByKey.get(key);
+   // Every step costs at least one. Skip expensive footprint and wall tests
+   // when even an unobstructed step cannot improve the recorded path.
+   const known=distances.get(key);
+   if(known!=null&&known<=current.cost+1)continue;
    if(!cell||!combatFootprintCanStand(combatant,nq,nr,undefined,cellByKey,flight.ignore_terrain))continue;
    const footprint=combatFootprintCells(combatant,nq,nr);
    // Each occupied hex crosses an edge, including the ones away from the anchor.
@@ -5626,7 +5653,6 @@ function combatReachableHexes(combatant){
    const stepCost=flight.ignore_terrain?1:footprint.some(c=>cellByKey.get(combatFootprintKey(c))?.movement_mode==='difficult')?2:1;
    const nextCost=current.cost+stepCost;
    if(nextCost>budget)continue;
-   const known=distances.get(key);
    if(known==null||nextCost<known){
     distances.set(key,nextCost);
     if(!footprint.some(c=>cellByKey.get(combatFootprintKey(c)).movement_mode==='blocked'))out.set(key,nextCost);
@@ -5638,8 +5664,10 @@ function combatReachableHexes(combatant){
  }
  return out
 }
-function combatMovementHexPath(combatant,q,r){
- const reachable=combatReachableHexes(combatant),start=(Number(combatant.q)||0)+','+(Number(combatant.r)||0);
+// The preview already computed all paths in this render. Confirmation and
+// incoming commands always use a fresh search on the current board.
+function combatMovementHexPath(combatant,q,r,reachable=combatReachableHexes(combatant)){
+ const start=(Number(combatant.q)||0)+','+(Number(combatant.r)||0);
  const goal=Number(q)+','+Number(r);
  if(!reachable.has(goal)||goal===start)return null;
  if(reachable.routes)return reachable.routes.get(goal)||null;
@@ -6123,7 +6151,7 @@ function renderCombatMap(){
  // YELLOW BRICK ROAD: highlight the exact costed path used for movement commit.
  const previewRoute=planningActor&&combatMovementPlan&&previewKey!==originKey
   ?(globalThis.aleaPlayerTurns?.shortRoutes?{path:combatMovementPlan.shortPath||[]}
-    :combatMovementHexPath(planningActor,combatMovementPlan.q,combatMovementPlan.r)):null;
+    :combatMovementHexPath(planningActor,combatMovementPlan.q,combatMovementPlan.r,reachable)):null;
  const roadKeys=new Set((previewRoute?.path||[]).map(step=>step.q+','+step.r));
  const attackTargets=combatCurrentAttackTargets();
  const areaMode=combatAreaPlacementActive&&combatCanManage();
@@ -6603,14 +6631,14 @@ function combatantCard(c,index=0,initiativeDisplay=null){
  const selected=combatSelectedTargetId===c.id?' selected':'',turn=!initiativeDisplay&&combatIsActiveTurn(c)?' active-turn':'',attack=combatCurrentAttackTargets().has(String(c.id))?' attack-target':'';
  const defeated=c.status==='dead',kp=(c.current_kp==null?'—':c.current_kp)+(c.max_kp==null?'':'/'+c.max_kp);
  const psy=(c.current_psy==null?'—':c.current_psy)+(c.max_psy==null?'':'/'+c.max_psy);
- const remaining=combatMovementBudget(c),maximum=combatMovementMaximum(c);
+ const primary=combatChosenAction(c),spellData=primary?.source_data;
+ const remaining=combatMovementBudget(c,primary),maximum=combatMovementMaximum(c);
  const initiative=initiativeDisplay||c.state;
  const rank=combatNumber(initiative?.initiative_rank,null),total=combatNumber(initiative?.initiative_total,null),die=combatNumber(initiative?.initiative_roll,null),smi=combatNumber(initiative?.smi,null);
  const order=rank!=null&&c.visible_to_players!==false?rank:'—';
  const initiativeLabel=c.visible_to_players===false?'Dold · ingen tur':'Nästa initiativ';
  const roleLabel=c.source_type==='character'?'Spelare':c.source_type==='npc'?'SLP':c.source_type==='monster'?'Monster':'Fiende';
- const plannedSpell=combatChosenAction(c),spellData=plannedSpell?.source_data;
- const spellNote=plannedSpell?.status==='planned'&&spellData?.casting_spell===true?
+ const spellNote=primary?.status==='planned'&&spellData?.casting_spell===true?
   (Number(activeCombat?.round_number)<Number(spellData.ready_round)?
    'Förbereder '+(spellData.spell_name||'magi')+' · mål i SR '+spellData.ready_round:
    (spellData.spell_name||'Magi')+' klar · mål väljs på egen tur'):'';
@@ -6853,7 +6881,7 @@ function combatantDetailsPopupHtml(){
     '<div class="combat-detail-stat-grid">'+
       ((combatPublicVitals(c)||combatCanManage())?stat('Kroppspoäng',amount(c.current_kp,c.max_kp))+
        stat('Psykisk kraft',amount(c.current_psy,c.max_psy)):'')+
-      stat('Förflyttning',combatMovementBudget(c)+' / '+combatMovementMaximum(c))+
+      stat('Förflyttning',combatMovementBudget(c,combatChosenAction(c))+' / '+combatMovementMaximum(c))+
       stat('Initiativ',init==null?'—':'#'+(c.state?.initiative_rank??'—')+' · '+init)+
       stat('Position','Hex '+c.q+', '+c.r)+
       stat('Stridsrunda',activeCombat?.round_number||1)+
@@ -7914,12 +7942,11 @@ function combatTurnPanelHtml(){
  const canMagic=canOtherAction&&(casting||prepared||combatHasTurnMagic(actor));
  const canEnd=!defeated&&combatCanEndTurn(actor);
  const moveTitle=planning?((Number(combatMovementPlan?.cost)||0)>0?'Lås förflyttning':'Avbryt förflyttning'):'Planera förflyttning';
- const maximum=combatMovementMaximum(actor),remaining=combatMovementBudget(actor),spent=Math.max(0,maximum-remaining);
- // The meter shows raw movement. The map can stop at half after an action,
- // while an automatic move_full row can exist before the last step.
- const allowance=combatMovementAllowance(actor),half=combatHalfMoveLimit(actor);
- const canMove=!defeated&&!waiting&&combatCanPlanMovement(actor)&&(planning||allowance>0);
- const moveDone=spent>0&&(remaining===0||(resolved&&allowance===0));
+ const maximum=combatMovementMaximum(actor),remaining=combatMovementBudget(actor,action),spent=Math.max(0,maximum-remaining);
+ // An automatic move_full row can exist before the last step.
+ const half=combatHalfMoveLimit(actor);
+ const canMove=!defeated&&!waiting&&combatCanPlanMovement(actor);
+ const moveDone=spent>0&&(remaining===0||(resolved&&combatMovementAllowance(actor)===0));
  const moveSeal=moveDone?'done':half>0&&spent>=half?'half':'';
  const moveNote=moveDone?(remaining===0?'Hel förflyttning klar':'Halv förflyttning klar · inga fler steg kvar'):
   moveSeal==='half'?'Halv förflyttning klar':'';
