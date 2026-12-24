@@ -5,6 +5,7 @@ import {kitsForActor} from './prometheus/events.js';
 import {evalinKit} from './prometheus/evalin-events.js';
 import {figureSettings} from './prometheus/settings.js';
 import {prometheus} from './prometheus/controller.js';
+import {coinArt} from './prometheus/coin.js';
 import {visualHand} from '../combat/weapon-motion-dev.js';
 import {createRoundTransition} from './round-transition.js';
 import {createMeleeDecision} from './melee-decision.js';
@@ -679,12 +680,17 @@ export async function enterEmbeddedEncounter(){
           evalinKit:c=>evalinKit(combatAttackProfile(c),combatAvailableWeapons(c),combatWeaponKey),
           visibleFire:id=>fire.some(light=>light.id==='summon:'+id),
           defeatedArt:typeof combatDefeatedArtUrl==='string'?combatDefeatedArtUrl:null,
+          defeatedImage:typeof combatDefeatedImage!=='undefined'?combatDefeatedImage:null,
           glow:context.glow,root:document.getElementById('combatBody'),motion:context.motion!==0&&!reduced(),
           enabled:presented&&!combatMovementPlan,planning:presented&&!!combatMovementPlan,
           suspended:context.presented&&document.hidden};
       },
       kitsFor:actor=>kitsForActor(actor,combatAttackProfile,combatFootprintCells,visualHand,combatWeaponKey)
     });
+    // The encounter iframe can still be hidden during the first board read.
+    // Its host knows the layout even then, including with reduced motion.
+    const desktop=window.parent.matchMedia?.('(min-width:1024px)')||matchMedia('(min-width:1024px)');
+    Object.defineProperty(window.aleaPrometheus,'coinArt',{get:()=>desktop.matches?coinArt:null});
     let playing,lastRound;
     window.aleaElementals={
       firstTurns,

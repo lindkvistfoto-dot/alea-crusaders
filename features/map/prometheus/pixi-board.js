@@ -1,9 +1,9 @@
 import {secondCamera} from './second-camera.js';
 import {cameraTransition} from './camera-transition.js';
 import {hasRoom} from './room-stage.js';
-import {stageFacing} from './stage-facing.js';
+import {guardContact,stageFacing} from './stage-facing.js';
 import {filmGround} from './pixi-environment.js';
-import {astrid,heroine,foe,grave,cells,weak,shortSword,resolvedPair} from './events.js';
+import {astrid,heroine,foe,grave,guard,cells,weak,shortSword,resolvedPair} from './events.js';
 import {sessionKey,modelOf} from './magic-events.js';
 import {presets,validMode} from './quality.js';
 import {SPEED} from './life.js';
@@ -80,8 +80,22 @@ export function viewport(items,profile,limit=Infinity){
     w:Math.max(1,Math.round(width*scale)),h:Math.max(1,Math.round(height*scale))};
 }
 
+function onBoard(s,b){
+  const map=mapOf(s);
+  if(!map?.isConnected)return false;
+  const visual=groundVisual(map,b.id,false,b.status==='dead');
+  return visual?.isConnected&&(!s.cameraVisible||s.cameraVisible({id:b.id,visual,x:+visual.dataset.x,y:+visual.dataset.y}));
+}
+export function visibleDefeat(s,cue){
+  return cue.kind!=='down'||!s.cameraVisible||onBoard(s,cue.incoming?cue.a:cue.b);
+}
 function permitted(s,cue){
   if(!s.enabled||s.planning)return false;
+  if(cue.solo){
+    const b=s.actors.find(x=>x.id===cue.victim);
+    return s.fight.round_number===cue.round&&s.fight.active_actor_id===cue.turn&&
+      guard(b)&&b.status==='dead'&&b.current_kp===0&&b.q===cue.q&&b.r===cue.r&&onBoard(s,b);
+  }
   if(cue.kind==='rise'){
     const b=s.actors.find(x=>x.id===cue.b.id);
     return s.viewer===cue.viewer&&s.fight.id===cue.fight&&s.fight.round_number===cue.round&&
@@ -94,7 +108,8 @@ function permitted(s,cue){
     r.target_combatant_id===old.target_combatant_id&&r.result?.resolution_id===old.result.resolution_id&&
     r.result.weapon_key===old.result.weapon_key);
   const current=row&&resolvedPair(row,s.actors,s.actions);
-  return current?.incoming===cue.incoming&&current.cells===cue.cells&&current.kind===cue.kind&&current.defense===cue.defense;
+  return current?.incoming===cue.incoming&&current.cells===cue.cells&&current.kind===cue.kind&&
+    current.defense===cue.defense&&visibleDefeat(s,current);
 }
 
 // When Astrid is out of sight the enemy can still be rendered from its
@@ -125,9 +140,10 @@ function cast(s,map,kitsFor,magic,now,cue){
     const heroKit=a&&!(active&&duel)&&resolve(enemy);
     const kit=active?cue.kit:heroKit||enemyKit(enemy);
     if(!kit)continue;
-    const pose={kit,life,angle:a?facing(b,a):0,kind:active?cue.kind:'miss',
+    const pose={kit,life,angle:active&&cue.solo?cue.bearing:a?facing(b,a):0,kind:active?cue.kind:'miss',
       t:active?cue.t:0,defense:active?cue.defense:null,weak:weak(enemy),
-      incoming:active&&cue.incoming,target:active&&!!duel&&!cue.incoming,beat:cue?.beat};
+      incoming:active&&cue.incoming,target:active&&!!(duel||cue.solo)&&!cue.incoming,beat:cue?.beat};
+    if(active&&cue.solo)pose.hitZone=cue.hitZone;
     if(active&&duel&&!cue.incoming&&b.model==='guard'){
       const lean=.12*Math.sin(Math.PI*Math.min(1,cue.t/2.7))**2*b.r;
       pose.dx=lean*Math.sin(pose.angle);pose.dy=lean*Math.cos(pose.angle);
@@ -195,11 +211,13 @@ function projection(magic,meter){
   // A full combat refresh still replaces the entire SVG. Move
   // the last submitted canvas to matching, authorised tokens synchronously.
   // Never reuse a picture across a change of room, actor, kit or unlinked cell.
-  function rebind(items,map,scene,room){
+  function rebind(items,map,scene,room,cue,effects){
     function discard(reason){meter.release?.(reason);clear();return false;}
     if(picture&&picture.rect.room!==room)return discard('room');
+    // Transfer the last submitted fall, never a later unsent pose. A new
+    // cue or revoked victim must immediately retire the old picture.
+    if(drop&&drop.id!==cue?.id)return discard('drop');
     if(!changed(items,map))return;
-    if(drop)return discard('drop');
     // A reinforcement or a model finishing its load does not invalidate
     // the already drawn subset. Every old subject must still match.
     if(!picture||picture.items.length>items.length)return discard('roster');
@@ -216,7 +234,7 @@ function projection(magic,meter){
         preview:p.preview,column:p.column,row:p.row,moving:p.moving||old.x!==p.x||old.y!==p.y});
     }
     clear(true);
-    show(next,map,rect,scene,null,null,true);
+    show(next,map,rect,scene,cue,effects,true);
     return true;
   }
   function show(items,map,rect,scene,cue,effects,reused=false){
@@ -286,6 +304,7 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
     return end;
   }
   const loaded=new Map();
+  let guards=new Map();
   function cancel(){
     cancelAnimationFrame(request);clearTimeout(timer);request=timer=null;
   }
@@ -306,7 +325,7 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
   function stop(){
     if(measuredMap)meter.interrupt?.(document.hidden?'hidden':'scene');
     measuredMap=null;
-    hide();loaded.clear();orient.reset();
+    hide();loaded.clear();guards.clear();orient.reset();
     pending?.abort();pending=null;scope=null;
     const old=scene;scene=null;
     if(old)meter.sceneEvent?.('stop');
@@ -450,11 +469,11 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
     }catch(error){retry(error);}
   }
   function rebind(items,map,room){
-    const kept=layer.rebind(items,map,scene,room);
+    const kept=layer.rebind(items,map,scene,room,cue,effects);
     if(kept!==undefined)meter.sceneEvent?.(kept?'rebind':'flat');
   }
   function travel(id,token,start,points){
-    if(cue&&(cue.a.id===id||cue.b.id===id))cue=null;
+    if(cue&&(cue.a.id===id||cue.b.id===id||cue.source===id))cue=null;
     if(points?.length>1)paths.set(token,{start,from:points[0],to:points.at(-1)});
   }
   function sync(s){
@@ -462,7 +481,8 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
     if(suspend(s))return true;
     if(!available(s)){stop();return false;}
     const room=s.room?.();
-    if(!hasRoom(room)&&!s.actors.some(c=>astrid(c)||foe(c)&&c.status==='active'||modelOf(c,s.fight.round_number))){
+    const lastGuard=c=>guard(c)&&c.status==='dead'&&(cue?.solo&&cue.victim===c.id||guards.get(c.id)===c.q+','+c.r);
+    if(!hasRoom(room)&&!s.actors.some(c=>astrid(c)||foe(c)&&c.status==='active'||modelOf(c,s.fight.round_number)||lastGuard(c))){
       stop();return false;
     }
     if(scope!==sessionKey(s))stop();
@@ -483,6 +503,8 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
     return !!scene&&loaded.get(a.id)==='astrid'&&loaded.get(b.id)===(grave(b)?'grave':'guard');
   }
   function attack(s,next,kit){
+    // A delayed action row must not replay a previously observed death.
+    if(next.kind==='down'&&guards.get(next.victim)==='dead')return false;
     if(scope!==sessionKey(s)||!has(next.a,next.b)||!tokens(s.root,next.a,next.b)||!permitted(s,next))return false;
     meter.sceneEvent?.('duel');
     const beat=next.incoming||next.kind==='parry'||next.kind==='down'?1.30:1.343;
@@ -491,11 +513,48 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
     paused=false;due=0;schedule();
     return true;
   }
+  // Only confirmed, visible active -> dead transitions are new. Redraw,
+  // discovery, joining a fight and turning animation back on only seed it.
+  // A solo fall borrows the guard already on stage, not a second renderer.
+  function fall(s){
+    if(!s?.enabled||!s.motion||document.hidden||scope!==sessionKey(s)||
+       globalThis.matchMedia?.('(min-width:1024px)')?.matches===false)return guards.clear();
+    const next=new Map();
+    let b;
+    for(const actor of s.actors){
+      if(!guard(actor)||!onBoard(s,actor))continue;
+      const cell=actor.q+','+actor.r;
+      if(actor.status==='dead'&&actor.current_kp===0&&guards.get(actor.id)===cell)b??=actor;
+      next.set(actor.id,actor.status==='active'?cell:'dead');
+    }
+    guards=next;
+    if(!b||cue||!scene||loaded.get(b.id)!=='guard')return;
+    const hero=s.actors.find(astrid);
+    const kit=hero&&kitsFor(hero)(b)||enemyKit(b);
+    if(!kit)return;
+    const now=performance.now(),beat=1.30;
+    const source=magic.idleActors(s,now).find(p=>p.id===s.fight.active_actor_id&&
+      p.cue?.rowId&&p.cue.target===b.id&&p.cue.source===p.id&&
+      (!s.cameraVisible||s.cameraVisible({...p,x:+p.visual.dataset.x,y:+p.visual.dataset.y})));
+    const action=source&&s.actions.find(row=>row.id===source.cue.rowId&&row.player_visible===true&&
+      row.target_combatant_id===b.id&&row.combatant_id===source.id&&row.status==='resolved');
+    const offset=source&&guardContact(source);
+    const hit=offset>0?Math.max(now,source.cue.start+offset):now;
+    // Spell bearings can already be neutral when the target is no longer
+    // alive. Both visible anchors still have their confirmed coordinates.
+    const from=source?.visual.dataset,to=groundVisual(mapOf(s),b.id,false,true).dataset;
+    cue={solo:true,a:b,b,victim:b.id,kind:'down',id:'scene-'+(++number),kit,
+      source:source?.id,bearing:from?Math.atan2(from.x-to.x,from.y-to.y):0,
+      hitZone:action?.result?.hit_location?.key,
+      turn:s.fight.active_actor_id,round:s.fight.round_number,q:b.q,r:b.r,
+      beat,t:0,start:hit-beat*1000/SPEED};
+    paused=false;due=0;schedule();
+  }
   function emerge(s,next){
     if(!permitted(s,next)||!sync(s)||!tokens(s.root,next.b,next.b))return false;
     cue={...next,kit:'solo-grave',id:'scene-'+(++number),start:performance.now(),t:0};
     return true;
   }
-  return {stop,hide,sync,travel,attack,emerge,has,configure,get active(){return !!profile&&!failed;},get failed(){return failed;},
+  return {stop,hide,sync,travel,attack,fall,emerge,has,configure,get active(){return !!profile&&!failed;},get failed(){return failed;},
     stats:()=>profile?{backend:scene?.name,actors:layer.count(),width,frames,fps:profile.fps,failed}:null};
 }

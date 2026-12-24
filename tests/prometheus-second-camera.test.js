@@ -241,3 +241,66 @@ describe('The world behind Camera 2',()=>{
     camera.stop();
   });
 });
+
+describe('ARCANE medallion hand-off',()=>{
+  it.each(['duel','shared','alone'])('follows the same visible victim beyond the last body pose (%s)',async mode=>{
+    const {state,scene,actors,camera,feed}=setup();
+    const [a,b]=actors;
+    state.defeatedImage={naturalWidth:1254};
+    const cue={id:'defeat',kind:'down',victim:'b',solo:mode!=='duel',
+      source:mode==='shared'?a.id:undefined,
+      row:mode==='duel'?{id:'one',combatant_id:a.id,target_combatant_id:b.id}:undefined};
+    Object.assign(b,{kind:'down',target:true,t:1.3,beat:1.3});
+    camera.update(state,actors,cue,0);await Promise.resolve();
+    for(const t of [2.4,3.55,3.96,4.87]){
+      b.t=t;b.shown=t<3.96;
+      camera.update(state,actors,cue,t*1000/1.65);
+      const [cast,rect]=scene.draw.mock.lastCall;
+      expect(cast.slice(0,rect.principals).map(p=>p.id)).toEqual(mode==='alone'?['b']:['a','b']);
+      expect(rect.coin.image).toBe(state.defeatedImage);
+      expect(rect.coin.t).toBe(t);
+      if(t<2.97)expect(rect.coin.pose).toBeNull();
+      else if(t<3.96)expect(rect.coin.pose.height).toBeGreaterThan(0);
+      else{
+        expect(rect.coin.pose.height).toBe(0);
+        expect(rect.cx).toBe(b.x);
+        expect(rect.cy).toBe(b.y);
+      }
+    }
+    expect(feed.append).toHaveBeenCalledOnce();
+    state.cameraVisible=p=>p!==b;
+    camera.recheck(state,actors);
+    expect(scene.canvas.parentNode).toBeNull();
+    camera.stop();
+  });
+
+  it('never promotes an invisible body, an unconfirmed target or a stale seal',()=>{
+    const {state,actors}=setup(),[a,b]=actors;
+    const cue={kind:'down',victim:'b'};
+    Object.assign(b,{shown:false,kind:'down',target:true,t:4.1});
+    expect(cameraSubjects(actors,state,cue)).toEqual([a]);
+    state.defeatedImage={naturalWidth:1254};
+    expect(cameraSubjects(actors,state)).toEqual([a]);
+    expect(cameraSubjects(actors,state,{...cue,victim:'c'})).toEqual([a]);
+    b.t=3.8;
+    expect(cameraSubjects(actors,state,cue)).toEqual([a]);
+    b.t=5.28;
+    expect(cameraSubjects(actors,state,cue)).toEqual([a]);
+  });
+
+  it('keeps the previous framing without loaded artwork, and never shows the coin on inspection',async()=>{
+    const {state,scene,actors,camera,section}=setup();
+    const [a,b]=actors;
+    Object.assign(b,{kind:'down',target:true,t:3.75,beat:1.3});
+    const cue={kind:'down',victim:'b'};
+    camera.update(state,actors,cue,0);await Promise.resolve();
+    camera.update(state,actors,cue,50);
+    expect(scene.draw.mock.lastCall[1].coin).toBeUndefined();
+    expect(scene.draw.mock.lastCall[1].cx).toBeLessThan(b.x);
+    state.defeatedImage={naturalWidth:1254};
+    Object.assign(section.dataset,{view:'hit',victim:'b',zone:'head'});
+    camera.update(state,actors,cue,100);
+    expect(scene.draw.mock.lastCall[1].coin).toBeUndefined();
+    camera.stop();
+  });
+});

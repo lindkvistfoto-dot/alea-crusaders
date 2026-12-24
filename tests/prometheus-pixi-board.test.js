@@ -53,7 +53,7 @@ function fixture(createScene){
     return board.attack(s,read(s),'right-dual');
   }
   function frame(ms=0){const fn=tick;tick=null;fn(performance.now()+ms);}
-  return {s,a,b,map,land,meter,visuals,board,frame,scene,open,clock,resume,onFallback,attack,replace};
+  return {s,a,b,map,land,meter,visuals,board,frame,scene,open,clock,resume,onFallback,attack,replace,magic};
 }
 
 it('keeps the previous token until a frame is submitted, restores opacity and never changes hit tests',async()=>{
@@ -191,12 +191,13 @@ it('respects disabled motion and both profile and device limits on large maps',(
   }
 });
 
-it.each([false,true])('keeps both actors on the scene through the fall, replaces the SVG and lands once, incoming=%s',async incoming=>{
-  const {s,a,b,board,frame,scene,replace,clock,meter,land,visuals,map}=fixture();
+async function defeat(incoming){
+  const setup=fixture();
+  const {s,a,b,board,frame,replace}=setup;
   const source=incoming?b:a,target=incoming?a:b;
   s.fight.active_actor_id=source.id;
   const read=observer();read(s);
-  board.sync(s);await flush();frame();
+  board.sync(s);board.fall(s);await flush();frame();
   const kp=target.current_kp;
   target.current_kp=0;target.status='dead';
   s.actions=[{id:'one',combat_id:'f',round_number:1,action_type:'attack',player_visible:true,
@@ -205,7 +206,13 @@ it.each([false,true])('keeps both actors on the scene through the fall, replaces
       attack_mode:'melee',success:true,outcome:'success',parry_decision:'unavailable',awaiting_parry:false,
       hit_resolved:true,damage:{kp_before:kp,kp_after:0,defeated:true,net_damage:kp}}}];
   replace();board.sync(s);
-  expect(board.attack(s,read(s),'right-dual')).toBe(true);
+  return {...setup,target,cue:read(s)};
+}
+
+it.each([false,true])('keeps both actors on the scene through the fall, replaces the SVG and lands once, incoming=%s',async incoming=>{
+  const {s,cue,target,board,frame,scene,replace,clock,meter,land,visuals,map}=await defeat(incoming);
+  expect(board.attack(s,cue,'right-dual')).toBe(true);
+  board.fall(s);
   frame(810);
   expect(clock.contact).toHaveBeenCalledOnce();
   const items=scene.draw.mock.lastCall[0];
@@ -217,6 +224,16 @@ it.each([false,true])('keeps both actors on the scene through the fall, replaces
   replace();board.sync(s);frame(1840);
   expect(land).not.toHaveBeenCalled();
   expect(map.children.filter(c=>c.dataset.prometheusCoin)).toHaveLength(1);
+  const transform=map.children.find(c=>c.dataset.prometheusCoin).getAttribute('transform');
+  meter.sceneEvent=vi.fn();
+  replace();board.sync(s);
+  expect(meter.sceneEvent).toHaveBeenCalledWith('rebind');
+  scene.draw.mockReturnValueOnce(null);
+  frame(2100);
+  expect(map.children.some(c=>c.children.includes(scene.canvas))).toBe(true);
+  expect(map.children.find(c=>c.dataset.prometheusCoin).getAttribute('transform')).toBe(transform);
+  expect(visuals[target.id].style.opacity).toBe('0');
+  expect(land).not.toHaveBeenCalled();
   frame(2440);frame(2580);
   expect(visuals[target.id].style.opacity).toBe('1');
   expect(land).toHaveBeenCalledOnce();
@@ -226,6 +243,125 @@ it.each([false,true])('keeps both actors on the scene through the fall, replaces
   expect(visuals[target.id].style.opacity).toBe('.85');
   board.stop();
 });
+
+it.each([false,true])('checks discovery before a duel and while waiting on GPU, incoming=%s',async incoming=>{
+  const {s,cue,target,board,frame,scene,land,map}=await defeat(incoming);
+  s.cameraVisible=p=>p.id!==target.id;
+  expect(board.attack(s,cue,'right-dual')).toBe(false);
+  s.cameraVisible=()=>true;
+  expect(board.attack(s,cue,'right-dual')).toBe(true);
+  frame(2010);
+  expect(map.children.some(c=>c.dataset.prometheusCoin)).toBe(true);
+  scene.canDraw=()=>false;
+  s.cameraVisible=p=>p.id!==target.id;
+  frame(2100);
+  expect(map.children.some(c=>c.dataset.prometheusCoin)).toBe(false);
+  scene.canDraw=()=>true;
+  s.cameraVisible=()=>true;
+  board.sync(s);frame(2480);
+  expect(land).not.toHaveBeenCalled();
+  board.stop();
+});
+
+it.each([
+  ['Evalin Hugger','evalin',1,1560,1560*1.21/2.58],
+  ['Evalin Hugger','evalin',42,1560,1560*1.33/2.58],
+  ['Lyra Gråväv','lyra','strike',2350,1460*1.18/2.52],
+  ['Lyra Gråväv','lyra','fire',2350,2880/2.06],
+  ['Eldsalamander','fire',3,1480,1480*1.36/3]
+])('uses the %s clip for guard contact without another attack or impact clock',async(name,model,clip,end,contact)=>{
+  const {s,a,b,map,board,frame,scene,magic,visuals,land,clock,replace}=fixture();
+  a.name_snapshot=name;
+  if(model==='fire')Object.assign(a,{source_type:'npc',state:{summon_template_key:'eldsalamander_frammanad'}});
+  b.weapons=[{name:'Kortsvärd'}];
+  let cue;
+  magic.idleActors=()=>[{id:a.id,visual:visuals.a,model,cue,data:{},angle:0}];
+  board.sync(s);board.fall(s);await flush();frame();
+  b.status='dead';b.current_kp=0;
+  replace();board.sync(s);
+  cue={rowId:'roll',source:a.id,target:b.id,angle:Math.PI/2,start:performance.now(),end:performance.now()+end,clip,success:true};
+  s.actions=[{id:'roll',player_visible:true,combatant_id:a.id,target_combatant_id:b.id,status:'resolved',
+    result:{hit_location:{key:'head'}}}];
+  board.fall(s);frame(contact);
+  const items=scene.draw.mock.lastCall[0];
+  const guard=items.find(p=>p.id===b.id);
+  expect(guard).toMatchObject({kind:'down',target:true,hitZone:'head'});
+  expect(guard.t).toBeCloseTo(1.3);
+  expect(guard.angle).toBeCloseTo(-Math.PI/2);
+  expect(items.find(p=>p.id===a.id).angle).toBeCloseTo(Math.PI/2);
+  expect(items.find(p=>p.id===a.id).cue).toBe(cue);
+  expect(clock.begin).not.toHaveBeenCalled();
+  cue=null;
+  replace();board.sync(s);board.fall(s);
+  frame(contact+1300);
+  expect(map.children.filter(c=>c.dataset.prometheusCoin)).toHaveLength(1);
+  expect(land).not.toHaveBeenCalled();
+  frame(contact+1650);frame(contact+1780);
+  expect(land).toHaveBeenCalledOnce();
+  board.fall(s);frame(contact+2500);
+  expect(map.children.filter(c=>c.dataset.prometheusCoin)).toHaveLength(0);
+  expect(land).toHaveBeenCalledOnce();
+  board.stop();
+});
+
+it('keeps the final rig for a lone guard even without a recognised attacker',async()=>{
+  const {s,a,b,map,board,frame,scene,land,replace}=fixture();
+  a.name_snapshot='Other';
+  b.weapons=[{name:'Kortsvärd'}];
+  board.sync(s);board.fall(s);await flush();frame();
+  b.status='dead';b.current_kp=0;
+  replace();board.sync(s);board.fall(s);frame(400);
+  expect(scene.draw.mock.lastCall[0]).toMatchObject([{id:b.id,kind:'down',target:true}]);
+  replace();board.sync(s);board.fall(s);frame(1250);frame(1700);
+  expect(land).toHaveBeenCalledOnce();
+  frame(2500);
+  expect(map.children.some(c=>c.dataset.prometheusCoin)).toBe(false);
+  board.stop();
+});
+
+it('consumes a late resolution when the board has already shown the same death',async()=>{
+  const {s,b,map,board,frame,land,replace}=fixture();
+  const read=observer();read(s);
+  board.sync(s);board.fall(s);await flush();frame();
+  b.status='dead';b.current_kp=0;
+  replace();board.sync(s);board.fall(s);frame(1200);
+  s.actions=[{id:'one',combat_id:'f',round_number:1,action_type:'attack',player_visible:true,
+    combatant_id:'a',target_combatant_id:'b',status:'resolved',
+    result:{resolution_id:'late',weapon_name:'Dödsbringaren',weapon_key:'one',
+      attack_mode:'melee',success:true,outcome:'success',parry_decision:'unavailable',awaiting_parry:false,
+      hit_resolved:true,damage:{kp_before:7,kp_after:0,defeated:true,net_damage:7}}}];
+  const late=read(s);
+  expect(late.kind).toBe('down');
+  expect(board.attack(s,late,'right-dual')).toBe(false);
+  frame(1700);frame(2500);board.sync(s);board.fall(s);frame(3000);
+  expect(map.children.filter(c=>c.dataset.prometheusCoin)).toHaveLength(0);
+  expect(land).toHaveBeenCalledOnce();
+  board.stop();
+});
+
+it.each(['join','hidden','disabled','reserved','undiscovered','revoked','moved'])(
+  'does not play or replay a guard death after %s',async reason=>{
+    const {s,b,board,frame,map,land,replace}=fixture();
+    board.sync(s);if(reason!=='join')board.fall(s);
+    await flush();frame();
+    b.status='dead';b.current_kp=0;
+    if(reason==='moved')b.q++;
+    replace();board.sync(s);
+    if(reason==='reserved')b.state={in_reserve:true};
+    if(reason==='hidden')document.hidden=true;
+    if(reason==='disabled')s.motion=false;
+    if(reason==='undiscovered')s.cameraVisible=()=>false;
+    board.fall(s);
+    if(reason==='revoked'){
+      frame(300);expect(map.children.some(c=>c.dataset.prometheusCoin)).toBe(true);
+      s.cameraVisible=()=>false;frame(500);
+    }
+    b.state={};document.hidden=false;s.motion=true;s.cameraVisible=()=>true;
+    board.sync(s);board.fall(s);frame(1800);
+    expect(map.children.some(c=>c.dataset.prometheusCoin)).toBe(false);
+    expect(land).not.toHaveBeenCalled();
+    board.stop();
+  });
 
 it('keeps the existing scene during route preview, accepts no strikes and releases it on exit',async()=>{
   const {s,board,frame,scene,open,clock,visuals,attack}=fixture();

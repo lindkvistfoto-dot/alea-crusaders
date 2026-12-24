@@ -4,6 +4,14 @@ const facing=(a,b)=>Math.atan2(b.x-a.x,b.y-a.y);
 const distance=(a,b)=>Math.hypot(b.x-a.x,b.y-a.y);
 const turnDelta=(a,b)=>Math.atan2(Math.sin(b-a),Math.cos(b-a));
 
+// Offsets on the already running attacker clip, in milliseconds.
+export function guardContact({model,cue}){
+  if(model==='lyra'&&cue.clip==='strike')return 1.18*1460/2.52;
+  if(model==='lyra'&&cue.success)return (2.88-(cue.prepared?2.45:0))*1000/2.06;
+  if(model==='fire'&&cue.clip===3)return (cue.end-cue.start)*1.36/3;
+  if(model==='evalin'&&typeof cue.clip==='number')return (cue.end-cue.start)*(cue.clip===42?1.33:1.21)/2.58;
+}
+
 // Match the guard's authored contact to the weapon, not the action's
 // arrival at this client. Only use melee cues already accepted for playback.
 // The projectile, defeat animation and impact clock remain the sole owners
@@ -19,10 +27,7 @@ function guardResponse(attacker,guard,s,now){
   const r=row?.result;
   if(!r||!r.hit_resolved||r.awaiting_parry!==false||r.attack_mode!=='melee'||
      typeof r.success!=='boolean'||r.outcome==='fumble'||r.damage?.defeated)return;
-  let contact;
-  if(attacker.model==='lyra'&&cue.clip==='strike')contact=1.18*1460/2.52;
-  if(attacker.model==='fire'&&cue.clip===3)contact=(cue.end-cue.start)*1.36/3;
-  if(attacker.model==='evalin'&&typeof cue.clip==='number'&&cue.clip!==42)contact=(cue.end-cue.start)*1.21/2.58;
+  const contact=cue.clip!==42&&guardContact(attacker);
   if(!(contact>0))return;
   const parry=r.success&&r.parry_decision==='parried'&&r.parry?.success===true;
   if(parry){
@@ -86,6 +91,13 @@ export function stageFacing(){
     if(!opponents(a,b))b=live.get(s.focus);
     if(!opponents(a,b)||s.planning)a=b=null;
     for(const p of items){
+      if(duel?.solo&&p.id===duel.source){
+        p.partnerId=duel.victim;
+        p.angle=duel.bearing+Math.PI;
+        if(p.data)p.data.angle=p.angle;
+        remember(p,now);
+        continue;
+      }
       if(duel?.row&&(duel.a.id===p.id||duel.b.id===p.id)){
         p.partnerId=p.id===duel.a.id?duel.b.id:duel.a.id;
         remember(p,now);

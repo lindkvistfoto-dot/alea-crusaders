@@ -1,5 +1,6 @@
 // Loaded on demand by the DEV board. No game state, selectors or network
 // requests for campaign data belong in the renderer.
+import {secondCoin} from './second-coin.js';
 import {secondStage} from './second-stage.js';
 import {mobileFrame} from './mobile-frame.js';
 import {roomGeometry} from './room-geometry.js';
@@ -201,11 +202,11 @@ export function sceneModels(view,signal,profile,renderer){
 
 export async function createScene({profile,signal,backend,lost,waitForAll=false}){
   const app=new Application();
-  let cast,gpu,timer,structure,gate,guard,closed=false;
+  let cast,gpu,timer,structure,gate,guard,seal,closed=false;
   function destroy(){
     if(closed)return;
     closed=true;
-    try{guard?.destroy();gate?.destroy();timer?.destroy();structure?.destroy();cast?.destroy();}
+    try{guard?.destroy();gate?.destroy();timer?.destroy();structure?.destroy();seal?.destroy();cast?.destroy();}
     finally{
       // The map's lighting application shares Pixi's batch pool. Boolean
       // true would release global resources used by its next camera frame.
@@ -238,6 +239,7 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false}
       environment:{skyColor:0xb8d4ff,groundColor:0x96705a,intensity:.54}});
     const paintEffects=stageEffects(app.stage,view,profile);
     const backdrop=profile.camera2&&secondStage(app.stage);
+    if(profile.camera2)seal=secondCoin(view);
     const software=softwareDevice(renderer);
     timer=gpuTimer(renderer);
     const light=film(view,profile);
@@ -275,6 +277,7 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false}
         view.camera.position.set(0,distance*sin,distance*cos);
         view.camera.lookAt({x:0,y:0,z:0});
       }
+      seal?.update(rect);
       light(performance.now(),ready,rect);
       if(backdrop)backdrop(rect);
       paintEffects(ready,rect);

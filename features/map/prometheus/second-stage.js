@@ -18,7 +18,9 @@ function floorMesh(){
 export function floorRays(geometry,cam){
   const {s,c,cw,ch,D,F,tx,tz,mid,cx,cy,r}=cam;
   const {positions,uvs}=geometry;
-  const start=.5-s/c*F/ch+.1;
+  // The lens can look straight down onto the seal. Starting the grid
+  // near a distant off-screen horizon would waste most perspective rows.
+  const start=Math.max(0,.5-s/c*F/ch+.1);
   for(let j=0,i=0;j<=rows;j++){
     const t=j/rows,y=start+(1-start)*t*(.33+.67*t);
     const h=(y-.5)*ch/F;

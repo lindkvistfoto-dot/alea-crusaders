@@ -1,4 +1,7 @@
 import {Container,Sprite,Texture} from 'pixi.js';
+import {pulse,waveEnd,impactRings} from '../hex-presentation.js';
+import {IMPACT} from './coin.js';
+import {SPEED} from './life.js';
 import {project} from './pixi-camera.js';
 import {BloomEffect,FxaaEffect,SsaoEffect,DepthOfFieldEffect} from '@pixi/3d/extras';
 import {lighting,emission} from './pixi-light.js';
@@ -43,6 +46,40 @@ function gradient(stops){
   stops.forEach((a,i)=>v.addColorStop(i/(stops.length-1),'rgba(255,255,255,'+a+')'));
   g.fillStyle=v;g.fillRect(0,0,128,128);
   return Texture.from(c);
+}
+
+// The floor below the close-up uses the board's pulse timing, not a
+// new emitter. Project only the hex edges which enter this lens.
+const rings=impactRings([{q:0,r:0}],2);
+const corners=Array.from({length:6},(_,i)=>[Math.sin(i*Math.PI/3)*.96,Math.cos(i*Math.PI/3)*.96]);
+function bronze({cam,w,h,r,cx,cy,coin},floor,glow){
+  const {pose}=coin;
+  const x=(coin.x-cx)/r,z=(coin.y-cy)/r;
+  const scale=h/cam.ch;
+  const unit=scale*cam.F/(cam.D+cam.mid*cam.s-(x*cam.tx+z*cam.tz)*cam.c);
+  const [u,v]=project(cam,x,0,z);
+  floor.put(u*scale,v*scale,2.4*unit,2.4*unit*cam.s,0x130c06,pose.shadow);
+  const ms=(coin.t-IMPACT)*1000/SPEED;
+  if(ms<0||ms>=waveEnd||coin.glow===0)return;
+  for(let i=0;i<rings.length;i++){
+    const power=pulse(i,ms,coin.glow);
+    if(power<.008)continue;
+    if(!i)glow.put(u*scale,v*scale,3.8*unit,3.8*unit*cam.s,0xff9834,power);
+    for(const cell of rings[i]){
+      const a=x+(cell.q+cell.r/2)*Math.sqrt(3),b=z+1.5*cell.r;
+      let [px,py]=project(cam,a+corners[5][0],0,b+corners[5][1]);
+      for(const [dx,dz] of corners){
+        const [qx,qy]=project(cam,a+dx,0,b+dz);
+        const mx=(px+qx)*scale*.5,my=(py+qy)*scale*.5;
+        if(mx>-unit&&mx<w+unit&&my>-unit&&my<h+unit){
+          const angle=Math.atan2(qy-py,qx-px),width=Math.hypot(qx-px,qy-py)*scale;
+          glow.put(mx,my,width*1.7,unit*.11,0xff922c,power,angle);
+          glow.put(mx,my,width*1.6,Math.max(3,unit*.032),0xffda83,power,angle);
+        }
+        px=qx;py=qy;
+      }
+    }
+  }
 }
 
 // Labb 05 contact shadows below the meshes and a short spark spray in
@@ -143,6 +180,7 @@ export function stageEffects(stage,view,profile={}){
           length,.19*length,color,a,angle);
       }
     }
+    if(profile.camera2&&rect.coin?.pose)bronze(rect,floor,glow);
     floor.finish();glow?.finish();flash.finish();
   }
   return paint;

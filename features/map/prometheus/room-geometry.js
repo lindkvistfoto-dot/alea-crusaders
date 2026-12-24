@@ -31,10 +31,11 @@ function obscures(piece,actors){
   return false;
 }
 
-function eyeRays({cam,cx,cy,r},items){
+function eyeRays({cam,cx,cy,r,coin},items){
   const rays=[];
   for(const p of items){
-    if(p.shown===false)continue;
+    // Keep the same wall cutaway as the falling body is replaced.
+    if(p.shown===false&&!(coin&&p.target&&p.kind==='down'))continue;
     const x=(p.x+(p.dx||0))/r,z=(p.y+(p.dy||0))/r,lift=p.lift||0;
     const reach=cam.ortho?Infinity:cam.D*cam.s+cam.mid-lift;
     const vx=cam.ortho?cam.tx*cam.c/cam.s:(cx/r+cam.D*cam.tx*cam.c-x)/reach;

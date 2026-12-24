@@ -1,3 +1,4 @@
+import {coinPose,IMPACT,END} from './coin.js';
 import {framing} from './pixi-camera.js';
 import {presets} from './quality.js';
 import {secondLens} from './second-lens.js';
@@ -10,11 +11,16 @@ const profile={...presets.real3d.pixi,limit:768,camera2:true};
 const open=options=>import('./pixi-scene.js').then(m=>m.createScene(options));
 const permitted=(p,s)=>s.cameraVisible(p)&&(p.model!=='fire'||!s.visibleFire||s.visibleFire(p.id));
 
+// Only the confirmed victim becomes a seal. The rig stops being drawn at
+// contact, while the map still owns its token and its discovery permissions.
+const landed=(p,s)=>p.target&&p.kind==='down'&&p.t>=IMPACT&&p.t<END&&!!s.defeatedImage;
+
 export function cameraSubjects(items,s,cue){
-  const actor=cue?.row?.combatant_id||s.fight.active_actor_id;
-  const find=id=>items.find(p=>p.id===id&&p.shown&&permitted(p,s));
+  const actor=cue?.solo?cue.source||cue.victim:cue?.row?.combatant_id||s.fight.active_actor_id;
+  const find=id=>items.find(p=>p.id===id&&(p.shown||
+    cue?.kind==='down'&&cue.victim===id&&landed(p,s))&&permitted(p,s));
   const a=find(actor);
-  if(!a)return [];
+  if(!a)return cue?.solo?[find(cue.victim)].filter(Boolean):[];
   // An old selection should not leave the walking subject on one side
   // of a wide shot. Confirmed attacks still take priority.
   const target=cue?.row?.target_combatant_id||cue?.victim||a.cue?.target||
@@ -79,7 +85,7 @@ export function secondCamera(create=open,meter){
       if(source!==room){clear();return;}
       for(const id of pictured){
         const item=items.find(p=>p.id===id);
-        if(!item||item.shown===false||!permitted(item,s)){clear();return;}
+        if(!item||(item.shown===false&&!landed(item,s))||!permitted(item,s)){clear();return;}
       }
     }catch{clear();}
   }
@@ -98,7 +104,7 @@ export function secondCamera(create=open,meter){
       }
       // A fresh attack takes precedence once. A manual tab click later in
       // the same animation must still work.
-      const current=cue?.row?.id||items.find(p=>p.id===s.fight.active_actor_id)?.cue?.rowId;
+      const current=cue?.row?.id||(cue?.solo?cue.id:items.find(p=>p.id===s.fight.active_actor_id)?.cue?.rowId);
       if(current&&current!==action)section.selectView?.('camera');
       action=current;
       const view=section.dataset.view;
@@ -164,6 +170,11 @@ export function secondCamera(create=open,meter){
       rect.timeOfDay=s.timeOfDay;
       const reduced=!!preference?.matches||s.motion===false;
       const constrained=!!scene.software||limited;
+      if(!inspect&&!reduced&&cue?.kind==='down'&&s.defeatedImage){
+        const victim=actors.find(p=>p.id===cue.victim&&p.target&&p.kind==='down');
+        if(victim)rect.coin={image:s.defeatedImage,x:victim.x,y:victim.y,
+          pose:coinPose(victim.t),t:victim.t,glow:s.glow};
+      }
       lens.frame(rect,actors,cue,now,!!inspect,reduced);
       const place=secondPlace(s,rect,room,now,reduced);
       rect.room=place.room;
