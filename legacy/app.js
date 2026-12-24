@@ -1492,6 +1492,7 @@ async function restoreSession(){
   return false;
  }
 }
+// Recovery uses the token from the email, never the saved login.
 // Recovery sessions are kept separate from the ordinary saved ALEA session.
 const DEV_RECOVERY_HOME='https://development.alea-crusaders.pages.dev/';
 function recoveryUserRequest(token, password){
@@ -1505,10 +1506,13 @@ function recoveryUserRequest(token, password){
  return fetch(ALEA_SUPABASE_CONFIG.endpoint('/auth/v1/user'),options);
 }
 function recoveryPost(path,body){
- return fetch(ALEA_SUPABASE_CONFIG.endpoint(path),{
+ return fetch(ALEA_SUPABASE_CONFIG.endpoint('/auth/v1/'+path),{
   method:'POST',headers:{apikey:SUPABASE_KEY,'Content-Type':'application/json'},
   body:JSON.stringify(body),cache:'no-store',redirect:'error'
  });
+}
+function ensurePasswordRecoveryPanel(){
+ if(!$('passwordRecovery'))$('loginForm').insertAdjacentHTML('afterend',"<section id=\"passwordRecovery\" class=\"hidden\" aria-labelledby=\"passwordRecoveryTitle\">\n<h2 id=\"passwordRecoveryTitle\" class=\"login-sub\">Återställ lösenord</h2>\n<p id=\"passwordRecoveryStatus\" role=\"status\"></p>\n<form id=\"passwordRecoveryRequestForm\" class=\"login-form hidden\"><label>E-post<input name=\"email\" type=\"email\" autocomplete=\"email\" inputmode=\"email\" required></label><button class=\"login-submit\" type=\"submit\">Beställ återställningslänk</button></form>\n<form id=\"passwordRecoveryCodeForm\" class=\"login-form hidden\"><details><summary>Har du fått en återställningskod?</summary><label>E-post<input name=\"email\" type=\"email\" autocomplete=\"email\" required></label><label>Återställningskod<input name=\"code\" type=\"text\" inputmode=\"numeric\" autocomplete=\"one-time-code\" required></label><button class=\"login-submit\" type=\"submit\">Verifiera kod</button></details></form>\n<button id=\"passwordRecoveryConfirmLink\" class=\"login-submit hidden\" type=\"button\">Fortsätt och återställ lösenord</button>\n<form id=\"passwordRecoveryForm\" class=\"login-form hidden\">\n<input id=\"passwordRecoveryEmail\" name=\"username\" type=\"email\" autocomplete=\"username\" hidden>\n<label>Nytt lösenord<input name=\"password\" type=\"password\" autocomplete=\"new-password\" required></label>\n<label>Bekräfta nytt lösenord<input name=\"confirmation\" type=\"password\" autocomplete=\"new-password\" required></label>\n<p id=\"passwordRecoveryError\" class=\"login-error\" role=\"alert\"></p>\n<button class=\"login-submit\" type=\"submit\">Spara nytt lösenord</button>\n</form>\n<button id=\"passwordRecoveryBack\" class=\"login-submit\" type=\"button\">Till inloggning</button>\n</section>");
 }
 async function startPasswordRecovery({manual=false}={}){
  if(ALEA_SUPABASE_CONFIG.name!=='development')return false;
@@ -1533,6 +1537,7 @@ async function startPasswordRecovery({manual=false}={}){
   window.history.replaceState(window.history.state,'',url);
  }
 
+ ensurePasswordRecoveryPanel();
  const panel=$('passwordRecovery'), form=$('passwordRecoveryForm');
  const request=$('passwordRecoveryRequestForm'), codeForm=$('passwordRecoveryCodeForm');
  const confirmLink=$('passwordRecoveryConfirmLink');
@@ -1586,7 +1591,7 @@ async function startPasswordRecovery({manual=false}={}){
   if(busy)return;
   setBusy(true);
   try{
-   const response=await recoveryPost('/auth/v1/verify',{...payload,type:'recovery'});
+   const response=await recoveryPost('verify',{...payload,type:'recovery'});
    if(!response.ok){requestView('Koden eller länken kunde inte verifieras. Beställ en ny återställning.');return;}
    const result=await response.json();
    if(typeof result.access_token!=='string'||!result.access_token){requestView(invalid);return;}
@@ -1604,7 +1609,7 @@ async function startPasswordRecovery({manual=false}={}){
   const address=email.value.trim();if(!address)return;
   setBusy(true);codeEmail.value=address;
   try{
-   const response=await recoveryPost('/auth/v1/recover?redirect_to='+encodeURIComponent(DEV_RECOVERY_HOME),{email:address});
+   const response=await recoveryPost('recover?redirect_to='+encodeURIComponent(DEV_RECOVERY_HOME),{email:address});
    if(!response.ok&&response.status===429){
     status.textContent='Vänta en stund innan du begär en ny återställning.';return;
    }
