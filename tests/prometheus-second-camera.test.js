@@ -15,6 +15,75 @@ function setup(){
   return {state,actors,section,feed,label,scene,open,camera,step};
 }
 describe('Kamera 2',()=>{
+  it('switches the close-up independently, including review of the injured limb',async()=>{
+    const {state,actors,section,scene,open}=setup();
+    const meter={secondSample:()=>({}),secondFrame:vi.fn(),stage:vi.fn(),secondBreak:vi.fn()};
+    const camera=secondCamera(open,meter);
+    scene.name='WebGPU';
+    const step=t=>camera.update(state,actors,null,t,false,true,undefined,false);
+    Object.assign(section.dataset,{view:'hit',victim:'a',zone:'right_arm',cameraMax:'true'});
+    step(0);await Promise.resolve();step(35);
+    const first=open.mock.calls[0][0];
+    expect(first.profile).toMatchObject({astridMax:true,shadows:'ultra',camera2:true,limit:Infinity});
+    expect(scene.draw.mock.lastCall[0][0]).toMatchObject({cameraZone:'right_arm',id:'a'});
+    expect(meter.secondFrame).toHaveBeenLastCalledWith(
+      expect.objectContaining({cameraMax:true,backend:'WebGPU'}),800,600);
+    section.dataset.cameraMax='false';
+    step(70);await Promise.resolve();step(105);
+    expect(first.signal.aborted).toBe(true);
+    expect(scene.destroy).toHaveBeenCalledOnce();
+    expect(open.mock.lastCall[0].profile).toMatchObject({shadows:'high',camera2:true,limit:768});
+    expect(meter.secondFrame).toHaveBeenLastCalledWith(
+      expect.objectContaining({cameraMax:false,backend:'WebGPU'}),640,480);
+    expect(section.dataset.view).toBe('hit');
+    expect(actors[0].cameraZone).toBeUndefined();
+    camera.stop();
+  });
+  it('disposes late MAX startup without disturbing the new lens or retrying old device loss',async()=>{
+    const {section,step,open,camera,scene}=setup();
+    const request=Promise.withResolvers(),destroy=vi.fn();
+    open.mockReturnValueOnce(request.promise);
+    section.dataset.cameraMax='true';
+    step();
+    const first=open.mock.calls[0][0];
+    section.dataset.cameraMax='false';
+    step(10);await Promise.resolve();
+    request.resolve({destroy});await Promise.resolve();
+    first.lost();
+    step(110);
+    expect(first.signal.aborted).toBe(true);
+    expect(destroy).toHaveBeenCalledOnce();
+    expect(open).toHaveBeenCalledTimes(2);
+    expect(scene.draw).toHaveBeenCalledOnce();
+    camera.stop();
+  });
+  it('does not warm a hidden MAX subject, and only warms a permitted rig once',async()=>{
+    const {camera,state,section,scene,step}=setup();
+    section.dataset.cameraMax='true';
+    state.fight.active_actor_id='b';state.focus=null;
+    state.cameraVisible=p=>p.id==='b';
+    scene.warmAstrid=vi.fn();
+    step();await Promise.resolve();step(90);
+    expect(scene.warmAstrid).not.toHaveBeenCalled();
+    state.cameraVisible=p=>p.id!=='c';
+    step(200);step(300);
+    expect(scene.warmAstrid).toHaveBeenCalledOnce();
+    camera.stop();
+  });
+  it('fails over to Realism once on a broken MAX model and allows a deliberate retry',async()=>{
+    const {section,scene,open,step,camera}=setup();
+    section.dataset.cameraMax='true';
+    section.cameraMaxFailed=vi.fn();
+    scene.draw.mockImplementationOnce(()=>{throw Error('load error');});
+    step();await Promise.resolve();step(80);step(100);await Promise.resolve();step(180);
+    expect(section.cameraMaxFailed).toHaveBeenCalledOnce();
+    expect(section.dataset.cameraMax).toBe('false');
+    expect(open.mock.lastCall[0].profile.astridMax).toBeUndefined();
+    expect(scene.draw).toHaveBeenCalledTimes(2);
+    section.dataset.cameraMax='true';step(200);
+    expect(open.mock.lastCall[0].profile.astridMax).toBe(true);
+    camera.stop();
+  });
   it('uses the active subject and selected target, with the current attack taking priority',()=>{
     const {state,actors}=setup();
     expect(cameraSubjects(actors,state)).toEqual(actors.slice(0,2));

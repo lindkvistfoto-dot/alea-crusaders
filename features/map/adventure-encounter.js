@@ -1,9 +1,11 @@
 import {currentHexLevel,setHexLevel} from './hex-presentation.js';
+import {isGeneralprov110} from './adventure-battle-setup.js';
 import {createRoomSource} from './prometheus/room-source.js';
 import {placeTheme} from './prometheus/second-place.js';
 import {kitsForActor} from './prometheus/events.js';
 import {evalinKit} from './prometheus/evalin-events.js';
 import {figureSettings} from './prometheus/settings.js';
+import {presets} from './prometheus/quality.js';
 import {prometheus} from './prometheus/controller.js';
 import {cinemaFeed} from './prometheus/cinema-feed.js';
 import {coinArt} from './prometheus/coin.js';
@@ -426,6 +428,7 @@ window.aleaAdventureEncounterContext=child=>{
         return view.objects?.menuObject(point);
     },
     get separateBattle(){return Boolean(view.separateBoard);},
+    get cameraMaxDefault(){return isGeneralprov110(view.campaign,battleMap()?.id);},
     get mapEnvironment(){return view.separateBoard?undefined:view.config?.environment;},
     acquireRoom:view.separateBoard?undefined:view.roomDisplay?.acquire,
     sharedRoom:(sections,grid)=>!view.separateBoard&&view.roomDisplay?.room(sections,grid),
@@ -648,10 +651,15 @@ export async function enterEmbeddedEncounter(){
   const cinema=responsive?cinemaFeed():null;
   if(context.livingHex)setHexLevel(document.documentElement,context.hexLevel);
   if(responsive){
+    let cameraBlocked=false;
     window.aleaPrometheus=prometheus({
       mode:context.figureMode,onHexQuality:level=>{
         setHexLevel(document.documentElement,level);context.hexQuality?.(level);
-      },onFallback:reason=>context.figureFallback?.(reason),
+      },onFallback:reason=>{
+        cameraBlocked=!!reason;
+        document.getElementById('combatArtViewer')?.refreshCameraQuality?.();
+        context.figureFallback?.(reason);
+      },
       // A GM refresh is always scoped to this frame's one encounter,
       // including legacy requests with no explicit combat ID.
       canRefresh:s=>context.gm&&context.active&&context.presented&&!combatMovementPlan&&combatCanManage()&&
@@ -696,6 +704,11 @@ export async function enterEmbeddedEncounter(){
     // Its host knows the layout even then, including with reduced motion.
     const desktop=window.parent.matchMedia?.('(min-width:1024px)')||matchMedia('(min-width:1024px)');
     Object.defineProperty(window.aleaPrometheus,'coinArt',{get:()=>desktop.matches?coinArt:null});
+    // Per encounter and viewer. Keep manual comparisons through UI redraws.
+    window.aleaPrometheus.cameraQuality={
+      max:context.cameraMaxDefault===true,
+      get enabled(){return !cameraBlocked&&!!presets[context.figureMode]?.pixi&&context.motion!==0&&!reduced();}
+    };
     let playing,lastRound;
     window.aleaElementals={
       firstTurns,

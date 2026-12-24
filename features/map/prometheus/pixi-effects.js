@@ -15,10 +15,9 @@ export function film(view,profile){
   if(!profile.shadows)return light;
   const ao=new SsaoEffect({radius:.195,maxDistance:.19,intensity:.94,power:1.28,bias:.012,
     samples:full?32:12,resolution:full?1:.5,blurStep:1.3});
-  // Half-resolution, depth-aware blur for the small second view. Never
-  // allocate its extra passes in the main Realism renderer.
+  // Only the Realism close-up uses the cheaper depth-of-field pass.
   const dof=(full||profile.camera2)&&new DepthOfFieldEffect({focusDistance:7.8,focusRange:1.42,
-    focusFalloff:2.6,maxBlur:9,quality:profile.camera2?'low':'high'});
+    focusFalloff:2.6,maxBlur:9,quality:full?'high':'low'});
   view.passes=[ao,...(dof?[dof]:[]),new BloomEffect({threshold:.87,intensity:.385,radius:.69,levels:5}),
     new FxaaEffect({edgeThreshold:.11,edgeSharpness:6})];
   return (now,items,rect)=>{

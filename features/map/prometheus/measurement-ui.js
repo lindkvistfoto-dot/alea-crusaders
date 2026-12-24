@@ -209,8 +209,17 @@ export function showReport(panel,report,stats){
   if(changes.length)panel.append(note('Släppta 3D-bilder · '+changes.join(' · ')));
   if(report.camera2){
     const c=report.camera2,box=section(panel,'Kamera 2 · separat mätning');
-    box.append(note(c.frames+' bilder'+(c.width?' · '+c.width+' × '+c.height+' px':'')+
-      ' · egen kö upptagen '+c.busy+' gånger · lämnade företräde åt kartan '+c.yielded+' gånger.'));
+    for(const row of c.profiles||[]){
+      const profile=row.mode==='max3d'?'MAX':row.mode==='real3d'?'Realism':'Okänd profil';
+      const details=[profile,row.backend,row.software?'mjukvarurendering':'',
+        number(row.frames,0)+(row.frames===1?' bild':' bilder')];
+      if(row.peakTriangles!=null)details.push('som mest '+number(row.peakTriangles,0)+' figurtrianglar'+
+        (row.drawnAtPeak==null?'':' ('+row.drawnAtPeak+(row.drawnAtPeak===1?' figur)':' figurer)')));
+      box.append(note(details.filter(Boolean).join(' · ')));
+    }
+    if(c.profiles?.length>1)box.append(note('Totalt '+number(c.frames,0)+' bilder. Tider och bildtakt nedan gäller alla lägen tillsammans.'));
+    box.append(note((c.width?'Senaste bild '+c.width+' × '+c.height+' px · ':'')+
+      'Egen kö upptagen '+c.busy+' gånger · lämnade företräde åt kartan '+c.yielded+' gånger.'));
     if(c.motion)box.append(note('Under rörelse · '+number(c.motion.fps)+' bilder/s · '+
       c.motion.fast+' bilder med mål 60 bilder/s. Kartan har företräde. Vila har mål 15 bilder/s.'));
     if(c.frames)box.append(table([['Bildintervall i rörelse',c.motion?.interval],['CPU-arbete',c.cpu],['GPU-tid',c.gpu]]));

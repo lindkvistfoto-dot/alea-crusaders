@@ -93,6 +93,7 @@
  #combatPage #combatArtViewer[data-view] .combat-art-viewer-eyebrow,
  #combatPage #combatArtViewer:is([data-view=camera],[data-view=hit]) :is(.combat-art-viewer-caption,.combat-art-viewer-empty,.combat-art-viewer-image,.combat-art-viewer-clear),
  #combatPage #combatArtViewer[data-view=gallery] .combat-camera-label,
+ #combatPage #combatArtViewer[data-view=gallery] :is(.combat-camera-quality,.combat-camera-status),
  #combatPage #combatArtViewer[data-view=camera] .combat-camera-no-model,
  #combatPage #combatArtViewer[data-view=hit] .combat-camera-feed > :not(.combat-camera-no-model,canvas),
  #combatPage #combatArtViewer[data-view=gallery] .combat-camera-feed,
@@ -111,6 +112,20 @@
  }
  #combatPage .combat-camera-tabs button:disabled{opacity:.5;cursor:default}
  #combatPage .combat-camera-tabs button:enabled:hover{border-color:#e1b06b}
+ #combatPage .combat-camera-quality{
+  flex:none;cursor:pointer;padding:7px 6px;border:1px solid #806643;border-radius:5px;
+  font:700 11px/1.2 system-ui,sans-serif;letter-spacing:.04em;background:#1a130f;color:#c5b089;
+ }
+ #combatPage .combat-camera-quality[aria-pressed=true]{
+  color:#291603;border-color:#ffe8a3;background:linear-gradient(#ffe8a3,#c68b38);
+ }
+ #combatPage .combat-camera-quality:focus-visible{outline:2px solid #99d9ff;outline-offset:1px}
+ #combatPage .combat-camera-quality:disabled{opacity:.5;cursor:default}
+ #combatPage .combat-camera-status:empty{display:none}
+ #combatPage .combat-camera-status{
+  position:absolute;z-index:2;bottom:7px;max-width:95%;padding:4px 8px;
+  border-radius:4px;color:#ffe1a0;background:#160e08ed;font:600 12px/1.35 system-ui,sans-serif;
+ }
  #combatPage #combatArtViewer:is([data-view=camera],[data-view=hit]) .combat-art-viewer-picture{
   aspect-ratio:4/3;background:radial-gradient(ellipse at 50% 40%,#504237,#1a1817 65%,#0d0a09);
  }

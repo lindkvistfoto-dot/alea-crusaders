@@ -298,7 +298,8 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
   let retry,paused=false,pending,scene,scope,request,timer,failed=false,cue,number=0,frames=0;
   let due=0,width=0,measuredMap;
   const pressure=queuePressure(meter);
-  const closeup=secondCamera(undefined,meter),tactical=tacticalLens();
+  const closeup=secondCamera(options=>options.profile.astridMax&&scene?.openCamera?
+    scene.openCamera(options):loadScene(options),meter),tactical=tacticalLens();
   let recovering=false;
   function mark(key,start){
     if(start===undefined||!meter.stage)return;
@@ -496,7 +497,7 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
         meter.sceneFrame?.(sample,scene.name,width,rect.h,ready.length);
       }
       closeup.update(s,ready,cue,now,recovering,
-        profile.astridMax&&scene.name==='WebGPU'&&!scene.software,room);
+        scene.name==='WebGPU'&&!scene.software,room,!!profile.astridMax);
       recovering=false;
       const interval=profile.shadows==='ultra'?0:1000/profile.fps;
       due=interval&&due&&now-due<interval?due+interval:now+interval;

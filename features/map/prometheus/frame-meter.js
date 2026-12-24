@@ -98,7 +98,7 @@ function presentationLog(){
 // of the main camera's interval chain, GPU samples and queue counts.
 function secondary(){
   const cpu=series(SCENE_LIMIT),gpu=series(SCENE_LIMIT),drains=new Set();
-  const motion=series(SCENE_LIMIT);
+  const motion=series(SCENE_LIMIT),profiles=new Map();
   let frames=0,busy=0,yielded=0,width,height,closed=false,last,elapsed=0,fast=0;
   function cadence(){
     const interval=motion.read();
@@ -106,6 +106,22 @@ function secondary(){
   }
   function submit(sample,w,h){
     frames++;width=w;height=h;
+    // Count the profile used for this submission. The map setting and
+    // the requested cadence are independent of the close-up's renderer.
+    const mode=sample.cameraMax===true?'max3d':sample.cameraMax===false?'real3d':null;
+    const backend=sample.backend==='WebGPU'||sample.backend==='WebGL2'?sample.backend:null;
+    const software=sample.software===true;
+    const key=mode+'/'+backend+'/'+software;
+    let row=profiles.get(key);
+    if(!row){
+      row={mode,backend,software,frames:0,peakTriangles:null,drawnAtPeak:null};
+      profiles.set(key,row);
+    }
+    row.frames++;
+    if(Number.isSafeInteger(sample.triangles)&&sample.triangles>(row.peakTriangles??-1)){
+      row.peakTriangles=sample.triangles;
+      row.drawnAtPeak=Number.isSafeInteger(sample.drawn)&&sample.drawn>=0?sample.drawn:null;
+    }
     // Keep throttled and blocked intervals in the moving sequence. Changing
     // the requested rate is not a reason to discard a slow sample.
     if(sample.motion&&Number.isFinite(sample.now)){
@@ -126,7 +142,8 @@ function secondary(){
   function stop(){closed=true;drains.clear();}
   return {
     submit,stop,separate(){last=undefined;},busy(){busy++;},yield(){yielded++;},
-    read:()=>frames||busy||yielded?{frames,busy,yielded,width,height,motion:cadence(),cpu:cpu.read(),gpu:gpu.read()}:null,
+    read:()=>frames||busy||yielded?{frames,busy,yielded,width,height,motion:cadence(),cpu:cpu.read(),gpu:gpu.read(),
+      profiles:Array.from(profiles.values(),row=>({...row}))}:null,
     async finish(){
       await Promise.allSettled([...drains].map(async drain=>drain()));
       stop();

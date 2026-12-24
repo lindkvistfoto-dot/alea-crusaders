@@ -42,7 +42,7 @@ function softwareDevice(renderer){
 
 // Do not build an actor per frame. Guards share immutable geometry, while
 // their skeletons and the presence/absence of a shield are per combatant.
-export function sceneModels(view,signal,profile,renderer){
+export function sceneModels(view,signal,profile,renderer,sharedModel){
   let guards,hero,closed=false,revision=0;
   // The secondary view often alternates between a close-up and a pair.
   // Keep at most one spare per rig, never per actor, within this renderer.
@@ -69,12 +69,19 @@ export function sceneModels(view,signal,profile,renderer){
     });
     return slot;
   }
+  // Fill the existing spare slot while another combatant has the camera.
+  // The rig stays detached until a visible pose is actually submitted.
+  function warmAstrid(){
+    if(closed||signal.aborted||available.has('astrid'))return;
+    for(const entry of actors.values())if(entry.model==='astrid')return;
+    available.set('astrid',acquire('astrid'));
+  }
   async function load(model,slot){
     if(model==='astrid'){
       if(profile.astridMax){
         const {createMax}=await import('./astrid-max.js');
         signal.throwIfAborted();
-        return createMax(profile,signal,undefined,maxUpload(renderer,signal,()=>!closed&&slot.active));
+        return createMax(profile,signal,undefined,maxUpload(renderer,signal,()=>!closed&&slot.active),sharedModel);
       }
       hero??=unpack(profile.shadows?new URL('./astrid-86-film.bin',import.meta.url):
         new URL('./astrid-86.bin',import.meta.url),signal);
@@ -199,15 +206,24 @@ export function sceneModels(view,signal,profile,renderer){
     available.clear();
     guards?.then(factory=>factory.destroy(),()=>{});
   }
-  return {update,destroy};
+  return {update,destroy,warmAstrid};
 }
 
-export async function createScene({profile,signal,backend,lost,waitForAll=false}){
+export async function createScene({profile,signal,backend,lost,waitForAll=false,sharedModel}){
   const app=new Application();
+  // An exploration renderer can live in the parent window. Construct both
+  // MAX views there so Pixi recognises the typed arrays from the same realm.
+  const ownsModel=profile.astridMax&&!profile.camera2;
+  if(ownsModel)sharedModel={};
+  function openCamera(options){
+    if(closed||signal.aborted)throw new DOMException('Board closed','AbortError');
+    return createScene({...options,sharedModel});
+  }
   let cast,gpu,timer,structure,gate,guard,seal,closed=false;
   function destroy(){
     if(closed)return;
     closed=true;
+    if(ownsModel)sharedModel.data=null;
     try{guard?.destroy();gate?.destroy();timer?.destroy();structure?.destroy();seal?.destroy();cast?.destroy();}
     finally{
       // The map's lighting application shares Pixi's batch pool. Boolean
@@ -245,12 +261,12 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false}
     const software=softwareDevice(renderer);
     timer=gpuTimer(renderer);
     const light=film(view,profile);
-    cast=sceneModels(view,signal,profile,renderer);
+    cast=sceneModels(view,signal,profile,renderer,sharedModel);
     canvas.style.cssText='display:block;width:100%;height:100%;pointer-events:none';
     const limit=device?.limits.maxTextureDimension2D||
       Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE),gl.getParameter(gl.MAX_RENDERBUFFER_SIZE),...gl.getParameter(gl.MAX_VIEWPORT_DIMS));
     gate=submissionGate(device,gl,failed);
-    if(device&&profile.astridMax&&globalThis.matchMedia?.('(pointer: coarse)')?.matches&&
+    if(device&&ownsModel&&globalThis.matchMedia?.('(pointer: coarse)')?.matches&&
        canvas.getContext('webgpu')?.getConfiguration)guard=mobileFrame(device,canvas);
     function draw(items,rect,sample){
       if(!gate.canDraw())return null;
@@ -292,7 +308,8 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false}
       gate.submitted();
       return ready;
     }
-    return {canvas,draw,limit,software,canDraw:gate.canDraw,
+    return {canvas,draw,limit,software,canDraw:gate.canDraw,openCamera:ownsModel?openCamera:undefined,
+      warmAstrid:profile.camera2&&profile.astridMax?cast.warmAstrid:undefined,
       empty:()=>{guard?.reset();gate.detach();cast.update([]);structure?.update({});},destroy,name:device?'WebGPU':'WebGL2'};
   }catch(error){destroy();throw error;}
 }

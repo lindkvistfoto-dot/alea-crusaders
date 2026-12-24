@@ -329,3 +329,45 @@ it('measures moving camera 2 submissions across pressure, excluding rest, galler
   expect(r.scene).toHaveLength(0);
   expect(reportText(r)).toContain('Bildintervall i rörelse');
 });
+
+it('counts rendered camera 2 profiles and geometry per backend independently of the board and rate',()=>{
+  const m=frameMeter();m.start();
+  const frame=(now,cameraMax,backend,triangles,drawn,software=false)=>{
+    const sample=m.secondSample(now,true,cameraMax?30:60);
+    m.secondFrame(Object.assign(sample,{cameraMax,backend,triangles,drawn,software}),800,600);
+  };
+  frame(10,true,'WebGPU',10728652,7);
+  const first=m.snapshot();
+  frame(43,true,'WebGPU',9876543,1);
+  m.secondBreak();
+  frame(500,false,'WebGPU',234567,2);
+  m.secondBreak();
+  frame(1500,true,'WebGL2',9567890,1,true);
+  const r=m.stop();
+  expect(first.camera2.profiles[0].frames).toBe(1);
+  expect(r.camera2.frames).toBe(4);
+  expect(r.camera2.motion.interval.count).toBe(1);
+  expect(r.camera2.profiles).toEqual([
+    {mode:'max3d',backend:'WebGPU',software:false,frames:2,peakTriangles:10728652,drawnAtPeak:7},
+    {mode:'real3d',backend:'WebGPU',software:false,frames:1,peakTriangles:234567,drawnAtPeak:2},
+    {mode:'max3d',backend:'WebGL2',software:true,frames:1,peakTriangles:9567890,drawnAtPeak:1}
+  ]);
+  const ui=reportText(r);
+  expect(ui).toMatch(/MAX · WebGPU · 2 bilder · som mest 10\s728\s652 figurtrianglar \(7 figurer\)/);
+  expect(ui).toContain('Realism · WebGPU · 1 bild');
+  expect(ui).toContain('MAX · WebGL2 · mjukvarurendering · 1 bild');
+  expect(ui).toContain('alla lägen tillsammans');
+});
+
+it('does not infer camera 2 quality or geometry from a delayed, unlabelled or invalid sample',()=>{
+  const m=frameMeter();m.start();
+  const old=Object.assign(m.secondSample(0,true,60),{cameraMax:true,backend:'WebGPU'});
+  m.interrupt('hidden');m.secondFrame(old,960,720);
+  m.secondFrame(Object.assign(m.secondSample(10,true,60),{backend:'private-id',triangles:NaN}),640,480);
+  const r=m.stop();
+  expect(r.camera2.profiles).toMatchObject([{mode:null,backend:null,frames:1,peakTriangles:null}]);
+  expect(JSON.stringify(r)).not.toContain('private-id');
+  const ui=reportText(r);
+  expect(ui).toContain('Okänd profil');
+  expect(ui).not.toContain('figurtrianglar');
+});
