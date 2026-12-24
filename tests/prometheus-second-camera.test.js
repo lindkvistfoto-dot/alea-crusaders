@@ -198,3 +198,46 @@ it('observes changes to the close-up size without reading layout after every sub
     expect(disconnect).toHaveBeenCalled();
   }finally{vi.unstubAllGlobals();}
 });
+
+describe('The world behind Camera 2',()=>{
+  it('ignores a stale target while walking but follows confirmed attacks',()=>{
+    const {state,actors}=setup();
+    actors[0].travel={start:1};
+    expect(cameraSubjects(actors,state)).toEqual([actors[0]]);
+    expect(cameraSubjects(actors,state,{row:{combatant_id:'a',target_combatant_id:'b'}})).toEqual(actors.slice(0,2));
+  });
+
+  it('revokes a supporting rig before the next scheduled frame and reacts to a closed door',async()=>{
+    const {state,actors,scene,camera,feed,label}=setup();
+    Object.assign(actors[2],{x:15,y:-42});
+    state.cameraVisible=()=>true;
+    const room={doors:[{a:[0,-40],b:[24,-40],open:true}]};
+    const draw=t=>camera.update(state,actors,null,t,false,true,room);
+    draw(0);await Promise.resolve();draw(80);
+    expect(scene.draw.mock.lastCall[0].map(p=>p.id)).toEqual(['a','b','c']);
+    expect(label.textContent).toBe('a · b');
+    expect(scene.canvas.parentNode).toBe(feed);
+    state.cameraVisible=p=>p.id!=='c';
+    scene.canDraw=()=>false;
+    draw(81);
+    expect(scene.canvas.parentNode).toBeNull();
+    scene.canDraw=()=>true;
+    draw(200);
+    expect(scene.canvas.parentNode).toBe(feed);
+    camera.recheck(state,actors,{doors:[]});
+    expect(scene.canvas.parentNode).toBeNull();
+    camera.stop();
+  });
+
+  it('discards the glow of an offscreen summon immediately when permission changes',async()=>{
+    const {state,actors,scene,camera,step}=setup();
+    Object.assign(actors[2],{x:16,y:20,model:'fire',marker:{fire:{strength:1}}});
+    state.cameraVisible=state.visibleFire=()=>true;
+    step();await Promise.resolve();step(100);
+    expect(scene.draw.mock.lastCall[1].emitters).toEqual([actors[2]]);
+    state.visibleFire=()=>false;
+    camera.recheck(state,actors);
+    expect(scene.canvas.parentNode).toBeNull();
+    camera.stop();
+  });
+});

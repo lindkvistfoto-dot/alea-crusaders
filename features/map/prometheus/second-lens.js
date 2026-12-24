@@ -1,0 +1,88 @@
+// Camera 2 owns its lens, never the pose or the clock. Positions are in
+// board units, heights in hex radii and contact times in rig units.
+export const subjectHeights={evalin:1.22,astrid:1.95,guard:1.95,lyra:1.95,grave:3.3,fire:3.1};
+const height=p=>(subjectHeights[p.model]||1.95)*(p.scale||1);
+const smooth=t=>t<=0?0:t>=1?1:t*t*(3-2*t);
+const mix=(a,b,t)=>a+(b-a)*t;
+const shortest=a=>Math.atan2(Math.sin(a),Math.cos(a));
+
+export function secondLens(){
+  let subject,partner,last,yaw,wide;
+  function reset(){
+    subject=partner=last=yaw=wide=undefined;
+  }
+  function frame(rect,actors,cue,now,inspect,reduced){
+    const [a,b]=actors;
+    const cam=rect.cam;
+    const {cw,ch,r,D}=cam;
+    const elapsed=now-last;
+    const cut=subject!==a.id||partner!==b?.id||!(elapsed>=0&&elapsed<350);
+    subject=a.id;partner=b?.id;last=now;
+    let span,heading,horizon=.3;
+    if(b){
+      // Use the two feet as stable framing anchors. Weapon recoil and
+      // shield offsets belong to the models, not the camera track.
+      const distance=Math.hypot(b.x-a.x,b.y-a.y)/r;
+      const top=Math.max(height(a)+(a.lift||0),height(b)+(b.lift||0));
+      const target=b.target?b:a.target?a:null;
+      const t=(target?.t??cue?.t)-(target?.beat??cue?.beat);
+      let push=0,fall=0,bias=0;
+      if(!reduced&&t>=0){
+        // Wait for the authored beat. A parry favours the space between
+        // both weapons. Stay on a knockout longer as the defender falls.
+        if(target?.kind==='parry')push=smooth(t/.18)*(1-smooth((t-.23)/.55))*.7;
+        if(target?.kind==='hit'||target?.kind==='down'){
+          const down=target.kind==='down';
+          push=smooth(t/.29)*(1-smooth((t-.43)/.75));
+          if(down)fall=smooth((t-.3)/1.1)*(1-smooth((t-1.85)/.78));
+          bias=(target===b?1:-1)*Math.min(.065,.13/Math.max(1,distance))*(push+fall);
+        }
+      }
+      cam.cx+=(b.x-a.x)*bias;cam.cy+=(b.y-a.y)*bias;
+      const zone=target?.cameraZone;
+      const aim=zone==='head' ? .04 : zone==='left_leg'||zone==='right_leg' ? -.04 : 0;
+      cam.mid=top*(.514-.044*fall+aim*push);
+      // A low reverse angle shows both profiles and the setting. Limit
+      // the offset on long casts so neither end grows out of frame.
+      heading=Math.atan2(cam.tx,cam.tz)+(.12-.15*push-.23*fall)*Math.min(1,2.1/Math.max(1,distance));
+      horizon-=.095*fall;
+      const width=distance+Math.max(1.7,top*.75);
+      span=Math.max(top*(1.46-.14*push),width*ch/cw);
+      wide=1;
+    }else{
+      const moving=a.travel||a.cue?.travel||a.data?.walk||a.moving&&a.visual?.dataset?.icarus!=='air';
+      const goal=inspect||moving||a.active?1:0;
+      // Track the actual board position, smoothing only the angle and
+      // lens. A hex corner must not introduce a second movement path.
+      if(cut||reduced||inspect)wide=goal;
+      else wide=Math.max(0,Math.min(1,wide+(goal?elapsed/170:-elapsed/270)));
+      const full=smooth(wide),top=height(a);
+      cam.face=full===0;
+      const lift=a.lift||0;
+      const mid=a.model==='fire'?top*.56+lift:cam.mid;
+      const portrait=a.model==='fire'?top*.71:ch*D/cam.F*1.17;
+      cam.mid=mix(mid,top*.5+lift,full);
+      span=mix(portrait,Math.max(top*1.31,2.4*ch/cw),full);
+      heading=(a.angle||0)+(inspect ? .19 : .29+.37*full);
+      if(reduced&&!cut&&moving)heading=yaw;
+    }
+    // Smooth only within one shot, never across a change of subjects.
+    if(cut||reduced||inspect||b)yaw=heading;
+    else{
+      const turn=shortest(heading-yaw)*(1-Math.exp(-elapsed/82));
+      const limit=.0045*elapsed;
+      yaw+=Math.max(-limit,Math.min(limit,turn));
+    }
+    const pitch=Math.atan((.5-horizon)*span/D);
+    cam.tx=Math.sin(yaw);cam.tz=Math.cos(yaw);
+    cam.s=Math.sin(pitch);cam.c=Math.cos(pitch);
+    cam.F=D*ch/span;
+    cam.fov=360/Math.PI*Math.atan(span/(2*D));
+    // Keep projection, floor and particle origins on the same lens.
+    cam.px+=(cam.cx-rect.cx)*cam.k/r;cam.py+=(cam.cy-rect.cy)*cam.k/r;
+    rect.cx=cam.cx;rect.cy=cam.cy;
+    rect.height=r*span;rect.width=rect.height*cw/ch;
+    return rect;
+  }
+  return {frame,reset};
+}

@@ -11,18 +11,22 @@ export function film(view,profile){
   if(!profile.shadows)return light;
   const ao=new SsaoEffect({radius:.195,maxDistance:.19,intensity:.94,power:1.28,bias:.012,
     samples:full?32:12,resolution:full?1:.5,blurStep:1.3});
-  const dof=full&&new DepthOfFieldEffect({focusDistance:7.8,focusRange:1.42,focusFalloff:2.6,maxBlur:9,quality:'high'});
+  // Half-resolution, depth-aware blur for the small second view. Never
+  // allocate its extra passes in the main Realism renderer.
+  const dof=(full||profile.camera2)&&new DepthOfFieldEffect({focusDistance:7.8,focusRange:1.42,
+    focusFalloff:2.6,maxBlur:9,quality:profile.camera2?'low':'high'});
   view.passes=[ao,...(dof?[dof]:[]),new BloomEffect({threshold:.87,intensity:.385,radius:.69,levels:5}),
     new FxaaEffect({edgeThreshold:.11,edgeSharpness:6})];
   return (now,items,rect)=>{
     const cam=rect.cam;
     ao.enabled=!!cam&&!cam.ortho;
     if(dof){
-      dof.enabled=!!cam?.near;
+      dof.enabled=!!cam?.near&&(!profile.camera2||
+        !!rect.supportFocus&&(!!rect.roomBounds||items.length>rect.principals));
       if(dof.enabled){
         dof.focusDistance=cam.D;
-        dof.focusRange=cam.face?.65:2.1;
-        dof.maxBlur=Math.max(2,Math.min(17,rect.h*.012));
+        dof.focusRange=rect.supportFocus||(cam.face?.65:2.1);
+        dof.maxBlur=Math.max(2,Math.min(17,rect.h*(profile.camera2?.008:.012)));
       }
     }
     light(now,items,rect);
@@ -65,7 +69,7 @@ export function stageEffects(stage,view,profile={}){
   }
   const floor=pool(shade,[1,.75,.32,.08,0],'normal');
   const flash=pool(sparks,[1,.56,.15,.035,0],'add');
-  const cinematic=profile.shadows==='ultra';
+  const cinematic=profile.shadows==='ultra'||profile.camera2;
   const glow=cinematic?pool(spill,[1,.56,.15,.035,0],'add'):null;
   // Deterministic phase offsets in world space. A camera switch must never
   // reseed embers or replay an explosion.
@@ -93,7 +97,14 @@ export function stageEffects(stage,view,profile={}){
       }
       const size=unit*(p.scale||1)*(p.model==='grave'?1.5:1);
       const alpha=p.model==='fire'?.22:p.visual?.dataset?.icarus==='air'?0:.83;
-      floor.put(...at(0,0,0),size*1.73,size*(cam?.s||.985)*1.18,0x03050a,alpha);
+      // At eye level the plane is almost edge-on. Keep a second narrow
+      // contact core at the feet and let it go as the actor lifts off.
+      if(profile.camera2){
+        const grounded=alpha*Math.max(0,1-(p.lift||0)*2);
+        const flat=Math.max(.083,cam.s);
+        floor.put(...at(0,0,0),size*1.75,size*flat*1.17,0x110e11,grounded*.84);
+        floor.put(...at(0,0,0),size*.88,size*flat*.68,0x05050a,grounded*.82);
+      }else floor.put(...at(0,0,0),size*1.73,size*(cam?.s||.985)*1.18,0x03050a,alpha);
       const source=cinematic&&emission(p,rect);
       if(source){
         const hot=!!p.marker.fire,k=p.scale||1,time=(hot?p.marker.fire.time:p.data.t)||0;
@@ -103,7 +114,8 @@ export function stageEffects(stage,view,profile={}){
         const span=unit*k*(hot?2.45:1.34);
         glow.put(u,v,span,span*(cam?.s||.985),source.color,strength*(hot?.41:.21));
         // Rising embers and converging magic motes, sourced from this pose.
-        for(let i=0;i<(hot?89:48);i++){
+        const embers=profile.camera2?(rect.cameraStill?0:hot?18:10):hot?89:48;
+        for(let i=0;i<embers;i++){
           const age=(time*(2+i%4)/3+noise[i])%1;
           const spin=noise[i+90]*6.283185+age*2.9;
           const radius=k*(hot?.24+.37*noise[i+153]+age*.083:.33*(1-age));
@@ -117,7 +129,7 @@ export function stageEffects(stage,view,profile={}){
         }
       }
       const t=p.t-p.beat;
-      if(!p.target||p.kind==='miss'||!(t>=0&&t<.41))continue;
+      if(!p.target||p.background||p.kind==='miss'||!(t>=0&&t<.41))continue;
       const contact=p.contact;
       const [u,v]=contact?screen(contact.x,contact.y,contact.z):
         at(.42*Math.sin(p.angle),1.25,.42*Math.cos(p.angle));

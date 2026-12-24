@@ -389,7 +389,7 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
       // Check permissions and rebind a replaced SVG even under backpressure.
       // Facing, camera, contact and landmark updates need a paintable frame.
       if(!pressure.ready(scene,now)){
-        recovering=true;closeup.recheck(s,items);
+        recovering=true;closeup.recheck(s,items,room);
         mark('cast',sample?.start);
         return schedule();
       }
@@ -421,7 +421,7 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
       const ready=scene.draw(items,rect,sample);
       stage=mark('draw',stage);
       if(!ready){
-        recovering=true;pressure.blocked(now);
+        recovering=true;pressure.blocked(now);closeup.recheck(s,items,room);
         return schedule();
       }
       pressure.released();
@@ -442,7 +442,7 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
         meter.sceneFrame?.(sample,scene.name,width,rect.h,ready.length);
       }
       closeup.update(s,ready,cue,now,recovering,
-        profile.astridMax&&scene.name==='WebGPU'&&!scene.software);
+        profile.astridMax&&scene.name==='WebGPU'&&!scene.software,room);
       recovering=false;
       const interval=profile.shadows==='ultra'?0:1000/profile.fps;
       due=interval&&due&&now-due<interval?due+interval:now+interval;
@@ -474,7 +474,7 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
       if(cue&&!permitted(s,cue))cue=null;
       const items=cast(s,map,kitsFor,magic,performance.now(),cue);
       rebind(items,map,room);
-      closeup.recheck(s,items);
+      closeup.recheck(s,items,room);
       due=0;schedule();
     }
     return true;

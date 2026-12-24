@@ -1,22 +1,32 @@
 import {framing} from './pixi-camera.js';
 import {presets} from './quality.js';
+import {secondLens} from './second-lens.js';
+import {secondCast} from './second-cast.js';
+import {secondPlace} from './second-place.js';
 
 // Use the board's already filtered poses and clock. No second encounter
 // subscription, action replay, animation loop or copy of the MAX hair rig.
-const profile={...presets.real3d.pixi,limit:768};
+const profile={...presets.real3d.pixi,limit:768,camera2:true};
 const open=options=>import('./pixi-scene.js').then(m=>m.createScene(options));
+const permitted=(p,s)=>s.cameraVisible(p)&&(p.model!=='fire'||!s.visibleFire||s.visibleFire(p.id));
 
 export function cameraSubjects(items,s,cue){
   const actor=cue?.row?.combatant_id||s.fight.active_actor_id;
-  const target=cue?.row?.target_combatant_id||cue?.victim||items.find(p=>p.id===actor)?.cue?.target||s.focus;
-  const find=id=>items.find(p=>p.id===id&&p.shown&&s.cameraVisible(p));
-  const a=find(actor),b=find(target);
+  const find=id=>items.find(p=>p.id===id&&p.shown&&permitted(p,s));
+  const a=find(actor);
   if(!a)return [];
+  // An old selection should not leave the walking subject on one side
+  // of a wide shot. Confirmed attacks still take priority.
+  const target=cue?.row?.target_combatant_id||cue?.victim||a.cue?.target||
+    (!(a.travel||a.cue?.travel)&&s.focus);
+  const b=target&&find(target);
   return b&&b!==a?[a,b]:[a];
 }
 
 export function secondCamera(create=open,meter){
   let pending,scene,retryAt=0,due=0,last,host,lastView,action,caption;
+  const lens=secondLens(),preference=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
+  let pictured,source,pressure=0,limited=false;
   let previous,quietUntil=0,period=0;
   // The feed has no border or padding. Let the browser supply its size
   // after layout instead of forcing it after each map/marker write.
@@ -36,7 +46,8 @@ export function secondCamera(create=open,meter){
     scene?.canvas.remove();
     if(host)host.closest?.('#combatArtViewer')?.resetCameraLabel?.();
     last=null;host=null;due=period=0;
-    if(separate)meter?.secondBreak?.();
+    pictured=source=undefined;
+    if(separate){meter?.secondBreak?.();lens.reset();pressure=0;limited=false;}
   }
   function stop(){
     clear();action=previous=undefined;quietUntil=0;
@@ -60,16 +71,19 @@ export function secondCamera(create=open,meter){
     }).catch(lost);
   }
   // A busy map can skip the next draw. A revoked view must not wait for it.
-  function recheck(s,items){
-    if(!host)return;
+  function recheck(s,items,room){
+    if(!host||!pictured)return;
     try{
-      for(const id of last.split('/')){
+      // Include bodies and light sources at the edge of the frame. A stale
+      // wall or open door cannot survive a visibility change either.
+      if(source!==room){clear();return;}
+      for(const id of pictured){
         const item=items.find(p=>p.id===id);
-        if(!item||!s.cameraVisible(item)){clear();return;}
+        if(!item||item.shown===false||!permitted(item,s)){clear();return;}
       }
     }catch{clear();}
   }
-  function update(s,items,cue,now,recovering=false,fast=false){
+  function update(s,items,cue,now,recovering=false,fast=false,room){
     if(now<retryAt)return;
     try{
       // Only spend spare desktop MAX headroom on a moving close-up. The
@@ -94,9 +108,10 @@ export function secondCamera(create=open,meter){
         return;
       }
       const feed=section.querySelector('.combat-camera-feed');
-      const subjects=inspect?items.filter(p=>p.id===inspect&&p.shown&&s.cameraVisible(p)):
+      const subjects=inspect?items.filter(p=>p.id===inspect&&p.shown&&permitted(p,s)):
         cameraSubjects(items,s,cue);
       if(!subjects.length||!feed){clear();return;}
+      recheck(s,items,room);
       const key=subjects.length===1?String(subjects[0].id):subjects[0].id+'/'+subjects[1].id;
       if(last!==key||host!==feed||lastView!==view){
         clear(last!==key||lastView!==view);
@@ -106,6 +121,11 @@ export function secondCamera(create=open,meter){
         caption=names.join(' · ');
       }
       const motion=!!(inspect||cue||subjects.some(p=>p.moving||p.active||p.cue));
+      // Avoid popping supporting figures in and out on individual misses.
+      // Trim on sustained contention, then keep the cast stable until a cut.
+      if(late)pressure++;
+      else if(now>=quietUntil)pressure=0;
+      if(pressure>=3)limited=true;
       const rate=!motion?15:fast&&now>=quietUntil&&scene?.name==='WebGPU'&&!scene.software?60:30;
       const interval=1000/rate;
       // A new motion must not inherit the rest pose's remaining delay.
@@ -120,7 +140,7 @@ export function secondCamera(create=open,meter){
       if(!w||!h){stop();return;}
       if(!pending)start('webgpu');
       if(!scene)return;
-      if(scene.canDraw&&!scene.canDraw()){quietUntil=now+750;meter?.secondBusy?.();return;}
+      if(scene.canDraw&&!scene.canDraw()){pressure++;quietUntil=now+750;meter?.secondBusy?.();return;}
       const sample=meter?.secondSample?.(now,motion,rate);
       // The secondary renderer writes contact/marker data only to its copies.
       const actors=subjects.map(p=>({...p}));
@@ -142,8 +162,17 @@ export function secondCamera(create=open,meter){
       const viewport={clientWidth:w,clientHeight:h,viewBox:{baseVal:{x:0,y:0,width:w,height:h}}};
       const rect=framing(viewport,actors,profile,b?'duel':'portrait',a.id,b?.id,0,{limit:scene.limit,fullBody:!!inspect});
       rect.timeOfDay=s.timeOfDay;
+      const reduced=!!preference?.matches||s.motion===false;
+      const constrained=!!scene.software||limited;
+      lens.frame(rect,actors,cue,now,!!inspect,reduced);
+      const place=secondPlace(s,rect,room,now,reduced);
+      rect.room=place.room;
+      rect.backdrop={theme:place.theme,now:reduced?0:now,reduced,constrained,inspect:!!inspect};
+      const extra=secondCast(rect,items,s,actors,{inspect:!!inspect,constrained,reduced,now,theme:place.theme,lights:place.lights});
       const ready=scene.draw(actors,rect,sample);
-      if(ready?.length!==actors.length)return;
+      if(!ready||ready.length<subjects.length)return;
+      pictured=subjects.map(p=>p.id).concat(extra);
+      source=room;
       if(sample){
         meter.secondFrame(sample,rect.w,rect.h);
         meter.stage('camera2',sample.start);
