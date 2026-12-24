@@ -132,3 +132,19 @@ it.each([false,true])('retains the polling fallback and a single submission, qui
   expect(v.finished()).toBe(true);expect(v.sent()).toBe(1);
   expect(v.reads()).toBe(3);v.turns.stop();
 });
+
+it('backs off on a long player ticket and wakes immediately on a confirmed reply',async()=>{
+  const v=await viewer();
+  await vi.advanceTimersByTimeAsync(26000);
+  expect(v.finished()).toBe(false);
+  expect(v.sent()).toBe(1);
+  // Includes startup, initial state and periodic connection checks.
+  expect(v.reads()).toBeLessThanOrEqual(20);
+  v.finish();
+  await v.turns.refresh();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(v.finished()).toBe(true);
+  expect(v.sent()).toBe(1);
+  v.turns.stop();
+  await v.action;
+});

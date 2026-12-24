@@ -1732,6 +1732,7 @@ async function chooseCombatParry(defenderId,attackActionId,parryKey='',consent){
  if(!opportunity||String(opportunity.defender.id)!==String(defenderId)||String(opportunity.attack.id)!==String(attackActionId))return;
  const defender=opportunity.defender,attack=opportunity.attack,attacker=opportunity.attacker;
  if(!combatCanManage()||combatParryConfirmBusy)return;
+ if(await combatResumeDefense(opportunity))return;
  const option=parryKey?opportunity.options.find(row=>row.key===String(parryKey)):
   opportunity.options.length===1?opportunity.options[0]:null;
  if(!option)return;
@@ -1840,10 +1841,20 @@ async function chooseCombatParry(defenderId,attackActionId,parryKey='',consent){
   alert('Kunde inte genomföra parering: '+(error?.message||error))
  }finally{progress?.finish();if(option.kind==='shield')combatParryConfirmBusy=false}
 }
+async function combatResumeDefense({attack,attacker,defender}){
+ try{
+  const resume=globalThis.aleaMeleeDecision?.resume?.(attack,attacker,defender);
+  if(!resume)return false;
+  await resume;
+  await loadActiveCombat()
+ }catch(error){alert('Kontrollera det tidigare slaget: '+error.message)}
+ return true
+}
 async function declineCombatParry(defenderId,attackActionId){
  const opportunity=combatPendingParryOpportunity();
  if(!opportunity||String(opportunity.defender.id)!==String(defenderId)||String(opportunity.attack.id)!==String(attackActionId)||!combatCanManage()||combatParryConfirmBusy)return;
  if(globalThis.aleaCombatFeedback?.current)return;
+ if(await combatResumeDefense(opportunity))return;
  const progress=globalThis.aleaCombatFeedback?.begin(opportunity.attack,'damage');
  try{
   const attackMode=opportunity.attack.result?.attack_mode||opportunity.attack.source_data?.mode||'melee';
@@ -2557,6 +2568,12 @@ function combatShowConfirmedMiss(fight,actor,target,action,saved){
 
 async function combatResolveAttackAction(actor,target,action,weapon,attackMode='melee'){
  const fight=activeCombat;
+ const resume=globalThis.aleaMeleeDecision?.resume?.(action,actor,target);
+ if(resume){
+  const row=await resume;
+  if(row.result.erf)combatSyncAttackErfLocal(actor,weapon,row.result.erf.new_erf);
+  return row.result
+ }
  // Capture the order at the roll. A planned attack can still be cancelled,
  // and a later move must not make an attack from rest cost half a move.
  const movedBeforeAttack=actor.movement_remaining!=null&&Number(actor.movement_remaining)<Number(actor.movement_max);
@@ -2593,7 +2610,15 @@ async function combatResolveAttackAction(actor,target,action,weapon,attackMode='
   awaiting_parry:false
  };
  const pending=success&&attackMode==='melee'&&combatCanParryAttack(target);
- const commit=pending&&action.status==='planned'&&globalThis.aleaMeleeDecision;
+ const direct=attackMode==='melee'&&!pending&&(success||outcome==='fail')&&globalThis.aleaMeleeDecision?.direct;
+ const commit=(pending||direct)&&action.status==='planned'&&globalThis.aleaMeleeDecision;
+ let directReceipt;
+ const attackMessage=()=>actor.name_snapshot+' attackerar '+target.name_snapshot+' med '+(weapon?.name||'vapen')+
+   ' · '+(attackMode==='melee'?'närstrid':'avstånd')+
+   ' · T20 '+rolled.roll+(rolled.confirmation_roll!=null?' / kontroll '+rolled.confirmation_roll:'')+
+   ' mot FV '+fv+' · '+combatOutcomeLabel(outcome)+(fullDamage?' · FULL SKADA':'')+
+   (result.hit_location?' · träff '+result.hit_location.label:'')+
+   (result.awaiting_parry?' · inväntar parering':'');
  const erf=await combatAwardAttackErf(actor,weapon,outcome,!!commit);
  if(erf&&!commit)result.erf=erf;
  if(outcome==='fumble'){
@@ -2610,7 +2635,12 @@ async function combatResolveAttackAction(actor,target,action,weapon,attackMode='
    result.parry_decision=attackMode==='melee'?'unavailable':'not_applicable';
    const defenseMode=attackMode==='melee'?'undefended':'ranged';
    result.hit_location=await combatResolveHitLocation(actor,target,attackMode,defenseMode);
-   result.damage=await combatResolveDamage(actor,target,weapon,fullDamage,result.hit_location,outcome==='perfect');
+   result.damage=await combatResolveDamage(actor,target,weapon,fullDamage,result.hit_location,outcome==='perfect',
+    direct&&commit&&(async(damage,damageMessage)=>{
+     directReceipt=await commit(action,actor,target,{...result,hit_resolved:true,damage},attackMessage(),damageMessage,erf?.item_key?erf:null);
+     if(!directReceipt)throw Error('Kvittot för träffen saknas.');
+     return directReceipt
+    }));
    result.hit_resolved=true;
    const impact=()=>{
     if(!meleeFx?.directed)window.aleaAnimations?.play(attackMode==='melee'?'melee.hit':'ranged.hit',{target});
@@ -2625,16 +2655,11 @@ async function combatResolveAttackAction(actor,target,action,weapon,attackMode='
  const attackLog={
   combat_id:fight.id,campaign_id:fight.campaign_id,round_number:Number(fight.round_number)||1,
   phase:'attack',actor_id:actor.id,target_id:target.id,event_type:'attack',
-  message:actor.name_snapshot+' attackerar '+target.name_snapshot+' med '+(weapon?.name||'vapen')+
-   ' · '+(attackMode==='melee'?'närstrid':'avstånd')+
-   ' · T20 '+rolled.roll+(rolled.confirmation_roll!=null?' / kontroll '+rolled.confirmation_roll:'')+
-   ' mot FV '+fv+' · '+combatOutcomeLabel(outcome)+(fullDamage?' · FULL SKADA':'')+
-   (result.hit_location?' · träff '+result.hit_location.label:'')+
-   (result.awaiting_parry?' · inväntar parering':''),
+  message:attackMessage(),
   details:result,player_visible:true
  };
  if(commit){
-  const row=await commit(action,actor,target,result,attackLog.message,null,erf?.item_key?erf:null);
+  const row=directReceipt||await commit(action,actor,target,result,attackLog.message,null,erf?.item_key?erf:null);
   if(row){
    if(row.result.erf)combatSyncAttackErfLocal(actor,weapon,row.result.erf.new_erf);
    combatHideMagicResultPopup();
