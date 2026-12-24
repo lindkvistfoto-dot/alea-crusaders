@@ -40,6 +40,16 @@ export async function compareCombatPanels(browser,origin,output){
         // The GM independently polls turn ownership every 3.5 s. A tick
         // inside this window is not a read caused by the confirmed step.
         if(separate&&moves.length===1&&table!=='rpc/adventure_player_turn')reads.push(table);
+        // The separate GM board reads the real map and its optional academy
+        // together. This fixture has a floor but no academy edits. An empty
+        // map result would mean the board could not be verified at all.
+        if(table==='campaign_maps'){
+          assert.ok(gm&&embedded);
+          assert.equal(params.get('id'),'eq.'+map.id);
+          assert.ok(params.get('select')?.includes('academy:campaign_map_academy(configuration)'));
+          return [{id:map.id,width:map.width,height:map.height,pixels_per_meter:null,
+            objects_initialized_at:null,academy:null}];
+        }
         if(table==='combat_instances'){
           if(embedded){
             assert.ok(params.getAll('id').includes('eq.'+fight.id));
