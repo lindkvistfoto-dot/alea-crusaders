@@ -54,9 +54,14 @@ function material(mesh,resource,tile=false){
 }
 function release(tex){
   if(tex===Texture.WHITE)return;
-  const image=tex.source.resource;
-  tex.destroy(true);
-  image.close?.();
+  // The mesh pipeline can keep a shared binding until its own teardown.
+  // Free the device allocation and bitmap while leaving that binding's
+  // sampler alive for Pixi to retire with the renderer.
+  const {source}=tex;
+  tex.destroy(false);
+  source.unload();
+  source.resource.close?.();
+  source.resource=null;
 }
 
 function veil(invert){
