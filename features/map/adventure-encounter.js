@@ -35,7 +35,7 @@ import {initiativeEntries,arrangeInitiative,roundPresentation} from './arcane-in
 import {initiativeSidebar} from './initiative-sidebar.js';
 import {earthRoutes,earthGraph} from './jordvag.js';
 import {earthVisuals} from './jordvag-fx.js';
-import {adventureCombatTerrain} from './adventure-combat-terrain.js';
+import {adventureCombatTerrain,movementSurface,readMovementSurface} from './adventure-combat-terrain.js';
 // Each embedded fight has its own document. Legacy event handlers, selected
 // targets and pending dice animations belong to that document for its lifetime.
 const clientInfo='alea-adventure-combat';
@@ -1322,8 +1322,8 @@ export async function enterEmbeddedEncounter(){
       return;
     }
     if(context.gm){
-      await loadMovementTerrain();
-      if(context.active&&seq===edgeRequest)renderCombat();
+      const changed=await loadMovementTerrain();
+      if(changed&&context.active&&seq===edgeRequest)renderCombat();
       return;
     }
     const edges=new Set();
@@ -1344,38 +1344,69 @@ export async function enterEmbeddedEncounter(){
   };
   // Only SL needs the complete movement layer. Do not expose unfiltered
   // floor layouts or solid objects to players sitting in the encounter.
+  const surface=responsive&&context.gm?movementSurface():null;
+  const terrainOwner=supabaseSession?.user?.id,terrainCampaign=centralCampaignId;
   let terrainRequest=0;
+  function releaseTerrain(){
+    terrainRequest++;
+    if(surface){
+      surface.clear();
+      window.aleaAdventureCombatTerrain=undefined;
+    }
+  }
   async function loadMovementTerrain(){
-    if(!context.gm)return;
+    if(!context.gm){if(surface)releaseTerrain();return false;}
     const seq=++terrainRequest;
-    const mapId=encodeURIComponent(context.map.id);
+    const id=context.map.id;
+    function current(){
+      if(seq!==terrainRequest)return false;
+      if(!surface||context.gm&&context.active&&context.map.id===id&&terrainOwner&&
+        terrainOwner===supabaseSession?.user?.id&&terrainCampaign===centralCampaignId&&combatCanManage())return true;
+      releaseTerrain();
+      return false;
+    }
+    if(!current())return false;
+    const mapId=encodeURIComponent(id);
+    const read=path=>{
+      if(!current())throw Error('Stridskartan är inte längre aktuell.');
+      return original(path,{headers});
+    };
     const objectsUrl='campaign_map_objects?map_id=eq.'+mapId;
     const dimensions='x,y,rotation,scale_factor,live,movement_blocking,object_definition:arcane_object_definitions(width_m,depth_m)';
     async function obstacles(){
       try{
-        return await original(objectsUrl+'&or=(movement_blocking.eq.true,secret_door.eq.true)'+
-          '&select=light_blocking,secret_door,player_visible,opening,passage_depth_m,'+dimensions,{headers});
+        return await read(objectsUrl+'&or=(movement_blocking.eq.true,secret_door.eq.true)'+
+          '&select=light_blocking,secret_door,player_visible,opening,passage_depth_m,'+dimensions);
       }catch(error){
         // Keep ordinary movement available during a staggered DB rollout.
         if(error.status!==400||!/passage_depth_m|secret_door/.test(error.message))throw error;
-        return original(objectsUrl+'&movement_blocking=eq.true&select='+dimensions,{headers});
+        return read(objectsUrl+'&movement_blocking=eq.true&select='+dimensions);
       }
     }
     try{
-      const [maps,academy,objects]=await Promise.all([
-        original('campaign_maps?id=eq.'+mapId+'&select=id,width,height,pixels_per_meter,objects_initialized_at',{headers}),
-        original('campaign_map_academy?map_id=eq.'+mapId+'&select=configuration',{headers}),
+      const [[maps,academy],objects]=await Promise.all([
+        readMovementSurface(read,mapId,!!surface),
         obstacles()
       ]);
-      if(seq!==terrainRequest)return;
-      if(![maps,academy,objects].every(Array.isArray))throw Error('Kartans terräng kunde inte bekräftas.');
-      window.aleaAdventureCombatTerrain=adventureCombatTerrain(maps[0]||context.map,academy[0]?.configuration,objects);
-      separateLighting?.setPassages(window.aleaAdventureCombatTerrain.passages);
+      if(!current())return false;
+      if(![maps,academy,objects].every(Array.isArray)||surface&&(maps[0]?.id!==id||academy.length>1||
+        academy.length===1&&!academy[0]?.configuration))throw Error('Kartans terräng kunde inte bekräftas.');
+      const started=performance.now();
+      const terrain=(surface?.resolve||adventureCombatTerrain)(maps[0]||context.map,academy[0]?.configuration,objects);
+      window.aleaPrometheus?.measurement?.stage?.('terrain',started);
+      // Planning already drew the current board synchronously. A fresh read
+      // with the same terrain needs no second full SVG or lighting rebuild.
+      if(terrain===window.aleaAdventureCombatTerrain)return false;
+      window.aleaAdventureCombatTerrain=terrain;
+      separateLighting?.setPassages(terrain.passages);
+      return true;
     }catch(error){
-      if(seq!==terrainRequest)return;
+      if(!current())return false;
+      surface?.clear();
       separateLighting?.setPassages([]);
       window.aleaAdventureCombatTerrain={unavailable:true,stand:()=>true,step:()=>false};
       console.warn('Kunde inte läsa stridskartans rörelseytor.',error);
+      return true;
     }
   }
 
@@ -1719,7 +1750,7 @@ export async function enterEmbeddedEncounter(){
     resize.observe(document.getElementById('combatBody'));
     window.addEventListener('pagehide',()=>resize.disconnect(),{once:true});
   }
-  const suspend=()=>{initiativeView.stop();visuals.clear();pendingEarth=null;earth=null;edgeRequest++;arrivals=trackArrivals();syncFire(null,[]);stopHealth();turns.stop();readyForLive=false;stream?.stop();clearTimeout(refreshTimer);refreshTimer=null;travel.clear();dice.clear();combatStopPlayerSync();combatHideInitiativeLegend();combatClearDiceTag();combatFadeInitiativeDice();document.getElementById('combatPage').classList.add('hidden');};
+  const suspend=()=>{releaseTerrain();initiativeView.stop();visuals.clear();pendingEarth=null;earth=null;edgeRequest++;arrivals=trackArrivals();syncFire(null,[]);stopHealth();turns.stop();readyForLive=false;stream?.stop();clearTimeout(refreshTimer);refreshTimer=null;travel.clear();dice.clear();combatStopPlayerSync();combatHideInitiativeLegend();combatClearDiceTag();combatFadeInitiativeDice();document.getElementById('combatPage').classList.add('hidden');};
   async function readRestartedResources(fight){
     if(fight.settings?.kandra_retry!==true || typeof chars==='undefined')return;
     const ids=new Set(combatants.filter(a=>a.source_type==='character').map(a=>a.source_id));

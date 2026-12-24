@@ -49,10 +49,16 @@ export function roomStage(open=create){
     signal.addEventListener('abort',release,{once:true});
     const scene=await slot.ready;
     if(slot.release!==release)throw new DOMException('Owner changed','AbortError');
-    return {...scene,destroy:release,draw(...args){
-      if(slot.release!==release)return [];
-      return scene.draw(...args);
-    },empty(){if(slot.release===release)scene.empty();}};
+    return {...scene,destroy:release,
+      // An expired lease cannot poll the new owner's fence or replace its
+      // WebGPU completion observer. Let draw() return the usual empty result.
+      canDraw:scene.canDraw?onOpen=>slot.release!==release||scene.canDraw(onOpen):undefined,
+      draw(items,rect,sample){
+        if(slot.release!==release)return [];
+        return scene.draw(items,rect,sample);
+      },
+      empty(){if(slot.release===release)scene.empty();}
+    };
   }
   return {acquire,dispose:retire};
 }

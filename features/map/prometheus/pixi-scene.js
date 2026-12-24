@@ -12,7 +12,7 @@ import {createAlly} from './pixi-allies.js';
 
 import {film,stageEffects} from './pixi-effects.js';
 import {IMPACT} from './coin.js';
-import {gpuTimer,timedDevice} from './pixi-timing.js';
+import {gpuTimer,submissionGate,timedDevice} from './pixi-timing.js';
 
 const pitch=80*Math.PI/180,sin=Math.sin(pitch),cos=Math.cos(pitch);
 
@@ -39,7 +39,7 @@ function softwareDevice(renderer){
 // Do not build an actor per frame. Guards share immutable geometry, while
 // their skeletons and the presence/absence of a shield are per combatant.
 export function sceneModels(view,signal,profile){
-  let guards,hero,closed=false;
+  let guards,hero,closed=false,revision=0;
   // Retain the renderer's model (or an in-flight load) when a room changes
   // combatant IDs. No poses, identifiers or other game state in the pool.
   const available=[];
@@ -84,15 +84,21 @@ export function sceneModels(view,signal,profile){
     }else actor?.destroy();
   }
   function update(items,rect,sample){
-    const ids=new Map(items.map(p=>[p.id,p.model]));
-    for(const entry of actors.values())if(ids.get(entry.id)!==entry.model)remove(entry);
+    // Mark retained models in place. Never allocate a second map and one
+    // key/value array per actor on every frame of a stable board.
+    revision++;
+    for(const p of items){
+      const entry=actors.get(p.id);
+      if(entry&&entry.model===p.model)entry.seen=revision;
+    }
+    for(const entry of actors.values())if(entry.seen!==revision)remove(entry);
     const ready=[];
     for(const p of items){
       const {id,model}=p;
       let entry=actors.get(id);
       if(!entry){
         const slot=model==='astrid'&&profile.astridMax?(available.pop()||{pending:load(model)}):null;
-        entry={id,model,slot};
+        entry={id,model,slot,seen:revision};
         actors.set(id,entry);
         (slot?.pending||load(model)).then(actor=>{
           if(closed||actors.get(id)!==entry||signal.aborted){
@@ -142,11 +148,11 @@ export function sceneModels(view,signal,profile){
 
 export async function createScene({profile,signal,backend,lost,waitForAll=false}){
   const app=new Application();
-  let cast,gpu,timer,structure,closed=false;
+  let cast,gpu,timer,structure,gate,closed=false;
   function destroy(){
     if(closed)return;
     closed=true;
-    try{timer?.destroy();structure?.destroy();cast?.destroy();}
+    try{gate?.destroy();timer?.destroy();structure?.destroy();cast?.destroy();}
     finally{
       // The map's lighting application shares Pixi's batch pool. Boolean
       // true would release global resources used by its next camera frame.
@@ -185,15 +191,9 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false}
     canvas.style.cssText='display:block;width:100%;height:100%;pointer-events:none';
     const limit=device?.limits.maxTextureDimension2D||
       Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE),gl.getParameter(gl.MAX_RENDERBUFFER_SIZE),...gl.getParameter(gl.MAX_VIEWPORT_DIMS));
-    let pending=0,fence;
+    gate=submissionGate(device,gl,failed);
     function draw(items,rect,sample){
-      if(pending>=2)return null;
-      if(fence){
-        const status=gl.clientWaitSync(fence,0,0);
-        if(status===gl.TIMEOUT_EXPIRED)return null;
-        gl.deleteSync(fence);fence=null;
-        if(status===gl.WAIT_FAILED)throw Error('WebGL frame failed');
-      }
+      if(!gate.canDraw())return null;
       if(sample)Object.assign(sample,{software,camera:rect.cam?.mode||'map',triangles:0,drawn:0});
       const ready=cast.update(items,rect,sample);
       if(waitForAll&&ready.length!==items.length)return [];
@@ -221,16 +221,10 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false}
       paintEffects(ready,rect);
       timer.begin(sample);
       try{app.render();}finally{timer.end();}
-      if(device){
-        pending++;
-        device.queue.onSubmittedWorkDone().then(()=>pending--,failed);
-      }else{
-        if(gl.isContextLost())throw Error('WebGL context lost');
-        fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
-        gl.flush();
-      }
+      gate.submitted();
       return ready;
     }
-    return {canvas,draw,limit,software,empty:()=>{cast.update([]);structure?.update({});},destroy,name:device?'WebGPU':'WebGL2'};
+    return {canvas,draw,limit,software,canDraw:gate.canDraw,
+      empty:()=>{gate.detach();cast.update([]);structure?.update({});},destroy,name:device?'WebGPU':'WebGL2'};
   }catch(error){destroy();throw error;}
 }

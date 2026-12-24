@@ -9,6 +9,7 @@ import {SPEED} from './life.js';
 import {END,IMPACT} from './coin.js';
 import {cameraMode,framing,perspectiveLayer} from './pixi-camera.js';
 import {cameraMarkers} from './pixi-markers.js';
+import {queuePressure} from './pixi-timing.js';
 import {tokens,descent,groundVisual} from './layer.js';
 
 const loadScene=options=>import('./pixi-scene.js').then(m=>m.createScene(options));
@@ -179,14 +180,18 @@ function projection(magic){
     layer=ground=plane=null;
     for(const visual of saved.keys())release(visual);
   }
+  function contains(items,visual){
+    for(let i=0;i<items.length;i++)if(items[i].visual===visual)return true;
+    return false;
+  }
   function changed(items,map){
     if(!layer)return false;
     if(ground!==map)return true;
-    if(drop&&!items.some(p=>p.visual===drop.visual))return true;
-    for(const visual of saved.keys())if(!items.some(p=>p.visual===visual))return true;
+    if(drop&&!contains(items,drop.visual))return true;
+    for(const visual of saved.keys())if(!contains(items,visual))return true;
     return false;
   }
-  // renderCombat replaces the whole SVG even for a target selection. Move
+  // A full combat refresh still replaces the entire SVG. Move
   // the last submitted canvas to matching, authorised tokens synchronously.
   // Never reuse a picture across a change of room, actor, kit or unlinked cell.
   function rebind(items,map,scene,room){
@@ -220,7 +225,7 @@ function projection(magic){
       plane??=perspectiveLayer(map,scene.canvas,rect.projectGround);
       plane.place(rect.cam);
       layer=plane.holder;
-      layer.dataset.prometheusScene=scene.name;
+      if(layer.dataset.prometheusScene!==scene.name)layer.dataset.prometheusScene=scene.name;
     }else if(!layer){
       layer=document.createElementNS('http://www.w3.org/2000/svg','foreignObject');
       layer.setAttribute('aria-hidden','true');
@@ -257,14 +262,21 @@ function projection(magic){
     markers.show(map,rect,items,drop);
     picture={items,rect};
   }
-  return {clear,show,changed,rebind,count:()=>saved.size+Number(!!drop)};
+  return {clear,show,rebind,count:()=>saved.size+Number(!!drop)};
 }
 
 export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&loadout(actor,target),magic,clock,meter,onFallback,resume,land,effects,createScene=loadScene}){
   let profile=presets[validMode(mode)].pixi;
   const layer=projection(magic),orient=stageFacing(),transition=cameraTransition();
   let retry,paused=false,pending,scene,scope,request,timer,failed=false,cue,number=0,frames=0;
-  let due=0,width=0,stalled,measuredMap;
+  let due=0,width=0,measuredMap;
+  const pressure=queuePressure(meter);
+  function mark(key,start){
+    if(start===undefined||!meter.stage)return;
+    const end=performance.now();
+    meter.stage(key,start,end);
+    return end;
+  }
   const loaded=new Map();
   function cancel(){
     cancelAnimationFrame(request);clearTimeout(timer);request=timer=null;
@@ -275,12 +287,12 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
     // Keep ownership, canvas and GPU assets, but no offscreen callbacks,
     // delayed contacts or watchdog time carried over from a background tab.
     if(!paused)meter.sceneEvent?.('suspend');
-    paused=true;cancel();cue=null;due=0;stalled=null;
+    paused=true;cancel();cue=null;due=0;pressure.reset();
     if(measuredMap!==mapOf(s))layer.clear();
     return true;
   }
   function hide(){
-    paused=true;transition.reset();cancel();cue=null;due=0;stalled=null;layer.clear();
+    paused=true;transition.reset();cancel();cue=null;due=0;pressure.reset();layer.clear();
   }
   function stop(){
     if(measuredMap)meter.interrupt?.(document.hidden?'hidden':'scene');
@@ -353,17 +365,25 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
         }
       }
       const sample=meter.sceneSample?.(cue?'duel':'idle',cue?.id,now,profile.fps);
-      const items=orient(cast(s,map,kitsFor,magic,now,cue),s,cue,now);
+      const items=cast(s,map,kitsFor,magic,now,cue);
       const room=s.room?.();
-      if(layer.changed(items,map))rebind(items,map,room);
+      rebind(items,map,room);
       if(!items.length&&(!hasRoom(room)||!s.roomRadius)){
         meter.sceneNote?.('empty');
-        layer.clear();loaded.clear();cue=null;scene.empty?.();
+        pressure.reset();layer.clear();loaded.clear();orient.reset();cue=null;scene.empty?.();
         return schedule(240);
       }
       if(cue&&(!items.some(p=>p.id===cue.a.id)||!items.some(p=>p.id===cue.b.id))){
         cue=null;layer.clear();return schedule();
       }
+      // Check permissions and rebind a replaced SVG even under backpressure.
+      // Facing, camera, contact and landmark updates need a paintable frame.
+      if(!pressure.ready(scene,now)){
+        mark('cast',sample?.start);
+        return schedule();
+      }
+      orient(items,s,cue,now);
+      let stage=mark('cast',sample?.start);
       if(sample){
         if(!cue&&items.some(p=>p.active||p.moving))sample.phase='action';
         sample.round=s.fight.round_number;
@@ -380,21 +400,20 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
         {pitch:s.pitch,scale:s.filmScale,limit:scene.limit});
       // During a resize the SVG can briefly measure zero. Keep the last
       // projection instead of reallocating an unrelated full-map canvas.
-      if(!target&&map.viewBox?.baseVal){stalled=null;return schedule(80);}
+      if(!target&&map.viewBox?.baseVal){pressure.reset();return schedule(80);}
       const rect=transition.frame(target||viewport(anchors,profile,scene.limit),now,s.planning||!s.motion);
       rect.room=room;
       rect.projectGround=s.root?.prometheusGround;
       rect.film=profile.shadows==='ultra'&&!rect.projectGround;
       rect.timeOfDay=s.timeOfDay;
+      stage=mark('camera',stage);
       const ready=scene.draw(items,rect,sample);
+      stage=mark('draw',stage);
       if(!ready){
-        meter.sceneNote?.('queue');
-        // An occupied queue is normal during shader compilation. Do not
-        // discard the renderer just because the first submission took time.
-        stalled??=now;
-        if(now-stalled>15000)throw Error('GPU timeout');
+        pressure.blocked(now);
         return schedule();
       }
+      pressure.released();
       if(ready.length<items.length)meter.sceneNote?.('assets');
       loaded.clear();
       for(const p of ready)loaded.set(p.id,p.model);
@@ -402,10 +421,11 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
       if(strike&&loaded.has(cue.a.id)&&loaded.has(cue.b.id)){
         cue.struck=true;clock.contact(cue.contact);
       }
-      stalled=null;width=rect.w;
+      width=rect.w;
       if(cue?.kind==='down'&&cue.t>=IMPACT&&!cue.landed&&loaded.has(cue.victim)){
         cue.landed=true;land?.();
       }
+      mark('projection',stage);
       if(ready.length){
         frames++;
         meter.sceneFrame?.(sample,scene.name,width,rect.h,ready.length);

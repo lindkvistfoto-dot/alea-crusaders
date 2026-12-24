@@ -1,5 +1,5 @@
 import {throughWalls,wallPassages} from './wall-passages.js';
-import {blockers,isBlocked} from './kartakademin-geometry.js';
+import {blockers,contains} from './kartakademin-geometry.js';
 
 // The prepared encounter commit validates against private.adventure_check_path,
 // not just the combat_hexes table. Use its axial origin, full-hex bounds and
@@ -22,11 +22,23 @@ function floorCoverage(mask){
   return lo>0&&merged[lo-1][1]>=end;
  }};
 }
+const cross=(p,q,r)=>(q[0]-p[0])*(r[1]-p[1])-(q[1]-p[1])*(r[0]-p[0]);
 function segmentHits(a,b,c,d){
- const cross=(p,q,r)=>(q[0]-p[0])*(r[1]-p[1])-(q[1]-p[1])*(r[0]-p[0]);
- if([0,1].some(axis=>Math.max(a[axis],b[axis])<Math.min(c[axis],d[axis])||
-   Math.max(c[axis],d[axis])<Math.min(a[axis],b[axis])))return false;
+ for(let axis=0;axis<2;axis++){
+  if(Math.max(a[axis],b[axis])<Math.min(c[axis],d[axis])||
+    Math.max(c[axis],d[axis])<Math.min(a[axis],b[axis]))return false;
+ }
  return cross(a,b,c)*cross(a,b,d)<=0&&cross(c,d,a)*cross(c,d,b)<=0;
+}
+// Reject distant polygons before the exact point-in-polygon test. A cold
+// board visits every cell, even when the actor only moves one hex.
+function solidBounds({points}){
+ let left=Infinity,top=Infinity,right=-Infinity,bottom=-Infinity;
+ for(const [x,y] of points){
+  left=Math.min(left,x);right=Math.max(right,x);
+  top=Math.min(top,y);bottom=Math.max(bottom,y);
+ }
+ return {left,right,top,bottom,points};
 }
 function objectOutline(row,ppm){
  const d=row.object_definition,scale=Number(row.scale_factor),w=Number(d?.width_m)*scale*ppm/2,h=Number(d?.depth_m)*scale*ppm/2;
@@ -48,6 +60,7 @@ export function adventureCombatTerrain(map,config,objects=[]){
   ...active.filter(row=>row.movement_blocking===true)
    .map(row=>objectOutline(row,ppm)).filter(Boolean)];
  const edges=blockers(shapes,'movement'),floor=floorCoverage(config?.freeSight);
+ const solids=shapes.filter(shape=>shape.closed).map(solidBounds);
  function hasFloor(a,b){
   if(!floor)return true;
   const dx=width/floor.w,dy=height/floor.h;
@@ -64,7 +77,7 @@ export function adventureCombatTerrain(map,config,objects=[]){
  function stand(q,r){
   const point=world(q,r),[x,y]=point;
   return x-hexWidth/2>=0&&x+hexWidth/2<=width&&y-ppm>=0&&y+ppm<=height&&
-   !isBlocked(shapes,point,'movement')&&hasFloor(point,point);
+   !solids.some(s=>x>=s.left&&x<=s.right&&y>=s.top&&y<=s.bottom&&contains(s.points,point))&&hasFloor(point,point);
  }
  function step(q,r,nextQ,nextR){
   if(!stand(nextQ,nextR))return false;
@@ -72,4 +85,59 @@ export function adventureCombatTerrain(map,config,objects=[]){
   return !edges.some(([c,d])=>segmentHits(a,b,c,d))&&hasFloor(a,b);
  }
  return {stand,step,passages};
+}
+
+// Each GM encounter owns one snapshot. Always validate the complete inputs:
+// an academy revision alone cannot reflect changes to object dimensions,
+// active doors or floor edits made outside the academy save procedure.
+export function movementSurface(){
+ let previous,terrain;
+ function resolve(map,config,objects){
+  const key=JSON.stringify([map.id,map.width,map.height,map.pixels_per_meter,map.objects_initialized_at,
+   config?.pixelsPerMeter,config?.geometry,config?.freeSight,objects]);
+  if(previous===key)return terrain;
+  const ground=adventureCombatTerrain(map,config,objects);
+  // Only static floor and wall checks are reusable. Occupancy, spells and
+  // movement costs are still tested against the current board on every route.
+  const rows=new Map(),edges=new Map();
+  terrain={passages:ground.passages,
+   stand(q,r){
+    let row=rows.get(r);
+    if(!row){row=new Map();rows.set(r,row);}
+    let free=row.get(q);
+    if(free===undefined){free=ground.stand(q,r);row.set(q,free);}
+    return free;
+   },
+   step(q,r,x,y){
+    const edge=q+','+r+'>'+x+','+y;
+    let free=edges.get(edge);
+    if(free===undefined){free=ground.step(q,r,x,y);edges.set(edge,free);}
+    return free;
+   }
+  };
+  previous=key;
+  return terrain;
+ }
+ return {resolve,clear(){previous=terrain=undefined;}};
+}
+
+// Map and academy share (map_id,campaign_id) through campaign_map_academy_map_fk.
+// The academy's primary key limits the embed to one row. Keep the separately
+// filtered obstacle read independent of PostgREST's embedded collection limits.
+export async function readMovementSurface(read,mapId,join){
+ const path='campaign_maps?id=eq.'+mapId+'&select=id,width,height,pixels_per_meter,objects_initialized_at';
+ if(join){
+  try{
+   const maps=await read(path+',academy:campaign_map_academy(configuration)');
+   if(!Array.isArray(maps)||maps.length!==1||!Object.hasOwn(maps[0],'academy'))
+    throw Error('Kartans terräng kunde inte bekräftas.');
+   const {academy,...map}=maps[0];
+   return [[map],Array.isArray(academy)?academy:academy===null?[]:[academy]];
+  }catch(error){
+   // Older schema caches may not expose the relationship. Never reinterpret
+   // a permission denial, a network failure or missing data as an empty map.
+   if(![300,400,404].includes(error.status)||!/relationship|schema cache/i.test(error.message))throw error;
+  }
+ }
+ return Promise.all([read(path),read('campaign_map_academy?map_id=eq.'+mapId+'&select=configuration')]);
 }

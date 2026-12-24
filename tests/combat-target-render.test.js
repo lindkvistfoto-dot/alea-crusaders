@@ -111,3 +111,73 @@ it('reuses corner coordinates only while centre and size match, always rebuildin
     expect(render().html).toBe(updated.html);
   }
 });
+
+function localBoard(){
+  const {win,body}=fixture();
+  const panel={querySelector:key=>key.includes('combat-confirm-attack')?{}:null};
+  const svg={isConnected:true,querySelectorAll:()=>[]};
+  const rows=win.combatants.map(({id})=>{
+    const tokens=new Set(id==='p1'?['selected','attack-target']:[]);
+    return {dataset:{combatantId:id},classList:{
+      contains:k=>tokens.has(k),toggle:(k,on)=>on?tokens.add(k):tokens.delete(k)
+    }};
+  });
+  const doc=win.document;
+  doc.getElementById=id=>id==='combatBody'?body:id==='combatActionPanel'?panel:null;
+  body.querySelector=key=>key==='#combatActionPanel'?panel:key==='.combat-map-svg'?svg:null;
+  body.querySelectorAll=key=>key.includes('combatant-card')?rows:[];
+  body.contains=node=>node===svg;
+  const board=vi.fn(),stage=vi.fn();
+  Object.assign(win,{performance,aleaPrometheus:{measurement:{board,stage}},
+    ALEA_SUPABASE_CONFIG:{name:'development'},supabaseSession:{user:{id:'viewer'}}});
+  win.renderMeasuredCombat();
+  return {win,rows,panel,board,stage};
+}
+
+it('keeps the existing board on a local attack choice and rechecks intervening doors',()=>{
+  const {win,rows,panel,board,stage}=localBoard();
+  win.selectCombatTarget('p1');
+  expect(rows[1].classList.contains('selected')).toBe(false);
+  expect(panel.innerHTML).toContain('combat-confirm-attack');
+  win.selectCombatTarget('p1');
+  expect(rows[1].classList.contains('selected')).toBe(true);
+  expect(board).toHaveBeenCalledTimes(1);
+  expect(stage).toHaveBeenCalledWith('target',expect.any(Number));
+  win.aleaOpenSpell={obscures:()=>true,sync(){}};
+  win.selectCombatTarget('p1');
+  expect(win.combatSelectedTargetId).toBeNull();
+  expect(board).toHaveBeenCalledTimes(2);
+});
+
+it.each([
+  win=>{win.supabaseSession.user.id='next';},
+  win=>{win.centralCampaignId='another';},
+  win=>{win.combatants[1].visible_to_players=false;},
+  win=>{win.combatants[1].q=4;},
+  win=>{win.combatants[1].current_kp--;},
+  win=>{win.combatActions.push({status:'cancelled'});},
+  win=>{win.activeCombat={...win.activeCombat};},
+  win=>{win.combatActions[0]={...win.combatActions[0]};},
+  win=>{win.ALEA_SUPABASE_CONFIG.name='production';}
+])('rebuilds the board if the attack context changes (%#)',change=>{
+  const {win,board}=localBoard();
+  change(win);
+  win.selectCombatTarget('p1');
+  expect(board).toHaveBeenCalledTimes(2);
+});
+
+it('shares the rotated footprint only within a search and checks occupancy again for the next preview',()=>{
+  const {win}=fixture();
+  const hero=win.combatants[0];
+  Object.assign(hero,{movement_remaining:16,movement_max:16});
+  win.combatActions=[];
+  const cells=win.combatFootprintCells;
+  win.combatFootprintCells=vi.fn(cells);
+  const known=win.combatReachableHexes(hero);
+  expect(known.get('0,8')).toBe(2);
+  expect(win.combatFootprintCells.mock.calls.length).toBeLessThanOrEqual(win.combatants.length);
+  Object.assign(win.combatants[1],{q:0,r:8});
+  expect(win.combatMovementHexPath(hero,0,8)).toBeNull();
+  win.combatants[1].status='removed';
+  expect(win.combatMovementHexPath(hero,0,8)?.cost).toBe(2);
+});

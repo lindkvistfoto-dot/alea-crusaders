@@ -6,6 +6,9 @@ import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
 import {createServer} from 'vite';
 
+// --interruptions injects the same 437 rejected submissions in each revision.
+// Compare board/controller work, not the throughput of a physical device.
+const interruptions=process.argv.includes('--interruptions');
 const server=await createServer({configFile:false,server:{host:'127.0.0.1',port:0,hmr:false,watch:null},
   optimizeDeps:{noDiscovery:true},plugins:[{name:'board-bench',configureServer(server){
     server.middlewares.use('/board-bench',(_,res)=>{
@@ -24,7 +27,7 @@ try{
   await page.goto(server.resolvedUrls.local[0]+'board-bench');
   await page.addScriptTag({path:'features/combat/footprint.js'});
   await page.addScriptTag({path:'features/combat/runtime.js'});
-  const results=await page.evaluate(async()=>{
+  const results=await page.evaluate(async pressure=>{
     const {prometheus}=await import('/features/map/prometheus/controller.js');
     const root=document.querySelector('main');
     const actors=['Astrid Eldhjärta','Skelettvakt 1','Lyra Gråväv','Evalin Hugger',
@@ -48,7 +51,10 @@ try{
     window.requestAnimationFrame=fn=>{frame=fn;return ++count;};
     window.cancelAnimationFrame=id=>{if(id===count)frame=null;};
     const canvas=document.createElement('canvas');
-    const acquireRoom=async()=>({canvas,name:'probe',destroy(){},draw(items,rect){
+    let blocked=false,drawCalls=0;
+    const acquireRoom=async()=>({canvas,name:'probe',destroy(){},canDraw:()=>!blocked,draw(items,rect){
+      drawCalls++;
+      if(blocked)return null;
       if(items.length===7&&rect.w===1888&&rect.h===1888)submitted++;
       if(items.some(p=>p.target&&p.t===1.343))contacts++;
       return items;
@@ -73,6 +79,7 @@ try{
     })});
     engine.confirmed();await Promise.resolve();
     const times={duel:[],idle:[]};
+    if(pressure){engine.measurement.start();times.blocked=[];}
     for(let i=0;i<3600;i++){
       if(i%180===0&&i){
         actions=[{id:'one'+i,action_type:'attack',status:'resolved',combat_id:'f',round_number:1,
@@ -82,14 +89,23 @@ try{
             hit_resolved:true,damage:{kp_before:10,kp_after:9,net_damage:1,defeated:false}}}];
         engine.confirmed();
       }
+      // In each of 20 idle periods, skip 17 isolated frames plus a burst
+      // of 5 (4 in the last three cycles). No contact should be suppressed.
+      const k=i%180;
+      blocked=pressure&&((k>=120&&k<154&&k%2===0)||(k>=160&&k<(i<17*180?165:164)));
       time+=1000/60;
       const start=clock();
       if(!frame)throw Error('Missing callback at '+i+' '+JSON.stringify(engine.stats().scene));
       const next=frame;frame=null;next(time);
       const duration=clock()-start;
-      if(i>=720)times[i%180<114?'duel':'idle'].push(duration);
+      if(i>=720)times[blocked?'blocked':i%180<114?'duel':'idle'].push(duration);
     }
     const result={submitted,contacts,heroReads};
+    if(pressure){
+      const {events,gaps,queue}=engine.measurement.stop();
+      Object.assign(result,{drawCalls,skips:events.queue,waits:queue?.count,
+        missed:gaps.missed,brief:gaps.short,long:gaps.count});
+    }
     for(const [phase,list] of Object.entries(times)){
       list.sort((a,b)=>a-b);
       const ms=n=>Number(n.toFixed(4));
@@ -98,8 +114,19 @@ try{
     }
     engine.stop();
     return result;
-  });
-  assert.equal(results.submitted,3600);
+  },interruptions);
+  assert.equal(results.submitted,interruptions?3163:3600);
+  if(interruptions){
+    assert.equal(results.skips,437);
+    // Previous meters had no separate counts for short gaps or wait episodes.
+    if(results.missed!=null){
+      assert.equal(results.missed,437);
+      assert.equal(results.brief,340);
+      assert.equal(results.long,20);
+      assert.equal(results.waits,360);
+      assert.equal(results.drawCalls,results.submitted);
+    }
+  }
   assert.equal(results.contacts,19);
   console.log(JSON.stringify(results));
 }finally{

@@ -87,6 +87,47 @@ it('accepts a confirmed swing on replacement nodes and emits contact once on a s
   board.stop();
 });
 
+it('skips the camera under pressure without losing a confirmed hit or replacing its pose',async()=>{
+  const {s,board,frame,map,scene,meter,attack,clock,visuals,replace}=fixture();
+  meter.sceneNote=vi.fn();
+  meter.sceneSample=vi.fn(phase=>({phase,start:performance.now()}));
+  meter.stage=vi.fn();
+  let busy=false;
+  scene.canDraw=()=>!busy;
+  board.sync(s);await flush();frame();
+  expect(meter.stage.mock.calls.map(row=>row[0])).toEqual(['cast','camera','draw','projection']);
+  expect(attack()).toBe(true);
+  busy=true;
+  meter.stage.mockClear();
+  replace();
+  frame(810);frame(827);
+  expect(meter.stage.mock.calls.map(row=>row[0])).toEqual(['cast','cast']);
+  expect(meter.sceneNote.mock.calls).toEqual([['queue'],['queue']]);
+  expect(map.children[0].children).toContain(scene.canvas);
+  expect(visuals.a.style.opacity).toBe('0');
+  expect(scene.draw).toHaveBeenCalledOnce();
+  expect(meter.sceneFrame).toHaveBeenCalledOnce();
+  expect(clock.contact).not.toHaveBeenCalled();
+  busy=false;
+  frame(845);frame(865);
+  expect(clock.contact).toHaveBeenCalledOnce();
+  expect(scene.draw.mock.calls[1][0].find(p=>p.model==='astrid').t).toBe(1.343);
+  board.stop();
+});
+
+it('releases a revoked actor while the GPU is blocked even without an explicit redraw',async()=>{
+  const {s,b,board,frame,map,scene,visuals}=fixture();
+  board.sync(s);await flush();frame();
+  expect(visuals.b.style.opacity).toBe('0');
+  b.visible_to_players=false;
+  scene.canDraw=()=>false;
+  frame(20);
+  expect(map.children).toHaveLength(0);
+  expect(visuals.b.style.opacity).toBe('.85');
+  expect(scene.draw).toHaveBeenCalledOnce();
+  board.stop();
+});
+
 it('drops hidden, moving and reserved actors, and never replays an invalidated resolution',async()=>{
   const {board,s,frame,map,b,visuals,attack,clock,scene}=fixture();
   board.sync(s);await flush();frame();attack();

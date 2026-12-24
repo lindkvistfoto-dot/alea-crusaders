@@ -507,6 +507,7 @@ export function prometheus({view:readView,canRefresh,kitsFor,loadout=(actor,...a
   }
   return {beginRefresh,impact:safe(clock.impact),loss:safe(clock.loss),travel:safe(travel),eld:magic.eld,flame:magic.flame,configure:safe(configure),stats:()=>({...quality.snapshot(),scene:board.stats(),backend,renderWidth,gpuReady,gpuReason,...idle.stats(),magic:magic.stats()}),
     measurement:{start:meter.start,stop:meter.stop,finish:meter.finish,snapshot:meter.snapshot,
+      get stage(){return meter.token?meter.stage:null;},
       get board(){return meter.token?meter.board:null;}},
     confirmed:safe(()=>{confirmed();if(!quality.flat)magic.sync(true);}),
     redraw:safe(()=>{if(!quality.flat)magic.sync();rebind();}),handles:safe(handles),stop:safe(stop)};

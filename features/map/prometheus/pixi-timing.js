@@ -21,6 +21,79 @@ function deliver(sample,ns){
   if(Number.isFinite(ns)&&ns>0)sample.receiveGPU?.(ns/1e6);
 }
 
+// Keep two WebGPU submissions in flight, or one unsignalled WebGL fence.
+// The board can ask before building a camera. draw() also checks directly
+// for callers such as the isolated renderer trial. Neither check blocks.
+export function submissionGate(device,gl,failed){
+  let pending=0,fence,notify;
+  function complete(){
+    pending--;
+    const callback=notify;
+    notify=null;
+    callback?.();
+  }
+  function canDraw(onOpen){
+    if(pending>=2){
+      if(onOpen)notify=onOpen;
+      return false;
+    }
+    if(fence){
+      const status=gl.clientWaitSync(fence,0,0);
+      if(status===gl.TIMEOUT_EXPIRED)return false;
+      gl.deleteSync(fence);fence=null;
+      if(status===gl.WAIT_FAILED)throw Error('WebGL frame failed');
+    }
+    return true;
+  }
+  function submitted(){
+    if(device){
+      pending++;
+      device.queue.onSubmittedWorkDone().then(complete,failed);
+    }else{
+      if(gl.isContextLost())throw Error('WebGL context lost');
+      fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
+      gl.flush();
+    }
+  }
+  function destroy(){
+    notify=null;
+    if(fence){gl.deleteSync(fence);fence=null;}
+  }
+  return {canDraw,submitted,destroy,detach(){notify=null;}};
+}
+
+// Count attempts separately from contiguous waits. A completion callback
+// may itself have waited on the main thread. A GL poll is an upper bound.
+// Use the observer's own clock even when borrowing the parent room's GPU.
+export function queuePressure(meter){
+  let stalled,token,start;
+  function reset(){stalled=null;token=0;}
+  function blocked(now){
+    meter.sceneNote?.('queue');
+    if(meter.token&&token!==meter.token){
+      token=meter.token;
+      start=performance.now();
+    }
+    stalled??=now;
+    if(now-stalled>15000)throw Error('GPU timeout');
+  }
+  function released(approximate=true){
+    if(token&&token===meter.token)meter.sceneQueue?.(performance.now()-start,approximate);
+    reset();
+  }
+  const completed=()=>released(false);
+  function ready(scene,now){
+    if(!scene.canDraw)return true;
+    if(scene.canDraw(completed)){
+      if(stalled!=null)released();
+      return true;
+    }
+    blocked(now);
+    return false;
+  }
+  return {ready,blocked,released,reset};
+}
+
 // As in Labb 05, timestamp the beginning and end of the actual Pixi command
 // buffer. Never substitute JS duration or queue drain time for GPU time.
 // No global prototype hooks. The scene may tear down while readbacks pend.
