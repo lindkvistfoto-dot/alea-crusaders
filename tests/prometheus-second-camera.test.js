@@ -84,15 +84,17 @@ it('yields the next due secondary draw after map pressure without hiding the aut
 
 describe('Live close-up continuity',()=>{
   it('resumes on successive attacks and lights the correct rig only from contact',async()=>{
-    const {section,camera,state,scene,actors,step}=setup();
+    const {section,camera,state,scene,actors,step,label}=setup();
     section.selectView=vi.fn(view=>section.dataset.view=view);
     step();await Promise.resolve();
     for(let i=1;i<=3;i++){
       section.dataset.view='gallery';
+      scene.canvas.remove();label.textContent='På tur';
       const cue={row:{id:String(i),combatant_id:'b',target_combatant_id:'a'}};
       Object.assign(actors[0],{target:true,hitZone:'right_arm',beat:1,t:.9});
       camera.update(state,actors,cue,i*200);
       expect(section.dataset.view).toBe('camera');
+      expect(label.textContent).toBe('b · a');
       expect(scene.draw.mock.lastCall[0][1].cameraGlow).toBeUndefined();
       actors[0].t=1.1;
       camera.update(state,actors,cue,i*200+40);

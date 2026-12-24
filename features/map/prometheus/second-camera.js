@@ -16,7 +16,7 @@ export function cameraSubjects(items,s,cue){
 }
 
 export function secondCamera(create=open,meter){
-  let pending,scene,retryAt=0,due=0,last,host,lastView,action;
+  let pending,scene,retryAt=0,due=0,last,host,lastView,action,caption;
   function clear(){
     scene?.canvas.remove();
     if(host)host.closest?.('#combatArtViewer')?.resetCameraLabel?.();
@@ -80,7 +80,7 @@ export function secondCamera(create=open,meter){
       if(last!==key||host!==feed||lastView!==view){
         clear();last=key;host=feed;lastView=view;
         const names=subjects.map(p=>s.actors.find(a=>a.id===p.id)?.name_snapshot||'Kombatant');
-        if(!inspect)section.querySelector('.combat-camera-label').textContent=names.join(' · ');
+        caption=names.join(' · ');
       }
       if(now<due)return;
       // Give the map the first free submission after a stall. Keep the
@@ -120,6 +120,7 @@ export function secondCamera(create=open,meter){
         meter.stage('camera2',sample.start);
       }
       if(scene.canvas.parentNode!==feed){
+        if(!inspect)section.querySelector('.combat-camera-label').textContent=caption;
         scene.canvas.setAttribute('aria-label','Kamera 2 · '+section.querySelector('.combat-camera-label').textContent);
         feed.append(scene.canvas);
       }

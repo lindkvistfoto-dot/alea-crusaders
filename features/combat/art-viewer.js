@@ -65,10 +65,9 @@
   head.prepend(tabs);
   const activeName=body.querySelector('.combat-left-column .combat-turn-identity b')?.textContent||'På tur';
   function select(mode){
-   if(section.dataset.view!==mode){
-    feed.querySelector('canvas')?.remove();
-    section.dataset.view=mode;
-   }
+   if(section.dataset.view===mode)return;
+   feed.querySelector("canvas")?.remove();
+   section.dataset.view=mode;
    for(const button of tabs.children)button.setAttribute('aria-pressed',String(button.dataset.mode===mode));
    label.textContent=mode==='hit'?'Träff · '+zone:activeName;
   }
