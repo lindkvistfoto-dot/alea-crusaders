@@ -50,12 +50,12 @@ export async function createMax(profile,signal,read=fetch){
   });
   groups.length=0;
   try{
-    const hair=maxHair(actor.node);
+    const hair=maxHair(actor.node,globalThis.matchMedia?.('(pointer: coarse)')?.matches===true);
     await sequence(manifest.hair.map(name=>[name]),signal,read,bytes=>hair.add(bytes));
     signal.throwIfAborted();
     const sync=()=>hair.pose(actor.palette,weights,source);
     sync();
-    return {...actor,pose(frame){actor.pose(frame);sync();},react(p){actor.react(p);sync();}};
+    return {...actor,detail:hair.detail,pose(frame){actor.pose(frame);sync();},react(p){actor.react(p);sync();}};
   }catch(error){
     actor.destroy();
     throw error;

@@ -83,7 +83,7 @@ export function decodeHair(bytes,layouts){
   for(let pass=0;pass<2;pass++)for(let i=3;i<center.length;i++)center[i]+=center[i-3];
   const positions=new Float32Array(count*8),normals=new Int8Array(count*6),colors=new Uint8Array(count*8);
   // The full ordered list of curve lengths determines every triangle.
-  const key=layouts&&lengths.join(',');
+  const key=layouts&&Number(!!kind||!!tracks.length)+':'+lengths.join(',');
   let shared=layouts?.get(key);
   const indices=shared?null:new (count*2<=65536?Uint16Array:Uint32Array)((count-curves)*6);
   let left=Infinity,top=Infinity,back=Infinity,right=-Infinity,bottom=-Infinity,front=-Infinity;
@@ -184,10 +184,39 @@ function displacement(material,{groups,tracks}){
   };
 }
 
-export function maxHair(node){
+// Orthographic phone overview only. Keep both ends of each strand, its
+// original radii, tangents, wind masks and every strand of brows and lashes.
+// The full buffer remains available immediately for zoom and close-ups.
+export function overviewIndices(lengths,Type){
+  let count=0;
+  for(const n of lengths)count+=Math.ceil((n-1)/(n>=32?3:1));
+  const indices=new Type(count*6);
+  let first=0,k=0;
+  for(const n of lengths){
+    const last=first+n-1,step=n>=32?3:1;
+    for(let i=first;i<last;i+=step){
+      const a=i*2,b=Math.min(last,i+step)*2;
+      indices[k++]=a;indices[k++]=b;indices[k++]=a+1;
+      indices[k++]=a+1;indices[k++]=b;indices[k++]=b+1;
+    }
+    first+=n;
+  }
+  return indices;
+}
+
+export function maxHair(node,mobile=false){
   const root=node.addChild(new Container3D()),matrix=new Matrix4(),rotation=new Quaternion();
   const deform=[],motions=[],layouts=new Map();
-  let pending;
+  const variants=new Map();
+  let pending,compact=false;
+  function detail(rect){
+    if(!variants.size)return;
+    const c=rect.cam;
+    const next=!!c?.ortho&&c.mode==='map'&&c.k*rect.h/c.ch<=(compact?112:96);
+    if(next===compact)return;
+    compact=next;
+    for(const [buffer,{full,overview}] of variants)buffer.data=compact?overview:full;
+  }
   function add(bytes){
     if(bytes.byteLength>=4&&new DataView(bytes).getUint32(0,false)===0x4d543934){
       checked(!pending);
@@ -207,6 +236,11 @@ export function maxHair(node){
       morphTargets,extraBits:[ribbon],dynamic:true,interleave:false,quantizeNormals:false
     });
     indices.owners++;
+    if(mobile&&!kind&&!tracks.length&&!variants.has(indices)){
+      const lengths=new Uint16Array(bytes,16,new DataView(bytes).getUint32(4,true));
+      const full=indices.data,overview=overviewIndices(lengths,full.constructor);
+      if(overview.length<full.length)variants.set(indices,{full,overview});
+    }
     const material=new Material3D({
       roughness:[.37,.49,.42][kind],metallic:0,baseColor:0xffffff,vertexColors:true,
       extraBits:bits
@@ -227,5 +261,5 @@ export function maxHair(node){
       for(let i=0;i<tracks.length;i++)mesh.weights[i]=expression?.[tracks[i]]??0;
     }
   }
-  return {add,pose};
+  return {add,pose,detail};
 }
