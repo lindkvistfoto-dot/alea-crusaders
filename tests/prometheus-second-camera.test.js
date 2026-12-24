@@ -118,7 +118,18 @@ describe('Live close-up continuity',()=>{
     step(101);
     expect(scene.canvas.parentNode).toBeNull();
   });
-  it('softens only Evalin’s local stride and tracks his attack after target selection clears',async()=>{
+  it('uses the same step, gaze and weight as the map on every confirmed walk',async()=>{
+    const {state,actors,scene,step}=setup();
+    state.focus=null;
+    const gait={phase:.27,stride:.32,weight:.94,look:-.22};
+    Object.assign(actors[0],{model:'evalin',gait,data:{clip:0,walk:[2,1],gait},moving:true});
+    step();await Promise.resolve();step(100);
+    const [walker]=scene.draw.mock.lastCall[0];
+    expect(walker.gait).toEqual(gait);
+    expect(walker.data).toEqual({clip:0,walk:[2,1],gait});
+    expect(walker.windup).toBeUndefined();
+  });
+  it('softens only Evalin’s legacy stride and tracks his attack after target selection clears',async()=>{
     const {state,actors,scene,step}=setup();
     state.focus=null;
     Object.assign(actors[0],{model:'evalin',data:{walk:[2,1]},active:true});

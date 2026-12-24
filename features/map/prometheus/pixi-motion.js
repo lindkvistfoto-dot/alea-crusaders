@@ -1,6 +1,8 @@
 // The local animation clock drives a real rig. It never advances combat state.
 import {Container3D, FlatMaterial, Geometry3D, Material3D, Mesh3D, Skeleton} from '@pixi/3d';
 import {hitBit,cameraHitBit,hitMask,hitPulse} from './hit-zone-pulse.js';
+import {turn} from './rig-turn.js';
+import {walkAstrid} from './humanoid-walk.js';
 import {finish} from './pixi-surfaces.js';
 
 const JOINTS=76, FRAMES=193, STRIDE=JOINTS*12;
@@ -53,28 +55,6 @@ const leftShoulder=[.1775,1.3293,.0324],leftElbow=[.2895,1.0814,-.0261];
 const rightShoulder=[-.1677,1.3391,.0414],rightElbow=[-.4253,1.2781,.1277];
 const waist=[.0048,1.0079,-.0458];
 const phase=(t,a,b)=>smooth(Math.max(0,Math.min(1,(t-a)/(b-a))));
-
-// Pre-multiply only these joints by a rigid transform. Axis-angle vectors
-// are in radians, pivots in metres, all in frame-one coordinates. Apply
-// distal rotations first so a bent elbow travels with its shoulder.
-function turn(m,chain,[x,y,z],[a,b,c],weight,dy=0,dz=0){
-  if(!weight)return;
-  const angle=Math.hypot(a,b,c);
-  a/=angle;b/=angle;c/=angle;
-  const s=Math.sin(angle*weight),h=Math.cos(angle*weight),d=1-h;
-  const xx=h+d*a*a,xy=d*a*b-s*c,xz=d*a*c+s*b;
-  const yx=d*b*a+s*c,yy=h+d*b*b,yz=d*b*c-s*a;
-  const zx=d*c*a-s*b,zy=d*c*b+s*a,zz=h+d*c*c;
-  const tx=x-xx*x-xy*y-xz*z,ty=y+dy-yx*x-yy*y-yz*z,tz=z+dz-zx*x-zy*y-zz*z;
-  for(const joint of chain){
-    for(let k=16*joint;k<16*joint+16;k+=4){
-      const u=m[k],v=m[k+1],w=m[k+2],p=m[k+3];
-      m[k]=xx*u+xy*v+xz*w+tx*p;
-      m[k+1]=yx*u+yy*v+yz*w+ty*p;
-      m[k+2]=zx*u+zy*v+zz*w+tz*p;
-    }
-  }
-}
 
 function fall(m,t){
   // Open the arms as the legs give way. Rotate the boots and greaves
@@ -245,12 +225,15 @@ export function astridRig({motion,groups},profile,expression){
     node.destroy({children:true,geometry:true,material:true});
     skeleton.destroy();
   }
-  function react({t=0,life,kind,defense,incoming,windup,brace}){
+  function react({t=0,life,kind,defense,incoming,windup,brace,kit,gait}){
     // Sample afresh. A skipped draw, camera change or replay cannot change
     // the pose that belongs to a particular instant.
     const frame=pose86(incoming?0:profile.camera2&&windup?windup:t,life);
     // Let idle motion fade out as the shoulders meet the ground.
     pose(incoming&&kind==='down'?frame+(1-frame)*phase(t,1.38,2.4):frame,life,incoming);
+    if(gait?.weight&&!t&&!incoming&&!windup&&!brace){
+      walkAstrid(palette,gait,kit?.startsWith('left-'));
+    }
     if(profile.camera2&&brace){
       // Present both options while awaiting the choice of parry.
       turn(palette,rightForearm,rightElbow,[.11,-.15,-.22],brace);

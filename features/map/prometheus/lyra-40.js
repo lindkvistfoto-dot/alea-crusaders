@@ -1,5 +1,6 @@
 import {skinRenderer} from './skin-renderer.js';
 import {binary,unpack} from './magic-data.js';
+import {lyraWalk} from './lyra-walk.js';
 
 // Bystrid 33.5. Local axes in metres, three rows per joint. Each vertex
 // retains up to four influences. Sample only the palette on the CPU.
@@ -32,11 +33,15 @@ export function lyraModel(bytes){
   const packed=take(Int16Array,step*frames);
   for(let i=step;i<packed.length;i++)packed[i]+=packed[i-step];
   const palette=new Float32Array(step);
-  function sample(name,t,{gaze=0}={}){
+  function sample(name,t,{gaze=0,gait,mirror=false}={}){
     const [start,last,duration]=loops[name];
     const x=Math.min(last,Math.max(0,t/duration*last)),f=Math.min(last-1,Math.floor(x)),w=x-f;
     const a=step*(start+f);
     for(let i=0;i<step;i++)palette[i]=(packed[a+i]*(1-w)+packed[a+step+i]*w)/5400;
+    if(name==='idle'&&gait?.weight>0){
+      lyraWalk(palette,gait,mirror);
+      gaze+=.082*gait.weight;
+    }
     if(gaze>0)lookUp(palette,gaze);
     return palette;
   }

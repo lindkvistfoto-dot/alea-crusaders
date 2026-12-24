@@ -182,8 +182,8 @@ export function secondCamera(create=open,meter){
         b.angle=Math.atan2(a.x-b.x,a.y-b.y);
       }
       poses.frame(actors,shot?.wait,now,!shot);
-      // Preserve route, facing and arrival time. Only retime the local stride.
-      if(a.model==='evalin'&&a.data?.walk){
+      // Only the legacy running clip needs a calmer close-up cadence.
+      if(a.model==='evalin'&&a.data?.walk&&!a.data.gait){
         const [phase,weight]=a.data.walk;
         a.data={...a.data,walk:[phase*.62,weight*.62]};
       }

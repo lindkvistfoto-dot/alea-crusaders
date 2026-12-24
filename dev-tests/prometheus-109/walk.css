@@ -1,0 +1,78 @@
+:root {
+  color-scheme: dark;
+  --gold: #f0c482;
+  --line: #96734b70;
+  --muted: #c3b9ab;
+  font: 16px/1.45 system-ui, sans-serif;
+  color: #ffecd2;
+  background: #100f10 radial-gradient(ellipse at 38% 0, #332521, transparent 70%) no-repeat;
+}
+* { box-sizing: border-box }
+body, p, h1 { margin: 0 }
+main { width: min(1120px, 94%); margin: clamp(18px, 4vh, 58px) auto }
+header, footer, .transport { display: flex; align-items: center; justify-content: space-between; gap: .9rem }
+header { padding-bottom: 1rem; border-bottom: 1px solid var(--line) }
+.eyebrow, .version, legend, aside > label {
+  text-transform: uppercase; letter-spacing: .14em; color: var(--gold); font-weight: 600; font-size: .75rem;
+}
+.eyebrow span { margin: 0 .45rem; color: #b17749 }
+.version, .intro, footer, .help { color: var(--muted) }
+h1 { margin-top: 1.4rem; font: 400 clamp(2rem, 5vw, 3.35rem)/1.17 Georgia, serif }
+.intro { margin: .45rem 0 1.25rem }
+.studio {
+  display: grid; grid-template-columns: minmax(0, 1fr) 316px; background: #1b1817;
+  border: 1px solid var(--line); border-radius: 10px; overflow: hidden;
+  box-shadow: 0 12px 50px #09070773;
+}
+section { display: flex; flex-direction: column; min-width: 0 }
+#stage {
+  position: relative; overflow: hidden; min-height: clamp(410px, 58vh, 710px); flex: 1; isolation: isolate;
+  background: radial-gradient(ellipse at 50% 40%, #76634c77, transparent 63%),
+    linear-gradient(#17191e, #2d3136 55%, #353134 65%, #231b18);
+}
+#floor {
+  position: absolute; width: 840px; height: 840px; transform-origin: 0 0;
+  background-image: linear-gradient(#f9ce874f 1px, transparent 1px), linear-gradient(90deg, #f9ce874f 1px, transparent 1px);
+  mask-image: radial-gradient(closest-side, #000 25%, transparent);
+}
+#loading {
+  position: absolute; z-index: 2; left: 50%; top: 50%; translate: -50% -50%; text-align: center;
+  background: #171311ed; border: 1px solid var(--line); padding: .6rem 1rem; color: var(--gold); border-radius: 6px;
+}
+canvas { position: absolute; inset: 0 }
+.frame {
+  position: absolute; inset: 12px; z-index: 1; border: 1px solid var(--gold);
+  mask: linear-gradient(90deg, black 18px, transparent 18px calc(100% - 18px), black 0),
+    linear-gradient(black 18px, transparent 18px calc(100% - 18px), black 0);
+  mask-composite: intersect;
+}
+.transport { padding: 1rem; border-top: 1px solid var(--line) }
+.loop { flex: 1; min-width: 0; font-size: .78rem; color: var(--muted) }
+button, fieldset label, fieldset span {
+  padding: .65rem .75rem; background: #241e1b; border: 1px solid #73573b;
+  color: inherit; border-radius: 5px; font: 500 .88rem/1.35 system-ui, sans-serif; cursor: pointer;
+}
+button:hover, fieldset label:hover { background: #45352c }
+button:focus-visible, input:focus-visible, fieldset label:has(:focus-visible) { outline: 2px solid white; outline-offset: 3px }
+button[aria-pressed=true], fieldset label:has(:checked) { background: #493422; border-color: #dbab6e; color: var(--gold) }
+#toggle { color: #271a10; background: var(--gold); min-width: 5.2rem; font-weight: 700 }
+aside { padding: 1.4rem; display: grid; gap: 1.25rem; border-left: 1px solid var(--line); align-content: center }
+fieldset, legend { margin: 0; padding: 0; border: 0 }
+fieldset { display: grid; grid-template-columns: repeat(2, 1fr); gap: .4rem; min-width: 0 }
+fieldset:enabled span, fieldset:disabled label { display: none }
+fieldset span { grid-column: 1 / -1; color: var(--muted); cursor: default }
+legend { margin-bottom: .6rem }
+fieldset label { padding-inline: .5rem; text-align: center; position: relative }
+input[type=radio] { position: absolute; opacity: 0; inset: 0; width: 100%; margin: 0; cursor: pointer }
+input[type=range] { display: block; width: 100%; margin: .5rem 0 0; accent-color: var(--gold); cursor: pointer }
+output { float: right; text-transform: none; letter-spacing: 0; color: #f9eee2; font: 500 .88rem/1.25 system-ui }
+.help, footer { font-size: .85rem; padding-top: 1rem }
+.help { border-top: 1px solid var(--line) }
+@media (max-width: 800px) {
+  .studio { grid-template-columns: 1fr }
+  aside { border: 0; border-top: 1px solid var(--line); padding: 1rem }
+  #stage { min-height: min(50vh, 110vw) }
+  .transport, header, footer { flex-wrap: wrap; gap: .55rem }
+  .loop { order: -1; flex-basis: 100% }
+  header { gap: .25rem }
+}

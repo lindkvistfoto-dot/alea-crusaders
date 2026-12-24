@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="sv">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Stridsförflyttning · Rörelsebibliotek · ALEA Crusaders DEV</title>
+  <link rel="stylesheet" href="./walk.css">
+</head>
+<body>
+  <main>
+    <header>
+      <p class="eyebrow">Alea Crusaders <span>◆</span> Rörelsebibliotek</p>
+      <p class="version">Prometheus 109 · DEV</p>
+    </header>
+    <h1>Stridsförflyttning</h1>
+    <p class="intro">Vaksam gång med korta steg, blicken framåt och vapnet redo.</p>
+    <div class="studio">
+      <section aria-label="Förhandsvisning">
+        <div id="stage" role="group" aria-label="Stridsförflyttning i 3D">
+          <div id="floor"></div>
+          <div class="frame"></div>
+          <span id="loading" role="status">Förbereder 3D…</span>
+        </div>
+        <div class="transport">
+          <button type="button" id="toggle">Pausa</button>
+          <label class="loop">Stegcykel
+            <input id="phase" type="range" min="0" max="100" value="37" aria-label="Stegcykel i procent">
+          </label>
+          <button type="button" aria-pressed="false" id="slow">Slowmotion × 0,25</button>
+        </div>
+      </section>
+      <aside aria-label="Inställningar">
+        <fieldset><legend>Figur</legend>
+          <label><input type="radio" name="model" value="astrid" checked>Astrid Eldhjärta</label>
+          <label><input type="radio" name="model" value="evalin">Evalin Hugger</label>
+          <label><input type="radio" name="model" value="lyra">Lyra Gråväv</label>
+          <label><input type="radio" name="model" value="guard">Skelettvakt</label>
+        </fieldset>
+        <fieldset id="weapon"><legend>Vapenhand</legend>
+          <label><input type="radio" name="hand" value="right" checked>Höger</label>
+          <label><input type="radio" name="hand" value="left">Vänster</label>
+          <span>Fast grepp om staven</span>
+        </fieldset>
+        <label>Stegtakt <output for="pace" id="steps"></output>
+          <input type="range" min="72" max="156" step="2" value="108" id="pace">
+        </label>
+        <label>Kameravinkel <output for="yaw" id="angle"></output>
+          <input type="range" min="-180" max="180" value="35" id="yaw">
+        </label>
+        <label>Kamerahöjd <output for="pitch" id="tilt"></output>
+          <input type="range" min="0" max="80" value="9" id="pitch">
+        </label>
+        <p class="help">Dra i stegcykeln för att frysa en pose. Vrid sedan kameran för att granska fotisättning och gard.</p>
+      </aside>
+    </div>
+    <footer><span id="status">PixiJS 3D · Film</span> <span>Lokalt prov utan kampanjdata</span></footer>
+  </main>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
