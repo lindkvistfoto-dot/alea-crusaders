@@ -1,6 +1,6 @@
 // The local animation clock drives a real rig. It never advances combat state.
 import {Container3D, FlatMaterial, Geometry3D, Material3D, Mesh3D, Skeleton} from '@pixi/3d';
-import {hitBit,hitMask,hitPulse} from './hit-zone-pulse.js';
+import {hitBit,cameraHitBit,hitMask,hitPulse} from './hit-zone-pulse.js';
 import {finish} from './pixi-surfaces.js';
 
 const JOINTS=76, FRAMES=193, STRIDE=JOINTS*12;
@@ -207,7 +207,7 @@ export function astridRig({motion,groups},profile,expression){
       ...(details?{dynamic:true}:{})});
     const surface=profile.shadows||profile.fps===60;
     const extraBits=surface&&!glass&&name!=='mouth'?[finish('astrid',{name:name==='wood'?'oak':name,metallic},!!profile.shadows)]:[];
-    if(mark)extraBits.push(hitBit);
+    if(mark)extraBits.push(profile.camera2?cameraHitBit:hitBit);
     const material=name==='eyes'&&!surface?new FlatMaterial({vertexColors:true}):
       new Material3D({roughness:name==='eyes'?.28:roughness,metallic,baseColor:0xffffff,vertexColors:true,extraBits,
         ...(glass?{alphaMode:'blend',alpha:.075}:{})});
@@ -245,15 +245,21 @@ export function astridRig({motion,groups},profile,expression){
     node.destroy({children:true,geometry:true,material:true});
     skeleton.destroy();
   }
-  function react({t=0,life,kind,defense,incoming}){
+  function react({t=0,life,kind,defense,incoming,windup,brace}){
     // Sample afresh. A skipped draw, camera change or replay cannot change
     // the pose that belongs to a particular instant.
-    const frame=pose86(incoming?0:t,life);
+    const frame=pose86(incoming?0:profile.camera2&&windup?windup:t,life);
     // Let idle motion fade out as the shoulders meet the ground.
     pose(incoming&&kind==='down'?frame+(1-frame)*phase(t,1.38,2.4):frame,life,incoming);
+    if(profile.camera2&&brace){
+      // Present both options while awaiting the choice of parry.
+      turn(palette,rightForearm,rightElbow,[.11,-.15,-.22],brace);
+      turn(palette,leftArm,leftShoulder,[-.68,-.18,.03],brace);
+      turn(palette,torso,waist,[.06,-.12,-.04],brace);
+    }
     if(incoming&&t>0)defend(palette,t,kind,defense);
   }
   pose(1);
-  const pulse=marked.length?hitPulse(marked):null;
+  const pulse=marked.length?hitPulse(marked,false,profile.camera2):null;
   return {node,shield,pose,react,palette,destroy,pulse};
 }

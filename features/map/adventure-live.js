@@ -283,10 +283,10 @@ export function encounterStream({id,read,deliver,reload,available,token,url,key,
 }
 
 // Render only transmitted faces. No dice engine or game action runs here.
-export function liveDice(layer,reduced){
+export function liveDice(layer,reduced,presented){
   let card,timer,last;
   const recent=[];
-  const clear=()=>{clearTimeout(timer);card?.remove();card=last=null;};
+  const clear=()=>{clearTimeout(timer);card?.remove();card=last=null;presented?.(null);};
   function show(event,actors,present){
     const actor=actors.get(event.actor),target=actors.get(event.target);
     if(!actor||(event.target&&!target))return false;
@@ -308,7 +308,7 @@ export function liveDice(layer,reduced){
         last.data.faces.map(([s,v])=>'T'+s+' = '+v).join(', ')+' '+card.lastElementChild.textContent,until:performance.now()+3500});
       if(recent.length>2)recent.shift();
     }
-    clear();last=event;
+    clearTimeout(timer);card?.remove();last=event;
     card=document.createElement('div');card.setAttribute('role','status');
     card.style.cssText='position:absolute;left:50%;bottom:9%;transform:translateX(-50%);max-width:90%;width:max-content;padding:10px 18px;text-align:center;color:#fff0cd;background:#17130ff5;border:1px solid #ba9653;border-radius:8px;box-shadow:0 4px 20px #000b;font:600 15px/1.45 system-ui';
     const title=document.createElement('div'),dice=document.createElement('div'),result=document.createElement('div');
@@ -338,7 +338,9 @@ export function liveDice(layer,reduced){
     }
     if(d.stage==='result'&&outcome)result.textContent=outcome;
     card.append(result);layer.append(card);
-    timer=setTimeout(clear,rolling?12000:3000);return true;
+    timer=setTimeout(clear,rolling?12000:3000);
+    presented?.(event);
+    return true;
   }
   return {show,clear(){recent.length=0;clear();},restrict(actors){
     if([...recent,last].some(e=>e&&(!actors.has(e.actor)||(e.target&&!actors.has(e.target))))){recent.length=0;clear();}

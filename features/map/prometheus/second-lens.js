@@ -1,6 +1,7 @@
 // Camera 2 owns its lens, never the pose or the clock. Positions are in
 // board units, heights in hex radii and contact times in rig units.
 import {DROP,IMPACT,END} from './coin.js';
+import {directLens,coinRecoil} from './second-direction.js';
 
 export const subjectHeights={evalin:1.22,astrid:1.95,guard:1.95,lyra:1.95,grave:3.3,fire:3.1};
 const height=p=>(subjectHeights[p.model]||1.95)*(p.scale||1);
@@ -13,7 +14,7 @@ export function secondLens(){
   function reset(){
     subject=partner=last=yaw=wide=undefined;
   }
-  function frame(rect,actors,cue,now,inspect,reduced){
+  function frame(rect,actors,cue,now,inspect,reduced,shot){
     const [a,b]=actors;
     const cam=rect.cam;
     const {cw,ch,r}=cam;
@@ -78,6 +79,13 @@ export function secondLens(){
     }
     let pitch=Math.atan((.5-horizon)*span/cam.D);
     let shotYaw=yaw;
+    if(shot&&!inspect&&!reduced){
+      const base={yaw,span,pitch};
+      directLens(shot,cam,actors,base);
+      shotYaw=base.yaw;span=base.span;pitch=base.pitch;
+      if(base.blade)rect.blade=base.blade;
+      rect.shot=shot.phase;
+    }
     if(down&&rect.coin&&time>=DROP){
       // ARCACE CINEMA. Cut on the first frame of the drop, after the
       // guard has fallen. Never race across a ranged duel to get there.
@@ -91,7 +99,7 @@ export function secondLens(){
       const axis=b?Math.atan2(cam.tx,cam.tz):heading;
       shotYaw=axis+(target===a?-1:1)*(.51-.28*arc);
       cam.cx=target.x;cam.cy=target.y;
-      cam.mid=1.93*(1-descend**1.5);
+      cam.mid=1.93*(1-descend**1.5)+(shot?coinRecoil(time):0);
       cam.D=9-1.2*arc-1.3*settle;
       pitch=.27+.66*descend;
       span=mix(4.8,landing,descend);

@@ -17,6 +17,21 @@ export const hitBit={
     fragment:{material:'emissive+=vec3<f32>(1.0,0.42,0.09)*input.vHit92;'}
   }
 };
+
+// Camera 2 only. The existing per-vertex mask keeps the hot edge bonded
+// to the struck limb as it recoils. No duplicate geometry or render pass.
+function arcane(gpu){
+  const {vertex}=gpu?hitBit.gpu:hitBit.gl;
+  const f=gpu?'let':'float',rgb=gpu?'vec3<f32>':'vec3',v=gpu?'input.vHit92':'vHit92';
+  return {vertex,fragment:{material:`
+    ${f} edge91=1.0-clamp(abs(dot(normal,viewDir)),0.0,1.0);
+    ${f} arc91=material.ember91;
+    emissive+=${v}*(mix(${rgb}(1.0,0.42,0.09),${rgb}(1.17,0.055,0.012),arc91)
+      +${rgb}(3.1,1.76,0.33)*edge91*edge91*edge91*arc91);
+  `}};
+}
+export const cameraHitBit={...hitBit,name:'aleaCameraZone91',
+  bindings:{material:{...hitBit.bindings.material,ember91:'f32'}},gl:arcane(false),gpu:arcane(true)};
 export function vertexZone(model,joint,x,y,z,slot='body'){
   if(slot!=='body'||!Number.isInteger(joint)||joint<0)return null;
   if(model==='astrid'){
@@ -64,7 +79,7 @@ export function hitMask(model,{positions,joints,weights},slot='body'){
 
 // The original materials are shared by every guard. Retain their common
 // compiled programs and use private material parameters only for the target.
-export function hitPulse(meshes,shared=false){
+export function hitPulse(meshes,shared=false,camera=false){
   const parts=meshes.map(mesh=>({mesh,base:mesh.material}));
   let lit=false;
   function update(p){
@@ -87,6 +102,7 @@ export function hitPulse(meshes,shared=false){
       const data=part.mesh.material.data;
       data.part92=key?ids[key]:0;
       data.pulse92=pulse;
+      if(camera)data.ember91=review&&p.ember||0;
     }
     lit=!!key;
   }

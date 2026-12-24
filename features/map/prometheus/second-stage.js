@@ -171,7 +171,9 @@ export function secondStage(stage){
       last={...cam,w,h};
       floorRays(grid,cam);
       floor.scale.set(w,h);
-      const zoom=Math.min(1.82,1.05+cam.F/cam.ch*.105);
+      // A low-angle shot can put the horizon below the centre line.
+      // Keep the skyline at the floor seam while covering the top edge.
+      const zoom=Math.max((horizon+.01)/.44,Math.min(1.82,1.05+cam.F/cam.ch*.105));
       const half=w/(h*zoom*12);
       const left=.5+offset-half,right=.5+offset+half;
       strip.uvs.set([left,0,right,0,right,1,left,1]);

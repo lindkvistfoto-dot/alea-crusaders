@@ -2,6 +2,9 @@ import {coinPose,IMPACT,END} from './coin.js';
 import {framing} from './pixi-camera.js';
 import {presets} from './quality.js';
 import {secondLens} from './second-lens.js';
+import {secondDirection} from './second-direction.js';
+import {secondPoses} from './second-poses.js';
+import {injuryReel,injuryLens} from './second-injury.js';
 import {secondCast} from './second-cast.js';
 import {secondPlace} from './second-place.js';
 
@@ -15,7 +18,7 @@ const permitted=(p,s)=>s.cameraVisible(p)&&(p.model!=='fire'||!s.visibleFire||s.
 // contact, while the map still owns its token and its discovery permissions.
 const landed=(p,s)=>p.target&&p.kind==='down'&&p.t>=IMPACT&&p.t<END&&!!s.defeatedImage;
 
-export function cameraSubjects(items,s,cue){
+export function cameraSubjects(items,s,cue,intent=s.cinema){
   const actor=cue?.solo?cue.source||cue.victim:cue?.row?.combatant_id||s.fight.active_actor_id;
   const find=id=>items.find(p=>p.id===id&&(p.shown||
     cue?.kind==='down'&&cue.victim===id&&landed(p,s))&&permitted(p,s));
@@ -23,8 +26,9 @@ export function cameraSubjects(items,s,cue){
   if(!a)return cue?.solo?[find(cue.victim)].filter(Boolean):[];
   // An old selection should not leave the walking subject on one side
   // of a wide shot. Confirmed attacks still take priority.
+  const choice=intent?.actor===actor?intent.target:s.focus;
   const target=cue?.row?.target_combatant_id||cue?.victim||a.cue?.target||
-    (!(a.travel||a.cue?.travel)&&s.focus);
+    (!(a.travel||a.cue?.travel)&&choice);
   const b=target&&find(target);
   return b&&b!==a?[a,b]:[a];
 }
@@ -32,6 +36,9 @@ export function cameraSubjects(items,s,cue){
 export function secondCamera(create=open,meter){
   let pending,scene,retryAt=0,due=0,last,host,lastView,action,caption;
   const lens=secondLens(),preference=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
+  const direction=secondDirection(),poses=secondPoses(),injury=injuryReel();
+  let spoken;
+  let waiting,waitingRound,waitingFight;
   let pictured,source,pressure=0,limited=false;
   let previous,quietUntil=0,period=0;
   // The feed has no border or padding. Let the browser supply its size
@@ -47,11 +54,12 @@ export function secondCamera(create=open,meter){
     });
     resize.observe(feed);
   }
-  function clear(separate=true){
+  function clear(separate=true,keepTake=false){
+    if(!keepTake){direction.reset();poses.reset();injury.reset();waiting=null;}
     resize?.disconnect();width=height=undefined;
     scene?.canvas.remove();
     if(host)host.closest?.('#combatArtViewer')?.resetCameraLabel?.();
-    last=null;host=null;due=period=0;
+    last=null;host=null;spoken=null;due=period=0;
     pictured=source=undefined;
     if(separate){meter?.secondBreak?.();lens.reset();pressure=0;limited=false;}
   }
@@ -85,7 +93,8 @@ export function secondCamera(create=open,meter){
       if(source!==room){clear();return;}
       for(const id of pictured){
         const item=items.find(p=>p.id===id);
-        if(!item||(item.shown===false&&!landed(item,s))||!permitted(item,s)){clear();return;}
+        if(!item){clear(true,direction.handedOff(id,s.fight));return;}
+        if((item.shown===false&&!landed(item,s))||!permitted(item,s)){clear();return;}
       }
     }catch{clear();}
   }
@@ -114,19 +123,33 @@ export function secondCamera(create=open,meter){
         return;
       }
       const feed=section.querySelector('.combat-camera-feed');
+      const reduced=!!preference?.matches||s.motion===false;
+      const canWait=!cue&&!inspect&&!s.planning&&!reduced;
+      let intent=canWait?s.cinema:null;
+      // KP and the action can arrive before hydration completes. Keep the
+      // previous question only while the board holds that same visible token.
+      if(canWait&&!intent&&waiting?.target&&waiting.actor===s.fight.active_actor_id&&
+          waitingRound===s.fight.round_number&&waitingFight===s.fight.id&&
+          items.some(p=>p.held&&p.id===waiting.target))intent=waiting;
+      const skipHit=inspect||reduced||s.planning||!!intent;
+      const tail=injury.continuation(s,items,cue,now,skipHit);
       const subjects=inspect?items.filter(p=>p.id===inspect&&p.shown&&permitted(p,s)):
-        cameraSubjects(items,s,cue);
+        cameraSubjects(items,s,cue,intent||tail);
       if(!subjects.length||!feed){clear();return;}
       recheck(s,items,room);
       const key=subjects.length===1?String(subjects[0].id):subjects[0].id+'/'+subjects[1].id;
       if(last!==key||host!==feed||lastView!==view){
-        clear(last!==key||lastView!==view);
+        clear(last!==key||lastView!==view,true);
         last=key;host=feed;lastView=view;
         observe(feed);
         const names=subjects.map(p=>s.actors.find(a=>a.id===p.id)?.name_snapshot||'Kombatant');
         caption=names.join(' · ');
       }
-      const motion=!!(inspect||cue||subjects.some(p=>p.moving||p.active||p.cue));
+      const shot=direction.read(s,subjects,intent,cue,now,!!inspect||reduced);
+      const wound=injury.frame(s,subjects,cue,now,tail,skipHit);
+      waiting=shot?.wait?intent:null;
+      waitingRound=s.fight.round_number;waitingFight=s.fight.id;
+      const motion=!!(wound||shot?.motion||inspect||cue||subjects.some(p=>p.moving||p.active||p.cue));
       // Avoid popping supporting figures in and out on individual misses.
       // Trim on sustained contention, then keep the cast stable until a cut.
       if(late)pressure++;
@@ -135,12 +158,13 @@ export function secondCamera(create=open,meter){
       const rate=!motion?15:fast&&now>=quietUntil&&scene?.name==='WebGPU'&&!scene.software?60:30;
       const interval=1000/rate;
       // A new motion must not inherit the rest pose's remaining delay.
-      if(interval>=period&&now+1<due)return;
+      const contact=shot?.phase==='strike'&&subjects[1]?.t===subjects[1]?.beat;
+      if(!contact&&interval>=period&&now+1<due)return;
       if(recovering&&scene?.canvas.parentNode===feed){meter?.secondYield?.();return;}
       // On a 75 Hz display the next pulse can be 10 ms after a 60 Hz
       // deadline. Keep that phase unless the board stalled or we lost
       // a whole period. Never submit twice on the same board pulse.
-      due=(!late&&interval===period&&now-due<interval?due:now)+interval;
+      due=(!contact&&!late&&interval===period&&now-due<interval?due:now)+interval;
       period=interval;
       const w=width??feed.clientWidth,h=height??feed.clientHeight;
       if(!w||!h){stop();return;}
@@ -151,6 +175,13 @@ export function secondCamera(create=open,meter){
       // The secondary renderer writes contact/marker data only to its copies.
       const actors=subjects.map(p=>({...p}));
       const [a,b]=actors;
+      if(shot?.wait&&b&&!a.moving&&!b.moving){
+        // A remote defender may be facing a closer enemy on the map.
+        // On this cut only, match the eye line to the announced pair.
+        a.angle=Math.atan2(b.x-a.x,b.y-a.y);
+        b.angle=Math.atan2(a.x-b.x,a.y-b.y);
+      }
+      poses.frame(actors,shot?.wait,now,!shot);
       // Preserve route, facing and arrival time. Only retime the local stride.
       if(a.model==='evalin'&&a.data?.walk){
         const [phase,weight]=a.data.walk;
@@ -168,17 +199,17 @@ export function secondCamera(create=open,meter){
       const viewport={clientWidth:w,clientHeight:h,viewBox:{baseVal:{x:0,y:0,width:w,height:h}}};
       const rect=framing(viewport,actors,profile,b?'duel':'portrait',a.id,b?.id,0,{limit:scene.limit,fullBody:!!inspect});
       rect.timeOfDay=s.timeOfDay;
-      const reduced=!!preference?.matches||s.motion===false;
       const constrained=!!scene.software||limited;
       if(!inspect&&!reduced&&cue?.kind==='down'&&s.defeatedImage){
         const victim=actors.find(p=>p.id===cue.victim&&p.target&&p.kind==='down');
         if(victim)rect.coin={image:s.defeatedImage,x:victim.x,y:victim.y,
           pose:coinPose(victim.t),t:victim.t,glow:s.glow};
       }
-      lens.frame(rect,actors,cue,now,!!inspect,reduced);
+      if(wound)injuryLens(rect,b,wound);
+      else lens.frame(rect,actors,cue,now,!!inspect,reduced,shot);
       const place=secondPlace(s,rect,room,now,reduced);
       rect.room=place.room;
-      rect.backdrop={theme:place.theme,now:reduced?0:now,reduced,constrained,inspect:!!inspect};
+      rect.backdrop={theme:place.theme,now:reduced?0:now,reduced,constrained,inspect:!!(inspect||wound)};
       const extra=secondCast(rect,items,s,actors,{inspect:!!inspect,constrained,reduced,now,theme:place.theme,lights:place.lights});
       const ready=scene.draw(actors,rect,sample);
       if(!ready||ready.length<subjects.length)return;
@@ -188,10 +219,13 @@ export function secondCamera(create=open,meter){
         meter.secondFrame(sample,rect.w,rect.h);
         meter.stage('camera2',sample.start);
       }
-      if(scene.canvas.parentNode!==feed){
+      const note=wound?.id;
+      if(scene.canvas.parentNode!==feed||spoken!==note){
         if(!inspect)section.querySelector('.combat-camera-label').textContent=caption;
-        scene.canvas.setAttribute('aria-label','Kamera 2 · '+section.querySelector('.combat-camera-label').textContent);
-        feed.append(scene.canvas);
+        const detail=wound?' · '+wound.label+' · −'+wound.damage.net_damage+' KP':'';
+        scene.canvas.setAttribute('aria-label','Kamera 2 · '+section.querySelector('.combat-camera-label').textContent+detail);
+        spoken=note;
+        if(scene.canvas.parentNode!==feed)feed.append(scene.canvas);
       }
     }catch{fail(now);}
   }

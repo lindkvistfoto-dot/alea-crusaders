@@ -5,6 +5,7 @@ import {kitsForActor} from './prometheus/events.js';
 import {evalinKit} from './prometheus/evalin-events.js';
 import {figureSettings} from './prometheus/settings.js';
 import {prometheus} from './prometheus/controller.js';
+import {cinemaFeed} from './prometheus/cinema-feed.js';
 import {coinArt} from './prometheus/coin.js';
 import {visualHand} from '../combat/weapon-motion-dev.js';
 import {createRoundTransition} from './round-transition.js';
@@ -644,6 +645,7 @@ export async function enterEmbeddedEncounter(){
   // The combined RPC is restricted to the isolated trial. Ordinary DEV
   // encounters can overlap the existing viewer-filtered reads instead.
   const responsive=window.ALEA_SUPABASE_CONFIG?.name==='development'&&!fastSignals&&!serverStep;
+  const cinema=responsive?cinemaFeed():null;
   if(context.livingHex)setHexLevel(document.documentElement,context.hexLevel);
   if(responsive){
     window.aleaPrometheus=prometheus({
@@ -665,6 +667,9 @@ export async function enterEmbeddedEncounter(){
         const presented=context.presented&&!document.hidden&&context.motion!==0&&!reduced();
         return {room:architecture,roomRadius:combatRuntimeGeometry()?.size,acquireRoom:context.acquireRoom,
           camera:context.figureCamera,yaw:context.figureYaw,pitch:context.figurePitch,filmScale:context.filmScale,timeOfDay:context.timeOfDay,focus:combatSelectedTargetId,fight:activeCombat,actors:combatants,actions:combatActions,viewer:user+'/'+Boolean(context.gm),
+          get cinema(){
+            return cinema.read(this,context.gm?window.aleaCombatFeedback?.current?.camera:window.aleaPlayerTurns?.camera);
+          },
           get cameraTheme(){
             const environment=context.separateBattle?separateLighting?.roomConfig?.()?.environment:context.mapEnvironment;
             return placeTheme(context.map,environment,context.gm,context.separateBattle);
@@ -743,7 +748,8 @@ export async function enterEmbeddedEncounter(){
     pendingEarth=proposal;
     return ()=>{if(pendingEarth===proposal)pendingEarth=null;};
   }
-  const dice=liveDice(document.getElementById('combatDiceLayer'),reduced);
+  const dice=liveDice(document.getElementById('combatDiceLayer'),reduced,
+    cinema&&!context.gm?event=>cinema.shared(event,activeCombat,combatActions):null);
   let roster=new Map(),stream,refreshTimer,readyForLive=false;
   const rollRoster=()=>context.gm?new Map(combatants.filter(a=>a.visible_to_players&&!a.state?.in_reserve&&
     a.status!=='removed').map(a=>[a.id,a])):roster;

@@ -67,10 +67,10 @@ export function framing(map,items,profile,mode,focus,opponent,rotation=0,output)
 
 // CSS column-major homography. Keep a nonzero third basis vector so the
 // browser can invert the plane for native SVG hit testing, including touch.
-export function groundMatrix({ortho,cw,ch,D,mid,tx,tz,s,c,F,k,px,py}){
+export function groundMatrix({ortho,cw,ch,D,mid,tx,tz,s,c,F,k,groundK=k,px,py}){
   const z=D+mid*s;
   const row=(x,y,d)=>{
-    const u=(x*tz-y*tx)/k,v=(x*tx+y*tz)/k;
+    const u=(x*tz-y*tx)/groundK,v=(x*tx+y*tz)/groundK;
     if(ortho)return [cw*.5*d+k*u,ch*.5*d+k*v*s,0,d];
     const depth=d*z-v*c;
     return [(cw*.5*depth+F*u)/D,(ch*.5*depth+F*(s*v+d*mid*c))/D,0,depth/D];
@@ -100,17 +100,20 @@ export function unproject(cam,px,py){
 
 export function screenPoint(cam,bounds,clientX,clientY,ratio=1){
   const {cx,cy,r,cw,ch}=cam;
-  let lens=cam;
+  let lens=cam,originX=cx,originY=cy;
   if(ratio>0&&ratio!==1&&!cam.near){
     // A pinch cancels an angle transition. Anchor the first sample in
     // the displayed frame, then solve the zoom on its destination lens.
     const base=cam.zoomTarget||cam;
     const span=base.D*ch/base.F/ratio;
     const D=Math.max(17.2,span*1.95);
-    lens={...base,D,F:D*ch/span,k:base.k*ratio};
+    // The tactical push is cancelled by manual zoom. The starting ray
+    // sees the push, while the destination ray sees the player's viewBox.
+    originX-=cam.shiftX||0;originY-=cam.shiftY||0;
+    lens={...base,D,F:D*ch/span,k:(base.groundK??base.k)*ratio};
   }
   const [x,y]=unproject(lens,(clientX-bounds.left)*cw/bounds.width,(clientY-bounds.top)*ch/bounds.height);
-  return {x:cx+r*x,y:cy+r*y};
+  return {x:originX+r*x,y:originY+r*y};
 }
 
 // The canvas remains a sibling so the floor's perspective is never applied
@@ -152,7 +155,8 @@ export function perspectiveLayer(map,canvas,projectGround){
     const same=last&&last.cw===cam.cw&&last.ch===cam.ch&&last.mode===cam.mode&&last.near===cam.near&&last.face===cam.face;
     const stable=same&&last.px===cam.px&&last.py===cam.py&&last.tx===cam.tx&&last.tz===cam.tz&&
       last.s===cam.s&&last.c===cam.c&&last.ortho===cam.ortho&&
-      (cam.ortho||last.F===cam.F&&last.k===cam.k&&last.D===cam.D&&last.mid===cam.mid);
+      (cam.ortho?last.groundK===cam.groundK&&(!cam.groundK||last.k===cam.k):
+        last.F===cam.F&&last.k===cam.k&&last.D===cam.D&&last.mid===cam.mid);
     if(stable&&mask===previousMask&&revision===previousRevision&&
        (!mask||last.k===cam.k&&last.cx===cam.cx&&last.cy===cam.cy&&last.r===cam.r))return;
     previousMask=mask;
@@ -178,7 +182,8 @@ export function perspectiveLayer(map,canvas,projectGround){
     // Classic controls use 'fight' for free navigation, regardless of tilt.
     map.prometheusProjection={mode:cam.near?(cam.face?'portrait':'duel'):'fight',camera:cam.mode,point:(x,y,ratio=1)=>{
       const box=map.viewBox.baseVal;
-      const lens=current.near||!box.width?current:{...current,cx:box.x+box.width/2,cy:box.y+box.height/2};
+      const lens=current.near||!box.width?current:{...current,
+        cx:box.x+box.width/2+(current.shiftX||0),cy:box.y+box.height/2+(current.shiftY||0)};
       return screenPoint(lens,holder.getBoundingClientRect(),x,y,ratio*current.viewWidth/box.width);
     }};
   }

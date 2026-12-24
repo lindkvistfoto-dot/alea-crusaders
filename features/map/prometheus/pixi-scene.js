@@ -9,6 +9,7 @@ import {Application,RendererType} from 'pixi.js';
 import {View3D} from '@pixi/3d';
 import {unpack} from './magic-data.js';
 import {hitContact} from './hit-zones.js';
+import {followBlade} from './second-direction.js';
 import {createAstrid86} from './pixi-motion.js';
 import {guardFactory} from './pixi-guard.js';
 import {createAlly} from './pixi-allies.js';
@@ -173,6 +174,7 @@ export function sceneModels(view,signal,profile,renderer){
         if(model==='fire')node.scale.set(p.scale,p.scale,p.scale);
         actor.pose(p.data||p,p.marker={});
       }
+      if(rect.blade&&profile.camera2&&p===items[0])followBlade(rect.cam,p,actor,rect.blade);
       p.shown=node.visible;
       p.contact=hitContact(p,actor);
       actor.pulse?.update(p);

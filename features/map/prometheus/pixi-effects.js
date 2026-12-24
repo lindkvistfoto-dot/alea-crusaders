@@ -5,6 +5,7 @@ import {SPEED} from './life.js';
 import {project} from './pixi-camera.js';
 import {BloomEffect,FxaaEffect,SsaoEffect,DepthOfFieldEffect} from '@pixi/3d/extras';
 import {lighting,emission} from './pixi-light.js';
+import {hitCaption} from './second-hit-caption.js';
 
 // Same HDR passes and sampling grid as Bystrid 05. Do not rebuild passes
 // per attack. Only the lens state changes when switching cameras.
@@ -88,6 +89,7 @@ function bronze({cam,w,h,r,cx,cy,coin},floor,glow){
 export function stageEffects(stage,view,profile={}){
   const shade=new Container(),spill=new Container(),sparks=new Container();
   stage.addChild(shade,spill,view,sparks);
+  const caption=profile.camera2&&hitCaption(stage);
   function pool(layer,stops,mode){
     const texture=gradients[mode]??=gradient(stops);
     let used=0;
@@ -181,6 +183,25 @@ export function stageEffects(stage,view,profile={}){
       }
     }
     if(profile.camera2&&rect.coin?.pose)bronze(rect,floor,glow);
+    if(rect.wound&&items[1]?.contact?.zone===rect.wound.key){
+      // One short amber pulse from the live joint, with the same sprite
+      // pool as the blade contact. No second weapon impact or sound cue.
+      const {x,y,z}=items[1].contact;
+      const [px,py]=project(cam,x,y,z),u=px*w/cam.cw,v=py*h/cam.ch;
+      const t=rect.wound.progress;
+      const burst=Math.max(0,1-Math.abs(t-.22)/.17)**2;
+      flash.put(u,v,.66*h,.66*h,0xff7320,.32*burst);
+      flash.put(u,v,.23*h,.23*h,0xffde81,.66*burst);
+      for(let i=0;i<26;i++){
+        const dt=t-.16-.13*noise[i],life=dt/(.22+noise[i+60]*.31);
+        if(!(life>=0&&life<1))continue;
+        const angle=i*2.399963,reach=h*(.04+dt*(.29+noise[i+28]*.66));
+        const glow=1-life;
+        flash.put(u+Math.cos(angle)*reach,v+Math.sin(angle)*reach-h*dt*.16,
+          h*(.033*glow+.008),h*.008,i%3?0xffbe53:0xfff0a3,glow,angle);
+      }
+    }
+    if(caption)caption(rect);
     floor.finish();glow?.finish();flash.finish();
   }
   return paint;

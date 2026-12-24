@@ -1,4 +1,5 @@
 import {secondCamera} from './second-camera.js';
+import {strikeTime,tacticalLens} from './duel-camera.js';
 import {cameraTransition} from './camera-transition.js';
 import {hasRoom} from './room-stage.js';
 import {guardContact,stageFacing} from './stage-facing.js';
@@ -32,6 +33,7 @@ function spot(map,actor,model,visual){
   const {size,x,y}=visual.dataset;
   if(!(+size>0&&[+x,+y,+size].every(Number.isFinite)))return;
   const pos={id,model,visual,x:+x,y:+y,r:+size,column:actor.q,row:actor.r};
+  if(actor[heldToken])pos.held=true;
   const token=visual.closest('[data-prometheus-moving],.combat-token-group.movement-planning[transform]');
   if(token||visual.dataset.icarus&&visual.dataset.icarus!=='ground'){
     const base=map.getCTM?.(),world=visual.getCTM?.();
@@ -295,7 +297,7 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
   let retry,paused=false,pending,scene,scope,request,timer,failed=false,cue,number=0,frames=0;
   let due=0,width=0,measuredMap;
   const pressure=queuePressure(meter);
-  const closeup=secondCamera(undefined,meter);
+  const closeup=secondCamera(undefined,meter),tactical=tacticalLens();
   let recovering=false;
   function mark(key,start){
     if(start===undefined||!meter.stage)return;
@@ -349,7 +351,7 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
     return true;
   }
   function hide(){
-    closeup.stop();recovering=false;
+    closeup.stop();tactical.reset();recovering=false;
     paused=true;transition.reset();cancel();cue=null;due=0;pressure.reset();layer.clear();
   }
   function stop(){
@@ -414,7 +416,7 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
       let strike=false;
       if(cue){
         const elapsed=Math.max(0,(now-cue.start)*SPEED/1000);
-        const t=cue.kind==='rise'?elapsed*.415:
+        const t=cue.cinema&&cue.kind!=='miss'?strikeTime(elapsed,cue.beat):cue.kind==='rise'?elapsed*.415:
           cue.banish&&elapsed>1.34?elapsed-Math.min((elapsed-1.34)*.63,2.77):elapsed;
         if(t>=(cue.kind==='down'?END:3.14))cue=null;
         else{
@@ -462,7 +464,8 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
       // During a resize the SVG can briefly measure zero. Keep the last
       // projection instead of reallocating an unrelated full-map canvas.
       if(!target&&map.viewBox?.baseVal){pressure.reset();return schedule(80);}
-      const rect=transition.frame(target||viewport(anchors,profile,scene.limit),now,s.planning||!s.motion);
+      const frame=transition.frame(target||viewport(anchors,profile,scene.limit),now,s.planning||!s.motion);
+      const rect=tactical.frame(frame,items,cue,now,s.cameraVisible);
       rect.room=room;
       rect.projectGround=s.root?.prometheusGround;
       rect.film=profile.shadows==='ultra'&&!rect.projectGround;
@@ -540,7 +543,9 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
     if(scope!==sessionKey(s)||!has(next.a,next.b)||!tokens(s.root,next.a,next.b)||!permitted(s,next))return false;
     meter.sceneEvent?.('duel');
     const beat=next.incoming||next.kind==='parry'||next.kind==='down'?1.30:1.343;
-    cue={...next,kit,beat,id:'scene-'+(++number),start:performance.now(),contact:clock.begin(s,next.row),t:0,
+    const cinema=guard(next.b)&&s.motion&&s.root.querySelector('#combatArtViewer')?.dataset?.view==='camera'&&
+      !globalThis.matchMedia?.('(max-width: 1023px), (prefers-reduced-motion: reduce)')?.matches;
+    cue={...next,kit,beat,cinema,id:'scene-'+(++number),start:performance.now(),contact:clock.begin(s,next.row),t:0,
       banish:grave(next.b)&&!next.incoming&&next.kind==='down'};
     paused=false;due=0;schedule();
     return true;
