@@ -74,7 +74,8 @@ export function secondCamera(create=open,meter){
     try{
       // Only spend spare desktop MAX headroom on a moving close-up. The
       // board owns the clock and the first free submission after a stall.
-      if(recovering||now-previous>22)quietUntil=now+750;
+      const late=recovering||now-previous>22;
+      if(late)quietUntil=now+750;
       previous=now;
       const section=s.root?.querySelector?.('#combatArtViewer');
       if(!section?.dataset?.view||section.dataset.battleId!==String(s.fight.id)){
@@ -110,8 +111,10 @@ export function secondCamera(create=open,meter){
       // A new motion must not inherit the rest pose's remaining delay.
       if(interval>=period&&now+1<due)return;
       if(recovering&&scene?.canvas.parentNode===feed){meter?.secondYield?.();return;}
-      // Preserve fractional cadence on high refresh displays, with no catch-up burst.
-      due=(interval===period&&now-due<interval*.5?due:now)+interval;
+      // On a 75 Hz display the next pulse can be 10 ms after a 60 Hz
+      // deadline. Keep that phase unless the board stalled or we lost
+      // a whole period. Never submit twice on the same board pulse.
+      due=(!late&&interval===period&&now-due<interval?due:now)+interval;
       period=interval;
       const w=width??feed.clientWidth,h=height??feed.clientHeight;
       if(!w||!h){stop();return;}

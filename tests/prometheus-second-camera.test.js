@@ -163,6 +163,19 @@ it('matches a healthy MAX map in motion and backs off after a stall without a bu
   camera.stop();
 });
 
+it.each([60,72,75,90,120,144,165])('keeps the moving MAX close-up at 60 fps on a healthy %i Hz board',async hz=>{
+  const {scene,state,actors,camera}=setup();
+  scene.name='WebGPU';
+  actors[0].moving=true;
+  const pulse=i=>camera.update(state,actors,null,i*1000/hz,false,true);
+  pulse(0);await Promise.resolve();
+  for(let i=1;i<=hz;i++)pulse(i);
+  scene.draw.mockClear();
+  for(let i=hz+1;i<=hz*6;i++)pulse(i);
+  expect(scene.draw).toHaveBeenCalledTimes(300);
+  camera.stop();
+});
+
 it('observes changes to the close-up size without reading layout after every submission',async()=>{
   let notify;
   const disconnect=vi.fn();
