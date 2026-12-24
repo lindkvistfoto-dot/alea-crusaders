@@ -196,3 +196,67 @@ it('keeps the SVG, ground, picking and models aligned during a knockout push and
   lens.reset();cue.cinema=false;
   expect(lens.frame(user,[a,b],cue,5300)).toBe(user);
 });
+
+async function injury(reverse=true){
+  const scene=await encounter(reverse);
+  const {a,b,row,state}=scene;
+  const damage={gross_damage:8,armor_absorption:3,net_damage:5,kp_before:18,kp_after:13,defeated:false};
+  const result={resolution_id:'strike',success:true,outcome:'success',attack_mode:'melee',
+    awaiting_parry:false,hit_resolved:true,hit_location:{key:'right_arm',roll:6},damage};
+  Object.assign(row,{target_combatant_id:b.id,status:'resolved',result});
+  state.actions=[row];state.focus=null;
+  Object.assign(b,{target:true,kind:'hit',hitZone:'right_arm',beat:1.3,current_kp:13,kit:'right-same-weapon'});
+  const cue={row,kind:'hit',victim:b.id};
+  const strike=(ms,t)=>{a.t=b.t=t;return scene.frame(ms,cue);};
+  function idle(ms){
+    a.t=b.t=0;
+    Object.assign(b,{target:false,kind:'miss',beat:undefined,hitZone:undefined});
+    return scene.frame(ms);
+  }
+  return {...scene,damage,strike,idle};
+}
+
+it.each([true,false])('cuts to the actual surviving rig, then leaves the shot without changing tabs (incoming=%s)',async reverse=>{
+  const {a,b,section,canvas,strike,idle}=await injury(reverse);
+  expect(strike(100,1.30).shot).toBe('strike');
+  expect(strike(300,1.63).rect.wound).toBeUndefined();
+  const close=strike(750,2.38);
+  expect(close.shot).toBe('wound');
+  expect(close.cam.face).toBe(true);
+  expect(close.cam.focus).toBe(b.id);
+  expect(close.rect.wound.label).toBe('Höger arm');
+  expect(close.rect.wound.damage.net_damage).toBe(5);
+  expect(close.rect.coin).toBeUndefined();
+  expect(close.actors[0].wound).toBeUndefined();
+  expect(close.actors[1].ember).toBeGreaterThan(.6);
+  expect([a.wound,b.wound,b.cameraZone]).toEqual([undefined,undefined,undefined]);
+  const host=canvas.parentNode;
+  const recovery=strike(1200,3.126);
+  const hold=idle(1500);
+  expect(hold.shot).toBe('wound');
+  expect(hold.rect.wound.progress).toBeGreaterThan(recovery.rect.wound.progress);
+  expect(hold.actors[1].cameraZone).toBe('right_arm');
+  expect(hold.actors[1].target).toBe(false);
+  expect(canvas.parentNode).toBe(host);
+  expect(section.dataset.view).toBe('camera');
+  expect(idle(2610).shot).toBe('hero');
+  expect(idle(2700).actors.map(p=>p.id)).toEqual([a.id]);
+});
+
+it.each(['action','gallery','invalid','reduced','turn','hidden','walk'])('immediately gives up the wound shot on %s',async reason=>{
+  const {a,b,state,section,canvas,row,strike,idle}=await injury();
+  expect(strike(100,2.9).shot).toBe('wound');
+  if(reason==='action')state.actions.push({...row,id:'next',status:'planned',result:null});
+  if(reason==='gallery')section.dataset.view='gallery';
+  if(reason==='invalid')row.player_visible=false;
+  if(reason==='reduced')state.motion=false;
+  if(reason==='turn')state.fight.active_actor_id=b.id;
+  if(reason==='hidden')state.cameraVisible=p=>p.id!==b.id;
+  if(reason==='walk')a.moving=true;
+  const next=idle(170);
+  if(reason==='gallery')expect(canvas.parentNode).toBeNull();
+  else{
+    expect(next.rect.wound).toBeUndefined();
+    expect(next.actors.every(p=>!p.ember&&!p.wound)).toBe(true);
+  }
+});

@@ -1,6 +1,6 @@
 // The local animation clock drives a real rig. It never advances combat state.
 import {Container3D, FlatMaterial, Geometry3D, Material3D, Mesh3D, Skeleton} from '@pixi/3d';
-import {hitBit,hitMask,hitPulse} from './hit-zone-pulse.js';
+import {hitBit,cameraHitBit,hitMask,hitPulse} from './hit-zone-pulse.js';
 import {finish} from './pixi-surfaces.js';
 
 const JOINTS=76, FRAMES=193, STRIDE=JOINTS*12;
@@ -207,7 +207,7 @@ export function astridRig({motion,groups},profile,expression){
       ...(details?{dynamic:true}:{})});
     const surface=profile.shadows||profile.fps===60;
     const extraBits=surface&&!glass&&name!=='mouth'?[finish('astrid',{name:name==='wood'?'oak':name,metallic},!!profile.shadows)]:[];
-    if(mark)extraBits.push(hitBit);
+    if(mark)extraBits.push(profile.camera2?cameraHitBit:hitBit);
     const material=name==='eyes'&&!surface?new FlatMaterial({vertexColors:true}):
       new Material3D({roughness:name==='eyes'?.28:roughness,metallic,baseColor:0xffffff,vertexColors:true,extraBits,
         ...(glass?{alphaMode:'blend',alpha:.075}:{})});
@@ -260,6 +260,6 @@ export function astridRig({motion,groups},profile,expression){
     if(incoming&&t>0)defend(palette,t,kind,defense);
   }
   pose(1);
-  const pulse=marked.length?hitPulse(marked):null;
+  const pulse=marked.length?hitPulse(marked,false,profile.camera2):null;
   return {node,shield,pose,react,palette,destroy,pulse};
 }

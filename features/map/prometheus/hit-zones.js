@@ -58,11 +58,12 @@ function skinned(m,[joint,x,y,z]){
 // render. This samples one joint only, without touching shared geometry.
 export function hitContact(p,actor){
   const dt=p.t-p.beat;
-  if(!p.target||!p.shown||!(dt>=0&&dt<.41))return null;
-  const parry=p.kind==='parry';
-  if(!parry&&p.kind!=='hit'&&p.kind!=='down')return null;
+  if(!p.shown||!p.wound&&(!p.target||!(dt>=0&&dt<.41)))return null;
+  const parry=!p.wound&&p.kind==='parry';
+  if(!p.wound&&!parry&&p.kind!=='hit'&&p.kind!=='down')return null;
   const kit=p.kit||'right-dual';
-  const key=parry?null:bindZone(p.model,kit,p.hitZone);
+  const zone=p.wound?p.cameraZone:p.hitZone;
+  const key=parry?null:bindZone(p.model,kit,zone);
   const anchor=parry?parryAnchor(p.model,kit,p.defense):key&&rigs.get(p.model)[key];
   const m=actor.palette??actor.skeleton?.inverseBindMatrices??
     actor.node.children[0]?.skeleton?.inverseBindMatrices;
@@ -72,5 +73,5 @@ export function hitContact(p,actor){
   const scale=p.model==='grave'?1.65:p.model==='evalin'?.68:1;
   const local=bound?skinned(m,anchor):{x:0,y:1.25*scale,z:.42*scale};
   const {x,y,z}=actor.node.toGlobal(local);
-  return {x,y,z,zone:bound&&key?p.hitZone:null,item:bound&&parry?p.defense:null};
+  return {x,y,z,zone:bound&&key?zone:null,item:bound&&parry?p.defense:null};
 }

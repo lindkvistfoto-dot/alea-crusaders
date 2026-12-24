@@ -1,7 +1,7 @@
 import {Container3D,Geometry3D,Material3D,Mesh3D,Skeleton} from '@pixi/3d';
 import {unpack} from './magic-data.js';
 import {rigid} from './pixi-motion.js';
-import {hitBit,hitMask,hitPulse} from './hit-zone-pulse.js';
+import {hitBit,cameraHitBit,hitMask,hitPulse} from './hit-zone-pulse.js';
 import {finish} from './pixi-surfaces.js';
 
 const JOINTS=40,STRIDE=JOINTS*12,FRAMES=91;
@@ -237,7 +237,7 @@ export async function guardFactory(signal,profile={}){
     const {roughness,metallic}=surface;
     const options={roughness,metallic,vertexColors:true,doubleSided:true};
     if(enhanced)options.extraBits=[finish('bones',surface,!!profile.shadows)];
-    if(mark)options.extraBits.push(hitBit);
+    if(mark)options.extraBits.push(profile.camera2?cameraHitBit:hitBit);
     const material=new Material3D(options);
     material.state.culling=false;
     return [surface,material];
@@ -260,7 +260,7 @@ export async function guardFactory(signal,profile={}){
       mesh.label=slot;
       return node.addChild(mesh);
     });
-    const pulse=mark?hitPulse(meshes.filter(mesh=>mesh.label==='body'),true):null;
+    const pulse=mark?hitPulse(meshes.filter(mesh=>mesh.label==='body'),true,profile.camera2):null;
     function pose(params){
       const kit=params.kit||'right-dual';
       poseGuard(m,motion,params,profile.camera2);

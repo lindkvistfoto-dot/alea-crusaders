@@ -4,6 +4,7 @@ import {presets} from './quality.js';
 import {secondLens} from './second-lens.js';
 import {secondDirection} from './second-direction.js';
 import {secondPoses} from './second-poses.js';
+import {injuryReel,injuryLens} from './second-injury.js';
 import {secondCast} from './second-cast.js';
 import {secondPlace} from './second-place.js';
 
@@ -35,7 +36,8 @@ export function cameraSubjects(items,s,cue,intent=s.cinema){
 export function secondCamera(create=open,meter){
   let pending,scene,retryAt=0,due=0,last,host,lastView,action,caption;
   const lens=secondLens(),preference=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
-  const direction=secondDirection(),poses=secondPoses();
+  const direction=secondDirection(),poses=secondPoses(),injury=injuryReel();
+  let spoken;
   let waiting,waitingRound,waitingFight;
   let pictured,source,pressure=0,limited=false;
   let previous,quietUntil=0,period=0;
@@ -53,11 +55,11 @@ export function secondCamera(create=open,meter){
     resize.observe(feed);
   }
   function clear(separate=true,keepTake=false){
-    if(!keepTake){direction.reset();poses.reset();waiting=null;}
+    if(!keepTake){direction.reset();poses.reset();injury.reset();waiting=null;}
     resize?.disconnect();width=height=undefined;
     scene?.canvas.remove();
     if(host)host.closest?.('#combatArtViewer')?.resetCameraLabel?.();
-    last=null;host=null;due=period=0;
+    last=null;host=null;spoken=null;due=period=0;
     pictured=source=undefined;
     if(separate){meter?.secondBreak?.();lens.reset();pressure=0;limited=false;}
   }
@@ -129,8 +131,10 @@ export function secondCamera(create=open,meter){
       if(canWait&&!intent&&waiting?.target&&waiting.actor===s.fight.active_actor_id&&
           waitingRound===s.fight.round_number&&waitingFight===s.fight.id&&
           items.some(p=>p.held&&p.id===waiting.target))intent=waiting;
+      const skipHit=inspect||reduced||s.planning||!!intent;
+      const tail=injury.continuation(s,items,cue,now,skipHit);
       const subjects=inspect?items.filter(p=>p.id===inspect&&p.shown&&permitted(p,s)):
-        cameraSubjects(items,s,cue,intent);
+        cameraSubjects(items,s,cue,intent||tail);
       if(!subjects.length||!feed){clear();return;}
       recheck(s,items,room);
       const key=subjects.length===1?String(subjects[0].id):subjects[0].id+'/'+subjects[1].id;
@@ -142,9 +146,10 @@ export function secondCamera(create=open,meter){
         caption=names.join(' · ');
       }
       const shot=direction.read(s,subjects,intent,cue,now,!!inspect||reduced);
+      const wound=injury.frame(s,subjects,cue,now,tail,skipHit);
       waiting=shot?.wait?intent:null;
       waitingRound=s.fight.round_number;waitingFight=s.fight.id;
-      const motion=!!(shot?.motion||inspect||cue||subjects.some(p=>p.moving||p.active||p.cue));
+      const motion=!!(wound||shot?.motion||inspect||cue||subjects.some(p=>p.moving||p.active||p.cue));
       // Avoid popping supporting figures in and out on individual misses.
       // Trim on sustained contention, then keep the cast stable until a cut.
       if(late)pressure++;
@@ -200,10 +205,11 @@ export function secondCamera(create=open,meter){
         if(victim)rect.coin={image:s.defeatedImage,x:victim.x,y:victim.y,
           pose:coinPose(victim.t),t:victim.t,glow:s.glow};
       }
-      lens.frame(rect,actors,cue,now,!!inspect,reduced,shot);
+      if(wound)injuryLens(rect,b,wound);
+      else lens.frame(rect,actors,cue,now,!!inspect,reduced,shot);
       const place=secondPlace(s,rect,room,now,reduced);
       rect.room=place.room;
-      rect.backdrop={theme:place.theme,now:reduced?0:now,reduced,constrained,inspect:!!inspect};
+      rect.backdrop={theme:place.theme,now:reduced?0:now,reduced,constrained,inspect:!!(inspect||wound)};
       const extra=secondCast(rect,items,s,actors,{inspect:!!inspect,constrained,reduced,now,theme:place.theme,lights:place.lights});
       const ready=scene.draw(actors,rect,sample);
       if(!ready||ready.length<subjects.length)return;
@@ -213,10 +219,13 @@ export function secondCamera(create=open,meter){
         meter.secondFrame(sample,rect.w,rect.h);
         meter.stage('camera2',sample.start);
       }
-      if(scene.canvas.parentNode!==feed){
+      const note=wound?.id;
+      if(scene.canvas.parentNode!==feed||spoken!==note){
         if(!inspect)section.querySelector('.combat-camera-label').textContent=caption;
-        scene.canvas.setAttribute('aria-label','Kamera 2 · '+section.querySelector('.combat-camera-label').textContent);
-        feed.append(scene.canvas);
+        const detail=wound?' · '+wound.label+' · −'+wound.damage.net_damage+' KP':'';
+        scene.canvas.setAttribute('aria-label','Kamera 2 · '+section.querySelector('.combat-camera-label').textContent+detail);
+        spoken=note;
+        if(scene.canvas.parentNode!==feed)feed.append(scene.canvas);
       }
     }catch{fail(now);}
   }
