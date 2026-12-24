@@ -70,7 +70,7 @@ function fitShadows(bounds,plane,items,{cam,cx,cy,r,roomBounds}){
  const x0=cx/r,z0=cy/r/(cam?1:mapTilt);
  let {left=Infinity,top=Infinity,right=-Infinity,bottom=-Infinity,high=3}=roomBounds||{};
  for(const p of items){
-   if(!p.shown)continue;
+   if(!p.shown||p.distant)continue;
    const x=p.x/r,z=p.y/r/(cam?1:mapTilt);
    const margin=3*Math.max(p.scale||1,p.model==='grave'?1.5:1);
    if(cam){
@@ -116,17 +116,20 @@ export function lighting(view,quality='ultra'){
  plane.rotation.x=-Math.PI*.5;view.root.addChild(plane);
  const hitLight=view.root.addChild(new PointLight({color:0xffaf55,range:1.48,radius:.21,intensity:0}));
  const pool=[],fixtures=[];
- let phase;
+ let phase,theme;
  return (now,items,rect)=>{
    const next=environment(rect.timeOfDay);
-   if(phase!==next){
-     phase=next;
-     view.environment={skyColor:phase.sky,groundColor:phase.ground,intensity:phase.fill};
+   if(phase!==next||theme!==rect.cameraTheme){
+     phase=next;theme=rect.cameraTheme;
+     const indoor=theme==='chapel'||theme==='catacomb',forest=theme==='forest';
+     const sun=indoor?.52:forest?.78:1;
+     view.environment={skyColor:indoor?0xb7bdd6:phase.sky,
+       groundColor:forest?0x70784c:phase.ground,intensity:phase.fill*(indoor?.8:1)};
      const sky=rect.timeOfDay==='night'||rect.timeOfDay==='evening'?moon:sunlit;
      for(const [i,l] of sources.entries()){
        const [color,intensity,x,y,z]=sky[i];
        l.color=i?color:phase.sun;
-       l.intensity=i?intensity:phase.strength;
+       l.intensity=i?intensity*(indoor?.8:1):phase.strength*sun;
        if(i)l.position.set(x,y,z);
        else l.position.set(...phase.dir);
        l.lookAt({x:0,y:0,z:0});
@@ -137,7 +140,7 @@ export function lighting(view,quality='ultra'){
    // attacks. Film's second shadow map follows a real emitter.
    let slot=0;
    for(const p of items){
-     const source=cinema&&emission(p,rect);
+     const source=cinema&&!rect.principals&&emission(p,rect);
      if(!source)continue;
      const lamp=pool[slot]??=view.root.addChild(new SpotLight({
        coneAngle:76,penumbra:.62,castShadow:film&&slot===0,
@@ -152,7 +155,27 @@ export function lighting(view,quality='ultra'){
    }
    while(slot<pool.length)pool[slot++].visible=false;
    let n=0;
-   if(cinema)for(const lamp of rect.room?.lamps||[]){
+   if(rect.principals){
+     // The close-up receives already clipped room lamps in lens-local
+     // coordinates. An elemental or charged hand can also be just out of
+     // shot. Use point lights so their glow reaches the neighbouring armour.
+     const point=(local,power,range,radius)=>{
+       const spot=fixtures[n++]??=view.root.addChild(new PointLight());
+       spot.position.set(local.x,local.y,local.z);
+       spot.color=local.color;spot.range=range;spot.intensity=power;
+       spot.radius=radius;spot.visible=true;
+     };
+     const spill=p=>{
+       if(n>=2)return;
+       const source=emission(p,rect);
+       if(!source)return;
+       const k=p.scale||1;
+       point(source,source.power*k*k*1.6,k*4.8,k*.43);
+     };
+     for(const p of items)spill(p);
+     for(const p of rect.emitters)spill(p);
+     for(const lamp of rect.localLights)point(lamp,lamp.power,lamp.range,.26);
+   }else if(cinema)for(const lamp of rect.room?.lamps||[]){
      const local=lampFrame(lamp,rect,now);
      const spot=fixtures[n++]??=view.root.addChild(new PointLight({radius:.26}));
      spot.position.set(local.x,local.y,local.z);
@@ -160,7 +183,7 @@ export function lighting(view,quality='ultra'){
      spot.visible=true;
    }
    while(n<fixtures.length)fixtures[n++].visible=false;
-   const hit=items.find(p=>p.shown&&p.target&&p.kind!=='miss');
+   const hit=items.find(p=>p.shown&&p.target&&!p.background&&p.kind!=='miss');
    hitLight.visible=false;
    if(!cinema||!hit)return;
    const dt=hit.t-hit.beat;

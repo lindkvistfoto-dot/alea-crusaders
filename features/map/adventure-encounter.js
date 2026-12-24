@@ -1,5 +1,6 @@
 import {currentHexLevel,setHexLevel} from './hex-presentation.js';
 import {createRoomSource} from './prometheus/room-source.js';
+import {placeTheme} from './prometheus/second-place.js';
 import {kitsForActor} from './prometheus/events.js';
 import {evalinKit} from './prometheus/evalin-events.js';
 import {figureSettings} from './prometheus/settings.js';
@@ -423,6 +424,7 @@ window.aleaAdventureEncounterContext=child=>{
         return view.objects?.menuObject(point);
     },
     get separateBattle(){return Boolean(view.separateBoard);},
+    get mapEnvironment(){return view.separateBoard?undefined:view.config?.environment;},
     acquireRoom:view.separateBoard?undefined:view.roomDisplay?.acquire,
     sharedRoom:(sections,grid)=>!view.separateBoard&&view.roomDisplay?.room(sections,grid),
     fire(lights){
@@ -662,6 +664,10 @@ export async function enterEmbeddedEncounter(){
         const presented=context.presented&&!document.hidden&&context.motion!==0&&!reduced();
         return {room:architecture,roomRadius:combatRuntimeGeometry()?.size,acquireRoom:context.acquireRoom,
           camera:context.figureCamera,yaw:context.figureYaw,pitch:context.figurePitch,filmScale:context.filmScale,timeOfDay:context.timeOfDay,focus:combatSelectedTargetId,fight:activeCombat,actors:combatants,actions:combatActions,viewer:user+'/'+Boolean(context.gm),
+          get cameraTheme(){
+            const environment=context.separateBattle?separateLighting?.roomConfig?.()?.environment:context.mapEnvironment;
+            return placeTheme(context.map,environment,context.gm,context.separateBattle);
+          },
           // A separate canvas cannot inherit the tactical SVG's discovery clip.
           cameraVisible(p){
             if(context.gm)return true;

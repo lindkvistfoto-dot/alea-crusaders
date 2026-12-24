@@ -1,5 +1,6 @@
 // Loaded on demand by the DEV board. No game state, selectors or network
 // requests for campaign data belong in the renderer.
+import {secondStage} from './second-stage.js';
 import {mobileFrame} from './mobile-frame.js';
 import {roomGeometry} from './room-geometry.js';
 import {hasRoom} from './room-stage.js';
@@ -118,16 +119,27 @@ export function sceneModels(view,signal,profile,renderer){
     }
     for(const entry of actors.values())if(entry.seen!==revision)remove(entry);
     const ready=[];
+    let loadingExtra=false;
     for(const p of items){
+      if(p.background&&ready.length<rect.principals)break;
       const {id,model}=p;
       let entry=actors.get(id);
       if(!entry){
+        // Stagger optional cold loads. An empty background slot never
+        // delays an authorised pose of either principal.
+        if(p.background&&loadingExtra&&!available.has(model))continue;
         entry={id,model,slot:acquire(model),seen:revision};
         actors.set(id,entry);
       }
       const {actor,error}=entry.slot;
-      if(error)throw error;
-      if(!actor)continue;
+      if(error){
+        if(p.background)continue;
+        throw error;
+      }
+      if(!actor){
+        if(p.background)loadingExtra=true;
+        continue;
+      }
       const {node}=actor;
       // Attach only on a fresh authorised pose. Even a load that completes
       // between turns cannot put a stale mesh or light back into the view.
@@ -135,6 +147,18 @@ export function sceneModels(view,signal,profile,renderer){
         node.visible=false;
         view.root.addChild(node);
         entry.attached=true;
+      }
+      if(profile.camera2){
+        // Restore the exact mesh flags on returning from a distant shot,
+        // including after reuse by another actor of the same model.
+        const slot=entry.slot;
+        if(p.distant&&!slot.casters){
+          slot.casters=node.children.filter(mesh=>mesh.castShadow);
+          for(const mesh of slot.casters)mesh.castShadow=false;
+        }else if(!p.distant&&slot.casters){
+          for(const mesh of slot.casters)mesh.castShadow=true;
+          slot.casters=null;
+        }
       }
       node.visible=(!rect.cam?.face||rect.cam.focus===id)&&!(p.target&&p.kind==='down'&&p.t>=IMPACT);
       node.position.set((p.x+(p.dx||0)-rect.cx)/rect.r,p.lift||0,(p.y+(p.dy||0)-rect.cy)/rect.r/(rect.cam?1:sin));
@@ -213,6 +237,7 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false}
     const view=new View3D({autoResize:true,cull:'off',toneMapping:'aces',
       environment:{skyColor:0xb8d4ff,groundColor:0x96705a,intensity:.54}});
     const paintEffects=stageEffects(app.stage,view,profile);
+    const backdrop=profile.camera2&&secondStage(app.stage);
     const software=softwareDevice(renderer);
     timer=gpuTimer(renderer);
     const light=film(view,profile);
@@ -227,10 +252,12 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false}
       if(!gate.canDraw())return null;
       if(sample)Object.assign(sample,{software,camera:rect.cam?.mode||'map',triangles:0,drawn:0});
       const ready=cast.update(items,rect,sample);
-      if(waitForAll&&ready.length!==items.length)return [];
+      if(backdrop)backdrop.prepare(rect);
+      if(waitForAll&&ready.length<(rect.principals??items.length))return [];
       if(!ready.length&&!hasRoom(rect.room)){guard?.reset();structure?.update({});return ready;}
       if(hasRoom(rect.room))structure??=roomGeometry(view);
-      structure?.update(rect,ready);
+      // A passer-by behind a wall must not cut a hole in the scenery.
+      structure?.update(rect,rect.principals?ready.slice(0,rect.principals):ready);
       const {w,h,width,r}=rect;
       if(canvas.width!==w||canvas.height!==h){
         if(sample)sample.resize=true;
@@ -249,6 +276,7 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false}
         view.camera.lookAt({x:0,y:0,z:0});
       }
       light(performance.now(),ready,rect);
+      if(backdrop)backdrop(rect);
       paintEffects(ready,rect);
       timer.begin(sample);
       try{app.render();}finally{timer.end();}
