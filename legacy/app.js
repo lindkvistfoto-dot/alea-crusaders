@@ -1492,8 +1492,8 @@ async function restoreSession(){
   return false;
  }
 }
-// Recovery uses the token from the email redirect, independently of any
-// regular ALEA session already stored in this browser.
+// Recovery sessions are kept separate from the ordinary saved ALEA session.
+const DEV_RECOVERY_HOME='https://development.alea-crusaders.pages.dev/';
 function recoveryUserRequest(token, password){
  const headers={apikey:SUPABASE_KEY,Authorization:'Bearer '+token};
  const options={headers,cache:'no-store',redirect:'error'};
@@ -1504,123 +1504,162 @@ function recoveryUserRequest(token, password){
  }
  return fetch(ALEA_SUPABASE_CONFIG.endpoint('/auth/v1/user'),options);
 }
-
-async function startPasswordRecovery(){
+function recoveryPost(path,body){
+ return fetch(ALEA_SUPABASE_CONFIG.endpoint(path),{
+  method:'POST',headers:{apikey:SUPABASE_KEY,'Content-Type':'application/json'},
+  body:JSON.stringify(body),cache:'no-store',redirect:'error'
+ });
+}
+async function startPasswordRecovery({manual=false}={}){
  if(ALEA_SUPABASE_CONFIG.name!=='development')return false;
  const url=new URL(window.location.href);
  const fragment=new URLSearchParams(url.hash.slice(1));
  const type=fragment.get('type')||url.searchParams.get('type');
  const errorCode=fragment.get('error_code')||url.searchParams.get('error_code');
+ const marked=url.searchParams.get('recovery')==='1';
  const expired=errorCode==='otp_expired';
- if(type!=='recovery'&&!expired&&errorCode!=='otp_disabled')return false;
+ if(!manual&&type!=='recovery'&&!marked&&!expired&&errorCode!=='otp_disabled')return false;
 
- let token=fragment.get('access_token');
- const hasLinkError=expired||errorCode||fragment.has('error')||url.searchParams.has('error');
- // Remove the Supabase callback fields while preserving unrelated query parameters.
- for(const key of ['type','access_token','refresh_token','expires_at','expires_in','token_type',
-  'provider_token','provider_refresh_token','error','error_code','error_description','sb']){
-  url.searchParams.delete(key);
-  fragment.delete(key);
+ let token=manual?null:fragment.get('access_token');
+ let tokenHash=manual?null:(fragment.get('token_hash')||url.searchParams.get('token_hash'));
+ const hasLinkError=!manual&&(errorCode||fragment.has('error')||url.searchParams.has('error'));
+ // Scrub all known recovery secrets before displaying the panel; do not persist tokens.
+ if(!manual){
+  for(const key of ['type','recovery','token_hash','token','code','access_token','refresh_token','expires_at','expires_in','token_type',
+   'provider_token','provider_refresh_token','error','error_code','error_description','sb','sb_flow_id']){
+   url.searchParams.delete(key);fragment.delete(key);
+  }
+  url.hash=fragment.toString();
+  window.history.replaceState(window.history.state,'',url);
  }
- url.hash=fragment.toString();
- window.history.replaceState(window.history.state,'',url);
 
  const panel=$('passwordRecovery'), form=$('passwordRecoveryForm');
+ const request=$('passwordRecoveryRequestForm'), codeForm=$('passwordRecoveryCodeForm');
+ const confirmLink=$('passwordRecoveryConfirmLink');
  const status=$('passwordRecoveryStatus'), error=$('passwordRecoveryError');
  const back=$('passwordRecoveryBack'), button=form.querySelector('button[type="submit"]');
  const loginForm=$('loginForm'), subtitle=$('loginScreen').querySelector('.login-sub');
+ const email=request.elements.namedItem('email');
+ const codeEmail=codeForm.elements.namedItem('email'), codeInput=codeForm.elements.namedItem('code');
+ const passwordInput=form.elements.namedItem('password'), confirmationInput=form.elements.namedItem('confirmation');
+ let busy=false;
+ const visible=(el,on)=>el.classList.toggle('hidden',!on);
+ const setBusy=value=>{
+  busy=value;back.disabled=value;button.disabled=value;
+  request.querySelector('button[type="submit"]').disabled=value;
+  codeForm.querySelector('button[type="submit"]').disabled=value;
+  confirmLink.disabled=value;
+ };
+ const clearSecrets=()=>{
+  token=null;tokenHash=null;form.reset();codeInput.value='';error.textContent='';
+ };
  const login=()=>{
-  token=null;
-  form.reset();
-  form.onsubmit=null;
-  panel.classList.add('hidden');
-  loginForm.classList.remove('hidden');
-  subtitle.classList.remove('hidden');
-  showLogin();
+  if(busy)return;
+  clearSecrets();form.onsubmit=null;request.onsubmit=null;codeForm.onsubmit=null;confirmLink.onclick=null;
+  visible(panel,false);visible(loginForm,true);visible(subtitle,true);showLogin();
  };
- const finish=message=>{
-  token=null;
-  form.reset();
-  form.onsubmit=null;
-  form.classList.add('hidden');
+ const requestView=message=>{
+  clearSecrets();visible(form,false);visible(confirmLink,false);visible(request,true);visible(codeForm,true);
   status.textContent=message;
-  back.disabled=false;
-  back.focus();
  };
- const invalid='Återställningslänken är ogiltig eller har redan använts. Be om en ny länk.';
- const expiredMessage='Återställningslänken har gått ut eller har redan använts. Be om en ny länk.';
- showLogin();
- loginForm.classList.add('hidden');
- subtitle.classList.add('hidden');
- panel.classList.remove('hidden');
+ const invalid='Återställningslänken är ogiltig eller har redan använts. Beställ en ny länk här.';
+ const expiredMessage='Återställningslänken har gått ut eller har redan använts. Beställ en ny länk här.';
+ const complete=message=>{
+  clearSecrets();visible(form,false);visible(request,false);visible(codeForm,false);visible(confirmLink,false);
+  status.textContent=message;back.focus();
+ };
+ const validateSession=async()=>{
+  if(!token){requestView(invalid);return;}
+  try{
+   const response=await recoveryUserRequest(token);
+   if(response.status>=500)throw new Error();
+   const user=response.ok?await response.json():null;
+   if(!user?.id){requestView(response.status===401?expiredMessage:invalid);return;}
+   tokenHash=null;
+   $('passwordRecoveryEmail').value=user.email||'';
+   status.textContent=user.email?'Välj ett nytt lösenord för '+user.email+'.':'Välj ett nytt lösenord.';
+   visible(request,false);visible(codeForm,false);visible(confirmLink,false);visible(form,true);
+   passwordInput.focus();
+  }catch{requestView('Återställningslänken kunde inte kontrolleras. Beställ en ny länk och försök igen.');}
+ };
+ const verify=async payload=>{
+  if(busy)return;
+  setBusy(true);
+  try{
+   const response=await recoveryPost('/auth/v1/verify',{...payload,type:'recovery'});
+   if(!response.ok){requestView('Koden eller länken kunde inte verifieras. Beställ en ny återställning.');return;}
+   const result=await response.json();
+   if(typeof result.access_token!=='string'||!result.access_token){requestView(invalid);return;}
+   token=result.access_token;tokenHash=null;codeInput.value='';
+   await validateSession();
+  }catch{requestView('Anslutningen avbröts. Beställ en ny återställning och försök igen.');}
+  finally{setBusy(false);}
+ };
+ showLogin();visible(loginForm,false);visible(subtitle,false);visible(panel,true);
+ form.reset();request.reset();codeForm.reset();error.textContent='';
+ email.value=$('loginEmail').value.trim();codeEmail.value=email.value;
  back.onclick=login;
- back.disabled=true;
- status.textContent='Kontrollerar återställningslänken …';
- if(hasLinkError||!token){
-  finish(expired?expiredMessage:invalid);
-  return true;
- }
-
- try{
-  const response=await recoveryUserRequest(token);
-  if(response.status>=500)throw new Error();
-  const user=response.ok?await response.json():null;
-  if(!user?.id){
-   finish(response.status===401?expiredMessage:invalid);
-   return true;
-  }
-  $('passwordRecoveryEmail').value=user.email||'';
-  status.textContent=user.email?'Välj ett nytt lösenord för '+user.email+'.':'Välj ett nytt lösenord.';
- }catch{
-  finish('Återställningslänken kunde inte kontrolleras just nu. Öppna länken i mejlet igen.');
-  return true;
- }
-
- form.classList.remove('hidden');
- back.disabled=false;
- const passwordInput=form.elements.namedItem('password');
- const confirmationInput=form.elements.namedItem('confirmation');
- passwordInput.focus();
+ request.onsubmit=async event=>{
+  event.preventDefault();if(busy)return;
+  const address=email.value.trim();if(!address)return;
+  setBusy(true);codeEmail.value=address;
+  try{
+   const response=await recoveryPost('/auth/v1/recover?redirect_to='+encodeURIComponent(DEV_RECOVERY_HOME),{email:address});
+   if(!response.ok&&response.status===429){
+    status.textContent='Vänta en stund innan du begär en ny återställning.';return;
+   }
+   if(response.status>=500)throw new Error();
+   // Do not distinguish registered addresses from unknown addresses.
+   status.textContent='Om ett konto finns för adressen skickas instruktioner. Öppna det senaste mejlet eller ange koden nedan om mejlet innehåller en kod.';
+  }catch{status.textContent='Det gick inte att beställa återställning just nu. Försök igen.';}
+  finally{setBusy(false);}
+ };
+ codeForm.onsubmit=event=>{
+  event.preventDefault();if(busy)return;
+  const address=codeEmail.value.trim(),code=codeInput.value.trim();
+  if(!address||!code)return;
+  return verify({email:address,token:code});
+ };
+ confirmLink.onclick=()=>{
+  if(!tokenHash||busy)return;
+  return verify({token_hash:tokenHash});
+ };
  form.onsubmit=async event=>{
-  event.preventDefault();
-  if(button.disabled||!token)return;
+  event.preventDefault();if(busy||!token)return;
   error.textContent='';
   if(passwordInput.value!==confirmationInput.value){
-   error.textContent='Lösenorden måste vara identiska.';
-   confirmationInput.focus();
-   return;
+   error.textContent='Lösenorden måste vara identiska.';confirmationInput.focus();return;
   }
-  button.disabled=true;
-  back.disabled=true;
+  setBusy(true);
   try{
    const response=await recoveryUserRequest(token,passwordInput.value);
-   if(response.ok){
-    finish('Ditt lösenord har ändrats. Du kan nu logga in med det nya lösenordet.');
-    return;
-   }
+   if(response.ok){complete('Ditt lösenord har ändrats. Du kan nu logga in med det nya lösenordet.');return;}
    const details=await response.json().catch(()=>({}));
    if(response.status===401||['session_expired','session_not_found','bad_jwt'].includes(details.code)){
-    finish(expiredMessage);
-    return;
+    requestView(expiredMessage);return;
    }
-   if(details.code==='same_password'){
-    error.textContent='Välj ett lösenord som skiljer sig från det nuvarande.';
-   }else if(details.code==='weak_password'||details.code==='validation_failed'){
-    error.textContent='Lösenordet uppfyller inte kraven. Prova ett längre lösenord med en blandning av tecken.';
-   }else{
-    error.textContent='Lösenordet kunde inte sparas. Försök igen.';
-   }
-  }catch{
-   error.textContent='Anslutningen avbröts. Försök igen.';
-  }finally{
-   button.disabled=false;
-   back.disabled=false;
-  }
+   if(details.code==='same_password')error.textContent='Välj ett lösenord som skiljer sig från det nuvarande.';
+   else if(details.code==='weak_password'||details.code==='validation_failed')error.textContent='Lösenordet uppfyller inte kraven. Prova ett längre lösenord med en blandning av tecken.';
+   else error.textContent='Lösenordet kunde inte sparas. Försök igen.';
+  }catch{error.textContent='Anslutningen avbröts. Försök igen.';}
+  finally{setBusy(false);}
  };
+
+ visible(form,false);visible(request,false);visible(codeForm,false);visible(confirmLink,false);
+ if(hasLinkError){requestView(expired?expiredMessage:invalid);}
+ else if(tokenHash){
+  // Opening the email link is deliberately inert. A human action consumes the single-use token.
+  status.textContent='Fortsätt för att kontrollera din återställningslänk.';
+  visible(confirmLink,true);confirmLink.focus();
+ }else if(token){
+  setBusy(true);try{await validateSession();}finally{setBusy(false);}
+ }else requestView(manual?'Ange din e-postadress för att beställa en återställning.':invalid);
  return true;
 }
-
 async function initLogin(){
+ const forgot=$('passwordRecoveryStart');
+ forgot.classList.toggle('hidden',ALEA_SUPABASE_CONFIG.name!=='development');
+ forgot.onclick=()=>startPasswordRecovery({manual:true});
  if(await startPasswordRecovery())return;
  if(await restoreSession())enterApp();
  else{
