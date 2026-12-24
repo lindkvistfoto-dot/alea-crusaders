@@ -1,3 +1,4 @@
+import {secondCamera} from './second-camera.js';
 import {cameraTransition} from './camera-transition.js';
 import {hasRoom} from './room-stage.js';
 import {stageFacing} from './stage-facing.js';
@@ -271,6 +272,7 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
   let retry,paused=false,pending,scene,scope,request,timer,failed=false,cue,number=0,frames=0;
   let due=0,width=0,measuredMap;
   const pressure=queuePressure(meter);
+  const closeup=secondCamera();
   function mark(key,start){
     if(start===undefined||!meter.stage)return;
     const end=performance.now();
@@ -292,6 +294,7 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
     return true;
   }
   function hide(){
+    closeup.stop();
     paused=true;transition.reset();cancel();cue=null;due=0;pressure.reset();layer.clear();
   }
   function stop(){
@@ -368,17 +371,19 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
       const items=cast(s,map,kitsFor,magic,now,cue);
       const room=s.room?.();
       rebind(items,map,room);
+      if(!items.length)closeup.clear();
       if(!items.length&&(!hasRoom(room)||!s.roomRadius)){
         meter.sceneNote?.('empty');
         pressure.reset();layer.clear();loaded.clear();orient.reset();cue=null;scene.empty?.();
         return schedule(240);
       }
       if(cue&&(!items.some(p=>p.id===cue.a.id)||!items.some(p=>p.id===cue.b.id))){
-        cue=null;layer.clear();return schedule();
+        cue=null;closeup.clear();layer.clear();return schedule();
       }
       // Check permissions and rebind a replaced SVG even under backpressure.
       // Facing, camera, contact and landmark updates need a paintable frame.
       if(!pressure.ready(scene,now)){
+        closeup.recheck(s,items);
         mark('cast',sample?.start);
         return schedule();
       }
@@ -418,6 +423,7 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
       loaded.clear();
       for(const p of ready)loaded.set(p.id,p.model);
       layer.show(ready,map,rect,scene,cue,effects);
+      closeup.update(s,ready,cue,now);
       if(strike&&loaded.has(cue.a.id)&&loaded.has(cue.b.id)){
         cue.struck=true;clock.contact(cue.contact);
       }
@@ -460,6 +466,7 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
       if(cue&&!permitted(s,cue))cue=null;
       const items=cast(s,map,kitsFor,magic,performance.now(),cue);
       rebind(items,map,room);
+      closeup.recheck(s,items);
       due=0;schedule();
     }
     return true;

@@ -662,6 +662,14 @@ export async function enterEmbeddedEncounter(){
         const presented=context.presented&&!document.hidden&&context.motion!==0&&!reduced();
         return {room:architecture,roomRadius:combatRuntimeGeometry()?.size,acquireRoom:context.acquireRoom,
           camera:context.figureCamera,yaw:context.figureYaw,pitch:context.figurePitch,filmScale:context.filmScale,timeOfDay:context.timeOfDay,focus:combatSelectedTargetId,fight:activeCombat,actors:combatants,actions:combatActions,viewer:user+'/'+Boolean(context.gm),
+          // A separate canvas cannot inherit the tactical SVG's discovery clip.
+          cameraVisible(p){
+            if(context.gm)return true;
+            const clip=p.visual?.ownerSVGElement?.querySelector('#encounter-discovery');
+            if(!clip)return false;
+            for(const area of clip.children)if(area.isPointInFill?.({x:p.x,y:p.y}))return true;
+            return false;
+          },
           evalinKit:c=>evalinKit(combatAttackProfile(c),combatAvailableWeapons(c),combatWeaponKey),
           visibleFire:id=>fire.some(light=>light.id==='summon:'+id),
           defeatedArt:typeof combatDefeatedArtUrl==='string'?combatDefeatedArtUrl:null,

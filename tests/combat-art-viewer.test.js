@@ -27,18 +27,19 @@ function createApi(frame=null,resolver=async path=>'./'+path){
  return {api:window.aleaCombatArtViewer,window};
 }
 describe('Desktop Combat Art Gallery – future-proof local display slot',()=>{
- it('mounts below initiative, never alters participant controls, and is hidden on mobile',()=>{
+ it('mounts above initiative, never alters participant controls, and is hidden on mobile',()=>{
   const runtime=read('features/combat/runtime.js');
-  const start=runtime.indexOf('function renderCombat(){');
+  const start=runtime.indexOf('function combatLiveShellHtml(gm){');
   const renderer=runtime.slice(start);
-  const participants=renderer.indexOf('<aside class="combat-panel combat-participants"><h3>Turordning</h3>');
-  const list=renderer.indexOf("'+participantHtml+'</div>'",participants);
+  const participants=renderer.indexOf('<aside class="combat-panel combat-participants">');
+  const list=renderer.indexOf('<h3>Turordning</h3><div class="combat-participant-list">',participants);
   const viewer=renderer.indexOf('window.aleaCombatArtViewer?.html?.(activeCombat.id)',participants);
-  const end=renderer.indexOf("+'</aside>'",participants);
+  const end=renderer.indexOf('</aside>',participants);
   expect(participants).toBeGreaterThan(0);
-  expect(viewer).toBeGreaterThan(list);
-  expect(viewer).toBeLessThan(end);
-  expect(renderer).toContain('window.aleaCombatArtViewer?.render?.()');
+  expect(viewer).toBeGreaterThan(participants);
+  expect(list).toBeGreaterThan(viewer);
+  expect(list).toBeLessThan(end);
+  expect(runtime).toContain('window.aleaCombatArtViewer?.render?.()');
   const css=read('features/combat/art-viewer.css');
   expect(css).toContain('@media(min-width:1024px)');
   expect(css).toContain('@media(max-width:1023px)');
