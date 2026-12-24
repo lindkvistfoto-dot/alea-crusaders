@@ -104,6 +104,9 @@ export function prometheus({view:readView,canRefresh,kitsFor,loadout=(actor,...a
   }
   function restPair(s,carry){
     if(!playing&&board.sync(s)){
+      // The first confirmed read can finish inside an inert iframe. Its
+      // first visible redraw must seed the cast without replaying actions.
+      if(!watchers||watchers.signal.aborted)board.fall(s);
       watch();
       return idle.stop();
     }
