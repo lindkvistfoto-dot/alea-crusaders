@@ -61,8 +61,8 @@ async function main(){
   await until('window.aleaDesktopGalleryFixture?.ready','ready');
   if(!(await evalJs("getComputedStyle(document.getElementById('combatArtViewer')).display!=='none'")))
    throw Error('DESKTOP_GALLERY_MISSING');
-  if(!(await evalJs("document.querySelector('.combat-participant-list').nextElementSibling.id==='galleryMount'")))
-   throw Error('GALLERY_NOT_BELOW_ORDER');
+  if(!(await evalJs("document.querySelector('.combat-participants > h3').previousElementSibling.id==='galleryMount'")))
+   throw Error('GALLERY_NOT_ABOVE_ORDER');
   await capture('01-desktop-empty');
   await evalJs("document.getElementById('spellEld').click()");
   await until("document.querySelector('.combat-art-viewer-image').naturalWidth>0&&!document.querySelector('.combat-art-viewer-image').hidden",'eld_loaded');
@@ -73,6 +73,31 @@ async function main(){
   await evalJs("document.getElementById('spellVatten').click()");
   await until("document.querySelector('.combat-art-viewer-image').src.includes('finna-vatten.webp')&&!document.querySelector('.combat-art-viewer-image').hidden",'vatten_loaded');
   await capture('03-desktop-finna-vatten');
+  // Exercise the combat slot with a disclosed result, including the SVG
+  // fallback. The original left-hand clip path must remain independent.
+  const checked=await evalJs(`(()=>{
+    const api=window.aleaCombatArtViewer;
+    api.clear();
+    window.aleaPrometheus={};
+    const panel=document.createElement('div');
+    panel.id='combatActionPanel';
+    panel.innerHTML='<aside class="combat-attack-hit-camera"><div class="combat-hit-figure-wrap">'+
+      '<svg><defs><clipPath id="bodyZone"></clipPath></defs><g clip-path="url(#bodyZone)"></g></svg></div>'+
+      '<div class="combat-hit-location-label">Höger arm</div></aside>';
+    document.body.append(panel);
+    api.prepare(document.body);
+    const box=document.querySelector('#combatArtViewer');
+    if(box.dataset.view!=='hit'||!box.querySelector('.combat-camera-label').textContent.includes('Höger arm')||
+      box.querySelector('.combat-camera-hit g').getAttribute('clip-path')!=='url(#bodyZone_camera2)'||
+      panel.querySelector('g').getAttribute('clip-path')!=='url(#bodyZone)')return false;
+    box.querySelector('[data-mode=camera]').click();
+    if(box.dataset.view!=='camera'||!box.querySelector('.combat-camera-feed').clientWidth)return false;
+    document.getElementById('spellEld').click();
+    if(box.dataset.view!=='gallery')return false;
+    api.clear();panel.remove();
+    return box.dataset.view==='camera';
+  })()`);
+  if(!checked)throw Error('SECOND_CAMERA_TABS_OR_HIT_FAILED');
   await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
   await wait(250);
   const mobile=await evalJs("({width:innerWidth,hidden:getComputedStyle(document.getElementById('combatArtViewer')).display==='none'})");

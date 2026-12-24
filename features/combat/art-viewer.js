@@ -24,6 +24,68 @@
    '<strong class="combat-art-viewer-title">Ingen bild vald</strong></div>'+
   '</section>';
  }
+ // Only mirror the result the combat panel has already disclosed to this
+ // viewer. The normal hit-art hydrator processes both figures in one pass.
+ function prepare(body){
+  const section=body.querySelector('#combatArtViewer');
+  if(!section||!window.aleaPrometheus||!window.matchMedia?.('(min-width:1024px)').matches)return;
+  const picture=section.querySelector('.combat-art-viewer-picture');
+  const head=section.querySelector('.combat-art-viewer-head');
+  const feed=document.createElement('div');
+  feed.className='combat-camera-feed';
+  const fallback=body.querySelector('.combat-left-column .combat-turn-portrait img');
+  if(fallback){
+   const image=fallback.cloneNode(false);
+   image.alt=fallback.parentElement.getAttribute('aria-label')||'På tur';
+   feed.append(image);
+  }else{
+   const waiting=document.createElement('span');
+   waiting.textContent='Väntar på aktiv kombatant';feed.append(waiting);
+  }
+  picture.append(feed);
+  const source=body.querySelector('#combatActionPanel .combat-attack-hit-camera');
+  const figure=source?.querySelector('.combat-hit-figure-wrap');
+  const hit=figure?.cloneNode(true);
+  if(hit){
+   hit.className='combat-camera-hit';
+   // SVG fragment IDs must stay unique even when the fallback art is used.
+   for(const clip of hit.querySelectorAll('clipPath[id]')){
+    const old='url(#'+clip.id+')';
+    clip.id+='_camera2';
+    for(const g of hit.querySelectorAll('[clip-path]')){
+     if(g.getAttribute('clip-path')===old)g.setAttribute('clip-path','url(#'+clip.id+')');
+    }
+   }
+   picture.append(hit);
+  }
+  const label=document.createElement('strong');
+  label.className='combat-camera-label';
+  section.append(label);
+  const zone=source?.querySelector('.combat-hit-location-label')?.textContent||
+    source?.querySelector('[aria-label]')?.getAttribute('aria-label')||'Träffområde';
+  const tabs=document.createElement('div');
+  tabs.className='combat-camera-tabs';
+  tabs.setAttribute('role','group');
+  tabs.setAttribute('aria-label','Visning i strid');
+  head.prepend(tabs);
+  const activeName=body.querySelector('.combat-left-column .combat-turn-identity b')?.textContent||'På tur';
+  function select(mode){
+   section.dataset.view=mode;
+   for(const button of tabs.children)button.setAttribute('aria-pressed',String(button.dataset.mode===mode));
+   label.textContent=mode==='hit'?'Träff · '+zone:activeName;
+  }
+  for(const [mode,name] of [['camera','Kamera 2'],['hit','Träff'],['gallery','Galleri']]){
+   const button=document.createElement('button');
+   button.type='button';button.textContent=name;button.dataset.mode=mode;
+   button.disabled=mode==='hit'&&!hit;
+   if(button.disabled)button.title='Visas när ett slag har ett träffområde';
+   button.onclick=()=>select(mode);
+   tabs.append(button);
+  }
+  section.resetCameraLabel=()=>{if(section.dataset.view==='camera')label.textContent=activeName;};
+  section.selectView=select;
+  select(hit?'hit':current?'gallery':'camera');
+ }
  function render(){
   const section=frame();
   if(!section)return;
@@ -84,10 +146,11 @@
    source:String(source||'image')
   };
   ++revision;
+  frame()?.selectView?.("gallery");
   render();
   return true;
  }
- function clear(){current=null;++revision;render()}
+ function clear(){current=null;++revision;frame()?.selectView?.("camera");render()}
 
  function trustedDisplayedImage(img){
   if(!img||img.tagName?.toLowerCase()!=='img'||!img.isConnected)return '';
@@ -152,6 +215,7 @@
    const id=token?.getAttribute('data-token-id')||duel?.closest('[data-gallery-combatant-id]')?.getAttribute('data-gallery-combatant-id');
    if(!id||!root.contains(token||duel))return;
    const viewer=root.querySelector('#combatArtViewer');
+   if(viewer?.dataset?.view&&viewer.dataset.view!=='gallery')return;
    if(!viewer||typeof window.aleaCombatGalleryPortrait!=='function')return;
    const portrait=window.aleaCombatGalleryPortrait(id);
    if(!portrait)return;
@@ -180,5 +244,5 @@
   });
  }
 
- window.aleaCombatArtViewer={html,render,show,clear,bind,get current(){return current?{...current}:null}};
+ window.aleaCombatArtViewer={html,prepare,render,show,clear,bind,get current(){return current?{...current}:null}};
 })();

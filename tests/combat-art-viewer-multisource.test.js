@@ -19,7 +19,7 @@ function apiFor(){
  return {api:window.aleaCombatArtViewer,fields};
 }
 describe('Combat Arcane Gallery compact multi-source preview',()=>{
- it('retains a single desktop-only gallery below Turordning',()=>{
+ it('retains a single desktop-only gallery above Turordning',()=>{
   expect(runtime).toContain('window.aleaCombatArtViewer?.html?.(activeCombat.id)');
   expect(runtime).toContain('window.aleaCombatArtViewer?.bind?.(body)');
   expect(css).toContain('@media(max-width:1023px)');
