@@ -66,3 +66,18 @@ describe('Kamera 2',()=>{
     expect(scene.draw).not.toHaveBeenCalled();
   });
 });
+
+it('yields the next due secondary draw after map pressure without hiding the authorised frame',async()=>{
+  const {state,actors,open,scene,feed}=setup();
+  const meter={secondYield:vi.fn(),secondSample:vi.fn()};
+  const camera=secondCamera(open,meter);
+  camera.update(state,actors,null,0);await Promise.resolve();
+  camera.update(state,actors,null,100);
+  camera.update(state,actors,null,200,true);
+  expect(scene.draw).toHaveBeenCalledOnce();
+  expect(meter.secondYield).toHaveBeenCalledOnce();
+  expect(scene.canvas.parentNode).toBe(feed);
+  camera.update(state,actors,null,217);
+  expect(scene.draw).toHaveBeenCalledTimes(2);
+  camera.stop();
+});

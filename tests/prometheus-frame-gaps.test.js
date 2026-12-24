@@ -260,3 +260,57 @@ it('uses only safe script labels from overlapping long animation frames, indepen
   expect(JSON.stringify(r)).not.toMatch(/private|constructor/);
   expect(reportText(r)).toContain('combatReachableHexes');
 });
+
+it('aligns the parent timeline, reports synchronous pauses and discards private labels',()=>{
+  let send;
+  const disconnect=vi.fn(),location={origin:'https://example.test'};
+  vi.stubGlobal('location',location);
+  vi.stubGlobal('parent',{location,performance:{timeOrigin:performance.timeOrigin-500},PerformanceObserver:class{
+    static supportedEntryTypes=['longtask','long-animation-frame'];
+    constructor(fn){send=entries=>fn({getEntries:()=>entries});}
+    observe(){}
+    takeRecords(){return [];}
+    disconnect=disconnect;
+  }});
+  const m=frameMeter();m.start();submit(m,100);
+  m.sceneNote('db');m.sceneNote('refresh');m.sceneNote('poll');
+  m.stage('dbParse',120,145);
+  submit(m,2633.3);
+  send([{entryType:'longtask',startTime:604,duration:2526.8,name:'self'},
+    {entryType:'long-animation-frame',startTime:600,duration:2530,styleAndLayoutStart:3100,scripts:[
+      {window:globalThis.parent,sourceFunctionName:'private-name',invokerType:'private-id',startTime:608,duration:2000,pauseDuration:123},
+      {sourceFunctionName:'loadActiveCombat',startTime:2700,duration:350,forcedStyleAndLayoutDuration:50}]}]);
+  const r=m.stop(),g=r.gaps.peaks[0];
+  expect(g.parentTask).toBeCloseTo(2526.8);
+  expect(g).toMatchObject({parentTaskOwner:'outer',parentScriptOwner:'outer',parentScript:2000,parentScriptName:'unknown',parentLayout:30,
+    pausedScriptName:'unknown',forcedScriptName:'loadActiveCombat',db:1,refresh:1,poll:1,missed:151,stages:{dbParse:25}});
+  expect(disconnect).toHaveBeenCalledOnce();
+  expect(JSON.stringify(r)).not.toContain('private');
+  expect(reportText(r)).toContain('synkron paus');
+});
+it('bounds heap changes to a sampling window and resets them across tab pauses',()=>{
+  const memory={usedJSHeapSize:18*1048576};
+  vi.stubGlobal('performance',{now:()=>0,memory});
+  const m=frameMeter();m.start();submit(m,0);submit(m,17);
+  memory.usedJSHeapSize-=1048576;
+  submit(m,1500);m.interrupt('hidden');submit(m,3000);
+  memory.usedJSHeapSize+=2097152;submit(m,3200);
+  const r=m.stop();
+  expect(r.gaps.peaks[0]).toMatchObject({heapDelta:-1048576,heapWindow:1500});
+  expect(r.gaps.peaks[1]).toMatchObject({heapDelta:2097152,heapWindow:200});
+  expect(reportText(r)).toContain('minnesstädning');
+});
+it('drains independent camera samples without adding a frame to the map or leaking into a new run',async()=>{
+  const m=frameMeter();m.start();
+  submit(m,10);const aux=m.secondSample();aux.drain=async()=>aux.receiveGPU(6);
+  m.secondFrame(aux,640,480);m.secondYield();m.secondBusy();m.release('equipment');m.release('private');
+  submit(m,26.67);
+  const done=m.finish();m.start();
+  const r=await done;
+  expect(r.camera2).toMatchObject({frames:1,width:640,height:480,busy:1,yielded:1,gpu:{median:6}});
+  expect(r.releases).toEqual({equipment:1});
+  expect(r.scene).toHaveLength(1);
+  expect(r.scene[0]).toMatchObject({frames:2,gpu:null});
+  expect(reportText(r)).toContain('Kamera 2 · separat mätning');
+  expect(m.stop().camera2).toBeNull();
+});

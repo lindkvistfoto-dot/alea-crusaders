@@ -156,7 +156,7 @@ function cast(s,map,kitsFor,magic,now,cue){
 
 // Hide only the artwork represented by an already submitted frame. Leave
 // token groups, pointer targets, hex state, fog and team indicators intact.
-function projection(magic){
+function projection(magic,meter){
   let layer,plane,ground,drop,ungrade,phase,picture;
   const markers=cameraMarkers();
   const saved=new Map();
@@ -196,17 +196,22 @@ function projection(magic){
   // the last submitted canvas to matching, authorised tokens synchronously.
   // Never reuse a picture across a change of room, actor, kit or unlinked cell.
   function rebind(items,map,scene,room){
-    function discard(){clear();return false;}
-    if(picture&&picture.rect.room!==room)return discard();
+    function discard(reason){meter.release?.(reason);clear();return false;}
+    if(picture&&picture.rect.room!==room)return discard('room');
     if(!changed(items,map))return;
-    if(!picture||drop||picture.items.length!==items.length)return discard();
+    if(drop)return discard('drop');
+    // A reinforcement or a model finishing its load does not invalidate
+    // the already drawn subset. Every old subject must still match.
+    if(!picture||picture.items.length>items.length)return discard('roster');
     const {rect,items:shown}=picture;
-    if(rect.cam&&(map.clientWidth!==rect.cam.cw||map.clientHeight!==rect.cam.ch))return discard();
+    if(rect.cam&&(map.clientWidth!==rect.cam.cw||map.clientHeight!==rect.cam.ch))return discard('size');
     const next=[];
     for(const old of shown){
       const p=items.find(item=>item.id===old.id);
-      if(!p||old.model!==p.model||old.kit!==p.kit||old.scale!==p.scale||old.r!==p.r||old.owner!==p.owner||
-         old.data?.armed!==p.data?.armed||old.data?.mirror!==p.data?.mirror||!samePlacement(old,p))return discard();
+      if(!p)return discard('roster');
+      if(old.model!==p.model||old.scale!==p.scale||old.r!==p.r||old.owner!==p.owner)return discard('model');
+      if(old.kit!==p.kit||old.data?.armed!==p.data?.armed||old.data?.mirror!==p.data?.mirror)return discard('equipment');
+      if(!samePlacement(old,p))return discard('position');
       next.push({...old,visual:p.visual,originX:p.originX??p.x,originY:p.originY??p.y,travel:p.travel,
         preview:p.preview,column:p.column,row:p.row,moving:p.moving||old.x!==p.x||old.y!==p.y});
     }
@@ -261,18 +266,19 @@ function projection(magic){
       if(owner&&!reused)magic.painted?.(item,rect);
     }
     markers.show(map,rect,items,drop);
-    picture={items,rect};
+    if(picture){picture.items=items;picture.rect=rect;}else picture={items,rect};
   }
   return {clear,show,rebind,count:()=>saved.size+Number(!!drop)};
 }
 
 export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&loadout(actor,target),magic,clock,meter,onFallback,resume,land,effects,createScene=loadScene}){
   let profile=presets[validMode(mode)].pixi;
-  const layer=projection(magic),orient=stageFacing(),transition=cameraTransition();
+  const layer=projection(magic,meter),orient=stageFacing(),transition=cameraTransition();
   let retry,paused=false,pending,scene,scope,request,timer,failed=false,cue,number=0,frames=0;
   let due=0,width=0,measuredMap;
   const pressure=queuePressure(meter);
-  const closeup=secondCamera();
+  const closeup=secondCamera(undefined,meter);
+  let recovering=false;
   function mark(key,start){
     if(start===undefined||!meter.stage)return;
     const end=performance.now();
@@ -294,7 +300,7 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
     return true;
   }
   function hide(){
-    closeup.stop();
+    closeup.stop();recovering=false;
     paused=true;transition.reset();cancel();cue=null;due=0;pressure.reset();layer.clear();
   }
   function stop(){
@@ -383,7 +389,7 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
       // Check permissions and rebind a replaced SVG even under backpressure.
       // Facing, camera, contact and landmark updates need a paintable frame.
       if(!pressure.ready(scene,now)){
-        closeup.recheck(s,items);
+        recovering=true;closeup.recheck(s,items);
         mark('cast',sample?.start);
         return schedule();
       }
@@ -415,7 +421,7 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
       const ready=scene.draw(items,rect,sample);
       stage=mark('draw',stage);
       if(!ready){
-        pressure.blocked(now);
+        recovering=true;pressure.blocked(now);
         return schedule();
       }
       pressure.released();
@@ -423,7 +429,6 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
       loaded.clear();
       for(const p of ready)loaded.set(p.id,p.model);
       layer.show(ready,map,rect,scene,cue,effects);
-      closeup.update(s,ready,cue,now);
       if(strike&&loaded.has(cue.a.id)&&loaded.has(cue.b.id)){
         cue.struck=true;clock.contact(cue.contact);
       }
@@ -436,6 +441,8 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
         frames++;
         meter.sceneFrame?.(sample,scene.name,width,rect.h,ready.length);
       }
+      closeup.update(s,ready,cue,now,recovering);
+      recovering=false;
       const interval=profile.shadows==='ultra'?0:1000/profile.fps;
       due=interval&&due&&now-due<interval?due+interval:now+interval;
       schedule(due-now);

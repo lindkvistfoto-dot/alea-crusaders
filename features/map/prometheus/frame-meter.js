@@ -94,9 +94,36 @@ function presentationLog(){
   };
 }
 
+// Secondary submissions have a different cadence and device. Keep them out
+// of the main camera's interval chain, GPU samples and queue counts.
+function secondary(){
+  const cpu=series(SCENE_LIMIT),gpu=series(SCENE_LIMIT),drains=new Set();
+  let frames=0,busy=0,yielded=0,width,height,closed=false;
+  function submit(sample,w,h){
+    frames++;width=w;height=h;
+    cpu.add(performance.now()-sample.start);
+    if(sample.drain){
+      drains.add(sample.drain);
+      sample.receiveGPU=ms=>{
+        sample.receiveGPU=null;
+        if(!closed&&ms>0)gpu.add(ms);
+      };
+    }
+  }
+  function stop(){closed=true;drains.clear();}
+  return {
+    submit,stop,busy(){busy++;},yield(){yielded++;},
+    read:()=>frames||busy||yielded?{frames,busy,yielded,width,height,cpu:cpu.read(),gpu:gpu.read()}:null,
+    async finish(){
+      await Promise.allSettled([...drains].map(async drain=>drain()));
+      stop();
+    }
+  };
+}
+
 export function frameMeter(){
   let generation=0,active=false,stats,duel,previous,raf,late=0,webglLate=0,gpu,presentation,log,events;
-  let stages,queue,coverage,slots;
+  let stages,queue,coverage,slots,aux,releases;
   // Anonymous per-run slots. Drop the lookup with the session. A late
   // readback must never report a prior viewer's sample in another run.
   function recordCoverage(token,actors,seen,missing,held){
@@ -119,6 +146,7 @@ export function frameMeter(){
   }
   function reset(){
     log?.stop();log=presentationLog();
+    aux?.stop();aux=secondary();releases={};
     events={start:0,stop:0,suspend:0,rebind:0,flat:0,retry:0,fallback:0,duel:0,queue:0};
     slots=new Map();coverage={samples:0,held:0,rows:[]};
     stages={};queue={count:0,total:0,max:0,approximate:0};
@@ -133,7 +161,7 @@ export function frameMeter(){
     if(duel!==id){duel=id;previous=raf=undefined;}
   }
   function snapshot(){
-    const out={active,late,webglLate,gpuStatus:gpu,limit:LIMIT,duel:{...presentation},queue:{...queue},stages:{},
+    const out={camera2:aux.read(),releases:{...releases},active,late,webglLate,gpuStatus:gpu,limit:LIMIT,duel:{...presentation},queue:{...queue},stages:{},
       scene:log.read(),events:{...events},gaps:log.gaps.read(),sceneLimit:SCENE_LIMIT,warmupMs:WARMUP};
     if(coverage.samples)out.coverage={...coverage,rows:coverage.rows.map(row=>({...row}))};
     for(const key in stats)out[key]=stats[key].read();
@@ -159,13 +187,14 @@ export function frameMeter(){
   }
   return {
     start(){reset();active=true;generation++;},
-    stop(){active=false;slots.clear();log.stop();return snapshot();},
+    stop(){active=false;slots.clear();aux.stop();log.stop();return snapshot();},
     // Seal CPU data immediately and allow only existing asynchronous GPU
     // queries to settle. A new measurement cannot change this report.
     async finish(){
       active=false;slots.clear();
-      const result=snapshot(),current=log;
-      result.scene=await current.finish();
+      const result=snapshot(),current=log,second=aux;
+      [result.scene]=await Promise.all([current.finish(),second.finish()]);
+      result.camera2=second.read();
       result.gaps=current.gaps.read();
       return result;
     },
@@ -180,6 +209,16 @@ export function frameMeter(){
     },
     pair,
     sceneEvent(kind){if(active&&Object.hasOwn(events,kind))events[kind]++;},
+    release(reason){
+      if(active&&['room','drop','roster','size','model','position','equipment'].includes(reason))
+        releases[reason]=(releases[reason]||0)+1;
+    },
+    secondSample(){
+      if(active)return {token:generation,phase:'camera2',start:performance.now()};
+    },
+    secondFrame(sample,w,h){if(active&&sample?.token===generation)aux.submit(sample,w,h);},
+    secondBusy(){if(active)aux.busy();},
+    secondYield(){if(active)aux.yield();},
     scenePulse(now){if(active)log.gaps.pulse(now);},
     board(ms){if(active)stats.board.add(ms);},
     stage(key,start,end=performance.now()){

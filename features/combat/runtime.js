@@ -3635,6 +3635,7 @@ async function loadActiveCombat(combatId=null,{preserveSelectedTarget=false,gmSt
   const board=await window.aleaReadRouteBoard(current);
   if(current===activeCombat&&board){gmStepBoard=board;combatId=current.id;}
  }
+ globalThis.aleaPrometheus?.measurement?.note?.('refresh');
  const selectedTargetBeforeLoad=combatSelectedTargetId;
  const retain=(window.aleaReadEncounterBoard||(window.aleaDuelFrame&&window.aleaReadRouteBoard))&&
    combatId&&activeCombat?.id===combatId&&activeCombat.campaign_id===centralCampaignId;
@@ -3747,6 +3748,7 @@ async function combatPollPlayerView(force=false){
  if(combatCanManage()||!supabaseSession?.user?.id||!centralCampaignId||
     document.hidden||$('combatPage')?.classList.contains('hidden')||combatPlayerSyncBusy)return;
  combatPlayerSyncBusy=true;
+ globalThis.aleaPrometheus?.measurement?.note?.('poll');
  const reload=combatPlayerRefreshPending;combatPlayerRefreshPending=false;
  // A background probe for art or log changes cannot replace the roster.
  // If it needs a real board, switch to the exclusive path before reading.
@@ -3853,6 +3855,17 @@ function combatLocalBoard(actor){
     combatPendingParryOpportunity()||combatPendingAntimagic())return;
  return state
 }
+function combatPaintSelection(rows,svg){
+ for(const row of rows)row.classList.toggle('selected',row.dataset.combatantId===combatSelectedTargetId);
+ for(const token of svg.querySelectorAll('.combat-token-group[data-token-id]')){
+  const selected=token.dataset.tokenId===combatSelectedTargetId;
+  // Encounter artwork under data-face is independent of targeting.
+  for(const node of token.querySelectorAll('[data-icarus] > .combat-token,[data-icarus] > .combat-miniature'))
+   node.classList.toggle('selected',selected);
+  for(const hex of token.querySelectorAll('.combat-footprint-hex'))
+   hex.setAttribute('stroke-width',selected||token.classList.contains('active-turn')?'3':'1.8');
+ }
+}
 function combatPaintTarget(actor,id,pickerOnly=false){
  const state=combatLocalBoard(actor);
  if(!state||combatMovementPlan||!state.panel.querySelector('.combat-mini-attack.planning .combat-confirm-attack')||
@@ -3871,15 +3884,7 @@ function combatPaintTarget(actor,id,pickerOnly=false){
  });
  if(!html)return false;
  panel.innerHTML=html;
- for(const row of rows)row.classList.toggle('selected',row.dataset.combatantId===combatSelectedTargetId);
- for(const token of svg.querySelectorAll('.combat-token-group[data-token-id]')){
-  const selected=token.dataset.tokenId===combatSelectedTargetId;
-  // Encounter artwork under data-face is independent of targeting.
-  for(const node of token.querySelectorAll('[data-icarus] > .combat-token,[data-icarus] > .combat-miniature'))
-   node.classList.toggle('selected',selected);
-  for(const hex of token.querySelectorAll('.combat-footprint-hex'))
-   hex.setAttribute('stroke-width',selected||token.classList.contains('active-turn')?'3':'1.8');
- }
+ combatPaintSelection(rows,svg);
  globalThis.aleaPlayerTurns?.paint?.();
  void window.aleaHitFigures?.hydrate?.(panel);
  if(stage)stage('target',start);
@@ -6842,15 +6847,30 @@ function combatantRowClick(event,id){
  if(combatRowIsSelectingTarget()){selectCombatTarget(id);return}
  const combatant=combatants.find(row=>String(row.id)===String(id));
  if(!combatant||(!combatCanManage()&&combatant.visible_to_players===false))return;
+ // Only patch a recognised, unchanged DEV board. A pending action or
+ // movement may change the left panel, so keep the full render there.
+ const actor=combatActiveActor();
+ const local=globalThis.aleaPrometheus&&globalThis.matchMedia?.('(min-width:1024px)').matches&&
+  actor&&!combatMovementPlan&&combatChosenAction(actor)?.status!=='planned'&&
+  combatant.status==='active'&&combatLocalBoard(actor);
  combatSelectedTargetId=combatant.id;
  combatantDetailCombatantId=String(combatant.id);
- renderCombat();
+ if(local){
+  const stage=globalThis.aleaPrometheus.measurement?.stage,start=stage&&performance.now();
+  const {body,svg}=local;
+  combatPaintSelection(body.querySelectorAll('.combat-participant-list .combatant-card[data-combatant-id]'),svg);
+  body.insertAdjacentHTML('beforeend',combatantDetailsPopupHtml());
+  window.aleaCombatArtViewer?.bind?.(body);
+  if(stage)stage('details',start);
+ }else renderCombat();
  requestAnimationFrame(()=>$('combatantDetailsClose')?.focus())
 }
 function combatCloseCombatantDetails(event){
  event?.stopPropagation?.();
  const id=combatantDetailCombatantId;
- combatantDetailCombatantId=null;renderCombat();
+ combatantDetailCombatantId=null;
+ const popup=globalThis.aleaPrometheus&&globalThis.matchMedia?.('(min-width:1024px)').matches&&$('combatBody')?.querySelector?.(':scope > .combat-detail-backdrop');
+ if(popup)popup.remove();else renderCombat();
  if(id)requestAnimationFrame(()=>{
   const row=Array.from(document.querySelectorAll('.combatant-card[data-combatant-id]'))
    .find(el=>el.dataset.combatantId===String(id));
@@ -9177,7 +9197,11 @@ function renderCombat(){
  const stage=globalThis.aleaPrometheus?.measurement?.stage;
  const started=(recordBoard||stage)&&performance.now();
  const snapshot={};
- body.innerHTML=combatWithTargetSnapshot(()=>combatLiveShellHtml(gm),snapshot);
+ const html=combatWithTargetSnapshot(()=>combatLiveShellHtml(gm),snapshot);
+ const built=stage&&performance.now();
+ if(stage)stage('shell',started,built);
+ body.innerHTML=html;
+ if(stage)stage('dom',built);
  combatRememberBoard(body,gm,snapshot.road);
  if(recordBoard)try{recordBoard(performance.now()-started)}catch{}
  let mark=stage&&performance.now();
@@ -9187,7 +9211,10 @@ function renderCombat(){
   if(nextSpellList)nextSpellList.scrollTop=magicScrollTop;
  }
  window.aleaLiveBoardRendered?.(combatants);
+ const synced=stage&&performance.now();
+ if(stage)stage('live',mark,synced);
  combatUpdatePrometheus('redraw');
+ if(stage)stage('prometheus',synced);
  if(stage){stage('boardSync',mark);mark=performance.now();}
  globalThis.aleaEncounterFire?.(body);
  globalThis.aleaJordvag?.sync(body,combatants);
@@ -9196,8 +9223,12 @@ function renderCombat(){
  globalThis.aleaIcarus?.sync(body,activeCombat.id,combatActiveEffects,()=>renderCombat(),globalThis.aleaAdventureTacticalReadability?.still,combatActions);
  globalThis.aleaEld?.sync(body,activeCombat,combatants,combatLogRows,gm);
  if(stage){stage('boardEffects',mark);mark=performance.now();}
+ const layoutOwner=body.firstElementChild;
  renderCombatGmControls();
  requestAnimationFrame(()=>requestAnimationFrame(()=>{
+  // A later repaint has its own layout request. Don't run the map and
+  // committed movement callbacks twice against the replacement board.
+  if(globalThis.aleaPrometheus&&body.firstElementChild!==layoutOwner)return;
   const layout=stage&&performance.now();
   combatMapApplyView();combatPositionDiceLayer();combatAnimateCommittedMovement();
   if(stage)stage('boardLayout',layout);

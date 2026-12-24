@@ -80,6 +80,23 @@ describe('Kombatantdetaljer – popup utan radträngsel',()=>{
   expect(t.api.combatantDetailsPopupHtml()).toBe('');
   expect(t.counters().renders).toBe(2);
  });
+ test('stabilt skrivbord öppnar och stänger detaljrutan utan en ny kartbild',()=>{
+  const t=create();
+  let popup='',binds=0;
+  const body={
+   querySelectorAll:()=>[],insertAdjacentHTML:(_,html)=>{popup=html;},
+   querySelector:()=>({remove:()=>{popup='';}})
+  };
+  Object.assign(t.ctx,{aleaPrometheus:{},matchMedia:()=>({matches:true}),combatMovementPlan:null,
+   window:{aleaCombatArtViewer:{bind:()=>binds++}},combatLocalBoard:()=>({body,svg:{}}),
+   combatPaintSelection(){},$:id=>id==='combatBody'?body:{focus(){}}});
+  t.api.combatantRowClick({},'hero1');
+  expect(popup).toContain('Astrid Eldhjärta');
+  expect(binds).toBe(1);
+  t.api.combatCloseCombatantDetails({});
+  expect(popup).toBe('');
+  expect(t.counters().renders).toBe(0);
+ });
  test('integrationen bevarar popupen vid omrendering och stödjer Escape',()=>{
   expect(code).toContain("'+combatantDetailsPopupHtml();");
   expect(code).toContain("event.key==='Escape'&&combatantDetailCombatantId");

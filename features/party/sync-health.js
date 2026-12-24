@@ -14,14 +14,16 @@ function diagnostics({local,delivery}){
 }
 
 export function renderHealth(box,health,people){
-  box.hidden=!health;
+  if(box.hidden!==!health)box.hidden=!health;
   if(!health)return;
   const name=id=>people.find(p=>p.owner===id)?.name||'Spelare';
   const rows=health.players,active=rows.filter(p=>!p.stale);
-  const worst=active.filter(p=>p.ms!=null).sort((a,b)=>b.ms-a.ms)[0];
+  const worst=active.reduce((best,p)=>p.ms!=null&&(!best||p.ms>best.ms)?p:best,null);
   const ok=rows.filter(p=>!p.problem).length;
   const short=worst?worst.ms+' ms':'–';
-  box.querySelector('summary').textContent=(health.connecting?'Ansluter':health.connected?'Synk':'Avbrott')+' '+ok+'/'+rows.length+' · '+short;
+  const summary=box.querySelector('summary');
+  const heading=(health.connecting?'Ansluter':health.connected?'Synk':'Avbrott')+' '+ok+'/'+rows.length+' · '+short;
+  if(summary.textContent!==heading)summary.textContent=heading;
   box.classList.toggle('warn',!health.connecting&&(!health.connected||ok<rows.length));
   const text=[
     health.connecting?'Ansluter till stridskartan':health.connected?'Stridskartan · ansluten':'SL saknar direktanslutning',

@@ -11,12 +11,19 @@ const functions=new Set([
   'selectCombatTarget','combatPaintTarget','combatPaintRoad','combatFindReachableHexes',
   'combatReachableHexes','combatMovementButton','combatSetMovementPreview','previewCombatMovementToHex',
   'commitCombatMovementPlan','combatMovementHexPath','combatPollPlayerView','combatUpdatePrometheus',
-  'loadActiveCombat','loadMovementTerrain','adventureCombatTerrain','tick'
+  'loadActiveCombat','loadMovementTerrain','adventureCombatTerrain','tick','dbJson','authFetch',
+  'combatSyncActiveSpellArtwork','combatRememberBoard','combatLoadActorImageSources',
+  'combatHydrateFigureIdentity','combatBuildIndicatorSnapshot','combatAnimateCommittedMovement',
+  'flushBoard','publishHealth','refreshBoard','renderCombatGmControls','combatSlControlBoardHtml',
+  'combatMapFrameStyle','combatParticipantListHtml','combatAttackProfile','combatantDetailsPopupHtml',
+  'combatMapTokenHtml','combatHitLocationFigureHtml','combatBindSpellCarousel'
 ]);
 const invokers=new Set(['event-listener','user-callback','resolve-promise','reject-promise','classic-script','module-script']);
 
 export const stageNames=Object.freeze({
-  boardHtml:'Stridsvyns HTML',boardSync:'Synk av karta och 3D',boardEffects:'Karteffekter',
+  health:'Synkstatus för SL',shell:'Bygg stridsvy',dom:'Ersätt stridsvy',live:'Synka stridsdata',prometheus:'Synka 3D',
+  magic:'Synka magi',bind:'Återanslut figurer',dbParse:'Tolka databassvar',details:'Kombatantdetaljer',
+  camera2:'Kamera 2 · CPU',boardHtml:'Stridsvyns HTML',boardSync:'Synk av karta och 3D',boardEffects:'Karteffekter',
   boardArt:'Bilder och paneler',boardLayout:'Placering av karta och tärningar',target:'Målval',
   reach:'Räckviddsberäkning',road:'Visning av gångväg',sidebar:'Turordning',terrain:'Terräng',
   cast:'Figurernas positioner',camera:'Kamera',draw:'Inlämning av 3D',projection:'Projektion och markörer'
@@ -29,18 +36,20 @@ export function missedFrames(dt,fps){
 }
 
 export function frameGaps(){
-  const notes={queue:0,map:0,assets:0,empty:0,resize:0,busy:0,cancel:0,restart:0};
+  const notes={poll:0,refresh:0,db:0,queue:0,map:0,assets:0,empty:0,resize:0,busy:0,cancel:0,restart:0};
   const keys=Object.keys(notes),peaks=[],brief=[],tasks=[];
   let priorTime,priorPhase,priorCPU,priorGPU,priorWidth,priorHeight,priorActors,origin;
   let priorRound,priorMovement,priorFps,queueMs=0,queueApproximate=false;
   let missed=0,short=0,shortTransitions=0,transitionMissed=0,withQueue=0,withMap=0;
   const reasons={hidden:0,scene:0,pause:0};
   let previousPulse,longestPulse=0,pulses=0,count=0,transitions=0,maxPause=0;
-  let observer,observed=false,loaf=false,closed=false,interrupted,pauses=0,pausedMs=0;
+  const observers=[];
+  let heap,heapAt;
+  let observed=false,loaf=false,closed=false,interrupted,pauses=0,pausedMs=0;
 
   // Long Task entries may arrive before or after their RAF. Keep the overlap
   // with the interval, never the full duration of a task crossing a boundary.
-  function overlap(gap,{start,end,kind,label}){
+  function overlap(gap,{start,end,kind,label,owner}){
     const ms=Math.min(gap.end,end)-Math.max(gap.start,start);
     // Keep nested work such as pathfinding visible even when the enclosing
     // board rebuild necessarily has the longest overlap.
@@ -51,11 +60,13 @@ export function frameGaps(){
     if(ms>(gap[kind]||0)){
       gap[kind]=ms;
       if(label)gap[kind+'Name']=label;
+      if(owner)gap[kind+'Owner']=owner;
+      else if(gap[kind+'Owner'])delete gap[kind+'Owner'];
     }
   }
-  function record(start,end,kind,label){
+  function record(start,end,kind,label,owner){
     if(!Number.isFinite(start)||!Number.isFinite(end)||start>=end)return;
-    const item={start,end,kind,label};
+    const item={start,end,kind,label,owner};
     // Board stages finish synchronously before their next RAF. Browser
     // observations may arrive after several frames and even after a pause.
     if(kind!=='stage'){
@@ -78,40 +89,74 @@ export function frameGaps(){
   function stage(key,start,end){
     if(!closed&&end-start>=1&&typeof key==='string'&&Object.hasOwn(stageNames,key))record(start,end,'stage',key);
   }
-  function collect(entries){
+  function collect(entries,offset=0,parent=false){
     if(closed)return;
     for(const entry of entries){
-      const start=entry.startTime,end=start+entry.duration;
+      const start=entry.startTime+offset,end=start+entry.duration;
       if(!Number.isFinite(end)||entry.duration<50)continue;
       if(entry.entryType!=='long-animation-frame'){
-        record(start,end,'task');
+        const owner=entry.name==='self'?(parent?'outer':'local'):
+          !parent&&entry.name==='same-origin-ancestor'?'outer':undefined;
+        record(start,end,parent?'parentTask':'task',null,owner);
         continue;
       }
+      const style=entry.styleAndLayoutStart;
+      if(style>0)record(style+offset,end,parent?'parentLayout':'layout');
       for(const script of entry.scripts||[]){
         const label=functions.has(script.sourceFunctionName)?script.sourceFunctionName:
           invokers.has(script.invokerType)?script.invokerType:'unknown';
-        record(Math.max(start,script.startTime),Math.min(end,script.startTime+script.duration),'script',label);
+        const from=Math.max(start,script.startTime+offset),to=Math.min(end,script.startTime+offset+script.duration);
+        const owner=script.window===globalThis?'local':
+          script.window&&script.window===globalThis.parent?'outer':undefined;
+        record(from,to,parent?'parentScript':'script',label,owner);
+        // The API gives a duration but no exact location within the script.
+        // Mark only its presence. Never assign all paused time to this gap.
+        if(script.pauseDuration>0)record(from,to,'pausedScript',label);
+        if(script.forcedStyleAndLayoutDuration>0)record(from,to,'forcedScript',label);
       }
     }
   }
-  function listen(){
+  function watch(win,offset,parent){
+    let observer;
     try{
-      const Observer=globalThis.PerformanceObserver;
+      const Observer=win.PerformanceObserver;
       const types=['longtask','long-animation-frame'].filter(type=>Observer?.supportedEntryTypes?.includes(type));
-      if(!types.length)return;
-      observer=new Observer(list=>collect(list.getEntries()));
+      if(!types.length||!Number.isFinite(offset))return;
+      const accept=entries=>collect(entries,offset,parent);
+      observer=new Observer(list=>accept(list.getEntries()));
       observer.observe({entryTypes:types});
-      observed=types.includes('longtask');loaf=types.includes('long-animation-frame');
-    }catch{observer?.disconnect?.();observer=undefined;}
+      observers.push({observer,accept});
+      observed||=types.includes('longtask');loaf||=types.includes('long-animation-frame');
+    }catch{observer?.disconnect?.();}
+  }
+  function listen(){
+    watch(globalThis,0,false);
+    // The top document owns the animation timeline in some browsers.
+    // Origins differ even when the iframe and parent share a main thread.
+    try{
+      const outer=globalThis.parent;
+      if(outer&&outer!==globalThis&&outer.location.origin===globalThis.location.origin)
+        watch(outer,outer.performance.timeOrigin-performance.timeOrigin,true);
+    }catch{}
   }
   function flush(){
-    try{if(observer)collect(observer.takeRecords());}catch{}
+    for(const {observer,accept} of observers)try{accept(observer.takeRecords());}catch{}
   }
   function close(){
     if(closed)return;
     flush();closed=true;
-    try{observer?.disconnect();}catch{}
-    observer=null;tasks.length=0;
+    for(const {observer} of observers)try{observer.disconnect();}catch{}
+    observers.length=tasks.length=0;
+  }
+  function memory(now,dt){
+    if(heapAt!==undefined&&dt<=50&&now-heapAt<500)return;
+    try{
+      const bytes=performance.memory?.usedJSHeapSize;
+      if(!(bytes>0&&Number.isFinite(bytes)))return;
+      const change=heapAt===undefined?null:{heapDelta:bytes-heap,heapWindow:now-heapAt};
+      heap=bytes;heapAt=now;
+      return change;
+    }catch{}
   }
   function pulse(now){
     if(previousPulse!==undefined)longestPulse=Math.max(longestPulse,now-previousPulse);
@@ -133,7 +178,7 @@ export function frameGaps(){
       else if(reason==='scene'&&interrupted!=='hidden')interrupted='scene';
       else interrupted||='pause';
     }
-    clear();previousPulse=undefined;tasks.length=0;
+    clear();heapAt=undefined;previousPulse=undefined;tasks.length=0;
   }
   function frame(sample,same,steady,cpu,width,height,actors){
     const {now,phase}=sample;
@@ -144,6 +189,7 @@ export function frameGaps(){
       listen();
     }
     const dt=now-priorTime;
+    const memorySample=memory(now,dt);
     if(interrupted){
       // Report a single boundary even if hide, stop and return all signalled it.
       if(dt>0){pauses++;pausedMs+=dt;maxPause=Math.max(maxPause,dt);reasons[interrupted]++;}
@@ -160,7 +206,7 @@ export function frameGaps(){
       }
       const list=dt>50?peaks:brief,limit=dt>50?PEAKS:BRIEF;
       if((lost||dt>50)&&(list.length<limit||dt>list.at(-1).ms)){
-        const gap={start:priorTime,end:now,ms:dt,phase,from:priorPhase,transition:!same,steady,
+        const gap={...memorySample,start:priorTime,end:now,ms:dt,phase,from:priorPhase,transition:!same,steady,
           cpu:priorCPU,readback:priorGPU,pulses,longestPulse,task:0,...notes,queueMs,queueApproximate,
           missed:sample.fps===priorFps?lost:null,
           changed:actors!==priorActors};

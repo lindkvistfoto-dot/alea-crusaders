@@ -766,9 +766,11 @@ export async function enterEmbeddedEncounter(){
   });
   function publishHealth(clear=false){
     if(!context.gm)return;
+    const stage=window.aleaPrometheus?.measurement?.stage,start=stage&&performance.now();
     const detail=clear?null:{...monitor.snapshot(),campaign:centralCampaignId,user:supabaseSession?.user?.id};
     window.aleaEncounterHealth=detail;
     window.parent.dispatchEvent(new window.parent.CustomEvent('alea-encounter-health',{detail}));
+    if(stage)stage('health',start);
   }
   function stopHealth(){
     try{window.aleaPrometheus?.stop();}
