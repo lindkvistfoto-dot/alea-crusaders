@@ -2,6 +2,7 @@ import {Container3D,Geometry3D,Material3D,Mesh3D,Skeleton} from '@pixi/3d';
 import {unpack} from './magic-data.js';
 import {rigid} from './pixi-motion.js';
 import {hitBit,cameraHitBit,hitMask,hitPulse} from './hit-zone-pulse.js';
+import {walkGuard} from './humanoid-walk.js';
 import {finish} from './pixi-surfaces.js';
 
 const JOINTS=40,STRIDE=JOINTS*12,FRAMES=91;
@@ -147,7 +148,7 @@ function fall(m,t){
   }
 }
 
-function poseGuard(m,motion,{t=0,kind='miss',kit='right-dual',life,incoming,defense,windup,brace:ready},camera2){
+function poseGuard(m,motion,{t=0,kind='miss',kit='right-dual',life,incoming,defense,windup,brace:ready,gait},camera2){
   if(camera2&&windup){incoming=true;t=windup;}
   const down=!incoming&&kind==='down';
   const parry=!incoming&&kind==='parry';
@@ -219,7 +220,9 @@ function poseGuard(m,motion,{t=0,kind='miss',kit='right-dual',life,incoming,defe
   }
   if(down&&t>1.52)fall(m,t);
   // Hero hand comes first. The default opponent uses the other hand.
-  if(kit.startsWith('left-')===same){
+  const mirrored=kit.startsWith('left-')===same;
+  if(gait?.weight&&!t&&!incoming&&!windup&&!ready&&!down)walkGuard(m,gait,mirrored);
+  if(mirrored){
     for(let k=0;k<m.length;k+=4)m[k]=-m[k];
   }
 }

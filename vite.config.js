@@ -24,10 +24,10 @@ const trialIsolation = {
   apply: "build",
   generateBundle(_, bundle) {
     const entries = Object.values(bundle).filter(file => file.type === "chunk" && file.isEntry);
-    const trial = entries.find(file => file.name === "prometheus89");
+    const trials = entries.filter(file => ["prometheus89", "prometheus109"].includes(file.name));
     const game = entries.find(file => file.name === "index");
-    if (!trial || !game) this.error("Missing game or PROMETHEUS entry in the DEV build");
-    const pending = new Set([trial.fileName]);
+    if (trials.length !== 2 || !game) this.error("Missing game or PROMETHEUS entry in the DEV build");
+    const pending = new Set(trials.map(trial => trial.fileName));
     for (const name of pending) {
       if (name === game.fileName) this.error("PROMETHEUS trial imports the main game entry");
       const file = bundle[name];
@@ -165,6 +165,7 @@ export default defineConfig({
     ...(includeDevelopmentTests
       ? { rollupOptions: { input: { index: resolve("index.html"),
           prometheus89: resolve("dev-tests/prometheus-89/index.html"),
+          prometheus109: resolve("dev-tests/prometheus-109/index.html"),
           trophyAtmosphere: resolve("dev-tests/trophy-atmosphere/index.html"),
           adventureBattleSetup: resolve("dev-tests/adventure-battle-setup/index.html") } } }
       : {}),

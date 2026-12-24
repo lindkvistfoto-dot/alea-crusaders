@@ -514,7 +514,7 @@ export function prometheus({view:readView,canRefresh,kitsFor,loadout=(actor,...a
     // board once, after all animations have resumed at their original offsets.
     const stamp=String(++serial);
     token.dataset.prometheusMoving=stamp;
-    if(board.active)board.travel(id,token,start,points);
+    if(board.active)board.travel(id,token,start,points,duration,times,quick);
     if(playing&&(playing.a.id===id||playing.b.id===id))cancel();
     const pair=idlePair(s);
     if(pair&&(pair.a.id===id||pair.b.id===id))idle.stop();

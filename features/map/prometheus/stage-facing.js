@@ -1,4 +1,5 @@
 import {present,sessionKey} from './magic-events.js';
+import {routePose} from './combat-route.js';
 
 const facing=(a,b)=>Math.atan2(b.x-a.x,b.y-a.y);
 const distance=(a,b)=>Math.hypot(b.x-a.x,b.y-a.y);
@@ -54,14 +55,14 @@ function guardResponse(attacker,guard,s,now){
 
 // Resolve from the actor list which survived the visibility and model
 // filters. No peeking at the unprojected roster for a closer opponent.
-// Frame objects are transient. Only heading and partner id cross frames.
+// Frame objects are transient. Keep only the heading, glance and partner id.
 export function stageFacing(){
   let scope;
   const previous=new Map(),sides=new Map(),live=new Map();
   function remember(p,now){
     let state=previous.get(p.id);
     if(!state){state={};previous.set(p.id,state);}
-    state.angle=p.angle;state.partner=p.partnerId;state.time=now;
+    state.angle=p.angle;state.look=p.gait?.look;state.partner=p.partnerId;state.time=now;
   }
   function opponents(a,b){
     return !!a&&!!b&&a!==b&&sides.get(a.id)!==sides.get(b.id);
@@ -105,31 +106,46 @@ export function stageFacing(){
       }
       if(!live.has(p.id)||duel?.kind==='rise'&&duel.b.id===p.id)continue;
       const last=previous.get(p.id);
+      const step=p.travel&&routePose(p,now);
+      // The board itself is clipped by discovery. A glance rendered by
+      // the close-up camera must not reveal a rival outside that clip.
+      const visible=step&&s.cameraVisible;
       let partner=p===a?b:p===b?a:null;
+      if(partner&&visible&&!visible(partner))partner=null;
       if(!partner){
         const prior=live.get(last?.partner);
-        if(opponents(p,prior))partner=prior;
+        if(opponents(p,prior)&&(!visible||visible(prior)))partner=prior;
         let best=partner?distance(p,partner):Infinity;
         for(const candidate of live.values()){
           if(!opponents(p,candidate))continue;
           const d=distance(p,candidate);
           // Keep the previous choice for equal-range hexes and tiny
           // changes during walking or hover animation.
-          if(d+Math.max(1e-5,p.r*.025)<best){
+          if(d+Math.max(1e-5,p.r*.025)<best&&(!visible||visible(candidate))){
             partner=candidate;best=d;
           }
         }
       }
       p.partnerId=partner?.id;
-      if(!p.cue||p.cue.rowId&&partner&&p.cue.source===a?.id){
-        const goal=partner?facing(p,partner):last?.angle??0;
-        const max=last?Math.max(0,now-last.time)*.013:0;
+      if(step||!p.cue||p.cue.rowId&&partner&&p.cue.source===a?.id){
+        const goal=step?step.heading:partner?facing(p,partner):last?.angle??0;
+        const max=last?Math.max(0,now-last.time)*(step ? .022 : .013):0;
         const delta=last?turnDelta(last.angle,goal):0;
         // An actual weapon or cast has to meet its anchor, even after
         // a missed visual frame. Ease idle turns around the shorter arc.
-        p.angle=last&&Math.abs(delta)>max&&!p.cue&&!p.target?
+        p.angle=last&&Math.abs(delta)>max&&(step||!p.cue&&!p.target)?
           last.angle+Math.sign(delta)*max:goal;
-        if(p.data)p.data.angle=p.angle;
+        if(step){
+          p.gait=step.gait;
+          if(partner){
+            // Avoid snapping the head across its full range when a rival
+            // passes behind the walker or another threat becomes closer.
+            const look=Math.max(-.42,Math.min(.42,turnDelta(p.angle,facing(p,partner))));
+            const rate=last?.look==null?1:1-Math.exp(-Math.max(0,now-last.time)/65);
+            p.gait.look=look*rate+(last?.look??0)*(1-rate);
+          }
+          if(p.data)p.data={...p.data,angle:p.angle,gait:p.gait};
+        }else if(p.data)p.data.angle=p.angle;
       }
       remember(p,now);
     }

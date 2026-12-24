@@ -1,0 +1,60 @@
+// One cycle contains two steps. The map can cross an entire hex in
+// 120 ms. Cap the cadence instead of speeding up the rig to a sprint.
+const cadence=156/120000; // steps/minute to two-step cycles/ms
+export const strides={astrid:.60,guard:.57,lyra:.46,evalin:.32};
+const ease=x=>x<=0?0:x>=1?1:x*x*(3-2*x);
+
+// Keep the original SVG timeline across both redraws and appended legs.
+// Only differences between the points are independent of the anchor cell.
+export function combatRoute(start,points,duration,times,quick){
+  const route={start,from:points[0],to:points.at(-1)};
+  if(!(duration>0)||!Number.isFinite(start+duration))return route;
+  const legs=[],n=points.length-1;
+  let at=0;
+  for(let i=0;i<n;i++){
+    const end=times?.length===n+1?times[i+1]:duration*(i+1)/n;
+    const dx=points[i+1][0]-points[i][0],dy=points[i+1][1]-points[i][1];
+    const length=Math.hypot(dx,dy);
+    if(!(end>at&&length>0)||!Number.isFinite(end+length))return route;
+    legs.push({at,end,dx,dy,length,angle:Math.atan2(dx,dy)});
+    at=end;
+  }
+  return {...route,duration,legs,quick};
+}
+
+function turn(a,b,t){
+  return a+Math.atan2(Math.sin(b-a),Math.cos(b-a))*ease(t);
+}
+
+export function routePose(p,now){
+  const base=strides[p.model],level=p.visual?.dataset?.icarus;
+  if(!base||!p.travel?.legs||level&&level!=='ground'||p.target||
+    (p.cue||p.active)&&!p.cue?.travel)return;
+  const {start,duration,legs,quick,from}=p.travel,elapsed=now-start;
+  if(elapsed<0||elapsed>=duration)return;
+  let phase=0;
+  for(let i=0;i<legs.length;i++){
+    const {at,end,dx,dy,length,angle}=legs[i],ms=end-at;
+    const distance=length/p.r;
+    const stride=base*(1+.1*ease((distance*1000/ms-1.6)/3));
+    const cycles=Math.min(distance/(2*stride),ms*cadence);
+    // Center a passing step on short moves, keeping that offset when
+    // the same route is extended or rebound midway through the step.
+    if(!i)phase=Math.max(0,.25-cycles/2);
+    if(elapsed>=end){phase+=cycles;continue;}
+    let f=(elapsed-at)/ms;
+    phase+=cycles*f;
+    if(!i&&quick&&p.originX!=null){
+      // The first leg alone can use CSS ease-out. Sample its actual
+      // transform for cornering without accelerating an already fast gait.
+      const x=p.x-p.originX-from[0],y=p.y-p.originY-from[1];
+      f=Math.max(0,Math.min(1,(x*dx+y*dy)/(length*length)));
+    }
+    // A very short slide blends only partway into guard. Never snap a
+    // shield all the way up and back in the space of a single fast hex.
+    const weight=ease(Math.min(elapsed,duration-elapsed)/115);
+    const heading=f<.3&&i?turn(legs[i-1].angle,angle,.5+f/.6):
+      f>.7&&legs[i+1]?turn(angle,legs[i+1].angle,(f-.7)/.6):angle;
+    return {heading,gait:{phase,weight,stride,look:0}};
+  }
+}

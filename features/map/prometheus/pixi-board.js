@@ -3,6 +3,7 @@ import {strikeTime,tacticalLens} from './duel-camera.js';
 import {cameraTransition} from './camera-transition.js';
 import {hasRoom} from './room-stage.js';
 import {guardContact,stageFacing} from './stage-facing.js';
+import {combatRoute} from './combat-route.js';
 import {filmGround} from './pixi-environment.js';
 import {astrid,heroine,foe,grave,guard,cells,weak,shortSword,resolvedPair} from './events.js';
 import {sessionKey,modelOf} from './magic-events.js';
@@ -506,9 +507,10 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
     const kept=layer.rebind(items,map,scene,room,cue,effects);
     if(kept!==undefined)meter.sceneEvent?.(kept?'rebind':'flat');
   }
-  function travel(id,token,start,points){
+  function travel(id,token,start,points,duration,times,quick){
     if(cue&&(cue.a.id===id||cue.b.id===id||cue.source===id))cue=null;
-    if(points?.length>1)paths.set(token,{start,from:points[0],to:points.at(-1)});
+    if(points?.length>1)paths.set(token,combatRoute(start,points,duration,times,quick));
+    else paths.delete(token);
   }
   function sync(s){
     if(!profile||failed)return false;

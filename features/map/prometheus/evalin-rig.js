@@ -1,3 +1,5 @@
+import {combatStep} from './combat-walk.js';
+
 // PROMETHEUS 42 • Evalin Hugger. Bystrid 33.5 skeleton and score.
 // Solve joints in metres, with the map token as the sole world-space root.
 export function evalinRig(bones){
@@ -25,7 +27,7 @@ export function evalinRig(bones){
  // Local modelling axes: +Y along the line of attack, -X right. Distances are in metres.
  // Keep every weapon vertex in the hand's coordinate frame, including on the recoil.
  function scoreEvalin(t,move){
-  const {id:action,u,walk}=move;
+  const {id:action,u,walk,gait}=move;
 
   const throwing=action===42,bind=action===5, low=action===9, wide=action===14;
   const f=(...p)=>action?arc(u,...p):0;
@@ -45,20 +47,25 @@ export function evalinRig(bones){
   const regain=(bind||wide)?f(.356,.713,.807,1.351):0;
   const through=wide?f(-.036,.234,.39,1.066):0;
   const dip=low?f(-.803,-.203,.107,.923):0;
-  const fade=walk?.[1]||0,dist=walk?.[0]||0,phase=T*dist;
-  const breath=sin(t*2.85+.22*sin(t*1.38)),weight=sin(1.532*t+.3),floating=1-ready;
+  const fade=gait?.weight??(walk?.[1]||0);
+  const dist=gait?gait.phase+(move.mirror?.5:0):walk?.[0]||0,phase=T*dist;
+  const brisk=gait?fade:0;
+  const breath=sin(t*2.85+.22*sin(t*1.38)),weight=sin(1.532*t+.3),floating=1-ready-.72*brisk;
   const guard=sin(t*1.9-.83)*.035+cos(t*3.22)*.012;
 
   const aw=move.watch?.weight||0,W=k=>aw?move.watch[k]*aw:0;
   const readyG=W('guard'),shockG=W('check'),outG=W('ease'),leanG=W('side'),restG=W('sway');
   const roll=.061*restG+.127*leanG+.038*weight*floating+.085*load-.09*push-.117*dip+.062*check+.044*fade*sin(phase);
-  const heading=W('hip')+.102+.121*wind-.357*push-.3*through+.095*check+.117*fade*sin(phase-.85);
+  const heading=W('hip')+.102+.121*wind-.357*push-.3*through+.095*check+fade*(gait ? .11*cos(phase) : .117*sin(phase-.85));
   const hip=basis(heading-.121*slip+.097*recoil,-.013-.038*push,roll*.48);
-  const twist=W('body')-.209*leanG+.151+.642*wind-.74*extend-.358*through+.263*shock+.171*check+.055*weight*floating+.164*fade*cos(phase);
+  const twist=W('body')-.209*leanG+.151+.642*wind-.74*extend-.358*through+.263*shock+.171*check+.055*weight*floating+(gait?-.083:.164)*fade*cos(phase);
   const fold=.092*readyG-.12*shockG+.057*W('brace')+.094+.068*load+.28*push+.275*dip-.13*check+.101*through+.116*fade;
   const torso=basis(twist-.237*slip+.18*recoil,-fold+.022*breath+.153*recoil-.106*slip,roll+.19*slip-.124*recoil);
   const core=basis(.48*twist+.52*heading,-fold*.419,roll*.763);
-  const root=[.017*weight*floating+.061*load-.057*push+.026*fade*sin(phase-.13),.022-.086*load+.167*push+.061*through-.081*check,.539+.0065*breath-.049*load-.066*push-.061*dip-.036*through+.029*check+fade*(-.029+.020*cos(2*phase-.361))];
+  // Keep the eyes level as weight moves over the planted foot. The combat
+  // walk has a lower centre of mass and a much smaller rise than the run.
+  const bob=gait?-.043-.006*cos(2*phase):-.029+.020*cos(2*phase-.361);
+  const root=[.017*weight*floating+.061*load-.057*push+.026*fade*sin(phase-.13),.022-.086*load+.167*push+.061*through-.081*check,.539+.0065*breath-.049*load-.066*push-.061*dip-.036*through+.029*check+fade*bob];
   root[0]+=.032*restG+.066*W('transfer')+.063*leanG;
   root[1]+=.033*readyG-.097*shockG+.011*outG;
   root[2]-=.027*readyG+.064*shockG+.024*W('brace');
@@ -76,13 +83,21 @@ export function evalinRig(bones){
   for(let i=0;i<2;i++){
      const s=i?-1:1,lead=i===1;
      const foot=[s*(.148+.034*plant),lead?.105+.294*plant:-.144+.013*push,.063+(lead?.102*land+.072*back:.038*push)];
-     const j=dist+(i?.5:0),k=j-Math.floor(j+.198);
-     const flight=clamp((k-.198)/.604);
-     const lift=sin(P*flight)**2;
-     const pos=-k+ease(flight);
-     const run=[s*.119,1.218*pos,.063+.153*lift+.014*sin(P*flight)];
-     let ankle=mix(foot,run,fade);
-     const pitch=(lead?-.126*land+.129*back:-.269*push)*(1-fade)+fade*(-.495*sin(T*flight))*sin(P*flight);
+     const j=dist+(i?.5:0);
+     let ankle,pitch;
+     if(gait){
+       const step=combatStep(j,gait.stride);
+       ankle=mix(foot,[s*.126,.022+step.z,.063+.049*step.lift],fade);
+       pitch=-step.roll*fade;
+     }else{
+       const k=j-Math.floor(j+.198);
+       const flight=clamp((k-.198)/.604);
+       const lift=sin(P*flight)**2;
+       const pos=-k+ease(flight);
+       const run=[s*.119,1.218*pos,.063+.153*lift+.014*sin(P*flight)];
+       ankle=mix(foot,run,fade);
+       pitch=(lead?-.126*land+.129*back:-.269*push)*(1-fade)+fade*(-.495*sin(T*flight))*sin(P*flight);
+     }
      ankle[2]+=.137*max(0,-sin(pitch))*(lead?1:1-.915*push);
      let r=basis((-s*.153+(!lead?-.233*push:.122*push))*(1-fade)-s*.074*fade,pitch);
      if(!lead&&(wide||bind)){
@@ -118,8 +133,8 @@ export function evalinRig(bones){
   }
   const waist=fk(root,sub(joint('t2'),joint('p')),hip),rib=fk(waist,sub(joint('r'),joint('t2')),core);
   rib[2]+=.004*breath;
-  const yaw=W('head')+.074*restG-.034+.079*sin(t*1.236)*floating-.128*ready+.25*check-.192*through;
-  const nod=-.065*force.nod+W('pitch')+.111*shockG-.133*outG+.07+.022*breath+.039*sin(phase*2-.5)*fade-.054*load-.219*dip-.107*through+.152*check-.073*push+.117*extend;
+  const yaw=W('head')+.074*restG-.034+.079*sin(t*1.236)*floating-.128*ready+.25*check-.192*through-(gait?.look||0)*brisk*(move.mirror?-1:1);
+  const nod=-.065*force.nod+W('pitch')+.111*shockG-.133*outG+.07+.022*breath+(gait ? .012 : .039)*sin(phase*2-.5)*fade-.054*load-.219*dip-.107*through+.152*check-.073*push+.117*extend;
   M.neck=basis(twist*.47+yaw*.53,-.201-fold*.42+.041*check,roll*.65);
   M.nape=basis(twist*.18+yaw*.82,-.091-fold*.19+.043*check,roll*.4);
   M.h=basis(yaw+.216*slip-.146*regain,nod-.015-.12*slip+.074*recoil,.039*sin(t*1.35)+.071*wind-.125*check);
@@ -170,6 +185,11 @@ export function evalinRig(bones){
     }
     if(i)relative=add(relative,[-.164*W('body')-.092*readyG,.129*readyG-.143*shockG,.211*readyG+.077*W('brace')-.083*outG]);
     else relative=add(relative,[.123*leanG-.143*readyG,.142*readyG-.155*shockG,.31*readyG+.103*shockG+.051*restG]);
+    // Keep the point in the line of travel and counterbalance with the
+    // free hand, without swinging the spear like an ordinary walking arm.
+    if(gait)relative=mix(relative,i&&move.armed?
+      [-.095,.272+.021*cos(phase),-.037+.009*sin(2*phase)]:
+      [s*.065,.246-s*.042*cos(phase),-.056+.012*sin(phase)],fade);
     const result=limb('a'+i,'f'+i,'w'+i,sh,add(sh,relative),[s*(i?.86:.72),-.62,-.955]);
     const wrist=M['w'+i]=then(M['f'+i],basis(-.072*s,-.13-.129*extend,-s*.082));
     const close=i?(throwing?(move.armed?1-f(-.052,.01,.808,.95):1-ease((u+.052)/.062)):move.armed?1:0):0;
@@ -177,7 +197,7 @@ export function evalinRig(bones){
     let grip=fk(result.C,[.003*s,.009,-.039],wrist);
     if(i){
       let D=unit([-.172+.049*weight,.473+.052*sin(t*2.43),.862+.067*breath]);
-      D=unit(mix(D,[.061,.912,.433],fade));
+      D=unit(mix(D,gait?[.045,.984,.171+.01*cos(phase)]:[.061,.912,.433],fade));
       const side=low?[-.72,.462,-.338]:bind?[-.409,.69,.693]:wide?[-.013,.716,.724]:[-.313,.884,.365];
       D=unit(mix(D,side,wind));
       let goal=bind?[.191,1.01,1.348]:low?[.174,1.659,.456]:wide?[-.174,1.699,1.069]:[.341,1.681,1.099];
@@ -227,9 +247,9 @@ export function evalinRig(bones){
      body:.39*brace-.41*check,hip:.17*brace,transfer:-.3*check,head:-.19*brace,
      pitch:.19*check-.08*late,late,feet:[[0,-.139*heel,.052*sin(P*heel),0,0],[0,0,0,0,0]]};
  }
- function sample(clip,t,{u=0,walk,armed=true}={}){
+ function sample(clip,t,{u=0,walk,gait,armed=true,mirror=false}={}){
    const watch=clip==='hit'||clip==='block'?reaction(u,clip==='hit'):null;
-   const move={id:typeof clip==='number'?clip:0,u,armed,walk,watch};
+   const move={id:typeof clip==='number'?clip:0,u,armed,walk,watch,mirror,gait:clip===0?gait:null};
    const air=clip===42&&u>0&&u<.22;
    // Reconstruct release even when a slow device skipped that exact frame.
    // The flying shaft must not inherit the wrist's downward follow-through.
