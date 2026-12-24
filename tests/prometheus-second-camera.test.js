@@ -139,3 +139,62 @@ describe('Live close-up continuity',()=>{
     expect(scene.draw).toHaveBeenCalledTimes(2);
   });
 });
+
+it('matches a healthy MAX map in motion and backs off after a stall without a burst',async()=>{
+  const {scene,state,actors,camera}=setup();
+  scene.name='WebGPU';
+  const step=(i,recovering=false)=>camera.update(state,actors,null,i*1000/60,recovering,true);
+  step(0);await Promise.resolve();step(1);
+  actors[0].moving=true;
+  for(let i=2;i<=61;i++)step(i);
+  expect(scene.draw).toHaveBeenCalledTimes(60);
+  step(62,true);
+  expect(scene.draw).toHaveBeenCalledTimes(60);
+  for(let i=63;i<=82;i++)step(i);
+  expect(scene.draw).toHaveBeenCalledTimes(70);
+  for(let i=83;i<=122;i++)step(i);
+  scene.draw.mockClear();
+  for(let i=123;i<=182;i++)step(i);
+  expect(scene.draw).toHaveBeenCalledTimes(60);
+  actors[0].moving=false;
+  scene.draw.mockClear();
+  for(let i=183;i<=242;i++)step(i);
+  expect(scene.draw).toHaveBeenCalledTimes(15);
+  camera.stop();
+});
+
+it.each([60,72,75,90,120,144,165])('keeps the moving MAX close-up at 60 fps on a healthy %i Hz board',async hz=>{
+  const {scene,state,actors,camera}=setup();
+  scene.name='WebGPU';
+  actors[0].moving=true;
+  const pulse=i=>camera.update(state,actors,null,i*1000/hz,false,true);
+  pulse(0);await Promise.resolve();
+  for(let i=1;i<=hz;i++)pulse(i);
+  scene.draw.mockClear();
+  for(let i=hz+1;i<=hz*6;i++)pulse(i);
+  expect(scene.draw).toHaveBeenCalledTimes(300);
+  camera.stop();
+});
+
+it('observes changes to the close-up size without reading layout after every submission',async()=>{
+  let notify;
+  const disconnect=vi.fn();
+  vi.stubGlobal('ResizeObserver',class{
+    constructor(fn){notify=fn;}
+    observe(){}
+    disconnect=disconnect;
+  });
+  const {scene,step,camera,feed}=setup();
+  try{
+    step();await Promise.resolve();
+    notify([{target:feed,contentRect:{width:350,height:260}}]);
+    Object.defineProperty(feed,'clientWidth',{get(){throw Error('synchronous layout');}});
+    step(100);step(200);
+    expect(scene.draw.mock.lastCall[1].cam.cw).toBe(350);
+    notify([{target:feed,contentRect:{width:370,height:280}}]);
+    step(300);
+    expect(scene.draw.mock.lastCall[1].cam.cw).toBe(370);
+    camera.stop();
+    expect(disconnect).toHaveBeenCalled();
+  }finally{vi.unstubAllGlobals();}
+});

@@ -165,3 +165,26 @@ it('uses the exact touch when the browser snaps to a neighbour and cancels on dr
   emit('pointerdown');emit('click');
   expect(hero.onclick).toHaveBeenCalledTimes(1);
 });
+
+it('orbits an embedded board without forced layout and preserves inverse picking',()=>{
+  const parent={matches:()=>true,style:{},getBoundingClientRect:vi.fn()};
+  const bounds={width:720,height:540,left:10,top:15};
+  const holder={dataset:{},style:{},append(){},querySelector(){},setAttribute(){},remove(){},
+    getBoundingClientRect:vi.fn(()=>bounds)};
+  const map={...surface,viewBox:{baseVal:{x:0,y:0,width:720,height:540}},after(){},
+    ownerDocument:{createElement:()=>holder},style:{},querySelector:()=>null,
+    classList:{contains:()=>true},parentElement:parent,getBoundingClientRect:vi.fn()};
+  const ground=vi.fn(),layer=perspectiveLayer(map,{},ground);
+  for(const angle of [0,.5,1.3,1.3]){
+    const {cam}=framing(map,items,presets.max3d.pixi,'map',null,null,angle);
+    layer.place(cam);
+    const point=map.prometheusProjection.point(370,285);
+    expect(point.x).toBeCloseTo(360);
+    expect(point.y).toBeCloseTo(270);
+  }
+  expect(holder.style.inset).toBe('0');
+  expect(parent.getBoundingClientRect).not.toHaveBeenCalled();
+  expect(map.getBoundingClientRect).not.toHaveBeenCalled();
+  expect(ground).toHaveBeenCalledTimes(3);
+  layer.remove();
+});

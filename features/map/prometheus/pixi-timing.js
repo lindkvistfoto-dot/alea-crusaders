@@ -17,6 +17,50 @@ export async function timedDevice(adapter){
 }
 
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+
+// MAX uses dynamic, individually owned geometry. Give Pixi the original
+// buffers while decoding instead of making it upload every strand on the
+// first visible draw. Static meshes use Pixi's atlas and must stay out.
+// getGPUBuffer is the renderer's own cache, including destruction/GC.
+export function maxUpload(renderer,signal,active){
+  if(!renderer?.gpu?.device||typeof renderer.buffer?.getGPUBuffer!=='function'||
+     globalThis.matchMedia?.('(pointer: coarse)')?.matches)return;
+  const uploaded=new WeakSet();
+  let disabled=false;
+  const allowed=()=>!disabled&&!signal.aborted&&!globalThis.document?.hidden&&active();
+  return async root=>{
+    if(!root||!allowed())return;
+    // A mapped Pixi buffer is indivisible. Yield between buffers by both
+    // volume and time, including on slower adapters and high refresh rates.
+    const nodes=[root];
+    let bytes=0,start=performance.now();
+    while(nodes.length){
+      const node=nodes.pop();
+      if(node.children?.length)nodes.push(...node.children);
+      const geometry=node.geometry;
+      if(!geometry?.dynamic)continue;
+      for(const buffer of geometry.buffers){
+        if(uploaded.has(buffer)||buffer.destroyed||!buffer.data?.byteLength)continue;
+        const size=buffer.data.byteLength;
+        if(bytes&&(bytes+size>8*1024*1024||performance.now()-start>=2)){
+          await (globalThis.scheduler?.yield?.()??delay(0));
+          bytes=0;start=performance.now();
+        }
+        if(!allowed()||buffer.destroyed)return;
+        try{renderer.buffer.getGPUBuffer(buffer);}
+        catch{
+          // Preloading is optional. Leave the normal draw and device-loss
+          // path in charge of recovery, without retrying each chunk.
+          disabled=true;
+          return;
+        }
+        uploaded.add(buffer);
+        bytes+=size;
+      }
+    }
+  };
+}
+
 function deliver(sample,ns){
   if(Number.isFinite(ns)&&ns>0)sample.receiveGPU?.(ns/1e6);
 }

@@ -13,7 +13,7 @@ import {createAlly} from './pixi-allies.js';
 
 import {film,stageEffects} from './pixi-effects.js';
 import {IMPACT} from './coin.js';
-import {gpuTimer,submissionGate,timedDevice} from './pixi-timing.js';
+import {gpuTimer,submissionGate,timedDevice,maxUpload} from './pixi-timing.js';
 
 const pitch=80*Math.PI/180,sin=Math.sin(pitch),cos=Math.cos(pitch);
 
@@ -39,22 +39,39 @@ function softwareDevice(renderer){
 
 // Do not build an actor per frame. Guards share immutable geometry, while
 // their skeletons and the presence/absence of a shield are per combatant.
-export function sceneModels(view,signal,profile){
+export function sceneModels(view,signal,profile,renderer){
   let guards,hero,closed=false,revision=0;
-  // Retain the renderer's model (or an in-flight load) when a room changes
-  // combatant IDs. No poses, identifiers or other game state in the pool.
-  const available=[];
+  // The secondary view often alternates between a close-up and a pair.
+  // Keep at most one spare per rig, never per actor, within this renderer.
+  // A slot can also own an in-flight load. No battle state or IDs in it.
+  const available=new Map(),actors=new Map();
   function dispose(slot){
-    if(slot.actor)slot.actor.destroy();
-    else slot.pending.then(actor=>actor.destroy(),()=>{});
+    slot.disposed=true;
+    slot.actor?.destroy();
   }
-  const actors=new Map();
-  async function load(model){
+  function acquire(model){
+    const warm=available.get(model);
+    if(warm){
+      available.delete(model);
+      warm.active=true;
+      return warm;
+    }
+    const slot={active:true};
+    load(model,slot).then(actor=>{
+      if(closed||signal.aborted||slot.disposed){actor.destroy();return;}
+      slot.actor=actor;
+    },error=>{
+      if(available.get(model)===slot)available.delete(model);
+      slot.error=error;
+    });
+    return slot;
+  }
+  async function load(model,slot){
     if(model==='astrid'){
       if(profile.astridMax){
         const {createMax}=await import('./astrid-max.js');
         signal.throwIfAborted();
-        return createMax(profile,signal);
+        return createMax(profile,signal,undefined,maxUpload(renderer,signal,()=>!closed&&slot.active));
       }
       hero??=unpack(profile.shadows?new URL('./astrid-86-film.bin',import.meta.url):
         new URL('./astrid-86.bin',import.meta.url),signal);
@@ -72,19 +89,26 @@ export function sceneModels(view,signal,profile){
     return createAlly(model,signal,profile);
   }
   function remove(entry){
+    const {model,slot}=entry;
     actors.delete(entry.id);
-    const {actor,slot}=entry;
-    if(actor)view.root.removeChild(actor.node);
-    if(slot){
-      if(closed||entry.error)return dispose(slot);
-      if(actor){
-        actor.node.visible=false;
-        actor.pulse?.update({});
-      }
-      available.push(slot);
-    }else actor?.destroy();
+    slot.active=false;
+    if(entry.attached){
+      const actor=slot.actor;
+      view.root.removeChild(actor.node);
+      actor.node.visible=false;
+      actor.pulse?.update({});
+    }
+    if(closed||signal.aborted||slot.error)return dispose(slot);
+    // If two actors of the same kind leave together, prefer the warm rig.
+    const spare=available.get(model);
+    if(spare){
+      if(spare.actor||!slot.actor)return dispose(slot);
+      dispose(spare);
+    }
+    available.set(model,slot);
   }
   function update(items,rect,sample){
+    if(closed||signal.aborted)return [];
     // Mark retained models in place. Never allocate a second map and one
     // key/value array per actor on every frame of a stable board.
     revision++;
@@ -98,24 +122,20 @@ export function sceneModels(view,signal,profile){
       const {id,model}=p;
       let entry=actors.get(id);
       if(!entry){
-        const slot=model==='astrid'&&profile.astridMax?(available.pop()||{pending:load(model)}):null;
-        entry={id,model,slot,seen:revision};
+        entry={id,model,slot:acquire(model),seen:revision};
         actors.set(id,entry);
-        (slot?.pending||load(model)).then(actor=>{
-          if(closed||actors.get(id)!==entry||signal.aborted){
-            if(!slot)actor.destroy();
-            return;
-          }
-          if(slot)slot.actor=actor;
-          entry.actor=actor;
-          view.root.addChild(actor.node);
-          actor.node.visible=false;
-        }).catch(error=>{entry.error=error;});
       }
-      if(entry.error)throw entry.error;
-      const actor=entry.actor;
+      const {actor,error}=entry.slot;
+      if(error)throw error;
       if(!actor)continue;
       const {node}=actor;
+      // Attach only on a fresh authorised pose. Even a load that completes
+      // between turns cannot put a stale mesh or light back into the view.
+      if(!entry.attached){
+        node.visible=false;
+        view.root.addChild(node);
+        entry.attached=true;
+      }
       node.visible=(!rect.cam?.face||rect.cam.focus===id)&&!(p.target&&p.kind==='down'&&p.t>=IMPACT);
       node.position.set((p.x+(p.dx||0)-rect.cx)/rect.r,p.lift||0,(p.y+(p.dy||0)-rect.cy)/rect.r/(rect.cam?1:sin));
       node.rotation.y=p.angle;
@@ -137,12 +157,19 @@ export function sceneModels(view,signal,profile){
       }
       ready.push(p);
     }
+    // Never hold a spare MAX if another copy is still visible.
+    if(profile.astridMax&&available.has('astrid')&&items.some(p=>p.model==='astrid')){
+      dispose(available.get('astrid'));
+      available.delete('astrid');
+    }
     return ready;
   }
   function destroy(){
+    if(closed)return;
     closed=true;
     for(const entry of actors.values())remove(entry);
-    for(const slot of available.splice(0))dispose(slot);
+    for(const slot of available.values())dispose(slot);
+    available.clear();
     guards?.then(factory=>factory.destroy(),()=>{});
   }
   return {update,destroy};
@@ -189,7 +216,7 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false}
     const software=softwareDevice(renderer);
     timer=gpuTimer(renderer);
     const light=film(view,profile);
-    cast=sceneModels(view,signal,profile);
+    cast=sceneModels(view,signal,profile,renderer);
     canvas.style.cssText='display:block;width:100%;height:100%;pointer-events:none';
     const limit=device?.limits.maxTextureDimension2D||
       Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE),gl.getParameter(gl.MAX_RENDERBUFFER_SIZE),...gl.getParameter(gl.MAX_VIEWPORT_DIMS));

@@ -6280,6 +6280,95 @@ function combatMovementHitTargetsHtml(cells,reachable,planningActor,originKey,g)
    cell.q+','+cell.r+')" points="'+combatHexPoints(cell.x,cell.y,g.size*.97)+
    '"><title>Förflytta till '+cell.q+','+cell.r+' · dubbelklicka för att genomföra</title></polygon>').join('')
 }
+// The tactical overlay redraws the tokens and both columns on each confirmed
+// turn. Reuse only unchanged base polygons, never actors, discovery or effects.
+// The newly generated markup remains the authority, including every title,
+// movement cost, click target, wall and occupancy flag.
+const combatHexLayers=new WeakMap();
+function combatHexLayer(body,gm){
+ if(!gm||body.prometheusMask||activeCombat.status!=='active'||!globalThis.aleaPrometheus||globalThis.ALEA_SUPABASE_CONFIG?.name!=='development'||
+    !globalThis.matchMedia?.('(min-width:1024px)').matches||
+    !body.ownerDocument?.documentElement.classList.contains('adventure-tactical-overlay')||
+    typeof MutationObserver==='undefined')return;
+ const viewer=combatBoardViewer(),battle=activeCombat.id,campaign=centralCampaignId,map=activeCombat.map_id;
+ const group=body.querySelector('.combat-map-svg [data-combat-grid]');
+ const previous=group&&combatHexLayers.get(group);
+ const reusable=previous&&previous.viewer===viewer&&previous.battle===battle&&
+   previous.campaign===campaign&&previous.map===map;
+ return {group,previous:reusable?previous:null,viewer,battle,campaign,map};
+}
+function combatHexMarkup(layer,rows){
+ layer.rows=rows;
+ const {group,previous}=layer;
+ if(previous&&previous.observer.takeRecords().length)previous.dirty=true;
+ if(previous&&!previous.dirty&&previous.rows.length===rows.length&&group.childElementCount===rows.length){
+  const patches=[];
+  for(let i=0;i<rows.length;i++){
+   if(rows[i]===previous.rows[i])continue;
+   // Wholesale changes such as entering movement mode use the full renderer.
+   if(patches.length>=32)return '<g data-combat-grid>'+rows.join('')+'</g>';
+   patches.push(i);
+  }
+  layer.patches=patches;
+  return '<g data-combat-grid>'+patches.map(i=>rows[i]).join('')+'</g>';
+ }
+ return '<g data-combat-grid>'+rows.join('')+'</g>';
+}
+// Retain the grid in its live SVG. Disconnecting and appending the same
+// 1,000+ polygons would still force layout of all their titles and paths.
+function combatPatchGrid(body,html,group,patches){
+ const template=body.ownerDocument.createElement('template');
+ template.innerHTML=html;
+ const delta=template.content.querySelector('.combat-map-svg [data-combat-grid]');
+ const svg=group.parentElement;
+ if(!delta||!svg.matches('svg.combat-map-svg')||delta.childElementCount!==patches.length||
+    svg.querySelector('#encounter-discovery'))return false;
+ // Validate the fixed shell before touching anything. Extras such as the
+ // camera's style are owned by their original renderer and restored on rebind.
+ const path=[];
+ let a=group,b=delta;
+ for(const selector of ['svg.combat-map-svg','.combat-board','.combat-board-wrap','.combat-center-column','.combat-shell-live']){
+  const old=a.parentElement,fresh=b.parentElement;
+  if(!old?.matches(selector)||!fresh?.matches(selector))return false;
+  if(old!==svg&&(old.className!==fresh.className||old.getAttribute('style')!==fresh.getAttribute('style')))return false;
+  path.push([a,b]);
+  a=old;b=fresh;
+ }
+ if(a.parentElement!==body||b.parentNode!==template.content)return false;
+ path.push([a,b]);
+ for(const i of patches)group.children[i].replaceWith(delta.firstElementChild);
+ const box=delta.parentElement.getAttribute('viewBox');
+ if(svg.getAttribute('viewBox')!==box)svg.setAttribute('viewBox',box);
+ svg.classList.toggle('zoomed',delta.parentElement.classList.contains('zoomed'));
+ for(const [old,fresh] of path){
+  while(old.previousSibling)old.previousSibling.remove();
+  while(old.nextSibling)old.nextSibling.remove();
+  while(fresh.previousSibling)old.before(fresh.parentNode.firstChild);
+  while(fresh.nextSibling)old.after(fresh.parentNode.lastChild);
+ }
+ return true;
+}
+function combatReplaceShell(body,html,layer){
+ const {rows,group,previous,patches,viewer,battle,campaign,map}=layer;
+ previous?.observer.disconnect();
+ // The camera dock and Olympus observe only direct child changes. Give
+ // them a fresh render boundary even when the shell itself survives.
+ html+='<!--combat-layout-->';
+ if(!patches||!combatPatchGrid(body,html,group,patches)){
+  body.innerHTML=patches?html.replace('<g data-combat-grid>'+patches.map(i=>rows[i]).join('')+'</g>',
+   ()=>'<g data-combat-grid>'+rows.join('')+'</g>'):html;
+ }
+ if(!rows)return;
+ const next=body.querySelector('.combat-map-svg [data-combat-grid]');
+ if(!next)return;
+ // Local path previews can modify classes between two confirmed reads.
+ // If anything touched these polygons, use a fresh layer next time.
+ const state={viewer,battle,campaign,map,rows,dirty:false};
+ state.observer=new MutationObserver(()=>{state.dirty=true;state.observer.disconnect();});
+ state.observer.observe(next,{subtree:true,attributes:true,childList:true,characterData:true});
+ combatHexLayers.set(next,state);
+}
+
 function renderCombatMap(){
  if(typeof combatBattlefieldArtLoadState!=='undefined'&&combatBattlefieldArtLoadState==='idle'&&typeof combatLoadBattlefieldArt==='function')void combatLoadBattlefieldArt();
  const g=combatRuntimeGeometry();
@@ -6334,7 +6423,7 @@ function renderCombatMap(){
  const corners=renderCombatMap.corners??=[];
  corners.length=cells.length;
  const radius=g.size*.97;
- const hexes=cells.map((cell,index)=>{
+ const polygons=cells.map((cell,index)=>{
   let shape=corners[index];
   if(!shape||shape.x!==cell.x||shape.y!==cell.y||shape.radius!==radius){
    shape=corners[index]={x:cell.x,y:cell.y,radius,points:combatHexPoints(cell.x,cell.y,radius)};
@@ -6384,7 +6473,8 @@ function renderCombatMap(){
    section?'onclick="combatStoneChange(\''+section.id+'\')"':
    clickable?'onclick="previewCombatMovementToHex(event,'+cell.q+','+cell.r+')"':'';
   return '<polygon class="'+cls.join(' ')+'" data-q="'+cell.q+'" data-r="'+cell.r+'" data-move-cost="'+(moveCost==null?'':moveCost)+'" '+click+' points="'+shape.points+'"><title>Hex '+cell.q+','+cell.r+' · rörelse '+terrainLabel+' · sikt '+cell.sight_mode+(section?' · Stenvägg '+Number(section.parameters.hp)+' KP · ge skada':'')+reachText+(occupied?' · upptagen':'')+(combatHexTriggerPlacement?' · välj för händelseutlösare':'')+(triggerSelected?' · vald för händelseutlösare':'')+'</title></polygon>'
- }).join('');
+ });
+ const hexes=typeof combatTargetSnapshot!=='undefined'&&combatTargetSnapshot?.grid?combatHexMarkup(combatTargetSnapshot.grid,polygons):polygons.join('');
  const terrain=hexes+(readability?.terrainOverlay(fields,g,!!planningActor)||'');
  // Visual guide only: the exact server-validated route, never a straight shortcut.
  const roadPoints=previewRoute&&planningActor
@@ -9198,11 +9288,12 @@ function renderCombat(){
  const recordBoard=globalThis.aleaPrometheus?.measurement?.board;
  const stage=globalThis.aleaPrometheus?.measurement?.stage;
  const started=(recordBoard||stage)&&performance.now();
- const snapshot={};
+ const snapshot={grid:combatHexLayer(body,gm)};
  const html=combatWithTargetSnapshot(()=>combatLiveShellHtml(gm),snapshot);
  const built=stage&&performance.now();
  if(stage)stage('shell',started,built);
- body.innerHTML=html;
+ if(snapshot.grid)combatReplaceShell(body,html,snapshot.grid);
+ else body.innerHTML=html;
  if(stage)stage('dom',built);
  combatRememberBoard(body,gm,snapshot.road);
  if(recordBoard)try{recordBoard(performance.now()-started)}catch{}
@@ -9225,12 +9316,12 @@ function renderCombat(){
  globalThis.aleaIcarus?.sync(body,activeCombat.id,combatActiveEffects,()=>renderCombat(),globalThis.aleaAdventureTacticalReadability?.still,combatActions);
  globalThis.aleaEld?.sync(body,activeCombat,combatants,combatLogRows,gm);
  if(stage){stage('boardEffects',mark);mark=performance.now();}
- const layoutOwner=body.firstElementChild;
+ const layoutOwner=snapshot.grid?body.lastChild:body.firstElementChild;
  renderCombatGmControls();
  requestAnimationFrame(()=>requestAnimationFrame(()=>{
   // A later repaint has its own layout request. Don't run the map and
   // committed movement callbacks twice against the replacement board.
-  if(globalThis.aleaPrometheus&&body.firstElementChild!==layoutOwner)return;
+  if(globalThis.aleaPrometheus&&layoutOwner&&layoutOwner.parentNode!==body)return;
   const layout=stage&&performance.now();
   combatMapApplyView();combatPositionDiceLayer();combatAnimateCommittedMovement();
   if(stage)stage('boardLayout',layout);

@@ -126,34 +126,46 @@ export function perspectiveLayer(map,canvas,projectGround){
     restore.push(()=>{el.style[key]=prior;});
     el.style[key]=value;
   }
-  if(getComputedStyle(parent).position==='static')change(parent,'position','relative');
-  change(parent,'overflow','hidden');
+  // The embedded board's CSS already gives its SVG the board's full
+  // content box. Inset the sibling into that same box, without undoing
+  // the ground transform and forcing layout on every orbit frame.
+  const fillsBoard=parent.matches?.('.adventure-tactical-overlay #combatPage .combat-board')&&
+    map.classList.contains('combat-map-svg');
+  if(fillsBoard)holder.style.inset='0';
+  else{
+    if(getComputedStyle(parent).position==='static')change(parent,'position','relative');
+    change(parent,'overflow','hidden');
+  }
   change(map,'transformOrigin','0 0');
   change(map,'transformBox','border-box');
   change(map,'overflow','visible');
   change(map,'transform','none');
   holder.append(canvas);map.after(holder);
-  let previous,current,previousMask;
+  let current,previousMask,previousRevision;
   function place(cam){
-    const matrixValues=groundMatrix(cam),matrix='matrix3d('+matrixValues.join(',')+')';
     const last=current;
     current=cam;
     // The projected pixels use the same explored-room union as tactical
     // movement and hit targets. Empty masks stay fully closed.
     const mask=map.querySelector('#encounter-discovery');
     const revision=mask?.dataset.revision;
-    if(matrix===previous&&revision===previousMask&&holder.dataset.camera===cam.mode&&
-       last.cw===cam.cw&&last.ch===cam.ch&&
+    const same=last&&last.cw===cam.cw&&last.ch===cam.ch&&last.mode===cam.mode&&last.near===cam.near&&last.face===cam.face;
+    const stable=same&&last.px===cam.px&&last.py===cam.py&&last.tx===cam.tx&&last.tz===cam.tz&&
+      last.s===cam.s&&last.c===cam.c&&last.ortho===cam.ortho&&
+      (cam.ortho||last.F===cam.F&&last.k===cam.k&&last.D===cam.D&&last.mid===cam.mid);
+    if(stable&&mask===previousMask&&revision===previousRevision&&
        (!mask||last.k===cam.k&&last.cx===cam.cx&&last.cy===cam.cy&&last.r===cam.r))return;
-    previousMask=revision;
-    previous=matrix;
-    const outer=parent.getBoundingClientRect();
-    // Read layout with the unprojected plane. The SVG can be letterboxed.
-    map.style.transform='none';
-    const bounds=map.getBoundingClientRect();
-    holder.style.left=(bounds.left-outer.left-parent.clientLeft)+'px';
-    holder.style.top=(bounds.top-outer.top-parent.clientTop)+'px';
-    holder.style.width=cam.cw+'px';holder.style.height=cam.ch+'px';
+    previousMask=mask;
+    previousRevision=revision;
+    const matrixValues=groundMatrix(cam),matrix='matrix3d('+matrixValues.join(',')+')';
+    if(!fillsBoard){
+      // A standalone SVG can be letterboxed inside a larger container.
+      map.style.transform='none';
+      const outer=parent.getBoundingClientRect(),bounds=map.getBoundingClientRect();
+      holder.style.left=(bounds.left-outer.left-parent.clientLeft)+'px';
+      holder.style.top=(bounds.top-outer.top-parent.clientTop)+'px';
+      holder.style.width=cam.cw+'px';holder.style.height=cam.ch+'px';
+    }
     holder.dataset.camera=cam.mode;
     // In a portrait the horizon can run through the finite map. Soften it
     // without cloning the underlying image or revealing unexplored tiles.

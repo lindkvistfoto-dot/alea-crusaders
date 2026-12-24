@@ -98,9 +98,22 @@ function presentationLog(){
 // of the main camera's interval chain, GPU samples and queue counts.
 function secondary(){
   const cpu=series(SCENE_LIMIT),gpu=series(SCENE_LIMIT),drains=new Set();
-  let frames=0,busy=0,yielded=0,width,height,closed=false;
+  const motion=series(SCENE_LIMIT);
+  let frames=0,busy=0,yielded=0,width,height,closed=false,last,elapsed=0,fast=0;
+  function cadence(){
+    const interval=motion.read();
+    return interval?{interval,fps:1000*interval.count/elapsed,fast}:null;
+  }
   function submit(sample,w,h){
     frames++;width=w;height=h;
+    // Keep throttled and blocked intervals in the moving sequence. Changing
+    // the requested rate is not a reason to discard a slow sample.
+    if(sample.motion&&Number.isFinite(sample.now)){
+      if(sample.rate===60)fast++;
+      const delta=sample.now-last;
+      if(delta>0){motion.add(delta);elapsed+=delta;}
+      last=sample.now;
+    }else last=undefined;
     cpu.add(performance.now()-sample.start);
     if(sample.drain){
       drains.add(sample.drain);
@@ -112,8 +125,8 @@ function secondary(){
   }
   function stop(){closed=true;drains.clear();}
   return {
-    submit,stop,busy(){busy++;},yield(){yielded++;},
-    read:()=>frames||busy||yielded?{frames,busy,yielded,width,height,cpu:cpu.read(),gpu:gpu.read()}:null,
+    submit,stop,separate(){last=undefined;},busy(){busy++;},yield(){yielded++;},
+    read:()=>frames||busy||yielded?{frames,busy,yielded,width,height,motion:cadence(),cpu:cpu.read(),gpu:gpu.read()}:null,
     async finish(){
       await Promise.allSettled([...drains].map(async drain=>drain()));
       stop();
@@ -200,7 +213,7 @@ export function frameMeter(){
     },
     snapshot,
     get token(){return active?generation:0;},
-    interrupt(reason){previous=raf=undefined;log.interrupt(reason);if(active){slots.clear();generation++;}},
+    interrupt(reason){previous=raf=undefined;aux.separate();log.interrupt(reason);if(active){slots.clear();generation++;}},
     tick(id,now){
       if(!active)return;
       separate(id);
@@ -213,8 +226,9 @@ export function frameMeter(){
       if(active&&['room','drop','roster','size','model','position','equipment'].includes(reason))
         releases[reason]=(releases[reason]||0)+1;
     },
-    secondSample(){
-      if(active)return {token:generation,phase:'camera2',start:performance.now()};
+    secondBreak(){if(active)aux.separate();},
+    secondSample(now,motion,rate){
+      if(active)return {token:generation,phase:'camera2',start:performance.now(),now,motion,rate};
     },
     secondFrame(sample,w,h){if(active&&sample?.token===generation)aux.submit(sample,w,h);},
     secondBusy(){if(active)aux.busy();},

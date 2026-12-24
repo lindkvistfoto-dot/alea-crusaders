@@ -4,6 +4,7 @@
 import {Box,Container3D,Geometry3D,Material3D,Matrix4,Mesh3D,Quaternion,Vector3} from '@pixi/3d';
 import {Buffer as PixiBuffer,BufferUsage} from 'pixi.js';
 import {finish} from './pixi-surfaces.js';
+import {checked,decodeStrip,decodeMaxPart} from './max-decode.js';
 
 const ribbon={
   name:'astrid94Fiber',level:'shape',
@@ -32,12 +33,7 @@ const ribbon={
     worldNormal = normalize(radial + 0.67*cross(fiberAcross,fiberTangent));
   `}}
 };
-const controls=['focus','eyes','recovery','blink'];
 const identityJoint=67;
-
-function checked(ok){
-  if(!ok)throw Error('Astrid MAX hair data');
-}
 
 // Mesh destruction releases each geometry's buffers. Keep an immutable
 // index buffer alive until the last strip with this exact layout leaves.
@@ -48,82 +44,20 @@ class RibbonIndices extends PixiBuffer{
   }
 }
 
-// Small typed arrays per HTTP chunk. No JS objects per vertex, no duplicated
-// skin weights: all strands are rigid children of the portrait attachment.
-export function decodeHair(bytes,layouts){
-  checked(bytes.byteLength>=16);
-  const view=new DataView(bytes);
-  const curves=view.getUint32(4,true),count=view.getUint32(8,true);
-  const mask=view.getUint8(12),kind=view.getUint8(13);
-  checked(view.getUint32(0,true)===0x31343948&&curves&&count>=2*curves&&mask<16&&kind<=2);
-  const tracks=controls.filter((_,i)=>mask&(1<<i));
-  checked(bytes.byteLength===16+curves*2+count*(17+tracks.length*6));
-  const lengths=new Uint16Array(bytes,16,curves);
-  let total=0;
-  for(const n of lengths){checked(n>=2);total+=n;}
-  checked(total===count);
-  let offset=16+curves*2;
-  function read(Type,dim){
-    const data=new Type(count*dim),out=new Uint8Array(data.buffer),stride=dim*Type.BYTES_PER_ELEMENT;
-    const input=new Uint8Array(bytes,offset,out.length);
-    for(let i=0,j=0;i<stride;i++)for(let k=i;k<out.length;k+=stride)out[k]=input[j++];
-    offset+=input.length;
-    return data;
-  }
-  const center=read(Int32Array,3),radius=read(Uint16Array,1),tint=read(Uint8Array,3);
-  // Brows and lashes use the same GPU morph pass as the face. Both edges
-  // follow the original control point. Never morph the signed radius (w).
-  const morphTargets=tracks.map(()=>{
-    const delta=read(Int16Array,3),positions=new Float32Array(count*6);
-    for(let i=0,j=0;i<delta.length;i+=3,j+=6){
-      for(let d=0;d<3;d++)positions[j+d]=positions[j+d+3]=delta[i+d]*1e-6;
-    }
-    return {positions};
-  });
-  for(let pass=0;pass<2;pass++)for(let i=3;i<center.length;i++)center[i]+=center[i-3];
-  const positions=new Float32Array(count*8),normals=new Int8Array(count*6),colors=new Uint8Array(count*8);
-  // The full ordered list of curve lengths determines every triangle.
-  const key=layouts&&Number(!!kind||!!tracks.length)+':'+lengths.join(',');
+function materialize(strip,layouts){
+  const {key,bounds:[left,top,back,right,bottom,front],indices}=strip;
   let shared=layouts?.get(key);
-  const indices=shared?null:new (count*2<=65536?Uint16Array:Uint32Array)((count-curves)*6);
-  let left=Infinity,top=Infinity,back=Infinity,right=-Infinity,bottom=-Infinity,front=-Infinity;
-  let index=0,first=0;
-  for(const length of lengths){
-    const last=first+length-1;
-    for(let j=first;j<=last;j++){
-      const i=j*3,p=j*8,n=j*6;
-      const a=i-(j>first?3:0),b=i+(j<last?3:0);
-      const dx=center[b]-center[a],dy=center[b+1]-center[a+1],dz=center[b+2]-center[a+2];
-      const len=Math.sqrt(dx*dx+dy*dy+dz*dz),scale=len?127/len:0;
-      normals[n]=normals[n+3]=Math.round(dx*scale);
-      normals[n+1]=normals[n+4]=len?Math.round(dy*scale):127;
-      normals[n+2]=normals[n+5]=Math.round(dz*scale);
-      const x=center[i]*1e-6,y=center[i+1]*1e-6,z=center[i+2]*1e-6,r=radius[j]*1e-8;
-      left=Math.min(left,x-r);top=Math.min(top,y-r);back=Math.min(back,z-r);
-      right=Math.max(right,x+r);bottom=Math.max(bottom,y+r);front=Math.max(front,z+r);
-      positions[p]=positions[p+4]=x;
-      positions[p+1]=positions[p+5]=y;
-      positions[p+2]=positions[p+6]=z;
-      positions[p+3]=-r;positions[p+7]=r;
-      colors[p]=colors[p+4]=tint[i];
-      colors[p+1]=colors[p+5]=tint[i+1];
-      colors[p+2]=colors[p+6]=tint[i+2];
-      colors[p+3]=colors[p+7]=255;
-      if(indices&&j!==last){
-        const v=2*j;
-        indices[index++]=v;indices[index++]=v+2;indices[index++]=v+1;
-        indices[index++]=v+1;indices[index++]=v+2;indices[index++]=v+3;
-      }
-    }
-    first=last+1;
-  }
   const bounds3D=new Box(new Vector3(left,top,back),new Vector3(right,bottom,front));
   if(layouts&&!shared){
     shared=new RibbonIndices({data:indices,usage:BufferUsage.INDEX|BufferUsage.COPY_DST});
     layouts.set(key,shared);
     shared.once('destroy',()=>layouts.delete(key));
   }
-  return {positions,normals,colors,indices:shared??indices,bounds3D,kind,tracks,morphTargets};
+  return {...strip,indices:shared??indices,bounds3D};
+}
+
+export function decodeHair(bytes,layouts){
+  return materialize(decodeStrip(bytes,layouts),layouts);
 }
 
 // P82's Blender Geometry Nodes sum the animated anchor, length and tip
@@ -146,25 +80,6 @@ function motionBit(groups){
   };
   swayBits.set(groups,bit);
   return bit;
-}
-
-function motionPacket(bytes){
-  const v=new DataView(bytes);
-  checked(bytes.byteLength>=12);
-  const count=v.getUint32(4,true),groups=v.getUint32(8,true);
-  checked([1,2,4].includes(groups)&&count>1&&bytes.byteLength===12+groups*193*36+count*8);
-  const tracks=new Float32Array(bytes,12,groups*193*9);
-  checked(tracks.every(Number.isFinite));
-  const controls=new Uint8Array(bytes,12+tracks.byteLength);
-  const weights=new Uint16Array(count*8);
-  for(let i=0;i<count;i++){
-    for(let j=0;j<4;j++){
-      const n=i+2*j*count,value=controls[n]+256*controls[n+count];
-      weights[8*i+j]=weights[8*i+j+4]=value;
-    }
-    checked(weights[8*i+3]<groups);
-  }
-  return {weights,groups,tracks};
 }
 
 function displacement(material,{groups,tracks}){
@@ -217,27 +132,27 @@ export function maxHair(node,mobile=false){
     compact=next;
     for(const [buffer,{full,overview}] of variants)buffer.data=compact?overview:full;
   }
-  function add(bytes){
-    if(bytes.byteLength>=4&&new DataView(bytes).getUint32(0,false)===0x4d543934){
+  function append(strip){
+    if(strip.motion){
       checked(!pending);
-      pending=motionPacket(bytes);
+      pending=strip.motion;
       return;
     }
     const sway=pending;
     pending=null;
-    const {positions,normals,colors,indices,bounds3D,kind,tracks,morphTargets}=decodeHair(bytes,layouts);
+    const {positions,normals,colors,indices,bounds3D,kind,tracks,morphTargets,lengths}=materialize(strip,layouts);
     if(sway)checked(sway.weights.length===positions.length&&!kind);
     const bits=kind?[]:[finish('astrid',{name:'hair',metallic:0},true)];
     if(sway)bits.push(motionBit(sway.groups));
     // Keep arrays in dedicated GPU buffers. A second full-size geometry atlas
     // would otherwise retain a duplicate of millions of strands' vertices.
     const geometry=new Geometry3D({
-      positions:{format:'float32x4',buffer:{data:positions}},normals,colors,colors1:sway?.weights,indices,bounds3D,
+      positions:{format:'float32x4',buffer:{data:positions}},
+      normals:{format:'snorm8x4',buffer:{data:normals}},colors,colors1:sway?.weights,indices,bounds3D,
       morphTargets,extraBits:[ribbon],dynamic:true,interleave:false,quantizeNormals:false
     });
     indices.owners++;
     if(mobile&&!kind&&!tracks.length&&!variants.has(indices)){
-      const lengths=new Uint16Array(bytes,16,new DataView(bytes).getUint32(4,true));
       const full=indices.data,overview=overviewIndices(lengths,full.constructor);
       if(overview.length<full.length)variants.set(indices,{full,overview});
     }
@@ -261,5 +176,6 @@ export function maxHair(node,mobile=false){
       for(let i=0;i<tracks.length;i++)mesh.weights[i]=expression?.[tracks[i]]??0;
     }
   }
-  return {add,pose,detail};
+  const add=bytes=>append(decodeMaxPart(bytes,true,new Set(layouts.keys())));
+  return {append,add,pose,detail};
 }

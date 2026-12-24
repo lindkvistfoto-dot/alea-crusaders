@@ -12,11 +12,12 @@ export function unpackMaxSurface(bytes){
   const specs=JSON.parse(new TextDecoder().decode(new Uint8Array(bytes,8,size)));
   check(Array.isArray(specs)&&specs.length);
   let at=8+size;
-  function planes(count,Type,width){
+  function planes(count,Type,width,packed=width){
     const stride=Type.BYTES_PER_ELEMENT*width,sz=count*stride;
     check(sz>0&&sz<=bytes.byteLength-at);
-    const v=new Type(count*width),out=new Uint8Array(v.buffer),input=new Uint8Array(bytes,at,sz);
-    for(let i=0,pos=0;i<stride;i++)for(let k=i;k<sz;k+=stride)out[k]=input[pos++];
+    const v=new Type(count*packed),out=new Uint8Array(v.buffer),input=new Uint8Array(bytes,at,sz);
+    const step=Type.BYTES_PER_ELEMENT*packed;
+    for(let i=0,pos=0;i<stride;i++)for(let k=i;k<out.length;k+=step)out[k]=input[pos++];
     at+=sz;
     return v;
   }
@@ -33,8 +34,9 @@ export function unpackMaxSurface(bytes){
     // The packer already writes signed normalized 16-bit normals. Pixi
     // feeds them to the shader as floats, without a second quantization.
     // Morph deltas below have their own scales and still need expansion.
-    const positions=planes(n,Float32Array,3),normals=planes(n,Int16Array,3);
-    check(!normals.includes(-32768));
+    const positions=planes(n,Float32Array,3),normalData=planes(n,Int16Array,3,4);
+    check(!normalData.includes(-32768));
+    const normals={format:'snorm16x4',buffer:{data:normalData}};
     const rgb=planes(n,Uint8Array,3),joints=planes(n,Uint8Array,4),w=planes(n,Uint16Array,4);
     const colors=new Float32Array(4*n);
     let rigid=true;
