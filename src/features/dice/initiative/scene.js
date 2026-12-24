@@ -252,8 +252,12 @@ export function createScene(canvas,round,entries,still){
       line(-120,169,120,169,thin,3.8);
       label(o.name,0,147,47,title,.8,2.8,223);
       if(winner)flare(0,94,105,Math.exp(-((t-1.98)**2)/.03));
+      if(measure<1){
+        c.globalAlpha=start*fading*(1-measure);
+        label('INITIATIV',0,219,36,'#ffe7b0',3,2.4,260);
+      }
       if(measure>0){
-        c.globalAlpha*=measure;
+        c.globalAlpha=start*fading*measure;
         label(o.smi+' + '+o.die+'  =  '+o.total,0,219,43,winner?'#ffdc8c':'#fff1c8',.8,3,273);
       }
       c.restore();

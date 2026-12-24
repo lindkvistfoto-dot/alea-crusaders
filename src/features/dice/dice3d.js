@@ -151,24 +151,7 @@ async function ensureCombatDice3D(){
  if(combatReady)return combatReady;
  combatReady=(async()=>{
   await waitForDiceHostSelector("#combatDiceHost");
-  const appPath=new URL(".",document.baseURI).pathname;
-  const instance=new DiceBox({
-   container:"#combatDiceHost",
-   id:"alea-combat-dice-canvas",
-   assetPath:appPath+"alea-dicebox-assets-v1.1.4/assets/dice-box/",
-   origin:window.location.origin,
-   theme:"default",
-   themeColor:"#d8bd82",
-   // Slightly smaller than the general dice tray: natural proportions over hexes.
-   scale:4.3,
-   enableShadows:true,
-   shadowTransparency:.72,
-   lightIntensity:1.15,
-   spinForce:7,
-   throwForce:5,
-   gravity:1,
-   offscreen:false
-  });
+  const instance=combatInstance("#combatDiceHost","alea-combat-dice-canvas");
   await instance.init();
   combatBox=instance;
   combatBox.show();
@@ -185,16 +168,57 @@ async function ensureCombatDice3D(){
  });
  return combatReady
 }
+function combatInstance(container,id){
+  const appPath=new URL(".",document.baseURI).pathname;
+  return new DiceBox({
+   container,
+   id,
+   assetPath:appPath+"alea-dicebox-assets-v1.1.4/assets/dice-box/",
+   origin:window.location.origin,
+   theme:"default",
+   themeColor:"#d8bd82",
+   // Slightly smaller than the general dice tray: natural proportions over hexes.
+   scale:4.3,
+   enableShadows:true,
+   shadowTransparency:.72,
+   lightIntensity:1.15,
+   spinForce:7,
+   throwForce:5,
+   gravity:1,
+   offscreen:false
+  });
+}
+// A second physics surface is allocated only for simultaneous weapon and
+// bonus dice. Identical dice (including T3 played on T6) retain their group.
+let bonusReady=null,bonusBox=null;
+async function ensureBonus(){
+ if(!bonusReady)bonusReady=(async()=>{
+  const instance=combatInstance('#combatBonusHost','alea-bonus-dice-canvas');
+  await instance.init();
+  bonusBox=instance;
+  return instance;
+ })().catch(error=>{bonusReady=null;throw error});
+ return bonusReady;
+}
 window.alea3dCombatPrepare=async()=>{
  try{
   document.getElementById("combatDiceHost")?.classList.remove("unavailable");
   await ensureCombatDice3D()
  }catch(_){}
 };
-window.alea3dCombatRoll=async(notation)=>{
+window.alea3dCombatRoll=async(notation,split=false)=>{
  const host=await waitForDiceHostSelector("#combatDiceHost");
  host.classList.remove("unavailable");
  const b=await ensureCombatDice3D();
+ if(split&&notation.length===2){
+  const bonus=await ensureBonus();
+  b.show();bonus.show();
+  await nextFrame();
+  b.resizeWorld?.();bonus.resizeWorld?.();
+  await nextFrame();
+  const results=await Promise.all([b.roll([notation[0]],{newStartPoint:true}),bonus.roll([notation[1]],{newStartPoint:true})]);
+  return results.flat()
+ }
  b.show();
  // Layout first, renderer/physics resize second, animation last.
  await nextFrame();
@@ -203,7 +227,7 @@ window.alea3dCombatRoll=async(notation)=>{
  return b.roll(notation,{newStartPoint:true})
 };
 window.alea3dCombatClear=async()=>{
- if(combatBox)await combatBox.clear()
+ await Promise.all([combatBox?.clear(),bonusBox?.clear()])
 };
 
 window.aleaCombatDiceLanding={readPaintedDice,placeLandingLabel};
