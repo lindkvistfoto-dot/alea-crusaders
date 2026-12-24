@@ -38,11 +38,15 @@ export function toBattleDraft(rows){
   });
 }
 
-// The Bystrid playtest is a prepared board in DEV, not a Kandra checkpoint.
+// Both DEV boards use prepared enemy slots, independent of Kandra checkpoints.
 const bystridPlaytestMap='c1c82cce-073d-4c3f-8f0c-b7244c759521';
+const generalprovCampaign='8cc37c85-5b1a-4fea-805f-9b9862e698dc';
+const generalprovMap='96cc5310-4bfe-4fb8-b68e-24f057644d3a';
 const developmentProject='https://wkiuyklzzroavclnsxna.supabase.co';
 export function canResetBystridTest(v,project){
-  return project===developmentProject && v?.map?.id===bystridPlaytestMap &&
+  const testBoard=v?.map?.id===bystridPlaytestMap ||
+    (v?.campaign===generalprovCampaign && v.map?.id===generalprovMap);
+  return project===developmentProject && testBoard &&
     v.gm && v.ready && v.session && v.grid && v.draftMode && v.draft?.revision>0 &&
     !v.draftError && !v.encounter && !v.pausedEncounter && !v.busy &&
     v.rows.some(row=>row.monster_id && !row.unavailable) &&
