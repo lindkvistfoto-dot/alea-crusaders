@@ -2163,7 +2163,8 @@ function combatAttackResultHtml(action){
   result.parry_decision==='declined'?'Parering avstådd':
   result.parry_decision==='unavailable'?'Parering ej möjlig':
   result.parry_decision==='not_applicable'&&result.attack_mode==='ranged'?'Avstånd · ingen parering':'');
- return '<div class="combat-attack-result '+escAttr(outcome)+(hasHit?' has-hit-camera':'')+'">'+
+ return '<div class="combat-attack-result '+escAttr(outcome)+(hasHit?' has-hit-camera':'')+'"'+
+    (hasHit?' data-camera-victim="'+escAttr(action.target_combatant_id||'')+'" data-camera-zone="'+escAttr(result.hit_location.key||'')+'"':'')+'">'+
   '<div class="combat-attack-result-main">'+
    '<div class="combat-attack-result-heading"><span>Attackslag</span><b><i class="combat-result-icon" aria-hidden="true">'+meta.icon+'</i>'+escAttr(meta.label)+'</b></div>'+
    '<div class="combat-attack-result-rolls"><span>T20 <b>'+result.roll+'</b> mot FV <b>'+result.fv+'</b></span>'+
@@ -3884,6 +3885,7 @@ function combatPaintTarget(actor,id,pickerOnly=false){
  });
  if(!html)return false;
  panel.innerHTML=html;
+ body.querySelector('#combatArtViewer')?.selectView?.('camera');
  combatPaintSelection(rows,svg);
  globalThis.aleaPlayerTurns?.paint?.();
  void window.aleaHitFigures?.hydrate?.(panel);

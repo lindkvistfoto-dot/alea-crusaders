@@ -25,7 +25,7 @@
   '</section>';
  }
  // Only mirror the result the combat panel has already disclosed to this
- // viewer. The normal hit-art hydrator processes both figures in one pass.
+ // viewer. Keep the legacy illustration confined to the action panel.
  function prepare(body){
   const section=body.querySelector('#combatArtViewer');
   if(!section||!window.aleaPrometheus||!window.matchMedia?.('(min-width:1024px)').matches)return;
@@ -44,19 +44,14 @@
   }
   picture.append(feed);
   const source=body.querySelector('#combatActionPanel .combat-attack-hit-camera');
-  const figure=source?.querySelector('.combat-hit-figure-wrap');
-  const hit=figure?.cloneNode(true);
-  if(hit){
-   hit.className='combat-camera-hit';
-   // SVG fragment IDs must stay unique even when the fallback art is used.
-   for(const clip of hit.querySelectorAll('clipPath[id]')){
-    const old='url(#'+clip.id+')';
-    clip.id+='_camera2';
-    for(const g of hit.querySelectorAll('[clip-path]')){
-     if(g.getAttribute('clip-path')===old)g.setAttribute('clip-path','url(#'+clip.id+')');
-    }
-   }
-   picture.append(hit);
+  const hit=source?.closest('[data-camera-victim]')?.dataset;
+  if(hit?.cameraVictim&&hit.cameraZone){
+   section.dataset.victim=hit.cameraVictim;
+   section.dataset.zone=hit.cameraZone;
+   const pending=document.createElement('span');
+   pending.className='combat-camera-no-model';
+   pending.textContent='Väntar på synlig 3D-figur';
+   feed.append(pending);
   }
   const label=document.createElement('strong');
   label.className='combat-camera-label';
@@ -70,6 +65,8 @@
   head.prepend(tabs);
   const activeName=body.querySelector('.combat-left-column .combat-turn-identity b')?.textContent||'På tur';
   function select(mode){
+   if(section.dataset.view===mode)return;
+   feed.querySelector("canvas")?.remove();
    section.dataset.view=mode;
    for(const button of tabs.children)button.setAttribute('aria-pressed',String(button.dataset.mode===mode));
    label.textContent=mode==='hit'?'Träff · '+zone:activeName;
@@ -77,14 +74,14 @@
   for(const [mode,name] of [['camera','Kamera 2'],['hit','Träff'],['gallery','Galleri']]){
    const button=document.createElement('button');
    button.type='button';button.textContent=name;button.dataset.mode=mode;
-   button.disabled=mode==='hit'&&!hit;
+   button.disabled=mode==='hit'&&!section.dataset.victim;
    if(button.disabled)button.title='Visas när ett slag har ett träffområde';
    button.onclick=()=>select(mode);
    tabs.append(button);
   }
   section.resetCameraLabel=()=>{if(section.dataset.view==='camera')label.textContent=activeName;};
   section.selectView=select;
-  select(hit?'hit':current?'gallery':'camera');
+  select('camera');
  }
  function render(){
   const section=frame();
@@ -199,6 +196,7 @@
     (box?.querySelector('.combatant-name-text')?.textContent||box?.querySelector('.combat-detail-identity h2')?.textContent||target.alt||'Kombatant');
    const fight=root.querySelector('#combatArtViewer');
    if(!fight)return;
+   if(fight.dataset?.view&&!isEquipment&&box?.classList?.contains('attack-target'))return;
    // Gallery interaction should never select a new target in combat.
    event.stopPropagation();
    if(event.type==='click')event.preventDefault();

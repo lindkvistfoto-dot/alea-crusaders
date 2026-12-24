@@ -140,5 +140,10 @@ it('provides all seven material zones on the Film hero while excluding the shiel
     expect(body[0].material.data.part92).toBe(6);
     actor.pulse.update({...strike,kind:'parry'});
     expect(body[0].material.data.pulse92).toBe(0);
+    actor.pulse.update({model:'astrid',shown:true,kit:'right-dual',cameraZone:'right_arm',cameraGlow:.42});
+    expect(body[0].material.data.part92).toBe(5);
+    expect(body[0].material.data.pulse92).toBeCloseTo(.42);
+    actor.pulse.update({model:'astrid',shown:true});
+    expect(body[0].material.data.pulse92).toBe(0);
   }finally{actor.destroy();}
 });

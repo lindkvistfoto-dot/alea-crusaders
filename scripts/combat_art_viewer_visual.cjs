@@ -81,14 +81,16 @@ async function main(){
     window.aleaPrometheus={};
     const panel=document.createElement('div');
     panel.id='combatActionPanel';
-    panel.innerHTML='<aside class="combat-attack-hit-camera"><div class="combat-hit-figure-wrap">'+
+    panel.innerHTML='<aside class="combat-attack-hit-camera" data-camera-victim="astrid" data-camera-zone="right_arm"><div class="combat-hit-figure-wrap">'+
       '<svg><defs><clipPath id="bodyZone"></clipPath></defs><g clip-path="url(#bodyZone)"></g></svg></div>'+
       '<div class="combat-hit-location-label">Höger arm</div></aside>';
     document.body.append(panel);
     api.prepare(document.body);
     const box=document.querySelector('#combatArtViewer');
+    if(box.dataset.view!=='camera'||box.querySelector('svg')||box.dataset.victim!=='astrid')return false;
+    box.querySelector('[data-mode=hit]').click();
     if(box.dataset.view!=='hit'||!box.querySelector('.combat-camera-label').textContent.includes('Höger arm')||
-      box.querySelector('.combat-camera-hit g').getAttribute('clip-path')!=='url(#bodyZone_camera2)'||
+      box.dataset.zone!=='right_arm'||!box.querySelector('.combat-camera-feed').clientWidth||
       panel.querySelector('g').getAttribute('clip-path')!=='url(#bodyZone)')return false;
     box.querySelector('[data-mode=camera]').click();
     if(box.dataset.view!=='camera'||!box.querySelector('.combat-camera-feed').clientWidth)return false;
