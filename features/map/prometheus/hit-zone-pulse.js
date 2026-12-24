@@ -69,11 +69,12 @@ export function hitPulse(meshes,shared=false){
   let lit=false;
   function update(p){
     const t=p.t-p.beat;
-    const key=p.shown&&p.target&&(p.kind==='hit'||p.kind==='down')&&t>=0&&t<.68&&
+    const review=p.shown&&p.cameraZone&&bindZone(p.model,p.kit,p.cameraZone);
+    const key=review||p.shown&&p.target&&(p.kind==='hit'||p.kind==='down')&&t>=0&&t<.68&&
       bindZone(p.model,p.kit,p.hitZone);
     if(!key&&!lit)return;
     const gain=p.defense==='armor' ? .075 : .16;
-    const pulse=key ? gain*(1-t/.68)**2 : 0;
+    const pulse=review?p.cameraGlow:key ? gain*(1-t/.68)**2 : 0;
     for(const part of parts){
       if(shared&&key&&!lit){
         part.local??=part.base.clone();

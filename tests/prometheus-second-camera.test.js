@@ -81,3 +81,59 @@ it('yields the next due secondary draw after map pressure without hiding the aut
   expect(scene.draw).toHaveBeenCalledTimes(2);
   camera.stop();
 });
+
+describe('Live close-up continuity',()=>{
+  it('resumes on successive attacks and lights the correct rig only from contact',async()=>{
+    const {section,camera,state,scene,actors,step}=setup();
+    section.selectView=vi.fn(view=>section.dataset.view=view);
+    step();await Promise.resolve();
+    for(let i=1;i<=3;i++){
+      section.dataset.view='gallery';
+      const cue={row:{id:String(i),combatant_id:'b',target_combatant_id:'a'}};
+      Object.assign(actors[0],{target:true,hitZone:'right_arm',beat:1,t:.9});
+      camera.update(state,actors,cue,i*200);
+      expect(section.dataset.view).toBe('camera');
+      expect(scene.draw.mock.lastCall[0][1].cameraGlow).toBeUndefined();
+      actors[0].t=1.1;
+      camera.update(state,actors,cue,i*200+40);
+      const [guard,astrid]=scene.draw.mock.lastCall[0];
+      expect(guard.cameraZone).toBeUndefined();
+      expect(astrid.cameraZone).toBe('right_arm');
+      expect(astrid.cameraGlow).toBeGreaterThan(0);
+      expect(actors[0].cameraZone).toBeUndefined();
+    }
+    expect(section.selectView).toHaveBeenCalledTimes(3);
+  });
+  it('reviews only the visible victim and clears on loss of visibility',async()=>{
+    const {state,section,scene,step}=setup();
+    Object.assign(section.dataset,{view:'hit',victim:'b',zone:'right_leg'});
+    step();await Promise.resolve();step(100);
+    const [items,rect]=scene.draw.mock.lastCall;
+    expect(items.map(p=>p.id)).toEqual(['b']);
+    expect(items[0].cameraZone).toBe('right_leg');
+    expect(rect.cam.mid).toBeLessThan(1.1);
+    state.cameraVisible=()=>false;
+    step(101);
+    expect(scene.canvas.parentNode).toBeNull();
+  });
+  it('softens only Evalin’s local stride and tracks his attack after target selection clears',async()=>{
+    const {state,actors,scene,step}=setup();
+    state.focus=null;
+    Object.assign(actors[0],{model:'evalin',data:{walk:[2,1]},active:true});
+    step();await Promise.resolve();step(100);step(135);
+    expect(scene.draw).toHaveBeenCalledTimes(2);
+    expect(scene.draw.mock.lastCall[0][0].data.walk).toEqual([1.24,.62]);
+    expect(actors[0].data.walk).toEqual([2,1]);
+    actors[0].cue={target:'b',rowId:'attack'};
+    step(140);
+    expect(scene.draw.mock.lastCall[0].map(p=>p.id)).toEqual(['a','b']);
+  });
+  it('can restart after a transient draw failure without retrying every frame',async()=>{
+    const {step,scene,open}=setup();
+    scene.draw.mockImplementationOnce(()=>{throw Error('lost')});
+    step();await Promise.resolve();step(100);step(200);
+    expect(open).toHaveBeenCalledOnce();
+    step(3200);await Promise.resolve();step(3300);
+    expect(scene.draw).toHaveBeenCalledTimes(2);
+  });
+});

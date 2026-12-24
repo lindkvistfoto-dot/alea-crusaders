@@ -44,6 +44,11 @@ export function framing(map,items,profile,mode,focus,opponent,rotation=0,output)
     const portraitSpan={astrid:.865,guard:.94,lyra:.92,evalin:.72,fire:1.12,grave:1.64};
     span=face?Math.max(portraitSpan[a.model]||1.12,1.04*ch/cw):
       Math.max(tall?4.3:3.03,(Math.max(4.4,reach+2.35))*ch/cw);
+    if(face&&output?.fullBody){
+      const height={evalin:1.2,grave:3.3,fire:3.1}[a.model]||1.95;
+      mid=height*.5+(a.lift||0);
+      span=height*Math.max(1.19,1.35*ch/cw);
+    }
     // Look a little across the weapon shoulder. Keep the opposite
     // combatant out of the eye line in close-ups.
     yaw=face?(a.angle||0)+.29:b?Math.atan2(b.x-a.x,b.y-a.y)-Math.PI/2:0;

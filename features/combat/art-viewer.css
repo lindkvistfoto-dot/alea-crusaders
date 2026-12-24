@@ -93,8 +93,9 @@
  #combatPage #combatArtViewer[data-view] .combat-art-viewer-eyebrow,
  #combatPage #combatArtViewer:is([data-view=camera],[data-view=hit]) :is(.combat-art-viewer-caption,.combat-art-viewer-empty,.combat-art-viewer-image,.combat-art-viewer-clear),
  #combatPage #combatArtViewer[data-view=gallery] .combat-camera-label,
- #combatPage #combatArtViewer:not([data-view=hit]) .combat-camera-hit,
- #combatPage #combatArtViewer:not([data-view=camera]) .combat-camera-feed,
+ #combatPage #combatArtViewer[data-view=camera] .combat-camera-no-model,
+ #combatPage #combatArtViewer[data-view=hit] .combat-camera-feed > :not(.combat-camera-no-model,canvas),
+ #combatPage #combatArtViewer[data-view=gallery] .combat-camera-feed,
  #combatPage .combat-camera-feed:has(canvas) > :not(canvas){display:none!important}
  #combatPage .combat-camera-tabs{
   display:flex;flex:1;gap:3px;min-width:0;
@@ -113,16 +114,12 @@
  #combatPage #combatArtViewer:is([data-view=camera],[data-view=hit]) .combat-art-viewer-picture{
   aspect-ratio:4/3;background:radial-gradient(ellipse at 50% 40%,#504237,#1a1817 65%,#0d0a09);
  }
- #combatPage :is(.combat-camera-feed,.combat-camera-hit){
+ #combatPage .combat-camera-feed{
   position:absolute;inset:0;display:grid;place-items:center;color:#dbbf8f;
   font:14px Georgia,serif;
  }
  #combatPage .combat-camera-feed img{position:absolute;width:100%;height:100%;object-fit:cover}
  #combatPage .combat-camera-feed canvas{position:absolute;inset:0}
- #combatPage .combat-camera-hit > :is(.combat-hit-model-stage,.combat-hit-image-switch){
-  height:100%;width:auto;position:absolute;aspect-ratio:2/3;
- }
- #combatPage .combat-camera-hit .combat-hit-model-image{mix-blend-mode:normal}
  #combatPage .combat-camera-label{
   display:block;text-align:center;padding:6px 3px 2px;color:#f3d49d;
   font:700 clamp(13px,1vw,17px)/1.25 Georgia,serif;

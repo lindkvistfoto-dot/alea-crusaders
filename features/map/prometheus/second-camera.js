@@ -8,7 +8,7 @@ const open=options=>import('./pixi-scene.js').then(m=>m.createScene(options));
 
 export function cameraSubjects(items,s,cue){
   const actor=cue?.row?.combatant_id||s.fight.active_actor_id;
-  const target=cue?.row?.target_combatant_id||cue?.victim||s.focus;
+  const target=cue?.row?.target_combatant_id||cue?.victim||items.find(p=>p.id===actor)?.cue?.target||s.focus;
   const find=id=>items.find(p=>p.id===id&&p.shown&&s.cameraVisible(p));
   const a=find(actor),b=find(target);
   if(!a)return [];
@@ -16,26 +16,26 @@ export function cameraSubjects(items,s,cue){
 }
 
 export function secondCamera(create=open,meter){
-  let pending,scene,failed=false,due=0,last,host;
+  let pending,scene,retryAt=0,due=0,last,host,lastView,action;
   function clear(){
     scene?.canvas.remove();
     if(host)host.closest?.('#combatArtViewer')?.resetCameraLabel?.();
     last=null;host=null;due=0;
   }
   function stop(){
-    clear();
+    clear();action=null;
     pending?.abort();pending=null;
-    const old=scene;scene=null;failed=false;
+    const old=scene;scene=null;retryAt=0;
     try{old?.destroy();}catch{}
   }
-  function fail(){stop();failed=true;}
+  function fail(now){stop();retryAt=now+3000;}
   function start(backend){
     const op=pending=new AbortController();
     function lost(){
       if(pending!==op)return;
       stop();
       if(backend==='webgpu')start('webgl');
-      else failed=true;
+      else retryAt=performance.now()+3000;
     }
     create({profile,backend,signal:op.signal,waitForAll:true,lost}).then(value=>{
       if(pending!==op){value.destroy();return;}
@@ -54,28 +54,39 @@ export function secondCamera(create=open,meter){
     }catch{clear();}
   }
   function update(s,items,cue,now,recovering=false){
-    if(failed)return;
+    if(now<retryAt)return;
     try{
       const section=s.root?.querySelector?.('#combatArtViewer');
-      if(section?.dataset?.view!=='camera'||
-         section.dataset.battleId!==String(s.fight.id)){
+      if(!section?.dataset?.view||section.dataset.battleId!==String(s.fight.id)){
+        if(host)clear();
+        return;
+      }
+      // A fresh attack takes precedence once. A manual tab click later in
+      // the same animation must still work.
+      const current=cue?.row?.id||items.find(p=>p.id===s.fight.active_actor_id)?.cue?.rowId;
+      if(current&&current!==action)section.selectView?.('camera');
+      action=current;
+      const view=section.dataset.view;
+      const inspect=view==='hit'&&section.dataset.zone&&section.dataset.victim;
+      if(view!=='camera'&&!inspect){
         if(host)clear();
         return;
       }
       const feed=section.querySelector('.combat-camera-feed');
-      const subjects=cameraSubjects(items,s,cue);
+      const subjects=inspect?items.filter(p=>p.id===inspect&&p.shown&&s.cameraVisible(p)):
+        cameraSubjects(items,s,cue);
       if(!subjects.length||!feed){clear();return;}
       const key=subjects.length===1?String(subjects[0].id):subjects[0].id+'/'+subjects[1].id;
-      if(last!==key||host!==feed){
-        clear();last=key;host=feed;
+      if(last!==key||host!==feed||lastView!==view){
+        clear();last=key;host=feed;lastView=view;
         const names=subjects.map(p=>s.actors.find(a=>a.id===p.id)?.name_snapshot||'Kombatant');
-        section.querySelector('.combat-camera-label').textContent=names.join(' · ');
+        if(!inspect)section.querySelector('.combat-camera-label').textContent=names.join(' · ');
       }
       if(now<due)return;
       // Give the map the first free submission after a stall. Keep the
       // already authorised close-up and never queue a catch-up burst.
       if(recovering&&scene?.canvas.parentNode===feed){meter?.secondYield?.();return;}
-      due=now+1000/(cue||subjects.some(p=>p.moving)?30:15)-1;
+      due=now+1000/(inspect||cue||subjects.some(p=>p.moving||p.active||p.cue)?30:15)-1;
       const w=feed.clientWidth,h=feed.clientHeight;
       if(!w||!h){stop();return;}
       if(!pending)start('webgpu');
@@ -85,8 +96,22 @@ export function secondCamera(create=open,meter){
       // The secondary renderer writes contact/marker data only to its copies.
       const actors=subjects.map(p=>({...p}));
       const [a,b]=actors;
+      // Preserve route, facing and arrival time. Only retime the local stride.
+      if(a.model==='evalin'&&a.data?.walk){
+        const [phase,weight]=a.data.walk;
+        a.data={...a.data,walk:[phase*.62,weight*.62]};
+      }
+      for(const p of actors){
+        if(inspect){
+          p.cameraZone=section.dataset.zone;
+          p.cameraGlow=.35+.13*Math.cos(now*.006);
+        }else if(p.target&&p.hitZone&&p.t>=p.beat&&p.t-p.beat<1.15){
+          p.cameraZone=p.hitZone;
+          p.cameraGlow=.52*(1-(p.t-p.beat)/1.15);
+        }
+      }
       const viewport={clientWidth:w,clientHeight:h,viewBox:{baseVal:{x:0,y:0,width:w,height:h}}};
-      const rect=framing(viewport,actors,profile,b?'duel':'portrait',a.id,b?.id,0,{limit:scene.limit});
+      const rect=framing(viewport,actors,profile,b?'duel':'portrait',a.id,b?.id,0,{limit:scene.limit,fullBody:!!inspect});
       rect.timeOfDay=s.timeOfDay;
       const ready=scene.draw(actors,rect,sample);
       if(ready?.length!==actors.length)return;
@@ -98,7 +123,7 @@ export function secondCamera(create=open,meter){
         scene.canvas.setAttribute('aria-label','Kamera 2 · '+section.querySelector('.combat-camera-label').textContent);
         feed.append(scene.canvas);
       }
-    }catch{fail();}
+    }catch{fail(now);}
   }
   return {update,clear,recheck,stop};
 }

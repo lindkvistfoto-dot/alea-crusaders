@@ -116,7 +116,8 @@ window.combatAttackResultHtml=function(action){
   const full=result.full_damage===true;
   const meta=window.combatOutcomeMeta(outcome);
   const hasHit=!!result.hit_location?.label;
-  return '<div class="combat-attack-result '+transparentHitEscAttr(outcome)+(hasHit?' has-hit-camera':'')+'">'+
+  return '<div class="combat-attack-result '+transparentHitEscAttr(outcome)+(hasHit?' has-hit-camera':'')+'"'+
+    (hasHit?' data-camera-victim="'+transparentHitEscAttr(action.target_combatant_id||'')+'" data-camera-zone="'+transparentHitEscAttr(result.hit_location.key||'')+'"':'')+'">'+
     '<div class="combat-attack-result-main">'+
       '<div class="combat-attack-result-heading outcome-only"><b><i class="combat-result-icon" aria-hidden="true">'+meta.icon+'</i>'+transparentHitEscAttr(meta.label)+'</b></div>'+
       (full?'<div class="combat-full-damage-inline">FULL SKADA</div>':'')+
