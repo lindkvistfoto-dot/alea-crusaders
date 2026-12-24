@@ -247,7 +247,11 @@ async function dbJson(path,options={}){
  const send=()=>authFetch('/rest/v1/'+path,{...options,headers:dbHeaders(options.headers||{})});
  const r=await (window.aleaKandraReads?window.aleaKandraReads(path,options,send):send());
  let text=await r.text(),data;
+ const trace=window.aleaPrometheus?.measurement;
+ trace?.note?.('db');
+ const stage=trace?.stage,start=stage&&performance.now();
  try{data=text?JSON.parse(text):null}catch(error){error.status=r.status;throw error}
+ finally{if(stage)stage('dbParse',start)}
  if(!r.ok)throw Object.assign(new Error((data&&data.message)||('Databasfel '+r.status)),{status:r.status});return data}
 const RULE_REGISTRY_DEFS={
  skills:{label:'Färdigheter',table:'rule_skills',countId:'adminCountSkills',section:'skills',load:()=>loadRuleSkills(),render:()=>renderAdminSkills(),count:()=>ruleSkills.length},

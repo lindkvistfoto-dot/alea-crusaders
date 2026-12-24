@@ -62,6 +62,19 @@ function observation(gap){
     marks.push(stageNames[key]+' '+number(ms)+' ms');
   }
   if(gap.script)marks.push('skript · '+(invokers[gap.scriptName]||gap.scriptName)+' · '+number(gap.script)+' ms');
+  const context={outer:'huvudsidan',local:'stridsvyn'};
+  if(gap.taskOwner||gap.parentTaskOwner)marks.push('lång uppgift i '+context[gap.taskOwner||gap.parentTaskOwner]);
+  if(gap.parentTask&&!gap.task)marks.push('huvudsidan registrerade en lång uppgift · '+number(gap.parentTask)+' ms');
+  if(gap.scriptOwner)marks.push('skriptet kördes i '+context[gap.scriptOwner]);
+  if(gap.parentScript)marks.push('skript '+(gap.parentScriptOwner?'i '+context[gap.parentScriptOwner]:'registrerat av huvudsidan')+' · '+(invokers[gap.parentScriptName]||gap.parentScriptName)+' · '+number(gap.parentScript)+' ms');
+  if(gap.layout)marks.push('från layoutstart till bildslut · '+number(gap.layout)+' ms');
+  if(gap.parentLayout)marks.push('huvudsidan från layoutstart till bildslut · '+number(gap.parentLayout)+' ms');
+  if(gap.pausedScript)marks.push('överlappande skript med synkron paus');
+  if(gap.forcedScript)marks.push('överlappande skript med framtvingad layout');
+  if(gap.db)marks.push(gap.db+' databassvar');
+  if(gap.poll)marks.push('bakgrundskontroll av spelarvyn');
+  if(gap.refresh)marks.push('inläsning av stridsdata startade');
+  if(gap.heapWindow>0)marks.push('JS-minne '+(gap.heapDelta>0?'+':'')+number(gap.heapDelta/1048576,2)+' MiB på '+number(gap.heapWindow)+' ms');
   if(gap.pulses)marks.push('högst '+number(gap.longestPulse)+' ms mellan bildpulser');
   if(gap.queue)marks.push('GPU-kön var upptagen vid '+gap.queue+' ritförsök');
   if(gap.queueMs)marks.push('observerad kötid '+(gap.queueApproximate?'cirka ':'')+number(gap.queueMs)+' ms');
@@ -90,7 +103,12 @@ function showGaps(panel,data){
         'Av dessa låg '+data.withQueue+' i intervall med upptagen grafikkö och '+data.withMap+' i intervall med kartbyte. '+
         'Samma bild kan ingå i båda. Vid gruppbyte med samma måltakt tillkom '+data.transitionMissed+'.'));
     }
+    const major=peaks.filter(g=>g.ms>=1000&&!g.transition);
+    if(major.length)card.append(note('Bland de längsta intervallen var '+major.length+
+      ' minst en sekund inom samma rörelse. Uppskattat bortfall där · '+number(major.reduce((n,g)=>n+(g.missed||0),0),0)+' bilder.'));
     card.append(note(observation(worst)));
+    if(peaks.some(g=>g.heapWindow))card.append(note('JS-minnet är ett grovt stickprov som kan delas med andra sidor. En minskning bevisar inte att minnesstädning orsakade stoppet.'));
+    if(peaks.some(g=>g.parentTask||g.parentScript))card.append(note('Huvudsidan och stridsvyn kan rapportera samma arbete. Tiderna ska inte summeras.'));
   }
   function details(list,title,within,between){
     if(!list.length)return;
@@ -184,6 +202,17 @@ export function showReport(panel,report,stats){
         row.empty+' tomma av '+row.samples+' prov.'));
     }
     card.append(note('Vi söker täckande pixlar vid varje figur före visning. Bortfall betyder ett tomt prov där föregående visade bild hade täckning i samma stilla vy. Figurer kan överlappa. Skärmens slutbild mäts inte.'));
+  }
+  const reasons={room:'rum eller sikt',drop:'fallanimation',roster:'ändrad uppsättning',size:'bildstorlek',
+    model:'modell eller skala',position:'position',equipment:'utrustning'};
+  const changes=Object.entries(report.releases||{}).map(([k,n])=>reasons[k]+' × '+n);
+  if(changes.length)panel.append(note('Släppta 3D-bilder · '+changes.join(' · ')));
+  if(report.camera2){
+    const c=report.camera2,box=section(panel,'Kamera 2 · separat mätning');
+    box.append(note(c.frames+' bilder'+(c.width?' · '+c.width+' × '+c.height+' px':'')+
+      ' · egen kö upptagen '+c.busy+' gånger · lämnade företräde åt kartan '+c.yielded+' gånger.'));
+    if(c.frames)box.append(table([['CPU-arbete',c.cpu],['GPU-tid',c.gpu]]));
+    if(c.frames&&!c.gpu)box.append(note('GPU-prov för Kamera 2 saknas.'));
   }
   const queue=report.queue;
   if(queue?.count)panel.append(note('Observerad kötid · '+queue.count+' avslutade väntetider · totalt '+

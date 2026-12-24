@@ -13,8 +13,19 @@ export function framing(map,items,profile,mode,focus,opponent,rotation=0,output)
   const r=items[0].r;
   const scale=Math.min(cw/box.width,ch/box.height);
   const a=items.find(p=>p.id===focus)||items.find(p=>p.model==='astrid')||items[0];
-  const rivals=items.filter(p=>p!==a&&['guard','grave'].includes(p.model)!==['guard','grave'].includes(a.model));
-  const b=items.find(p=>p.id===(opponent??a.partnerId)&&p!==a)||rivals.sort((l,h)=>distance(a,l)-distance(a,h))[0];
+  // Prefer an assigned partner. Otherwise pick the nearest rival in one
+  // pass, keeping source order for ties without sorting a per-frame array.
+  const partner=opponent??a.partnerId;
+  let b=items.find(p=>p.id===partner&&p!==a);
+  if(!b){
+    const enemy=a.model==='guard'||a.model==='grave';
+    let best=Infinity;
+    for(const p of items){
+      if(p===a||(p.model==='guard'||p.model==='grave')===enemy)continue;
+      const d=(a.x-p.x)**2+(a.y-p.y)**2;
+      if(d<best){best=d;b=p;}
+    }
+  }
   const ortho=mode==='map',face=mode==='portrait',near=face||mode==='duel';
   let cx=box.x+box.width/2,cy=box.y+box.height/2,mid=.65;
   // Orbit the viewBox centre. The floor homography, markers and inverse

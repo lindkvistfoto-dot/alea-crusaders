@@ -380,3 +380,18 @@ it('revalidates cached token selectors and rediscovers a pose after an in-place 
   expect(hero.style.opacity).toBe('0');
   board.stop();
 });
+
+it('retains the authorised subset on reinforcement and clears it when a previously shown actor leaves',async()=>{
+  const {s,b,board,frame,map,scene,replace,visuals,meter}=fixture();
+  meter.release=vi.fn();
+  scene.draw.mockImplementationOnce(items=>items.filter(p=>p.id==='a'));board.sync(s);await flush();frame();
+  replace();board.sync(s);
+  expect(map.children[0].children).toContain(scene.canvas);
+  expect(visuals.a.style.opacity).toBe('0');
+  expect(visuals.b.style.opacity).toBe('.85');
+  frame(30);expect(visuals.b.style.opacity).toBe('0');
+  s.actors.pop();replace();board.sync(s);
+  expect(meter.release).toHaveBeenCalledWith('roster');
+  expect(visuals.a.style.opacity).toBe('.85');
+  board.stop();
+});
