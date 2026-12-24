@@ -124,6 +124,7 @@ export function descent(map,to,u,v,r,victim,effects){
   wave.dataset.hexImpact='';wave.setAttribute('fill','none');
   wave.setAttribute('stroke','#d89b53');wave.setAttribute('stroke-linejoin','round');
   const art=to.querySelector('image.combat-defeated-art');
+  const arcane=art?.hasAttribute?.('data-arcane-coin');
   const previous=art?.getAttribute('id');
   if(art){
     const ref=svg('use');
@@ -141,10 +142,13 @@ export function descent(map,to,u,v,r,victim,effects){
   shadow.setAttribute('fill','#080504');
   disc.dataset.prometheusCoin='1';
   to.parentNode.insertBefore(wave,to);
-  map.append(shadow,disc);
+  // Keep the falling copy inside the same discovery mask as the token.
+  // Its own transform uses map coordinates, not the marker projection.
+  const clip=to.closest?.('g[clip-path="url(#encounter-discovery)"]');
+  (clip||map).append(shadow,disc);
   let flyingPose;
   function position(t){
-    const p=coinPose(t);
+    const p=coinPose(t,arcane===true);
     flyingPose=t<IMPACT?p:null;
     to.style.opacity=t>=IMPACT?'1':'0';
     if(!p)return;

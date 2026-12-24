@@ -6550,7 +6550,7 @@ function combatMapTokenHtml({c,isPlanning,cell,footprint,points},g,gm,indicator,
   const targetTitle=attack?' · möjligt mål · '+attack.distance+' hex':'';
   let visual='';
   if(defeated){
-   visual=c.side==='enemies'?combatDefeatedMarker(cell,g.size,selected):
+   visual=c.side==='enemies'||combatDefeatedImage?combatDefeatedMarker(cell,g.size,selected):
     '<circle class="combat-token defeated'+selected+'" cx="'+cell.x+'" cy="'+cell.y+'" r="'+(g.size*.48)+'"></circle>'+
     '<text class="combat-token-skull" x="'+cell.x+'" y="'+cell.y+'">☠</text>'
   }else{
@@ -6697,48 +6697,79 @@ function combatToggleIndicatorHelp(event){
  node.setAttribute('aria-expanded',String(!open&&event.key!=='Escape'))
 }
 const COMBAT_DEFEATED_ART_KEY='arcane-combat-defeated-bronze-shield-v1';
-let combatDefeatedArtUrl='',combatDefeatedArtPending=false,combatDefeatedArtRetryAt=0;
-function combatDefeatedArtStorageUrl(base,row){
- if(!base||row?.asset_key!==COMBAT_DEFEATED_ART_KEY)return '';
- const prefix='hermes/system-asset/'+COMBAT_DEFEATED_ART_KEY+'/';
+const COMBAT_DEFEATED_COIN_KEY='arcane-nedkampad-skull-coin-v1';
+let combatDefeatedArtUrl='',combatDefeatedImage=null,combatDefeatedLoad;
+function combatDefeatedArtStorageUrl(base,row,key=COMBAT_DEFEATED_ART_KEY){
+ if(!base||row?.asset_key!==key)return '';
+ const prefix='hermes/system-asset/'+key+'/';
  const path=typeof row.asset_path==='string'?row.asset_path:'';
  return path.startsWith(prefix)&&/^[a-f0-9]{64}\.webp$/.test(path.slice(prefix.length))
   ?base+'/storage/v1/object/public/alea-hermes-public/'+path:''
 }
+function combatReadDefeatedArt(url,coin){
+ return new Promise(resolve=>{
+  const icon=new Image();
+  const finish=value=>{clearTimeout(timeout);icon.onload=icon.onerror=null;resolve(value)};
+  const timeout=setTimeout(()=>finish(null),5000);
+  if(coin)icon.crossOrigin='anonymous';
+  icon.onerror=()=>finish(null);
+  icon.onload=async()=>{
+   try{
+    if(coin)await icon.decode?.();
+    finish(icon.naturalWidth>0?icon:null);
+   }catch{finish(null)}
+  };
+  icon.src=url;
+ })
+}
 function combatLoadDefeatedArt(){
- if(combatDefeatedArtUrl||combatDefeatedArtPending||Date.now()<combatDefeatedArtRetryAt||
-    typeof SUPABASE_URL!=='string'||typeof dbJson!=='function'||typeof Image!=='function')return;
- combatDefeatedArtPending=true;
- Promise.resolve().then(()=>dbJson('arcane_system_assets?select=asset_key,asset_path&asset_key=eq.'+encodeURIComponent(COMBAT_DEFEATED_ART_KEY))).then(rows=>{
-  const url=combatDefeatedArtStorageUrl(SUPABASE_URL,Array.isArray(rows)?rows[0]:null);
-  if(!url)return;
-  return new Promise((resolve,reject)=>{
-   const icon=new Image();
-   const timeout=setTimeout(()=>reject(Error('Tidsgräns för stridsikonen')),5000);
-   icon.onload=()=>{clearTimeout(timeout);resolve(icon.naturalWidth>0?url:'')};
-   icon.onerror=()=>{clearTimeout(timeout);reject(Error('Stridsikonen kunde inte läsas'))};
-   icon.src=url;
-  });
- }).then(url=>{
-  if(!url)return;
-  combatDefeatedArtUrl=url;
-  if(activeCombat&&combatants.some(c=>c.status==='dead'&&combatIndicatorActorVisible(c,combatCanManage())))renderCombat();
+ if(typeof SUPABASE_URL!=='string'||typeof dbJson!=='function'||typeof Image!=='function')return;
+ const art=globalThis.ALEA_SUPABASE_CONFIG?.name==='development'?globalThis.aleaPrometheus?.coinArt:null;
+ if(!combatDefeatedLoad||combatDefeatedLoad.art!==art){
+  combatDefeatedArtUrl='';combatDefeatedImage=null;
+  combatDefeatedLoad={art,pending:false,retryAt:0};
+ }
+ const load=combatDefeatedLoad;
+ if(combatDefeatedArtUrl||load.pending||Date.now()<load.retryAt)return;
+ load.pending=true;
+ // Resolve both approved keys in the same lookup. A missing or unreadable
+ // coin must still leave the original shield and SVG fallbacks available.
+ const keys=art?[COMBAT_DEFEATED_COIN_KEY,COMBAT_DEFEATED_ART_KEY]:[COMBAT_DEFEATED_ART_KEY];
+ const filter=art?'in.('+keys.join(',')+')':'eq.'+COMBAT_DEFEATED_ART_KEY;
+ Promise.resolve().then(()=>dbJson('arcane_system_assets?select=asset_key,asset_path&asset_key='+filter)).then(async rows=>{
+  if(!Array.isArray(rows))return;
+  for(const key of keys){
+   const url=combatDefeatedArtStorageUrl(SUPABASE_URL,rows.find(r=>r?.asset_key===key),key);
+   if(!url)continue;
+   const coin=key===COMBAT_DEFEATED_COIN_KEY;
+   const image=await combatReadDefeatedArt(url,coin);
+   if(load!==combatDefeatedLoad)return;
+   if(!image)continue;
+   combatDefeatedArtUrl=url;
+   combatDefeatedImage=coin?image:null;
+   if(activeCombat&&combatants.some(c=>c.status==='dead'&&combatIndicatorActorVisible(c,combatCanManage())))renderCombat();
+   return;
+  }
  }).catch(()=>{}).finally(()=>{
-  combatDefeatedArtPending=false;
-  combatDefeatedArtRetryAt=Date.now()+30000;
+  load.pending=false;
+  load.retryAt=Date.now()+30000;
  });
 }
 function combatDefeatedInitiativeHtml(){
- const image=combatDefeatedArtUrl?'<img class="combat-row-defeated-icon" src="'+escAttr(combatDefeatedArtUrl)+'" alt="">':
+ const attrs=combatDefeatedImage?' data-arcane-coin="" crossorigin="anonymous"':'';
+ const image=combatDefeatedArtUrl?'<img class="combat-row-defeated-icon"'+attrs+' src="'+escAttr(combatDefeatedArtUrl)+'" alt="">':
   '<span class="combat-row-defeated-fallback" aria-hidden="true">☠</span>';
  return '<div class="combat-row-init combat-row-init-defeated" role="img" aria-label="Nedkämpad" title="Nedkämpad">'+image+'</div>'
 }
 
 function combatDefeatedMarker(cell,size,selected){
  if(combatDefeatedArtUrl){
-  const half=size*.52;
+  const art=combatDefeatedImage&&combatDefeatedLoad.art;
+  const width=size*(art?art.width:1.04);
+  const x=cell.x+width*((art?.x||0)-.5),y=cell.y+width*((art?.y||0)-.5);
+  const attrs=art?' data-arcane-coin="" crossorigin="anonymous"':'';
   const ring='<circle class="combat-token defeated combat-defeated-hit'+selected+'" cx="'+cell.x+'" cy="'+cell.y+'" r="'+(size*.52)+'"></circle>';
-  return ring+'<image class="combat-defeated-art" href="'+escAttr(combatDefeatedArtUrl)+'" x="'+(cell.x-half)+'" y="'+(cell.y-half)+'" width="'+(half*2)+'" height="'+(half*2)+'" preserveAspectRatio="xMidYMid meet"><title>Nedkämpad</title></image>'
+  return ring+'<image class="combat-defeated-art"'+attrs+' href="'+escAttr(combatDefeatedArtUrl)+'" x="'+x+'" y="'+y+'" width="'+width+'" height="'+width+'" preserveAspectRatio="xMidYMid meet"><title>Nedkämpad</title></image>'
  }
  return '<circle class="combat-token defeated'+selected+'" cx="'+cell.x+'" cy="'+cell.y+'" r="'+(size*.48)+'"></circle>'+
   '<g class="combat-defeated-marker" transform="translate('+cell.x+' '+cell.y+') scale('+(size/42)+')" pointer-events="none">'+
@@ -9283,7 +9314,7 @@ function renderCombat(){
   renderCombatGmControls();return;
  }
  const gm=combatCanManage();
- if(combatants.some(c=>c.status==='dead'&&combatIndicatorActorVisible(c,gm)))combatLoadDefeatedArt();
+ if(globalThis.aleaPrometheus?.coinArt||combatants.some(c=>c.status==='dead'&&combatIndicatorActorVisible(c,gm)))combatLoadDefeatedArt();
  // This synchronous work happens outside Pixi's animation callback.
  const recordBoard=globalThis.aleaPrometheus?.measurement?.board;
  const stage=globalThis.aleaPrometheus?.measurement?.stage;

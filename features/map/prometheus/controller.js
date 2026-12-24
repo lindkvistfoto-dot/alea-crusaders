@@ -1,7 +1,8 @@
+import {warmBronze,bronzeImpact} from './bronze-sound.js';
 import {toll} from './toll.js';
 import {hexLevel} from '../hex-presentation.js';
 import {impactClock} from './impact-clock.js';
-import {pixiBoard} from './pixi-board.js';
+import {pixiBoard,visibleDefeat} from './pixi-board.js';
 import {magicStage} from './magic-stage.js';
 import {standby,idlePair} from './standby.js';
 import {RETURN,SPEED} from './life.js';
@@ -92,8 +93,15 @@ export function prometheus({view:readView,canRefresh,kitsFor,loadout=(actor,...a
   const board=pixiBoard({view,mode,loadout,kitsFor,magic,clock,meter,onFallback,
     resume:safe(()=>{confirmed();magic.sync();}),
     effects:{level:()=>decoration,get glow(){return view()?.glow;}},
-    land(){try{audio()?.playLocalEvent?.(bell??=toll());}catch{}}
+    land
   });
+  const desktopCoin=()=>globalThis.aleaPrometheus?.coinArt;
+  function land(){
+    try{
+      const samples=desktopCoin()?bronzeImpact():(bell??=toll());
+      if(samples)audio()?.playLocalEvent?.(samples);
+    }catch{}
+  }
   function restPair(s,carry){
     if(!playing&&board.sync(s)){
       watch();
@@ -158,7 +166,7 @@ export function prometheus({view:readView,canRefresh,kitsFor,loadout=(actor,...a
     if(t>=(p.incoming||p.kind==='parry'||p.kind==='down'?1.30:1.343))clock.contact(p.contact);
     if(p.kind==='down'&&t>=IMPACT&&!p.landed){
       p.landed=true;
-      try{if(bell)audio()?.playLocalEvent?.(bell);}catch{}
+      land();
     }
   }
   function cancel(){
@@ -197,7 +205,7 @@ export function prometheus({view:readView,canRefresh,kitsFor,loadout=(actor,...a
     quality=adaptiveQuality(preference);magicLevel=2;syncHex();
     onFallback?.(null);
     // Seed a fresh observer, so switching on cannot replay an old attack.
-    if(!quality.flat){confirmed();magic.sync(true);}
+    if(!quality.flat)confirmBoard();
   }
   function safe(fn){
     return (...args)=>{try{return fn(...args);}catch{fail();return false;}};
@@ -210,6 +218,7 @@ export function prometheus({view:readView,canRefresh,kitsFor,loadout=(actor,...a
     if(watchers&&!watchers.signal.aborted)return;
     // Use the ordinary cached marker loader ahead of the first defeat.
     globalThis.combatLoadDefeatedArt?.();
+    if(desktopCoin())warmBronze();
     unlockEvents=new AbortController();
     for(const event of ['pointerup','keydown']){
       globalThis.addEventListener?.(event,arm,{passive:true,signal:unlockEvents.signal});
@@ -311,7 +320,7 @@ export function prometheus({view:readView,canRefresh,kitsFor,loadout=(actor,...a
       r.result?.resolution_id===playing.resolution&&r.result.weapon_key===playing.weapon);
     const current=row&&resolvedPair(row,state.actors,state.actions);
     return current?.cells===playing.cells&&current.kind===playing.kind&&
-      current.defense===playing.defense&&current.incoming===playing.incoming&&
+      current.defense===playing.defense&&current.incoming===playing.incoming&&visibleDefeat(state,current)&&
       playing.layer?.map.isConnected&&playing.layer.from.isConnected&&playing.layer.to.isConnected;
   }
   function rebind(){
@@ -439,6 +448,7 @@ export function prometheus({view:readView,canRefresh,kitsFor,loadout=(actor,...a
       if(!board.attack(s,cue,kit))return rebind();
       return;
     }
+    if(!visibleDefeat(s,cue))return rebind();
     board.hide();
     restoreSeals(s);
     if(cue.kind==='down')seals.set(cue.victim,{});
@@ -456,6 +466,14 @@ export function prometheus({view:readView,canRefresh,kitsFor,loadout=(actor,...a
       attacker:cue.row.combatant_id,weapon:cue.row.result.weapon_key};
     rebind();
     if(playing)request=requestAnimationFrame(tick);
+  }
+  function confirmBoard(){
+    confirmed();
+    if(quality.flat)return;
+    magic.sync(true);
+    // Let a complete duel claim its victim first. Other attacks may now
+    // supply the contact time for a guard's fall on the same board clock.
+    if(board.active)board.fall(view());
   }
   function handles(a,b,weapon,action,mode='melee'){
     if(quality.flat)return false;
@@ -510,7 +528,7 @@ export function prometheus({view:readView,canRefresh,kitsFor,loadout=(actor,...a
       get note(){return meter.token?meter.sceneNote:null;},
       get stage(){return meter.token?meter.stage:null;},
       get board(){return meter.token?meter.board:null;}},
-    confirmed:safe(()=>{confirmed();if(!quality.flat)magic.sync(true);}),
+    confirmed:safe(confirmBoard),
     redraw:safe(()=>{
       const start=meter.token&&performance.now();
       if(!quality.flat)magic.sync();

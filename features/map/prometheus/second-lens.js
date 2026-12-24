@@ -1,5 +1,7 @@
 // Camera 2 owns its lens, never the pose or the clock. Positions are in
 // board units, heights in hex radii and contact times in rig units.
+import {DROP,IMPACT,END} from './coin.js';
+
 export const subjectHeights={evalin:1.22,astrid:1.95,guard:1.95,lyra:1.95,grave:3.3,fire:3.1};
 const height=p=>(subjectHeights[p.model]||1.95)*(p.scale||1);
 const smooth=t=>t<=0?0:t>=1?1:t*t*(3-2*t);
@@ -14,7 +16,10 @@ export function secondLens(){
   function frame(rect,actors,cue,now,inspect,reduced){
     const [a,b]=actors;
     const cam=rect.cam;
-    const {cw,ch,r,D}=cam;
+    const {cw,ch,r}=cam;
+    const target=b?.target?b:a.target?a:null;
+    const time=target?.t??cue?.t;
+    const down=!inspect&&!reduced&&target?.kind==='down'&&Number.isFinite(time);
     const elapsed=now-last;
     const cut=subject!==a.id||partner!==b?.id||!(elapsed>=0&&elapsed<350);
     subject=a.id;partner=b?.id;last=now;
@@ -24,17 +29,15 @@ export function secondLens(){
       // shield offsets belong to the models, not the camera track.
       const distance=Math.hypot(b.x-a.x,b.y-a.y)/r;
       const top=Math.max(height(a)+(a.lift||0),height(b)+(b.lift||0));
-      const target=b.target?b:a.target?a:null;
-      const t=(target?.t??cue?.t)-(target?.beat??cue?.beat);
+      const t=time-(target?.beat??cue?.beat);
       let push=0,fall=0,bias=0;
       if(!reduced&&t>=0){
         // Wait for the authored beat. A parry favours the space between
         // both weapons. Stay on a knockout longer as the defender falls.
         if(target?.kind==='parry')push=smooth(t/.18)*(1-smooth((t-.23)/.55))*.7;
         if(target?.kind==='hit'||target?.kind==='down'){
-          const down=target.kind==='down';
           push=smooth(t/.29)*(1-smooth((t-.43)/.75));
-          if(down)fall=smooth((t-.3)/1.1)*(1-smooth((t-1.85)/.78));
+          if(down)fall=smooth((t-.3)/1.1);
           bias=(target===b?1:-1)*Math.min(.065,.13/Math.max(1,distance))*(push+fall);
         }
       }
@@ -51,7 +54,7 @@ export function secondLens(){
       wide=1;
     }else{
       const moving=a.travel||a.cue?.travel||a.data?.walk||a.moving&&a.visual?.dataset?.icarus!=='air';
-      const goal=inspect||moving||a.active?1:0;
+      const goal=inspect||moving||a.active||down?1:0;
       // Track the actual board position, smoothing only the angle and
       // lens. A hex corner must not introduce a second movement path.
       if(cut||reduced||inspect)wide=goal;
@@ -60,7 +63,7 @@ export function secondLens(){
       cam.face=full===0;
       const lift=a.lift||0;
       const mid=a.model==='fire'?top*.56+lift:cam.mid;
-      const portrait=a.model==='fire'?top*.71:ch*D/cam.F*1.17;
+      const portrait=a.model==='fire'?top*.71:ch*cam.D/cam.F*1.17;
       cam.mid=mix(mid,top*.5+lift,full);
       span=mix(portrait,Math.max(top*1.31,2.4*ch/cw),full);
       heading=(a.angle||0)+(inspect ? .19 : .29+.37*full);
@@ -73,11 +76,30 @@ export function secondLens(){
       const limit=.0045*elapsed;
       yaw+=Math.max(-limit,Math.min(limit,turn));
     }
-    const pitch=Math.atan((.5-horizon)*span/D);
-    cam.tx=Math.sin(yaw);cam.tz=Math.cos(yaw);
+    let pitch=Math.atan((.5-horizon)*span/cam.D);
+    let shotYaw=yaw;
+    if(down&&rect.coin&&time>=DROP){
+      // ARCACE CINEMA. Cut on the first frame of the drop, after the
+      // guard has fallen. Never race across a ranged duel to get there.
+      // Keep the attacker on the same side of the screen and arc inward
+      // as the disc descends. Only the rig clock advances the shot.
+      const flight=IMPACT-DROP;
+      const arc=smooth((time-DROP)/flight);
+      const descend=smooth((time-DROP-.18*flight)/(.82*flight));
+      const settle=smooth((time-IMPACT)/(END-IMPACT));
+      const landing=Math.max(2.1,2.1*ch/cw)+.65*(1-settle);
+      const axis=b?Math.atan2(cam.tx,cam.tz):heading;
+      shotYaw=axis+(target===a?-1:1)*(.51-.28*arc);
+      cam.cx=target.x;cam.cy=target.y;
+      cam.mid=1.93*(1-descend**1.5);
+      cam.D=9-1.2*arc-1.3*settle;
+      pitch=.27+.66*descend;
+      span=mix(4.8,landing,descend);
+    }
+    cam.tx=Math.sin(shotYaw);cam.tz=Math.cos(shotYaw);
     cam.s=Math.sin(pitch);cam.c=Math.cos(pitch);
-    cam.F=D*ch/span;
-    cam.fov=360/Math.PI*Math.atan(span/(2*D));
+    cam.F=cam.D*ch/span;
+    cam.fov=360/Math.PI*Math.atan(span/(2*cam.D));
     // Keep projection, floor and particle origins on the same lens.
     cam.px+=(cam.cx-rect.cx)*cam.k/r;cam.py+=(cam.cy-rect.cy)*cam.k/r;
     rect.cx=cam.cx;rect.cy=cam.cy;
