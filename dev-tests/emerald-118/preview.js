@@ -1,4 +1,5 @@
 import template from './studio.html?raw';
+import {rotationPlayer} from './rotation.js';
 
 export function studio({sides,version,cover,movie,stones,loadModel}){
   document.body.insertAdjacentHTML('afterbegin',template);
@@ -7,6 +8,7 @@ export function studio({sides,version,cover,movie,stones,loadModel}){
   const still=byId('still'),live=byId('live'),controls=byId('controls');
   const side=byId('side'),status=byId('status'),credit=byId('credit');
   const spin=byId('spin'),film=byId('film');
+  const player=rotationPlayer(film);
   const activeDie=document.querySelector('[data-die="'+sides+'"]');
   const title=document.querySelector('h1');
   let stone,media,description,viewer,attempt=0;
@@ -23,7 +25,7 @@ export function studio({sides,version,cover,movie,stones,loadModel}){
   }
 
   function show3D(active,moving=false){
-    if(!moving)film.pause();
+    if(!moving)player.pause();
     film.hidden=!moving;
     spin.setAttribute('aria-pressed',String(moving));
     live.setAttribute('aria-pressed',String(active));
@@ -44,21 +46,10 @@ export function studio({sides,version,cover,movie,stones,loadModel}){
     viewer=null;
   }
 
-  // The three T10 turntables share a camera path and duration. Keep the
-  // angle for side-by-side inspection, even if a paused film is swapped.
-  let movieTime=0;
   function showMovie(play){
     full.href=media.movie;
-    if(film.getAttribute('src')!==media.movie){
-      if(stones)film.poster=media.cover;
-      if(film.readyState>0)movieTime=film.currentTime;
-      film.onloadedmetadata=()=>{
-        if(movieTime>0 && movieTime<film.duration)film.currentTime=movieTime;
-      };
-      film.preload='auto';
-      film.src=media.movie;
-    }
-    if(play)void film.play().catch(()=>{});
+    if(stones)film.poster=media.cover;
+    void player.show(media.movie,play,!!stones);
   }
   function rotation(message='Ett varv på åtta sekunder. Pausa för att granska en sida.'){
     close(message,true);
@@ -86,7 +77,7 @@ export function studio({sides,version,cover,movie,stones,loadModel}){
     if(viewer){
       try{viewer.setStone(stone)}catch{unavailable()}
     }else if(!film.hidden){
-      showMovie(!film.paused);
+      showMovie();
     }else{
       showPhoto();
       if(!live.disabled)status.textContent=description;
@@ -172,5 +163,5 @@ export function studio({sides,version,cover,movie,stones,loadModel}){
   byId('roll').onclick=()=>roll(Math.floor(Math.random()*sides)+1);
   side.onchange=()=>roll(Number(side.value));
   host.addEventListener('webglcontextlost',unavailable,true);
-  window.addEventListener('pagehide',()=>close());
+  window.addEventListener('pagehide',()=>{close();player.dispose()});
 }

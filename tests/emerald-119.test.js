@@ -5,6 +5,7 @@ import {expect,it,vi} from 'vitest';
 import {initiativeEntries} from '../features/map/arcane-initiative.js';
 import {emerald,facePose,readStone} from '../dev-tests/emerald-118/view.js';
 import {jewelMaterial} from '../dev-tests/emerald-118/material.js';
+import {rotationPlayer} from '../dev-tests/emerald-118/rotation.js';
 import faces from '../dev-tests/emerald-119/faces.json';
 
 const glb=readFileSync(new URL('../dev-tests/emerald-119/emerald.glb',import.meta.url));
@@ -12,6 +13,40 @@ const parts=readStone(Uint8Array.from(glb).buffer);
 const axes=faces.map(f=>new Vector3(...f.normal));
 const up=faces.map(f=>new Vector3(...f.up));
 const right=up.map((u,i)=>u.clone().cross(axes[i]));
+
+it('preserves a paused frame without range support and ignores stale downloads',async()=>{
+  const film={
+    paused:true,readyState:0,duration:8,currentTime:0,
+    set src(url){this.url=url;this.currentTime=0;this.readyState=1;this.onloadedmetadata()},
+    async play(){this.paused=false},pause(){this.paused=true},
+    removeAttribute:vi.fn(),load:vi.fn()
+  };
+  const player=rotationPlayer(film);
+  let finish;
+  const response=name=>({ok:true,blob:async()=>name});
+  vi.stubGlobal('fetch',vi.fn(name=>name==='green'
+    ?new Promise(resolve=>{finish=()=>resolve(response(name))}):response(name)));
+  vi.spyOn(URL,'createObjectURL').mockImplementation(name=>'blob:'+name);
+  vi.spyOn(URL,'revokeObjectURL').mockImplementation(()=>{});
+  try{
+    await player.show('blue',true,true);
+    film.currentTime=2.875;
+    film.pause();
+    const loading=player.show('green',undefined,true);
+    await player.show('red',undefined,true);
+    finish();
+    await loading;
+    expect(film.url).toBe('blob:red');
+    expect(film.paused).toBe(true);
+    expect(film.currentTime).toBe(2.875);
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:blue');
+    await player.show('red',true,true);
+    expect(film.paused).toBe(false);
+    expect(fetch).toHaveBeenCalledTimes(3);
+    player.dispose();
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:red');
+  }finally{vi.unstubAllGlobals();vi.restoreAllMocks()}
+});
 
 it('can show each recorded initiative die upright, with 10 in full and opposite faces adding to 11',()=>{
   const fight={status:'active',round_number:1,phase:'movement',active_actor_id:'1'};
