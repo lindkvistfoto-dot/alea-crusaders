@@ -4,14 +4,26 @@ import gem from '../../../../features/material/arcane-morphing-assets/v01/center
 import sigil from '../../../../features/character/assets/alea-arcane-sigil.svg?url';
 
 const pic={},TAU=2*Math.PI;
-let gpu,loading;
+let gpu,loading,warmed;
 function release(){
   gpu?.dispose();
-  gpu=null;
+  gpu=loading=warmed=null;
 }
 export function prepareReplay(){
   if(!gpu&&!loading)prepare(false);
-  return loading;
+  return loading?.then(()=>{
+    // Compile the actual replay material before the first public roll.
+    // Never take a canvas away from initiative or another active replay.
+    if(!gpu||gpu===warmed||gpu.canvas.parentElement||gpu.lost())return;
+    warmed=gpu;
+    const host=document.createElement('div');
+    const sample=[{type:'d20',value:1,base:'#24543d'}];
+    try{
+      gpu.attach(host,sample,160,160);
+      gpu.replay(sample,245,false);
+    }catch{ /* The real roll still gets its own attempt. */ }
+    finally{if(gpu.canvas.parentElement===host)gpu.canvas.remove();}
+  });
 }
 export function prepare(still){
   for(const [key,src] of Object.entries({plate,line:lineArt,gem,sigil})){
