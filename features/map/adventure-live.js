@@ -2,11 +2,14 @@ import {directChannel,cueGate} from './adventure-direct.js';
 import {createMapRealtime} from './realtime.js';
 import {figureTravel,landFigure} from './living-hex.js';
 
+// The public route can trail a replacement board by a delayed read.
+// Only hold a previously visible origin and release immediately on a match.
+const arrivalMs=900;
 const same=(a,b)=>a&&b&&a[0]===b[0]&&a[1]===b[1];
 
 // Keep the animation on the same timeline when the authoritative board
 // replaces its SVG halfway through a move. Never interpolate a missing leg.
-export function liveTravel({now=()=>performance.now(),reduced=()=>false,motion,alignToCue=false,recoverArrival=false,steady=recoverArrival,onTravel}){
+export function liveTravel({now=()=>performance.now(),reduced=()=>false,motion,alignToCue=false,recoverArrival=false,steady=recoverArrival,onStart,onTravel}){
   const tracks=new Map(),arrivals=new Map();
   let round;
   let anchors=new Map(),grid;
@@ -63,7 +66,7 @@ export function liveTravel({now=()=>performance.now(),reduced=()=>false,motion,a
     // reconcile a displacement we actually saw, with the exact source,
     // destination and supplied route. Never reconstruct a path on join.
     const late=!replay&&!t&&arrival&&same(arrival.from,cells[0])&&
-      same(base.cell,cells.at(-1))&&now()-arrival.at<(arrival.hold?350:125);
+      same(base.cell,cells.at(-1))&&now()-arrival.at<(arrival.hold?arrivalMs:125);
     if(late)replay=true;
     if(replay){
       // Only a local, committed path may start on a board that already
@@ -85,7 +88,7 @@ export function liveTravel({now=()=>performance.now(),reduced=()=>false,motion,a
     for(const cell of cells.slice(1)){
       t.cells.push(cell);t.duration+=step;t.times.push(t.duration);
     }
-    paint(id);return true;
+    paint(id);onStart?.();return true;
   }
   return {
     render(rows,geometry,nextRound){
@@ -108,9 +111,9 @@ export function liveTravel({now=()=>performance.now(),reduced=()=>false,motion,a
               const [q,r]=arrival.from,[x,y]=row.cell;
               const delta=[grid.xPitch*(q-x+(r-y)/2),grid.rowPitch*(r-y)];
               const transform='translate('+delta[0]+'px,'+delta[1]+'px)';
-              const hold=row.token.animate([{transform},{transform}],{duration:350,fill:'both'});
+              const hold=row.token.animate([{transform},{transform}],{duration:arrivalMs,fill:'both'});
               hold.currentTime=at-arrival.at;
-              const detach=onTravel(row.id,arrival.at,350,[delta,delta],row.token,[0,350],false);
+              const detach=onTravel(row.id,arrival.at,arrivalMs,[delta,delta],row.token,[0,arrivalMs],false);
               arrival.hold=hold;
               arrival.release=()=>{hold.cancel();if(typeof detach==='function')detach();};
               hold.finished.then(()=>{

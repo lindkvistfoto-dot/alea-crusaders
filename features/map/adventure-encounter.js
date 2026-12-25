@@ -27,6 +27,7 @@ import {rollBoards,rollTrial,sharedRoll} from './kandra-roll.js';
 import {tempoTrial} from './kandra-tempo.js';
 import {gmStepViewer,readGmStepBoard,boardChanged,revisionSelect,stepTrial,routeTrial,nearbyEdges,nearbyPreview} from './kandra-step.js';
 import {installOpening} from './open-spell.js';
+import {rehearsalMeter,rehearsalRoom} from './encounter-rehearsal.js';
 import {frameReports,healthMonitor,mergeIndicators} from './encounter-health.js';
 import {installPlayerTurns} from './adventure-player-turns.js';
 import {frameTrace} from './adventure-direct.js';
@@ -653,10 +654,12 @@ export async function enterEmbeddedEncounter(){
   // encounters can overlap the existing viewer-filtered reads instead.
   const responsive=window.ALEA_SUPABASE_CONFIG?.name==='development'&&!fastSignals&&!serverStep;
   const cinema=responsive?cinemaFeed():null;
+  const rehearsal=responsive?rehearsalMeter():null;
+  const room116=rehearsal&&context.gm?rehearsalRoom():null;
   if(context.livingHex)setHexLevel(document.documentElement,context.hexLevel);
   if(responsive){
     let cameraBlocked=false;
-    window.aleaPrometheus=prometheus({
+    window.aleaPrometheus=prometheus({rehearsal,
       mode:context.figureMode,onHexQuality:level=>{
         setHexLevel(document.documentElement,level);context.hexQuality?.(level);
       },onFallback:reason=>{
@@ -754,7 +757,7 @@ export async function enterEmbeddedEncounter(){
   // The host already owns the campaign map and gathering subscriptions.
   if(serverStep)window.aleaStepFrame=true;
   const travel=liveTravel({reduced,motion:()=>context.motion,alignToCue:serverStep,steady:responsive,
-    recoverArrival:responsive&&!context.gm,
+    recoverArrival:responsive&&!context.gm,onStart:rehearsal?.move,
     onTravel:responsive?(...args)=>window.aleaPrometheus?.travel(...args):null});
   // A passage never sends a shared track. Only the player who submitted
   // this path can replay it, once, after the server confirms the endpoint.
@@ -774,6 +777,11 @@ export async function enterEmbeddedEncounter(){
     controls.style.cssText='position:fixed;right:12px;bottom:48px;z-index:1190';
     document.getElementById('combatPage').append(controls);
     endPlayerMeter=measurementButton(controls,()=>window.aleaPrometheus);
+    const notice=document.createElement('small');
+    notice.style.cssText='display:block;color:#ffedc5;background:#18150f;padding:2px 6px';
+    notice.textContent='DEV · Mätvärden till SL';
+    notice.title='Bildflyt, avbrott, svarstider och antal visade händelser delas automatiskt under striden.';
+    controls.append(notice);
   }
   if(responsive&&!reduced())void import('../../src/features/dice/initiative/scene.js')
     .then(scene=>scene.prepareReplay()).catch(()=>{});
@@ -781,7 +789,12 @@ export async function enterEmbeddedEncounter(){
     cinema?(event,card)=>{
       if(event?.data.stage==='result'&&Number.isFinite(event.queuedAt))
         window.aleaPrometheus?.measurement?.stage?.('diceDisplay',event.queuedAt);
-      event?.onPresent?.(card);
+      event?.onPresent?.(card,event.queuedPresentation);
+      if(event&&!event.local&&event.data.stage==='result'){
+        requestAnimationFrame(()=>requestAnimationFrame(()=>{
+          if(card?.isConnected&&card.getClientRects().length&&context.presented&&!document.hidden)rehearsal.roll();
+        }));
+      }
       if(event?.local)return;
       cinema.shared(event,activeCombat,combatActions);
       if(event)presentRoll(window.aleaPrometheus,event.data.kind,event.data.stage,card);
@@ -801,16 +814,32 @@ export async function enterEmbeddedEncounter(){
        activeCombat?.id!==context.id||activeCombat.status!=='active'||document.hidden)return false;
     return presentation.play(event);
   }
+  // The host can hide its iframe without hiding the browser document.
+  const rehearsalVisible=()=>rehearsal?.visible(Boolean(context.active&&context.presented&&!document.hidden));
+  let viewWatch,taskWatch;
+  if(rehearsal){
+    if(window.frameElement)viewWatch=new MutationObserver(rehearsalVisible);
+    if(PerformanceObserver.supportedEntryTypes?.includes('longtask')){
+      taskWatch=new PerformanceObserver(list=>{
+        for(const entry of list.getEntries())rehearsal.task(entry.startTime,entry.duration);
+      });
+      rehearsal.observing();
+    }
+  }
   const reports=frameReports(),monitor=healthMonitor(Date.now,responsive&&context.gm);
   let healthTimer,retryTimer,retries=0,refreshBoard=()=>{},generation=0,legacyUntil=0,lastCheck=0;
   // Count actual REST requests made by this frame, including retries.
   const resources=new PerformanceObserver(list=>{
-    for(const entry of list.getEntries())if(entry.name.startsWith(SUPABASE_URL+'/rest/v1/'))reports.request();
+    for(const entry of list.getEntries())if(entry.name.startsWith(SUPABASE_URL+'/rest/v1/')){reports.request();rehearsal?.request();}
   });
   resources.observe({type:'resource',buffered:true});
   const rpc=(name,body)=>{
-    return original('rpc/'+name,{method:'POST',headers,body:JSON.stringify(body),
+    const start=rehearsal&&performance.now();
+    const result=original('rpc/'+name,{method:'POST',headers,body:JSON.stringify(body),
       ...(name.startsWith('encounter_')||name.startsWith('kandra_')||name==='share_adventure_roll'||name==='dev_share_adventure_rolls'?{signal:AbortSignal.timeout(6000)}:{})});
+    if(rehearsal)result.then(()=>rehearsal.rpc(performance.now()-start,false),
+      ()=>rehearsal.rpc(performance.now()-start,true));
+    return result;
   };
   window.aleaOpenSpell=installOpening(context,rpc,async()=>{
     nearby?.clear();
@@ -825,6 +854,8 @@ export async function enterEmbeddedEncounter(){
     if(!context.gm)return;
     const stage=window.aleaPrometheus?.measurement?.stage,start=stage&&performance.now();
     const detail=clear?null:{...monitor.snapshot(),campaign:centralCampaignId,user:supabaseSession?.user?.id};
+    if(room116&&detail&&activeCombat?.id===context.id)
+      detail.rehearsal=room116.read(context.id,activeCombat.round_number,detail.user,rehearsal.snapshot());
     window.aleaEncounterHealth=detail;
     window.parent.dispatchEvent(new window.parent.CustomEvent('alea-encounter-health',{detail}));
     if(stage)stage('health',start);
@@ -836,6 +867,8 @@ export async function enterEmbeddedEncounter(){
     clearTimeout(decisionTimer);decisionTimer=null;recovery?.stop();viewer?.stop();nearby?.clear();edgeRequest++;
     window.aleaTempoIdentities?.clear();presentation?.cancel();receipts?.clear();
     generation++;reports.board(false);clearInterval(healthTimer);clearTimeout(retryTimer);reports.fail();
+    if(rehearsal)document.removeEventListener('visibilitychange',rehearsalVisible);
+    taskWatch?.disconnect();viewWatch?.disconnect();rehearsal?.visible(false);room116?.clear();
     monitor.clear();publishHealth(true);
   }
   window.addEventListener('pagehide',stopHealth);
@@ -1044,7 +1077,10 @@ export async function enterEmbeddedEncounter(){
         if(duel)recoverGmBoard(130);
         else viewer?.handoff();
       }
-    },receipt:monitor.receipt,status:monitor.status,healthy:()=>reports.healthy,reload:()=>refreshBoard(),
+    },receipt:p=>{
+      monitor.receipt(p);
+      if(p?.fight===context.id&&context.active)room116?.receive(p.user,p.rehearsal);
+    },status:monitor.status,healthy:()=>reports.healthy,reload:()=>refreshBoard(),
     url:SUPABASE_URL,key:SUPABASE_KEY,token:()=>supabaseSession?.access_token||'',user:()=>supabaseSession?.user?.id
   });
   if(context.gm){
@@ -1198,6 +1234,8 @@ export async function enterEmbeddedEncounter(){
       const epoch=generation,owner=supabaseSession?.user?.id;
       if(Date.now()>=legacyUntil){
         const sent=reports.prepare();
+        // Reuse only an already scheduled receipt. No new traffic when idle.
+        if(sent.report&&rehearsal)sent.report.rehearsal=rehearsal.packet();
         try{
           const beforeReceipt=confirmedRevision,priorTurn=turns.revision;
           const args={f:context.id,after_revision:after,report:sent.report};
@@ -1346,7 +1384,7 @@ export async function enterEmbeddedEncounter(){
           if(responsive){
             const originalEvent=event;
             let traced=false;
-            event={...event,onPresent:card=>{
+            event={...event,onPresent:(card,queued)=>{
               if(traced)return;
               traced=true;
               trace.record(originalEvent,source,at);
@@ -1356,7 +1394,10 @@ export async function enterEmbeddedEncounter(){
                 const stage=window.aleaPrometheus?.measurement?.stage;
                 if(Number.isFinite(server)&&Number.isFinite(originalEvent.sentAt)&&server>=originalEvent.sentAt)
                   stage?.('diceServer',end-(server-originalEvent.sentAt));
-                stage?.('diceReceive',end-Math.max(0,Date.now()-at));
+                const receive=Math.max(0,Date.now()-at);
+                stage?.('diceReceive',end-receive);
+                if(!queued)rehearsal.firstFrame(receive,Number.isFinite(server)&&Number.isFinite(originalEvent.sentAt)?
+                  server-originalEvent.sentAt:null);
               }));
             }};
           }
@@ -1891,6 +1932,10 @@ export async function enterEmbeddedEncounter(){
     }
   }
   const resume=async()=>{
+    if(rehearsal)document.addEventListener('visibilitychange',rehearsalVisible);
+    rehearsalVisible();
+    viewWatch?.observe(window.frameElement,{attributes:true,attributeFilter:['hidden','inert']});
+    taskWatch?.observe({entryTypes:['longtask']});
     if(context.gm){clearInterval(healthTimer);healthTimer=setInterval(()=>publishHealth(!context.active),1000);}
     document.getElementById('combatPage').classList.remove('hidden');
     const connect=stream&&Promise.race([stream.start(),new Promise(resolve=>setTimeout(resolve,1200))]);

@@ -43,7 +43,7 @@ function releaseFrames(p){
 
 // This controller is installed only in a normal DEV encounter frame. All
 // operations are best-effort, including the synchronous calls from runtime.
-export function prometheus({view:readView,canRefresh,kitsFor,loadout=(actor,...args)=>kitsFor(actor)(...args),mode,onFallback,onHexQuality,createWorker=()=>new Worker(
+export function prometheus({view:readView,rehearsal,canRefresh,kitsFor,loadout=(actor,...args)=>kitsFor(actor)(...args),mode,onFallback,onHexQuality,createWorker=()=>new Worker(
   new URL('./worker.js',import.meta.url),{type:'module',name:'PROMETHEUS 39'})}){
   // Only the renderer may borrow the last presented GM view during a
   // same-fight read. Retire it on exit, user change or a superseding read.
@@ -70,7 +70,7 @@ export function prometheus({view:readView,canRefresh,kitsFor,loadout=(actor,...a
     if(next===decoration)return;
     decoration=next;onHexQuality?.(next);
   }
-  const meter=frameMeter();
+  const meter=frameMeter(rehearsal);
   const clock=impactClock(view);
   const magic=magicStage({view,mode,clock,meter,duel:()=>!!playing,
     onLevel(level){magicLevel=level;syncHex();},

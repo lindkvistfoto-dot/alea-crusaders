@@ -59,3 +59,50 @@
   .sync-health summary {writing-mode:horizontal-tb}
   .sync-health div {top:auto;bottom:100%;right:50%;transform:translateX(50%)}
 }
+
+/* SL · accumulated measurements live in a modal outside the portrait rail. */
+.rehearsal-open,.rehearsal button {
+  font:600 14px/1.35 system-ui;
+  color:#ffe6ae; background:linear-gradient(#493622,#2f2217);
+  border:1px solid #b98c4d; border-radius:6px; cursor:pointer;
+  padding:9px 16px; white-space:nowrap;
+}
+.rehearsal-open {display:block;width:100%;margin-bottom:12px}
+.rehearsal button:hover,.rehearsal-open:hover {background:#624526}
+.rehearsal :focus-visible,.rehearsal-open:focus-visible {outline:2px solid #fcdba6;outline-offset:2px}
+.rehearsal {
+  box-sizing:border-box; width:min(1060px,96vw); max-width:none;
+  max-height:94dvh; padding:0; color:#efe7d5; border:1px solid #c09b63;
+  background:#161713; border-radius:11px; pointer-events:auto;
+  font:14px/1.45 system-ui; font-variant-numeric:tabular-nums; color-scheme:dark;
+}
+.rehearsal::backdrop {background:#070604bc}
+.rehearsal[open] {display:flex;flex-direction:column}
+.rehearsal header,.rehearsal footer {
+  display:flex; align-items:center; justify-content:space-between; gap:1em;
+  padding:14px 22px; background:linear-gradient(112deg,#302318,#201b15);
+}
+.rehearsal header {border-bottom:1px solid #695136}
+.rehearsal small {font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:#ddc397}
+.rehearsal h2 {margin:3px 0 0;font:700 26px/1.12 Georgia,serif;color:#ffe7b9}
+.rehearsal footer {border-top:1px solid #695136;font-size:13px;color:#dacdb9}
+.rehearsal article {overflow:auto;overscroll-behavior:contain;padding:0 22px 18px}
+.rehearsal p {color:#c4c6b8;white-space:pre-line;margin:8px 0 0;font-size:13px}
+.rehearsal section {overflow:auto;margin-top:18px}
+.rehearsal table {width:100%;border-spacing:0;text-align:right;color:#efe7d5;font:inherit}
+.rehearsal caption {text-align:left;color:#f2d394;font:bold 19px/1.4 Georgia,serif;padding-bottom:7px}
+.rehearsal th,.rehearsal td {padding:8px 12px;border-bottom:1px solid #3c3a31}
+.rehearsal tr>:first-child {text-align:left;position:sticky;left:0;background:#20201c;min-width:7rem;max-width:13rem;overflow-wrap:anywhere}
+.rehearsal thead th,.rehearsal thead tr>:first-child {background:#303028;color:#dfdbca;font-size:13px;font-weight:600}
+.rehearsal td {white-space:nowrap}
+.rehearsal .swipe-hint {display:none}
+.rehearsal td.warn {color:#ffb397;font-weight:600}
+.rehearsal tbody tr:hover>* {background:#282a22}
+@media (max-width:640px) {
+  .rehearsal .swipe-hint {display:block}
+  .rehearsal header,.rehearsal footer {padding:10px 12px;gap:8px}
+  .rehearsal footer {flex-wrap:wrap}
+  .rehearsal article {padding:0 12px 12px}
+  .rehearsal h2 {font-size:21px}
+  .rehearsal th,.rehearsal td {padding:6px}
+}

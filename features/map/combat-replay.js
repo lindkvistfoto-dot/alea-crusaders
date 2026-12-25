@@ -16,6 +16,9 @@ export function replayEntries(data,base){
   return entries.length<=6?entries:[];
 }
 
+// A timer can run before the browser has given the landed die a single
+// paint. Only guard the local presentation; dispatch and reads never await it.
+const unpainted=new WeakSet();
 export function paintReplay(card,event,style,reduced){
   const rolling=event.data.stage==='rolling';
   try{
@@ -36,12 +39,17 @@ export function paintReplay(card,event,style,reduced){
     {transform:'translate(-50%,-50%)'}
   ],{duration:event.flight?.duration||640,easing:'ease-out'});
   let stopped=false,release;
+  if(event.landed)unpainted.add(event);
   import('../../src/features/dice/initiative/scene.js').then(async scene=>{
     await scene.prepareReplay();
     if(stopped||!host.isConnected||document.hidden||reduced())return;
     release=scene.replayDice(host,entries,rolling,event.flight?.duration,event.landed);
-  }).catch(()=>{ /* The validated result remains readable without WebGL. */ });
-  return ()=>{stopped=true;release?.();host.remove();};
+  }).catch(()=>{ /* The validated result remains readable without WebGL. */ }).finally(()=>{
+    if(!unpainted.has(event))return;
+    if(!release||stopped||document.hidden){unpainted.delete(event);return;}
+    requestAnimationFrame(()=>requestAnimationFrame(()=>unpainted.delete(event)));
+  });
+  return ()=>{stopped=true;unpainted.delete(event);release?.();host.remove();};
 }
 
 const sameRoll=(a,b)=>a.actor===b.actor&&(a.target??null)===(b.target??null)&&
@@ -57,7 +65,7 @@ export function remainingFlight(event,serverNow){
 }
 
 function windup(event,duration){
-  return {...event,flight:{duration,faces:event.data.faces},
+  return {...event,landed:false,flight:{duration,faces:event.data.faces},
     data:{...event.data,stage:'rolling',faces:[],outcome:null}};
 }
 // The same ordered presentation clock runs on both sides. A dispatch
@@ -111,9 +119,9 @@ export function castAhead(publish,view,active,reduced,prepare=()=>{},measure=()=
 // intervening labels, block the board, or delay any action acknowledgement.
 export function rollSequence(view,roster,active,now=()=>performance.now(),flight=null){
   const pending=[];
-  let timer,until=0,rolling;
+  let timer,until=0,rolling,landing;
   function clear(){
-    clearTimeout(timer);timer=null;pending.length=0;until=0;rolling=null;view.clear();
+    clearTimeout(timer);timer=null;pending.length=0;until=0;rolling=landing=null;view.clear();
   }
   const allowed=(e,rows)=>rows.has(e.actor)&&(!e.target||rows.has(e.target));
   function drain(){
@@ -122,6 +130,11 @@ export function rollSequence(view,roster,active,now=()=>performance.now(),flight
     while(pending.length){
       const wait=Math.max(until,pending[0].start)-now();
       if(wait>0){timer=setTimeout(drain,wait);return;}
+      // A stalled graphics context must never lock the sequence.
+      if(landing&&unpainted.has(landing)&&now()<until+400){
+        timer=setTimeout(drain,16);return;
+      }
+      landing=null;
       const item=pending.shift(),{event,present}=item;
       const rows=roster();
       if(!allowed(event,rows))continue;
@@ -137,7 +150,10 @@ export function rollSequence(view,roster,active,now=()=>performance.now(),flight
       if(event.data.stage==='result'&&event.note?.text)event.localDetail=event.note.text;
       rolling=event.data.stage==='rolling'?event:null;
       if(!view.show(event,rows,present))continue;
-      if(event.data.stage==='result')until=now()+(flight?readMs:pending.length>3?270:510);
+      if(event.data.stage==='result'){
+        until=now()+(flight?readMs:pending.length>3?270:510);
+        landing=event;
+      }
     }
   }
   function show(event,rows,present,lead=0){
@@ -159,7 +175,10 @@ export function rollSequence(view,roster,active,now=()=>performance.now(),flight
     }
     const start=now()+lead;
     const duration=flight&&event.data.stage==='result'?flight(event):0;
-    pending.push({event:{...event,data:{...event.data}},present,start,
+    // A follow-up already waiting behind a cast is part of the performance.
+    // Keep its receipt, but separate it from latency to the first response.
+    const queuedPresentation=Boolean(flight&&(pending.length||until>start||unpainted.has(landing)));
+    pending.push({event:{...event,queuedPresentation,data:{...event.data}},present,start,
       duration});
     if(timer==null)drain();
     return true;

@@ -572,3 +572,17 @@ it('retains the authorised subset on reinforcement and clears it when a previous
   expect(visuals.a.style.opacity).toBe('.85');
   board.stop();
 });
+
+it('reports submitted attacks to the shared rehearsal even when local sampling is off',async()=>{
+  const {s,board,meter,scene,frame,attack}=fixture();
+  const {rehearsalMeter}=await import('../features/map/encounter-rehearsal.js');
+  const r=meter.rehearsal=rehearsalMeter({tab:'test'});
+  r.visible(true);meter.sceneSample=()=>undefined;
+  board.sync(s);await flush();frame();
+  expect(attack()).toBe(true);
+  scene.draw.mockReturnValueOnce(null);frame(120);
+  expect(r.snapshot()).toMatchObject({frames:1,attacks:0});
+  frame(180);frame(230);
+  expect(r.snapshot()).toMatchObject({frames:3,attacks:1});
+  board.stop();
+});
