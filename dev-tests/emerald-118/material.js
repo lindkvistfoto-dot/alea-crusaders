@@ -72,23 +72,63 @@ const emeraldBit={
     roughness=.205+.035*dust118;
   `}}
 };
+// In the unit-radius GLB the flat gold surfaces sit 0.006 below the
+// stone's face and 0.008 above the bottom of the cut.
+export const goldSurfaceDepth=.7981;
 const goldBit={
-  name:'champagneInlay118',
-  interStage:surface.interStage,
-  gl:{vertex:surface.vertex,fragment:{header:surface.header,material:`
-    float brush118=grain118(vStone118*vec3(185.,510.,225.));
-    float patina118=grain118(vStone118*18.);
-    albedo*=.76+.18*patina118+.09*brush118;
-    roughness=.26+.14*brush118;
-    fresnelF0=mix(fresnelF0,albedo,metallic);
-    vec3 glint118=studio118(reflect(-viewDir,normal));
-    emissive+=albedo*(.34+glint118*1.18);
+  name:'satinInlay118',
+  interStage:{vStone118:'vec3<f32>',vInlay118:'vec4<f32>'},
+  gl:{vertex:{afterTransform:`
+    // Keep patina on the bevels and in the recessed tips of the engraving.
+    vStone118=position.xyz;
+    float depth118=dot(position.xyz,normal);
+    vec3 crown118=position.xyz-normal*depth118;
+    float faceMask118=1.-smoothstep(.001,.007,abs(depth118-${goldSurfaceDepth}));
+    vInlay118=vec4(modelMatrix3*crown118,faceMask118);
+  `},fragment:{header:surface.header,material:`
+    // Filter the small grains out as their projected size falls below a
+    // pixel. Their locations are fixed in the metal, even during a roll.
+    float pixel118=length(fwidth(vStone118));
+    float detail118=1.-smoothstep(.38,1.12,pixel118*120.);
+    float brush118=mix(.5,grain118(vStone118*120.),detail118);
+    float patina118=mix(.5,grain118(vStone118*21.),1.-smoothstep(.38,1.12,pixel118*21.));
+    float forge118=mix(.5,grain118(vStone118*57.),1.-smoothstep(.38,1.12,pixel118*57.));
+    float face118=vInlay118.w;
+    float wear118=smoothstep(.22,.62,.75*patina118+.25*forge118);
+    albedo*=mix(vec3(.55,.38,.22),vec3(1.,1.02,1.12),wear118);
+    albedo*=mix(vec3(.45,.32,.21),vec3(1.),face118)*(.76+.46*brush118);
+    roughness+=.085*(1.-wear118)+.09*(brush118-.5);
+    fresnelF0=mix(vec3(.04),albedo,metallic);
+
+    // A very shallow crown rolls the soft studio reflections across a digit.
+    normal=normalize(normal+vInlay118.xyz*face118*(.51+.12*(forge118-.5)));
+    specularNormal=normal;
+    vec3 ray118=reflect(-viewDir,normal);
+    float x118=dot(ray118,normalize(vec3(.84,.55,.09)));
+    float y118=dot(ray118,normalize(vec3(-.44,.78,.26)));
+    float band118=1.-smoothstep(.012,.29,abs(x118-.355));
+    float bounce118=1.-smoothstep(.022,.23,abs(y118+.285));
+    float wall118=1.-smoothstep(.07,.43,abs(x118+.54));
+    vec3 silk118=.37*studio118(ray118)+.68*band118+.42*bounce118+.5*wall118;
+    emissive+=albedo*(.09+silk118);
+
+    // Only scattered flecks catch the narrow reflections. No time-based
+    // noise or screen-space sparkle when the die comes to rest.
+    float fleck118=smoothstep(.708,.918,brush118)*face118;
+    float tilt118=(forge118-.5)*1.62;
+    float flash118=1.-smoothstep(.015,.23,min(abs(x118-.31+tilt118),abs(y118+.32-tilt118)));
+    emissive+=vec3(1.,.73,.34)*fleck118*(.13+2.6*flash118);
+  `,lighting:`
+    // Soften the broad highlight from the key light without dimming the
+    // individual flecks or shifting the hue of the reflected light.
+    float peak118=max(max(directLight.r,directLight.g),directLight.b);
+    finalColor=ambient*occlusion+directLight/(1.+.87*peak118)+emissive;
   `}}
 };
 
 export function jewelMaterial(name){
   if(name.startsWith('Gold'))return new Material3D({
-    baseColor:0xffc15c,roughness:.32,metallic:.82,extraBits:[goldBit]
+    baseColor:0xffc35d,roughness:.39,metallic:.915,extraBits:[goldBit]
   });
   if(name.startsWith('Groove'))return new Material3D({baseColor:0x091c16,roughness:.57,metallic:0});
   return new Material3D({baseColor:0x03794c,roughness:.23,metallic:0,ior:1.58,extraBits:[emeraldBit]});

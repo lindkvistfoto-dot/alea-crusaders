@@ -2,6 +2,7 @@ import {readFileSync} from 'node:fs';
 import {expect,it,vi} from 'vitest';
 import {Geometry3D,Vector3} from '@pixi/3d';
 import faces from '../dev-tests/emerald-118/faces.json';
+import {goldSurfaceDepth} from '../dev-tests/emerald-118/material.js';
 import {facePose,readStone} from '../dev-tests/emerald-118/view.js';
 
 const glb=readFileSync(new URL('../dev-tests/emerald-118/emerald.glb',import.meta.url));
@@ -53,6 +54,30 @@ it('has sunken gold on all twenty faces and bare stone along every edge',()=>{
     expect(metal[i]).toBeGreaterThan(.75);
     expect(metal[i]).toBeLessThan(surface[i]-.001);
   }
+});
+
+it('separates the satin tops from the patinated bevels on all 20 faces after normal packing',()=>{
+  const {positions,normals}=stone.find(part=>part.name==='Gold').geometry;
+  const p=new Vector3(),n=new Vector3();
+  const tops=new Set(),bevels=new Set();
+  let misclassified=0;
+  for(let i=0;i<positions.length;i+=3){
+    p.fromArray(positions,i);
+    const depths=axes.map(axis=>axis.dot(p));
+    const face=depths.indexOf(Math.max(...depths));
+    // The true top is parallel to its facet and 0.006 below the stone.
+    // Recessed tips can be parallel too, but are another 0.008 deeper.
+    n.fromArray(normals,i);
+    const isTop=n.dot(axes[face])>.999 && depths[face]>.795;
+    const packed=j=>Math.round(normals[i+j]*32767)/32767;
+    n.set(packed(0),packed(1),packed(2));
+    const distance=Math.abs(p.dot(n)-goldSurfaceDepth);
+    if(isTop ? distance>.001 : distance<.007)misclassified++;
+    (isTop?tops:bevels).add(face);
+  }
+  expect(misclassified).toBe(0);
+  expect(tops.size).toBe(20);
+  expect(bevels.size).toBe(20);
 });
 
 it('places every requested number upright and closest to the camera with its complement opposite',()=>{

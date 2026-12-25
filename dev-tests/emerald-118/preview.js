@@ -25,7 +25,7 @@ function show3D(active,moving=false){
   full.hidden=active;
   full.href=moving?movie:cover;
   controls.hidden=!active;
-  credit.textContent=moving?'Studiorotation · DEV 118':active?'PixiJS 3D · DEV 118':source;
+  credit.textContent=moving?'Studiorotation · DEV 118B':active?'PixiJS 3D · DEV 118B':source;
 }
 
 function close(message=description){
