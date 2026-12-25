@@ -17,7 +17,12 @@ const grave={
   head:[4,0,.603,2.029],chest:[2,-.035,.172,1.562],abdomen:[1,.015,.061,1.109],
   left_arm:[6,-.579,.212,1.629],right_arm:[49,.579,.212,1.628]
 };
-const rigs=new Map([['astrid',astrid],['guard',guard],['grave',grave]]);
+// The companion rigs use metres and Z-up before their palette conversion.
+const lyra={head:[8,0,0,1.56],chest:[30,0,-.1,1.29],abdomen:[28,0,-.1,1],
+  left_arm:[52,.19,0,1.22],right_arm:[32,-.22,0,1.23],left_leg:[5,.1,0,.32],right_leg:[2,-.11,0,.32]};
+const evalin={head:[5,0,0,1.05],chest:[2,0,0,.83],abdomen:[0,0,0,.59],
+  left_arm:[9,.15,0,.87],right_arm:[26,-.15,0,.87],left_leg:[13,.1,0,.33],right_leg:[30,-.1,0,.33]};
+const rigs=new Map([['lyra',lyra],['evalin',evalin],['astrid',astrid],['guard',guard],['grave',grave]]);
 const opposite={left_arm:'right_arm',right_arm:'left_arm',left_leg:'right_leg',right_leg:'left_leg'};
 
 export function bindZone(model,kit='right-dual',key){
@@ -25,6 +30,7 @@ export function bindZone(model,kit='right-dual',key){
   if(!rig||typeof key!=='string'||!Object.hasOwn(rig,key))return null;
   // The Y/Z swap in pixi-grave reverses handedness. Its authored .R arm
   // now occupies +X, the character's anatomical left when facing +Z.
+  if(model==='lyra'||model==='evalin')return kit==='mirror'?opposite[key]||key:key;
   if(model==='grave')return opposite[key]||key;
   // Astrid mirrors her node, the guard mirrors the joint matrices. The
   // first hand in the kit belongs to Astrid even for an incoming attack.
@@ -63,7 +69,7 @@ export function hitContact(p,actor){
   if(!p.wound&&!parry&&p.kind!=='hit'&&p.kind!=='down')return null;
   const kit=p.kit||'right-dual';
   const zone=p.wound?p.cameraZone:p.hitZone;
-  const key=parry?null:bindZone(p.model,kit,zone);
+  const key=parry?null:bindZone(p.model,p.data?.mirror?'mirror':kit,zone);
   const anchor=parry?parryAnchor(p.model,kit,p.defense):key&&rigs.get(p.model)[key];
   const m=actor.palette??actor.skeleton?.inverseBindMatrices??
     actor.node.children[0]?.skeleton?.inverseBindMatrices;

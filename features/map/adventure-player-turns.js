@@ -110,7 +110,7 @@ export function installPlayerTurns(context,rpc,socket){
     });
   }
   const enabled=()=>started&&context.active;
-  const owns=actor=>Boolean(enabled()&&actor&&state?.owned.includes(actor.id)&&
+  const owns=actor=>Boolean(enabled()&&actor&&actor.side!=='enemies'&&actor.source_type!=='monster'&&state?.owned.includes(actor.id)&&
     activeCombat?.id===id&&Number(activeCombat.round_number)===state.round);
   const tempo=Boolean(socket.tempo&&socket.shortRoutes&&socket.serverStep);
   const serverRolls=Boolean(tempo&&socket.serverRolls);
@@ -838,7 +838,7 @@ export function installPlayerTurns(context,rpc,socket){
     handed=null;priorTurn=null;projectedTurn=null;lastDecision=null;draft?.clear();wakeDecision?.();epoch++;checkingTurn=0;started=false;state=null;loadedBoard=null;reading=null;again=false;
     clearInterval(timer);close?.();close=null;
   }
-  const api={can,owns,paint,refresh,stop,receiveRound,
+  const api={gm,can,owns,paint,refresh,stop,receiveRound,
     watchState:()=>close?.watchState?.(socket.stateSignal),
     deferBoard(){
       if(!pendingAttack)return false;

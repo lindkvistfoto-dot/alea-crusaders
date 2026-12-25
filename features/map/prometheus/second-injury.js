@@ -54,7 +54,8 @@ export function injuryLens(rect,b,wound){
   const bladeArm=b.model==='astrid'&&key===(b.kit?.startsWith('left-')?'left_arm':'right_arm');
   const azimuth=bladeArm?.35-.22*push:arm?.69-.18*push:leg?.37:.22;
   const yaw=b.angle+(side||1)*azimuth+.09*(t-.5);
-  const mid=head?1.52:arm?1.29:leg?.52:key==='abdomen'?.93:1.16;
+  const mid=b.model==='evalin'?(head?1.04:arm?.81:leg?.32:key==='abdomen'?.59:.77):
+    head?1.52:arm?1.29:leg?.52:key==='abdomen'?.93:1.16;
   const span=Math.max(mix(leg?1.72:1.58,head?.99:leg?1.13:1.15,push),1.2*cam.ch/cam.cw);
   const pitch=leg?.18:head?.012:.052;
   cam.tx=Math.sin(yaw);cam.tz=Math.cos(yaw);

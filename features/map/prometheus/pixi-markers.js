@@ -118,18 +118,24 @@ function marker(token){
     const width=Math.min(56,Math.max(22,size*.82),1.32*size,cw*.34);
     const scale=width/34,badgeScale=Math.min(1.12,width/32);
     const bottom=badge?scale*7+21*badgeScale:scale*(coin?7:21);
-    const diameter=Math.min(span===COIN_DIAMETER?112:68,size*span,cw*.32,ch*.32);
-    const cx=inside(u,diameter/2+2,cw-diameter/2-2);
-    const cy=inside(v,diameter/2+2,ch-diameter/2-(bar?bottom+5:2));
+    const ground=span===COIN_DIAMETER;
+    const diameter=ground?size*span:Math.min(68,size*span,cw*.32,ch*.32);
+    const cx=ground?u:inside(u,diameter/2+2,cw-diameter/2-2);
+    const cy=ground?v:inside(v,diameter/2+2,ch-diameter/2-(bar?bottom+5:2));
     if(coin){
       const k=diameter/(span*r);
-      coin.move(matrix(cam,cx,cy,k,dx,dy,x,y));
+      // The tactical plane already projects map coordinates. Cancelling
+      // that transform makes the skull face the viewer like a UI badge.
+      coin.move(ground?'matrix(1 0 0 1 0 0)':matrix(cam,cx,cy,k,dx,dy,x,y));
       const p=effect?.flying;
       if(p){
         // Keep the drop vertical on screen. Use the same centre and size as
         // the stationary marker so touchdown does not jump on zoom.
         const h=Math.min(p.height*size,Math.max(0,cy-diameter/2)*p.height/3.24);
-        effect.disc.setAttribute('transform',matrix(cam,cx,cy-h,k*p.scale,0,0,x,y,p.angle,p.tilt));
+        if(ground){
+          const [sx,sy]=cam.unit?[x,y-h/cam.unit]:unproject(cam,u,v-h).map((n,i)=>n*cam.r+(i?cam.cy:cam.cx));
+          effect.disc.setAttribute('transform','translate('+sx+' '+sy+') rotate('+(p.angle*180/Math.PI)+') scale('+p.scale+' '+p.scale*p.tilt+') translate('+(-x)+' '+(-y)+')');
+        }else effect.disc.setAttribute('transform',matrix(cam,cx,cy-h,k*p.scale,0,0,x,y,p.angle,p.tilt));
         effect.shadow.setAttribute('r',diameter*p.spread/span/size*r);
       }
     }

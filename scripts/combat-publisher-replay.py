@@ -66,7 +66,7 @@ window.compare=async ({combine,latency})=>{
        times[i]=performance.now()-settled;
      }
    },combine?replay:null);
-   const dice=combine?rollSequence(display,()=>roster,()=>true,()=>performance.now(),e=>remainingFlight(e,Date.now())):display;
+   const dice=combine?rollSequence(display,()=>roster,()=>true,()=>performance.now(),()=>640):display;
    const viewer=liveReader({available:()=>true,responsive:combine,reload:()=>{throw Error('unexpected board');},
      read:async after=>({revision:events.length,state:0,events:events.slice(after??events.length)}),
      deliver(event){
@@ -92,7 +92,7 @@ window.compare=async ({combine,latency})=>{
    views[0].push(e);views[1].push(e);views[1].push(e);
    await wait(10);
    await Promise.all(views.map(v=>v.refresh()));
- },combine);
+ },combine,null,combine?()=>{throw Error("unexpected batch")}:null);
  if(combine){
    window.combatSecureDie=()=>{settled=performance.now();draws++;return 15;};
    const send=window.aleaShareCombatRoll;
@@ -132,11 +132,8 @@ with sync_playwright() as pw:
                 for mark in result['marks']:
                     assert mark[-1][0] == 'result' and mark[-1][2] == [[20, 15]]
                     assert mark[0][1] >= 0
-                if latency == 90:
-                    assert result['local'] == [['dice.roll', 'dice.land']] * 3
-                    assert all(m[0][0] == 'rolling' and m[0][2] == [] for m in result['marks'])
-                else:
-                    assert result['local'] == [['dice.land']] * 3
+                assert result['local'] == [['dice.roll', 'dice.land']] * 3
+                assert all(m[0][0] == 'rolling' and m[0][2] == [] for m in result['marks'])
             else:
                 assert result['cues'] == ['melee.swing', 'dice.roll', 'dice.land', 'melee.miss']
             assert len(result['times']) == 3 and all(result['times'])
@@ -149,11 +146,11 @@ with sync_playwright() as pw:
     chain = page.evaluate("""async () => {
       const start=performance.now(),sent=[],shown=[];
       const gate=Promise.withResolvers();
-      const send=combatRollPublisher(activeCombat,async body=>{
-        sent.push([body.p_kind,body.p_outcome,Math.round(performance.now()-start)]);
+      const send=combatRollPublisher(activeCombat,()=>{throw Error("unexpected single")},true,null,async bodies=>{
+        for(const body of bodies)sent.push([body.p_kind,body.p_outcome,Math.round(performance.now()-start)]);
         await gate.promise;
         await wait(90);
-      },true);
+      });
       window.aleaAheadRoll=castAhead(send,{show:e=>{
         shown.push([e.data.kind,e.data.stage,e.data.outcome]);
         return true;
@@ -169,7 +166,8 @@ with sync_playwright() as pw:
       await combatResolveHitLocation(actor,target,'melee','undefended');
       await combatRollGrossDamage(actor,target,{damage:'1T8'});
       const rules=performance.now()-start;
-      if(shown.length||sent.length!==1)throw Error('presentation blocked rules or concurrent writes');
+      await wait(10);
+      if(shown.length||sent.length!==3)throw Error('presentation blocked rules or concurrent writes');
       gate.resolve();
       while(shown.length<6&&performance.now()-start<5000)await wait(20);
       return {rules,sent,shown};

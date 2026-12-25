@@ -7739,6 +7739,8 @@ function combatSpellCastPanelHtml(){
  * Each equipment category uses its strongest legal Expert FV option.
  * The rules still run exclusively through chooseCombatParry/declineCombatParry. */
 function combatDefenseReactionHtml(pending){
+ if(globalThis.aleaPlayerTurns?.gm===false&&!globalThis.aleaPlayerTurns.owns(pending.defender))
+  return '<div class="combat-mini-title" role="status">Inväntar försvar</div>';
  const {attack,defender,options=[]}=pending;
  const safe=value=>escAttr(value);
  const argument=value=>safe(JSON.stringify(String(value)));
@@ -7843,6 +7845,7 @@ function combatDefenseReactionHtml(pending){
 let combatDefenseChoiceBusy=false;
 function combatSubmitDefenseChoice(button,kind,defenderId,attackActionId,parryKey=''){
  const pending=combatPendingParryOpportunity();
+ if(globalThis.aleaPlayerTurns?.gm===false&&!globalThis.aleaPlayerTurns.owns(pending?.defender))return;
  if(combatDefenseChoiceBusy||(!combatCanManage()&&!globalThis.aleaPlayerTurns?.owns(pending?.defender))||!pending||
     String(pending.defender.id)!==String(defenderId)||
     String(pending.attack.id)!==String(attackActionId)||

@@ -117,7 +117,7 @@ export function secondCamera(create=open,meter){
       // Only spend spare desktop MAX headroom on a moving close-up. The
       // board owns the clock and the first free submission after a stall.
       const late=recovering||now-previous>22;
-      if(late)quietUntil=now+750;
+      if(late)quietUntil=now+350;
       previous=now;
       const section=s.root?.querySelector?.('#combatArtViewer');
       if(!section?.dataset?.view||section.dataset.battleId!==String(s.fight.id)){
@@ -150,7 +150,7 @@ export function secondCamera(create=open,meter){
       }
       const feed=section.querySelector('.combat-camera-feed');
       const reduced=!!preference?.matches||s.motion===false;
-      const canWait=!cue&&!inspect&&!s.planning&&!reduced;
+      const canWait=!cue&&!inspect&&!s.planning&&!reduced&&!items.some(p=>p.cue?.rowId&&p.cue.source===s.fight.active_actor_id);
       let intent=canWait?s.cinema:null;
       // KP and the action can arrive before hydration completes. Keep the
       // previous question only while the board holds that same visible token.
@@ -186,6 +186,7 @@ export function secondCamera(create=open,meter){
       if(late)pressure++;
       else if(now>=quietUntil)pressure=0;
       if(pressure>=3)limited=true;
+      else if(!pressure)limited=false;
       const fast=hardware&&(mapMax||profile===max);
       const rate=!motion?15:fast&&now>=quietUntil&&scene?.name==='WebGPU'&&!scene.software?60:30;
       const interval=1000/rate;
@@ -202,7 +203,7 @@ export function secondCamera(create=open,meter){
       if(!w||!h){stop();return;}
       if(!pending)start('webgpu');
       if(!scene)return;
-      if(scene.canDraw&&!scene.canDraw()){pressure++;quietUntil=now+750;meter?.secondBusy?.();return;}
+      if(scene.canDraw&&!scene.canDraw()){pressure++;quietUntil=now+250;meter?.secondBusy?.();return;}
       const sample=meter?.secondSample?.(now,motion,rate);
       // The secondary renderer writes contact/marker data only to its copies.
       const actors=subjects.map(p=>({...p}));

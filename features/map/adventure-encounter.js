@@ -1,4 +1,5 @@
-import {rollSequence,paintReplay,attackReplay,castAhead,remainingFlight} from './combat-replay.js';
+import {measurementButton} from './prometheus/measurement-ui.js';
+import {rollSequence,paintReplay,attackReplay,castAhead} from './combat-replay.js';
 import {currentHexLevel,setHexLevel} from './hex-presentation.js';
 import {isGeneralprov110} from './adventure-battle-setup.js';
 import {createRoomSource} from './prometheus/room-source.js';
@@ -752,7 +753,7 @@ export async function enterEmbeddedEncounter(){
   let confirmedRevision=0,lastMotion=0;
   // The host already owns the campaign map and gathering subscriptions.
   if(serverStep)window.aleaStepFrame=true;
-  const travel=liveTravel({reduced,motion:()=>context.motion,alignToCue:serverStep||responsive,
+  const travel=liveTravel({reduced,motion:()=>context.motion,alignToCue:serverStep,steady:responsive,
     recoverArrival:responsive&&!context.gm,
     onTravel:responsive?(...args)=>window.aleaPrometheus?.travel(...args):null});
   // A passage never sends a shared track. Only the player who submitted
@@ -767,11 +768,20 @@ export async function enterEmbeddedEncounter(){
   // The spectator reuses the initiative canvas and never needs a second
   // physics world just because the board was resized or redrawn.
   if(responsive&&!context.gm)window.aleaRecordedDiceViewer=true;
-  let stopAttacks,director;
+  let stopAttacks,director,endPlayerMeter;
+  if(responsive&&!context.gm&&window.aleaPrometheus){
+    const controls=document.createElement('div');
+    controls.style.cssText='position:fixed;right:12px;bottom:48px;z-index:1190';
+    document.getElementById('combatPage').append(controls);
+    endPlayerMeter=measurementButton(controls,()=>window.aleaPrometheus);
+  }
+  if(responsive&&!reduced())void import('../../src/features/dice/initiative/scene.js')
+    .then(scene=>scene.prepareReplay()).catch(()=>{});
   const display=liveDice(document.getElementById('combatDiceLayer'),reduced,
     cinema?(event,card)=>{
       if(event?.data.stage==='result'&&Number.isFinite(event.queuedAt))
         window.aleaPrometheus?.measurement?.stage?.('diceDisplay',event.queuedAt);
+      event?.onPresent?.(card);
       if(event?.local)return;
       cinema.shared(event,activeCombat,combatActions);
       if(event)presentRoll(window.aleaPrometheus,event.data.kind,event.data.stage,card);
@@ -779,7 +789,7 @@ export async function enterEmbeddedEncounter(){
   let roster=new Map(),stream,refreshTimer,readyForLive=false;
   const dice=responsive&&!context.gm?rollSequence(display,()=>roster,
     ()=>context.active&&context.presented&&readyForLive&&!document.hidden,
-    ()=>performance.now(),event=>reduced()?0:remainingFlight(event,reports.serverTime(Date.now()))):display;
+    ()=>performance.now(),event=>reduced()?0:640):display;
   const rollRoster=()=>context.gm?new Map(combatants.filter(a=>a.visible_to_players&&!a.state?.in_reserve&&
     a.status!=='removed').map(a=>[a.id,a])):roster;
   const presentation=serverRolls?sharedRoll({reduced,roster:rollRoster,show(event,rows){
@@ -800,7 +810,7 @@ export async function enterEmbeddedEncounter(){
   resources.observe({type:'resource',buffered:true});
   const rpc=(name,body)=>{
     return original('rpc/'+name,{method:'POST',headers,body:JSON.stringify(body),
-      ...(name.startsWith('encounter_')||name.startsWith('kandra_')||name==='share_adventure_roll'?{signal:AbortSignal.timeout(6000)}:{})});
+      ...(name.startsWith('encounter_')||name.startsWith('kandra_')||name==='share_adventure_roll'||name==='dev_share_adventure_rolls'?{signal:AbortSignal.timeout(6000)}:{})});
   };
   window.aleaOpenSpell=installOpening(context,rpc,async()=>{
     nearby?.clear();
@@ -1058,6 +1068,12 @@ export async function enterEmbeddedEncounter(){
       responsive?(queue,rpcTime)=>{
         monitor.timing('queue',queue);
         monitor.timing('roll',rpcTime);
+      }:null,responsive?async rows=>{
+        try{await rpc('dev_share_adventure_rolls',{p_encounter:context.id,p_rolls:rows});}
+        catch(error){
+          if(error.status!==404||!String(error.message).includes('dev_share_adventure_rolls'))throw error;
+          for(const row of rows)if(context.active)await rpc('share_adventure_roll',row);
+        }
       }:null);
     if(responsive){
       director=castAhead(publish,{
@@ -1327,6 +1343,23 @@ export async function enterEmbeddedEncounter(){
         if(event.kind==='dice'){
           presentation?.cancel();
           combatPositionDiceLayer();
+          if(responsive){
+            const originalEvent=event;
+            let traced=false;
+            event={...event,onPresent:card=>{
+              if(traced)return;
+              traced=true;
+              trace.record(originalEvent,source,at);
+              requestAnimationFrame(()=>requestAnimationFrame(()=>{
+                if(!card?.isConnected||!context.presented||document.hidden)return;
+                const end=performance.now(),server=reports.serverTime(Date.now());
+                const stage=window.aleaPrometheus?.measurement?.stage;
+                if(Number.isFinite(server)&&Number.isFinite(originalEvent.sentAt)&&server>=originalEvent.sentAt)
+                  stage?.('diceServer',end-(server-originalEvent.sentAt));
+                stage?.('diceReceive',end-Math.max(0,Date.now()-at));
+              }));
+            }};
+          }
           const d=event.data,actor=roster.get(event.actor),target=roster.get(event.target);
           if(['melee','ranged'].includes(d.kind)){
             // Failure in a cosmetic effect must never swallow the public die.
@@ -1338,7 +1371,7 @@ export async function enterEmbeddedEncounter(){
           }else painted=dice.show(event,roster,combatDicePresentation);
         }
         if(movement){signalCount++;movement.observe(event,painted,source);}
-        if(painted)trace.record(event,source,at);
+        if(painted&&(!responsive||event.kind!=='dice'||event.data.stage==='outcome'))trace.record(event,source,at);
         return painted;
       },
       reload(batch){
@@ -1838,7 +1871,7 @@ export async function enterEmbeddedEncounter(){
     resize.observe(document.getElementById('combatBody'));
     window.addEventListener('pagehide',()=>resize.disconnect(),{once:true});
   }
-  const suspend=()=>{director?.clear();stopAttacks?.();cinema?.shared(null);releaseTerrain();initiativeView.stop();visuals.clear();pendingEarth=null;earth=null;edgeRequest++;arrivals=trackArrivals();syncFire(null,[]);stopHealth();turns.stop();readyForLive=false;stream?.stop();clearTimeout(refreshTimer);refreshTimer=null;travel.clear();dice.clear();combatStopPlayerSync();combatHideInitiativeLegend();combatClearDiceTag();combatFadeInitiativeDice();document.getElementById('combatPage').classList.add('hidden');};
+  const suspend=()=>{endPlayerMeter?.();director?.clear();stopAttacks?.();cinema?.shared(null);releaseTerrain();initiativeView.stop();visuals.clear();pendingEarth=null;earth=null;edgeRequest++;arrivals=trackArrivals();syncFire(null,[]);stopHealth();turns.stop();readyForLive=false;stream?.stop();clearTimeout(refreshTimer);refreshTimer=null;travel.clear();dice.clear();combatStopPlayerSync();combatHideInitiativeLegend();combatClearDiceTag();combatFadeInitiativeDice();document.getElementById('combatPage').classList.add('hidden');};
   async function readRestartedResources(fight){
     if(fight.settings?.kandra_retry!==true || typeof chars==='undefined')return;
     const ids=new Set(combatants.filter(a=>a.source_type==='character').map(a=>a.source_id));
