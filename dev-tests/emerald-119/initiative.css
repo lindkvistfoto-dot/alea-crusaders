@@ -5,10 +5,11 @@
 #initiative {width:min(93vw, max(780px, 130svh - 240px), 1260px)}
 #initiative a {color:var(--gold);font:700 1.4rem var(--display)}
 #initiative #stage {
-  aspect-ratio:auto;height:min(88vw,max(445px,100svh - 210px),880px);
+  container-type:size;aspect-ratio:auto;height:min(88vw,max(445px,100svh - 210px),880px);
   --lit:#173834;--falloff:#0d2222;--edge:#071011;
 }
 #initiative canvas {
+  --t10-side:min(100cqw,100cqh);
   position:absolute;inset:0;margin:auto;max-height:100%;height:auto;
   width:100%;aspect-ratio:1;object-fit:contain;pointer-events:none;
 }

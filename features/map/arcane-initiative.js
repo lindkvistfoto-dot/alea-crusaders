@@ -82,8 +82,8 @@ export function roundPresentation(reduced,onReveal){
     layer.append(stage);
     if(!combatPositionDiceLayer()){stage.remove();return false;}
     const canvas=document.createElement('canvas');
-    const side=Math.min(1080,Math.ceil(Math.min(layer.clientWidth,layer.clientHeight)*Math.max(1.5,devicePixelRatio)));
-    canvas.width=canvas.height=side;
+    // scene.js measures the visible square once the canvas is mounted.
+    canvas.width=canvas.height=1080;
     canvas.setAttribute('aria-hidden','true');
     const round=fight.round_number;
     stage.dataset.round=String(round);

@@ -1,6 +1,7 @@
 import {readFileSync} from 'node:fs';
 import {Application} from 'pixi.js';
-import {Vector3} from '@pixi/3d';
+import {Matrix4,Vector3} from '@pixi/3d';
+import {diceWindow} from '../src/features/dice/initiative/quality.js';
 import {expect,it,vi} from 'vitest';
 import {makeJewelDice,preloadStone} from '../src/features/dice/initiative/jewel-dice.js';
 import faces from '../src/features/dice/initiative/t10-faces.json';
@@ -17,8 +18,12 @@ it('uses one Pixi layer for all T10 roles, with independent fades and a reusable
     vi.stubGlobal('cancelAnimationFrame',vi.fn());
     vi.spyOn(Application.prototype,'init').mockImplementation(async function(options){
       expect(options.autoStart).toBe(false);
-      const canvas={remove:vi.fn(),setAttribute:vi.fn(),dataset:{}};
-      this.renderer={canvas,render,destroy,gl:{getParameter:()=>'WebGL 2.0',isContextLost:()=>false},
+      const canvas={style:{},remove:vi.fn(),setAttribute:vi.fn(),dataset:{}};
+      this.renderer={canvas,render,destroy,gl:{
+        VERSION:1,MAX_VIEWPORT_DIMS:2,
+        getParameter:key=>key===1?'WebGL 2.0':key===2?[8192,8192]:8192,
+        isContextLost:()=>false
+      },
         resize(width,height){Object.assign(canvas,{width,height})}};
       for(const plugin of Application._plugins)plugin.init.call(this,options);
       stage=this.stage;
@@ -63,6 +68,32 @@ it('uses one Pixi layer for all T10 roles, with independent fades and a reusable
         for(const mesh of d.children)expect(materials.has(mesh.material)).toBe(true);
       }
     }
+    // Verify the real Pixi projection for an off-centre rank column.
+    const column=entries.map((_,i)=>({x:311,y:280+i*121,radius:41*1.15}));
+    column.forEach(({x,y},i)=>layer.pose(i,10,.78,x,y,41,1));
+    const frame=diceWindow(column,6144,4096);
+    layer.render(6144,true);
+    expect(layer.canvas.width).toBe(frame.width);
+    expect(layer.canvas.height).toBe(frame.height);
+    const camera=stage.children[0].camera;
+    const projection=camera.computeProjection(frame.width/frame.height,new Matrix4());
+    for(const [i,d] of dice.entries()){
+      const ndc=d.position.clone().applyMatrix4(projection);
+      expect(ndc.x*frame.w/2+frame.x+540).toBeCloseTo(column[i].x,3);
+      expect(-ndc.y*frame.h/2+frame.y+540).toBeCloseTo(column[i].y,3);
+    }
+    layer.render(1536,false);
+    expect(layer.canvas.style.inset).toBe('');
+    expect(camera.viewOffset.x).toBeCloseTo(0);
+    expect(camera.viewOffset.y).toBeCloseTo(0);
+    render.mockImplementationOnce(()=>{throw Error('Insufficient memory')});
+    layer.render(6144,true);
+    expect(layer.canvas.width).toBe(1080);
+    expect(layer.canvas.height).toBe(1080);
+    layer.render(6144,true);
+    layer.detach();
+    expect(layer.canvas.width).toBe(96);
+    expect(layer.canvas.height).toBe(96);
     expect(()=>layer.attach(host,[{role:'player',die:0}],864)).toThrow(RangeError);
     layer.dispose();layer.dispose();
     expect(destroy).toHaveBeenCalledOnce();

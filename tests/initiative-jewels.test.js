@@ -27,18 +27,18 @@ async function board({gm=false,still=false,init}={}){
   const context={
     clearRect(){text.length=0},fillText(value){text.push(value)},strokeText(){},
     createLinearGradient:gradient,createRadialGradient:gradient,
-    save(){},restore(){},rotate(){},translate(){},scale(){},drawImage(){},
+    setTransform(){},save(){},restore(){},rotate(){},translate(){},scale(){},drawImage(){},
     beginPath(){},closePath(){},rect(){},arc(){},clip(){},lineTo(){},moveTo(){},fill(){},stroke(){}
   };
   function element(tag){
-    return {tag,dataset:{},children:[],classList:{add(){}},setAttribute(){},getContext:()=>context,
+    return {tag,getBoundingClientRect:()=>({width:720,height:720}),dataset:{},children:[],classList:{add(){}},setAttribute(){},getContext:()=>context,
       append(child){this.children.push(child);child.parentElement=this;child.isConnected=true},
       remove(){this.isConnected=false;this.parentElement=null},
       querySelectorAll(type){return this.children.filter(c=>c.tag===type)}};
   }
   const layer={...element('div'),clientWidth:720,clientHeight:720};
   vi.stubGlobal('document',{getElementById:()=>layer,createElement:element});
-  vi.stubGlobal('window',new EventTarget());
+  vi.stubGlobal('window',Object.assign(new EventTarget(),{visualViewport:Object.assign(new EventTarget(),{scale:1})}));
   vi.stubGlobal('Path2D',class {});
   vi.stubGlobal('Image',class {async decode(){}});
   vi.stubGlobal('devicePixelRatio',1);
@@ -199,4 +199,39 @@ it('does not skip alternate animation frames at a 60 Hz cadence',async()=>{
   for(let i=0;i<30;i++)tick(1100+i*1000/60);
   expect(gpu.render).toHaveBeenCalledTimes(30);
   view.stop();
+});
+
+it('sharpens held results on pinch without replaying the roll, audio or reveal',async()=>{
+  const {tick,view,reveal,gpu,stage}=await board();
+  window.aleaAudio={play:vi.fn()};
+  vi.useFakeTimers({toFake:['setTimeout','clearTimeout']});
+  try{
+    tick(1100);
+    expect(gpu.render).toHaveBeenLastCalledWith(1080,false);
+    tick(2000);
+    expect(gpu.render).toHaveBeenLastCalledWith(1728,true);
+    gpu.pose.mockClear();
+    tick(2100);
+    expect(gpu.pose).not.toHaveBeenCalled();
+    tick(2800);
+    expect(gpu.render).toHaveBeenLastCalledWith(1080,false);
+    tick(3800);
+    expect(gpu.render).toHaveBeenLastCalledWith(2160,true);
+    gpu.render.mockClear();
+    const zoom=scale=>{
+      window.visualViewport.scale=scale;
+      window.visualViewport.dispatchEvent(new Event('resize'));
+      vi.advanceTimersByTime(100);
+    };
+    zoom(3);
+    zoom(3);
+    expect(gpu.render).toHaveBeenCalledExactlyOnceWith(4320,true);
+    expect(stage.querySelectorAll('canvas')[0].width).toBe(2160);
+    expect(gpu.attach).toHaveBeenCalledOnce();
+    expect(reveal).toHaveBeenCalledExactlyOnceWith(2);
+    expect(window.aleaAudio.play.mock.calls).toEqual([['dice.roll'],['dice.land']]);
+    view.stop();
+    zoom(1);
+    expect(gpu.render).toHaveBeenCalledOnce();
+  }finally{vi.useRealTimers()}
 });

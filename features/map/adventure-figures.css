@@ -262,7 +262,8 @@ html.adventure-tactical-overlay {overflow:hidden;color-scheme:normal}
   color:#fff1cf;font:600 clamp(13px,1.3vw,20px)/1.6 Georgia,serif;text-align:center;
 }
 .arcane-initiative canvas {
-  display:block;width:min(100cqw,100cqh,740px);height:auto;max-height:100%;aspect-ratio:1;
+  --t10-side:min(100cqw,100cqh,740px);
+  display:block;width:var(--t10-side);height:auto;max-height:100%;aspect-ratio:1;
 }
 .arcane-initiative span {max-width:90%;max-height:94%;overflow:hidden}
 .arcane-initiative:not(.text-only) span {position:absolute;width:1px;height:1px;clip-path:inset(50%)}

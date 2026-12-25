@@ -13,7 +13,7 @@ const entries=arrangeInitiative([
   {id:'c',side:'heroes',source_type:'npc'}
 ]);
 
-document.title='Initiativ · T10 · ALEA Crusaders';
+document.title='Initiativ · T10 MAX · ALEA Crusaders';
 document.body.insertAdjacentHTML('afterbegin',`
   <main id="initiative">
     <header>
@@ -25,7 +25,7 @@ document.body.insertAdjacentHTML('afterbegin',`
       </div>
     </header>
     <div id="stage"><canvas width="1080" height="1080" aria-label="Astrid slår 10, Skelettvakt 9 och Väktare 5"></canvas></div>
-    <footer><p id="credit">T10 · Spelprov</p><p id="status" role="status">Förbereder tärningar …</p></footer>
+    <footer><p id="credit">T10 MAX · Spelprov</p><p id="status" role="status">Förbereder tärningar …</p></footer>
   </main>`);
 
 const stage=document.getElementById('stage'),status=document.getElementById('status');

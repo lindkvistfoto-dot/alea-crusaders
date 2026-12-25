@@ -1,3 +1,4 @@
+import {observePixels} from './quality.js';
 import plate from '../../../../dev-tests/campaign-book/art/arcane-plakett.webp?url';
 import lineArt from '../../../../dev-tests/campaign-book/art/arcane-avdelare.webp?url';
 import gem from '../../../../features/material/arcane-morphing-assets/v01/center_blue_gem.webp?url';
@@ -80,14 +81,14 @@ const specks=Array.from({length:80},()=>[rand(),rand(),rand(),rand(),rand()]);
 
 export function createScene(canvas,round,entries,still){
   const c=canvas.getContext('2d');
-  c.scale(canvas.width/1080,canvas.height/1080);
+  let pixels,lastTime;
   const stage=canvas.parentElement;
   const count=entries.length;
   const positions=entries.map((_,i)=>grid(count,i));
   const order=entries.map((_,i)=>i).sort((a,b)=>entries[a].rank-entries[b].rank);
   let dice,closed=false,pending=!still&&count>0&&count<=20;
   stage.dataset.renderer='fallback';
-  function dispose(){
+  function stopDice(){
     closed=true;
     pending=false;
     const layer=dice;
@@ -98,7 +99,7 @@ export function createScene(canvas,round,entries,still){
     if(error&&!closed)console.warn('T10 · PixiJS 3D kunde inte rita initiativet',error);
     stage.dataset.renderer='fallback';
     if(dice)releaseInitiative();
-    dispose();
+    stopDice();
   }
   // Keep the board clock independent of GPU setup. Late work belongs to
   // this stage only, never to the next round or to an attack replay.
@@ -107,7 +108,7 @@ export function createScene(canvas,round,entries,still){
     if(closed||!stage.isConnected||prepared!==task)return;
     if(!layer){releaseInitiative();fallback();return;}
     dice=layer;
-    dice.attach(stage,entries,canvas.width);
+    dice.attach(stage,entries,pixels.motion);
     pending=false;
   }).catch(fallback);
 
@@ -115,7 +116,7 @@ export function createScene(canvas,round,entries,still){
     const actor=entries[i];
     if(pending)return;
     let pos;
-    try{pos=dice?.pose(i,actor.die,t,x,y,size,opacity);}
+    try{if(updateDice)pos=dice?.pose(i,actor.die,t,x,y,size,opacity);}
     catch(error){fallback(error);}
     pos??={x,y};
     c.save();
@@ -352,11 +353,16 @@ export function createScene(canvas,round,entries,still){
     if(mid>0)flare(px,py,47,mid*.8);
   }
 
-  let heldPose;
+  let heldPose,updateDice;
   function paint(t){
+    lastTime=t;
     // Do not change from flat dice to 3D in the middle of a throw.
     if((pending&&t>=startRoll)||dice?.lost())fallback();
     const use3D=!!dice;
+    // At rest every clip has zero displacement. Keep animating the 2D
+    // glints without recomputing the poses or drawing another 3D frame.
+    const hold=t>=orderStart+orderTransition+.15?'rank':t>=land&&t<orderStart?'face':null;
+    updateDice=use3D&&t>=.15&&(!hold||heldPose!==hold);
     c.clearRect(0,0,1080,1080);
     const a=ss((t-1.36)/.235),listing=ss((t-2.4)/.48);
     c.save();
@@ -379,11 +385,8 @@ export function createScene(canvas,round,entries,still){
       const u=(t-3.14)/.6;
       flare(170+740*ease(u),231,110,Math.sin(u*Math.PI)*.78);
     }
-    // The title and glints keep moving in 2D after landing. Leave the 3D
-    // canvas untouched until a die actually moves again.
-    const hold=t>=orderStart+orderTransition+.15?'rank':t>=land&&t<orderStart?'face':null;
-    if(dice&&t>=.15&&(!hold||heldPose!==hold))try{
-      dice.render();
+    if(dice&&updateDice)try{
+      dice.render(pixels[hold||'motion'],!!hold);
       heldPose=hold;
       if(stage.dataset.renderer!=='pixi3d')stage.dataset.renderer='pixi3d';
     }catch(error){fallback(error);}
@@ -391,7 +394,19 @@ export function createScene(canvas,round,entries,still){
     if(use3D&&!dice)return paint(t);
     return ss((t-orderStart)/orderTransition)>numberThreshold;
   }
-  paint.dispose=dispose;
+  const unwatch=observePixels(canvas,next=>{
+    if(pixels&&pixels.face===next.face&&pixels.rank===next.rank&&
+       pixels.motion===next.motion&&pixels.labels===next.labels)return;
+    pixels=next;
+    if(canvas.width!==pixels.labels)canvas.width=canvas.height=pixels.labels;
+    const k=canvas.width/1080;
+    c.setTransform(k,0,0,k,0,0);
+    // Repaint even after the clock stopped. Never replay a sound, a roll
+    // or the reveal callback just because the user pinched the screen.
+    heldPose=null;
+    if(lastTime!==undefined&&stage.isConnected)paint(lastTime);
+  });
+  paint.dispose=()=>{unwatch();stopDice()};
   return paint;
 }
 

@@ -1,6 +1,7 @@
 import {Application} from 'pixi.js';
 import {Container3D,DirectionalLight,Geometry3D,Mesh3D,Quaternion,Vector3,View3D} from '@pixi/3d';
 import {readStone,facePose} from './stone.js';
+import {diceWindow} from './quality.js';
 import {jewelMaterial} from './material.js';
 import url from './t10.glb?url';
 import faces from './t10-faces.json' with {type:'json'};
@@ -90,9 +91,35 @@ export async function makeJewelDice(){
       }};
     }
 
+    // The projected dice still occupy the same board positions when the
+    // drawing buffer covers only the landing row or the rank column.
+    const edge=Math.min(4096,gl.getParameter(gl.MAX_TEXTURE_SIZE),
+      gl.getParameter(gl.MAX_RENDERBUFFER_SIZE),...gl.getParameter(gl.MAX_VIEWPORT_DIMS));
+    let currentSide,cropped;
+    function project(side,hold){
+      if(!hold&&!cropped&&currentSide===side)return;
+      const frame=diceWindow(hold?dice:null,side,edge);
+      const {x,y,w,h,width,height}=frame;
+      if(canvas.width!==width||canvas.height!==height){
+        renderer.resize(width,height);
+        // A driver can clamp the drawing buffer below its advertised limit.
+        if(gl.drawingBufferWidth<width||gl.drawingBufferHeight<height)
+          throw Error('T10 · Otillräcklig storlek på bildytan');
+      }
+      view.camera.orthographicSize=w/(2*units);
+      view.camera.viewOffset.set(-x/w,-y/h);
+      // The HUD and the 3D layer share the same centered CSS square.
+      const css=n=>'calc(var(--t10-side) * '+n/1080+')';
+      Object.assign(canvas.style,hold?{
+        width:css(w),height:css(h),margin:'0',
+        inset:'calc(50% + '+css(y-h/2)+') auto auto calc(50% + '+css(x-w/2)+')'
+      }:{width:'',height:'',margin:'',inset:''});
+      currentSide=side;
+      cropped=hold;
+    }
     function attach(host,entries,side){
       if(closed||!side)throw Error('Inactive dice layer');
-      if(canvas.width!==side||canvas.height!==side)renderer.resize(side,side);
+      project(side,false);
       while(dice.length>entries.length)dice.pop().destroy();
       entries.forEach(({role,die},i)=>{
         const rest=poses.get(die);
@@ -114,6 +141,8 @@ export async function makeJewelDice(){
     function detach(){
       canvas.remove();
       delete canvas.dataset.stones;
+      // Do not retain a magnified MSAA buffer for the rest of the fight.
+      if((cropped||currentSide>1080)&&!gl.isContextLost())project(96,false);
       for(const die of dice){
         die.node.visible=false;
         die.rest=null;
@@ -137,6 +166,9 @@ export async function makeJewelDice(){
       x+=(at(0)*(.12+.78*k)-lift*.11)*size/67;
       y+=(-at(1)*(.11+.69*k)-lift*.18)*size/67;
       const radius=size*1.15*(1+lift/820)/units;
+      dice[i].x=x;
+      dice[i].y=y;
+      dice[i].radius=radius*units;
       node.position.set((x-540)/units,(540-y)/units,0);
       node.scale.set(radius,radius,radius);
       for(const {mesh,material,fade} of surfaces){
@@ -156,6 +188,18 @@ export async function makeJewelDice(){
       detach();
     }
     return {canvas,attach,detach,warm,pose,dispose,lost:()=>closed||gl.isContextLost(),
-      render(){app.render();if(canvas.hidden)canvas.hidden=false}};
+      render(side=currentSide,hold=false){
+        try{
+          project(side,hold);
+          app.render();
+        }catch(error){
+          // Prefer the same 3D roll at native size to a flat replacement.
+          if(!hold||gl.isContextLost())throw error;
+          currentSide=null;
+          project(1080,false);
+          app.render();
+        }
+        if(canvas.hidden)canvas.hidden=false;
+      }};
   }catch(error){dispose();throw error}
 }
