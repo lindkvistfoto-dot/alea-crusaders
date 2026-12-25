@@ -6,8 +6,9 @@ const same=(a,b)=>a&&b&&a[0]===b[0]&&a[1]===b[1];
 
 // Keep the animation on the same timeline when the authoritative board
 // replaces its SVG halfway through a move. Never interpolate a missing leg.
-export function liveTravel({now=()=>performance.now(),reduced=()=>false,motion,alignToCue=false,onTravel}){
-  const tracks=new Map();
+export function liveTravel({now=()=>performance.now(),reduced=()=>false,motion,alignToCue=false,recoverArrival=false,onTravel}){
+  const tracks=new Map(),arrivals=new Map();
+  let round;
   let anchors=new Map(),grid;
   function paint(id){
     const base=anchors.get(id),track=tracks.get(id);
@@ -54,6 +55,16 @@ export function liveTravel({now=()=>performance.now(),reduced=()=>false,motion,a
     const base=anchors.get(id);
     if(!base||!grid||cells.length<2||reduced())return false;
     let t=tracks.get(id);
+    if(recoverArrival&&t&&!replay&&t.cells.length===cells.length&&
+       t.cells.every((cell,i)=>same(cell,cells[i])))return true;
+    const arrival=arrivals.get(id);
+    arrivals.delete(id);
+    // A replacement SVG may beat a public move by a few frames. Only
+    // reconcile a displacement we actually saw, with the exact source,
+    // destination and supplied route. Never reconstruct a path on join.
+    const late=!replay&&!t&&arrival&&same(arrival.from,cells[0])&&
+      same(base.cell,cells.at(-1))&&now()-arrival.at<125;
+    if(late)replay=true;
     if(replay){
       // Only a local, committed path may start on a board that already
       // shows its destination. Incoming cues must still match the origin.
@@ -66,7 +77,7 @@ export function liveTravel({now=()=>performance.now(),reduced=()=>false,motion,a
     }
     if(!t||now()>=t.start+t.duration){
       if(t)drop(id);
-      t={start:now(),duration:0,cells:[cells[0]],times:[0],quickStart:alignToCue&&cells.length<=3};
+      t={start:late?arrival.at:now(),duration:0,cells:[cells[0]],times:[0],quickStart:alignToCue&&cells.length<=3};
       tracks.set(id,t);
     }
     const {step}=figureTravel(cells,motion());
@@ -76,9 +87,20 @@ export function liveTravel({now=()=>performance.now(),reduced=()=>false,motion,a
     paint(id);return true;
   }
   return {
-    render(rows,geometry){
+    render(rows,geometry,nextRound){
       grid=geometry;
+      const previous=anchors;
+      if(round!==nextRound){arrivals.clear();round=nextRound;}
+      else if(recoverArrival){
+        const at=now();
+        for(const row of rows){
+          const old=previous.get(row.id);
+          if(row.token&&old&&!same(old.cell,row.cell)&&!tracks.has(row.id))
+            arrivals.set(row.id,{from:old.cell,at});
+        }
+      }
       anchors=new Map(rows.filter(r=>r.token).map(r=>[r.id,r]));
+      for(const id of arrivals.keys())if(!anchors.has(id))arrivals.delete(id);
       for(const [id,t] of tracks){
         const base=anchors.get(id);
         if(!base||!t.cells.some(c=>same(c,base.cell))||reduced())drop(id);
@@ -87,7 +109,7 @@ export function liveTravel({now=()=>performance.now(),reduced=()=>false,motion,a
     },
     move:(id,cells)=>start(id,cells,false),
     replay:(id,cells)=>start(id,cells,true),
-    clear(){for(const id of tracks.keys())drop(id);anchors.clear();}
+    clear(){for(const id of tracks.keys())drop(id);anchors.clear();arrivals.clear();}
   };
 }
 
@@ -286,21 +308,25 @@ export function encounterStream({id,read,deliver,reload,available,token,url,key,
 }
 
 // Render only transmitted faces. No dice engine or game action runs here.
-export function liveDice(layer,reduced,presented){
-  let card,timer,last;
+export function liveDice(layer,reduced,presented,replay){
+  let card,timer,last,release;
   const recent=[];
-  const clear=()=>{clearTimeout(timer);card?.remove();card=last=null;presented?.(null);};
+  const clear=()=>{clearTimeout(timer);release?.();release=null;card?.remove();card=last=null;presented?.(null);};
   function show(event,actors,present){
     const actor=actors.get(event.actor),target=actors.get(event.target);
     if(!actor||(event.target&&!target))return false;
     const d=event.data;
     const presentation=present({kind:d.kind,roller:actor,target,confirmation:d.confirmation},false);
     if(!presentation?.label||presentation.hidden)return false;
+    if(!['rolling','result','outcome'].includes(d.stage))return false;
+    if(d.stage==='result'&&(!Array.isArray(d.faces)||!d.faces.length||d.faces.length>40||
+       d.faces.some(f=>!Array.isArray(f)||![3,4,6,8,10,20,100].includes(f[0])||
+         !Number.isInteger(f[1])||f[1]<1||f[1]>f[0])))return false;
     const outcome={success:'Lyckat',fail:'Misslyckat',perfect:'Perfekt',special:'Särskilt',fumble:'Fummel',
       head:'Huvud',chest:'Bröstkorg',abdomen:'Mage',left_arm:'Vänster arm',right_arm:'Höger arm',
       left_leg:'Vänster ben',right_leg:'Höger ben'}[d.outcome];
     if(d.stage==='outcome'){
-      if(last?.actor===event.actor&&last.target===event.target&&last.data.kind===d.kind&&
+      if(last?.actor===event.actor&&(last.target??null)===(event.target??null)&&last.data.kind===d.kind&&
          !!last.data.confirmation===!!d.confirmation&&outcome){
         card.firstElementChild.setAttribute('data-outcome',d.outcome);
         card.lastElementChild.textContent=outcome;
@@ -310,10 +336,11 @@ export function liveDice(layer,reduced,presented){
     }
     if(last?.data.stage==='result'){
       recent.push({actor:last.actor,target:last.target,text:card.firstElementChild.textContent+' · '+
-        last.data.faces.map(([s,v])=>'T'+s+' = '+v).join(', ')+' '+card.lastElementChild.textContent,until:performance.now()+3500});
+        (last.data.faces.length>6?'Summa '+last.data.faces.reduce((sum,f)=>sum+f[1],0):
+        last.data.faces.map(([s,v])=>'T'+s+' = '+v).join(', '))+' '+card.lastElementChild.textContent,until:performance.now()+3500});
       if(recent.length>2)recent.shift();
     }
-    clearTimeout(timer);card?.remove();last=event;
+    clearTimeout(timer);release?.();release=null;card?.remove();last=event;
     card=document.createElement('div');card.setAttribute('role','status');
     card.style.cssText='position:absolute;left:50%;bottom:9%;transform:translateX(-50%);max-width:90%;width:max-content;padding:10px 18px;text-align:center;color:#fff0cd;background:#17130ff5;border:1px solid #ba9653;border-radius:8px;box-shadow:0 4px 20px #000b;font:600 15px/1.45 system-ui';
     const title=document.createElement('div'),dice=document.createElement('div'),result=document.createElement('div');
@@ -321,10 +348,26 @@ export function liveDice(layer,reduced,presented){
     title.textContent=presentation.label+' · '+presentation.name+(target?' → '+target.name_snapshot:'');
     dice.style.cssText='display:flex;flex-wrap:wrap;justify-content:center;gap:6px;margin:6px 0';
     const rolling=d.stage==='rolling';
-    for(const [sides,value] of rolling?[[0,0]]:d.faces){
+    const compact=replay&&!rolling&&d.faces.length>6;
+    if(compact){
+      // A large pool must still show every face without covering the map.
+      const runs=[];
+      for(const [sides,value] of d.faces){
+        if(runs.at(-1)?.sides!==sides)runs.push({sides,values:[]});
+        runs.at(-1).values.push(value);
+      }
+      dice.style.display='block';dice.style.fontSize='13px';
+      dice.textContent=runs.map(r=>'T'+r.sides+' · '+r.values.join(', ')).join('  /  ');
+    }
+    for(const [sides,value] of compact?[]:rolling?[[0,0]]:d.faces){
       const die=document.createElement('span');
       die.style.cssText='display:grid;place-items:center;min-width:42px;padding:4px;border:1px solid #ddbd77;border-radius:8px;font-size:23px;background:'+presentation.themeColor;
       if(presentation.tone==='neutral')die.style.color='#211a11';
+      if(replay&&!rolling){
+        die.style.fontSize='19px';
+        die.style.display='flex';die.style.gap='6px';die.style.justifyContent='center';
+        die.style.alignItems='baseline';die.style.padding='1px 5px';
+      }
       die.textContent=rolling?'◆':String(value);
       if(!rolling){
         const type=document.createElement('small');type.style.fontSize='10px';type.textContent='T'+sides;die.append(type);
@@ -336,6 +379,12 @@ export function liveDice(layer,reduced,presented){
     }
     const sum=document.createElement('div');
     sum.textContent=rolling?'Tärningarna rullar…':d.faces.length>1?'Summa '+d.faces.reduce((n,f)=>n+f[1],0):'';
+    if(replay){
+      card.style.bottom='clamp(8px,6%,42px)';
+      card.style.maxHeight='90%';card.style.boxSizing='border-box';
+      card.style.padding='7px 12px';card.style.zIndex='5';
+      if(rolling&&['attack','shield','parry','magic','antimagic','resist','durability'].includes(d.kind)&&!reduced())dice.style.display='none';
+    }
     card.append(title,dice,sum);
     for(const entry of recent)if(entry.until>performance.now()&&actors.has(entry.actor)&&(!entry.target||actors.has(entry.target))){
       const line=document.createElement('small');line.style.display='block';line.textContent=entry.text;
@@ -344,6 +393,7 @@ export function liveDice(layer,reduced,presented){
     if(d.stage==='result'&&outcome){result.textContent=outcome;title.setAttribute('data-outcome',d.outcome);}
     card.append(result);layer.append(card);
     timer=setTimeout(clear,rolling?12000:3000);
+    if(replay)try{release=replay(card,event,presentation,reduced);}catch{ /* Keep the readout. */ }
     presented?.(event,card);
     return true;
   }

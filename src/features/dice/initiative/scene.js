@@ -322,3 +322,31 @@ export function createScene(canvas,round,entries,still){
     return ss((t-orderStart)/orderTransition)>numberThreshold;
   };
 }
+
+
+// Initiative and public combat rolls are mutually exclusive. Borrow the
+// existing renderer and cancel immediately if another stage takes its canvas.
+export function replayDice(host,entries,rolling){
+  const renderer=gpu;
+  if(!renderer||renderer.lost())return;
+  const canvas=renderer.canvas;
+  let frame,start;
+  function stop(){
+    cancelAnimationFrame(frame);
+    if(canvas.parentElement===host)canvas.remove();
+  }
+  function draw(now){
+    if(!host.isConnected||canvas.parentElement!==host||renderer!==gpu)return stop();
+    start??=now;
+    try{
+      if(renderer.lost())return stop();
+      renderer.replay(entries,now-start,rolling);
+      if(rolling||now-start<245)frame=requestAnimationFrame(draw);
+    }catch{stop();}
+  }
+  try{
+    renderer.attach(host,entries,160*entries.length,160);
+    draw(performance.now());
+    return stop;
+  }catch{stop();}
+}

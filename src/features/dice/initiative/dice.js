@@ -8,9 +8,9 @@ const up=new V(0,0,1);
 const point=(mesh,i)=>new V(mesh.positions[3*i],mesh.positions[3*i+2],mesh.positions[3*i+1]);
 
 // The same handedness change as scripts/render-dice-picker.py.
-export function trayModel(data){
-  const body=data.meshes.find(m=>m.name==='d10');
-  const collider=data.meshes.find(m=>m.name==='d10_collider');
+export function trayModel(data,type='d10'){
+  const body=data.meshes.find(m=>m.name===type);
+  const collider=data.meshes.find(m=>m.name===type+'_collider');
   const geometry=new T.BufferGeometry();
   for(const [name,array,k] of [['position',body.positions,10],['normal',body.normals,1]]){
     const xyz=[];
@@ -30,7 +30,7 @@ export function trayModel(data){
 
   // For each recorded value, orient its actual face toward the camera.
   const faces=new Map();
-  for(const [index,value] of Object.entries(data.colliderFaceMap.d10)){
+  for(const [index,value] of Object.entries(data.colliderFaceMap[type])){
     if(faces.has(value))continue;
     const points=collider.indices.slice(3*index,3*index+3).map(i=>point(collider,i));
     const [a,b,c]=points;
@@ -57,6 +57,22 @@ export function orientation(face,index,seconds){
   return {rotation,x:at(0),y:at(1),height:Math.max(0,at(2)-32)};
 }
 
+// The tray atlas prints neighbouring faces at different angles. Turn each
+// resolved face upright about the viewing axis, never onto another value.
+const lettering={
+  d6:[-135,45,-135,135,-135,-135],
+  d8:[135,135,135,135,135,135,135,135],
+  d20:[-120,0,0,0,0,0,0,-120,-120,0,120,0,120,0,-120,0,-120,120,-120,120]
+};
+export function replayRotation(type,value,face,index,seconds,pose=orientation(face,index,seconds)){
+  const q=pose.rotation;
+  // A tetrahedron reads at the apex opposite the supporting face.
+  if(type==='d4')return q.premultiply(new Q().setFromAxisAngle(new V(1,0,0),Math.PI+.58)).premultiply(new Q().setFromAxisAngle(up,Math.PI));
+  const degrees=lettering[type]?.[value-1]||0;
+  if(degrees)q.premultiply(new Q().setFromAxisAngle(up,degrees*Math.PI/180));
+  return q;
+}
+
 export async function makeDice(){
   const url=file=>new URL('alea-dicebox-assets-v1.1.4/assets/dice-box/themes/default/'+file,document.baseURI);
   const image=async file=>{
@@ -68,7 +84,12 @@ export async function makeDice(){
   const [data,atlas,normal,specular]=await Promise.all([
     fetch(url('default.json')).then(r=>r.json()),image('diffuse-light.png'),image('normal.png'),image('specular.jpg')
   ]);
-  const {geometry,faces}=trayModel(data);
+  const models=new Map();
+  function model(type){
+    if(!models.has(type))models.set(type,trayModel(data,type));
+    return models.get(type);
+  }
+  const {geometry,faces}=model('d10');
   const renderer=new T.WebGLRenderer({antialias:true,alpha:true,powerPreference:'low-power'});
   renderer.outputEncoding=T.sRGBEncoding;
   renderer.setClearColor(0,0);
@@ -109,8 +130,10 @@ export async function makeDice(){
   canvas.className='arcane-initiative-dice';
   return {
     canvas,
-    attach(host,entries,side){
-      if(canvas.width!==side||canvas.height!==side)renderer.setSize(side,side,false);
+    attach(host,entries,side,height=side){
+      const half=540*side/height;
+      camera.left=-half;camera.right=half;camera.updateProjectionMatrix();
+      if(canvas.width!==side||canvas.height!==height)renderer.setSize(side,height,false);
       for(const mesh of dice)mesh.visible=false;
       entries.forEach((entry,i)=>{
         if(!dice[i]){
@@ -121,6 +144,7 @@ export async function makeDice(){
           scene.add(mesh);
         }
         const mesh=dice[i];
+        mesh.geometry=model(entry.type||'d10').geometry;
         mesh.material.map=material(entry.base).map;
         mesh.material.opacity=0;
         mesh.visible=true;
@@ -139,12 +163,34 @@ export async function makeDice(){
       mesh.material.opacity=opacity;
       return {x,y};
     },
+    // A public replay never calls DiceBox.roll. The requested face is the
+    // authoritative result. While waiting, show only a spinning, unsettled die.
+    replay(entries,time,rolling){
+      const n=entries.length;
+      entries.forEach(({type,value},i)=>{
+        const mesh=dice[i];
+        const face=model(type).faces.get(value);
+        if(!face)throw Error('Missing replay face');
+        const t=Math.min(1,time/245);
+        const seconds=rolling?-time/170:t*.78;
+        const pose=orientation(face,i,seconds);
+        const rotation=replayRotation(type,value,face,i,seconds,pose);
+        const jump=rolling?0:Math.min(1,pose.height/90)*(1-t);
+        mesh.quaternion.copy(rotation);
+        mesh.position.set((i-(n-1)/2)*1080+(rolling?0:170*(1-t)**2),jump*125,0);
+        mesh.scale.setScalar(356*(1+jump*.09));
+        mesh.material.opacity=rolling ? .92 : 1;
+      });
+      renderer.render(scene,camera);
+    },
     render(){renderer.render(scene,camera);},
     lost(){return renderer.getContext().isContextLost();},
     dispose(){
       for(const mesh of dice)mesh.material.dispose();
       for(const mat of palette.values()){mat.map.dispose();mat.dispose();}
-      normalMap.dispose();specularMap.dispose();geometry.dispose();renderer.dispose();
+      normalMap.dispose();specularMap.dispose();
+      for(const m of models.values())m.geometry.dispose();
+      renderer.dispose();
       renderer.forceContextLoss();canvas.remove();
     }
   };

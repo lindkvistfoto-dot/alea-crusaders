@@ -312,3 +312,8 @@ dialog.alea-arcane-wheel {
 .alea-arcane-wheel.compact[open]{display:flex;flex-wrap:wrap;justify-content:center;inset:0;margin:auto;gap:6px;width:min(330px,94vw);max-height:90vh;overflow:auto;padding:8px;border-radius:14px;background:#17242c}
 .alea-arcane-wheel.compact button{position:static;transform:none;width:45%;height:60px;border-radius:7px}
 .alea-arcane-wheel.compact .arcane-hub{width:100%;height:auto;padding:9px}
+
+.combat-replay-dice > canvas.arcane-initiative-dice{
+  display:block;position:static;width:100%;height:auto;
+  filter:drop-shadow(0 4px 3px #000b);
+}

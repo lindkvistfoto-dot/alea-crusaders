@@ -44,7 +44,7 @@ function combatPositionDiceLayer(){
  layer.classList.toggle('mobile-combat-dice',overPanels);
  layer.classList.add('positioned');
  if(combatDiceLanding)combatPositionDiceTag();
- if(!recordedOpening)window.alea3dCombatPrepare?.();
+ if(!recordedOpening&&!window.aleaRecordedDiceViewer)window.alea3dCombatPrepare?.();
  return true
 }
 const COMBAT_ROLL_LABELS={
@@ -259,7 +259,7 @@ async function combatRollDice(specs,label='Slag',description=null){
   if(readout){readout.innerHTML='<b>'+escAttr(label)+'</b><span>Tärningarna rullar…</span>';readout.classList.add('show')}
   combatShowDiceTag(presentation,readout,{settled:false});
   window.aleaAudio?.play('dice.roll');
-  if(presentation?.publicRoll!==false)window.aleaSoundboard?.broadcastCue?.('dice.roll')
+  if(presentation?.publicRoll!==false&&!(presentation?.publicRoll&&window.aleaLocalRollAudio?.()))window.aleaSoundboard?.broadcastCue?.('dice.roll')
  }
  try{
   let rolls=null,drawable=false;
@@ -293,7 +293,7 @@ async function combatRollDice(specs,label='Slag',description=null){
    combatRenderDiceReadout(label,rolls);
    combatShowDiceTag(presentation,readout,{drawable});
    window.aleaAudio?.play('dice.land');
-   if(presentation?.publicRoll!==false)window.aleaSoundboard?.broadcastCue?.('dice.land')
+   if(presentation?.publicRoll!==false&&!(presentation?.publicRoll&&window.aleaLocalRollAudio?.()))window.aleaSoundboard?.broadcastCue?.('dice.land')
   }
   return combatDiceLastRoll
  }finally{
@@ -4772,7 +4772,7 @@ async function combatExpertRoll(label,fv,description=null){
  const plate=typeof combatDiceLanding!=='undefined'&&combatDiceLanding?.[0];
  if(plate&&plate.roll===settled)plate.node.dataset.outcome=outcome;
  progress?.roll(description,outcome,roll,fv,confirmationRoll);
- if(description&&typeof window!=='undefined')window.aleaShareCombatRoll?.(description,'outcome',[],outcome,settled.rolls);
+ if(description&&typeof window!=='undefined')window.aleaShareCombatRoll?.(settled===first?description:{...description,confirmation:true},'outcome',[],outcome,settled.rolls);
  return{
   roll,confirmation_roll:confirmationRoll,outcome,
   success:['success','special','perfect'].includes(outcome)

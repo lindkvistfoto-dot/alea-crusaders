@@ -15,6 +15,7 @@ client = '\n'.join([
     source('map/adventure-live', 'function mergeHint', 'export function encounterStream'),
     source('map/adventure-live', 'export function liveDice'),
     source('map/combat-roll-publisher'),
+    source('map/combat-replay'),
     source('audio/combat-cues'),
     source('audio/board', 'const writeCues=', 'async function sendCue'),
 ])
@@ -27,13 +28,13 @@ const store={campaign:'local'},authenticated=()=>true,user=()=>'owner',campaign=
   isGM=()=>true,markSeen=()=>{},audio=()=>({cues:()=>['dice.land','melee.miss','melee.swing','dice.roll'].map(cue_key=>({cue_key}))});
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 window.compare=async ({combine,latency})=>{
- const writes=[],sounds=[],events=[],stages=[],times=[],views=[],start=performance.now();
+ const writes=[],sounds=[],local=[],events=[],stages=[],times=[],views=[],start=performance.now();
  let settled;
  Object.assign(window,{
    combatChosenAction:()=>action,combatIsActiveTurn:()=>true,combatAttackFv:()=>12,combatStartMeleeFx:()=>null,
    combatWeaponKey:()=>'',combatWeaponCategory:()=>'',combatCanManage:()=>true,combatDevelopmentWeaponSwing:()=>false,
    combatAwardAttackErf:()=>null,combatHideMagicResultPopup:()=>{},
-   aleaBatchCombatAudio:combine?()=>true:null,aleaSoundboard:{broadcastCue},
+   aleaLocalRollAudio:combine?()=>true:null,aleaBatchCombatAudio:combine?()=>true:null,aleaSoundboard:{broadcastCue},
    alea3dCombatRoll:async()=>{await wait(65);settled=performance.now();return [{sides:20,value:15}];},
    dbJson:async(path,options)=>{
      const data=JSON.parse(options.body);
@@ -46,7 +47,14 @@ window.compare=async ({combine,latency})=>{
  });
  for(let i=0;i<3;i++){
    const frame=document.body.appendChild(document.createElement('iframe'));
-   const layer=frame.contentDocument.body,dice=liveDice(layer,()=>true),roster=new Map([['a',actor],['b',target]]);
+   const layer=frame.contentDocument.body,roster=new Map([['a',actor],['b',target]]);
+   local[i]=[];
+   const replay=(...args)=>{
+     window.aleaAudio={play:key=>local[i].push(key)};
+     try{return paintReplay(...args);}finally{delete window.aleaAudio;}
+   };
+   const display=liveDice(layer,()=>true,null,combine?replay:null);
+   const dice=combine?rollSequence(display,()=>roster,()=>true):display;
    const viewer=liveReader({available:()=>true,responsive:combine,reload:()=>{throw Error('unexpected board');},
      read:async after=>({revision:events.length,state:0,events:events.slice(after??events.length)}),
      deliver(event){
@@ -75,7 +83,7 @@ window.compare=async ({combine,latency})=>{
  while(times.filter(Number.isFinite).length!==3&&performance.now()-start<5500)await wait(10);
  await wait(20);
  views.forEach(v=>v.stop());
- return {combine,latency,stages,writes,result:result.outcome,audio:sounds.length,
+ return {combine,latency,local,stages,writes,result:result.outcome,audio:sounds.length,
    cues:sounds.flat().map(s=>s.cue_key),times:times.map(Math.round)};
 };
 """
@@ -95,7 +103,11 @@ with sync_playwright() as pw:
             assert result['result'] == 'fail' and result['writes'] == ['combat_actions', 'combat_log']
             assert result['stages'] == (['rolling', 'result'] if combine else ['rolling', 'result', 'outcome'])
             assert result['audio'] == (2 if combine else 4)
-            assert result['cues'] == ['melee.swing', 'dice.roll', 'dice.land', 'melee.miss']
+            if combine:
+                assert result['cues'] == ['melee.swing', 'melee.miss']
+                assert result['local'] == [['dice.roll', 'dice.land']] * 3
+            else:
+                assert result['cues'] == ['melee.swing', 'dice.roll', 'dice.land', 'melee.miss']
             assert len(result['times']) == 3 and all(result['times'])
             context.close()
     browser.close()
