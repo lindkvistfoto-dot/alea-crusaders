@@ -44,13 +44,17 @@ for(const viewport of viewports){
    // animation tick. GPU compilation on one client can outlast the other.
    await Promise.all([gm,player].map(({frame})=>frame.evaluate(()=>{
     window.__initiativeSummary={};
+    window.__initiativeStones={};
     const observer=new MutationObserver(()=>{
      const overlay=document.querySelector('#combatRecordedInitiativeDice.painted[data-renderer="pixi3d"]');
      if(!overlay)return;
      const canvas=overlay.querySelector('.arcane-initiative-dice');
-     if(!window.__firstRoll&&canvas?.getClientRects().length){
+     if(!canvas?.getClientRects().length)return;
+     const round=overlay.dataset.round;
+     const stones=window.__initiativeStones[round]??=canvas.dataset.stones.split(',');
+     if(round==='1'&&!window.__firstRoll){
       window.__firstRoll={
-       random:window.__randomCalls,stones:canvas.dataset.stones.split(','),
+       random:window.__randomCalls,stones,
        summary:overlay.textContent,busy:combatDiceBusy,initiative:activeCombat.round_number,
        events:getComputedStyle(overlay).pointerEvents,
        label:document.querySelector('.combat-participant-list .combat-target-note')?.textContent,
@@ -61,7 +65,7 @@ for(const viewport of viewports){
       };
      }
      if(overlay.textContent.includes('T10')){
-      window.__initiativeSummary[overlay.dataset.round]=overlay.textContent;
+      window.__initiativeSummary[round]=overlay.textContent;
      }
     });
     observer.observe(document.getElementById('combatDiceLayer'),{subtree:true,childList:true,attributes:true,attributeFilter:['data-renderer']});
@@ -249,9 +253,8 @@ for(const viewport of viewports){
     event_type:'initiative',player_visible:true,created_at:new Date().toISOString(),
     details:{rank:i+1,smi:10,die:10-i,total:20-i}}));
    await refresh(gm.frame);
-   const crowd=gm.frame.locator(stage+'.painted[data-renderer="pixi3d"]');
-   await crowd.waitFor({state:'visible'});
-   assert.deepEqual(await crowd.locator('canvas.arcane-initiative-dice').evaluate(el=>el.dataset.stones.split(',')),
+   await gm.frame.waitForFunction(()=>window.__initiativeStones[3]);
+   assert.deepEqual(await gm.frame.evaluate(()=>window.__initiativeStones[3]),
     ['emerald','emerald','emerald','ruby','ruby','sapphire']);
    if(process.env.ALEA_CAPTURE){
     await gm.page.waitForTimeout(1480);
