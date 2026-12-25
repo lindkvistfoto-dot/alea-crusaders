@@ -56,7 +56,7 @@ export async function makePixiDice(){
     closed=true;
     for(const {mesh} of dice)mesh.destroy({material:true});
     for(const m of models.values()){
-      m.geometry.destroy();m.texture.destroy(true);
+      m.geometry.destroy(true);m.texture.destroy(true);
     }
     models.clear();dice.length=0;
     if(app.renderer)app.destroy({removeView:true,releaseGlobalResources:false},{children:true});
