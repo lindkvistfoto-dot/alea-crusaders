@@ -83,3 +83,27 @@ it('creates an explicitly saved new actor in the current campaign and never move
   expect(patch.url).toBe('characters?campaign_id=eq.'+B+'&id=eq.previous-hero');
   expect(JSON.parse(patch.params.body)).not.toHaveProperty('campaign_id');
 });
+
+it('links to Bystrid from DEV only for a visible campaign without changing the default or adding reads',async()=>{
+  const {runtime,calls,get}=makeRuntime();
+  const id='8cc37c85-5b1a-4fea-805f-9b9862e698dc';
+  const link={removeAttribute(name){delete this[name];}};
+  runtime.document.getElementById=key=>key==='devBystridLink'?link:null;
+  runtime.window.ALEA_SUPABASE_CONFIG={name:'development'};
+  const rows=[{id},{id:A,name:'Skelettbyns Hemlighet'}];
+  get(url=>url.startsWith('campaigns?')?rows:null);
+  await runtime.loadCentralData();
+  expect(runtime.centralCampaignId).toBe(A);
+  expect(calls.filter(c=>c.url.startsWith('campaigns?'))).toHaveLength(1);
+  expect(link.hidden).toBe(false);
+  expect(link.href).toBe('?campaign='+id+'&view=adventure');
+  runtime.window.ALEA_SUPABASE_CONFIG.name='production';
+  await runtime.loadCentralData();
+  expect(link.hidden).toBe(true);
+  expect(link.href).toBeUndefined();
+  runtime.window.ALEA_SUPABASE_CONFIG.name='development';
+  rows.shift();
+  await runtime.loadCentralData();
+  expect(link.hidden).toBe(true);
+  expect(link.href).toBeUndefined();
+});

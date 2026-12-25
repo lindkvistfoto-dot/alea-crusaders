@@ -235,3 +235,12 @@ main:has(> #landing:not(.hidden)){max-width:1540px;padding:clamp(10px,1.8vw,28px
       rgba(23,15,12,.9),rgba(23,15,12,.75) 58%,rgba(23,15,12,.63));
   }
 }
+
+#devBystridLink:not([hidden]){
+  display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 16px;
+  margin:0 0 14px;padding:13px 18px;border:1px solid #b98c4b;border-radius:8px;
+  background:linear-gradient(110deg,#3d2116,#19120e);color:#ffe2a4;
+  font:700 1.1rem Georgia,serif;text-decoration:none;
+}
+#devBystridLink strong{font:600 .95rem system-ui;color:#fff4d7}
+#devBystridLink:is(:hover,:focus-visible){outline:2px solid #ffd786;outline-offset:2px}
