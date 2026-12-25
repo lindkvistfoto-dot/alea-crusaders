@@ -72,18 +72,23 @@ const emeraldBit={
     roughness=.205+.035*dust118;
   `}}
 };
-// In the unit-radius GLB the flat gold surfaces sit 0.006 below the
-// stone's face and 0.008 above the bottom of the cut.
+// Gold lies .006 below each face. Default to the T20's inlay depth.
 export const goldSurfaceDepth=.7981;
-const goldBit={
-  name:'satinInlay118',
+function goldBit(depth=goldSurfaceDepth){
+  if(!Number.isFinite(depth)||depth<=0||depth>=1)throw new RangeError('Invalid inlay depth');
+  // On the T10, some sloping cuts come within .00032 of the flat inlay
+  // after normal packing. Its flat tops stay within .00005.
+  return satinInlay(depth,depth===goldSurfaceDepth?'.001,.007':'.0001,.0002');
+}
+const satinInlay=(goldSurfaceDepth,band)=>({
+  name:'satinInlay118_'+Math.round(goldSurfaceDepth*1e8),
   interStage:{vStone118:'vec3<f32>',vInlay118:'vec4<f32>'},
   gl:{vertex:{afterTransform:`
     // Keep patina on the bevels and in the recessed tips of the engraving.
     vStone118=position.xyz;
     float depth118=dot(position.xyz,normal);
     vec3 crown118=position.xyz-normal*depth118;
-    float faceMask118=1.-smoothstep(.001,.007,abs(depth118-${goldSurfaceDepth}));
+    float faceMask118=1.-smoothstep(${band},abs(depth118-${goldSurfaceDepth}));
     vInlay118=vec4(modelMatrix3*crown118,faceMask118);
   `},fragment:{header:surface.header,material:`
     // Filter the small grains out as their projected size falls below a
@@ -124,11 +129,11 @@ const goldBit={
     float peak118=max(max(directLight.r,directLight.g),directLight.b);
     finalColor=ambient*occlusion+directLight/(1.+.87*peak118)+emissive;
   `}}
-};
+});
 
-export function jewelMaterial(name){
+export function jewelMaterial(name,depth){
   if(name.startsWith('Gold'))return new Material3D({
-    baseColor:0xffc35d,roughness:.39,metallic:.915,extraBits:[goldBit]
+    baseColor:0xffc35d,roughness:.39,metallic:.915,extraBits:[goldBit(depth)]
   });
   if(name.startsWith('Groove'))return new Material3D({baseColor:0x091c16,roughness:.57,metallic:0});
   return new Material3D({baseColor:0x03794c,roughness:.23,metallic:0,ior:1.58,extraBits:[emeraldBit]});

@@ -1,0 +1,65 @@
+<main>
+  <header>
+    <div class="brand">
+      <p>Alea Crusaders</p>
+      <div class="title">
+        <h1>Smaragd</h1>
+        <nav aria-label="Välj tärning">
+          <a href="/dev-tests/emerald-119/" data-die="10">T10</a>
+          <a href="/dev-tests/emerald-118/" data-die="20">T20</a>
+        </nav>
+      </div>
+    </div>
+    <div class="mode" role="group" aria-label="Visning">
+      <button id="still" aria-pressed="true" aria-controls="stage">
+        <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="10" cy="10" r="7"/><path d="M15 15l6 6M7 10h6M10 7v6"/>
+        </svg>
+        Närbild
+      </button>
+      <button id="spin" aria-pressed="false" aria-controls="stage">
+        <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="10"/><path d="M10 7.7 16 12l-6 4.3Z" fill="currentColor"/>
+        </svg>
+        Rotation
+      </button>
+      <button id="live" aria-pressed="false" aria-controls="stage">
+        <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M12 2l6 3v7l-6 3-6-3V5Zm0 13V8l6-3M6 5l6 3M3 13c-5 5 5 8 12 7l-2.5-2.5M15 20l-3 3m9-10c2 2 2 5-2 6"/>
+        </svg>
+        Vrid i 3D
+      </button>
+    </div>
+  </header>
+  <div id="stage">
+    <video id="film" controls muted loop playsinline preload="none" hidden
+           aria-label="Smaragdtärningen roterar ett varv på åtta sekunder"></video>
+    <div id="host" aria-hidden="true"></div>
+    <a id="zoom" target="_blank" rel="noopener" aria-label="Öppna närbilden i full storlek i en ny flik">
+      <img id="photo" width="1980" height="1320" fetchpriority="high"
+           alt="">
+    </a>
+    <i></i><i></i><i></i><i></i>
+  </div>
+  <footer>
+    <div>
+      <span id="credit">Blender</span>
+      <p id="status" role="status">Polerad smaragd med infällt, lätt patinerat guld.</p>
+    </div>
+    <a id="full" target="_blank" rel="noopener">
+      Öppna i full storlek
+      <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+        <path d="M3 13 13 3M4 3h9v9"/>
+      </svg>
+    </a>
+    <div id="controls" hidden>
+      <label>Visa sida <select id="side"></select></label>
+      <button id="roll">
+        <svg width="21" height="23" viewBox="0 0 24 26" aria-hidden="true">
+          <path d="M12 1 23 7V19L12 25 1 19V7ZM12 1 4 17H20L12 1M1 7 20 17 12 25 4 17 23 7"/>
+        </svg>
+        Rulla
+      </button>
+    </div>
+  </footer>
+</main>

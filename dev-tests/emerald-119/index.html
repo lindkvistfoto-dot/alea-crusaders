@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="sv">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0a1110">
+  <title>Smaragd · T10 · ALEA Crusaders</title>
+  <link rel="stylesheet" href="../emerald-118/style.css">
+</head>
+<body>
+  <script type="module">
+    import {studio} from '../emerald-118/preview.js';
+    import cover from './emerald.webp?url';
+    import movie from './rotation.mp4?url';
+
+    studio({
+      sides:10,version:'119',cover,movie,
+      loadModel:()=>Promise.all([import('./emerald.glb?url'),import('./faces.json')])
+    });
+  </script>
+</body>
+</html>

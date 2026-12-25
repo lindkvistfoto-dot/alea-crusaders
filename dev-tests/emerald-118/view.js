@@ -28,6 +28,7 @@ export function facePose({normal,up}){
 }
 
 export async function emerald(host,url,faces,onValue){
+  const sides=faces.length;
   const app=new Application();
   const events=new AbortController();
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
@@ -52,10 +53,10 @@ export async function emerald(host,url,faces,onValue){
       backgroundAlpha:0,antialias:true,autoStart:false});
     const {renderer,canvas}=app;
     if(!renderer.gl?.getParameter(renderer.gl.VERSION)?.includes('WebGL 2')){
-      throw new Error('WebGL 2 krävs för T20');
+      throw new Error('WebGL 2 krävs för T'+sides);
     }
     const response=await fetch(url);
-    if(!response.ok)throw new Error('T20 · HTTP '+response.status);
+    if(!response.ok)throw new Error('T'+sides+' · HTTP '+response.status);
     const model=readStone(await response.arrayBuffer());
 
     const view=new View3D({autoResize:true,cull:'off',toneMapping:'aces',
@@ -64,12 +65,13 @@ export async function emerald(host,url,faces,onValue){
     const die=new Container3D(),origin=new Vector3();
     view.root.addChild(die);
     for(const {name,geometry} of model){
-      const part=new Mesh3D({geometry:new Geometry3D(geometry),material:jewelMaterial(name),
+      const part=new Mesh3D({geometry:new Geometry3D(geometry),material:jewelMaterial(name,faces[0].goldDepth),
         castShadow:false,receiveShadow:false});
       die.addChild(part);
       parts.push(part);
     }
-    view.camera.position.set(0,0,5.55);
+    // Keep the longer tips of the T10 in frame during free rotation.
+    view.camera.position.set(0,0,sides===10?5.85:5.55);
     view.camera.lookAt(origin);
     view.camera.usePerspective(23,.2,16);
     for(const [color,intensity,x,y,z] of [
@@ -80,7 +82,7 @@ export async function emerald(host,url,faces,onValue){
       light.position.set(x,y,z);
       light.lookAt(origin);
     }
-    const current=poses.get(20).clone(),step=new Quaternion();
+    const current=poses.get(sides).clone(),step=new Quaternion();
     function draw(){
       if(closed)return;
       die.quaternion=current;
@@ -101,7 +103,7 @@ export async function emerald(host,url,faces,onValue){
     function roll(n){
       if(closed)return;
       const end=poses.get(n);
-      if(!end)throw new RangeError('Ogiltig T20-sida');
+      if(!end)throw new RangeError('Ogiltig sida för T'+sides);
       drag=null;
       cancelAnimationFrame(frame);
       const start=current.clone(),begin=performance.now();
