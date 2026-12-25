@@ -268,6 +268,7 @@ html.adventure-tactical-overlay {overflow:hidden;color-scheme:normal}
 .arcane-initiative:not(.text-only) span {position:absolute;width:1px;height:1px;clip-path:inset(50%)}
 .arcane-initiative.settled {animation:arcane-round-out .3s .46s forwards}
 @keyframes arcane-round-out {to {opacity:0}}
+.arcane-initiative .arcane-initiative-dice[hidden] {display:none}
 .arcane-initiative .arcane-initiative-dice {position:absolute;inset:0;margin:auto;pointer-events:none}
 @font-face {
   font-family:ArcaneRound;

@@ -17,14 +17,16 @@
     import ruby from './ruby.webp?url';
     import rubyMovie from './ruby.mp4?url';
 
-    studio({
+    if(new URLSearchParams(location.search).has('initiative')){
+      import('./initiative.js');
+    }else studio({
       sides:10,version:'119B',
       stones:{
         emerald:{name:'Smaragd',role:'Spelare',cover,movie},
         sapphire:{name:'Safir',role:'SLP',cover:sapphire,movie:sapphireMovie},
         ruby:{name:'Rubin',role:'Fiende',cover:ruby,movie:rubyMovie}
       },
-      loadModel:()=>Promise.all([import('./emerald.glb?url'),import('./faces.json')])
+      loadModel:()=>Promise.all([import('../../src/features/dice/initiative/t10.glb?url'),import('../../src/features/dice/initiative/t10-faces.json')])
     });
   </script>
 </body>

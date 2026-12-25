@@ -109,7 +109,9 @@ const satinInlay=(goldSurfaceDepth,band)=>({
     float depth118=dot(position.xyz,normal);
     vec3 crown118=position.xyz-normal*depth118;
     float faceMask118=1.-smoothstep(${band},abs(depth118-${goldSurfaceDepth}));
-    vInlay118=vec4(modelMatrix3*crown118,faceMask118);
+    // Use the same crown for a full-size portrait and a tiny ranked die.
+    vec3 crownWorld118=(modelMatrix3*crown118)/max(length(modelMatrix3[0]),.0001);
+    vInlay118=vec4(crownWorld118,faceMask118);
   `},fragment:{header:surface.header,material:`
     // Filter the small grains out as their projected size falls below a
     // pixel. Their locations are fixed in the metal, even during a roll.

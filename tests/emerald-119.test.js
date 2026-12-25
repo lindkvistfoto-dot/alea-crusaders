@@ -3,12 +3,13 @@ import {Vector3} from '@pixi/3d';
 import {Application} from 'pixi.js';
 import {expect,it,vi} from 'vitest';
 import {initiativeEntries} from '../features/map/arcane-initiative.js';
-import {emerald,facePose,readStone} from '../dev-tests/emerald-118/view.js';
-import {jewelMaterial} from '../dev-tests/emerald-118/material.js';
+import {emerald} from '../dev-tests/emerald-118/view.js';
+import {facePose,readStone} from '../src/features/dice/initiative/stone.js';
+import {jewelMaterial} from '../src/features/dice/initiative/material.js';
 import {rotationPlayer} from '../dev-tests/emerald-118/rotation.js';
-import faces from '../dev-tests/emerald-119/faces.json';
+import faces from '../src/features/dice/initiative/t10-faces.json';
 
-const glb=readFileSync(new URL('../dev-tests/emerald-119/emerald.glb',import.meta.url));
+const glb=readFileSync(new URL('../src/features/dice/initiative/t10.glb',import.meta.url));
 const parts=readStone(Uint8Array.from(glb).buffer);
 const axes=faces.map(f=>new Vector3(...f.normal));
 const up=faces.map(f=>new Vector3(...f.up));
