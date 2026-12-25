@@ -1,4 +1,4 @@
-import {rollSequence,paintReplay,attackReplay} from './combat-replay.js';
+import {rollSequence,paintReplay,attackReplay,castAhead,remainingFlight} from './combat-replay.js';
 import {currentHexLevel,setHexLevel} from './hex-presentation.js';
 import {isGeneralprov110} from './adventure-battle-setup.js';
 import {createRoomSource} from './prometheus/room-source.js';
@@ -766,13 +766,14 @@ export async function enterEmbeddedEncounter(){
   if(responsive&&!context.gm)window.aleaRecordedDiceViewer=true;
   let stopAttacks;
   const display=liveDice(document.getElementById('combatDiceLayer'),reduced,
-    cinema&&!context.gm?(event,card)=>{
+    cinema?(event,card)=>{
       cinema.shared(event,activeCombat,combatActions);
       if(event)presentRoll(window.aleaPrometheus,event.data.kind,event.data.stage,card);
-    }:null,responsive&&!context.gm?paintReplay:null);
+    }:null,responsive?paintReplay:null);
   let roster=new Map(),stream,refreshTimer,readyForLive=false;
   const dice=responsive&&!context.gm?rollSequence(display,()=>roster,
-    ()=>context.active&&context.presented&&readyForLive&&!document.hidden):display;
+    ()=>context.active&&context.presented&&readyForLive&&!document.hidden,
+    ()=>performance.now(),event=>reduced()?0:remainingFlight(event,reports.serverTime(Date.now()))):display;
   const rollRoster=()=>context.gm?new Map(combatants.filter(a=>a.visible_to_players&&!a.state?.in_reserve&&
     a.status!=='removed').map(a=>[a.id,a])):roster;
   const presentation=serverRolls?sharedRoll({reduced,roster:rollRoster,show(event,rows){
@@ -793,7 +794,7 @@ export async function enterEmbeddedEncounter(){
   resources.observe({type:'resource',buffered:true});
   const rpc=(name,body)=>{
     return original('rpc/'+name,{method:'POST',headers,body:JSON.stringify(body),
-      ...(name.startsWith('encounter_')||name.startsWith('kandra_')?{signal:AbortSignal.timeout(6000)}:{})});
+      ...(name.startsWith('encounter_')||name.startsWith('kandra_')||name==='share_adventure_roll'?{signal:AbortSignal.timeout(6000)}:{})});
   };
   window.aleaOpenSpell=installOpening(context,rpc,async()=>{
     nearby?.clear();
@@ -1034,9 +1035,6 @@ export async function enterEmbeddedEncounter(){
     // Preserve roll order without delaying the authoritative game action.
     if(responsive){
       window.aleaBatchCombatAudio=()=>context.active;
-      // The recipient plays the two dice cues when the corresponding visual
-      // actually appears. Keep other soundboard events on the existing bus.
-      window.aleaLocalRollAudio=()=>context.active;
       window.aleaRoundTransition=createRoundTransition(context,rpc);
       window.aleaMeleeDecision=createMeleeDecision(context,rpc,()=>activeCombat,()=>supabaseSession?.user?.id);
       window.aleaCombatErf=async(id,group,key,reason,{amount})=>{
@@ -1055,14 +1053,25 @@ export async function enterEmbeddedEncounter(){
         monitor.timing('queue',queue);
         monitor.timing('roll',rpcTime);
       }:null);
+    if(responsive)window.aleaAheadRoll=(description,rolls,style,previous)=>{
+      initiativeView.stop();
+      const {roller,target}=description;
+      const rows=new Map([roller,target].filter(Boolean).map(a=>[a.id,a]));
+      return castAhead(publish,description,rolls,event=>{
+        if(!context.active||!context.presented||document.hidden||activeCombat?.id!==context.id)return;
+        combatPositionDiceLayer();
+        display.show(event,rows,()=>style);
+      },reduced,previous);
+    };
     window.aleaShareCombatRoll=(description,stage,...args)=>{
       const result=publish(description,stage,...args);
       if(responsive&&context.active&&description.roller?.visible_to_players===true&&
          description.target?.visible_to_players!==false){
-        if(stage==='rolling'||stage==='result'){
-          cinema.shared({actor:description.roller.id,target:description.target?.id,
-            data:{kind:description.kind,stage}},activeCombat,combatActions);
-          presentRoll(window.aleaPrometheus,description.kind,stage,document.getElementById('combatDiceReadout'));
+        if(stage==='outcome'){
+          const {roller,target,kind,confirmation=false}=description;
+          const rows=new Map([roller,target].filter(Boolean).map(a=>[a.id,a]));
+          display.show({actor:roller.id,target:target?.id||null,
+            data:{kind,stage,confirmation,outcome:args[1]}},rows,combatDicePresentation);
         }
       }
       return result;

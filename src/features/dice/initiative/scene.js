@@ -326,7 +326,7 @@ export function createScene(canvas,round,entries,still){
 
 // Initiative and public combat rolls are mutually exclusive. Borrow the
 // existing renderer and cancel immediately if another stage takes its canvas.
-export function replayDice(host,entries,rolling){
+export function replayDice(host,entries,rolling,duration,landed){
   const renderer=gpu;
   if(!renderer||renderer.lost())return;
   const canvas=renderer.canvas;
@@ -340,8 +340,9 @@ export function replayDice(host,entries,rolling){
     start??=now;
     try{
       if(renderer.lost())return stop();
-      renderer.replay(entries,now-start,rolling);
-      if(rolling||now-start<245)frame=requestAnimationFrame(draw);
+      const time=landed?245:duration?(now-start)*245/duration:now-start;
+      renderer.replay(entries,time,rolling&&!duration);
+      if(!landed&&(rolling||time<245))frame=requestAnimationFrame(draw);
     }catch{stop();}
   }
   try{

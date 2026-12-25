@@ -2,7 +2,8 @@ import {it,expect,vi,afterEach} from 'vitest';
 import {readFileSync} from 'node:fs';
 import {Vector3} from 'three';
 import {trayModel,replayRotation} from '../src/features/dice/initiative/dice.js';
-import {attackReplay,rollSequence,replayEntries} from '../features/map/combat-replay.js';
+import {combatRollPublisher} from '../features/map/combat-roll-publisher.js';
+import {castAhead,remainingFlight,attackReplay,rollSequence,replayEntries} from '../features/map/combat-replay.js';
 import {liveTravel,liveReader} from '../features/map/adventure-live.js';
 
 afterEach(()=>vi.useRealTimers());
@@ -103,4 +104,52 @@ it('accepts a just observed displacement only once within its own round, sharing
   expect(onTravel).toHaveBeenCalledOnce();
   travel.clear();render(0);render(1,2);expect(travel.move('a',path)).toBe(false);
   render(0,2);render(1,2);t+=300;expect(travel.move('a',path)).toBe(false);
+});
+
+
+it('dispatches the single sampled face before either animation without awaiting a response',async()=>{
+  vi.useFakeTimers();
+  const order=[];
+  let finish;
+  const publish=combatRollPublisher({id:'f',active:true},body=>{
+    order.push(['sent',body.p_faces]);
+    return new Promise(resolve=>{finish=resolve;});
+  },true);
+  const event={kind:'attack',roller:actors.get('a'),target:actors.get('b')};
+  const replay=castAhead(publish,event,[{sides:20,value:15}],e=>order.push([e.data.stage,e.data.faces]),()=>false);
+  await vi.advanceTimersByTimeAsync(74);
+  expect(order).toEqual([['sent',[[20,15]]]]);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(order[1]).toEqual(['rolling',[]]);
+  await vi.advanceTimersByTimeAsync(640);
+  await replay;finish();
+  expect(order[2]).toEqual(['result',[[20,15]]]);
+});
+
+it('catches up from the server clock, holding an early outcome until landing',()=>{
+  vi.useFakeTimers();
+  const rows=[],view={show:e=>rows.push([e.data.stage,e.data.faces,e.data.outcome])};
+  const seq=rollSequence(view,()=>actors,()=>true,Date.now,e=>remainingFlight(e,1090));
+  const result={...event(1,'damage'),sentAt:1000};
+  seq.show(result,actors);
+  seq.show(event(2,'damage','outcome','success'),actors);
+  vi.advanceTimersByTime(624);
+  expect(rows).toEqual([['rolling',[],null]]);
+  vi.advanceTimersByTime(1);
+  expect(rows[1]).toEqual(['result',[[20,7]],'success']);
+  expect(remainingFlight(result,null)).toBe(640);
+  expect(remainingFlight(result,2000)).toBe(0);
+});
+
+it('dispatches the next face while the prior roll is still legible',async()=>{
+  vi.useFakeTimers();
+  const publish=vi.fn((...args)=>args.at(-1)(true)),show=vi.fn();
+  const cast=castAhead(publish,{kind:'damage',roller:actors.get('a')},[{sides:8,value:6}],
+    show,()=>false,performance.now());
+  expect(publish).toHaveBeenCalledOnce();
+  await vi.advanceTimersByTimeAsync(239);
+  expect(show).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(476);
+  await cast;
+  expect(show.mock.calls.map(([e])=>e.data.stage)).toEqual(['rolling','result']);
 });

@@ -380,6 +380,14 @@ export function liveDice(layer,reduced,presented,replay){
     const sum=document.createElement('div');
     sum.textContent=rolling?'Tärningarna rullar…':d.faces.length>1?'Summa '+d.faces.reduce((n,f)=>n+f[1],0):'';
     if(replay){
+      if(!rolling&&presentation.groups?.some(group=>group.kind==='bonus')){
+        let offset=0;
+        sum.textContent=presentation.groups.map(group=>{
+          const values=d.faces.slice(offset,offset+group.qty).map(f=>f[1]);
+          offset+=group.qty;
+          return (group.kind==='bonus'?'Skadebonus':'Skada')+' '+values.join(' + ');
+        }).join(' · ');
+      }
       card.style.bottom='clamp(8px,6%,42px)';
       card.style.maxHeight='90%';card.style.boxSizing='border-box';
       card.style.padding='7px 12px';card.style.zIndex='5';

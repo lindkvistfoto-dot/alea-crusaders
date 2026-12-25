@@ -23,7 +23,7 @@ export function paintReplay(card,event,style,reduced){
     audio?.play(rolling?'dice.roll':'dice.land');
   }catch{ /* Sound is optional. */ }
   if(reduced())return;
-  const entries=replayEntries(event.data,style.themeColor);
+  const entries=replayEntries(event.flight?{stage:'result',faces:event.flight.faces}:event.data,style.themeColor);
   if(!entries.length)return;
   const host=document.createElement('div');
   host.style.cssText='display:flex;justify-content:center;max-width:100%;width:'+entries.length*86+'px;margin:auto;pointer-events:none';
@@ -32,7 +32,7 @@ export function paintReplay(card,event,style,reduced){
   let stopped=false,release;
   import('../../src/features/dice/initiative/scene.js').then(scene=>{
     if(stopped||!host.isConnected||document.hidden||reduced())return;
-    release=scene.replayDice(host,entries,rolling);
+    release=scene.replayDice(host,entries,rolling,event.flight?.duration,event.landed);
   }).catch(()=>{ /* The validated result remains readable without WebGL. */ });
   return ()=>{stopped=true;release?.();};
 }
@@ -40,14 +40,48 @@ export function paintReplay(card,event,style,reduced){
 const sameRoll=(a,b)=>a.actor===b.actor&&(a.target??null)===(b.target??null)&&
   a.data.kind===b.data.kind&&!!a.data.confirmation===!!b.data.confirmation;
 
+const flightMs=640,headStart=75,readMs=240;
+// A calibrated server stamp measures time already lost in transit after
+// publication. Never compare the two computers' wall clocks directly.
+export function remainingFlight(event,serverNow){
+  const age=Number.isFinite(event.sentAt)&&Number.isFinite(serverNow)?
+    Math.max(0,serverNow-event.sentAt):0;
+  return Math.max(0,flightMs-Math.max(0,age-headStart));
+}
+
+function windup(event,duration){
+  return {...event,flight:{duration,faces:event.data.faces},
+    data:{...event.data,stage:'rolling',faces:[],outcome:null}};
+}
+const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+
+// Await dispatch only, never the network response or a player's animation.
+export async function castAhead(publish,description,rolls,show,reduced,previous=null){
+  const {roller,target,kind,confirmation=false}=description;
+  const event={actor:roller.id,target:target?.id||null,
+    data:{kind,stage:'result',confirmation,faces:rolls.map(r=>[r.sides,r.value])}};
+  const sent=await new Promise(resolve=>publish(description,'result',rolls,null,null,resolve));
+  const lead=sent?headStart:0;
+  const deadline=performance.now()+flightMs+lead;
+  const delay=Math.max(lead,previous==null?0:readMs-(performance.now()-previous));
+  if(delay>0)await wait(delay);
+  const duration=reduced()?0:Math.max(0,deadline-performance.now());
+  if(duration>100){
+    show(windup(event,duration));
+    const remaining=deadline-performance.now();
+    if(remaining>0)await wait(remaining);
+  }
+  show({...event,landed:true});
+}
+
 // Separate the presentation clock from the reader. A burst can contain
 // attack, defence, hit location and damage in one task. Do not lose the
 // intervening labels, block the board, or delay any action acknowledgement.
-export function rollSequence(view,roster,active,now=()=>performance.now()){
+export function rollSequence(view,roster,active,now=()=>performance.now(),flight=null){
   const pending=[];
-  let timer,until=0;
+  let timer,until=0,rolling;
   function clear(){
-    clearTimeout(timer);timer=null;pending.length=0;until=0;view.clear();
+    clearTimeout(timer);timer=null;pending.length=0;until=0;rolling=null;view.clear();
   }
   const allowed=(e,rows)=>rows.has(e.actor)&&(!e.target||rows.has(e.target));
   function drain(){
@@ -56,10 +90,19 @@ export function rollSequence(view,roster,active,now=()=>performance.now()){
     while(pending.length){
       const wait=until-now();
       if(wait>0){timer=setTimeout(drain,wait);return;}
-      const {event,present}=pending.shift();
+      const item=pending.shift(),{event,present}=item;
       const rows=roster();
-      if(!allowed(event,rows)||!view.show(event,rows,present))continue;
-      if(event.data.stage==='result')until=now()+(pending.length>3?270:510);
+      if(!allowed(event,rows))continue;
+      if(flight&&event.data.stage==='result'&&!event.landed&&!(rolling&&sameRoll(rolling,event))){
+        event.landed=true;
+        const duration=Math.max(0,item.deadline-now());
+        if(duration>100&&view.show(windup(event,duration),rows,present)){
+          pending.unshift(item);until=item.deadline;continue;
+        }
+      }
+      rolling=event.data.stage==='rolling'?event:null;
+      if(!view.show(event,rows,present))continue;
+      if(event.data.stage==='result')until=now()+(flight?readMs:pending.length>3?270:510);
     }
   }
   function show(event,rows,present){
@@ -79,7 +122,8 @@ export function rollSequence(view,roster,active,now=()=>performance.now()){
       const winding=pending.findIndex(p=>p.event.data.stage==='rolling');
       pending.splice(Math.max(0,winding),1);
     }
-    pending.push({event:{...event,data:{...event.data}},present});
+    pending.push({event:{...event,data:{...event.data}},present,
+      deadline:now()+(flight&&event.data.stage==='result'?flight(event):0)});
     if(timer==null)drain();
     return true;
   }
