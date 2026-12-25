@@ -1,0 +1,176 @@
+@font-face {
+  font-family: Arcane;
+  font-weight: 700;
+  font-display: swap;
+  src: url('../../features/combat/fonts/cormorant-garamond-bold.woff') format('woff');
+}
+:root {
+  color-scheme: dark;
+  color: #f7e6c1;
+  background: #080c0c;
+  font: 16px/1.35 system-ui, sans-serif;
+  --display: Arcane, Georgia, serif;
+  --gold: #dab475;
+  --grain: url("data:image/svg+xml,%3Csvg viewBox='0 0 170 170' xmlns='http://www.w3.org/2000/svg' width='170' height='170'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Cpath fill='%23fff' filter='url(%23n)' d='M0 0h170v170H0z'/%3E%3C/svg%3E");
+}
+* {box-sizing:border-box}
+[hidden] {display:none!important}
+body {
+  margin:0;
+  min-height:100svh;
+  display:grid;
+  place-items:center;
+  background:radial-gradient(ellipse at 38% 30%,#253b30 0%,#101b19 45%,#080b0b 82%);
+}
+main {
+  width:min(93vw, max(660px, 150svh - 300px), 1540px);
+  padding:18px 0;
+}
+header,footer,.mode,button,#controls,label,#full {display:flex;align-items:center}
+header,footer {justify-content:space-between;gap:12px}
+header {margin-bottom:18px}
+.brand {
+  background:url('../../features/character/assets/alea-arcane-sigil.svg') no-repeat center left / auto 98%;
+  padding-left:clamp(72px, 9svh, 96px);
+}
+p,h1 {margin:0}
+.brand p,#credit {
+  font:600 .68rem/1.45 system-ui,sans-serif;
+  color:var(--gold);
+  text-transform:uppercase;
+  letter-spacing:.28em;
+}
+.brand p {padding-left:3px}
+h1 {
+  font:700 clamp(42px,6svh,60px)/1 var(--display);
+  color:#fff0ce;
+  text-shadow:0 2px 6px #0007;
+}
+h1 span {font-size:.6em;letter-spacing:.03em;color:var(--gold)}
+h1 span::before {
+  content:"";
+  display:inline-block;
+  vertical-align:.19em;
+  width:.22em;height:.22em;
+  margin:0 .6em 0 .11em;
+  border:1px solid currentColor;
+  transform:rotate(45deg);
+}
+.mode {
+  padding:3px;
+  background:#080d0dd9;
+  border:1px solid #816943;
+  border-radius:7px;
+  box-shadow:inset 0 0 12px #0006,0 2px 6px #0003;
+}
+button,select,#full {color:inherit;cursor:pointer;font:700 1.18rem/1.1 var(--display)}
+button {
+  background:transparent;
+  border:1px solid transparent;
+  border-radius:4px;
+  padding:0 18px;
+  min-height:44px;
+  justify-content:center;
+  gap:9px;
+  color:#cdbea3;
+}
+svg {fill:none;stroke:currentColor;stroke-width:1.35;stroke-linecap:round;stroke-linejoin:round}
+button[aria-pressed=true] {
+  border-color:#b38849;
+  color:#ffe7b0;
+  background:linear-gradient(180deg,#563e25,#2d2216);
+  box-shadow:inset 0 1px 5px #ffda7c24;
+}
+button:disabled {opacity:.55;cursor:progress}
+button:enabled:hover,#full:hover {color:#ffdc88}
+:focus-visible {outline:2px solid #ffe4a3;outline-offset:3px}
+#stage {
+  position:relative;
+  aspect-ratio:3/2;
+  background:
+    radial-gradient(ellipse at 50% 88%,#010907db 0%,transparent 23%),
+    radial-gradient(ellipse at 48% 46%,#205849,#0b2825 55%,#051111 92%);
+  border:1px solid #ab8855;
+  border-radius:8px;
+  overflow:hidden;
+  box-shadow:0 0 0 3px #090e0d,0 0 0 4px #a4814845,0 10px 40px #0008;
+}
+#stage::before,#stage::after,#zoom,#stage i,#stage i::after {
+  content:"";position:absolute;inset:0;
+}
+#stage::before {background:var(--grain);opacity:.28;mix-blend-mode:soft-light}
+#stage::after {
+  inset:10px;
+  border:1px solid #fdd8933d;
+  border-radius:2px;
+  pointer-events:none;
+}
+#zoom {display:block;cursor:zoom-in}
+#zoom:focus-visible {outline-offset:-5px}
+#photo {display:block;width:100%;height:100%;object-fit:cover}
+#film {
+  position:absolute;inset:0;
+  width:100%;height:100%;
+  object-fit:contain;background:#020b0c;
+}
+#host {
+  position:absolute;
+  height:100%;aspect-ratio:1;
+  top:0;left:50%;transform:translateX(-50%);
+  visibility:hidden;
+}
+#host.ready {visibility:visible}
+#host canvas {display:block;width:100%;height:100%;touch-action:none;cursor:grab}
+#host canvas:active {cursor:grabbing}
+#stage i {
+  inset:10px auto auto 10px;
+  width:clamp(26px,4vw,48px);aspect-ratio:1;
+  pointer-events:none;
+  border:solid var(--gold);
+  border-width:1px 0 0 1px;
+  mask-image:radial-gradient(at top left,#000 38%,transparent 72%);
+}
+#stage i::after {
+  inset:4px auto auto 4px;
+  transform:rotate(45deg);
+  width:9px;height:9px;
+  border:1px solid var(--gold);
+  background:radial-gradient(#ffe49e 15%,#ae712a 28%,#16241b 32%);
+}
+#stage i:nth-of-type(even) {left:auto;right:10px;scale:-1 1}
+#stage i:nth-of-type(n+3) {top:auto;bottom:10px;scale:1 -1}
+#stage i:nth-of-type(4) {scale:-1 -1}
+footer {margin-top:16px;min-height:50px}
+#credit {letter-spacing:.19em;font-size:.63rem}
+#status {margin-top:3px;color:#d4cbba;font-size:.9rem}
+#full {gap:9px;color:#e3c28d;min-height:44px;text-decoration:none}
+#controls {gap:18px}
+label {gap:10px;color:#d4cbba;font-size:.9rem}
+select {padding:8px 10px;min-height:44px;background:#131b17;border:1px solid #957243;border-radius:4px}
+#roll {
+  min-width:118px;height:48px;
+  color:#ffe19f;
+  font-size:1.36rem;
+  background:url('../campaign-book/art/arcane-knapp.webp') center / 100% 100% no-repeat;
+  filter:drop-shadow(0 3px 4px #0007);
+}
+#roll:hover {filter:brightness(1.25)}
+#roll:active {transform:translateY(2px)}
+@media(max-width:820px) {
+  main {width:92vw}
+  header,footer {flex-direction:column;text-align:center}
+  .brand {text-align:left;padding-left:68px}
+  .brand p {font-size:.6rem}
+  #stage {aspect-ratio:1}
+  #status {font-size:.86rem}
+}
+@media(max-width:510px) {
+  .mode {max-width:100%;width:100%;justify-content:center}
+  .mode button {flex:1;padding:0 3px;white-space:nowrap;font-size:clamp(16px,4.7vw,19px)}
+  .mode svg {display:none}
+}
+@media(max-width:360px) {
+  button {padding:0 10px}
+  #controls {gap:10px}
+  #roll {min-width:100px}
+}
