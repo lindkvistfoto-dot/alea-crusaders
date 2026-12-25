@@ -35,13 +35,20 @@ it('puts current-map before Play on both kinds without disclosing a private line
   expect(battleStartBlock({current:true,separate:true,rows,rosterLoaded:true,draftError:true})).toContain('Läs om kartan');
 });
 
-it('only enables restoring the prepared Bystrid test board in DEV for SL between fights',()=>{
+it.each([
+  {board:'Bystrid',map:{id:'c1c82cce-073d-4c3f-8f0c-b7244c759521'}},
+  {board:'Generalprov 110',campaign:'8cc37c85-5b1a-4fea-805f-9b9862e698dc',map:{id:'96cc5310-4bfe-4fb8-b68e-24f057644d3a'}},
+])('only enables restoring $board in DEV for SL between fights',({campaign,map})=>{
   const project='https://wkiuyklzzroavclnsxna.supabase.co';
-  const base={map:{id:'c1c82cce-073d-4c3f-8f0c-b7244c759521'},gm:true,ready:true,session:'session',
+  const base={campaign,map,gm:true,ready:true,session:'session',
     grid:{},draftMode:true,draft:{revision:5},rows:battleDraftRows({figures},roster)};
   expect(canResetBystridTest(base,project)).toBe(true);
-  for(const partial of [{map:{id:'other'}},{gm:false},{ready:false},{session:null},{draftMode:false},
-    {draft:null},{draftError:true},{encounter:'active'},{pausedEncounter:'paused'},{busy:true},
+  if(campaign){
+    expect(canResetBystridTest({...base,campaign:'other'},project)).toBe(false);
+    expect(canResetBystridTest({...base,campaign:undefined},project)).toBe(false);
+  }
+  for(const partial of [{map:{id:'other'}},{gm:false},{ready:false},{session:null},{grid:null},{draftMode:false},
+    {draft:null},{draft:{revision:0}},{draftError:true},{encounter:'active'},{pausedEncounter:'paused'},{busy:true},
     {rows:[base.rows[0]]},{rows:base.rows.map(r=>({...r,unavailable:true}))}]){
     expect(canResetBystridTest({...base,...partial},project)).toBeFalsy();
   }

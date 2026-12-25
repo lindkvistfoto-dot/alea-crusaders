@@ -81,14 +81,17 @@ async function sequence(parts,signal,read,decode,hair,accept){
   }
 }
 
-export async function createMax(profile,signal,read=fetch,upload){
-  const motion=unpackMaxMotion(await stream(manifest.motion,signal,read));
+// A MAX board hands its completed immutable model data to its own second
+// camera. Never share a skeleton, shader state, Pixi buffer or GPU device.
+export async function createMax(profile,signal,read=fetch,upload,sharedModel){
+  const warm=sharedModel?.data;
+  const motion=warm?.motion??unpackMaxMotion(await stream(manifest.motion,signal,read));
   signal.throwIfAborted();
   const {decode,stop}=decoder(signal,read);
   let actor;
   try{
-    const groups=[];
-    await sequence(manifest.batches,signal,read,decode,false,part=>groups.push(...part));
+    const groups=warm?.groups??[],strips=warm?.strips??[];
+    if(!warm)await sequence(manifest.batches,signal,read,decode,false,part=>groups.push(...part));
     signal.throwIfAborted();
     let weights,source;
     actor=astridRig({motion,groups},profile,(frame,life,incoming)=>{
@@ -96,16 +99,28 @@ export async function createMax(profile,signal,read=fetch,upload){
       weights=maxExpression(frame,life,incoming);
       return weights;
     });
-    groups.length=0;
     await upload?.(actor.node);
     const hair=maxHair(actor.node,globalThis.matchMedia?.('(pointer: coarse)')?.matches===true);
-    await sequence(manifest.hair.map(name=>[name]),signal,read,decode,true,async part=>{
+    async function append(part){
+      signal.throwIfAborted();
       const mesh=hair.append(part);
       if(mesh)await upload?.(mesh);
-    });
+    }
+    if(warm){
+      for(const part of strips){
+        await append(part);
+        await yieldToPage();
+      }
+    }else{
+      await sequence(manifest.hair.map(name=>[name]),signal,read,decode,true,part=>{
+        if(sharedModel)strips.push(part);
+        return append(part);
+      });
+    }
     signal.throwIfAborted();
     const sync=()=>hair.pose(actor.palette,weights,source);
     sync();
+    if(sharedModel&&!warm)sharedModel.data={motion,groups,strips};
     return {...actor,detail:hair.detail,pose(frame){actor.pose(frame);sync();},react(p){actor.react(p);sync();}};
   }catch(error){
     actor?.destroy();

@@ -121,8 +121,11 @@ export function liveReader({read,deliver,reload,available,wake,ready=()=>true,re
         const batch=await read(cursor);
         if(current!==generation||!available()||!batch)return;
         if(cursor!==null&&!ready())return;
+        if(responsive&&cursor!==null&&(!Number.isSafeInteger(batch.revision)||batch.revision<cursor))return;
         if(cursor!==null){
-          for(const event of batch.events)gate.accept(event,'read');
+          const events=responsive&&batch.events.length>1
+            ?[...batch.events].sort((a,b)=>a.revision-b.revision):batch.events;
+          for(const event of events)gate.accept(event,'read');
           if(state!==batch.state)reload(batch);
         }
         cursor=batch.revision;state=batch.state;gate.commit(cursor);
@@ -297,7 +300,8 @@ export function liveDice(layer,reduced,presented){
       head:'Huvud',chest:'Bröstkorg',abdomen:'Mage',left_arm:'Vänster arm',right_arm:'Höger arm',
       left_leg:'Vänster ben',right_leg:'Höger ben'}[d.outcome];
     if(d.stage==='outcome'){
-      if(last?.actor===event.actor&&last?.data.kind===d.kind&&outcome){
+      if(last?.actor===event.actor&&last.target===event.target&&last.data.kind===d.kind&&
+         !!last.data.confirmation===!!d.confirmation&&outcome){
         card.firstElementChild.setAttribute('data-outcome',d.outcome);
         card.lastElementChild.textContent=outcome;
         clearTimeout(timer);timer=setTimeout(clear,3000);return true;
@@ -340,7 +344,7 @@ export function liveDice(layer,reduced,presented){
     if(d.stage==='result'&&outcome){result.textContent=outcome;title.setAttribute('data-outcome',d.outcome);}
     card.append(result);layer.append(card);
     timer=setTimeout(clear,rolling?12000:3000);
-    presented?.(event);
+    presented?.(event,card);
     return true;
   }
   return {show,clear(){recent.length=0;clear();},restrict(actors){

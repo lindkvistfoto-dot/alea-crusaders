@@ -74,7 +74,8 @@ it('retains the full MAX model across pending and completed room handoffs in the
     return new Response(read(url));
   });
   const root=new Container3D(),signal=new AbortController().signal;
-  const cast=sceneModels({root},signal,profile);
+  const sharedModel={};
+  const cast=sceneModels({root},signal,profile,undefined,sharedModel);
   const rect={cx:center[0],cy:center[1],r:radius,cam:{mode:'fight'}};
   const items=ms=>poses(ms).map((p,i)=>i?p:{...p,id:'fight'});
   try{
@@ -95,6 +96,29 @@ it('retains the full MAX model across pending and completed room handoffs in the
     const sample={drawn:0,triangles:0};
     cast.update(hero,rect,sample);
     expect(sample).toEqual({drawn:1,triangles:maxAssets.total});
+    // Both lenses see the entire mesh. A close-up can pose, mark and
+    // release its copy without fetching the model or altering the board.
+    const lens=new Container3D();
+    const closeup=sceneModels({root:lens},signal,{...profile,camera2:true},undefined,sharedModel);
+    try{
+      closeup.warmAstrid();
+      expect(lens.children).toHaveLength(0);
+      const target=[{...hero[0],cameraZone:'right_arm',cameraGlow:.62,t:1.3,kind:'hit',incoming:true}];
+      await vi.waitFor(()=>expect(closeup.update(target,rect)).toHaveLength(1),{timeout:15000});
+      const second={drawn:0,triangles:0};
+      closeup.update(target,rect,second);
+      expect(second).toEqual(sample);
+      const mesh=node=>node.children[0].children.find(m=>m.skeleton);
+      const board=mesh(root),zoom=mesh(lens);
+      expect(zoom.skeleton).not.toBe(board.skeleton);
+      expect(zoom.material).not.toBe(board.material);
+      const vertex=m=>m.geometry.attributes.aPosition.buffer;
+      expect(vertex(zoom)).not.toBe(vertex(board));
+      expect(vertex(zoom).data).toBe(vertex(board).data);
+    }finally{closeup.destroy();}
+    const again={drawn:0,triangles:0};
+    cast.update(hero,rect,again);
+    expect(again).toEqual(sample);
     expect(urls.map(url=>url.split('/').pop()).sort()).toEqual([...chunks].sort());
   }finally{cast.destroy();}
   expect(root.children).toHaveLength(0);

@@ -4,7 +4,7 @@ const visible=(c,held=false)=>c?.visible_to_players===true&&!c.state?.in_reserve
   (c.status==='active'||held&&c.status==='dead'&&c.current_kp===0);
 
 export function cinemaFeed(){
-  let list,count,turn,round,battle,index,roll,last;
+  let list,count,turn,round,battle,index,roll,last,early;
   let lead=-1,other=-1;
   // The encounter view is read on every board pulse. Find the active slot
   // once per snapshot, then observe its status (also updated in place).
@@ -25,14 +25,22 @@ export function cinemaFeed(){
     if(attack.status==='resolved'&&r?.awaiting_parry===true&&r.hit_resolved===false&&
        r.success===true&&!r.parry_decision&&attack.target_combatant_id)return attack;
   }
-  // Player dice arrive through the existing roster-filtered overlay.
+  // Both local and received public rolls use this director.
   // Its own lifetime bounds a lost or cancelled remote roll.
   function shared(event,fight,actions){
     const prior=roll;
-    roll=null;
-    if(!event)return;
+    roll=early=null;
+    if(!event||!fight)return;
     const row=slot(fight,actions);
-    if(!row)return;
+    if(!row){
+      // A filtered public roll can beat the planned action to the viewer.
+      // Keep only the directing hint, never a face, outcome or damage value.
+      if(fight.status==='active'&&event.target&&event.actor&&
+         ['attack','body','shield','parry','durability'].includes(event.data.kind))
+        early={fight:fight.id,round:fight.round_number,turn:fight.active_actor_id,
+          event:{actor:event.actor,target:event.target,data:{kind:event.data.kind,stage:event.data.stage}},until:performance.now()+2500};
+      return;
+    }
     const {kind}=event.data;
     const defence=kind==='parry'||kind==='shield'||kind==='durability';
     const actor=defence?event.target:event.actor,target=defence?event.actor:event.target;
@@ -43,15 +51,21 @@ export function cinemaFeed(){
     else if(kind==='body')phase='damage';
     // Shield durability also rolls gross damage, without a body roll.
     else if(kind==='damage'&&prior?.id===row.id&&prior.target===target)phase=prior.phase;
-    if(phase)roll={id:row.id,phase,target};
+    if(phase)roll={id:row.id,phase,target,fight:battle,round,turn,
+      until:performance.now()+(event.data.stage==='result'?3000:12000)};
   }
   function read(s,operation){
     if(!s.enabled||!s.motion||s.planning)return null;
+    if(early&&(early.fight!==s.fight.id||early.round!==s.fight.round_number||
+       early.turn!==s.fight.active_actor_id||performance.now()>early.until))early=null;
     const row=slot(s.fight,s.actions);
     if(!row)return null;
+    if(early)shared(early.event,s.fight,s.actions);
     const id=row.id,actor=row.combatant_id,waiting=row.status==='resolved';
     const local=operation?.id===id?operation:null;
-    const live=roll?.id===id?roll:null;
+    if(roll&&(roll.fight!==battle||roll.round!==round||roll.turn!==turn||
+       roll.id!==id||performance.now()>=roll.until))roll=null;
+    const live=roll;
     // An attacker can still be waiting for a receipt as the opponent's
     // defence starts. A stale roll must never rewind a confirmed parry offer.
     const beat=live&&(live.phase==='damage'||local?.phase==='attack')?live:local||live;

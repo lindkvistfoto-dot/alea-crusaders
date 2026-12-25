@@ -28,7 +28,9 @@
  // viewer. Keep the legacy illustration confined to the action panel.
  function prepare(body){
   const section=body.querySelector('#combatArtViewer');
-  if(!section||!window.aleaPrometheus||!window.matchMedia?.('(min-width:1024px)').matches)return;
+  if(!section||!window.aleaPrometheus||section.dataset.view)return;
+  // Prepare even in a hidden or still-sizing iframe. CSS controls visibility.
+  // The director skips zero-size feeds and resumes after the viewport grows.
   const picture=section.querySelector('.combat-art-viewer-picture');
   const head=section.querySelector('.combat-art-viewer-head');
   const feed=document.createElement('div');
@@ -63,6 +65,45 @@
   tabs.setAttribute('role','group');
   tabs.setAttribute('aria-label','Visning i strid');
   head.prepend(tabs);
+  const quality=window.aleaPrometheus.cameraQuality;
+  if(quality){
+   const toggle=document.createElement('button');
+   toggle.type='button';
+   toggle.className='combat-camera-quality';
+   toggle.textContent='MAX';
+   toggle.setAttribute('aria-label','MAX i Kamera 2');
+   const status=document.createElement('span');
+   status.className='combat-camera-status';
+   status.setAttribute('role','status');
+   function apply(max,failed=false){
+    quality.max=max;quality.failed=failed;
+    toggle.disabled=quality.enabled===false;
+    section.dataset.cameraMax=String(max);
+    toggle.setAttribute('aria-pressed',String(max&&!toggle.disabled));
+    toggle.title=toggle.disabled?'Aktivera 3D och rörelse på kartan för att använda Kamera 2.':
+     max?'Kamera 2 kör MAX. Växla till Realism.':
+     'Kamera 2 kör Realism. Växla till MAX med högre detalj och större behov av grafikminne.';
+    status.textContent=toggle.disabled?'Aktivera 3D och rörelse för Kamera 2.':
+     failed?'MAX kunde inte laddas. Visar Realism.':'';
+   }
+   toggle.onclick=()=>apply(!quality.max);
+   section.cameraMaxFailed=()=>apply(false,true);
+   section.cameraWaiting=waiting=>{
+    if(quality.failed||toggle.disabled)return;
+    const message='Väntar på synlig figur';
+    if(waiting&&status.textContent!==message)status.textContent=message;
+    else if(!waiting&&status.textContent===message)status.textContent='';
+   };
+   section.cameraLoading=loading=>{
+    if(quality.failed||toggle.disabled)return;
+    const message=loading?'Laddar MAX…':'';
+    if(message!==status.textContent)status.textContent=message;
+   };
+   section.refreshCameraQuality=()=>apply(quality.max,quality.failed);
+   section.refreshCameraQuality();
+   head.append(toggle);
+   picture.append(status);
+  }
   const activeName=body.querySelector('.combat-left-column .combat-turn-identity b')?.textContent||'På tur';
   function select(mode){
    if(section.dataset.view===mode)return;

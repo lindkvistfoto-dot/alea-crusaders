@@ -493,6 +493,11 @@ export function prometheus({view:readView,canRefresh,kitsFor,loadout=(actor,...a
       action.action_type==='attack'?action.source_data:null;
     const name=weapon?.name||planned?.weapon_name;
     const pair=mode==='melee'&&(ready||board.active)&&pairFor(a,b);
+    if(!weapon&&!name&&pair&&board.active&&board.has(pair.a,pair.b)){
+      // The public rolling event may precede the action row. Reserve only the
+      // presentation. The actual weapon, reaction and KP must still validate.
+      return clock.reserve(s,a,b,null,true);
+    }
     const kit=pair&&loadout(pair.a,pair.b,weapon?null:planned?.weapon_key,weapon,null,pair.incoming);
     const match=!!pair&&b.status==='active'&&s.fight.active_actor_id===a.id&&
       (pair.incoming?(grave(pair.b)?claw:shortSword):blade)(name)&&direction(pair.a,pair.b)!==null&&
@@ -527,7 +532,7 @@ export function prometheus({view:readView,canRefresh,kitsFor,loadout=(actor,...a
     });
   }
   return {beginRefresh,impact:safe(clock.impact),loss:safe(clock.loss),travel:safe(travel),eld:magic.eld,flame:magic.flame,configure:safe(configure),stats:()=>({...quality.snapshot(),scene:board.stats(),backend,renderWidth,gpuReady,gpuReason,...idle.stats(),magic:magic.stats()}),
-    measurement:{start:meter.start,stop:meter.stop,finish:meter.finish,snapshot:meter.snapshot,
+    measurement:{roll:meter.roll,start:meter.start,stop:meter.stop,finish:meter.finish,snapshot:meter.snapshot,
       get note(){return meter.token?meter.sceneNote:null;},
       get stage(){return meter.token?meter.stage:null;},
       get board(){return meter.token?meter.board:null;}},
