@@ -8,6 +8,7 @@ import {filmGround} from './pixi-environment.js';
 import {astrid,heroine,foe,grave,guard,cells,weak,shortSword,resolvedPair} from './events.js';
 import {sessionKey,modelOf} from './magic-events.js';
 import {presets,validMode} from './quality.js';
+import {guardTakes} from './guard-take.js';
 import {SPEED} from './life.js';
 import {END,IMPACT} from './coin.js';
 import {cameraMode,framing,perspectiveLayer} from './pixi-camera.js';
@@ -226,9 +227,9 @@ function projection(magic,meter){
     if(!picture||picture.items.length>items.length)return discard('roster');
     const {rect,items:shown}=picture;
     if(rect.cam&&(map.clientWidth!==rect.cam.cw||map.clientHeight!==rect.cam.ch))return discard('size');
-    const next=[];
+    const next=[],byId=new Map(items.map(item=>[item.id,item]));
     for(const old of shown){
-      const p=items.find(item=>item.id===old.id);
+      const p=byId.get(old.id);
       if(!p)return discard('roster');
       if(old.model!==p.model||old.scale!==p.scale||old.r!==p.r||old.owner!==p.owner)return discard('model');
       if(old.kit!==p.kit||old.data?.armed!==p.data?.armed||old.data?.mirror!==p.data?.mirror)return discard('equipment');
@@ -297,7 +298,7 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
   const layer=projection(magic,meter),orient=stageFacing(),transition=cameraTransition();
   let retry,paused=false,pending,scene,scope,request,timer,failed=false,cue,number=0,frames=0;
   let due=0,width=0,measuredMap;
-  const pressure=queuePressure(meter);
+  const pressure=queuePressure(meter),guards=guardTakes();
   const closeup=secondCamera(options=>options.profile.astridMax&&scene?.openCamera?
     scene.openCamera(options):loadScene(options),meter),tactical=tacticalLens();
   let recovering=false;
@@ -359,7 +360,7 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
   function stop(){
     if(measuredMap)meter.interrupt?.(document.hidden?'hidden':'scene');
     measuredMap=null;
-    hide();loaded.clear();confirmed.clear();orient.reset();
+    hide();guards.reset();loaded.clear();confirmed.clear();orient.reset();
     pending?.abort();pending=null;scope=null;
     const old=scene;scene=null;
     if(old)meter.sceneEvent?.('stop');
@@ -417,6 +418,9 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
       if(now+1<due)return schedule(due-now);
       let strike=false;
       if(cue){
+        // A late board paint should not skip the swing or the contact pose.
+        if(cue.cinema&&cue.row&&!cue.solo&&cue.lastPulse!=null)cue.start+=Math.max(0,now-cue.lastPulse-66);
+        cue.lastPulse=now;
         const elapsed=Math.max(0,(now-cue.start)*SPEED/1000);
         const t=cue.cinema&&cue.kind!=='miss'?strikeTime(elapsed,cue.beat):cue.kind==='rise'?elapsed*.415:
           cue.banish&&elapsed>1.34?elapsed-Math.min((elapsed-1.34)*.63,2.77):elapsed;
@@ -448,6 +452,7 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
         return schedule();
       }
       orient(items,stageState,cue,now);
+      const guardTake=guards.frame(s,items,now,!!cue);
       let stage=mark('cast',sample?.start);
       if(sample){
         if(!cue&&items.some(p=>p.active||p.moving))sample.phase='action';
@@ -494,10 +499,11 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
       mark('projection',stage);
       if(ready.length){
         frames++;
-        if(sample)meter.drawn?.('map',cue&&loaded.has(cue.a.id)&&loaded.has(cue.b.id)?cue:null,ready);
+        if(sample)meter.drawn?.('map',cue&&loaded.has(cue.a.id)&&loaded.has(cue.b.id)?cue:
+          guardTake&&loaded.has(guardTake.source)&&loaded.has(guardTake.victim)?guardTake:null,ready);
         meter.sceneFrame?.(sample,scene.name,width,rect.h,ready.length);
       }
-      closeup.update(s,ready,cue,now,recovering,
+      closeup.update(s,ready,cue||guardTake,now,recovering,
         scene.name==='WebGPU'&&!scene.software,room,!!profile.astridMax);
       recovering=false;
       const interval=profile.shadows==='ultra'?0:1000/profile.fps;
@@ -527,6 +533,7 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
     const map=mapOf(s);
     if(!map?.isConnected){stop();return false;}
     paused=false;
+    guards.observe(s);
     if(!pending)start(s);
     if(scene){
       if(cue&&!permitted(s,cue))cue=null;

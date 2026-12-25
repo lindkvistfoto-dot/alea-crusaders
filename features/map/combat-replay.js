@@ -26,15 +26,22 @@ export function paintReplay(card,event,style,reduced){
   const entries=replayEntries(event.flight?{stage:'result',faces:event.flight.faces}:event.data,style.themeColor);
   if(!entries.length)return;
   const host=document.createElement('div');
-  host.style.cssText='display:flex;justify-content:center;max-width:100%;width:'+entries.length*86+'px;margin:auto;pointer-events:none';
+  host.style.cssText='position:absolute;left:50%;top:48%;transform:translate(-50%,-50%);width:min(90%,'+entries.length*94+'px);pointer-events:none;z-index:4';
   host.className='combat-replay-dice';
-  card.insertBefore(host,card.children[1]);
+  // Keep the result plaque separate from the transparent board canvas.
+  card.parentElement.append(host);
+  if(rolling&&host.animate)host.animate([
+    {transform:'translate(-50%,-50%) translate(-17vw,-9vh)'},
+    {transform:'translate(-50%,-50%) translate(-4vw,2vh)',offset:.60},
+    {transform:'translate(-50%,-50%)'}
+  ],{duration:event.flight?.duration||640,easing:'ease-out'});
   let stopped=false,release;
-  import('../../src/features/dice/initiative/scene.js').then(scene=>{
+  import('../../src/features/dice/initiative/scene.js').then(async scene=>{
+    await scene.prepareReplay();
     if(stopped||!host.isConnected||document.hidden||reduced())return;
     release=scene.replayDice(host,entries,rolling,event.flight?.duration,event.landed);
   }).catch(()=>{ /* The validated result remains readable without WebGL. */ });
-  return ()=>{stopped=true;release?.();};
+  return ()=>{stopped=true;release?.();host.remove();};
 }
 
 const sameRoll=(a,b)=>a.actor===b.actor&&(a.target??null)===(b.target??null)&&
@@ -120,9 +127,9 @@ export function rollSequence(view,roster,active,now=()=>performance.now(),flight
       if(!allowed(event,rows))continue;
       if(flight&&event.data.stage==='result'&&!event.landed&&!(rolling&&sameRoll(rolling,event))){
         event.landed=true;
-        // Transit can consume a flight. Waiting behind another fresh
+        // Transport and presentation have separate clocks. A preceding
         // card must not turn a whole burst into static numbers.
-        const duration=Math.max(item.minimum,item.deadline-now());
+        const duration=item.duration;
         if(duration>100&&view.show(windup(event,duration),rows,present)){
           pending.unshift(item);until=now()+duration;continue;
         }
@@ -146,14 +153,14 @@ export function rollSequence(view,roster,active,now=()=>performance.now(),flight
     if(tail&&tail.data.stage==='rolling'&&sameRoll(tail,event))pending.pop();
     // On extended reconnects discard obsolete wind-ups first. Bound the
     // backlog so old animations cannot keep the next turn waiting.
-    if(pending.length>=8){
+    if(!flight&&pending.length>=8){
       const winding=pending.findIndex(p=>p.event.data.stage==='rolling');
       pending.splice(Math.max(0,winding),1);
     }
     const start=now()+lead;
     const duration=flight&&event.data.stage==='result'?flight(event):0;
     pending.push({event:{...event,data:{...event.data}},present,start,
-      minimum:pending.length||until>start?Math.min(420,duration):0,deadline:start+duration});
+      duration});
     if(timer==null)drain();
     return true;
   }

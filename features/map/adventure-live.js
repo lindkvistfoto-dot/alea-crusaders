@@ -6,7 +6,7 @@ const same=(a,b)=>a&&b&&a[0]===b[0]&&a[1]===b[1];
 
 // Keep the animation on the same timeline when the authoritative board
 // replaces its SVG halfway through a move. Never interpolate a missing leg.
-export function liveTravel({now=()=>performance.now(),reduced=()=>false,motion,alignToCue=false,recoverArrival=false,onTravel}){
+export function liveTravel({now=()=>performance.now(),reduced=()=>false,motion,alignToCue=false,recoverArrival=false,steady=recoverArrival,onTravel}){
   const tracks=new Map(),arrivals=new Map();
   let round;
   let anchors=new Map(),grid;
@@ -58,12 +58,12 @@ export function liveTravel({now=()=>performance.now(),reduced=()=>false,motion,a
     if(recoverArrival&&t&&!replay&&t.cells.length===cells.length&&
        t.cells.every((cell,i)=>same(cell,cells[i])))return true;
     const arrival=arrivals.get(id);
-    arrivals.delete(id);
+    arrival?.release?.();arrivals.delete(id);
     // A replacement SVG may beat a public move by a few frames. Only
     // reconcile a displacement we actually saw, with the exact source,
     // destination and supplied route. Never reconstruct a path on join.
     const late=!replay&&!t&&arrival&&same(arrival.from,cells[0])&&
-      same(base.cell,cells.at(-1))&&now()-arrival.at<125;
+      same(base.cell,cells.at(-1))&&now()-arrival.at<(arrival.hold?350:125);
     if(late)replay=true;
     if(replay){
       // Only a local, committed path may start on a board that already
@@ -77,10 +77,11 @@ export function liveTravel({now=()=>performance.now(),reduced=()=>false,motion,a
     }
     if(!t||now()>=t.start+t.duration){
       if(t)drop(id);
-      t={start:late?arrival.at:now(),duration:0,cells:[cells[0]],times:[0],quickStart:alignToCue&&cells.length<=3};
+      t={start:late&&!arrival.hold?arrival.at:now(),duration:0,cells:[cells[0]],times:[0],quickStart:alignToCue&&cells.length<=3};
       tracks.set(id,t);
     }
-    const {step}=figureTravel(cells,motion());
+    // Long walks use the same pace per hex as short walks in DEV.
+    const {step}=figureTravel(steady?cells.slice(0,2):cells,motion());
     for(const cell of cells.slice(1)){
       t.cells.push(cell);t.duration+=step;t.times.push(t.duration);
     }
@@ -90,17 +91,37 @@ export function liveTravel({now=()=>performance.now(),reduced=()=>false,motion,a
     render(rows,geometry,nextRound){
       grid=geometry;
       const previous=anchors;
-      if(round!==nextRound){arrivals.clear();round=nextRound;}
+      if(round!==nextRound){for(const a of arrivals.values())a.release?.();arrivals.clear();round=nextRound;}
       else if(recoverArrival){
         const at=now();
         for(const row of rows){
           const old=previous.get(row.id);
-          if(row.token&&old&&!same(old.cell,row.cell)&&!tracks.has(row.id))
-            arrivals.set(row.id,{from:old.cell,at});
+          const prior=arrivals.get(row.id);
+          const rebind=prior?.hold&&old&&same(old.cell,row.cell)&&old.token!==row.token;
+          if(row.token&&old&&(rebind||!same(old.cell,row.cell))&&!tracks.has(row.id)){
+            arrivals.get(row.id)?.release?.();
+            const arrival=rebind?{from:prior.from,at:prior.at}:{from:old.cell,at};
+            arrivals.set(row.id,arrival);
+            // Keep the old visual anchor briefly if the new board arrived
+            // ahead of its route. Never infer a route from the two cells.
+            if(row.token.dataset&&!reduced()&&onTravel){
+              const [q,r]=arrival.from,[x,y]=row.cell;
+              const delta=[grid.xPitch*(q-x+(r-y)/2),grid.rowPitch*(r-y)];
+              const transform='translate('+delta[0]+'px,'+delta[1]+'px)';
+              const hold=row.token.animate([{transform},{transform}],{duration:350,fill:'both'});
+              hold.currentTime=at-arrival.at;
+              const detach=onTravel(row.id,arrival.at,350,[delta,delta],row.token,[0,350],false);
+              arrival.hold=hold;
+              arrival.release=()=>{hold.cancel();if(typeof detach==='function')detach();};
+              hold.finished.then(()=>{
+                if(arrivals.get(row.id)===arrival){arrival.release();arrivals.delete(row.id);}
+              },()=>{});
+            }
+          }
         }
       }
       anchors=new Map(rows.filter(r=>r.token).map(r=>[r.id,r]));
-      for(const id of arrivals.keys())if(!anchors.has(id))arrivals.delete(id);
+      for(const id of arrivals.keys())if(!anchors.has(id)){arrivals.get(id)?.release?.();arrivals.delete(id);}
       for(const [id,t] of tracks){
         const base=anchors.get(id);
         if(!base||!t.cells.some(c=>same(c,base.cell))||reduced())drop(id);
@@ -109,7 +130,7 @@ export function liveTravel({now=()=>performance.now(),reduced=()=>false,motion,a
     },
     move:(id,cells)=>start(id,cells,false),
     replay:(id,cells)=>start(id,cells,true),
-    clear(){for(const id of tracks.keys())drop(id);anchors.clear();arrivals.clear();}
+    clear(){for(const id of tracks.keys())drop(id);anchors.clear();for(const a of arrivals.values())a.release?.();arrivals.clear();}
   };
 }
 

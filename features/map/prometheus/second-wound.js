@@ -34,7 +34,7 @@ export function woundShot(s,[a,b],cue){
 // after its presentation pose has returned to idle. Never replay a log.
 export function confirmedWound(s,a,b,id,resolution,key){
   if(!id||!resolution||!a?.shown||!b?.shown||a.id===b.id||
-     (b.model!=='astrid'&&b.model!=='guard')||typeof key!=='string'||!Object.hasOwn(zones,key)||
+     !['astrid','guard','lyra','evalin'].includes(b.model)||typeof key!=='string'||!Object.hasOwn(zones,key)||
      s.fight?.status!=='active'||a.id!==s.fight.active_actor_id)return null;
   const row=s.actions?.find(r=>r.id===id);
   if(!row||row.status!=='resolved'||row.player_visible!==true||row.action_type!=='attack'||

@@ -18,7 +18,7 @@ export function secondDirection(){
   function read(s,[a,b],intent,cue,now,disabled){
     const f=s.fight;
     if(disabled||!principal(a)||a.id!==f.active_actor_id||!Number.isInteger(f.round_number)||
-        b&&(!principal(b)||a.model===b.model)||a.cue||a.preview||s.planning)return reset();
+        b&&(!principal(b)&&!(cue&&a.model==='guard'&&['evalin','lyra'].includes(b.model))||a.model===b.model)||a.cue||a.preview||s.planning)return reset();
     if(fight!==f.id||turn!==a.id||round!==f.round_number||now<started){
       first=fight!==f.id;
       reset();

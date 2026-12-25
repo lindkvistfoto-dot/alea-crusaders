@@ -9,6 +9,10 @@ function release(){
   gpu?.dispose();
   gpu=null;
 }
+export function prepareReplay(){
+  if(!gpu&&!loading)prepare(false);
+  return loading;
+}
 export function prepare(still){
   for(const [key,src] of Object.entries({plate,line:lineArt,gem,sigil})){
     const image=new Image();

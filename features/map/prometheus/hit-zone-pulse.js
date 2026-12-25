@@ -34,6 +34,22 @@ export const cameraHitBit={...hitBit,name:'aleaCameraZone91',
   bindings:{material:{...hitBit.bindings.material,ember91:'f32'}},gl:arcane(false),gpu:arcane(true)};
 export function vertexZone(model,joint,x,y,z,slot='body'){
   if(slot!=='body'||!Number.isInteger(joint)||joint<0)return null;
+  if(model==='lyra'){
+    if(joint===159)return null;
+    if(joint>=6&&joint<=26)return 'head';
+    if(joint<=5||z<.83&&joint>=70&&joint<120)return x>0?'left_leg':'right_leg';
+    if(joint>=32&&joint<=51||joint>=120&&joint<=138)return 'right_arm';
+    if(joint>=52&&joint<=70||joint>=139&&joint<=158)return 'left_arm';
+    return z>1.14?'chest':'abdomen';
+  }
+  if(model==='evalin'){
+    if(joint===60)return null;
+    if(joint>=9&&joint<=11||joint>=19&&joint<=23)return 'left_arm';
+    if(joint>=26&&joint<=28||joint>=36&&joint<=40)return 'right_arm';
+    if(joint>=12&&joint<=18)return 'left_leg';
+    if(joint>=29&&joint<=35)return 'right_leg';
+    return z>.93?'head':z>.69?'chest':'abdomen';
+  }
   if(model==='astrid'){
     // Astrid 86 and 86 Film. Joint 71 carries the breastplate, neck and
     // left pauldron together. The right pauldron has its own rigid tracks.
@@ -84,7 +100,7 @@ export function hitPulse(meshes,shared=false,camera=false){
   let lit=false;
   function update(p){
     const t=p.t-p.beat;
-    const review=p.shown&&p.cameraZone&&bindZone(p.model,p.kit,p.cameraZone);
+    const review=p.shown&&p.cameraZone&&bindZone(p.model,p.data?.mirror?'mirror':p.kit,p.cameraZone);
     const key=review||p.shown&&p.target&&(p.kind==='hit'||p.kind==='down')&&t>=0&&t<.68&&
       bindZone(p.model,p.kit,p.hitZone);
     if(!key&&!lit)return;

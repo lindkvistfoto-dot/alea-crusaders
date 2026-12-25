@@ -1,4 +1,5 @@
 import {Container3D,FlatMaterial,Geometry3D,Material3D,Mesh3D,PointLight,Skeleton} from '@pixi/3d';
+import {cameraHitBit,hitMask,hitPulse} from './hit-zone-pulse.js';
 import {finish} from './pixi-surfaces.js';
 import {unpack} from './magic-data.js';
 import {lyraModel} from './lyra-40.js';
@@ -70,9 +71,10 @@ function addSurface(actor,{name,spear,data}){
   const metallic=['gold','brass','iron'].includes(name)?.68:0;
   const roughness=metallic?.36:['eyes','gem'].includes(name)?.25:
     ['skin','bone','leather'].includes(name)?.51:.65;
-  const geometry=new Geometry3D({...data,interleave:false,quantizeNormals:false});
+  const mark=actor.mark&&!spear;
+  const geometry=new Geometry3D({...data,colors1:mark?hitMask(actor.key,data):undefined,interleave:false,quantizeNormals:false});
   const material=new Material3D({roughness,metallic,vertexColors:true,
-    extraBits:[finish(actor.key,{name,metallic},true)]});
+    extraBits:[finish(actor.key,{name,metallic},true),...(mark?[cameraHitBit]:[])]});
   material.state.culling=false;
   const mesh=new Mesh3D({geometry,material,skeleton:actor.skeleton,castShadow:true,receiveShadow:true});
   mesh.label=(spear?'spear/':'body/')+name;
@@ -167,11 +169,12 @@ export async function createAlly(key,signal,profile={}){
   signal?.throwIfAborted();
   const {n,body,num,palmOrigin}=rig.info,actor=actorSkin(n);
   actor.detail=!!profile.shadows;actor.key=key;
-  const {node,destroy}=actor,spear=[];
+  const {node,destroy}=actor,spear=[],bodyMeshes=[];
+  actor.mark=!!profile.camera2;
   if(surfaces){
     for(const surface of surfaces){
       const mesh=addSurface(actor,surface);
-      if(surface.spear)spear.push(mesh);
+      if(surface.spear)spear.push(mesh);else bodyMeshes.push(mesh);
     }
   }else{
     part(actor,rig,0,body??num);
@@ -188,5 +191,5 @@ export async function createAlly(key,signal,profile={}){
     hand?.(rows,frame,marker);
   }
   pose({clip:key==='lyra'?'idle':0,t:0,armed:false});
-  return {node,pose,destroy};
+  return {node,pose,destroy,pulse:actor.mark&&bodyMeshes.length?hitPulse(bodyMeshes,false,true):null};
 }

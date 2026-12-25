@@ -154,7 +154,7 @@ it('dispatches the next face while the prior roll is still legible',async()=>{
   expect(publish).toHaveBeenCalledTimes(2);
   await vi.advanceTimersByTimeAsync(239);
   expect(show).not.toHaveBeenCalled();
-  await vi.advanceTimersByTimeAsync(476);
+  await vi.advanceTimersByTimeAsync(641);
   expect(show.mock.calls.map(([e])=>e.data.stage)).toEqual(['rolling','result']);
 });
 
