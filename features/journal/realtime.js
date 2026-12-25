@@ -1,3 +1,4 @@
+import {retryWake} from '../map/dev-pressure.js';
 /* Alea Crusaders v0.34.95 – safe campaign journal revision notifications.
  * Only campaign_id + revision are transported over Realtime.
  * The viewer always fetches its own RLS-filtered journal data.
@@ -41,7 +42,9 @@ export function createJournalRealtime({
   state.socket.send(JSON.stringify({topic:name,event,payload,ref,join_ref:joinRef}));
   return ref;
  }
+ const retry=retryWake(state,tick);
  function closeSocket(){
+  retry.cancel();
   state.serial++;
   state.connected=false;state.connecting=false;
   if(state.heartbeat){timers.clearInterval(state.heartbeat);state.heartbeat=null}
@@ -61,6 +64,7 @@ export function createJournalRealtime({
   closeSocket();
   if(!authorized()){emitStatus('Vilande');return}
   state.nextAttempt=clock()+state.retryMs;
+  retry.schedule();
   state.retryMs=Math.min(30000,state.retryMs*2);
   emitStatus('Reservsynk · återansluter');
  }

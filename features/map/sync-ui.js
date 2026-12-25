@@ -8,7 +8,9 @@ import {kandraLogin} from './kandra-login.js';
 if(window.parent===window&&window.ALEA_SUPABASE_CONFIG?.name==='development'){
  const scope=()=>window.aleaKandraActive?.()&&supabaseSession?.user?.id
   ? [centralRosterLoad,supabaseSession.user.id,centralCampaignRole].join('/') : null;
- window.aleaKandraReads=kandraReads(scope);
+ const panelScope=()=>centralCampaignId&&supabaseSession?.user?.id
+  ? [centralCampaignId,centralRosterLoad,supabaseSession.user.id,centralCampaignRole].join('/') : null;
+ window.aleaKandraReads=kandraReads(panelScope,{adaptive:true});
  window.aleaKandraLogin=kandraLogin(scope,(...args)=>dbJson(...args));
 }
 

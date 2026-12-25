@@ -1,3 +1,4 @@
+import {retryWake} from '../map/dev-pressure.js';
 /* Alea Crusaders v0.34.95 – safe campaign map revision notifications.
  * Only campaign_id + revision are transported over Realtime.
  * The viewer always fetches its own RLS-filtered map data.
@@ -42,7 +43,9 @@ export function createMapRealtime({
   state.socket.send(JSON.stringify({topic:name,event,payload,ref,join_ref:joinRef}));
   return ref;
  }
+ const retry=retryWake(state,tick);
  function closeSocket(){
+  retry.cancel();
   state.serial++;
   state.connected=false;state.connecting=false;
   if(state.heartbeat){timers.clearInterval(state.heartbeat);state.heartbeat=null}
@@ -62,6 +65,7 @@ export function createMapRealtime({
   closeSocket();
   if(!authorized()){emitStatus('Vilande');return}
   state.nextAttempt=clock()+state.retryMs;
+  if(signalTable===MAP_SIGNAL_TABLE)retry.schedule();
   state.retryMs=Math.min(30000,state.retryMs*2);
   emitStatus('Reservsynk · återansluter');
  }
