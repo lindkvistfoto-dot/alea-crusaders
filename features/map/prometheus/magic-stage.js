@@ -370,6 +370,8 @@ export function magicStage({view,mode,clock,meter,onLevel,onFallback,duel,worker
     const s=view();
     if(failed||!(s?.enabled||shared&&s?.planning)||!s.motion||
        !(duration>0)||points.length<2||at+duration<=performance.now())return;
+    // A stationary anchor while waiting for a shared route is not a walk.
+    if(points.length===2&&points[0][0]===points[1][0]&&points[0][1]===points[1][1])return;
     // A replacement token can receive the remaining route before the
     // post-render callback. Reconnect its pose without replaying actions.
     if(shared&&actors.has(id)&&!actors.get(id).visual.isConnected)sync();

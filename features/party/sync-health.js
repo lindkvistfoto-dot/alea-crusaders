@@ -1,3 +1,5 @@
+import {rehearsalPanel} from './rehearsal-report.js';
+
 function diagnostics({local,delivery}){
   if(!local)return [];
   const labels={queue:'Kö för slag',roll:'Dela slag',damage:'Spara skada',dice:'Tärning',turn:'Turbyte',move:'Rörelse',loss:'KP-förlust'};
@@ -15,6 +17,8 @@ function diagnostics({local,delivery}){
 
 export function renderHealth(box,health,people){
   if(box.hidden!==!health)box.hidden=!health;
+  const notes=health?diagnostics(health):[];
+  const output=rehearsalPanel(box,health,people,notes.join('\n\n'));
   if(!health)return;
   const name=id=>people.find(p=>p.owner===id)?.name||'Spelare';
   const rows=health.players,active=rows.filter(p=>!p.stale);
@@ -29,11 +33,11 @@ export function renderHealth(box,health,people){
     health.connecting?'Ansluter till stridskartan':health.connected?'Stridskartan · ansluten':'SL saknar direktanslutning',
     worst?'Längst tid senast · '+name(worst.id)+' · '+short:'Väntar på mätbara kvittenser',
     'Uppskattad tid från server till bildruta. Antalet gäller klienter som rapporterat de senaste två minuterna.',
-    ...diagnostics(health),
+    ...notes,
     ...rows.map(p=>name(p.id)+' · '+(p.stale?'ingen färsk kontakt':p.problem?'kontrollera synk':'kontakt')+
       ' · '+(p.ms==null?'–':p.ms+' ms')+'\n'+p.requests+' registrerade stridsanrop/min · '+p.rejoins+
       ' återanslutningar\nSenaste minuten · '+p.missing+' utan kvitto · '+p.late+' över 300 ms')
   ].join('\n\n');
-  const body=box.querySelector('div');
+  const body=output||box.querySelector('div');
   if(body.textContent!==text)body.textContent=text;
 }

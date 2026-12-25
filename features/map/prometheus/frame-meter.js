@@ -153,7 +153,7 @@ function secondary(){
 
 import {presentationCounts} from './combat-presentation.js';
 
-export function frameMeter(){
+export function frameMeter(rehearsal){
   let counts;
   let generation=0,active=false,stats,duel,previous,raf,late=0,webglLate=0,gpu,presentation,log,events;
   let stages,queue,coverage,slots,aux,releases;
@@ -221,6 +221,7 @@ export function frameMeter(){
     previous=now;
   }
   return {
+    rehearsal,
     start(){reset();active=true;generation++;},
     stop(){active=false;slots.clear();aux.stop();log.stop();return snapshot();},
     // Seal CPU data immediately and allow only existing asynchronous GPU
@@ -237,7 +238,7 @@ export function frameMeter(){
     roll(phase,node){if(active)counts.roll(phase,node);},
     drawn(view,cue,items,wound){if(active)counts.draw(view,cue,items,wound);},
     get token(){return active?generation:0;},
-    interrupt(reason){previous=raf=undefined;aux.separate();log.interrupt(reason);if(active){slots.clear();generation++;}},
+    interrupt(reason){rehearsal?.interrupt();previous=raf=undefined;aux.separate();log.interrupt(reason);if(active){slots.clear();generation++;}},
     tick(id,now){
       if(!active)return;
       separate(id);
@@ -250,7 +251,7 @@ export function frameMeter(){
       if(active&&['room','drop','roster','size','model','position','equipment'].includes(reason))
         releases[reason]=(releases[reason]||0)+1;
     },
-    secondBreak(){if(active)aux.separate();},
+    secondBreak(){rehearsal?.secondBreak();if(active)aux.separate();},
     secondSample(now,motion,rate){
       if(active)return {token:generation,phase:'camera2',start:performance.now(),now,motion,rate};
     },
@@ -271,6 +272,7 @@ export function frameMeter(){
       log.gaps.queue(ms,!!approximate);
     },
     sceneNote(kind){
+      if(kind==='queue')rehearsal?.blocked();
       if(!active)return;
       if(kind==='queue')events.queue++;
       log.gaps.note(kind);

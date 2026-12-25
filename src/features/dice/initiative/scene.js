@@ -358,7 +358,7 @@ export function replayDice(host,entries,rolling,duration,landed){
       if(renderer.lost())return stop();
       const time=landed?245:duration?(now-start)*245/duration:now-start;
       renderer.replay(entries,time,rolling&&!duration);
-      if(!landed&&(rolling||time<245))frame=requestAnimationFrame(draw);
+      if(!landed&&((rolling&&!duration)||time<245))frame=requestAnimationFrame(draw);
     }catch{stop();}
   }
   try{

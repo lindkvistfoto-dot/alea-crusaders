@@ -384,3 +384,19 @@ describe('ARCANE medallion hand-off',()=>{
     camera.stop();
   });
 });
+
+it('only counts successful moving close-up draws in the shared cadence without starting Mät flyt',async()=>{
+  const {open,actors,state,scene}=setup();
+  const {rehearsalMeter}=await import('../features/map/encounter-rehearsal.js');
+  const {frameMeter}=await import('../features/map/prometheus/frame-meter.js');
+  const r=rehearsalMeter({tab:'test'}),meter=frameMeter(r);
+  r.visible(true);actors[0].moving=true;
+  const camera=secondCamera(open,meter);
+  const step=t=>camera.update(state,actors,null,t);
+  step(0);await Promise.resolve();step(50);
+  scene.draw.mockReturnValueOnce(null);
+  step(100);step(150);
+  expect(meter.token).toBe(0);
+  expect(r.snapshot()).toMatchObject({cameraFrames:2,cameraFps:10});
+  camera.stop();
+});

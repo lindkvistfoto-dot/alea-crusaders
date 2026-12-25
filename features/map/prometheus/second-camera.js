@@ -261,6 +261,7 @@ export function secondCamera(create=open,meter){
         meter.secondFrame(sample,rect.w,rect.h);
         meter.stage('camera2',sample.start);
       }
+      meter?.rehearsal?.camera(now,motion,subjects.length===2?cue:null,inspect?null:subjects,wound);
       if(sample&&!inspect)meter.drawn?.('camera',subjects.length===2?cue:null,subjects,wound);
       const note=wound?.id;
       if(scene.canvas.parentNode!==feed||spoken!==note){

@@ -499,8 +499,12 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
       mark('projection',stage);
       if(ready.length){
         frames++;
-        if(sample)meter.drawn?.('map',cue&&loaded.has(cue.a.id)&&loaded.has(cue.b.id)?cue:
-          guardTake&&loaded.has(guardTake.source)&&loaded.has(guardTake.victim)?guardTake:null,ready);
+        if(sample||meter.rehearsal){
+          const take=cue&&loaded.has(cue.a.id)&&loaded.has(cue.b.id)?cue:
+            guardTake&&loaded.has(guardTake.source)&&loaded.has(guardTake.victim)?guardTake:null;
+          if(sample)meter.drawn?.('map',take,ready);
+          meter.rehearsal?.map(now,take,ready);
+        }
         meter.sceneFrame?.(sample,scene.name,width,rect.h,ready.length);
       }
       closeup.update(s,ready,cue||guardTake,now,recovering,
