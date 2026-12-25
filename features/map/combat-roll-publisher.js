@@ -5,9 +5,9 @@ const locations=new Set(['head','chest','abdomen','left_arm','right_arm','left_l
 
 export function combatRollPublisher(context,send,combine=false,timing=null){
   let sending=Promise.resolve(),pending=null;
-  return (description,stage,rolls=[],outcome=null,sourceRolls=null)=>{
+  return (description,stage,rolls=[],outcome=null,sourceRolls=null,dispatched=null)=>{
     const {roller,target,kind,confirmation=false}=description;
-    if(!roller?.id||!context.active||roller.visible_to_players===false||target?.visible_to_players===false)return;
+    if(!roller?.id||!context.active||roller.visible_to_players===false||target?.visible_to_players===false){dispatched?.(false);return;}
     const body={p_encounter:context.id,p_actor:roller.id,p_target:target?.id||null,
       p_kind:kind==='attack'&&['melee','ranged'].includes(description.attackMode)?description.attackMode:kind,
       p_stage:stage,p_faces:rolls.map(r=>[r.sides,r.value]),p_confirmation:confirmation,p_outcome:outcome};
@@ -30,11 +30,13 @@ export function combatRollPublisher(context,send,combine=false,timing=null){
       // timer or wait for the next animation, write, or confirmation roll.
       if(candidate)await Promise.resolve();
       if(pending?.body===body)pending=null;
-      if(combine&&!context.active)return;
-      if(!timing)return send(body);
-      const start=performance.now();
-      await send(body);
+      if(combine&&!context.active){dispatched?.(false);return;}
+      const start=timing?performance.now():0;
+      const request=send(body);
+      dispatched?.(true);
+      if(!timing)return request;
+      await request;
       if(context.active)timing(start-queued,performance.now()-start);
-    }).catch(error=>console.warn('Slaget kunde inte delas',error));
+    }).catch(error=>{dispatched?.(false);console.warn('Slaget kunde inte delas',error);});
   };
 }

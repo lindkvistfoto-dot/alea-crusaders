@@ -44,7 +44,7 @@ function combatPositionDiceLayer(){
  layer.classList.toggle('mobile-combat-dice',overPanels);
  layer.classList.add('positioned');
  if(combatDiceLanding)combatPositionDiceTag();
- if(!recordedOpening)window.alea3dCombatPrepare?.();
+ if(!recordedOpening&&!window.aleaRecordedDiceViewer)window.alea3dCombatPrepare?.();
  return true
 }
 const COMBAT_ROLL_LABELS={
@@ -233,6 +233,17 @@ function combatRenderDiceReadout(label,rolls){
  host.innerHTML='<b>'+escAttr(label||'Slag')+'</b><span>'+escAttr(combatDiceExpression(rolls))+' · '+escAttr(detail)+'</span><strong>'+total+'</strong>';
  host.classList.add('show')
 }
+function combatSampleRoll(clean){
+ const rolls=[];
+ clean.forEach(spec=>{
+  const physical=spec.sides===3?6:spec.sides;
+  for(let i=0;i<spec.qty;i++){
+   const rawValue=combatSecureDie(physical);
+   rolls.push({sides:spec.sides,value:spec.sides===3?Math.ceil(rawValue/2):rawValue,rawValue})
+  }
+ })
+ return rolls
+}
 async function combatRollDice(specs,label='Slag',description=null){
  if(combatDiceBusy)return null;
  combatHideInitiativeLegend();
@@ -243,16 +254,32 @@ async function combatRollDice(specs,label='Slag',description=null){
  if(!clean.length)return null;
  combatDiceBusy=true;combatDiceLastRoll=null;
  const presentation=description?combatDicePresentation(description,combatCanManage()):null;
- const showDice=!presentation?.hidden;
+ const showDice=!presentation?.hidden,previousLabel=combatDiceLabelShownAt;
  if(showDice){
   const reduced=window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
-  const wait=combatReadableDiceDelay(combatDiceLabelShownAt,performance.now(),reduced);
+  // Shared cards retain the preceding values. Dispatch the next face now,
+  // leaving the short reading interval to the two presentation clocks.
+  const wait=presentation?.publicRoll&&window.aleaAheadRoll?0:combatReadableDiceDelay(combatDiceLabelShownAt,performance.now(),reduced);
   if(wait>0)await new Promise(resolve=>setTimeout(resolve,wait));
   combatShowDiceHost();combatPositionDiceLayer()
  }
  const outcomeHost=$('combatDiceReadout');
  outcomeHost?.classList.remove('success','fail','special','perfect','fumble','outcome-show');
  const layer=$('combatDiceLayer'),readout=$('combatDiceReadout');
+ if(presentation?.publicRoll&&window.aleaAheadRoll){
+  // Sample exactly once. Rendering, transport and recovery must never create
+  // a replacement set of faces, even if a renderer or network request fails.
+  try{
+   const rolls=combatSampleRoll(clean);
+   const result={label,rolls,total:rolls.reduce((sum,row)=>sum+row.value,0),expression:combatDiceExpression(rolls)};
+   readout?.classList.remove('show');
+   try{await window.aleaAheadRoll(description,rolls,presentation,previousLabel)}
+   catch(error){console.warn('Visar det fastställda slaget utan animation.',error);combatRenderDiceReadout(label,rolls)}
+   combatDiceLabelShownAt=performance.now();
+   combatDiceLastRoll=result;
+   return result
+  }finally{combatDiceBusy=false}
+ }
  if(showDice){
   if(presentation?.publicRoll)window.aleaShareCombatRoll?.(description,'rolling');
   layer?.classList.add('rolling');
@@ -276,14 +303,7 @@ async function combatRollDice(specs,label='Slag',description=null){
    }
   }
   if(!rolls){
-   rolls=[];
-   clean.forEach(spec=>{
-    const physical=spec.sides===3?6:spec.sides;
-    for(let i=0;i<spec.qty;i++){
-     const rawValue=combatSecureDie(physical);
-     rolls.push({sides:spec.sides,value:spec.sides===3?Math.ceil(rawValue/2):rawValue,rawValue})
-    }
-   })
+   rolls=combatSampleRoll(clean);
   }
   const total=rolls.reduce((sum,row)=>sum+row.value,0);
   combatDiceLastRoll={label,rolls,total,expression:combatDiceExpression(rolls)};
@@ -4760,7 +4780,7 @@ async function combatExpertRoll(label,fv,description=null){
  let confirmationRoll=null,outcome=resolution.outcome,settled=first;
  if(!outcome&&resolution.confirm){
   ctx.skillConfirmKind=resolution.confirm;
-  await new Promise(resolve=>setTimeout(resolve,520));
+  if(!description||!globalThis.aleaAheadRoll)await new Promise(resolve=>setTimeout(resolve,520));
   const confirm=await combatRollDice([{qty:1,sides:20}],label+' · kontrollslag',description?{...description,confirmation:true}:null);
   settled=confirm;
   confirmationRoll=Number(confirm?.rolls?.[0]?.value);
@@ -4772,7 +4792,7 @@ async function combatExpertRoll(label,fv,description=null){
  const plate=typeof combatDiceLanding!=='undefined'&&combatDiceLanding?.[0];
  if(plate&&plate.roll===settled)plate.node.dataset.outcome=outcome;
  progress?.roll(description,outcome,roll,fv,confirmationRoll);
- if(description&&typeof window!=='undefined')window.aleaShareCombatRoll?.(description,'outcome',[],outcome,settled.rolls);
+ if(description&&typeof window!=='undefined')window.aleaShareCombatRoll?.(settled===first?description:{...description,confirmation:true},'outcome',[],outcome,settled.rolls);
  return{
   roll,confirmation_roll:confirmationRoll,outcome,
   success:['success','special','perfect'].includes(outcome)

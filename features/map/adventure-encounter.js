@@ -1,3 +1,4 @@
+import {rollSequence,paintReplay,attackReplay,castAhead,remainingFlight} from './combat-replay.js';
 import {currentHexLevel,setHexLevel} from './hex-presentation.js';
 import {isGeneralprov110} from './adventure-battle-setup.js';
 import {createRoomSource} from './prometheus/room-source.js';
@@ -749,6 +750,7 @@ export async function enterEmbeddedEncounter(){
   // The host already owns the campaign map and gathering subscriptions.
   if(serverStep)window.aleaStepFrame=true;
   const travel=liveTravel({reduced,motion:()=>context.motion,alignToCue:serverStep||responsive,
+    recoverArrival:responsive&&!context.gm,
     onTravel:responsive?(...args)=>window.aleaPrometheus?.travel(...args):null});
   // A passage never sends a shared track. Only the player who submitted
   // this path can replay it, once, after the server confirms the endpoint.
@@ -759,12 +761,19 @@ export async function enterEmbeddedEncounter(){
     pendingEarth=proposal;
     return ()=>{if(pendingEarth===proposal)pendingEarth=null;};
   }
-  const dice=liveDice(document.getElementById('combatDiceLayer'),reduced,
-    cinema&&!context.gm?(event,card)=>{
+  // The spectator reuses the initiative canvas and never needs a second
+  // physics world just because the board was resized or redrawn.
+  if(responsive&&!context.gm)window.aleaRecordedDiceViewer=true;
+  let stopAttacks;
+  const display=liveDice(document.getElementById('combatDiceLayer'),reduced,
+    cinema?(event,card)=>{
       cinema.shared(event,activeCombat,combatActions);
       if(event)presentRoll(window.aleaPrometheus,event.data.kind,event.data.stage,card);
-    }:null);
+    }:null,responsive?paintReplay:null);
   let roster=new Map(),stream,refreshTimer,readyForLive=false;
+  const dice=responsive&&!context.gm?rollSequence(display,()=>roster,
+    ()=>context.active&&context.presented&&readyForLive&&!document.hidden,
+    ()=>performance.now(),event=>reduced()?0:remainingFlight(event,reports.serverTime(Date.now()))):display;
   const rollRoster=()=>context.gm?new Map(combatants.filter(a=>a.visible_to_players&&!a.state?.in_reserve&&
     a.status!=='removed').map(a=>[a.id,a])):roster;
   const presentation=serverRolls?sharedRoll({reduced,roster:rollRoster,show(event,rows){
@@ -785,7 +794,7 @@ export async function enterEmbeddedEncounter(){
   resources.observe({type:'resource',buffered:true});
   const rpc=(name,body)=>{
     return original('rpc/'+name,{method:'POST',headers,body:JSON.stringify(body),
-      ...(name.startsWith('encounter_')||name.startsWith('kandra_')?{signal:AbortSignal.timeout(6000)}:{})});
+      ...(name.startsWith('encounter_')||name.startsWith('kandra_')||name==='share_adventure_roll'?{signal:AbortSignal.timeout(6000)}:{})});
   };
   window.aleaOpenSpell=installOpening(context,rpc,async()=>{
     nearby?.clear();
@@ -1044,14 +1053,25 @@ export async function enterEmbeddedEncounter(){
         monitor.timing('queue',queue);
         monitor.timing('roll',rpcTime);
       }:null);
+    if(responsive)window.aleaAheadRoll=(description,rolls,style,previous)=>{
+      initiativeView.stop();
+      const {roller,target}=description;
+      const rows=new Map([roller,target].filter(Boolean).map(a=>[a.id,a]));
+      return castAhead(publish,description,rolls,event=>{
+        if(!context.active||!context.presented||document.hidden||activeCombat?.id!==context.id)return;
+        combatPositionDiceLayer();
+        display.show(event,rows,()=>style);
+      },reduced,previous);
+    };
     window.aleaShareCombatRoll=(description,stage,...args)=>{
       const result=publish(description,stage,...args);
       if(responsive&&context.active&&description.roller?.visible_to_players===true&&
          description.target?.visible_to_players!==false){
-        if(stage==='rolling'||stage==='result'){
-          cinema.shared({actor:description.roller.id,target:description.target?.id,
-            data:{kind:description.kind,stage}},activeCombat,combatActions);
-          presentRoll(window.aleaPrometheus,description.kind,stage,document.getElementById('combatDiceReadout'));
+        if(stage==='outcome'){
+          const {roller,target,kind,confirmation=false}=description;
+          const rows=new Map([roller,target].filter(Boolean).map(a=>[a.id,a]));
+          display.show({actor:roller.id,target:target?.id||null,
+            data:{kind,stage,confirmation,outcome:args[1]}},rows,combatDicePresentation);
         }
       }
       return result;
@@ -1059,7 +1079,16 @@ export async function enterEmbeddedEncounter(){
   }else{
     // A background reload temporarily clears activeCombat and map metadata.
     // Position incoming cues against the SVG that is still on screen.
-    let melee,displayGrid,displayRound,lastReload=-Infinity;
+    let displayGrid,displayRound,lastReload=-Infinity;
+    const attacks=attackReplay({
+      start(actor,target,mode){
+        if(mode==='melee')return combatStartMeleeFx(actor,target);
+        if(!window.aleaPrometheus?.handles(actor,target,null,combatChosenAction(actor),'ranged'))
+          window.aleaAnimations?.play('ranged.attack',{target});
+      },
+      reduced
+    });
+    stopAttacks=attacks.clear;
     const preview=playerTurnPreview(fastSignals||responsive,epoch=>{
       if(generation===epoch&&readyForLive&&context.active&&!document.hidden&&!combatPlayerSyncBusy)refreshBoard();
     });
@@ -1224,6 +1253,8 @@ export async function enterEmbeddedEncounter(){
     window.aleaLiveBoardRendered=rows=>{
       roster=new Map(rows.filter(r=>r.visible_to_players&&!r.state?.in_reserve&&r.status!=='removed').map(r=>[r.id,r]));
       dice.restrict(roster);
+      if(displayRound!==Number(activeCombat?.round_number)||!context.active)attacks.clear();
+      else attacks.restrict(roster);
       const tokens=[...roster.values()].map(r=>({id:r.id,cell:[r.q,r.r],
         token:document.querySelector('[data-token-id="'+CSS.escape(r.id)+'"]')}));
       displayGrid=combatRuntimeGeometry();
@@ -1235,7 +1266,7 @@ export async function enterEmbeddedEncounter(){
         if(actor&&next&&next!==cue&&round===displayRound&&actor.q===q&&actor.r===r&&!document.hidden)travel.move(id,cells);
         if(!actor||cue!==next||round!==displayRound||actor.q!==cells[0][0]||actor.r!==cells[0][1])pendingEarth=null;
       }
-      travel.render(tokens,displayGrid);
+      travel.render(tokens,displayGrid,displayRound);
       const turn=preview.rendered(activeCombat,displayRound,roster,generation,Date.now()<legacyUntil);
       if(turn)directMarker(turn);
       const pending=combatIndicatorSnapshot?.floatIds;
@@ -1293,14 +1324,9 @@ export async function enterEmbeddedEncounter(){
           combatPositionDiceLayer();
           const d=event.data,actor=roster.get(event.actor),target=roster.get(event.target);
           if(['melee','ranged'].includes(d.kind)){
-            if(actor&&target&&!reduced()){
-              if(d.stage==='rolling'&&!d.confirmation){
-                melee?.stop();
-                melee=d.kind==='melee'?combatStartMeleeFx(actor,target):null;
-                if(d.kind==='ranged'&&!window.aleaPrometheus?.handles(actor,target,null,combatChosenAction(actor),'ranged'))
-                  window.aleaAnimations?.play('ranged.attack',{target});
-              }else if(d.stage==='outcome'||(d.stage==='result'&&d.outcome)){melee?.finish(d.outcome);melee=null;}
-            }
+            // Failure in a cosmetic effect must never swallow the public die.
+            try{attacks.accept(actor,target,d,responsive);}
+            catch{attacks.clear();}
             painted=dice.show({...event,data:{...d,kind:'attack'}},roster,combatDicePresentation);
           }else painted=dice.show(event,roster,combatDicePresentation);
         }
@@ -1345,10 +1371,10 @@ export async function enterEmbeddedEncounter(){
     window.addEventListener('online',()=>{stream.online();recover();});
     window.addEventListener('pageshow',e=>{if(e.persisted&&context.active)void resume();});
     document.addEventListener('visibilitychange',()=>{
-      if(document.hidden){dice.clear();travel.clear();}
+      if(document.hidden){attacks.clear();dice.clear();travel.clear();}
       else if(readyForLive){void stream.refresh();void combatPollPlayerView(true);}
     });
-    window.addEventListener('pagehide',()=>{stream.stop();travel.clear();dice.clear();clearTimeout(refreshTimer);});
+    window.addEventListener('pagehide',()=>{attacks.clear();stream.stop();travel.clear();dice.clear();clearTimeout(refreshTimer);});
   }
   // Ask for passable, discovered edges only while the owner plans. Fail closed
   // during the read and discard replies from a previous turn or closed map.
@@ -1681,6 +1707,7 @@ export async function enterEmbeddedEncounter(){
     if(holdSidebar&&(round===skippedSidebarRound||document.hidden))return;
     const entries=initiativeEntries(activeCombat,combatants,combatLogRows,context.gm);
     if(!entries.length)return;
+    if(responsive&&!context.gm&&!combatDiceBusy)dice.clear();
     if(!initiativeView.play(activeCombat,entries)){
       if(holdSidebar&&!combatDiceBusy){skippedSidebarRound=round;refreshSidebar(round);}
       return;
@@ -1804,7 +1831,7 @@ export async function enterEmbeddedEncounter(){
     resize.observe(document.getElementById('combatBody'));
     window.addEventListener('pagehide',()=>resize.disconnect(),{once:true});
   }
-  const suspend=()=>{cinema?.shared(null);releaseTerrain();initiativeView.stop();visuals.clear();pendingEarth=null;earth=null;edgeRequest++;arrivals=trackArrivals();syncFire(null,[]);stopHealth();turns.stop();readyForLive=false;stream?.stop();clearTimeout(refreshTimer);refreshTimer=null;travel.clear();dice.clear();combatStopPlayerSync();combatHideInitiativeLegend();combatClearDiceTag();combatFadeInitiativeDice();document.getElementById('combatPage').classList.add('hidden');};
+  const suspend=()=>{stopAttacks?.();cinema?.shared(null);releaseTerrain();initiativeView.stop();visuals.clear();pendingEarth=null;earth=null;edgeRequest++;arrivals=trackArrivals();syncFire(null,[]);stopHealth();turns.stop();readyForLive=false;stream?.stop();clearTimeout(refreshTimer);refreshTimer=null;travel.clear();dice.clear();combatStopPlayerSync();combatHideInitiativeLegend();combatClearDiceTag();combatFadeInitiativeDice();document.getElementById('combatPage').classList.add('hidden');};
   async function readRestartedResources(fight){
     if(fight.settings?.kandra_retry!==true || typeof chars==='undefined')return;
     const ids=new Set(combatants.filter(a=>a.source_type==='character').map(a=>a.source_id));
