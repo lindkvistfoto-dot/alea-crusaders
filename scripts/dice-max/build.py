@@ -11,7 +11,7 @@ from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
 
-from solids import glyphs, percentile, solids
+from solids import glyphs, percentile, solids, tip_glyphs
 
 MODELS = ['t3', 't4', 't6', 't8', 't12', 't100-tens', 't100-ones']
 
@@ -25,8 +25,16 @@ def model(tag):
     else:
         sides = int(tag[1:])
         vertices, rows, plate, distance, bevel = solids(sides)
-    values = sorted({row['value'] for row in rows})
-    cuts = {i: plate_mesh(plate, glyphs(i, sides)) for i in values}
+    cuts = {}
+    for row in rows:
+        value = row['value']
+        if value in cuts:
+            continue
+        if sides == 4:
+            row['marks'], stamp = tip_glyphs(row, vertices)
+        else:
+            stamp = glyphs(value, sides)
+        cuts[value] = plate_mesh(plate, stamp)
     return dict(vertices=vertices.tolist(), faces=rows, inradius=distance, bevel=bevel, plate=cuts)
 
 

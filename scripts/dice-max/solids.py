@@ -5,6 +5,9 @@ from math import cos, sin, sqrt, pi
 import numpy as np
 from scipy.spatial import ConvexHull
 
+# T4 numbers belong to vertices, in the order returned by vertices(4).
+T4_TIPS = (4, 2, 1, 3)
+
 
 def unit(v):
     return v / np.linalg.norm(v)
@@ -26,10 +29,10 @@ def vertices(sides):
 
 
 def numbers(sides, normals, incidence):
-    # The tetrahedron has no opposite pairs. A T3 has two copies of each
-    # value, on six faces with the same opposite sum as a T3 result pair.
+    # Each T4 result is keyed by the face resting on the table. The apex
+    # is the only vertex missing from that face.
     if sides == 4:
-        return [4, 2, 1, 3]
+        return [T4_TIPS[mask.argmin()] for mask in incidence.T]
     pairs = []
     for i, n in enumerate(normals):
         j = int(np.argmin(normals @ n))
@@ -122,26 +125,74 @@ def percentile(tens):
     return verts, rows, template, dist, bevel
 
 
-def glyphs(i, sides):
-    """Reuse the T10's recesses, sizing the engraving for each flat area."""
-    from inlay import Pen, font, buf, union, poly, simp, xor, read
+def lettering(text):
+    """Centered outlines for the same lining figures on every die."""
+    from inlay import Pen, font
 
     loops = []
     x = 0
-    percent = sides in ('t100-tens', 't100-ones')
-    critical = i == (0 if percent else sides)
-    for ch in (f"{i:02}" if sides == 't100-tens' else str(i)):
+    for ch in text:
         pen = Pen()
         font.getGlyphSet()[font.getBestCmap()[ord(ch)]+'.lf'].draw(pen)
         contours = np.concatenate(pen.loops)
         lo, hi = contours.min(axis=0), contours.max(axis=0)
         loops.extend(loop+[x-lo[0], -lo[1]] for loop in pen.loops)
         x += hi[0]-lo[0]+53
-    w, h = np.concatenate(loops).max(axis=0)
+    size = np.concatenate(loops).max(axis=0)
+    return [loop-size/2 for loop in loops], size
+
+
+def numeral(loops, scale, offset, up=None):
+    from inlay import read, xor, buf, poly
+
+    base = read(b'POLYGON EMPTY')
+    for loop in loops:
+        contour = loop*scale
+        if up is not None:
+            contour = contour @ np.array([[up[1], -up[0]], up])
+        base = xor(base, buf(poly(contour+offset), 0, 2))
+    return base
+
+
+def compass(long, diagonal, short, width=1.):
+    star = []
+    for j in range(16):
+        r = long if j % 4 == 0 else diagonal if j % 2 == 0 else short
+        star.append([width*r*cos(j*pi/8), r*sin(j*pi/8)])
+    return star
+
+
+def tip_glyphs(face, verts):
+    """Every incident face carries the same number upright towards its tip."""
+    from inlay import buf, union, poly, simp
+
+    v = np.array(face['up'])
+    axes = np.stack([np.cross(v, face['normal']), v])
+    stamp = simp(buf(poly(compass(.074, .039, .020)), .0014, 2), .00045)
+    marks = []
+    for value, vertex in zip(T4_TIPS, verts):
+        if value == face['value']:
+            continue  # the opposite vertex lies off this plate
+        up = unit(axes @ vertex)
+        marks.append(dict(value=value, up=unit(up @ axes).round(10).tolist()))
+        loops, (_, h) = lettering(str(value))
+        # This radius keeps the bevel on the 2 clear of the satin shader's
+        # flat-gold depth band after the renderer packs its normals.
+        digit = numeral(loops, np.array([1.055, 1])*(.311/h), .408*up, up)
+        stamp = union(stamp, simp(buf(digit, .00225, 3), .00054))
+    return marks, stamp
+
+
+def glyphs(i, sides):
+    """Reuse the T10's recesses, sizing the engraving for each flat area."""
+    from inlay import buf, union, poly, simp
+
+    percent = sides in ('t100-tens', 't100-ones')
+    critical = i == (0 if percent else sides)
+    loops, (w, h) = lettering(f"{i:02}" if sides == 't100-tens' else str(i))
     # Height, baseline offset, compass height, ornament scale.
     height, offset, emblem, scale = {
         3: (.55, -.092, .352, 1.10),
-        4: (.54, -.080, .395, 1.22),
         6: (.55, -.092, .352, 1.10),
         8: (.46, -.080, .325, 1.00),
         12: (.49 if i < 10 else .433, -.078, .320, 1.00),
@@ -152,10 +203,7 @@ def glyphs(i, sides):
     sx = min((.52 if percent else .555)/w, sy*1.04)
     if i in (6, 9):
         offset += .025 if percent else .016
-    base = read(b'POLYGON EMPTY')
-    for loop in loops:
-        p = poly((loop-[w/2, h/2])*[sx, sy]+[0, offset])
-        base = xor(base, buf(p, 0, 2))
+    base = numeral(loops, [sx, sy], [0, offset])
 
     # Each 6 or 9 carries a separate gold bar. The maximum retains its
     # compass rose even on the T6 where both marks must fit on one face.
@@ -167,11 +215,7 @@ def glyphs(i, sides):
     def jewel(xy):
         return poly(np.array(xy)*scale + [0, emblem])
     if critical:
-        star = []
-        for j in range(16):
-            r = .106 if j % 4 == 0 else .047 if j % 2 == 0 else .024
-            star.append([.81*r*cos(j*pi/8), r*sin(j*pi/8)])
-        base = union(base, jewel(star))
+        base = union(base, jewel(compass(.106, .047, .024, .81)))
         for sign in (-1, 1):
             x = sign*.118
             base = union(base, jewel([[x-.009, -.041], [x, -.017],

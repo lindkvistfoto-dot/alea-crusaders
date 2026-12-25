@@ -79,7 +79,8 @@ async function load(){
     $('controls').inert=false;
     $('offline').hidden=true;
     $('controls').hidden=false;
-    $('status').textContent=sides===100?'Dra på respektive tärning för att vrida':'Dra för att vrida';
+    $('status').textContent=sides===100?'Dra på respektive tärning för att vrida':
+      sides===4?'Läs vid spetsen · Dra för att vrida':'Dra för att vrida';
     display(value);
   }catch(error){if(stamp===version)fallback(error)}
 }

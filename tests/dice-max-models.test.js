@@ -30,6 +30,36 @@ function bands(triangles,axis){
   return groups;
 }
 
+// Project a corner's actual gold onto the face. The centroid relative to
+// the glyph bounds distinguishes the four upright digits even if the
+// manifest and the renderer agree on the wrong result.
+function checkCorner(letters,normal,up,value){
+  const right=up.clone().cross(normal);
+  const glyph=bands(letters,up).at(-1);
+  const points=glyph.flat();
+  const bounds=axis=>{
+    const coords=points.map(p=>axis.dot(p)),lo=Math.min(...coords),hi=Math.max(...coords);
+    return {mid:(hi+lo)/2,size:hi-lo};
+  };
+  const x=bounds(right),y=bounds(up);
+  expect(x.mid).toBeCloseTo(0,2);
+  expect(y.mid).toBeCloseTo(.408,2);
+  expect(y.size).toBeCloseTo(.315,2);
+  let area=0,cx=0,cy=0;
+  for(const tri of glyph){
+    const [[a,b],[c,d],[e,f]]=tri.map(p=>[right.dot(p),up.dot(p)]);
+    const weight=(c-a)*(f-b)-(d-b)*(e-a);
+    area+=weight;
+    cx+=weight*(a+c+e)/3;
+    cy+=weight*(b+d+f)/3;
+  }
+  // Normalized centroids measured on the approved T4 master, in order 1–4.
+  const [u,v]=[[-.004,-.037],[.086,-.048],[.146,.005],[.128,-.062]][value-1];
+  expect((cx/area-x.mid)/x.size).toBeCloseTo(u,2);
+  expect((cy/area-y.mid)/y.size).toBeCloseTo(v,2);
+  return glyph;
+}
+
 describe.each(models)('MAX %s',(name,values)=>{
   const file=ext=>new URL('../src/features/dice/max/'+name+ext,import.meta.url);
   let faces,parts,axes;
@@ -128,6 +158,26 @@ describe.each(models)('MAX %s',(name,values)=>{
       expect(gold).toBeCloseTo(goldDepth,5);
       expect(gold).toBeLessThan(surface-.001);
       expect(cut).toBeLessThan(gold-.001);
+      if(name==='t4'){
+        const {marks}=faces[i];
+        expect(marks.map(m=>m.value).sort()).toEqual(values.filter(n=>n!==value));
+        const remaining=new Set(letters);
+        for(const mark of marks){
+          const direction=new Vector3(...mark.up);
+          // A corner is opposite its landing face. Its projection onto
+          // any adjacent face must point to the top of the same numeral.
+          const bottom=axes[faces.findIndex(f=>f.value===mark.value)];
+          expect(direction.magnitude()).toBeCloseTo(1,5);
+          expect(direction.dot(axes[i])).toBeCloseTo(0,5);
+          expect(direction.dot(bottom)).toBeCloseTo(-Math.sqrt(8)/3,5);
+          for(const tri of checkCorner(letters,axes[i],direction,mark.value))remaining.delete(tri);
+        }
+        // The small central star is the only gold outside the three digits.
+        expect(remaining.size).toBeGreaterThan(0);
+        const radius=p=>Math.sqrt(p.dot(p)-p.dot(axes[i])**2);
+        expect(Math.max(...[...remaining].flat().map(radius))).toBeLessThan(.08);
+        continue;
+      }
       const vertical=new Vector3(...up),horizontal=vertical.clone().cross(axes[i]);
       const rows=bands(letters,vertical);
       expect(rows.length).toBe([6,9].includes(value)?3:2);

@@ -1,13 +1,18 @@
 import {describe,it,expect} from 'vitest';
-import {Vector3} from '@pixi/3d';
+import {Quaternion,Vector3} from '@pixi/3d';
 import {faceValues,shownValue,sizes} from '../src/features/dice/max/catalog.js';
 import {models} from '../dev-tests/dice-max-122/models.js';
-import {orientation} from '../dev-tests/dice-max-122/view.js';
+import {orientation,resultFromPose,tableUp} from '../dev-tests/dice-max-122/view.js';
 
 describe.each(sizes)('T%i MAX',sides=>{
-  it('lands with the requested result closest to the camera for every engraving',()=>{
+  it('reads the requested result from each settled pose',()=>{
     for(const [,faces] of models[sides])for(const face of faces){
       const pose=orientation(sides,face);
+      expect(resultFromPose(sides,faces,pose)).toBe(face.value);
+      if(sides===4){
+        expect(new Vector3(...face.normal).applyQuaternion(pose).dot(tableUp)).toBeCloseTo(-1,5);
+        continue;
+      }
       const scores=faces.map(f=>new Vector3(...f.normal).applyQuaternion(pose).z);
       expect(faces[scores.indexOf(Math.max(...scores))]).toBe(face);
       expect(new Vector3(...face.up).applyQuaternion(pose).y).toBeGreaterThan(.80);
@@ -22,6 +27,24 @@ describe.each(sizes)('T%i MAX',sides=>{
     }
     for(const n of [0,1.2,sides+1,NaN])expect(()=>faceValues(sides,n)).toThrow(RangeError);
   });
+});
+
+it('keeps the T4 result at the upper tip through a full turn around the table normal',()=>{
+  const [[,faces]]=models[4];
+  for(const bottom of faces){
+    const pose=orientation(4,bottom);
+    for(let i=0;i<=24;i++){
+      const rotated=new Quaternion().setFromAxisAngle(tableUp,i*Math.PI/12).multiply(pose);
+      expect(resultFromPose(4,faces,rotated)).toBe(bottom.value);
+      for(const face of faces)if(face!==bottom){
+        const top=face.marks.map(mark=>({
+          value:mark.value,height:new Vector3(...mark.up).applyQuaternion(rotated).dot(tableUp)
+        })).sort((a,b)=>b.height-a.height)[0];
+        expect(top.value).toBe(bottom.value);
+        expect(top.height).toBeCloseTo(Math.sqrt(8)/3,5);
+      }
+    }
+  }
 });
 
 it('keeps 10 separate from percentile 0 and reserves 00 + 0 for 100',()=>{

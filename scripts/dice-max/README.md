@@ -7,7 +7,9 @@ Provkast är lokala och påverkar aldrig en strid eller kampanj.
 
 ## Modeller
 
-T3 är en kub med två sidor per värde. T4 har en gravyr per yta och läses mot kameran.
+T3 är en kub med två sidor per värde.
+T4 har tre siffror per sida. Läs utfallet vid den översta spetsen.
+Samma siffra syns på de tre sidor som möts där.
 T100 använder en tiotalstärning 00–90 och en entalstärning 0–9. Paret 00 och 0 ger 100.
 Den ordinarie T10 behåller 1–10. Den och T20 återanvänds från
 `src/features/dice/initiative` och `dev-tests/emerald-118`.
@@ -25,4 +27,8 @@ npm test -- tests/dice-max.test.js tests/dice-max-models.test.js
 Välj en enskild modell med exempelvis `--model t100-tens`.
 För redigerbara grundformer kan du lägga till `--blend` och ange en separat utdatakatalog.
 JSON-filerna innehåller varje sidas utfall, normal, uppåtriktning och guldets djup.
+På T4 avser `value` utfallet när den aktuella sidan vilar mot bordet. Vektorn
+`-normal` pekar då mot den översta spetsen. Sidans tre gravyrer finns i `marks`,
+där varje `up` är en enhetsvektor i sidans plan från mitten mot rätt hörn,
+angiven i modellens koordinater.
 Spelets ädelsten och patinerade guld skapas i `src/features/dice/initiative/material.js`.
