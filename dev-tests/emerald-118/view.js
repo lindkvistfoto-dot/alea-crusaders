@@ -1,33 +1,12 @@
 import {Application} from 'pixi.js';
 import {
-  View3D,Container3D,Mesh3D,Geometry3D,DirectionalLight,Quaternion,Vector3,
-  glbToGltf,getBuffer,getBufferAsFloat32
+  View3D,Container3D,Mesh3D,Geometry3D,DirectionalLight,Quaternion,Vector3
 } from '@pixi/3d';
-import {jewelMaterial} from './material.js';
+import {jewelMaterial} from '../../src/features/dice/initiative/material.js';
+import {readStone,facePose} from '../../src/features/dice/initiative/stone.js';
 
-// Only this packed, untextured, identity-transform die is loaded here.
-// The three primitive groups interlock in one local coordinate system.
-export function readStone(data){
-  const {json,buffers}=glbToGltf(data);
-  return json.meshes.flatMap(mesh=>mesh.primitives.map(({attributes,indices,material})=>({
-    name:json.materials[material].name,
-    geometry:{
-      positions:getBufferAsFloat32(json,buffers,attributes.POSITION),
-      normals:getBufferAsFloat32(json,buffers,attributes.NORMAL),
-      indices:getBuffer(json,buffers,indices)
-    }
-  })));
-}
-
-const front=new Vector3(0,0,1);
-export function facePose({normal,up}){
-  const q=new Quaternion().setFromUnitVectors(new Vector3(...normal).normalize(),front);
-  const tilt=new Vector3(...up).applyQuaternion(q);
-  const align=new Quaternion().setFromAxisAngle(front,Math.atan2(tilt.x,tilt.y)-.125);
-  return q.premultiply(align).premultiply(new Quaternion().setFromEuler({x:-.229,y:.045,z:0})).normalize();
-}
-
-export async function emerald(host,url,faces,onValue){
+export async function emerald(host,url,faces,onValue,stone='emerald'){
+  const sides=faces.length;
   const app=new Application();
   const events=new AbortController();
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
@@ -40,7 +19,7 @@ export async function emerald(host,url,faces,onValue){
     events.abort();
     observer?.disconnect();
     cancelAnimationFrame(frame);
-    for(const part of parts){
+    for(const {part} of parts){
       const geometry=part.geometry;
       part.destroy({material:true});
       geometry.destroy(true);
@@ -52,10 +31,10 @@ export async function emerald(host,url,faces,onValue){
       backgroundAlpha:0,antialias:true,autoStart:false});
     const {renderer,canvas}=app;
     if(!renderer.gl?.getParameter(renderer.gl.VERSION)?.includes('WebGL 2')){
-      throw new Error('WebGL 2 krävs för T20');
+      throw new Error('WebGL 2 krävs för T'+sides);
     }
     const response=await fetch(url);
-    if(!response.ok)throw new Error('T20 · HTTP '+response.status);
+    if(!response.ok)throw new Error('T'+sides+' · HTTP '+response.status);
     const model=readStone(await response.arrayBuffer());
 
     const view=new View3D({autoResize:true,cull:'off',toneMapping:'aces',
@@ -64,12 +43,13 @@ export async function emerald(host,url,faces,onValue){
     const die=new Container3D(),origin=new Vector3();
     view.root.addChild(die);
     for(const {name,geometry} of model){
-      const part=new Mesh3D({geometry:new Geometry3D(geometry),material:jewelMaterial(name),
+      const part=new Mesh3D({geometry:new Geometry3D(geometry),material:jewelMaterial(name,faces[0].goldDepth,stone),
         castShadow:false,receiveShadow:false});
       die.addChild(part);
-      parts.push(part);
+      parts.push({name,part});
     }
-    view.camera.position.set(0,0,5.55);
+    // Keep the longer tips of the T10 in frame during free rotation.
+    view.camera.position.set(0,0,sides===10?5.85:5.55);
     view.camera.lookAt(origin);
     view.camera.usePerspective(23,.2,16);
     for(const [color,intensity,x,y,z] of [
@@ -80,11 +60,23 @@ export async function emerald(host,url,faces,onValue){
       light.position.set(x,y,z);
       light.lookAt(origin);
     }
-    const current=poses.get(20).clone(),step=new Quaternion();
+    const current=poses.get(sides).clone(),step=new Quaternion();
     function draw(){
       if(closed)return;
       die.quaternion=current;
       app.render();
+    }
+    // Keep the pose, the inlay and any roll already in progress.
+    function setStone(next){
+      if(closed||next===stone)return;
+      for(const {name,part} of parts){
+        if(name.startsWith('Gold'))continue;
+        const previous=part.material;
+        part.material=jewelMaterial(name,faces[0].goldDepth,next);
+        previous.destroy();
+      }
+      stone=next;
+      draw();
     }
     function resize(){
       const side=Math.max(1,Math.min(2048,Math.round(host.clientWidth*Math.max(1.5,devicePixelRatio))));
@@ -101,7 +93,7 @@ export async function emerald(host,url,faces,onValue){
     function roll(n){
       if(closed)return;
       const end=poses.get(n);
-      if(!end)throw new RangeError('Ogiltig T20-sida');
+      if(!end)throw new RangeError('Ogiltig sida för T'+sides);
       drag=null;
       cancelAnimationFrame(frame);
       const start=current.clone(),begin=performance.now();
@@ -145,6 +137,6 @@ export async function emerald(host,url,faces,onValue){
       frame=requestAnimationFrame(draw);
     },options);
     canvas.addEventListener('lostpointercapture',finish,options);
-    return {roll,dispose};
+    return {roll,setStone,dispose};
   }catch(error){dispose();throw error}
 }

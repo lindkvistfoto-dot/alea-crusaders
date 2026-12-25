@@ -2,8 +2,8 @@ import {readFileSync} from 'node:fs';
 import {expect,it,vi} from 'vitest';
 import {Geometry3D,Vector3} from '@pixi/3d';
 import faces from '../dev-tests/emerald-118/faces.json';
-import {goldSurfaceDepth} from '../dev-tests/emerald-118/material.js';
-import {facePose,readStone} from '../dev-tests/emerald-118/view.js';
+import {goldSurfaceDepth} from '../src/features/dice/initiative/material.js';
+import {facePose,readStone} from '../src/features/dice/initiative/stone.js';
 
 const glb=readFileSync(new URL('../dev-tests/emerald-118/emerald.glb',import.meta.url));
 const stone=readStone(Uint8Array.from(glb).buffer);

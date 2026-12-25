@@ -768,7 +768,7 @@ export async function enterEmbeddedEncounter(){
     pendingEarth=proposal;
     return ()=>{if(pendingEarth===proposal)pendingEarth=null;};
   }
-  // The spectator reuses the initiative canvas and never needs a second
+  // Spectators play the already resolved faces. They never need a second
   // physics world just because the board was resized or redrawn.
   if(responsive&&!context.gm)window.aleaRecordedDiceViewer=true;
   let stopAttacks,director,endPlayerMeter;
@@ -1912,7 +1912,7 @@ export async function enterEmbeddedEncounter(){
     resize.observe(document.getElementById('combatBody'));
     window.addEventListener('pagehide',()=>resize.disconnect(),{once:true});
   }
-  const suspend=()=>{endPlayerMeter?.();director?.clear();stopAttacks?.();cinema?.shared(null);releaseTerrain();initiativeView.stop();visuals.clear();pendingEarth=null;earth=null;edgeRequest++;arrivals=trackArrivals();syncFire(null,[]);stopHealth();turns.stop();readyForLive=false;stream?.stop();clearTimeout(refreshTimer);refreshTimer=null;travel.clear();dice.clear();combatStopPlayerSync();combatHideInitiativeLegend();combatClearDiceTag();combatFadeInitiativeDice();document.getElementById('combatPage').classList.add('hidden');};
+  const suspend=()=>{endPlayerMeter?.();director?.clear();stopAttacks?.();cinema?.shared(null);releaseTerrain();initiativeView.suspend();visuals.clear();pendingEarth=null;earth=null;edgeRequest++;arrivals=trackArrivals();syncFire(null,[]);stopHealth();turns.stop();readyForLive=false;stream?.stop();clearTimeout(refreshTimer);refreshTimer=null;travel.clear();dice.clear();combatStopPlayerSync();combatHideInitiativeLegend();combatClearDiceTag();combatFadeInitiativeDice();document.getElementById('combatPage').classList.add('hidden');};
   async function readRestartedResources(fight){
     if(fight.settings?.kandra_retry!==true || typeof chars==='undefined')return;
     const ids=new Set(combatants.filter(a=>a.source_type==='character').map(a=>a.source_id));

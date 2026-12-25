@@ -53,6 +53,7 @@ export function roundPresentation(reduced,onReveal){
     events.abort();
     cancelAnimationFrame(frame);
     clearTimeout(timer);
+    state.dispose?.();
     stage.remove();
     reveal(state,false);
   }
@@ -81,8 +82,8 @@ export function roundPresentation(reduced,onReveal){
     layer.append(stage);
     if(!combatPositionDiceLayer()){stage.remove();return false;}
     const canvas=document.createElement('canvas');
-    const side=Math.min(1080,Math.ceil(Math.min(layer.clientWidth,layer.clientHeight)*Math.max(1.5,devicePixelRatio)));
-    canvas.width=canvas.height=side;
+    // scene.js measures the visible square once the canvas is mounted.
+    canvas.width=canvas.height=1080;
     canvas.setAttribute('aria-hidden','true');
     const round=fight.round_number;
     stage.dataset.round=String(round);
@@ -103,6 +104,7 @@ export function roundPresentation(reduced,onReveal){
     state.timer=setTimeout(stop,still?2100:5000);
     function textOnly(){
       if(current!==state)return;
+      state.dispose?.();
       stage.querySelectorAll('canvas').forEach(el=>el.remove());
       stage.classList.add('text-only');
       reveal(state);
@@ -112,6 +114,7 @@ export function roundPresentation(reduced,onReveal){
       if(!scene)return textOnly();
       stage.append(canvas);
       const paint=scene.createScene(canvas,round,entries,still);
+      state.dispose=paint.dispose;
       const start=performance.now();
       let rolled=false,landed=false,last=-Infinity;
       function frame(at){
@@ -119,7 +122,9 @@ export function roundPresentation(reduced,onReveal){
         if(!stage.isConnected)return stop();
         const t=Math.max(0,at-start)/1000;
         if(t>=4.5)return stop();
-        if(at-last>=1000/40){
+        // A 25 ms gate on a 60 Hz display skips every other roll frame.
+        const interval=stage.dataset.renderer==='pixi3d'?1000/60-.9:1000/40;
+        if(at-last>=interval){
           last=at;
           if(!still&&!rolled&&t>=1.05){rolled=true;window.aleaAudio?.play('dice.roll');}
           if(!still&&!landed&&t>=1.83){landed=true;window.aleaAudio?.play('dice.land');}
@@ -143,5 +148,9 @@ export function roundPresentation(reduced,onReveal){
     }).catch(textOnly);
     return true;
   }
-  return {play,stop,reconcile,waiting:round=>Number(current?.round)===round&&!current.revealed};
+  function suspend(){
+    stop();
+    void ready.then(scene=>scene?.releaseInitiative());
+  }
+  return {play,stop,suspend,reconcile,waiting:round=>Number(current?.round)===round&&!current.revealed};
 }

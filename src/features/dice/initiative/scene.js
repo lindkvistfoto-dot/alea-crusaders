@@ -1,3 +1,4 @@
+import {observePixels} from './quality.js';
 import plate from '../../../../dev-tests/campaign-book/art/arcane-plakett.webp?url';
 import lineArt from '../../../../dev-tests/campaign-book/art/arcane-avdelare.webp?url';
 import gem from '../../../../features/material/arcane-morphing-assets/v01/center_blue_gem.webp?url';
@@ -10,10 +11,14 @@ function release(){
   gpu=loading=warmed=null;
 }
 export function prepareReplay(){
-  if(!gpu&&!loading)prepare(false);
+  if(!loading){
+    loading=import('./dice.js').then(m=>m.makeDice()).then(renderer=>{gpu=renderer;})
+      .catch(()=>{/* Public rolls keep a readable result without WebGL. */});
+    window.addEventListener('pagehide',release,{once:true});
+  }
   return loading?.then(()=>{
     // Compile the actual replay material before the first public roll.
-    // Never take a canvas away from initiative or another active replay.
+    // Never take a canvas away from another active replay.
     if(!gpu||gpu===warmed||gpu.canvas.parentElement||gpu.lost())return;
     warmed=gpu;
     const host=document.createElement('div');
@@ -26,16 +31,35 @@ export function prepareReplay(){
   });
 }
 export function prepare(still){
-  for(const [key,src] of Object.entries({plate,line:lineArt,gem,sigil})){
+  const art=Object.entries({plate,line:lineArt,gem,sigil}).map(([key,src])=>{
     const image=new Image();
     image.src=src;
-    image.decode().then(()=>{pic[key]=image;}).catch(()=>{});
+    return image.decode().then(()=>{pic[key]=image;}).catch(()=>{});
+  });
+  const font=document.fonts?.load('700 36px ArcaneRound').catch(()=>{});
+  // Warm the first roll before Play, never await it on the rules clock.
+  return Promise.all([...art,font,!still&&initiativeLayer()]).then(()=>{});
+}
+
+// One board per encounter frame. Keep the compiled programs between rounds
+// without a running ticker, and free the context on suspend or page exit.
+let prepared;
+function initiativeLayer(){
+  if(!prepared){
+    window.addEventListener('pagehide',releaseInitiative,{once:true});
+    const task=import('./jewel-dice.js').then(m=>prepared===task?m.makeJewelDice():null).then(layer=>{
+      if(!layer||prepared!==task)return layer;
+      try{layer.warm();return layer;}
+      catch(error){layer.dispose();throw error;}
+    }).catch(()=>null);
+    prepared=task;
   }
-  document.fonts?.load('700 36px ArcaneRound').catch(()=>{});
-  if(still||loading)return;
-  loading=import('./dice.js').then(m=>m.makeDice()).then(renderer=>{gpu=renderer;})
-    .catch(()=>{/* WebGL is optional. Retain the saved faces in Canvas2D. */});
-  window.addEventListener('pagehide',release,{once:true});
+  return prepared;
+}
+export function releaseInitiative(){
+  const old=prepared;
+  prepared=null;
+  old?.then(layer=>layer?.dispose());
 }
 
 // Positions are in square 1080-unit coordinates over the real encounter map.
@@ -57,24 +81,44 @@ const specks=Array.from({length:80},()=>[rand(),rand(),rand(),rand(),rand()]);
 
 export function createScene(canvas,round,entries,still){
   const c=canvas.getContext('2d');
-  c.scale(canvas.width/1080,canvas.height/1080);
+  let pixels,lastTime;
   const stage=canvas.parentElement;
   const count=entries.length;
   const positions=entries.map((_,i)=>grid(count,i));
   const order=entries.map((_,i)=>i).sort((a,b)=>entries[a].rank-entries[b].rank);
-  let dice;
-  function enableDice(){
-    if(dice||!gpu||still||count>20||gpu.lost())return;
-    try{
-      gpu.attach(stage,entries,canvas.width);
-      dice=gpu;
-      stage.dataset.renderer='threejs';
-    }catch{release();}
-  }
+  let dice,closed=false,pending=!still&&count>0&&count<=20;
   stage.dataset.renderer='fallback';
+  function stopDice(){
+    closed=true;
+    pending=false;
+    const layer=dice;
+    dice=null;
+    layer?.detach();
+  }
+  function fallback(error){
+    if(error&&!closed)console.warn('T10 · PixiJS 3D kunde inte rita initiativet',error);
+    stage.dataset.renderer='fallback';
+    if(dice)releaseInitiative();
+    stopDice();
+  }
+  // Keep the board clock independent of GPU setup. Late work belongs to
+  // this stage only, never to the next round or to an attack replay.
+  const task=pending&&initiativeLayer();
+  if(task)task.then(layer=>{
+    if(closed||!stage.isConnected||prepared!==task)return;
+    if(!layer){releaseInitiative();fallback();return;}
+    dice=layer;
+    dice.attach(stage,entries,pixels.motion);
+    pending=false;
+  }).catch(fallback);
+
   function die(i,t,x,y,size,opacity){
     const actor=entries[i];
-    const pos=dice?.pose(i,actor.die,t,x,y,size,opacity)||{x,y};
+    if(pending)return;
+    let pos;
+    try{if(updateDice)pos=dice?.pose(i,actor.die,t,x,y,size,opacity);}
+    catch(error){fallback(error);}
+    pos??={x,y};
     c.save();
     c.globalAlpha*=opacity;
     const r=size*1.54;
@@ -285,15 +329,15 @@ export function createScene(canvas,round,entries,still){
     const finalX=compact?(index<rows?279:801):540;
     const finalY=221+Math.min(385,gap*rows*.5)+(index%rows-(rows-1)/2)*gap;
     const factor=Math.min(1,gap/117);
-    const dieX=finalX-(compact?164:229);
+    const dieX=finalX-(compact?160:229);
     if(fade>0){
       c.save();
       c.globalAlpha=fade;
       c.translate(finalX,finalY);
       c.scale(1,factor);
       strip(0,0,compact?511:846,103,index===0,o.shine,1,true);
-      label(String(index+1),compact?-203:-346,15,compact?35:48,index===0?'#ffe8ae':'#ccae79',.8,2);
-      label(o.name,compact?9:-32,15,compact?41:47,title,.8,2.8,compact?246:291);
+      label(String(index+1),compact?-215:-346,15,compact?35:48,index===0?'#ffe8ae':'#ccae79',.8,2);
+      label(o.name,compact?12:-32,15,compact?41:47,title,.8,2.8,compact?246:291);
       if(!compact){
         line(-300,-29,-300,28,'#ddb2726a',2);
         line(254,-30,254,30,'#d49c507a',2);
@@ -309,9 +353,16 @@ export function createScene(canvas,round,entries,still){
     if(mid>0)flare(px,py,47,mid*.8);
   }
 
-  return function paint(t){
-    if(t>=.15&&t<1.6)enableDice();
-    if(dice?.lost()){dice=null;stage.dataset.renderer='fallback';}
+  let heldPose,updateDice;
+  function paint(t){
+    lastTime=t;
+    // Do not change from flat dice to 3D in the middle of a throw.
+    if((pending&&t>=startRoll)||dice?.lost())fallback();
+    const use3D=!!dice;
+    // At rest every clip has zero displacement. Keep animating the 2D
+    // glints without recomputing the poses or drawing another 3D frame.
+    const hold=t>=orderStart+orderTransition+.15?'rank':t>=land&&t<orderStart?'face':null;
+    updateDice=use3D&&t>=.15&&(!hold||heldPose!==hold);
     c.clearRect(0,0,1080,1080);
     const a=ss((t-1.36)/.235),listing=ss((t-2.4)/.48);
     c.save();
@@ -334,14 +385,33 @@ export function createScene(canvas,round,entries,still){
       const u=(t-3.14)/.6;
       flare(170+740*ease(u),231,110,Math.sin(u*Math.PI)*.78);
     }
-    if(dice)try{dice.render();}catch{dice=null;release();stage.dataset.renderer='fallback';}
+    if(dice&&updateDice)try{
+      dice.render(pixels[hold||'motion'],!!hold);
+      heldPose=hold;
+      if(stage.dataset.renderer!=='pixi3d')stage.dataset.renderer='pixi3d';
+    }catch(error){fallback(error);}
+    // A failed pose/render must repaint *all* values on this same frame.
+    if(use3D&&!dice)return paint(t);
     return ss((t-orderStart)/orderTransition)>numberThreshold;
-  };
+  }
+  const unwatch=observePixels(canvas,next=>{
+    if(pixels&&pixels.face===next.face&&pixels.rank===next.rank&&
+       pixels.motion===next.motion&&pixels.labels===next.labels)return;
+    pixels=next;
+    if(canvas.width!==pixels.labels)canvas.width=canvas.height=pixels.labels;
+    const k=canvas.width/1080;
+    c.setTransform(k,0,0,k,0,0);
+    // Repaint even after the clock stopped. Never replay a sound, a roll
+    // or the reveal callback just because the user pinched the screen.
+    heldPose=null;
+    if(lastTime!==undefined&&stage.isConnected)paint(lastTime);
+  });
+  paint.dispose=()=>{unwatch();stopDice()};
+  return paint;
 }
 
 
-// Initiative and public combat rolls are mutually exclusive. Borrow the
-// existing renderer and cancel immediately if another stage takes its canvas.
+// Public attack and damage replays share their own renderer.
 export function replayDice(host,entries,rolling,duration,landed){
   const renderer=gpu;
   if(!renderer||renderer.lost())return;

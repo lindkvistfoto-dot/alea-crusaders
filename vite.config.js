@@ -28,8 +28,9 @@ const trialIsolation = {
     const game = entries.find(file => file.name === "index");
     if (trials.length !== 2 || !game) this.error("Missing game or PROMETHEUS entry in the DEV build");
     const pending = new Set(trials.map(trial => trial.fileName));
-    const emerald = entries.find(file => file.name === "emerald118");
-    if (emerald) pending.add(emerald.fileName);
+    for (const entry of entries) {
+      if (entry.name === "emerald118" || entry.name === "emerald119") pending.add(entry.fileName);
+    }
     for (const name of pending) {
       if (name === game.fileName) this.error("PROMETHEUS trial imports the main game entry");
       const file = bundle[name];
@@ -167,6 +168,7 @@ export default defineConfig({
     ...(includeDevelopmentTests
       ? { rollupOptions: { input: { index: resolve("index.html"),
           emerald118: resolve("dev-tests/emerald-118/index.html"),
+          emerald119: resolve("dev-tests/emerald-119/index.html"),
           prometheus89: resolve("dev-tests/prometheus-89/index.html"),
           prometheus109: resolve("dev-tests/prometheus-109/index.html"),
           trophyAtmosphere: resolve("dev-tests/trophy-atmosphere/index.html"),

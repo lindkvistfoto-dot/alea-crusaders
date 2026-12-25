@@ -1,4 +1,4 @@
-// The tray's original D10 and numeral atlas, loaded once per encounter.
+// The tray's original models and numeral atlas for public combat replays.
 // One transparent layer for all dice keeps WebGL off the Canvas2D readback path.
 import * as T from 'three';
 import motion from './motion.json' with {type:'json'};
@@ -89,7 +89,6 @@ export async function makeDice(){
     if(!models.has(type))models.set(type,trayModel(data,type));
     return models.get(type);
   }
-  const {geometry,faces}=model('d10');
   const renderer=new T.WebGLRenderer({antialias:true,alpha:true,powerPreference:'low-power'});
   renderer.outputEncoding=T.sRGBEncoding;
   renderer.setClearColor(0,0);
@@ -137,31 +136,19 @@ export async function makeDice(){
       for(const mesh of dice)mesh.visible=false;
       entries.forEach((entry,i)=>{
         if(!dice[i]){
-          const mesh=new T.Mesh(geometry,material(entry.base));
+          const mesh=new T.Mesh(model(entry.type).geometry,material(entry.base));
           // Reuse the textures but animate opacity independently for each actor.
           mesh.material=mesh.material.clone();
           dice.push(mesh);
           scene.add(mesh);
         }
         const mesh=dice[i];
-        mesh.geometry=model(entry.type||'d10').geometry;
+        mesh.geometry=model(entry.type).geometry;
         mesh.material.map=material(entry.base).map;
         mesh.material.opacity=0;
         mesh.visible=true;
       });
       host.append(canvas);
-    },
-    pose(i,die,t,x,y,size,opacity){
-      const mesh=dice[i];
-      const {rotation,x:dx,y:dy,height}=orientation(faces.get(die),i,t);
-      const k=Math.min(1,Math.max(0,t/.13));
-      x+=(dx*(.12+.78*k)-height*.11)*size/67;
-      y+=(-dy*(.11+.69*k)-height*.18)*size/67;
-      mesh.quaternion.copy(rotation);
-      mesh.position.set(x-540,540-y,0);
-      mesh.scale.setScalar(size*1.08*(1+height/820));
-      mesh.material.opacity=opacity;
-      return {x,y};
     },
     // A public replay never calls DiceBox.roll. The requested face is the
     // authoritative result. While waiting, show only a spinning, unsettled die.
@@ -183,7 +170,6 @@ export async function makeDice(){
       });
       renderer.render(scene,camera);
     },
-    render(){renderer.render(scene,camera);},
     lost(){return renderer.getContext().isContextLost();},
     dispose(){
       for(const mesh of dice)mesh.material.dispose();

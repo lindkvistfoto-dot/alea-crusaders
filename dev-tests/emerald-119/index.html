@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="sv">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0a1110">
+  <title>Smaragd · T10 · ALEA Crusaders</title>
+  <link rel="stylesheet" href="../emerald-118/style.css">
+</head>
+<body>
+  <script type="module">
+    import {studio} from '../emerald-118/preview.js';
+    import cover from './emerald.webp?url';
+    import movie from './rotation.mp4?url';
+    import sapphire from './sapphire.webp?url';
+    import sapphireMovie from './sapphire.mp4?url';
+    import ruby from './ruby.webp?url';
+    import rubyMovie from './ruby.mp4?url';
+
+    if(new URLSearchParams(location.search).has('initiative')){
+      import('./initiative.js');
+    }else studio({
+      sides:10,version:'119B',
+      stones:{
+        emerald:{name:'Smaragd',role:'Spelare',cover,movie},
+        sapphire:{name:'Safir',role:'SLP',cover:sapphire,movie:sapphireMovie},
+        ruby:{name:'Rubin',role:'Fiende',cover:ruby,movie:rubyMovie}
+      },
+      loadModel:()=>Promise.all([import('../../src/features/dice/initiative/t10.glb?url'),import('../../src/features/dice/initiative/t10-faces.json')])
+    });
+  </script>
+</body>
+</html>
