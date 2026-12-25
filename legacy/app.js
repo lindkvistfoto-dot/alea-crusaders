@@ -1383,7 +1383,7 @@ async function deleteRuleShield(id){
  }catch(e){alert('Kunde inte ta bort skölden: '+e.message)}
 }
 
-async function readCentralCampaign(){
+async function readCentralCampaign(onVisible){
  if(kandraRoute()){
   if(ALEA_SUPABASE_CONFIG.name!=='development')throw Error('Kandra kräver DEV.');
   const [campaign]=await dbJson('campaigns?select=id,name,created_by&id=eq.'+KANDRA_CAMPAIGN);
@@ -1396,9 +1396,11 @@ async function readCentralCampaign(){
   const rows=await dbJson('campaigns?select=id,name,created_by&id=eq.'+encodeURIComponent(id));
   const campaign=rows.find(row=>row.id===id);
   if(!campaign)throw Error('Du saknar åtkomst till kampanjen i länken.');
+  onVisible?.([campaign]);
   return campaign;
  }
  const rows=(await dbJson('campaigns?select=id,name,created_by&order=created_at.asc')).filter(row=>row.id!==KANDRA_CAMPAIGN);
+ onVisible?.(rows);
  return rows.find(x=>x.name==='Skelettbyns Hemlighet')||rows[0]||null;
 }
 async function switchKandraPerspective(button){
@@ -1415,13 +1417,22 @@ async function readCampaignPlayerProfiles(){
  try{return await dbJson('profiles?select=id,display_name&order=display_name.asc')}
  catch(e){console.warn('Kunde inte läsa kampanjspelare',e);return []}
 }
+function showBystridShortcut(rows=[]){
+ const link=document.getElementById('devBystridLink');
+ if(!link)return;
+ const id='8cc37c85-5b1a-4fea-805f-9b9862e698dc';
+ link.hidden=window.ALEA_SUPABASE_CONFIG?.name!=='development'||!rows.some(row=>row.id===id);
+ if(link.hidden)link.removeAttribute('href');
+ else link.href='?campaign='+id+'&view=adventure';
+}
 let centralRosterLoad=0;
 async function loadCentralData(){
  const generation=++centralRosterLoad,account=activeUser()?.id;
  const current=()=>Boolean(account&&account===activeUser()?.id&&generation===centralRosterLoad);
  centralReady=false;clearTimeout(centralSaveTimer);
  window.aleaGroupEndings?.reset();window.aleaClearSessionPanel?.();centralCampaignId=null;centralCampaignRole=null;campaignPlayerProfiles=[];chars=[];
- const campaign=await readCentralCampaign();
+ showBystridShortcut();
+ const campaign=await readCentralCampaign(rows=>{if(current())showBystridShortcut(rows);});
  if(!current())return;
  if(!campaign){centralReady=true;window.aleaCharacterDrawerRefresh?.();return;}
  centralCampaignId=campaign.id;
@@ -1478,7 +1489,7 @@ function scheduleCentralSave(){
 }
 function storeSession(x){supabaseSession=x?{...x}:null;if(supabaseSession&&!Number(supabaseSession.expires_at)&&Number(supabaseSession.expires_in)>0)supabaseSession.expires_at=Math.floor(Date.now()/1000)+Number(supabaseSession.expires_in);if(supabaseSession&&sessionBelongsToProject(supabaseSession))localStorage.setItem(SUPABASE_SESSION_KEY,JSON.stringify(supabaseSession));else{localStorage.removeItem(SUPABASE_SESSION_KEY);supabaseSession=null}}
 async function loginUser(){let email=$('loginEmail').value.trim(),password=$('loginPassword').value,b=$('loginScreen').querySelector('.login-submit');$('loginError').textContent='';b.disabled=true;b.textContent='Loggar in…';try{let r=await authFetch('/auth/v1/token?grant_type=password',{method:'POST',body:JSON.stringify({email,password})});let x=await r.json();if(!r.ok)throw new Error(x.error_description||x.msg||'Fel e-postadress eller lösenord.');storeSession(x);await loadProfile();if(!supabaseProfile)throw new Error('Användarprofil saknas.');$('loginPassword').value='';enterApp()}catch(e){supabaseProfile=null;$('loginError').textContent=e.message||'Inloggningen misslyckades.'}finally{b.disabled=false;b.textContent='Logga in'}}
-async function logoutUser(){clearLocationEditorScope();++centralRosterLoad;++mapRoleRequest;centralReady=false;clearTimeout(centralSaveTimer);clearAdminAccounts();const perspective=document.getElementById('kandraPerspective');if(perspective)perspective.hidden=true;try{if(supabaseSession?.access_token)await authFetch('/auth/v1/logout',{method:'POST',headers:{'Authorization':'Bearer '+supabaseSession.access_token}})}catch(e){}adventureRequestedMap=null;adventurePlayerPreview=false;clearAdventureMap();window.aleaAdventureFigures?.close();window.aleaRefreshLocation?.clear?.();revokeMapImageUrls();revokeCombatIconUrls();revokeNpcPortraitUrls();storeSession(null);supabaseProfile=null;centralReady=false;centralCampaignId=null;centralCampaignRole=null;campaignDayState=null;campaignErfAwards=[];campaignCharacterRestStates=[];campaignLocationEventLinks=[];activeCombat=null;combatants=[];combatHexes=[];combatActions=[];combatLogRows=[];combatSelectedTargetId=null;campaignMaps=[];campaignActiveMapId=null;activeCampaignMap=null;current=null;editing=false;showLogin()}
+async function logoutUser(){showBystridShortcut();clearLocationEditorScope();++centralRosterLoad;++mapRoleRequest;centralReady=false;clearTimeout(centralSaveTimer);clearAdminAccounts();const perspective=document.getElementById('kandraPerspective');if(perspective)perspective.hidden=true;try{if(supabaseSession?.access_token)await authFetch('/auth/v1/logout',{method:'POST',headers:{'Authorization':'Bearer '+supabaseSession.access_token}})}catch(e){}adventureRequestedMap=null;adventurePlayerPreview=false;clearAdventureMap();window.aleaAdventureFigures?.close();window.aleaRefreshLocation?.clear?.();revokeMapImageUrls();revokeCombatIconUrls();revokeNpcPortraitUrls();storeSession(null);supabaseProfile=null;centralReady=false;centralCampaignId=null;centralCampaignRole=null;campaignDayState=null;campaignErfAwards=[];campaignCharacterRestStates=[];campaignLocationEventLinks=[];activeCombat=null;combatants=[];combatHexes=[];combatActions=[];combatLogRows=[];combatSelectedTargetId=null;campaignMaps=[];campaignActiveMapId=null;activeCampaignMap=null;current=null;editing=false;showLogin()}
 async function restoreSession(){
  supabaseSession=projectSession();
  if(!supabaseSession?.refresh_token)return false;
