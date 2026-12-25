@@ -27,7 +27,7 @@ export function facePose({normal,up}){
   return q.premultiply(align).premultiply(new Quaternion().setFromEuler({x:-.229,y:.045,z:0})).normalize();
 }
 
-export async function emerald(host,url,faces,onValue){
+export async function emerald(host,url,faces,onValue,stone='emerald'){
   const sides=faces.length;
   const app=new Application();
   const events=new AbortController();
@@ -41,7 +41,7 @@ export async function emerald(host,url,faces,onValue){
     events.abort();
     observer?.disconnect();
     cancelAnimationFrame(frame);
-    for(const part of parts){
+    for(const {part} of parts){
       const geometry=part.geometry;
       part.destroy({material:true});
       geometry.destroy(true);
@@ -65,10 +65,10 @@ export async function emerald(host,url,faces,onValue){
     const die=new Container3D(),origin=new Vector3();
     view.root.addChild(die);
     for(const {name,geometry} of model){
-      const part=new Mesh3D({geometry:new Geometry3D(geometry),material:jewelMaterial(name,faces[0].goldDepth),
+      const part=new Mesh3D({geometry:new Geometry3D(geometry),material:jewelMaterial(name,faces[0].goldDepth,stone),
         castShadow:false,receiveShadow:false});
       die.addChild(part);
-      parts.push(part);
+      parts.push({name,part});
     }
     // Keep the longer tips of the T10 in frame during free rotation.
     view.camera.position.set(0,0,sides===10?5.85:5.55);
@@ -87,6 +87,18 @@ export async function emerald(host,url,faces,onValue){
       if(closed)return;
       die.quaternion=current;
       app.render();
+    }
+    // Keep the pose, the inlay and any roll already in progress.
+    function setStone(next){
+      if(closed||next===stone)return;
+      for(const {name,part} of parts){
+        if(name.startsWith('Gold'))continue;
+        const previous=part.material;
+        part.material=jewelMaterial(name,faces[0].goldDepth,next);
+        previous.destroy();
+      }
+      stone=next;
+      draw();
     }
     function resize(){
       const side=Math.max(1,Math.min(2048,Math.round(host.clientWidth*Math.max(1.5,devicePixelRatio))));
@@ -147,6 +159,6 @@ export async function emerald(host,url,faces,onValue){
       frame=requestAnimationFrame(draw);
     },options);
     canvas.addEventListener('lostpointercapture',finish,options);
-    return {roll,dispose};
+    return {roll,setStone,dispose};
   }catch(error){dispose();throw error}
 }

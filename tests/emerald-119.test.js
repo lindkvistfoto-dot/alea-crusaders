@@ -101,9 +101,45 @@ it('keeps satin gold and patinated cuts inside the stone on every face',()=>{
   expect(bevelGap).toBeGreaterThan(.0002);
 });
 
-it('opens on 10, applies the T10 satin mask and shows any chosen result with reduced motion',async()=>{
+function dominantChannel({baseColor}){
+  const rgb=[baseColor>>16 & 255,baseColor>>8 & 255,baseColor & 255];
+  return rgb.indexOf(Math.max(...rgb));
+}
+
+it('distinguishes ruby, emerald and sapphire in Pixi while sharing the T10 satin inlay',()=>{
+  const colors=['ruby','emerald','sapphire'];
+  const crystal=colors.map(color=>jewelMaterial('Emerald',faces[0].goldDepth,color));
+  const gold=colors.map(color=>jewelMaterial('Gold',faces[0].goldDepth,color));
+  const original=jewelMaterial('Emerald');
+  try{
+    expect(crystal.map(dominantChannel)).toEqual([0,1,2]);
+    expect(crystal[1].baseColor).toBe(original.baseColor);
+    expect(crystal[1].extraBits).toEqual(original.extraBits);
+    const bits=crystal.map(m=>m.extraBits[0]);
+    expect(new Set(bits.map(b=>b.name)).size).toBe(3);
+    // The fragment shader replaces the base albedo with two mineral tints.
+    for(const [channel,bit] of bits.entries()){
+      const source=bit.gl.fragment.material.replace(/\s/g,'');
+      const tones=source.match(/mix\(vec3\(([^)]+)\),vec3\(([^)]+)\),garden118\)/);
+      expect(tones).not.toBeNull();
+      for(const tone of tones.slice(1)){
+        const rgb=tone.split(',').map(Number);
+        expect(rgb.indexOf(Math.max(...rgb))).toBe(channel);
+      }
+    }
+    for(const inlay of [gold[0],gold[2]]){
+      expect(inlay.baseColor).toBe(gold[1].baseColor);
+      expect(inlay.roughness).toBe(gold[1].roughness);
+      expect(inlay.metallic).toBe(gold[1].metallic);
+      expect(inlay.extraBits).toEqual(gold[1].extraBits);
+    }
+  }finally{for(const m of [...crystal,...gold,original])m.destroy()}
+});
+
+it('opens on 10, shows all outcomes and preserves the pose and gold when switching stones',async()=>{
   let stage,scene;
-  const notify=vi.fn();
+  const notify=vi.fn(),render=vi.fn();
+  const fetchModel=vi.fn(async()=>({ok:true,arrayBuffer:async()=>Uint8Array.from(glb).buffer}));
   const t20=jewelMaterial('Gold');
   try{
     vi.stubGlobal('devicePixelRatio',1);
@@ -111,14 +147,14 @@ it('opens on 10, applies the T10 satin mask and shows any chosen result with red
     vi.stubGlobal('removeEventListener',vi.fn());
     vi.stubGlobal('cancelAnimationFrame',vi.fn());
     vi.stubGlobal('ResizeObserver',class {observe(){} disconnect(){}});
-    vi.stubGlobal('fetch',async()=>({ok:true,arrayBuffer:async()=>Uint8Array.from(glb).buffer}));
+    vi.stubGlobal('fetch',fetchModel);
     vi.spyOn(Application.prototype,'init').mockImplementation(async function(options){
       this.renderer={canvas:new EventTarget(),gl:{getParameter:()=>'WebGL 2.0'},
-        resize:vi.fn(),render:vi.fn(),destroy:vi.fn()};
+        resize:vi.fn(),render,destroy:vi.fn()};
       for(const plugin of Application._plugins)plugin.init.call(this,options);
       stage=this.stage;
     });
-    scene=await emerald({clientWidth:320,append:vi.fn()},'emerald.glb',faces,notify);
+    scene=await emerald({clientWidth:320,append:vi.fn()},'emerald.glb',faces,notify,'ruby');
     const die=stage.children[0].root.children.find(o=>o.children.length===3);
     const shown=()=>{
       const z=axes.map(n=>n.clone().applyQuaternion(die.quaternion).z);
@@ -133,12 +169,37 @@ it('opens on 10, applies the T10 satin mask and shows any chosen result with red
     expect(()=>scene.roll(0)).toThrow(RangeError);
     expect(()=>scene.roll(11)).toThrow(RangeError);
     expect(notify).toHaveBeenCalledTimes(10);
-    const gold=die.children.find(mesh=>mesh.material.metallic>.9).material;
+    const inlay=die.children.find(mesh=>mesh.material.metallic>.9);
+    const gold=inlay.material;
     const [bit]=gold.extraBits;
     expect(bit.name).not.toBe(t20.extraBits[0].name);
     expect(bit.gl.vertex.afterTransform.replace(/\s/g,'')).toContain(
       'smoothstep(.0001,.0002,abs(depth118-'+faces[0].goldDepth+'))'
     );
+    const body=die.children.find(mesh=>mesh.material.metallic===0 && mesh.material.extraBits.length);
+    const groove=die.children.find(mesh=>!mesh.material.extraBits.length);
+    const channels=()=>[dominantChannel(body.material),dominantChannel(groove.material)];
+    expect(channels()).toEqual([0,0]);
+    scene.roll(6);
+    const pose=die.quaternion.clone(),geometry=body.geometry;
+    const replaced=[body.material,groove.material];
+    render.mockClear();
+    scene.setStone('ruby');
+    expect(()=>scene.setStone('invalid')).toThrow(RangeError);
+    expect(render).not.toHaveBeenCalled();
+    scene.setStone('sapphire');
+    expect(channels()).toEqual([2,2]);
+    replaced.push(body.material,groove.material);
+    scene.setStone('emerald');
+    expect(channels()).toEqual([1,1]);
+    expect(replaced.every(m=>m.destroyed)).toBe(true);
+    expect(inlay.material).toBe(gold);
+    expect(render).toHaveBeenCalledTimes(2);
+    expect(body.geometry).toBe(geometry);
+    expect(die.quaternion).toEqual(pose);
+    expect(notify).toHaveBeenCalledTimes(11);
+    expect(fetchModel).toHaveBeenCalledOnce();
+    expect(Application.prototype.init).toHaveBeenCalledOnce();
   }finally{scene?.dispose();t20.destroy();vi.unstubAllGlobals();vi.restoreAllMocks()}
 });
 
