@@ -53,6 +53,7 @@ export function roundPresentation(reduced,onReveal){
     events.abort();
     cancelAnimationFrame(frame);
     clearTimeout(timer);
+    state.dispose?.();
     stage.remove();
     reveal(state,false);
   }
@@ -103,6 +104,7 @@ export function roundPresentation(reduced,onReveal){
     state.timer=setTimeout(stop,still?2100:5000);
     function textOnly(){
       if(current!==state)return;
+      state.dispose?.();
       stage.querySelectorAll('canvas').forEach(el=>el.remove());
       stage.classList.add('text-only');
       reveal(state);
@@ -112,6 +114,7 @@ export function roundPresentation(reduced,onReveal){
       if(!scene)return textOnly();
       stage.append(canvas);
       const paint=scene.createScene(canvas,round,entries,still);
+      state.dispose=paint.dispose;
       const start=performance.now();
       let rolled=false,landed=false,last=-Infinity;
       function frame(at){
@@ -119,7 +122,10 @@ export function roundPresentation(reduced,onReveal){
         if(!stage.isConnected)return stop();
         const t=Math.max(0,at-start)/1000;
         if(t>=4.5)return stop();
-        if(at-last>=1000/40){
+        // The old 25 ms gate misses every second pulse on a 60 Hz display.
+        // Leave the existing cadence alone for LIVE and the flat fallback.
+        const interval=stage.dataset.renderer==='pixi3d'?1000/60-.9:1000/40;
+        if(at-last>=interval){
           last=at;
           if(!still&&!rolled&&t>=1.05){rolled=true;window.aleaAudio?.play('dice.roll');}
           if(!still&&!landed&&t>=1.83){landed=true;window.aleaAudio?.play('dice.land');}

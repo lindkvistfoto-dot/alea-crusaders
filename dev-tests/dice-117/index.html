@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="sv">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Tärningsbordet · ALEA Crusaders</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <main>
+    <header>
+      <div class="brand">
+        <p>Alea Crusaders</p>
+        <h1>Tärningsbordet</h1>
+      </div>
+      <nav aria-label="Provslag">
+        <button id="back" hidden>← Alla tärningar</button>
+        <button id="initiative" disabled>Prova initiativ</button>
+        <button id="roll" disabled>
+          <svg width="23" height="25" viewBox="0 0 24 26" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="1.3" aria-hidden="true">
+            <path d="M12 1 23 7V19L12 25 1 19V7ZM12 1 4 17H20L12 1M1 7 20 17 12 25 4 17 23 7"/>
+          </svg>
+          Rulla
+        </button>
+      </nav>
+    </header>
+    <section class="frame" aria-label="Tärningsbricka">
+      <div class="felt">
+        <div id="surface">
+          <div id="shapes" aria-hidden="true"></div>
+          <div id="tiles"></div>
+          <div id="opening" class="arcane-initiative" hidden></div>
+        </div>
+        <p id="message" role="status">Förbereder tärningar …</p>
+        <i></i><i></i><i></i><i></i>
+      </div>
+    </section>
+    <div id="palettes" role="group" aria-label="Färg på tärningarna">
+      <button data-color="mix" aria-pressed="true">Arcane</button>
+      <button data-color="emerald" title="Smaragd för spelare" aria-pressed="false">Smaragd</button>
+      <button data-color="ruby" title="Rubin för fiender" aria-pressed="false">Rubin</button>
+      <button data-color="sapphire" title="Safir för SLP" aria-pressed="false">Safir</button>
+      <button data-color="ivory" aria-pressed="false">Elfenben</button>
+    </div>
+    <footer>
+      <span id="hint">Välj en tärning för att se den i närbild.</span>
+      <label id="choice" hidden>Visa värde <select id="face"></select></label>
+      <span class="version">PixiJS 3D &nbsp;·&nbsp; DEV 117</span>
+    </footer>
+    <output id="result" aria-live="polite"></output>
+  </main>
+  <script type="module" src="./preview.js"></script>
+</body>
+</html>

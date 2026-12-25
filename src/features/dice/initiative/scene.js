@@ -10,7 +10,7 @@ function release(){
   gpu=loading=warmed=null;
 }
 export function prepareReplay(){
-  if(!gpu&&!loading)prepare(false);
+  if(!gpu&&!loading)prepareThree();
   return loading?.then(()=>{
     // Compile the actual replay material before the first public roll.
     // Never take a canvas away from initiative or another active replay.
@@ -25,14 +25,25 @@ export function prepareReplay(){
     finally{if(gpu.canvas.parentElement===host)gpu.canvas.remove();}
   });
 }
-export function prepare(still){
+export function prepareArt(){
   for(const [key,src] of Object.entries({plate,line:lineArt,gem,sigil})){
     const image=new Image();
     image.src=src;
     image.decode().then(()=>{pic[key]=image;}).catch(()=>{});
   }
   document.fonts?.load('700 36px ArcaneRound').catch(()=>{});
-  if(still||loading)return;
+}
+
+const pixiTrial=()=>globalThis.ALEA_SUPABASE_CONFIG?.name==='development';
+export function prepare(still){
+  prepareArt();
+  if(still)return;
+  // DEV warms the module, not a second persistent graphics context.
+  if(pixiTrial())void import('./pixi-dice.js').catch(()=>{});
+  else prepareThree();
+}
+function prepareThree(){
+  if(loading)return;
   loading=import('./dice.js').then(m=>m.makeDice()).then(renderer=>{gpu=renderer;})
     .catch(()=>{/* WebGL is optional. Retain the saved faces in Canvas2D. */});
   window.addEventListener('pagehide',release,{once:true});
@@ -55,23 +66,45 @@ let seed=33455;
 const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
 const specks=Array.from({length:80},()=>[rand(),rand(),rand(),rand(),rand()]);
 
-export function createScene(canvas,round,entries,still){
+export function createScene(canvas,round,entries,still,providedRenderer){
   const c=canvas.getContext('2d');
   c.scale(canvas.width/1080,canvas.height/1080);
   const stage=canvas.parentElement;
   const count=entries.length;
   const positions=entries.map((_,i)=>grid(count,i));
   const order=entries.map((_,i)=>i).sort((a,b)=>entries[a].rank-entries[b].rank);
-  let dice;
-  function enableDice(){
-    if(dice||!gpu||still||count>20||gpu.lost())return;
-    try{
-      gpu.attach(stage,entries,canvas.width);
-      dice=gpu;
-      stage.dataset.renderer='threejs';
-    }catch{release();}
-  }
+  const usePixi=!!providedRenderer||pixiTrial();
+  let dice,owned,disposed=false;
   stage.dataset.renderer='fallback';
+  function dispose(){
+    disposed=true;
+    owned?.dispose();
+    owned=dice=null;
+  }
+  function failed(){
+    if(dice&&!usePixi)release();
+    dispose();
+    stage.dataset.renderer='fallback';
+  }
+  // An early skip or another round can detach the stage during app.init().
+  // Never attach that late canvas to a new round or advance the game clock.
+  if(usePixi&&!providedRenderer&&!still&&count<=20){
+    import('./pixi-dice.js').then(m=>disposed?null:m.makePixiDice()).then(layer=>{
+      if(!layer)return;
+      if(disposed||!stage.isConnected)layer.dispose();
+      else owned=layer;
+    }).catch(failed);
+  }
+  function enableDice(){
+    if(disposed||dice||still||count>20)return;
+    const candidate=usePixi?(providedRenderer||owned):gpu;
+    if(!candidate||candidate.lost())return;
+    dice=candidate;
+    try{
+      dice.attach(stage,entries,canvas.width);
+      stage.dataset.renderer=usePixi?'pixi3d':'threejs';
+    }catch{failed();}
+  }
   function die(i,t,x,y,size,opacity){
     const actor=entries[i];
     const pos=dice?.pose(i,actor.die,t,x,y,size,opacity)||{x,y};
@@ -309,9 +342,9 @@ export function createScene(canvas,round,entries,still){
     if(mid>0)flare(px,py,47,mid*.8);
   }
 
-  return function paint(t){
+  function paint(t){
     if(t>=.15&&t<1.6)enableDice();
-    if(dice?.lost()){dice=null;stage.dataset.renderer='fallback';}
+    if(dice?.lost())failed();
     c.clearRect(0,0,1080,1080);
     const a=ss((t-1.36)/.235),listing=ss((t-2.4)/.48);
     c.save();
@@ -334,14 +367,15 @@ export function createScene(canvas,round,entries,still){
       const u=(t-3.14)/.6;
       flare(170+740*ease(u),231,110,Math.sin(u*Math.PI)*.78);
     }
-    if(dice)try{dice.render();}catch{dice=null;release();stage.dataset.renderer='fallback';}
+    if(dice)try{dice.render();}catch{failed();return paint(t);}
     return ss((t-orderStart)/orderTransition)>numberThreshold;
-  };
+  }
+  paint.dispose=dispose;
+  return paint;
 }
 
-
-// Initiative and public combat rolls are mutually exclusive. Borrow the
-// existing renderer and cancel immediately if another stage takes its canvas.
+// Public rolls keep their current Three.js renderer. LIVE initiative can
+// borrow it, so cancel immediately if another stage takes its canvas.
 export function replayDice(host,entries,rolling,duration,landed){
   const renderer=gpu;
   if(!renderer||renderer.lost())return;

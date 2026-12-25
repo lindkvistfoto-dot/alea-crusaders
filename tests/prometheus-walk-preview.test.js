@@ -43,11 +43,13 @@ it('keeps the preview out of LIVE and rejects indirect imports of game startup',
     return (await import('../vite.config.js')).default;
   }
   expect((await config('main')).build.rollupOptions?.input?.prometheus109).toBeUndefined();
+  expect((await config('main')).build.rollupOptions?.input?.dice117).toBeUndefined();
   const dev=await config('development');
+  expect(dev.build.rollupOptions.input.dice117).toMatch(/dev-tests[/\\]dice-117[/\\]index.html$/);
   expect(dev.build.rollupOptions.input.prometheus109).toMatch(/dev-tests[/\\]prometheus-109[/\\]index.html$/);
   const check=dev.plugins.find(p=>p.name==='alea-check-prometheus-trial');
   const chunks={};
-  for(const name of ['index','prometheus89','prometheus109','shared']){
+  for(const name of ['index','prometheus89','prometheus109','dice117','shared']){
     chunks[name]={name,type:'chunk',fileName:name,isEntry:name!=='shared',imports:[],dynamicImports:[]};
   }
   chunks.prometheus109.imports.push('shared');

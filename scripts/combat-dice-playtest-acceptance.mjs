@@ -58,7 +58,7 @@ try{
     const overlay=role.frame.locator(stage+'.painted');
     await overlay.locator('canvas.arcane-initiative-dice').waitFor({state:'visible',timeout:4300});
     const result=await role.frame.evaluate(()=>({
-     random:window.__randomCalls,colors:[...window.__drawnInitiativeColors].sort(),
+     random:window.__randomCalls,colors:document.querySelector('#combatRecordedInitiativeDice .arcane-initiative-dice').dataset.palettes.split(','),
      summary:document.getElementById('combatRecordedInitiativeDice').textContent,
      busy:combatDiceBusy,initiative:activeCombat.round_number
     }));
@@ -219,7 +219,7 @@ try{
     event_type:'initiative',player_visible:true,created_at:new Date().toISOString(),
     details:{rank:i+1,smi:10,die:10-i,total:20-i}}));
    await gm.frame.evaluate(()=>loadActiveCombat());
-   const crowd=gm.frame.locator(stage+'.painted[data-renderer="threejs"]');
+   const crowd=gm.frame.locator(stage+'.painted[data-renderer="pixi3d"]');
    await crowd.waitFor({state:'visible'});
    await gm.frame.waitForFunction(()=>document.querySelector('#combatRecordedInitiativeDice span')?.textContent.includes('6. Väktare'));
    assert.match(await crowd.textContent(),/6\. Väktare \(SLP\) · SMI 10 \+ T10 5 = 15/);
@@ -228,7 +228,7 @@ try{
    await player.frame.locator(stage+'.painted[data-renderer="fallback"]').waitFor({state:'visible'});
    assert.equal(await player.frame.locator('canvas.arcane-initiative-dice').count(),0);
    assert.doesNotMatch(await player.frame.locator(stage).textContent(),/Dolt skelett/);
-   assert.deepEqual(await gm.frame.evaluate(()=>[...window.__drawnInitiativeColors].sort()),['#0b3522','#102e52','#641b1d']);
+   assert.deepEqual(await crowd.locator('canvas.arcane-initiative-dice').evaluate(el=>el.dataset.palettes.split(',')),['#0b3522','#102e52','#641b1d']);
    if(process.env.ALEA_CAPTURE){
     await gm.page.waitForTimeout(410);
     await crowd.screenshot({path:process.env.ALEA_CAPTURE+'/group-'+viewport.width+'.png'});
@@ -331,12 +331,6 @@ try{
     window.alea3dCombatPrepare=()=>{};
     window.__randomCalls=0;
     window.alea3dCombatRoll=()=>{window.__randomCalls++;throw Error('played random dice during authoritative replay')};
-    const context=CanvasRenderingContext2D.prototype,fill=context.fillRect;
-    window.__drawnInitiativeColors=new Set();
-    context.fillRect=function(...rect){
-     if(['#0b3522','#641b1d','#102e52'].includes(this.fillStyle))window.__drawnInitiativeColors.add(this.fillStyle);
-     return fill.apply(this,rect);
-    };
     await window.aleaEnterEmbeddedEncounter();
    },{campaign,gm});
    await frame.locator('.combat-map-svg').waitFor({state:'visible'});
