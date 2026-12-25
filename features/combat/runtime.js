@@ -48,7 +48,7 @@ function combatPositionDiceLayer(){
  return true
 }
 const COMBAT_ROLL_LABELS={
- magic:'Besvärjelse',antimagic:'Antimagi',resist:'Motstånd',fumble:'Fummel',attack:'Attack',parry:'Parering',shield:'Sköldparering',damage:'Skada',body:'Träffområde',durability:'Sköldens tålighet'
+ erf:'ERF · T3 + 1',magic:'Besvärjelse',antimagic:'Antimagi',resist:'Motstånd',fumble:'Fummel',attack:'Attack',parry:'Parering',shield:'Sköldparering',damage:'Skada',body:'Träffområde',durability:'Sköldens tålighet'
 };
 function combatDicePresentation({kind,roller,target,confirmation=false,fv,groups}={},manage=false){
  const label=COMBAT_ROLL_LABELS[kind];
@@ -254,32 +254,30 @@ async function combatRollDice(specs,label='Slag',description=null){
  if(!clean.length)return null;
  combatDiceBusy=true;combatDiceLastRoll=null;
  const presentation=description?combatDicePresentation(description,combatCanManage()):null;
- const showDice=!presentation?.hidden,previousLabel=combatDiceLabelShownAt;
+ const showDice=!presentation?.hidden;
+ if(presentation&&showDice&&window.aleaAheadRoll){
+  // No layout, renderer, timer or RPC response is part of the rules clock.
+  try{
+   const start=performance.now();
+   const rolls=combatSampleRoll(clean);
+   const result={label,rolls,total:rolls.reduce((sum,row)=>sum+row.value,0),expression:combatDiceExpression(rolls)};
+   combatDiceLastRoll=result;
+   try{
+    window.aleaPrometheus?.measurement?.stage?.('diceSample',start);
+    window.aleaAheadRoll(description,rolls,presentation);
+   }catch(error){console.warn('Visningsfel efter fastställt slag.',error)}
+   return result
+  }finally{combatDiceBusy=false}
+ }
  if(showDice){
   const reduced=window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
-  // Shared cards retain the preceding values. Dispatch the next face now,
-  // leaving the short reading interval to the two presentation clocks.
-  const wait=presentation?.publicRoll&&window.aleaAheadRoll?0:combatReadableDiceDelay(combatDiceLabelShownAt,performance.now(),reduced);
+  const wait=combatReadableDiceDelay(combatDiceLabelShownAt,performance.now(),reduced);
   if(wait>0)await new Promise(resolve=>setTimeout(resolve,wait));
   combatShowDiceHost();combatPositionDiceLayer()
  }
  const outcomeHost=$('combatDiceReadout');
  outcomeHost?.classList.remove('success','fail','special','perfect','fumble','outcome-show');
  const layer=$('combatDiceLayer'),readout=$('combatDiceReadout');
- if(presentation?.publicRoll&&window.aleaAheadRoll){
-  // Sample exactly once. Rendering, transport and recovery must never create
-  // a replacement set of faces, even if a renderer or network request fails.
-  try{
-   const rolls=combatSampleRoll(clean);
-   const result={label,rolls,total:rolls.reduce((sum,row)=>sum+row.value,0),expression:combatDiceExpression(rolls)};
-   readout?.classList.remove('show');
-   try{await window.aleaAheadRoll(description,rolls,presentation,previousLabel)}
-   catch(error){console.warn('Visar det fastställda slaget utan animation.',error);combatRenderDiceReadout(label,rolls)}
-   combatDiceLabelShownAt=performance.now();
-   combatDiceLastRoll=result;
-   return result
-  }finally{combatDiceBusy=false}
- }
  if(showDice){
   if(presentation?.publicRoll)window.aleaShareCombatRoll?.(description,'rolling');
   layer?.classList.add('rolling');
@@ -2050,9 +2048,10 @@ async function combatResolveFumbleChain(actor,action,mode,weapon,target=null){
    effect_type:rule.effect_type,params
   };
   entries.push(entry);
-  combatFumbleOverlay(entry);
+  if(globalThis.aleaAheadRoll)globalThis.aleaAheadRoll.detail?.(rolled.rolls,entry.title+' · '+entry.effect_text);
+  else combatFumbleOverlay(entry);
   if(rule.effect_type==='roll_twice')pendingRolls+=Math.max(2,Number(params.count)||2);
-  if(pendingRolls>0)await new Promise(resolve=>setTimeout(resolve,650))
+  if(pendingRolls>0&&!globalThis.aleaAheadRoll)await new Promise(resolve=>setTimeout(resolve,650))
  }
  const effects=await combatApplyFumbleEntries(actor,action,weapon,entries);
  const result={table_key:tableKey,entries,effects,truncated};
@@ -2063,7 +2062,7 @@ async function combatResolveFumbleChain(actor,action,mode,weapon,target=null){
   details:{...entry,weapon_key:weapon?._unarmed?'unarmed':combatWeaponKey(weapon),weapon_name:weapon?.name||'Obeväpnad'},
   player_visible:true
  })))});
- if(entries.length)combatFumbleOverlay(entries[entries.length-1],entries.length,entries.length-1);
+ if(entries.length&&!globalThis.aleaAheadRoll)combatFumbleOverlay(entries[entries.length-1],entries.length,entries.length-1);
  return result
 }
 function combatFumbleResultHtml(result){
@@ -2286,7 +2285,7 @@ async function combatAwardAttackErf(actor,weapon,outcome,defer=false,prepared=nu
  try{
   let amount=prepared?.amount??null,erfRoll=prepared?.erf_roll??null;
   if(outcome==='perfect'&&!prepared){
-   const roll=await combatRollDice([{qty:1,sides:3}],(weapon?.name||'Vapen')+' · ERF 1T3+1');
+   const roll=await combatRollDice([{qty:1,sides:3}],(weapon?.name||'Vapen')+' · ERF 1T3+1',globalThis.aleaAheadRoll?{kind:'erf',roller:actor,localOnly:true}:undefined);
    erfRoll=Number(roll?.rolls?.[0]?.value);
    if(!Number.isInteger(erfRoll))throw new Error('ERF-slaget gav inget giltigt T3-resultat.');
    amount=erfRoll+1
@@ -2642,8 +2641,10 @@ async function combatResolveAttackAction(actor,target,action,weapon,attackMode='
  const erf=await combatAwardAttackErf(actor,weapon,outcome,!!commit);
  if(erf&&!commit)result.erf=erf;
  if(outcome==='fumble'){
-  combatShowOutcomeOverlay(outcome,(weapon?.name||'Vapen')+' · T20 '+rolled.roll+' mot FV '+fv);
-  await new Promise(resolve=>setTimeout(resolve,700));
+  if(!globalThis.aleaAheadRoll){
+   combatShowOutcomeOverlay(outcome,(weapon?.name||'Vapen')+' · T20 '+rolled.roll+' mot FV '+fv);
+   await new Promise(resolve=>setTimeout(resolve,700));
+  }
   result.fumble=await combatResolveFumbleChain(actor,action,attackMode,weapon,target)
  }
  // The attack card is authoritative; avoid a second floating result on normal rolls.
@@ -2933,7 +2934,7 @@ async function combatAwardSpellErf(actor,action,outcome){
  try{
   let amount=null,erfRoll=null;
   if(outcome==='perfect'){
-   const roll=await combatRollDice([{qty:1,sides:3}],(action.source_data?.spell_name||'Magi')+' · ERF 1T3+1');
+   const roll=await combatRollDice([{qty:1,sides:3}],(action.source_data?.spell_name||'Magi')+' · ERF 1T3+1',globalThis.aleaAheadRoll?{kind:'erf',roller:actor,localOnly:true}:undefined);
    erfRoll=Number(roll?.rolls?.[0]?.value);
    if(!Number.isInteger(erfRoll))throw new Error('ERF-slaget gav inget giltigt T3-resultat.');
    amount=erfRoll+1
@@ -3650,7 +3651,10 @@ async function endCombatTurn(event,combatantId){
   })});
   if(newRound){
    if(closing){
-    await globalThis.aleaElementals.depart(currentRound);
+    if(globalThis.aleaAheadRoll){
+     const depart=async()=>globalThis.aleaElementals.depart(currentRound);
+     void depart().catch(error=>console.warn('Elementareffekt',error))
+    }else await globalThis.aleaElementals.depart(currentRound);
     if(activeCombat?.id!==combatId||activeCombat.round_number!==currentRound||
        activeCombat.status!=='active'||activeCombat.active_actor_id!==actor.id)return;
    }

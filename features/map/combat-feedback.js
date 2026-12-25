@@ -2,7 +2,7 @@
 // completion or error path. Never publish tentative values to the board.
 const labels={attack:'Anfall',parry:'Parering',shield:'Sköldparering',magic:'Magi',antimagic:'Antimagi'};
 const results={success:'Lyckat slag',special:'Särskilt slag',perfect:'Perfekt slag',fail:'Misslyckat slag',fumble:'Fummel'};
-export function combatFeedback(getView,{afterAttack,timing}={}){
+export function combatFeedback(getView,{afterAttack,timing,independentDice=false}={}){
   function view(){
     try{return getView();}catch{return null;}
   }
@@ -44,6 +44,13 @@ export function combatFeedback(getView,{afterAttack,timing}={}){
             if(el&&!el.inert){el.inert=true;controls.push(el);}
           }
           panel.prepend(note);
+        }
+        // With independent playback this panel can be several dice ahead.
+        // Keep the input lock, leave the reveal to the actual roll card.
+        if(independentDice){
+          note.firstChild.textContent='Handling pågår';
+          note.lastChild.textContent='Inväntar bekräftelse';
+          return;
         }
         note.firstChild.textContent=title;
         note.lastChild.textContent=detail;

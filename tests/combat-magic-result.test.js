@@ -224,7 +224,7 @@ describe('Besvärjelsens resultat i stridsrutan',()=>{
   const parry=runtime.slice(runtime.indexOf('async function chooseCombatParry('),runtime.indexOf('function combatReactionPromptHtml()'));
   // Fummel får fortfarande visa sin särskilda överläggsruta, men inte vanliga slag.
   expect((attack.match(/combatShowOutcomeOverlay\(outcome,/g)||[])).toHaveLength(1);
-  expect(attack).toMatch(/if\(outcome==='fumble'\)\{\s*combatShowOutcomeOverlay\(outcome,/);
+  expect(attack).toMatch(/if\(outcome==='fumble'\)\{\s*if\(!globalThis\.aleaAheadRoll\)\{\s*combatShowOutcomeOverlay\(outcome,/);
   expect(attack).toContain("if(outcome!=='fumble')combatHideMagicResultPopup();");
   expect(parry).not.toContain('combatShowMobileDamageOutcome');
   expect(parry).toContain('combatHideMagicResultPopup();');

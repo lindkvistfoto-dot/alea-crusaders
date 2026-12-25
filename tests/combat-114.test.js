@@ -116,13 +116,14 @@ it('dispatches the single sampled face before either animation without awaiting 
     return new Promise(resolve=>{finish=resolve;});
   },true);
   const event={kind:'attack',roller:actors.get('a'),target:actors.get('b')};
-  const replay=castAhead(publish,event,[{sides:20,value:15}],e=>order.push([e.data.stage,e.data.faces]),()=>false);
+  const cast=castAhead(publish,{show:e=>order.push([e.data.stage,e.data.faces])},()=>true,()=>false);
+  cast(event,[{sides:20,value:15}]);
   await vi.advanceTimersByTimeAsync(74);
   expect(order).toEqual([['sent',[[20,15]]]]);
   await vi.advanceTimersByTimeAsync(1);
   expect(order[1]).toEqual(['rolling',[]]);
   await vi.advanceTimersByTimeAsync(640);
-  await replay;finish();
+  finish();
   expect(order[2]).toEqual(['result',[[20,15]]]);
 });
 
@@ -144,12 +145,49 @@ it('catches up from the server clock, holding an early outcome until landing',()
 it('dispatches the next face while the prior roll is still legible',async()=>{
   vi.useFakeTimers();
   const publish=vi.fn((...args)=>args.at(-1)(true)),show=vi.fn();
-  const cast=castAhead(publish,{kind:'damage',roller:actors.get('a')},[{sides:8,value:6}],
-    show,()=>false,performance.now());
-  expect(publish).toHaveBeenCalledOnce();
+  show.mockReturnValue(true);
+  const cast=castAhead(publish,{show},()=>true,()=>false);
+  cast({kind:'attack',roller:actors.get('a')},[{sides:20,value:4}]);
+  await vi.advanceTimersByTimeAsync(715);
+  show.mockClear();
+  cast({kind:'damage',roller:actors.get('a')},[{sides:8,value:6}]);
+  expect(publish).toHaveBeenCalledTimes(2);
   await vi.advanceTimersByTimeAsync(239);
   expect(show).not.toHaveBeenCalled();
   await vi.advanceTimersByTimeAsync(476);
-  await cast;
   expect(show.mock.calls.map(([e])=>e.data.stage)).toEqual(['rolling','result']);
+});
+
+it('queues the entire chain before landing and keeps private rolls out of transport and camera hints',async()=>{
+  vi.useFakeTimers();
+  const bodies=[],prepare=vi.fn(),shown=[];
+  const publish=combatRollPublisher({id:'f',active:true},body=>bodies.push(body),true);
+  const cast=castAhead(publish,{show:e=>shown.push([e.data.kind,e.data.stage,e.data.outcome])},()=>true,()=>false,prepare);
+  for(const [kind,outcome] of [['attack','success'],['body','head'],['damage'],['erf'],['magic']]){
+    const d={kind,roller:{id:'a',visible_to_players:kind!=='magic'},target:{id:'b'},localOnly:kind==='erf'};
+    const rolls=[{sides:kind==='erf'?3:20,value:2}];
+    cast(d,rolls);
+    await Promise.resolve();
+    if(outcome){publish(d,'outcome',[],outcome,rolls);cast.outcome(rolls,outcome);}
+  }
+  await vi.advanceTimersByTimeAsync(1);
+  expect(bodies.map(b=>b.p_outcome)).toEqual(['success','head',null]);
+  expect(prepare.mock.calls).toEqual([[{actor:'a',target:'b',data:{kind:'attack',stage:'rolling'}}]]);
+  await vi.runAllTimersAsync();
+  expect(shown.filter(r=>r[1]==='result').map(r=>r[2])).toEqual(['success','head',undefined,undefined,undefined]);
+  expect(shown.filter(r=>r[1]==='rolling')).toHaveLength(5);
+});
+
+it('ignores a delayed dispatch after leaving and never restarts a cast on a failed response',async()=>{
+  vi.useFakeTimers();
+  let dispatch;
+  const view={clear:vi.fn(),show:vi.fn(()=>true)};
+  const cast=castAhead((...args)=>{dispatch=args.at(-1);},view,()=>true,()=>false);
+  const roll=()=>cast({kind:'parry',roller:actors.get('a')},[{sides:20,value:9}]);
+  roll();cast.clear();dispatch(true);
+  await vi.runAllTimersAsync();
+  expect(view.show).not.toHaveBeenCalled();
+  roll();dispatch(true);dispatch(false);
+  await vi.runAllTimersAsync();
+  expect(view.show.mock.calls.map(([e])=>e.data.stage)).toEqual(['rolling','result']);
 });

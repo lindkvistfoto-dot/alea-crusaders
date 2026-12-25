@@ -399,6 +399,7 @@ export function liveDice(layer,reduced,presented,replay){
       card.append(line);setTimeout(()=>line.remove(),entry.until-performance.now());
     }
     if(d.stage==='result'&&outcome){result.textContent=outcome;title.setAttribute('data-outcome',d.outcome);}
+    if(d.stage==='result'&&event.localDetail)result.textContent=event.localDetail;
     card.append(result);layer.append(card);
     timer=setTimeout(clear,rolling?12000:3000);
     if(replay)try{release=replay(card,event,presentation,reduced);}catch{ /* Keep the readout. */ }
