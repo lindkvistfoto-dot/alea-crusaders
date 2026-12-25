@@ -298,7 +298,8 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
   let retry,paused=false,pending,scene,scope,request,timer,failed=false,cue,number=0,frames=0;
   let due=0,width=0,measuredMap;
   const pressure=queuePressure(meter);
-  const closeup=secondCamera(undefined,meter),tactical=tacticalLens();
+  const closeup=secondCamera(options=>options.profile.astridMax&&scene?.openCamera?
+    scene.openCamera(options):loadScene(options),meter),tactical=tacticalLens();
   let recovering=false;
   function mark(key,start){
     if(start===undefined||!meter.stage)return;
@@ -493,10 +494,11 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
       mark('projection',stage);
       if(ready.length){
         frames++;
+        if(sample)meter.drawn?.('map',cue&&loaded.has(cue.a.id)&&loaded.has(cue.b.id)?cue:null,ready);
         meter.sceneFrame?.(sample,scene.name,width,rect.h,ready.length);
       }
       closeup.update(s,ready,cue,now,recovering,
-        profile.astridMax&&scene.name==='WebGPU'&&!scene.software,room);
+        scene.name==='WebGPU'&&!scene.software,room,!!profile.astridMax);
       recovering=false;
       const interval=profile.shadows==='ultra'?0:1000/profile.fps;
       due=interval&&due&&now-due<interval?due+interval:now+interval;
@@ -546,7 +548,7 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
     meter.sceneEvent?.('duel');
     const beat=next.incoming||next.kind==='parry'||next.kind==='down'?1.30:1.343;
     const cinema=guard(next.b)&&s.motion&&s.root.querySelector('#combatArtViewer')?.dataset?.view==='camera'&&
-      !globalThis.matchMedia?.('(max-width: 1023px), (prefers-reduced-motion: reduce)')?.matches;
+      !globalThis.matchMedia?.('(max-width: 799px), (prefers-reduced-motion: reduce)')?.matches;
     cue={...next,kit,beat,cinema,id:'scene-'+(++number),start:performance.now(),contact:clock.begin(s,next.row),t:0,
       banish:grave(next.b)&&!next.incoming&&next.kind==='down'};
     paused=false;due=0;schedule();
@@ -557,7 +559,7 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
   // A solo fall borrows the guard already on stage, not a second renderer.
   function fall(s){
     if(!s?.enabled||!s.motion||document.hidden||scope!==sessionKey(s)||
-       globalThis.matchMedia?.('(min-width:1024px)')?.matches===false)return confirmed.clear();
+       globalThis.matchMedia?.('(min-width:800px)')?.matches===false)return confirmed.clear();
     const next=new Map();
     let b;
     for(const actor of s.actors){

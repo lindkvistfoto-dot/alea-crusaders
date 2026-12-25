@@ -98,7 +98,7 @@ function presentationLog(){
 // of the main camera's interval chain, GPU samples and queue counts.
 function secondary(){
   const cpu=series(SCENE_LIMIT),gpu=series(SCENE_LIMIT),drains=new Set();
-  const motion=series(SCENE_LIMIT);
+  const motion=series(SCENE_LIMIT),profiles=new Map();
   let frames=0,busy=0,yielded=0,width,height,closed=false,last,elapsed=0,fast=0;
   function cadence(){
     const interval=motion.read();
@@ -106,6 +106,22 @@ function secondary(){
   }
   function submit(sample,w,h){
     frames++;width=w;height=h;
+    // Count the profile used for this submission. The map setting and
+    // the requested cadence are independent of the close-up's renderer.
+    const mode=sample.cameraMax===true?'max3d':sample.cameraMax===false?'real3d':null;
+    const backend=sample.backend==='WebGPU'||sample.backend==='WebGL2'?sample.backend:null;
+    const software=sample.software===true;
+    const key=mode+'/'+backend+'/'+software;
+    let row=profiles.get(key);
+    if(!row){
+      row={mode,backend,software,frames:0,peakTriangles:null,drawnAtPeak:null};
+      profiles.set(key,row);
+    }
+    row.frames++;
+    if(Number.isSafeInteger(sample.triangles)&&sample.triangles>(row.peakTriangles??-1)){
+      row.peakTriangles=sample.triangles;
+      row.drawnAtPeak=Number.isSafeInteger(sample.drawn)&&sample.drawn>=0?sample.drawn:null;
+    }
     // Keep throttled and blocked intervals in the moving sequence. Changing
     // the requested rate is not a reason to discard a slow sample.
     if(sample.motion&&Number.isFinite(sample.now)){
@@ -126,7 +142,8 @@ function secondary(){
   function stop(){closed=true;drains.clear();}
   return {
     submit,stop,separate(){last=undefined;},busy(){busy++;},yield(){yielded++;},
-    read:()=>frames||busy||yielded?{frames,busy,yielded,width,height,motion:cadence(),cpu:cpu.read(),gpu:gpu.read()}:null,
+    read:()=>frames||busy||yielded?{frames,busy,yielded,width,height,motion:cadence(),cpu:cpu.read(),gpu:gpu.read(),
+      profiles:Array.from(profiles.values(),row=>({...row}))}:null,
     async finish(){
       await Promise.allSettled([...drains].map(async drain=>drain()));
       stop();
@@ -134,7 +151,10 @@ function secondary(){
   };
 }
 
+import {presentationCounts} from './combat-presentation.js';
+
 export function frameMeter(){
+  let counts;
   let generation=0,active=false,stats,duel,previous,raf,late=0,webglLate=0,gpu,presentation,log,events;
   let stages,queue,coverage,slots,aux,releases;
   // Anonymous per-run slots. Drop the lookup with the session. A late
@@ -158,6 +178,7 @@ export function frameMeter(){
     }
   }
   function reset(){
+    counts=presentationCounts();
     log?.stop();log=presentationLog();
     aux?.stop();aux=secondary();releases={};
     events={start:0,stop:0,suspend:0,rebind:0,flat:0,retry:0,fallback:0,duel:0,queue:0};
@@ -176,6 +197,7 @@ export function frameMeter(){
   function snapshot(){
     const out={camera2:aux.read(),releases:{...releases},active,late,webglLate,gpuStatus:gpu,limit:LIMIT,duel:{...presentation},queue:{...queue},stages:{},
       scene:log.read(),events:{...events},gaps:log.gaps.read(),sceneLimit:SCENE_LIMIT,warmupMs:WARMUP};
+    out.combat=counts.snapshot();
     if(coverage.samples)out.coverage={...coverage,rows:coverage.rows.map(row=>({...row}))};
     for(const key in stats)out[key]=stats[key].read();
     for(const [key,value] of Object.entries(stages))out.stages[key]=value.read();
@@ -212,6 +234,8 @@ export function frameMeter(){
       return result;
     },
     snapshot,
+    roll(phase,node){if(active)counts.roll(phase,node);},
+    drawn(view,cue,items,wound){if(active)counts.draw(view,cue,items,wound);},
     get token(){return active?generation:0;},
     interrupt(reason){previous=raf=undefined;aux.separate();log.interrupt(reason);if(active){slots.clear();generation++;}},
     tick(id,now){

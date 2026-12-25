@@ -9,8 +9,9 @@ import {secondCast} from './second-cast.js';
 import {secondPlace} from './second-place.js';
 
 // Use the board's already filtered poses and clock. No second encounter
-// subscription, action replay, animation loop or copy of the MAX hair rig.
-const profile={...presets.real3d.pixi,limit:768,camera2:true};
+// subscription, action replay or animation loop. The lens has its own rig.
+const realism={...presets.real3d.pixi,limit:768,camera2:true};
+const max={...presets.max3d.pixi,camera2:true};
 const open=options=>import('./pixi-scene.js').then(m=>m.createScene(options));
 const permitted=(p,s)=>s.cameraVisible(p)&&(p.model!=='fire'||!s.visibleFire||s.visibleFire(p.id));
 
@@ -34,6 +35,7 @@ export function cameraSubjects(items,s,cue,intent=s.cinema){
 }
 
 export function secondCamera(create=open,meter){
+  let profile=realism,maxFailed=false,warmed=false;
   let pending,scene,retryAt=0,due=0,last,host,lastView,action,caption;
   const lens=secondLens(),preference=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
   const direction=secondDirection(),poses=secondPoses(),injury=injuryReel();
@@ -58,25 +60,37 @@ export function secondCamera(create=open,meter){
     if(!keepTake){direction.reset();poses.reset();injury.reset();waiting=null;}
     resize?.disconnect();width=height=undefined;
     scene?.canvas.remove();
-    if(host)host.closest?.('#combatArtViewer')?.resetCameraLabel?.();
+    if(host){
+      const section=host.closest?.('#combatArtViewer');
+      section?.resetCameraLabel?.();
+      section?.cameraLoading?.(false);
+    }
     last=null;host=null;spoken=null;due=period=0;
     pictured=source=undefined;
     if(separate){meter?.secondBreak?.();lens.reset();pressure=0;limited=false;}
   }
-  function stop(){
-    clear();action=previous=undefined;quietUntil=0;
-    pending?.abort();pending=null;
-    const old=scene;scene=null;retryAt=0;
+  function release(){
+    const op=pending;pending=null;
+    op?.abort();
+    const old=scene;scene=null;retryAt=0;warmed=false;
     try{old?.destroy();}catch{}
   }
-  function fail(now){stop();retryAt=now+3000;}
+  function stop(){
+    clear();action=previous=undefined;quietUntil=0;
+    maxFailed=false;
+    release();
+  }
+  function fail(now){
+    stop();
+    if(profile===max)maxFailed=true;
+    else retryAt=now+3000;
+  }
   function start(backend){
     const op=pending=new AbortController();
     function lost(){
       if(pending!==op)return;
-      stop();
-      if(backend==='webgpu')start('webgl');
-      else retryAt=performance.now()+3000;
+      if(backend==='webgpu'){stop();start('webgl');}
+      else fail(performance.now());
     }
     create({profile,backend,signal:op.signal,waitForAll:true,lost}).then(value=>{
       if(pending!==op){value.destroy();return;}
@@ -98,8 +112,7 @@ export function secondCamera(create=open,meter){
       }
     }catch{clear();}
   }
-  function update(s,items,cue,now,recovering=false,fast=false,room){
-    if(now<retryAt)return;
+  function update(s,items,cue,now,recovering=false,hardware=false,room,mapMax=true){
     try{
       // Only spend spare desktop MAX headroom on a moving close-up. The
       // board owns the clock and the first free submission after a stall.
@@ -111,6 +124,19 @@ export function secondCamera(create=open,meter){
         if(host)clear();
         return;
       }
+      if(maxFailed){
+        section.dataset.cameraMax='false';
+        section.cameraMaxFailed?.();
+        maxFailed=false;
+      }
+      const selected=section.dataset.cameraMax==='true'?max:realism;
+      if(profile!==selected){
+        // Change just this renderer. Preserve the current take, tab choice
+        // and action clock, including a cut in the middle of an attack.
+        if(pending){clear(true,true);release();}
+        profile=selected;retryAt=0;
+      }
+      if(now<retryAt)return;
       // A fresh attack takes precedence once. A manual tab click later in
       // the same animation must still work.
       const current=cue?.row?.id||(cue?.solo?cue.id:items.find(p=>p.id===s.fight.active_actor_id)?.cue?.rowId);
@@ -135,7 +161,12 @@ export function secondCamera(create=open,meter){
       const tail=injury.continuation(s,items,cue,now,skipHit);
       const subjects=inspect?items.filter(p=>p.id===inspect&&p.shown&&permitted(p,s)):
         cameraSubjects(items,s,cue,intent||tail);
-      if(!subjects.length||!feed){clear();return;}
+      if(!subjects.length||!feed){
+        if(host)clear();
+        section.cameraWaiting?.(!subjects.length);
+        return;
+      }
+      section.cameraWaiting?.(false);
       recheck(s,items,room);
       const key=subjects.length===1?String(subjects[0].id):subjects[0].id+'/'+subjects[1].id;
       if(last!==key||host!==feed||lastView!==view){
@@ -155,6 +186,7 @@ export function secondCamera(create=open,meter){
       if(late)pressure++;
       else if(now>=quietUntil)pressure=0;
       if(pressure>=3)limited=true;
+      const fast=hardware&&(mapMax||profile===max);
       const rate=!motion?15:fast&&now>=quietUntil&&scene?.name==='WebGPU'&&!scene.software?60:30;
       const interval=1000/rate;
       // A new motion must not inherit the rest pose's remaining delay.
@@ -212,18 +244,29 @@ export function secondCamera(create=open,meter){
       rect.backdrop={theme:place.theme,now:reduced?0:now,reduced,constrained,inspect:!!(inspect||wound)};
       const extra=secondCast(rect,items,s,actors,{inspect:!!inspect,constrained,reduced,now,theme:place.theme,lights:place.lights});
       const ready=scene.draw(actors,rect,sample);
-      if(!ready||ready.length<subjects.length)return;
+      if(!ready||ready.length<subjects.length){
+        if(profile===max&&!pictured)section.cameraLoading?.(true);
+        return;
+      }
+      if(!warmed&&scene.warmAstrid&&items.some(p=>p.model==='astrid'&&p.shown&&permitted(p,s))){
+        warmed=true;
+        scene.warmAstrid();
+      }
       pictured=subjects.map(p=>p.id).concat(extra);
       source=room;
       if(sample){
+        sample.cameraMax=profile===max;
+        sample.backend=scene.name;
         meter.secondFrame(sample,rect.w,rect.h);
         meter.stage('camera2',sample.start);
       }
+      if(sample&&!inspect)meter.drawn?.('camera',subjects.length===2?cue:null,subjects,wound);
       const note=wound?.id;
       if(scene.canvas.parentNode!==feed||spoken!==note){
+        section.cameraLoading?.(false);
         if(!inspect)section.querySelector('.combat-camera-label').textContent=caption;
         const detail=wound?' · '+wound.label+' · −'+wound.damage.net_damage+' KP':'';
-        scene.canvas.setAttribute('aria-label','Kamera 2 · '+section.querySelector('.combat-camera-label').textContent+detail);
+        scene.canvas.setAttribute('aria-label','Kamera 2 · '+(profile===max?'MAX':'Realism')+' · '+section.querySelector('.combat-camera-label').textContent+detail);
         spoken=note;
         if(scene.canvas.parentNode!==feed)feed.append(scene.canvas);
       }

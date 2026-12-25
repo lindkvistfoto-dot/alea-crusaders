@@ -1,10 +1,14 @@
 import {currentHexLevel,setHexLevel} from './hex-presentation.js';
+import {isGeneralprov110} from './adventure-battle-setup.js';
 import {createRoomSource} from './prometheus/room-source.js';
 import {placeTheme} from './prometheus/second-place.js';
 import {kitsForActor} from './prometheus/events.js';
 import {evalinKit} from './prometheus/evalin-events.js';
 import {figureSettings} from './prometheus/settings.js';
+import {presets} from './prometheus/quality.js';
 import {prometheus} from './prometheus/controller.js';
+import {presentRoll} from './prometheus/combat-presentation.js';
+import {cameraAccess} from './prometheus/encounter-visibility.js';
 import {cinemaFeed} from './prometheus/cinema-feed.js';
 import {coinArt} from './prometheus/coin.js';
 import {visualHand} from '../combat/weapon-motion-dev.js';
@@ -426,6 +430,7 @@ window.aleaAdventureEncounterContext=child=>{
         return view.objects?.menuObject(point);
     },
     get separateBattle(){return Boolean(view.separateBoard);},
+    get cameraMaxDefault(){return isGeneralprov110(view.campaign,battleMap()?.id);},
     get mapEnvironment(){return view.separateBoard?undefined:view.config?.environment;},
     acquireRoom:view.separateBoard?undefined:view.roomDisplay?.acquire,
     sharedRoom:(sections,grid)=>!view.separateBoard&&view.roomDisplay?.room(sections,grid),
@@ -648,10 +653,15 @@ export async function enterEmbeddedEncounter(){
   const cinema=responsive?cinemaFeed():null;
   if(context.livingHex)setHexLevel(document.documentElement,context.hexLevel);
   if(responsive){
+    let cameraBlocked=false;
     window.aleaPrometheus=prometheus({
       mode:context.figureMode,onHexQuality:level=>{
         setHexLevel(document.documentElement,level);context.hexQuality?.(level);
-      },onFallback:reason=>context.figureFallback?.(reason),
+      },onFallback:reason=>{
+        cameraBlocked=!!reason;
+        document.getElementById('combatArtViewer')?.refreshCameraQuality?.();
+        context.figureFallback?.(reason);
+      },
       // A GM refresh is always scoped to this frame's one encounter,
       // including legacy requests with no explicit combat ID.
       canRefresh:s=>context.gm&&context.active&&context.presented&&!combatMovementPlan&&combatCanManage()&&
@@ -676,11 +686,7 @@ export async function enterEmbeddedEncounter(){
           },
           // A separate canvas cannot inherit the tactical SVG's discovery clip.
           cameraVisible(p){
-            if(context.gm)return true;
-            const clip=p.visual?.ownerSVGElement?.querySelector('#encounter-discovery');
-            if(!clip)return false;
-            for(const area of clip.children)if(area.isPointInFill?.({x:p.x,y:p.y}))return true;
-            return false;
+            return cameraAccess(context,activeCombat,combatants,p);
           },
           evalinKit:c=>evalinKit(combatAttackProfile(c),combatAvailableWeapons(c),combatWeaponKey),
           visibleFire:id=>fire.some(light=>light.id==='summon:'+id),
@@ -694,8 +700,13 @@ export async function enterEmbeddedEncounter(){
     });
     // The encounter iframe can still be hidden during the first board read.
     // Its host knows the layout even then, including with reduced motion.
-    const desktop=window.parent.matchMedia?.('(min-width:1024px)')||matchMedia('(min-width:1024px)');
+    const desktop=window.parent.matchMedia?.('(min-width:800px)')||matchMedia('(min-width:800px)');
     Object.defineProperty(window.aleaPrometheus,'coinArt',{get:()=>desktop.matches?coinArt:null});
+    // Per encounter and viewer. Keep manual comparisons through UI redraws.
+    window.aleaPrometheus.cameraQuality={
+      max:context.cameraMaxDefault===true,
+      get enabled(){return !cameraBlocked&&!!presets[context.figureMode]?.pixi&&context.motion!==0&&!reduced();}
+    };
     let playing,lastRound;
     window.aleaElementals={
       firstTurns,
@@ -749,7 +760,10 @@ export async function enterEmbeddedEncounter(){
     return ()=>{if(pendingEarth===proposal)pendingEarth=null;};
   }
   const dice=liveDice(document.getElementById('combatDiceLayer'),reduced,
-    cinema&&!context.gm?event=>cinema.shared(event,activeCombat,combatActions):null);
+    cinema&&!context.gm?(event,card)=>{
+      cinema.shared(event,activeCombat,combatActions);
+      if(event)presentRoll(window.aleaPrometheus,event.data.kind,event.data.stage,card);
+    }:null);
   let roster=new Map(),stream,refreshTimer,readyForLive=false;
   const rollRoster=()=>context.gm?new Map(combatants.filter(a=>a.visible_to_players&&!a.state?.in_reserve&&
     a.status!=='removed').map(a=>[a.id,a])):roster;
@@ -1025,11 +1039,23 @@ export async function enterEmbeddedEncounter(){
         }
       };
     }
-    window.aleaShareCombatRoll=combatRollPublisher(context,body=>rpc('share_adventure_roll',body),responsive,
+    const publish=combatRollPublisher(context,body=>rpc('share_adventure_roll',body),responsive,
       responsive?(queue,rpcTime)=>{
         monitor.timing('queue',queue);
         monitor.timing('roll',rpcTime);
       }:null);
+    window.aleaShareCombatRoll=(description,stage,...args)=>{
+      const result=publish(description,stage,...args);
+      if(responsive&&context.active&&description.roller?.visible_to_players===true&&
+         description.target?.visible_to_players!==false){
+        if(stage==='rolling'||stage==='result'){
+          cinema.shared({actor:description.roller.id,target:description.target?.id,
+            data:{kind:description.kind,stage}},activeCombat,combatActions);
+          presentRoll(window.aleaPrometheus,description.kind,stage,document.getElementById('combatDiceReadout'));
+        }
+      }
+      return result;
+    };
   }else{
     // A background reload temporarily clears activeCombat and map metadata.
     // Position incoming cues against the SVG that is still on screen.
@@ -1778,7 +1804,7 @@ export async function enterEmbeddedEncounter(){
     resize.observe(document.getElementById('combatBody'));
     window.addEventListener('pagehide',()=>resize.disconnect(),{once:true});
   }
-  const suspend=()=>{releaseTerrain();initiativeView.stop();visuals.clear();pendingEarth=null;earth=null;edgeRequest++;arrivals=trackArrivals();syncFire(null,[]);stopHealth();turns.stop();readyForLive=false;stream?.stop();clearTimeout(refreshTimer);refreshTimer=null;travel.clear();dice.clear();combatStopPlayerSync();combatHideInitiativeLegend();combatClearDiceTag();combatFadeInitiativeDice();document.getElementById('combatPage').classList.add('hidden');};
+  const suspend=()=>{cinema?.shared(null);releaseTerrain();initiativeView.stop();visuals.clear();pendingEarth=null;earth=null;edgeRequest++;arrivals=trackArrivals();syncFire(null,[]);stopHealth();turns.stop();readyForLive=false;stream?.stop();clearTimeout(refreshTimer);refreshTimer=null;travel.clear();dice.clear();combatStopPlayerSync();combatHideInitiativeLegend();combatClearDiceTag();combatFadeInitiativeDice();document.getElementById('combatPage').classList.add('hidden');};
   async function readRestartedResources(fight){
     if(fight.settings?.kandra_retry!==true || typeof chars==='undefined')return;
     const ids=new Set(combatants.filter(a=>a.source_type==='character').map(a=>a.source_id));

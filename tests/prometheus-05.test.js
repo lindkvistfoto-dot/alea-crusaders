@@ -184,3 +184,34 @@ test('three resolutions keep both actors on the same pair of hexes',()=>{
     for(const [x,y] of centres)assert.ok(Math.hypot(x-centres[2][0],y-centres[2][1])<.025);
   }
 });
+
+test('113 · two viewers converge once after reaction and KP arrive on different reads',()=>{
+ for(const kind of ['parry','hit','down']){
+  const complete=board(kind),gm=observer(),player=observer();
+  gm({...complete,viewer:'gm',actions:[]});
+  player({...complete,actions:[]});
+  const first=structuredClone(complete);
+  first.actions.pop();
+  assert.equal(player(first),null);
+  if(kind==='hit'){
+    const stale=structuredClone(complete);
+    stale.actors[1].current_kp=7;
+    assert.equal(player(stale),null);
+  }
+  assert.equal(player(complete)?.kind,gm({...complete,viewer:'gm'})?.kind);
+  assert.equal(player(complete),null);
+  assert.equal(gm({...complete,viewer:'gm'}),null);
+ }
+});
+test('113 · a hidden reaction or a changed turn never permits a delayed replay',()=>{
+ for(const reason of ['hidden','turn']){
+  const read=observer(),s=board('parry');
+  read({...s,actions:[]});
+  read({...s,actions:s.actions.slice(0,1)});
+  const invalid=structuredClone(s);
+  if(reason==='hidden')invalid.actions[1].player_visible=false;
+  else invalid.fight.active_actor_id='b';
+  assert.equal(read(invalid),null);
+  assert.equal(read(s),null);
+ }
+});

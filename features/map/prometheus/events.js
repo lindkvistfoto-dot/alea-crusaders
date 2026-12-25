@@ -182,10 +182,10 @@ const stamp=(fight,viewer)=>[viewer,fight.campaign_id,fight.id,fight.round_numbe
 // A round is a small, bounded stream. Late deliveries cannot replay the same
 // resolution. A pending decision may finish against exactly the same pair.
 export function observer(){
-  let epoch,seen,pending;
+  let epoch,seen,pending,waiting;
   return ({fight,actors,actions,viewer})=>{
     const key=stamp(fight,viewer),initial=epoch!==key;
-    if(initial){epoch=key;seen=new Set();pending=new Map();}
+    if(initial){epoch=key;seen=new Set();pending=new Map();waiting=new Map();}
     let cue=null;
     for(const row of actions){
       if(row?.combat_id!==fight.id||row.round_number!==fight.round_number||
@@ -197,10 +197,24 @@ export function observer(){
         if(!pending.has(row.id))pending.set(row.id,pair);
         continue;
       }
-      seen.add(r.resolution_id);
+      // The reaction and the final KP can arrive in separate board reads.
+      // Retry only this visible pair, during this turn. Never re-run a command.
+      const prior=waiting.get(r.resolution_id);
+      const consume=()=>{seen.add(r.resolution_id);waiting.delete(r.resolution_id);};
       if(initial||row.player_visible!==true||row.combatant_id!==fight.active_actor_id||
-         pending.has(row.id)&&pending.get(row.id)!==pair)continue;
+         pending.has(row.id)&&pending.get(row.id)!==pair||
+         prior&&(prior.pair!==pair||prior.id!==row.id||performance.now()>prior.until)){
+        consume();continue;
+      }
       const pairData=resolvedPair(row,actors,actions);
+      if(!pairData&&r.hit_resolved===true&&r.awaiting_parry===false&&
+         [row.combatant_id,row.target_combatant_id].every(id=>actors.some(a=>a.id===id&&visible(a)))&&
+         (r.parry_action_id&&!actions.some(a=>a.id===r.parry_action_id)||
+          Number.isFinite(r.damage?.kp_after)&&actors.find(a=>a.id===row.target_combatant_id)?.current_kp!==r.damage.kp_after)){
+        if(!prior)waiting.set(r.resolution_id,{pair,id:row.id,until:performance.now()+4000});
+        continue;
+      }
+      consume();
       if(pairData)cue={...pairData,row,viewer};
     }
     return cue;
