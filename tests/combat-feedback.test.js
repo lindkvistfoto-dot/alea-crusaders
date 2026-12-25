@@ -2,7 +2,7 @@ import {afterEach,expect,it,vi} from 'vitest';
 import {combatFeedback} from '../features/map/combat-feedback.js';
 import {installPlayerTurns} from '../features/map/adventure-player-turns.js';
 
-function setup(){
+function setup(options){
   const controls=[{inert:false},{inert:true}],turn={inert:false};
   const action={id:'a',status:'planned'},fight={status:'active',active_actor_id:'a',round_number:3};
   let node;
@@ -11,7 +11,7 @@ function setup(){
       setAttribute(){},append(a,b){this.firstChild=a;this.lastChild=b;},remove(){node=null;}
     })}};
   const live={actions:[action],panel,fight,owner:'gm'};
-  const feedback=combatFeedback(()=>live);
+  const feedback=combatFeedback(()=>live,options);
   const op=feedback.begin(action);
   return {feedback,op,live,action,controls,turn,text:()=>node?node.firstChild.textContent+' '+node.lastChild.textContent:''};
 }
@@ -147,4 +147,15 @@ it('backs off on a long player ticket and wakes immediately on a confirmed reply
   expect(v.sent()).toBe(1);
   v.turns.stop();
   await v.action;
+});
+
+it('keeps the input lock without giving away queued results',()=>{
+  const t=setup({independentDice:true});
+  t.op.roll({kind:'attack'},'success',7,11,null);
+  t.op.location('Höger arm');
+  t.op.damage({name_snapshot:'Målet'},5);
+  expect(t.text()).toBe('Handling pågår Inväntar bekräftelse');
+  expect(t.turn.inert).toBe(true);
+  t.op.finish();
+  expect(t.turn.inert).toBe(false);
 });

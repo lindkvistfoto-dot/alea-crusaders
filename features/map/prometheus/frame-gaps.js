@@ -26,6 +26,7 @@ export const stageNames=Object.freeze({
   camera2:'Kamera 2 · CPU',boardHtml:'Stridsvyns HTML',boardSync:'Synk av karta och 3D',boardEffects:'Karteffekter',
   boardArt:'Bilder och paneler',boardLayout:'Placering av karta och tärningar',target:'Målval',
   reach:'Räckviddsberäkning',road:'Visning av gångväg',sidebar:'Turordning',terrain:'Terräng',
+  diceSample:'Beräkna slag',diceDispatch:'Slag till RPC-start',diceDisplay:'Slag till lokal landning',
   cast:'Figurernas positioner',camera:'Kamera',draw:'Inlämning av 3D',projection:'Projektion och markörer'
 });
 

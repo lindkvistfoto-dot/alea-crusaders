@@ -725,13 +725,16 @@ export async function enterEmbeddedEncounter(){
         if(!rows.length)return;
         lastRound=round;
         const root=document.getElementById('combatBody');
-        playing=playDepartures(rows,root,active,row=>{
-          if(!fire.some(light=>light.id==='summon:'+row.id))return false;
-          const start=performance.now();
+        // The next snapshot can replace the SVG before the zoom has
+        // finished. Ignite every visible departing spirit on this frame.
+        const starts=new Map(),start=performance.now();
+        for(const row of rows){
+          if(row.state.summon_element!=='eld'||!fire.some(light=>light.id==='summon:'+row.id))continue;
+          starts.set(row.id,{start,q:row.q,r:row.r});
           window.aleaPrometheus?.flame(row.id,7,start,arrivalMs);
-          syncFire(root,fire,context.motion,new Map([[row.id,{start,q:row.q,r:row.r}]]));
-          return true;
-        }).catch(error=>console.warn('Kunde inte visa elementarens avslut',error));
+        }
+        if(starts.size)syncFire(root,fire,context.motion,starts);
+        playing=playDepartures(rows,root,active,row=>starts.has(row.id)).catch(error=>console.warn('Kunde inte visa elementarens avslut',error));
         return playing;
       }
     };
@@ -741,7 +744,7 @@ export async function enterEmbeddedEncounter(){
        activeCombat.campaign_id!==centralCampaignId||!combatCanManage())return null;
     return {fight:activeCombat,owner:supabaseSession?.user?.id,actions:combatActions,
       panel:document.getElementById('combatActionPanel')};
-  },{afterAttack:(...args)=>battle?.afterAttack(...args),
+  },{independentDice:true,afterAttack:(...args)=>battle?.afterAttack(...args),
     timing:(kind,ms)=>monitor.timing(kind,ms)}):null;
   if(feedback)window.aleaCombatFeedback=feedback;
   if(duel)window.aleaDuelFrame=true;
@@ -764,9 +767,12 @@ export async function enterEmbeddedEncounter(){
   // The spectator reuses the initiative canvas and never needs a second
   // physics world just because the board was resized or redrawn.
   if(responsive&&!context.gm)window.aleaRecordedDiceViewer=true;
-  let stopAttacks;
+  let stopAttacks,director;
   const display=liveDice(document.getElementById('combatDiceLayer'),reduced,
     cinema?(event,card)=>{
+      if(event?.data.stage==='result'&&Number.isFinite(event.queuedAt))
+        window.aleaPrometheus?.measurement?.stage?.('diceDisplay',event.queuedAt);
+      if(event?.local)return;
       cinema.shared(event,activeCombat,combatActions);
       if(event)presentRoll(window.aleaPrometheus,event.data.kind,event.data.stage,card);
     }:null,responsive?paintReplay:null);
@@ -1053,27 +1059,26 @@ export async function enterEmbeddedEncounter(){
         monitor.timing('queue',queue);
         monitor.timing('roll',rpcTime);
       }:null);
-    if(responsive)window.aleaAheadRoll=(description,rolls,style,previous)=>{
-      initiativeView.stop();
-      const {roller,target}=description;
-      const rows=new Map([roller,target].filter(Boolean).map(a=>[a.id,a]));
-      return castAhead(publish,description,rolls,event=>{
-        if(!context.active||!context.presented||document.hidden||activeCombat?.id!==context.id)return;
-        combatPositionDiceLayer();
-        display.show(event,rows,()=>style);
-      },reduced,previous);
-    };
+    if(responsive){
+      director=castAhead(publish,{
+        show(event,rows,style){
+          initiativeView.stop();
+          combatShowDiceHost();
+          combatPositionDiceLayer();
+          document.getElementById('combatDiceReadout')?.classList.remove('show');
+          return display.show(event,rows,style);
+        },
+        clear:display.clear
+      },()=>context.active&&context.presented&&!document.hidden&&(!activeCombat||activeCombat.id===context.id),
+        reduced,event=>cinema.shared(event,activeCombat,combatActions),
+        (key,start)=>window.aleaPrometheus?.measurement?.stage?.(key,start));
+      window.aleaAheadRoll=director;
+      document.addEventListener('visibilitychange',()=>{if(document.hidden)director.clear();});
+      window.addEventListener('pagehide',director.clear);
+    }
     window.aleaShareCombatRoll=(description,stage,...args)=>{
       const result=publish(description,stage,...args);
-      if(responsive&&context.active&&description.roller?.visible_to_players===true&&
-         description.target?.visible_to_players!==false){
-        if(stage==='outcome'){
-          const {roller,target,kind,confirmation=false}=description;
-          const rows=new Map([roller,target].filter(Boolean).map(a=>[a.id,a]));
-          display.show({actor:roller.id,target:target?.id||null,
-            data:{kind,stage,confirmation,outcome:args[1]}},rows,combatDicePresentation);
-        }
-      }
+      if(stage==='outcome')director?.outcome(args[2],args[1]);
       return result;
     };
   }else{
@@ -1325,6 +1330,8 @@ export async function enterEmbeddedEncounter(){
           const d=event.data,actor=roster.get(event.actor),target=roster.get(event.target);
           if(['melee','ranged'].includes(d.kind)){
             // Failure in a cosmetic effect must never swallow the public die.
+            if(responsive&&d.stage==='result'&&!d.confirmation)
+              cinema.shared({actor:event.actor,target:event.target,data:{kind:'attack',stage:'rolling'}},activeCombat,combatActions);
             try{attacks.accept(actor,target,d,responsive);}
             catch{attacks.clear();}
             painted=dice.show({...event,data:{...d,kind:'attack'}},roster,combatDicePresentation);
@@ -1707,7 +1714,7 @@ export async function enterEmbeddedEncounter(){
     if(holdSidebar&&(round===skippedSidebarRound||document.hidden))return;
     const entries=initiativeEntries(activeCombat,combatants,combatLogRows,context.gm);
     if(!entries.length)return;
-    if(responsive&&!context.gm&&!combatDiceBusy)dice.clear();
+    if(responsive&&!combatDiceBusy){if(director)director.clear();else dice.clear();}
     if(!initiativeView.play(activeCombat,entries)){
       if(holdSidebar&&!combatDiceBusy){skippedSidebarRound=round;refreshSidebar(round);}
       return;
@@ -1831,7 +1838,7 @@ export async function enterEmbeddedEncounter(){
     resize.observe(document.getElementById('combatBody'));
     window.addEventListener('pagehide',()=>resize.disconnect(),{once:true});
   }
-  const suspend=()=>{stopAttacks?.();cinema?.shared(null);releaseTerrain();initiativeView.stop();visuals.clear();pendingEarth=null;earth=null;edgeRequest++;arrivals=trackArrivals();syncFire(null,[]);stopHealth();turns.stop();readyForLive=false;stream?.stop();clearTimeout(refreshTimer);refreshTimer=null;travel.clear();dice.clear();combatStopPlayerSync();combatHideInitiativeLegend();combatClearDiceTag();combatFadeInitiativeDice();document.getElementById('combatPage').classList.add('hidden');};
+  const suspend=()=>{director?.clear();stopAttacks?.();cinema?.shared(null);releaseTerrain();initiativeView.stop();visuals.clear();pendingEarth=null;earth=null;edgeRequest++;arrivals=trackArrivals();syncFire(null,[]);stopHealth();turns.stop();readyForLive=false;stream?.stop();clearTimeout(refreshTimer);refreshTimer=null;travel.clear();dice.clear();combatStopPlayerSync();combatHideInitiativeLegend();combatClearDiceTag();combatFadeInitiativeDice();document.getElementById('combatPage').classList.add('hidden');};
   async function readRestartedResources(fight){
     if(fight.settings?.kandra_retry!==true || typeof chars==='undefined')return;
     const ids=new Set(combatants.filter(a=>a.source_type==='character').map(a=>a.source_id));

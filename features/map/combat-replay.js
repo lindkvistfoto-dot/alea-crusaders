@@ -53,25 +53,50 @@ function windup(event,duration){
   return {...event,flight:{duration,faces:event.data.faces},
     data:{...event.data,stage:'rolling',faces:[],outcome:null}};
 }
-const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
-
-// Await dispatch only, never the network response or a player's animation.
-export async function castAhead(publish,description,rolls,show,reduced,previous=null){
-  const {roller,target,kind,confirmation=false}=description;
-  const event={actor:roller.id,target:target?.id||null,
-    data:{kind,stage:'result',confirmation,faces:rolls.map(r=>[r.sides,r.value])}};
-  const sent=await new Promise(resolve=>publish(description,'result',rolls,null,null,resolve));
-  const lead=sent?headStart:0;
-  const deadline=performance.now()+flightMs+lead;
-  const delay=Math.max(lead,previous==null?0:readMs-(performance.now()-previous));
-  if(delay>0)await wait(delay);
-  const duration=reduced()?0:Math.max(0,deadline-performance.now());
-  if(duration>100){
-    show(windup(event,duration));
-    const remaining=deadline-performance.now();
-    if(remaining>0)await wait(remaining);
+// The same ordered presentation clock runs on both sides. A dispatch
+// callback may arrive after a network error, a tab switch or an encounter
+// change. Never show a second roll, and never retry a sampled face here.
+export function castAhead(publish,view,active,reduced,prepare=()=>{},measure=()=>{}){
+  const rows=new Map(),casts=new WeakMap();
+  let generation=0,lastPublic;
+  const sequence=rollSequence(view,()=>rows,active,()=>performance.now(),()=>reduced()?0:flightMs);
+  function roll(description,rolls,style){
+    const {roller,target,kind,confirmation=false}=description;
+    const local=description.localOnly||roller.visible_to_players===false||target?.visible_to_players===false;
+    const event={actor:roller.id,target:target?.id||null,local,note:{},queuedAt:performance.now(),
+      data:{kind,stage:'result',confirmation,faces:rolls.map(r=>[r.sides,r.value])}};
+    const state={event,generation,style,started:false,after:[]};
+    casts.set(rolls,state);
+    function start(sent){
+      if(state.started||generation!==state.generation)return;
+      state.started=true;
+      if(sent)measure('diceDispatch',event.queuedAt);
+      if(!active())return;
+      rows.set(roller.id,roller);
+      if(target)rows.set(target.id,target);
+      if(sent&&!confirmation&&kind==='attack')prepare({actor:event.actor,target:event.target,data:{kind,stage:'rolling'}});
+      sequence.show(event,rows,()=>style,sent?headStart:0);
+      for(const next of state.after)next(false);
+      state.after.length=0;
+    }
+    if(local){
+      if(lastPublic&&!lastPublic.started)lastPublic.after.push(start);
+      else queueMicrotask(()=>start(false));
+    }else{
+      lastPublic=state;
+      publish(description,'result',rolls,null,null,start);
+    }
   }
-  show({...event,landed:true});
+  roll.detail=(rolls,text)=>{const state=casts.get(rolls);if(state)state.event.note.text=text;};
+  roll.outcome=(rolls,outcome)=>{
+    const state=casts.get(rolls);
+    if(!state||generation!==state.generation)return;
+    const {event,style}=state;
+    event.data.outcome=outcome;
+    if(state.started)sequence.show({...event,data:{...event.data,stage:'outcome'}},rows,()=>style);
+  };
+  roll.clear=()=>{generation++;lastPublic=null;rows.clear();sequence.clear();};
+  return roll;
 }
 
 // Separate the presentation clock from the reader. A burst can contain
@@ -88,24 +113,27 @@ export function rollSequence(view,roster,active,now=()=>performance.now(),flight
     timer=null;
     if(!active()){clear();return;}
     while(pending.length){
-      const wait=until-now();
+      const wait=Math.max(until,pending[0].start)-now();
       if(wait>0){timer=setTimeout(drain,wait);return;}
       const item=pending.shift(),{event,present}=item;
       const rows=roster();
       if(!allowed(event,rows))continue;
       if(flight&&event.data.stage==='result'&&!event.landed&&!(rolling&&sameRoll(rolling,event))){
         event.landed=true;
-        const duration=Math.max(0,item.deadline-now());
+        // Transit can consume a flight. Waiting behind another fresh
+        // card must not turn a whole burst into static numbers.
+        const duration=Math.max(item.minimum,item.deadline-now());
         if(duration>100&&view.show(windup(event,duration),rows,present)){
-          pending.unshift(item);until=item.deadline;continue;
+          pending.unshift(item);until=now()+duration;continue;
         }
       }
+      if(event.data.stage==='result'&&event.note?.text)event.localDetail=event.note.text;
       rolling=event.data.stage==='rolling'?event:null;
       if(!view.show(event,rows,present))continue;
       if(event.data.stage==='result')until=now()+(flight?readMs:pending.length>3?270:510);
     }
   }
-  function show(event,rows,present){
+  function show(event,rows,present,lead=0){
     if(!active()||!allowed(event,rows))return false;
     const tail=pending.at(-1)?.event;
     if(event.data.stage==='outcome'){
@@ -122,8 +150,10 @@ export function rollSequence(view,roster,active,now=()=>performance.now(),flight
       const winding=pending.findIndex(p=>p.event.data.stage==='rolling');
       pending.splice(Math.max(0,winding),1);
     }
-    pending.push({event:{...event,data:{...event.data}},present,
-      deadline:now()+(flight&&event.data.stage==='result'?flight(event):0)});
+    const start=now()+lead;
+    const duration=flight&&event.data.stage==='result'?flight(event):0;
+    pending.push({event:{...event,data:{...event.data}},present,start,
+      minimum:pending.length||until>start?Math.min(420,duration):0,deadline:start+duration});
     if(timer==null)drain();
     return true;
   }

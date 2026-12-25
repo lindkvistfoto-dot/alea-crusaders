@@ -48,10 +48,10 @@ it('zooms to visible tokens in order and restores the original view even on inte
  await expect(run(()=>true,()=>{throw Error('interrupted')})).rejects.toThrow('interrupted');
  expect(view).toBe(original);
 });
-it('waits once for departures before the new initiative, including double clicks',async()=>{
+it.each([false,true])('protects against double clicks during departure, independent playback %s',async ahead=>{
  const events=[],hero={id:'a'},gate=Promise.withResolvers();
  const env={
-  window:{},activeCombat:{id:'fight',active_actor_id:'a',round_number:2,status:'active'},
+  window:{},aleaAheadRoll:ahead,activeCombat:{id:'fight',active_actor_id:'a',round_number:2,status:'active'},
   combatants:[hero],centralCampaignId:'campaign',combatMovementPlan:null,
   aleaElementals:{depart:async round=>{events.push('exit '+round);await gate.promise;}},
   combatActiveActor:()=>hero,combatCanEndTurn:()=>true,combatCloseRowActionMenu(){},
@@ -64,7 +64,8 @@ it('waits once for departures before the new initiative, including double clicks
  const first=env.endCombatTurn(null,'a');
  await env.endCombatTurn(null,'a');
  await new Promise(resolve=>setTimeout(resolve,0));
- expect(events).toEqual(['combat_log','exit 2']);
+ if(ahead)expect(events).toEqual(['combat_log','exit 2','combatants','combat_instances','initiative']);
+ else expect(events).toEqual(['combat_log','exit 2']);
  gate.resolve();await first;
  expect(events).toEqual(['combat_log','exit 2','combatants','combat_instances','initiative']);
 });

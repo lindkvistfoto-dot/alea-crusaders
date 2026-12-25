@@ -242,7 +242,15 @@ export function showReport(panel,report,stats){
     card.append(table([['Omritning',report.board]]));
     card.append(note('Tiden för att bygga och ersätta stridsvyn mäts separat från 3D-bilderna.'));
   }
-  const stages=Object.entries(report.stages||{}).map(([key,v])=>[stageNames[key],v]);
+  const rowsFor=dice=>Object.entries(report.stages||{}).filter(([key])=>key.startsWith('dice')===dice)
+    .map(([key,v])=>[stageNames[key],v]);
+  const stages=rowsFor(false),rolls=rowsFor(true);
+  if(rolls.length){
+    const detail=el('details');
+    detail.append(el('summary','Tärningar · lokal tid','cursor:pointer;'+gold),table(rolls),
+      el('p','RPC-start inkluderar kötid. Landning inkluderar väntan på tidigare tärningar. Tiderna överlappar.'));
+    panel.append(detail);
+  }
   if(stages.length){
     const detail=el('details','');
     detail.append(el('summary','Arbete på huvudtråden','cursor:pointer;'+gold),table(stages),

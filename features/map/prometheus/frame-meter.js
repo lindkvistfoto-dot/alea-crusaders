@@ -262,7 +262,7 @@ export function frameMeter(){
     stage(key,start,end=performance.now()){
       if(!active||typeof key!=='string'||!Object.hasOwn(stageNames,key)||!Number.isFinite(start)||!Number.isFinite(end)||start>end)return;
       (stages[key]??=series(SCENE_LIMIT)).add(end-start);
-      log.gaps.stage(key,start,end);
+      if(!key.startsWith('dice'))log.gaps.stage(key,start,end);
     },
     sceneQueue(ms,approximate=false){
       if(!active||!Number.isFinite(ms)||ms<0)return;
