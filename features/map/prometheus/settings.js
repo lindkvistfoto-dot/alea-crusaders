@@ -196,7 +196,10 @@ export function figureSettings(toolbar,apply,getEngine){
   updateTest();
   test.title='Öppna ett isolerat 3D-prov i en ny flik';
   test.target='_blank';test.rel='noopener noreferrer';
-  group.append(test);
+  const dice=document.createElement('a');
+  dice.className='btn';dice.textContent='Testa tärningar';
+  dice.href='/dev-tests/dice-117/';dice.target='_blank';dice.rel='noopener noreferrer';
+  group.append(test,dice);
   const help=document.createElement('button');
   help.type='button';help.className='btn';help.textContent='Styrning';
   const hints=document.createElement('span');
