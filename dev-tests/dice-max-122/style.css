@@ -1,0 +1,112 @@
+@font-face {
+  font-family:Arcane;
+  src:url('../../features/combat/fonts/cormorant-garamond-bold.woff') format('woff');
+  font-weight:700;font-display:swap
+}
+:root {
+  color-scheme:dark;font:16px/1.35 system-ui,sans-serif;
+  --display:Arcane,Georgia,serif;--ivory:#fff1cf;--gold:#e7bf7b;
+  --grain:url("data:image/svg+xml,%3Csvg viewBox='0 0 170 170' xmlns='http://www.w3.org/2000/svg' width='170' height='170'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Cpath fill='%23fff' filter='url(%23n)' d='M0 0h170v170H0z'/%3E%3C/svg%3E");
+  background:#080c0e;color:var(--ivory)
+}
+* {box-sizing:border-box}
+[hidden] {display:none!important}
+h1,h2,p {margin:0}
+body {
+  --sky:#16352f;--light:#328a70;--pos-y:0%;
+  display:grid;place-items:center;min-height:100svh;margin:0;
+  background:radial-gradient(ellipse at 29% 42%,var(--sky),#0b1214 70%,#06090b);
+}
+body[data-stone=ruby] {--sky:#381920;--light:#bc4049;--pos-y:50%}
+body[data-stone=sapphire] {--sky:#142944;--light:#3872c3;--pos-y:100%}
+body::before {content:"";position:fixed;inset:0;pointer-events:none;background:var(--grain);opacity:.11;mix-blend-mode:screen}
+main {position:relative;width:min(94vw,1160px,max(880px,138svh));padding:clamp(10px,2.4vh,36px) 0}
+header,.heading,.row,#throw {display:flex;align-items:center}
+header {gap:15px}
+.label,.edition {font:600 .68rem/1.5 system-ui,sans-serif;text-transform:uppercase;letter-spacing:.24em;color:var(--gold)}
+h1 {font:700 clamp(32px,5vh,46px)/1 var(--display)}
+header img {filter:drop-shadow(0 1px 5px #cb8e4a55)}
+.rule {height:1px;flex:auto;background:linear-gradient(90deg,transparent,#9e7d4a9e 12%,#9e7d4a9e);margin-inline:8px;position:relative}
+.rule::after {content:"";width:6px;height:6px;border:1px solid #d5ab69;background:#292119;position:absolute;right:0;top:-4px;transform:rotate(45deg)}
+.edition {font:700 19px/1 var(--display);letter-spacing:.2em}
+.exhibit {display:grid;grid-template-columns:59% 41%;align-items:center;margin:10px auto 22px}
+.field {position:relative;display:grid;place-items:center;isolation:isolate;height:clamp(415px,61svh,694px);container-type:size}
+.field::before {content:"";position:absolute;inset:0;background:radial-gradient(ellipse closest-side,var(--light),transparent);opacity:.48;z-index:-1}
+.halo {position:absolute;width:min(100cqw,97cqh);aspect-ratio:1;top:0;background:url('../../features/character/assets/alea-arcane-sigil.svg') center/contain no-repeat;opacity:.38;filter:drop-shadow(0 0 15px #e1b06b4d)}
+#stage {position:absolute;top:48.5%;left:50%;transform:translate(-50%,-50%);width:min(77cqw,74cqh);aspect-ratio:1;filter:drop-shadow(1px 18px 13px #000b)}
+#stage.pair {width:min(97cqw,94cqh)}
+#stage canvas,#stage img {position:absolute;inset:0;width:100%;height:100%;display:block}
+#stage canvas {cursor:grab;touch-action:pinch-zoom}
+#stage canvas:active {cursor:grabbing}
+#stage:not(.live) canvas,#stage.live img {visibility:hidden}
+#status {position:absolute;bottom:0;font:500 .78rem system-ui;letter-spacing:.045em;color:#e5ded2c9;pointer-events:none}
+section {padding:0 10%;border-left:1px solid #dcb27140}
+.heading {gap:1.2rem;margin-bottom:clamp(16px,3.8vh,44px)}
+h2 {font:700 clamp(64px,9vh,104px)/.95 var(--display);text-shadow:0 4px 14px #0007}
+#shape,#offline {color:#e4d7be;font:700 1.25rem/1.2 var(--display)}
+button,input {color:inherit;cursor:pointer;background:transparent;font:700 1.18rem/1 var(--display);border:0}
+button {border-radius:5px}
+button:focus-visible,input:focus-visible {outline:2px solid #ffe4a0;outline-offset:3px}
+button:hover {background:#fff1c90d}
+button[aria-pressed=true] {border-color:#e4b26d;background:linear-gradient(#e9b5691f,#82502c29);box-shadow:inset 0 0 16px #f4ad5414,0 0 9px #deb05c12;color:#ffe4a9}
+#gems {display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+#gems button {display:grid;place-items:center;gap:8px;min-height:82px;padding:12px 0;border:1px solid #b0915b50;font-size:1.1rem}
+#gems button[aria-pressed=true] {border-color:#e9be78}
+#gems i {width:23px;aspect-ratio:1;transform:rotate(45deg);border:1px solid #e6bc7e;box-shadow:0 0 10px var(--shine);background:linear-gradient(45deg,#0004,transparent 60%,#fffa),conic-gradient(from 0deg,var(--tone) 12%,#fff5 13% 24%,var(--tone) 25% 44%,#0007 45% 65%,var(--shine) 66% 87%,var(--tone) 88%),var(--shine)}
+[data-gem=emerald] {--tone:#117950;--shine:#28edaf60}
+[data-gem=ruby] {--tone:#bf1735;--shine:#ff15366b}
+[data-gem=sapphire] {--tone:#1059c7;--shine:#356fff73}
+.row {justify-content:space-between;margin:clamp(16px,3.6vh,36px) 0 10px;min-height:20px}
+#pair {font:700 1.2rem/1 var(--display);letter-spacing:.075em}
+#values {display:grid;grid-template-columns:56px 1fr 56px;background:#0004;border:1px solid #a68c645c;border-radius:6px}
+#values button {font:400 1.55rem system-ui;color:var(--gold)}
+input {width:100%;min-width:0;height:52px;font-size:2rem;text-align:center;appearance:textfield;cursor:text}
+input::-webkit-inner-spin-button,input::-webkit-outer-spin-button {-webkit-appearance:none;margin:0}
+#throw {width:100%;justify-content:center;gap:12px;font-size:1.48rem;background:linear-gradient(165deg,#ffe4aa,#d6a461 86%);border:1px solid #ffe4a0;box-shadow:inset 0 0 0 3px #be8d45,0 6px 18px #0003;color:#271a0e;min-height:56px;margin-top:16px}
+#throw:hover {filter:brightness(1.11)}
+#offline {margin:1.5rem 0 0;line-height:1.45}
+#tray {display:grid;grid-template-columns:repeat(8,1fr);gap:clamp(5px,1vw,12px);border-top:1px solid #b78e4f60;padding-top:20px}
+#tray button {display:grid;place-items:center;gap:6px;border:1px solid #b0915b45;padding:7px 0 10px;color:#eddfc7;font-size:1.36rem}
+#tray button[aria-pressed=true] {border-color:#e3ba76;color:#ffe4a9}
+#tray i {display:block;width:min(81%,10.5svh);aspect-ratio:1;background:url('./stills/thumbs.webp') var(--pos) var(--pos-y)/800% 300% no-repeat;filter:drop-shadow(0 4px 4px #0008)}
+@media(max-width:900px){
+  .exhibit {grid-template-columns:55% 45%}
+  section {padding:0 6%}
+}
+@media(max-width:710px) {
+  main {width:min(92vw,485px);padding:14px 0}
+  header {gap:8px}
+  header img {width:48px;height:48px}
+  header .label {font-size:9px}
+  h1 {font-size:29px}
+  .edition {font-size:15px}
+  .exhibit {display:block;margin:4px 0 16px}
+  .field {height:clamp(236px,38svh,440px)}
+  .halo {width:min(98cqw,92cqh)}
+  #stage {top:46%;width:min(83cqw,74cqh)}
+  #stage.pair {width:min(100cqw,96cqh)}
+  #status {font-size:.72rem}
+  section {display:grid;grid-template-columns:28% auto;gap:14px 8px;align-items:center;padding:0;border:0;margin-top:12px}
+  .heading {margin:0;display:block}
+  #shape {display:block;font-size:.95rem;line-height:1.04}
+  h2 {font-size:37px}
+  #gems {gap:4px}
+  #gems button {font-size:1rem;padding:9px 0 5px;min-height:62px;gap:5px}
+  #gems i {width:18px}
+  #controls,#offline {grid-column:1/-1}
+  #offline {font-size:1.05rem;margin:0}
+  #controls {display:grid;grid-template-columns:1fr 1fr;gap:4px 8px}
+  .row {grid-column:1/-1;margin:0}
+  #values {grid-template-columns:38px 1fr 38px}
+  #throw {margin:0;min-height:48px;font-size:1.23rem;gap:6px}
+  input {height:46px;font-size:1.6rem}
+  #tray {grid-template-columns:repeat(4,1fr);padding-top:12px;gap:5px}
+  #tray button {gap:2px;padding:4px 0;font-size:1.1rem}
+  #tray i {width:min(82%,7svh)}
+}
+@media(min-width:711px) and (max-height:730px){
+  .field {height:clamp(356px,60svh,430px)}
+  main {padding:10px 0}
+  #tray {padding-top:10px}
+  .exhibit {margin:4px auto 16px}
+}
