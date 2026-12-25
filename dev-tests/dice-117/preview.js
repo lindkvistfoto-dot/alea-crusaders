@@ -13,7 +13,8 @@ const set=[
 ].map(([sides,value,color])=>({sides,value,color}));
 let dice,selected,frame,openingRound=false,palette='mix';
 
-function fail(){
+function fail(error){
+  console.error("Tärningsbordet",error);
   cancelAnimationFrame(frame);
   surface.style.visibility='hidden';
   for(const button of document.querySelectorAll('button,select'))button.disabled=true;
@@ -37,7 +38,7 @@ function play(duration,draw,done){
       draw(elapsed);
       if(elapsed<duration)frame=requestAnimationFrame(paint);
       else done();
-    }catch{fail()}
+    }catch(error){fail(error)}
   }
   paint(start);
 }
@@ -108,7 +109,7 @@ function display(animate=false){
   try{
     dice.attach(shapes,entries,width,height);
     play(animate ? .78 : 0,t=>dice.preview(animate?t:.78),describe);
-  }catch{fail()}
+  }catch(error){fail(error)}
 }
 
 // Local display fixtures only. Use the same assignment of colours and ranks as the board.
@@ -140,7 +141,7 @@ function initiative(){
     play(3.75,t=>paint(t),()=>{
       result.textContent='Turordning. '+entries.sort((a,b)=>a.rank-b.rank).map(a=>a.name+' '+a.total).join(', ');
     });
-  }catch{fail()}
+  }catch(error){fail(error)}
 }
 const observer=new ResizeObserver(()=>display());
 function start(renderer){
@@ -171,7 +172,14 @@ window.addEventListener('pagehide',event=>{
   if(!event.persisted){observer.disconnect();dispose()}
 });
 prepareArt();
-makePixiDice().then(renderer=>{
+makePixiDice().catch(async error=>{
+  console.warn('PixiJS 3D kunde inte starta',error);
+  const {referenceDice}=await import('./reference.js');
+  const label=document.querySelector('.version');
+  label.textContent='Reservvisning · CPU · DEV 117';
+  label.title=String(error?.message||'WebGL 2 saknas');
+  return referenceDice();
+}).then(renderer=>{
   for(const button of palettes.querySelectorAll('button'))button.disabled=false;
   start(renderer);
 }).catch(fail);

@@ -133,9 +133,10 @@ const enamelBit={
 const hues=new Map([
   ['#0b3522',0x116c49],['#641b1d',0x982334],['#102e52',0x1d518d],['#d8bd82',0xe8c996]
 ]);
+export const stoneTint=base=>hues.get(base)??0xe8c996;
 export function polished(texture,base){
   return new Material3D({
-    baseColor:hues.get(base)??0xe8c996,baseColorTexture:texture,
+    baseColor:stoneTint(base),baseColorTexture:texture,
     roughness:.39,metallic:0,alphaMode:'blend',extraBits:[enamelBit]
   });
 }
