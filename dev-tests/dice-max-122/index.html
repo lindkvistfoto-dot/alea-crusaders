@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="sv">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#091512">
+  <title>Tärningsvalvet · MAX · ALEA Crusaders</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body data-stone="emerald">
+  <main>
+    <header>
+      <img src="../../features/character/assets/alea-arcane-sigil.svg" width="64" height="64" alt="">
+      <div><p class="label">Alea Crusaders</p><h1>Tärningsvalvet</h1></div>
+      <span class="rule"></span><span class="edition">MAX</span>
+    </header>
+    <div class="exhibit">
+      <div class="field">
+        <div class="halo"></div>
+        <div id="stage" role="img" aria-label="Tärning"><img id="still" alt=""></div>
+        <p id="status" role="status">Förbereder 3D …</p>
+      </div>
+      <section>
+        <div class="heading"><h2 id="die"></h2><span id="shape"></span></div>
+        <div id="gems" role="group" aria-label="Välj ädelsten">
+          <button data-gem="emerald"><i></i>Smaragd</button>
+          <button data-gem="ruby"><i></i>Rubin</button>
+          <button data-gem="sapphire"><i></i>Safir</button>
+        </div>
+        <div id="controls" hidden>
+          <div class="row"><label for="number" class="label">Utfall</label><output id="pair" for="number"></output></div>
+          <form id="values">
+            <button type="button" id="prev" aria-label="Föregående utfall">−</button>
+            <input id="number" aria-label="Utfall" inputmode="numeric" type="number" min="1" step="1" required>
+            <button type="button" id="next" aria-label="Nästa utfall">+</button>
+          </form>
+          <button id="throw" type="button">
+            <svg width="26" height="26" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round"><path d="M12 1 22 7v10l-10 6L2 17V7ZM2 7l5 8h10l5-8M12 1 7 15l5 8 5-8ZM2 17l5-2m10 0 5 2M2 7l10-6 10 6H2"/></svg>
+            <span>Provkasta</span>
+          </button>
+        </div>
+        <p id="offline" hidden>Visar närbilder av MAX-serien. Välj tärning och sten. För att vrida och provkasta behövs WebGL 2.</p>
+      </section>
+    </div>
+    <nav id="tray" aria-label="Välj tärning"></nav>
+  </main>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
