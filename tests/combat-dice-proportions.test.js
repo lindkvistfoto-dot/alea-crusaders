@@ -42,12 +42,13 @@ describe('Combat DiceBox presentation',()=>{
   expect(block).toMatch(/await nextFrame\(\);\s*b\.resizeWorld\?\.\(\);\s*await nextFrame\(\);\s*return b\.roll\(notation/);
   expect(block).toContain('return b.roll(notation,{newStartPoint:true})');
  });
- it('refreshes affected module and CSS cache paths without altering the dice tray',()=>{
+ it('keeps inn and combat DiceBox separate from the MAX tray',()=>{
   const version=JSON.parse(source('package.json')).version;
   expect(main).toMatch(/features\/dice\/dice3d\.js\?v=[^"']+/);
   expect(html).toMatch(/src\/styles\/app\.css\?v=[^"']+/);
   expect(html).toContain('src/main.js?v='+version);
-  expect(dice3d).toContain('scale:7.2,');
+  expect(dice3d).not.toContain('#dice3dHost');
+  expect(dice3d).not.toContain('import DiceBox from');
   expect(dice3d).toContain('scale:5.6,');
  });
 });
