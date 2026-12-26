@@ -80,3 +80,10 @@ adapted for small static previews. T3 shares the T6 mesh, as in the bowl.
 Project: https://github.com/3d-dice/dice-box
 Default theme author: Frank Ali. Copyright (c) 2021 3Ddice.
 License: [MIT](https://opensource.org/license/mit), distributed with DiceBox.
+
+### Ammo.js (Bullet Physics)
+
+The MAX tray loads the matching ammo.wasm.js and ammo.wasm.wasm builds
+from three 0.143.0 (examples/js/libs). The graphics engine remains PixiJS.
+Ammo.js and Bullet are distributed under the zlib license.
+https://github.com/kripken/ammo.js/blob/main/LICENSE
