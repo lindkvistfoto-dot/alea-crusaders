@@ -46,6 +46,10 @@ const developmentProject='https://wkiuyklzzroavclnsxna.supabase.co';
 export function isGeneralprov110(campaign,mapId){
   return campaign===generalprovCampaign&&mapId===generalprovMap;
 }
+export function bystridFoundation(map,campaign,project){
+  if(project===developmentProject&&(map?.id===bystridPlaytestMap||isGeneralprov110(campaign,map?.id)))
+    return {width:map.width,height:map.height};
+}
 export function canResetBystridTest(v,project){
   const testBoard=v?.map?.id===bystridPlaytestMap||isGeneralprov110(v?.campaign,v?.map?.id);
   return project===developmentProject && testBoard &&

@@ -1,7 +1,7 @@
 import {measurementButton} from './prometheus/measurement-ui.js';
 import {rollSequence,paintReplay,attackReplay,castAhead} from './combat-replay.js';
 import {currentHexLevel,setHexLevel} from './hex-presentation.js';
-import {isGeneralprov110} from './adventure-battle-setup.js';
+import {bystridFoundation,isGeneralprov110} from './adventure-battle-setup.js';
 import {createRoomSource} from './prometheus/room-source.js';
 import {placeTheme} from './prometheus/second-place.js';
 import {kitsForActor} from './prometheus/events.js';
@@ -433,6 +433,7 @@ window.aleaAdventureEncounterContext=child=>{
         return view.objects?.menuObject(point);
     },
     get separateBattle(){return Boolean(view.separateBoard);},
+    get gaia(){return bystridFoundation(battleMap(),view.campaign,window.ALEA_SUPABASE_CONFIG?.url);},
     get cameraMaxDefault(){return isGeneralprov110(view.campaign,battleMap()?.id);},
     get mapEnvironment(){return view.separateBoard?undefined:view.config?.environment;},
     acquireRoom:view.separateBoard?undefined:view.roomDisplay?.acquire,
@@ -1907,6 +1908,7 @@ export async function enterEmbeddedEncounter(){
     if(!page.classList.contains('hidden'))context.height(Math.ceil(page.getBoundingClientRect().height));
   };
   if(!context.camera){
+    document.getElementById('combatBody').gaia=context.gaia;
     window.aleaAdventureTacticalReadability=adventureTacticalReadability(context);
     const resize=new ResizeObserver(layout);
     resize.observe(document.getElementById('combatBody'));
