@@ -7,7 +7,7 @@ import {areaPoints,validPolygon} from '../polygon-edit-geometry.js';
 // Keep the original SVG layer in the same transformed plane as the raster.
 // Clip the sibling GPU canvas using only the player's discovered polygons.
 export function roomSurface(v,viewport){
-  const ground=sharedGround(viewport,true),art=explorationArt();
+  const ground=sharedGround(viewport,true,v.gaia),art=explorationArt();
   const doc=viewport.ownerDocument;
   const holder=doc.createElement('div');
   holder.setAttribute('aria-hidden','true');holder.setAttribute('data-room-overlay','');
@@ -24,7 +24,7 @@ export function roomSurface(v,viewport){
     const changed=!last||['cw','ch','cx','cy','tx','tz','k','mid','D','s','F','ortho','r'].some(k=>last[k]!==cam[k]);
     if(changed){
       const values=groundMatrix(cam),matrix='matrix3d('+values.join(',')+')';
-      if(previous!==matrix)ground(matrix,values);
+      if(previous!==matrix||v.gaia)ground(matrix,values,cam);
       previous=matrix;
     }
     const records=v.gm?[]:areas.filter(a=>a.status==='explored'&&a.player_visible!==false&&

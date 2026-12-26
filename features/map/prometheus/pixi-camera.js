@@ -1,3 +1,4 @@
+import {foundation} from './gaia.js';
 import {applyMask} from './scene-mask.js';
 import {outputSize} from './scene-output.js';
 // The same camera projects Pixi vertices and the live, visibility-filtered
@@ -144,6 +145,8 @@ export function perspectiveLayer(map,canvas,projectGround){
   change(map,'overflow','visible');
   change(map,'transform','none');
   holder.append(canvas);map.after(holder);
+  const gaia=!projectGround&&map.closest?.('#combatBody')?.gaia;
+  const base=gaia?foundation(parent,map,gaia):null;
   let current,previousMask,previousRevision;
   function place(cam){
     const last=current;
@@ -158,7 +161,7 @@ export function perspectiveLayer(map,canvas,projectGround){
       (cam.ortho?last.groundK===cam.groundK&&(!cam.groundK||last.k===cam.k):
         last.F===cam.F&&last.k===cam.k&&last.D===cam.D&&last.mid===cam.mid);
     if(stable&&mask===previousMask&&revision===previousRevision&&
-       (!mask||last.k===cam.k&&last.cx===cam.cx&&last.cy===cam.cy&&last.r===cam.r))return;
+       (!(mask||base||projectGround?.gaia)||last.k===cam.k&&last.cx===cam.cx&&last.cy===cam.cy&&last.r===cam.r))return;
     previousMask=mask;
     previousRevision=revision;
     const matrixValues=groundMatrix(cam),matrix='matrix3d('+matrixValues.join(',')+')';
@@ -177,7 +180,8 @@ export function perspectiveLayer(map,canvas,projectGround){
       'radial-gradient(ellipse at 76% 32%,#a6754e55,transparent 58%),linear-gradient(#111c2c,#263445 43%,#1d2835df 58%,#0f18227a)':
       cam.near?'radial-gradient(ellipse,#09182a00 46%,#08132170)':'none';
     map.style.transform=matrix;
-    projectGround?.(matrix,matrixValues);
+    base?.place(cam);
+    projectGround?.(matrix,matrixValues,cam);
     applyMask(holder,mask,cam);
     // Classic controls use 'fight' for free navigation, regardless of tilt.
     map.prometheusProjection={mode:cam.near?(cam.face?'portrait':'duel'):'fight',camera:cam.mode,point:(x,y,ratio=1)=>{
@@ -190,6 +194,7 @@ export function perspectiveLayer(map,canvas,projectGround){
   function remove(keepGround=false){
     if(!keepGround)projectGround?.(null);
     delete map.prometheusProjection;
+    base?.remove();
     holder.remove();
     for(const undo of restore.reverse())undo();
   }

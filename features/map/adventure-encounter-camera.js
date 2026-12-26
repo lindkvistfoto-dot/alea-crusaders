@@ -15,7 +15,7 @@ export function connectEncounterCamera(context) {
   const shell=document.getElementById('combatBody');
   const projection=()=>shell.querySelector('.combat-map-svg')?.prometheusProjection;
   if(context.livingHex){
-    shell.prometheusGround=sharedGround(viewport);
+    shell.prometheusGround=sharedGround(viewport,false,context.gaia);
     const clearGround=()=>shell.prometheusGround(null);
     context.attach?.({clearGround});
     window.addEventListener('pagehide',clearGround);

@@ -2,7 +2,7 @@ import {explorationPicking} from './prometheus/desktop-picking.js';
 import {roomDisplay} from './prometheus/room-display.js';
 import {throughWalls} from './wall-passages.js';
 import './icarus.js';
-import {withSceneFootprints,battleDraftRows,toBattleDraft,battleStartBlock,createBattleMapPicker,canResetBystridTest,freshTestEnemies} from './adventure-battle-setup.js';
+import {bystridFoundation,withSceneFootprints,battleDraftRows,toBattleDraft,battleStartBlock,createBattleMapPicker,canResetBystridTest,freshTestEnemies} from './adventure-battle-setup.js';
 import {createCampaignFigureSources} from './campaign-figure-sources.js';
 import {figureMenu,currentEncounter,startEncounter,startPreparedEncounter,separateEncounterBoard,displayEncounter,finishPausedEncounter,syncEncounterCamera,transitionMessage} from './adventure-encounter.js';
 import {readPanelTurn,renderAdventurePanels} from './adventure-panels.js';
@@ -368,6 +368,10 @@ function renderBoard(v) {
   preview.textContent=adventurePlayerPreview?'Återgå till SL-vy':'Visa spelarvy';
   preview.setAttribute('aria-pressed',String(adventurePlayerPreview));
   const picker=document.getElementById('adventureZoomPreset');
+  const diorama=picker.querySelector('option[value="gaia"]');
+  if(v?.gaia&&!v.separateBoard){
+    if(!diorama)picker.add(new Option('Diorama · 35°','gaia'));
+  }else diorama?.remove();
   for(const option of picker.options){
     const missing=option.value==='room'&&!mapSelectedAreaId?'Välj ett rum':option.value==='group'&&!v?.rows.some(r=>r.character_id)?'Placera en rollperson':option.value==='person'&&!v?.rows.some(r=>r.id===v.selected)?'Välj en figur':'';
     option.disabled=!!option.value&&(!v||!!missing);
@@ -379,6 +383,15 @@ function selectPiece(v,id){v.selected=id;renderPieces(v);renderBoard(v);}
 function zoomTo(mode){
  const v=view;if(!v||!mode)return;
  if(mode==='all'){resetMapView();return;}
+ if(mode==='gaia'&&v.gaia&&!v.separateBoard){
+   const {width,height}=v.gaia;
+   const scale=.75*Math.min(viewport.clientWidth,viewport.clientHeight)/Math.hypot(width,height);
+   if(!(scale>0&&Number.isFinite(scale)))return;
+   figureMenu.restoreCamera({camera:'low',yaw:Math.PI/5,pitch:35});
+   Object.assign(mapView,{fitted:false,scale,x:-width*scale/2,y:-height*scale/2});
+   applyMapTransform();
+   return;
+ }
  const grid=figureGrid(v)||adventureGrid(v.map,null);
  const selected=v.rows.find(r=>r.id===v.selected),room=campaignMapAreas.find(a=>a.id===mapSelectedAreaId);
  const d=room?.shape_data;
@@ -482,6 +495,7 @@ function sync(map) {
         clear(ticket){if(drag?.ticket===ticket)cancel();}
       });
     }
+    v.gaia=bystridFoundation(v.map,v.campaign,window.ALEA_SUPABASE_CONFIG?.url);
     v.roomDisplay=roomDisplay(v,{menu:figureMenu,viewport,grid:()=>figureGrid(v),
       current:()=>view===v&&v.gm===adventureCanManage()&&v.campaign===centralCampaignId&&!page.classList.contains('hidden'),
       areas:()=>campaignMapAreas,center:()=>resetMapView(),

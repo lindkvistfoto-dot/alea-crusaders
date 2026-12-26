@@ -1,9 +1,11 @@
+import {foundation} from './gaia.js';
+
 // The parent already paints the authorised map, door, lighting and discovery
 // layers in viewport coordinates. Project that surface once as a unit. Never
 // clone a map, issue reads, change the campaign camera or transform the HUD.
-export function sharedGround(viewport,interactive=false){
+export function sharedGround(viewport,interactive=false,gaia){
   const doc=viewport.ownerDocument;
-  let plane,observer;
+  let plane,observer,base;
   function collect(){
     if(!plane)return;
     for(const node of [...viewport.children]){
@@ -11,10 +13,11 @@ export function sharedGround(viewport,interactive=false){
     }
   }
   const sync=()=>doc.defaultView?.aleaKartakademin?.syncCamera?.();
-  return (matrix,values)=>{
+  const apply=(matrix,values,cam)=>{
     if(!matrix){
       if(!plane)return;
       observer.disconnect();
+      base?.remove();base=null;
       plane.replaceWith(...plane.childNodes);
       plane=observer=null;
       delete viewport.prometheusGroundMatrix;
@@ -27,13 +30,17 @@ export function sharedGround(viewport,interactive=false){
       plane.style.cssText='position:absolute;inset:0;transform-origin:0 0;pointer-events:none';
       if(interactive)plane.style.pointerEvents='';
       viewport.prepend(plane);collect();
+      if(gaia)base=foundation(viewport,plane,gaia);
       observer=new MutationObserver(collect);
       observer.observe(viewport,{childList:true});
     }
+    base?.place(cam);
     plane.style.transform=matrix;
     viewport.prometheusGroundMatrix=values;
     sync();
   };
+  apply.gaia=!!gaia;
+  return apply;
 }
 
 // A shared map's native pan is in CSS pixels. Solve both ends of a
