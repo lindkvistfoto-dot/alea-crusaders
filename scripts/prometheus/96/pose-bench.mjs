@@ -49,7 +49,8 @@ try{
   const sample={drawn:0,triangles:0};
   cast.update(frames[0],rect,sample);
   assert.equal(sample.drawn,8);
-  assert.equal(sample.triangles,10957810);
+  const lyra=JSON.parse(await readFile(new URL('lyra-max/manifest.json',assets),'utf8'));
+  assert.equal(sample.triangles,10957810-160759+lyra.total);
   console.log({scope:'Cast vertex and index buffers',bytes:geometryBytes(view.root)});
 
   for(let i=0;i<600;i++)cast.update(frames[i],rect);

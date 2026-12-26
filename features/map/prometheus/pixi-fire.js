@@ -1,5 +1,6 @@
 import {Geometry3D,Material3D,Mesh3D,PointLight} from '@pixi/3d';
 import {elementModel,fireConfig} from './fire-41.js';
+import {fireSkin,fireZone,fireWisps} from './fire-max.js';
 import {unpack} from './magic-data.js';
 
 // Rising currents in rest coordinates stay attached to the skin during
@@ -24,7 +25,7 @@ const flame={
   gpu:{fragment:{material:currents('let','input.vUV','vec3f')}}
 };
 
-function flameSkin(actor,rig,first,last,indices){
+function flameSkin(actor,rig,first,last,indices,max){
   const {V,spec}=rig,count=last-first;
   const positions=new Float32Array(count*3),normals=new Float32Array(count*3);
   const colors=new Float32Array(count*4),uvs=new Float32Array(count*2);
@@ -45,6 +46,18 @@ function flameSkin(actor,rig,first,last,indices){
   for(const [name,start,length,material] of spec.ranges){
     if(start<first||start>=last)continue;
     const eye=material===1||name.startsWith('Eye.');
+    if(max){
+      const zone=fireZone(name,eye);
+      for(let j=start;j<start+length;j++){
+        const i=j-first;
+        for(let k=0;k<3;k++)colors[i*4+k]=V[17*j+6+k];
+        colors[i*4+3]=1;
+        uvs[i*2]=zone;
+        // The source has 18 vertices around each lock ring.
+        uvs[i*2+1]=zone===5?Math.floor((j-start)/18)/(length/18-1):0;
+      }
+      continue;
+    }
     const hot=name==='Crown'||name.startsWith('lock')||name.endsWith('.line');
     const tint=eye?[4,2.7,.76]:hot?[2.1,.62,.06]:[1.16,.19,.021];
     for(let j=start;j<start+length;j++){
@@ -65,17 +78,19 @@ function flameSkin(actor,rig,first,last,indices){
   }):undefined;
   const geometry=new Geometry3D({positions,normals,uvs,colors,joints,weights,indices,morphTargets,
     interleave:false,quantizeNormals:false});
-  const material=new Material3D({vertexColors:true,doubleSided:true,extraBits:[flame]});
+  const material=new Material3D({vertexColors:true,doubleSided:true,extraBits:[max?fireSkin:flame]});
   return actor.node.addChild(new Mesh3D({geometry,material,skeleton:actor.skeleton}));
 }
 
-export async function createElement(actorSkin,signal){
+export async function createElement(actorSkin,signal,{fireMax=false}={}){
   const bytes=await unpack(new URL('./element-41.bin',import.meta.url),signal);
   signal?.throwIfAborted();
   const rig=elementModel(bytes),actor=actorSkin(rig.bones.length);
   const {skin,count}=rig.spec,cut=rig.indices.findIndex(i=>i>=skin);
-  const form=flameSkin(actor,rig,0,skin,rig.indices.slice(0,cut));
-  const plume=flameSkin(actor,rig,skin,count,rig.indices.slice(cut).map(i=>i-skin));
+  const form=flameSkin(actor,rig,0,skin,rig.indices.slice(0,cut),fireMax);
+  const plume=flameSkin(actor,rig,skin,count,rig.indices.slice(cut).map(i=>i-skin),fireMax);
+  const wisps=fireMax&&fireWisps(actor,rig);
+  const meshes=wisps?[form,plume,wisps]:[form,plume];
   const lamp=actor.node.addChild(new PointLight({color:0xff7c28,range:1.55,radius:.35}));
   function pose({clip,t,time=t},marker){
     const p=rig.pose(clip,t),style=fireConfig(p,time);
@@ -84,7 +99,8 @@ export async function createElement(actorSkin,signal){
     actor.update(rig.paletteAt(p),true,1,glide);
     form.weights.set(p.expression);
     const power=style[1]+.28*style[4]+.16*style[5]+.23*style[7];
-    for(const mesh of [form,plume]){
+    if(wisps)wisps.material.data.flameLife=p.scale;
+    for(const mesh of meshes){
       mesh.material.data.flameTime=time;
       mesh.material.data.flamePower=power;
     }

@@ -247,14 +247,91 @@ const timber05=`
  specularNormal=normal;
  roughness=clamp(roughness-0.12*rings05+0.08*grain05,0.4,0.90);
 `;
+// The portrait pigment comes from the actual Lyra 08 skin node graph.
+// The head faces -Y in bind space. Preserve the baked cracks, brow and lip
+// colour instead of applying the other portrait's local face coordinates.
+const lyraSkin=`
+ float face126=smoothstep(1.38,1.48,p.z)*(1.0-smoothstep(0.13,0.205,abs(p.x)));
+ // Recover studio X/Z from the Lyra 40 bind frame (126/pack.py).
+ float x127=abs(dot(p.xy+vec2(0.020),vec2(0.9887,0.1494)))/0.103;
+ float z127=(p.z-1.541)/0.103;
+ vec2 mouth127=vec2(x127/0.228,(z127+0.464)/0.078);
+ float lip127=(1.0-smoothstep(0.45,1.22,dot(mouth127,mouth127)))*(1.0-smoothstep(-0.096,-0.062,p.y));
+ float grain127=0.042*coarse+0.055*mid+0.064*fine+0.132*micro;
+ vec3 tint127=mix(vec3(0.53,0.58,0.64),vec3(1.33,1.345,1.31),face126);
+ albedo*=tint127*(1.0+grain127)*mix(vec3(1.0),vec3(1.10,0.97,0.99),lip127);
+ normal=normalize(normal+0.043*bump+0.078*micro*vec3(-0.8,0.71,0.56));
+ specularNormal=normal;
+ roughness=clamp(roughness+0.10+0.43*grain127-0.18*lip127,0.38,0.82);
+ fresnelF0*=0.57+0.22*lip127;
+ emissive+=albedo*(vec3(0.099,0.076,0.068)*face126+vec3(0.025+0.07*rim));
+`;
+// Reflections belong to the separate wet cornea. No emission from the
+// amber pigment or pupil, even when the camera moves close to the eye.
+const lyraEyes=`
+ roughness=0.54;
+ fresnelF0*=0.085;
+`;
+// A small, light-driven catchlight. Keep the shell transparent off the
+// highlight, including in shadow. Neither lobe runs on the opaque iris.
+const corneaLight=`{
+ float alignment127=max(dot(reflect(-viewDir,normal),lightDir),0.0);
+ float catch127=smoothstep(0.984,0.9995,alignment127)*nDotL;
+ directLight+=light.color*attenuation*shadow*catch127*0.68;
+}`;
+const corneaEnd=`
+ alpha+=0.68*smoothstep(0.16,0.86,max(max(finalColor.r,finalColor.g),finalColor.b));
+`;
+export const lyraCornea={
+ name:'aleaLyraCornea127',
+ gl:{fragment:{lobePerLight:corneaLight,end:corneaEnd}},
+ gpu:{fragment:{lobePerLight:wgsl(corneaLight),end:wgsl(corneaEnd)}}
+};
+const lining126=`
+ albedo*=0.48;
+ fresnelF0*=0.04;
+ roughness=0.98;
+`;
+// Evalin 07. The original vanes carry the pigment and copper streaks.
+// Fine fibres stay attached to their bind coordinates through every pose.
+const plumage=`
+ vec3 plumeP=p*vec3(710.0,170.0,520.0);
+ float barbs=aleaGrain(plumeP+vec3(mid*1.6,fine*0.52,mid*0.74))*fineMask;
+ float filaments=aleaGrain(plumeP*2.15)*microMask;
+ float glint=0.36*barbs+0.29*filaments+0.15*mid;
+ albedo*=vec3(0.91,0.96,1.0)*(1.0+glint);
+ normal=normalize(normal+0.08*bump+vec3(barbs,filaments,-barbs)*0.092);
+ specularNormal=normal;
+ roughness=clamp(0.58-0.18*glint-0.15*rim,0.35,0.76);
+ fresnelF0*=0.46;
+ emissive+=rim*albedo*(0.14+0.21*exposed05);
+`;
+const keratin=`
+ float grain=0.065*mid+0.12*fine+0.117*micro;
+ albedo*=1.0+grain;
+ normal=normalize(normal+0.052*bump+vec3(micro*0.051,-grain*0.05,0.0));
+ specularNormal=normal;
+ roughness=clamp(0.44+grain*0.62,0.29,0.72);
+ fresnelF0*=0.60;
+`;
+const amber=`
+ roughness=0.178;
+ fresnelF0*=0.56;
+`;
+function evalinMaterial(name){
+ if(name.startsWith('feather'))return 'plumage';
+ if(name.startsWith('cloth'))return 'cloth';
+ return ({eyes:'amber',beak:'keratin',eyelids:'keratin',scales:'keratin',grip:'keratin'})[name];
+}
 const pbrCache=new Map();
 function portraitFinish(key,g){
- const k=({skin:'skin',eyes:'eye',gem:'eye',bone:'bone',oak:'oak',hair:'hair',fur:'hair',
+ const lyra=g.lyraMax&&({skin:'lyraSkin',eyes:'lyraEyes',lining:'lining126'})[g.name];
+ const k=lyra||(g.evalinMax&&evalinMaterial(g.name))||({skin:'skin',eyes:'eye',gem:'eye',bone:'bone',oak:'oak',hair:'hair',fur:'hair',
   feather:'feather',leather:'leather',cloth:'cloth'})[g.name]||((g.metallic||0)>.3||/iron|gold|brass|steel/i.test(g.name)?'metal':'leather');
  if(pbrCache.has(k))return pbrCache.get(k);
- const code={skin:human05,cloth:cloth05,eye:eye05,hair:coat05,metal:iron05,bone:horn05,oak:timber05,leather:hide05,feather:feather05}[k];
- const material='{\n'+(k==='eye'?'':cinemaCommon)+code+'\n}';
- const lobePerLight=k==='skin'?skinLight05:'';
+ const code={plumage,keratin,amber,lyraSkin,lyraEyes,lining126,skin:human05,cloth:cloth05,eye:eye05,hair:coat05,metal:iron05,bone:horn05,oak:timber05,leather:hide05,feather:feather05}[k];
+ const material='{\n'+(k==='eye'||k==='amber'||k==='lyraEyes'||k==='lining126'?'':cinemaCommon)+code+'\n}';
+ const lobePerLight=k==='skin'||k==='lyraSkin'?skinLight05:'';
  const bit={name:'alea05'+k,interStage:{vAleaBind:'vec3<f32>'},
  gl:{header:glHeader,vertex:{end:'vAleaBind=aPosition.xyz;'},fragment:{material,lobePerLight}},
  gpu:{header:wgsl(glHeader),vertex:{end:'output.vAleaBind=input.aPosition.xyz;'},fragment:{material:wgsl(material),lobePerLight:wgsl(lobePerLight)}}};

@@ -1,6 +1,6 @@
 import {Container3D,FlatMaterial,Geometry3D,Material3D,Mesh3D,PointLight,Skeleton} from '@pixi/3d';
 import {cameraHitBit,hitMask,hitPulse} from './hit-zone-pulse.js';
-import {finish} from './pixi-surfaces.js';
+import {finish,lyraCornea} from './pixi-surfaces.js';
 import {unpack} from './magic-data.js';
 import {lyraModel} from './lyra-40.js';
 import {evalinModel} from './evalin-42.js';
@@ -71,12 +71,16 @@ function addSurface(actor,{name,spear,data}){
   const metallic=['gold','brass','iron'].includes(name)?.68:0;
   const roughness=metallic?.36:['eyes','gem'].includes(name)?.25:
     ['skin','bone','leather'].includes(name)?.51:.65;
-  const mark=actor.mark&&!spear;
-  const geometry=new Geometry3D({...data,colors1:mark?hitMask(actor.key,data):undefined,interleave:false,quantizeNormals:false});
+  const glass=actor.max&&name==='cornea';
+  const mark=actor.mark&&!spear&&!glass;
+  const colors1=mark?(data.colors1??hitMask(actor.key,data)):undefined;
+  const geometry=new Geometry3D({...data,colors1,dynamic:!!actor.max,interleave:false,quantizeNormals:false});
+  const finishOptions={name,metallic,lyraMax:actor.max&&actor.key==='lyra',evalinMax:actor.max&&actor.key==='evalin'};
   const material=new Material3D({roughness,metallic,vertexColors:true,
-    extraBits:[finish(actor.key,{name,metallic},true),...(mark?[cameraHitBit]:[])]});
+    ...(glass?{roughness:.14,alphaMode:'blend',alpha:.055}:{}),
+    extraBits:glass?[lyraCornea]:[finish(actor.key,finishOptions,true),...(mark?[cameraHitBit]:[])]});
   material.state.culling=false;
-  const mesh=new Mesh3D({geometry,material,skeleton:actor.skeleton,castShadow:true,receiveShadow:true});
+  const mesh=new Mesh3D({geometry,material,skeleton:actor.skeleton,castShadow:!glass,receiveShadow:true});
   mesh.label=(spear?'spear/':'body/')+name;
   return actor.node.addChild(mesh);
 }
@@ -154,36 +158,49 @@ function castingHand(node,{palm,palmOrigin:a}){
   };
 }
 
-export async function createAlly(key,signal,profile={}){
+export async function createAlly(key,signal,profile={},sharedModel,upload){
   signal?.throwIfAborted();
   if(key==='fire'){
     const {createElement}=await import('./pixi-fire.js');
-    return createElement(actorSkin,signal);
+    return createElement(actorSkin,signal,profile);
   }
   if(key!=='lyra'&&key!=='evalin')throw Error('Unknown PROMETHEUS ally');
   const url=key==='lyra'?new URL('./lyra-40.bin',import.meta.url):new URL('./evalin-42.bin',import.meta.url);
   const bytes=await unpack(url,signal);
   signal?.throwIfAborted();
   const rig=key==='lyra'?lyraModel(bytes):evalinModel(bytes);
-  const surfaces=profile.shadows&&await surfaceData(key,rig,profile.shadows==='ultra',signal);
+  const max=key==='lyra'?profile.lyraMax:profile.evalinMax;
+  let surfaces;
+  if(max){
+    surfaces=key==='lyra'?await (await import('./lyra-max.js')).lyraSurfaces(signal,sharedModel):
+      await (await import('./evalin-max.js')).evalinSurfaces(signal,sharedModel,rig);
+  }else if(profile.shadows)surfaces=await surfaceData(key,rig,profile.shadows==='ultra',signal);
   signal?.throwIfAborted();
   const {n,body,num,palmOrigin}=rig.info,actor=actorSkin(n);
   actor.detail=!!profile.shadows;actor.key=key;
   const {node,destroy}=actor,spear=[],bodyMeshes=[];
-  actor.mark=!!profile.camera2;
+  actor.mark=!!profile.camera2;actor.max=max;
+  let grip;
   if(surfaces){
     for(const surface of surfaces){
       const mesh=addSurface(actor,surface);
-      if(surface.spear)spear.push(mesh);else bodyMeshes.push(mesh);
+      if(max&&surface.name==='grip')grip=mesh;
+      if(surface.spear)spear.push(mesh);
+      else if(surface.name!=='cornea')bodyMeshes.push(mesh);
     }
   }else{
     part(actor,rig,0,body??num);
     if(body)spear.push(part(actor,rig,body,num));
   }
+  if(upload){
+    try{await upload(node);signal.throwIfAborted();}
+    catch(error){destroy();throw error;}
+  }
   const hand=palmOrigin&&castingHand(node,rig.info);
   function pose(frame,marker){
     const rows=rig.sample(frame.clip,frame.t,frame);
     actor.update(rows,frame.mirror);
+    if(grip)grip.weights[0]=rig.trace.gripWeight;
     if(spear.length){
       const show=rig.indexCount(frame)>body;
       for(const mesh of spear)mesh.visible=show;

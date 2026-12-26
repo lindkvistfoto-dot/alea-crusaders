@@ -2,6 +2,8 @@ import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {afterEach,expect,it,vi} from 'vitest';
 import {Container3D,Geometry3D,getAttributeData} from '@pixi/3d';
+import evalin from '../features/map/prometheus/evalin-max/manifest.json';
+import lyra from '../features/map/prometheus/lyra-max/manifest.json';
 import {maxAssets,createMax} from '../features/map/prometheus/astrid-max.js';
 import {unpackMaxMotion,unpackMaxSurface} from '../features/map/prometheus/max-mesh.js';
 import {sceneModels} from '../features/map/prometheus/pixi-scene.js';
@@ -85,7 +87,8 @@ it('retains the full MAX model across pending and completed room handoffs in the
       const sample={drawn:0,triangles:0};
       cast.update(items(ms),rect,sample);
       expect(sample.drawn).toBe(8);
-      expect([10957810,10958110]).toContain(sample.triangles);
+      const base=10957810-160759+lyra.total-201417+evalin.total+42336;
+      expect([base,base+300]).toContain(sample.triangles);
     }
     const before=[...root.children];
     cast.update([],rect);
@@ -119,7 +122,7 @@ it('retains the full MAX model across pending and completed room handoffs in the
     const again={drawn:0,triangles:0};
     cast.update(hero,rect,again);
     expect(again).toEqual(sample);
-    expect(urls.map(url=>url.split('/').pop()).sort()).toEqual([...chunks].sort());
+    expect(urls.map(url=>url.split('/').pop()).sort()).toEqual([...chunks,...lyra.batches.flat(),...evalin.batches.flat()].sort());
   }finally{cast.destroy();}
   expect(root.children).toHaveLength(0);
 },135000);

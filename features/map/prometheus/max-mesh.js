@@ -1,10 +1,11 @@
-// Astrid MAX transports independent gzip streams. Byte planes preserve the
+// MAX transports independent gzip streams. Byte planes preserve the
 // Blender positions at float32 precision. A gzip split never removes a face.
 const colorsLut=Float32Array.from({length:256},(_,i)=>(i/255)**2.2);
-function check(ok){
-  if(!ok)throw Error('Skadad modell för Astrid MAX');
-}
-export function unpackMaxSurface(bytes){
+export function unpackMaxSurface(bytes,model='astrid'){
+  const jointCount=model==='lyra'?160:model==='evalin'?68:76;
+  function check(ok){
+    if(!ok)throw Error('Skadad modell för '+(model==='lyra'?'Lyra':model==='evalin'?'Evalin':'Astrid')+' MAX');
+  }
   const view=new DataView(bytes);
   check(view.byteLength>=8&&view.getUint32(0,false)===0x4139344d);
   const size=view.getUint32(4,true);
@@ -44,7 +45,7 @@ export function unpackMaxSurface(bytes){
       check(Number.isFinite(positions[p]+positions[p+1]+positions[p+2]));
       for(let d=0;d<3;d++)colors[k+d]=colorsLut[rgb[p+d]];
       colors[k+3]=1;
-      check(joints[k]<76&&joints[k+1]<76&&joints[k+2]<76&&joints[k+3]<76);
+      check(joints[k]<jointCount&&joints[k+1]<jointCount&&joints[k+2]<jointCount&&joints[k+3]<jointCount);
       if(w[k+1]||w[k+2]||w[k+3])rigid=false;
     }
     // A wholly rigid surface has exactly [1,0,0,0] after normalization.
@@ -86,6 +87,7 @@ export function unpackMaxSurface(bytes){
 }
 
 export function unpackMaxMotion(buffer){
+  function check(ok){if(!ok)throw Error('Skadad modell för Astrid MAX');}
   check(buffer.byteLength===193*76*12*4);
   const motion=new Float32Array(buffer);
   check(motion.every(Number.isFinite));

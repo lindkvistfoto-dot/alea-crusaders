@@ -1,0 +1,151 @@
+{
+  "batches": [
+    [
+      "beak-40dc6468b5a76a10.bin",
+      "beak-d87c1cf092ecba68.bin",
+      "beak-946a0e5026c18489.bin"
+    ],
+    [
+      "eyes-a37ceb39a23d9cff.bin"
+    ],
+    [
+      "eyelids-fface3e9fcc4f569.bin",
+      "eyelids-e6f3231cf700fe91.bin"
+    ],
+    [
+      "scales-e678a3d0f1b0148b.bin",
+      "scales-23a349f63d0308c4.bin",
+      "scales-12f189d270bce825.bin",
+      "scales-7de882d7fe407570.bin"
+    ],
+    [
+      "grip-5ae4aa3e8ddd4c2f.bin",
+      "grip-d89e7c1834763230.bin"
+    ],
+    [
+      "featherBody-2e80ace42384e589.bin",
+      "featherBody-ae591bfd8ac937bb.bin",
+      "featherBody-8becc2e6b21987c4.bin",
+      "featherBody-8b36b6afd5c74d5c.bin",
+      "featherBody-a272ae1aeac9f531.bin",
+      "featherBody-b33574c5a6b5eb15.bin",
+      "featherBody-e559fd26aa2a80ab.bin",
+      "featherBody-4707894007decb3a.bin",
+      "featherBody-b17afb87186a2328.bin",
+      "featherBody-cdf5c39726041eca.bin",
+      "featherBody-39c0768ffcd8bba4.bin",
+      "featherBody-8f3ce2ba614152bd.bin",
+      "featherBody-fb8bc2b40b88c4ea.bin",
+      "featherBody-6d973d4cf7f42f2b.bin"
+    ],
+    [
+      "leather-3536c129a597a12c.bin",
+      "leather-62963b26181ecd06.bin",
+      "leather-14ffa45ef1f9c178.bin",
+      "leather-7e935cbae3633b57.bin",
+      "leather-88f15114c237fc09.bin"
+    ],
+    [
+      "clothTrim-f2daa067d905460a.bin",
+      "clothTrim-516c10f88cb6e423.bin",
+      "clothTrim-e623077de5a5d948.bin",
+      "clothTrim-7804c9af8c966a3b.bin",
+      "clothTrim-418c22ae62867290.bin",
+      "clothTrim-e00403b5acc75c2c.bin",
+      "clothTrim-af8713d23b4ef651.bin"
+    ],
+    [
+      "feather-6cf485c0702be2ba.bin",
+      "feather-534b3fdf5b926a65.bin",
+      "feather-e20fd539ff862987.bin",
+      "feather-d2e190ec4d072a42.bin",
+      "feather-0bfd69ab347ca8b5.bin",
+      "feather-6f93ee8b4b1456cc.bin",
+      "feather-429914bcd4938f75.bin",
+      "feather-459068180565a0de.bin",
+      "feather-674b76ba95cc66cf.bin",
+      "feather-e57dab6a613d28f9.bin",
+      "feather-8ff842a6395483ec.bin",
+      "feather-f97834fd955c56ca.bin"
+    ],
+    [
+      "featherNeck-c09bd7b0abf52fd6.bin",
+      "featherNeck-aa1f6b102832ebb5.bin",
+      "featherNeck-53d06483ac64493b.bin",
+      "featherNeck-8eb1dfcde6f9d330.bin",
+      "featherNeck-b334ef36cc66c2ee.bin"
+    ],
+    [
+      "brass-f6e9e40d9559e0ab.bin"
+    ],
+    [
+      "featherThroat-6b362e8be84257a3.bin",
+      "featherThroat-5ac31b4928beca4d.bin",
+      "featherThroat-6dd22856f34966b7.bin",
+      "featherThroat-fea41fe52caa07b1.bin",
+      "featherThroat-1d9500863bfa617d.bin",
+      "featherThroat-402419a632dd13a8.bin",
+      "featherThroat-709035878c44cc5a.bin",
+      "featherThroat-7e2eff08e2016515.bin",
+      "featherThroat-609bc2a56af1f82f.bin",
+      "featherThroat-45bca8ae2a85f92e.bin"
+    ],
+    [
+      "featherCheek-1effee7837ffd203.bin",
+      "featherCheek-36c7ae8475d42c3d.bin",
+      "featherCheek-d8c46e02018a0a18.bin",
+      "featherCheek-36c49f839f8d3fe7.bin",
+      "featherCheek-db59c243dbcc4e31.bin",
+      "featherCheek-84d4411da1628115.bin"
+    ],
+    [
+      "cloth-22838dda936f4223.bin",
+      "cloth-388afbe3888d7ce2.bin",
+      "cloth-a236ab2ddec3ae57.bin",
+      "cloth-45e160dbfc2822eb.bin",
+      "cloth-0e3e3b890fd3ec21.bin",
+      "cloth-b7c0a77ddbbbea8d.bin",
+      "cloth-bdbf9ae63e960191.bin",
+      "cloth-eb3669d591f7fa60.bin"
+    ],
+    [
+      "featherCrest-47522ed9646eb0b0.bin",
+      "featherCrest-99af58427159b9b7.bin",
+      "featherCrest-70c5d88c75bebe98.bin",
+      "featherCrest-5f92ca154157d54f.bin",
+      "featherCrest-48e5abb5e97a2685.bin",
+      "featherCrest-951c8f2526f8ec04.bin",
+      "featherCrest-77e53454948dbd04.bin",
+      "featherCrest-3479e2402d9299af.bin",
+      "featherCrest-dd420d1d77e27e7f.bin",
+      "featherCrest-bebbb2de4d41ae8c.bin"
+    ],
+    [
+      "clothWrap-2f566114cb9a9728.bin",
+      "clothWrap-d2b3a395c47e6646.bin",
+      "clothWrap-e6505c598ad9badf.bin",
+      "clothWrap-ed3b9f5dc17f1b1e.bin",
+      "clothWrap-5dd7341aa7febf2a.bin"
+    ]
+  ],
+  "triangles": {
+    "beak": 408868,
+    "eyes": 153600,
+    "eyelids": 152016,
+    "scales": 513784,
+    "grip": 166960,
+    "featherBody": 1280512,
+    "leather": 658080,
+    "clothTrim": 726148,
+    "feather": 1152932,
+    "featherNeck": 439534,
+    "brass": 27252,
+    "featherThroat": 900630,
+    "featherCheek": 606456,
+    "cloth": 934156,
+    "featherCrest": 958128,
+    "clothWrap": 623940
+  },
+  "bytes": 82793793,
+  "total": 9702996
+}

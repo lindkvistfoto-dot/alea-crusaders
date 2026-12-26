@@ -8,7 +8,6 @@ import gzip
 import json
 import struct
 import sys
-import fast_simplification as fs
 import numpy as np
 from scipy.spatial import cKDTree
 
@@ -100,6 +99,7 @@ def shield(src):
 
 
 def meshes(src, baked):
+    import fast_simplification as fs
     for key in src.files:
         if not key.startswith('f'):
             continue
