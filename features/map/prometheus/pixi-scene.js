@@ -24,7 +24,7 @@ const pitch=80*Math.PI/180,sin=Math.sin(pitch),cos=Math.cos(pitch);
 // not create more triangles in a model. Count attachments only when shown.
 function meshTriangles(node){
   if(!node.visible)return 0;
-  let total=(node.geometry?.indices?.length||0)/3;
+  let total=node.geometry?.originalTriangles??(node.geometry?.indices?.length||0)/3;
   for(const child of node.children||[])total+=meshTriangles(child);
   return total;
 }
@@ -77,6 +77,7 @@ export function sceneModels(view,signal,profile,renderer,sharedModel){
     available.set('astrid',acquire('astrid'));
   }
   async function load(model,slot){
+    if(model==='lyra'&&profile.lyraFactory)return profile.lyraFactory(signal,renderer);
     if(model==='astrid'){
       if(profile.astridMax){
         const {createMax}=await import('./astrid-max.js');

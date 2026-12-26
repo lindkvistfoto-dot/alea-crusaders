@@ -1,5 +1,11 @@
 const spell=new URLSearchParams(location.search).get('spell');
-if(['orb','spirit','wall'].includes(spell)){
+if(new URLSearchParams(location.search).get('proteus')==='132'){
+  document.querySelector('main').hidden=true;
+  import('../proteus-132/app.js').catch(error=>{
+    console.error(error);
+    document.body.textContent='Kunde inte öppna PROTEUS 132.';
+  });
+}else if(['orb','spirit','wall'].includes(spell)){
   document.querySelector('main').hidden=true;
   import('./spell.js').catch(error=>{
     console.error(error);
