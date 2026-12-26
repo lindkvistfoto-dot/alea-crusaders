@@ -222,7 +222,7 @@ export function evalinRig(bones){
       const gripZ=low?.275:bind?.286:wide?.194:.153;
       const at=lerp(.284,gripZ,ready);
       const o=sub(grip,rotate(W,[-.201,.084,at]));
-      F.finery=[o,W];config.trace={tip:fk(o,[-.201,.084,1.272],W),grip,goal,root,shoulder:sh,wrist:result.C,elbow:result.B,axis:D};
+      F.finery=[o,W];config.trace={gripWeight:close,tip:fk(o,[-.201,.084,1.272],W),grip,goal,root,shoulder:sh,wrist:result.C,elbow:result.B,axis:D};
     }
   }
   // Rebuild skinning transforms in the same model space as the original mesh.

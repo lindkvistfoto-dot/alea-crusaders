@@ -158,11 +158,12 @@ export function filmSurface(rig,faces,linear,refine){
     weights:weights.slice(0,4*count),joints:joints.slice(0,4*count),indices:indices.slice(0,used)};
 }
 
-export function buildSurfaces(key,rig,film){
+export function buildSurfaces(key,rig,film,spearOnly=false){
   const {num,body}=rig.info;
   const linear=Float32Array.from({length:256},(_,i)=>(i/255)**2.2);
   const parts=[];
   for(const [from,to] of body?[[0,body],[body,num]]:[[0,num]]){
+    if(spearOnly&&!from)continue;
     const groups=surfaceGroups(key,rig,from,to);
     if(!groups)return;
     for(const [name,faces] of groups){

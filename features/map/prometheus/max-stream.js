@@ -7,7 +7,7 @@ async function stream(names,signal,read,model='astrid'){
   const blocks=await Promise.all(names.map(async name=>{
     signal.throwIfAborted();
     const res=await read(`/features/map/prometheus/${model}-max/`+name,{signal});
-    if(!res.ok)throw Error('Kunde inte läsa '+(model==='lyra'?'Lyra':'Astrid')+' MAX. '+name);
+    if(!res.ok)throw Error('Kunde inte läsa '+(model==='lyra'?'Lyra':model==='evalin'?'Evalin':'Astrid')+' MAX. '+name);
     return res.blob();
   }));
   signal.throwIfAborted();
@@ -71,4 +71,53 @@ async function sequence(parts,signal,read,decode,hair,accept,model='astrid'){
     await accept(part);
     await yieldToPage();
   }
+}
+
+// When the board and second camera open together, decode each ally only
+// once. A closed camera may cancel its own request, never the other view's.
+// Keep the pending promise separate from the published geometry.
+const loading=new WeakMap();
+export async function allySurfaces(key,manifest,signal,sharedModel,read=fetch){
+  signal.throwIfAborted();
+  if(!sharedModel)return readAlly(key,manifest,signal,read);
+  if(sharedModel[key])return sharedModel[key];
+  if(!loading.has(sharedModel))loading.set(sharedModel,new Map());
+  const pending=loading.get(sharedModel);
+  const started=pending.get(key);
+  if(started){
+    let cancel;
+    try{
+      const data=await new Promise((resolve,reject)=>{
+        cancel=()=>reject(signal.reason);
+        signal.addEventListener('abort',cancel,{once:true});
+        started.task.then(resolve,reject);
+      });
+      signal.throwIfAborted();
+      return data;
+    }catch(error){
+      signal.throwIfAborted();
+      if(!started.signal.aborted)throw error;
+      return allySurfaces(key,manifest,signal,sharedModel,read);
+    }finally{signal.removeEventListener('abort',cancel);}
+  }
+  const task=readAlly(key,manifest,signal,read);
+  pending.set(key,{task,signal});
+  try{
+    const surfaces=await task;
+    signal.throwIfAborted();
+    sharedModel[key]=surfaces;
+    return surfaces;
+  }finally{pending.delete(key);}
+}
+
+async function readAlly(key,manifest,signal,read){
+  const {decode,stop}=decoder(signal,read,key);
+  const surfaces=[];
+  try{
+    await sequence(manifest.batches,signal,read,decode,false,part=>{
+      for(const [name,data] of part)surfaces.push({name,data});
+    },key);
+    signal.throwIfAborted();
+    return surfaces;
+  }finally{stop();}
 }

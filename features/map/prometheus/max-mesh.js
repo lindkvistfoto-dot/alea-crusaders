@@ -2,9 +2,9 @@
 // Blender positions at float32 precision. A gzip split never removes a face.
 const colorsLut=Float32Array.from({length:256},(_,i)=>(i/255)**2.2);
 export function unpackMaxSurface(bytes,model='astrid'){
-  const jointCount=model==='lyra'?160:76;
+  const jointCount=model==='lyra'?160:model==='evalin'?68:76;
   function check(ok){
-    if(!ok)throw Error('Skadad modell för '+(model==='lyra'?'Lyra':'Astrid')+' MAX');
+    if(!ok)throw Error('Skadad modell för '+(model==='lyra'?'Lyra':model==='evalin'?'Evalin':'Astrid')+' MAX');
   }
   const view=new DataView(bytes);
   check(view.byteLength>=8&&view.getUint32(0,false)===0x4139344d);
