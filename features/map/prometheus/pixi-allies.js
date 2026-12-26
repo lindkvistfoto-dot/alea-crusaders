@@ -2,6 +2,7 @@ import {Container3D,FlatMaterial,Geometry3D,Material3D,Mesh3D,PointLight,Skeleto
 import {cameraHitBit,hitMask,hitPulse} from './hit-zone-pulse.js';
 import {finish,lyraCornea} from './pixi-surfaces.js';
 import {unpack} from './magic-data.js';
+import {preparation} from './ma01c.js';
 import {lyraModel} from './lyra-40.js';
 import {evalinModel} from './evalin-42.js';
 import {buildSurfaces} from './ally-surface.js';
@@ -197,16 +198,19 @@ export async function createAlly(key,signal,profile={},sharedModel,upload){
     catch(error){destroy();throw error;}
   }
   const hand=palmOrigin&&castingHand(node,rig.info);
+  let effect;
   function pose(frame,marker){
     const rows=rig.sample(frame.clip,frame.t,frame);
+    if(key==='lyra'&&frame.preparation)effect??=preparation(node,rig,profile,signal,actorSkin);
+    effect?.update(frame,rows,marker);
     actor.update(rows,frame.mirror);
     if(grip)grip.weights[0]=rig.trace.gripWeight;
     if(spear.length){
       const show=rig.indexCount(frame)>body;
       for(const mesh of spear)mesh.visible=show;
     }
-    hand?.(rows,frame,marker);
+    hand?.(rows,frame.preparation?{angle:frame.angle}:frame,marker);
   }
   pose({clip:key==='lyra'?'idle':0,t:0,armed:false});
-  return {node,pose,destroy,pulse:actor.mark&&bodyMeshes.length?hitPulse(bodyMeshes,false,true):null};
+  return {node,pose,destroy(){effect?.destroy();destroy();},pulse:actor.mark&&bodyMeshes.length?hitPulse(bodyMeshes,false,true):null};
 }

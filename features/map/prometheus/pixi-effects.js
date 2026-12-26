@@ -152,7 +152,7 @@ export function stageEffects(stage,view,profile={}){
         const span=unit*k*(hot?2.45:1.34);
         glow.put(u,v,span,span*(cam?.s||.985),source.color,strength*(hot?.41:.21));
         // Rising embers and converging magic motes, sourced from this pose.
-        const embers=profile.camera2?(rect.cameraStill?0:hot?18:10):hot?89:48;
+        const embers=p.marker.preparation?0:profile.camera2?(rect.cameraStill?0:hot?18:10):hot?89:48;
         for(let i=0;i<embers;i++){
           const age=(time*(2+i%4)/3+noise[i])%1;
           const spin=noise[i+90]*6.283185+age*2.9;
