@@ -40,22 +40,43 @@ def head(name,p,n,f,color,joint=8):
 def load(i):
     return np.load(src/f'{i}.npz')
 
+def portrait(p):
+    # Local studio coordinates, before the rig rotation. Reduce the broad
+    # shadow projected onto each cheek. Keep the narrow ink and eye sockets.
+    photo=np.load(src/'face.npy')
+    base=np.load(src/'unprojected.npy')
+    x,y,z=p.T
+    x=np.abs(x)
+    front=np.clip((-y-.48)/.16,0,1)
+    cheek=np.exp(-((x-.46-.48*(z+.24))/.113)**2-((z+.24)/.16)**2)
+    cheek*=front*np.clip((-z-.055)/.075,0,1)
+    weight=.58*cheek*np.clip((.27-photo[:,0])/.15,0,1)
+    # Retain lip creases and the closed mouth. Restore some of the original
+    # wine pigment on the vermilion, with no change to the chin.
+    lips=front*np.exp(-(x/.19)**4-((z+.464)/.067)**4)
+    weight+=.27*lips*np.clip((photo[:,0]-.018)/.058,0,1)
+    return photo+weight[:,None]*(base-photo)
+
 a=load(38)
-head('skin',a['p'],a['n'],a['f'],np.load(src/'face.npy'))
+head('skin',a['p'],a['n'],a['f'],portrait(a['p']))
 for i in [39,40]:
     a=load(i)
+    pigment=np.load(src/f'eye{i}.npy')
     for k in range(3):
         at,faces=np.unique(a['f'][a['m']==k],return_inverse=True)
         p=a['p'][at]
-        x,z=np.abs(p[:,0])-.312,p[:,2]-.208
-        r=np.hypot(x,z)/.058
+        # Sclera, iris and pupil use the studio node graphs. Preserve the
+        # darker upper lid, outer ring and radial colour variation in MAX.
+        c=pigment[at].copy()
+        height=np.clip((p[:,2]-.208)/.058,-1,1)
         if k==1:
-            rays=np.sin(63*np.arctan2(z,x)+7*r)
-            tint=(.90+.14*rays-.36*np.clip(z/.058,-1,1))*np.clip((1-r)*6,.05,1)
-            c=tint[:,None]*[.56,.225,.025]
-        elif k==2:c=[.005,.003,.002]
-        else:c=np.clip(.28-2*z,.04,.48)[:,None]*[.48,.37,.31]
+            c*=np.array([1.66,1.58,1.19])*(1-.23*height[:,None])
+        elif k==0:
+            c*=np.array([1.35,1.55,1.62])*(1-.26*height[:,None])
         head('eyes',p,a['n'][at],faces.reshape(-1,3),c,6+i-39)
+    # The two transparent shells follow the same eye joints as the pupils.
+    shell=load(i+4)
+    head('cornea',shell['p'],shell['n'],shell['f'],[.065,.082,.10],6+i-39)
 
 for i in (45,46,76,77,78,79,81,82,83,84,85,86,87,88,90,91,92,93):
     a=load(i)

@@ -3,13 +3,16 @@
     [
       "skin-26c969bd0a9c31c9.bin",
       "skin-91009741e178f846.bin",
-      "skin-5c078a2764858568.bin",
-      "skin-5b098d87f9b2fd32.bin",
-      "skin-41e304214760a860.bin",
-      "skin-2a3f661405f7e695.bin"
+      "skin-566d532000a52f85.bin",
+      "skin-b94ca6cac8e8530e.bin",
+      "skin-87e887b8fcc2656c.bin",
+      "skin-11b140c4265b4874.bin"
     ],
     [
-      "eyes-e5639199908f9498.bin"
+      "eyes-6b7b72281a164c10.bin"
+    ],
+    [
+      "cornea-134c17bace9f9c04.bin"
     ],
     [
       "hair-432eb5e7e9f435bb.bin",
@@ -41,6 +44,7 @@
   "triangles": {
     "skin": 406192,
     "eyes": 92160,
+    "cornea": 21504,
     "hair": 289434,
     "lining": 85680,
     "cloth": 401914,
@@ -49,6 +53,6 @@
     "leather": 32630,
     "oak": 144
   },
-  "bytes": 12214507,
-  "total": 1317906
+  "bytes": 12332986,
+  "total": 1339410
 }

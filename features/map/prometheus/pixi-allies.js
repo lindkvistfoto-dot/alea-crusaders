@@ -1,6 +1,6 @@
 import {Container3D,FlatMaterial,Geometry3D,Material3D,Mesh3D,PointLight,Skeleton} from '@pixi/3d';
 import {cameraHitBit,hitMask,hitPulse} from './hit-zone-pulse.js';
-import {finish} from './pixi-surfaces.js';
+import {finish,lyraCornea} from './pixi-surfaces.js';
 import {unpack} from './magic-data.js';
 import {lyraModel} from './lyra-40.js';
 import {evalinModel} from './evalin-42.js';
@@ -71,13 +71,15 @@ function addSurface(actor,{name,spear,data}){
   const metallic=['gold','brass','iron'].includes(name)?.68:0;
   const roughness=metallic?.36:['eyes','gem'].includes(name)?.25:
     ['skin','bone','leather'].includes(name)?.51:.65;
-  const mark=actor.mark&&!spear;
+  const glass=actor.max&&name==='cornea';
+  const mark=actor.mark&&!spear&&!glass;
   const colors1=mark?(data.colors1??hitMask(actor.key,data)):undefined;
   const geometry=new Geometry3D({...data,colors1,dynamic:!!actor.max,interleave:false,quantizeNormals:false});
   const material=new Material3D({roughness,metallic,vertexColors:true,
-    extraBits:[finish(actor.key,{name,metallic,lyraMax:actor.max},true),...(mark?[cameraHitBit]:[])]});
+    ...(glass?{roughness:.14,alphaMode:'blend',alpha:.055}:{}),
+    extraBits:glass?[lyraCornea]:[finish(actor.key,{name,metallic,lyraMax:actor.max},true),...(mark?[cameraHitBit]:[])]});
   material.state.culling=false;
-  const mesh=new Mesh3D({geometry,material,skeleton:actor.skeleton,castShadow:true,receiveShadow:true});
+  const mesh=new Mesh3D({geometry,material,skeleton:actor.skeleton,castShadow:!glass,receiveShadow:true});
   mesh.label=(spear?'spear/':'body/')+name;
   return actor.node.addChild(mesh);
 }
@@ -177,7 +179,8 @@ export async function createAlly(key,signal,profile={},sharedModel,upload){
   if(surfaces){
     for(const surface of surfaces){
       const mesh=addSurface(actor,surface);
-      if(surface.spear)spear.push(mesh);else bodyMeshes.push(mesh);
+      if(surface.spear)spear.push(mesh);
+      else if(surface.name!=='cornea')bodyMeshes.push(mesh);
     }
   }else{
     part(actor,rig,0,body??num);

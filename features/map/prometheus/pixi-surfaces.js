@@ -252,22 +252,41 @@ const timber05=`
 // colour instead of applying the other portrait's local face coordinates.
 const lyraSkin=`
  float face126=smoothstep(1.38,1.48,p.z)*(1.0-smoothstep(0.13,0.205,abs(p.x)));
- float grain126=0.045*coarse+0.048*mid+0.06*fine+0.081*micro;
- albedo*=mix(vec3(0.53,0.58,0.64),vec3(1.34,1.39,1.36),face126)*(1.0+grain126);
- normal=normalize(normal+0.035*bump);
+ // Recover studio X/Z from the Lyra 40 bind frame (126/pack.py).
+ float x127=abs(dot(p.xy+vec2(0.020),vec2(0.9887,0.1494)))/0.103;
+ float z127=(p.z-1.541)/0.103;
+ vec2 mouth127=vec2(x127/0.228,(z127+0.464)/0.078);
+ float lip127=(1.0-smoothstep(0.45,1.22,dot(mouth127,mouth127)))*(1.0-smoothstep(-0.096,-0.062,p.y));
+ float grain127=0.042*coarse+0.055*mid+0.064*fine+0.132*micro;
+ vec3 tint127=mix(vec3(0.53,0.58,0.64),vec3(1.33,1.345,1.31),face126);
+ albedo*=tint127*(1.0+grain127)*mix(vec3(1.0),vec3(1.10,0.97,0.99),lip127);
+ normal=normalize(normal+0.043*bump+0.078*micro*vec3(-0.8,0.71,0.56));
  specularNormal=normal;
- roughness=clamp(roughness+0.13+0.32*grain126,0.48,0.80);
- fresnelF0*=0.52;
- emissive+=albedo*(0.095*face126+0.025+0.07*rim);
+ roughness=clamp(roughness+0.10+0.43*grain127-0.18*lip127,0.38,0.82);
+ fresnelF0*=0.57+0.22*lip127;
+ emissive+=albedo*(vec3(0.099,0.076,0.068)*face126+vec3(0.025+0.07*rim));
 `;
+// Reflections belong to the separate wet cornea. No emission from the
+// amber pigment or pupil, even when the camera moves close to the eye.
 const lyraEyes=`
- vec3 reflection126=reflect(-viewDir,normal);
- float glint126=smoothstep(0.981,0.999,dot(reflection126,vec3(-0.421,0.644,0.638)));
- float amber126=smoothstep(0.07,0.36,albedo.r-albedo.b);
- roughness=0.32;
- fresnelF0*=0.29;
- emissive+=vec3(0.92,0.82,0.68)*glint126+albedo*0.42*amber126;
+ roughness=0.54;
+ fresnelF0*=0.085;
 `;
+// A small, light-driven catchlight. Keep the shell transparent off the
+// highlight, including in shadow. Neither lobe runs on the opaque iris.
+const corneaLight=`{
+ float alignment127=max(dot(reflect(-viewDir,normal),lightDir),0.0);
+ float catch127=smoothstep(0.984,0.9995,alignment127)*nDotL;
+ directLight+=light.color*attenuation*shadow*catch127*0.68;
+}`;
+const corneaEnd=`
+ alpha+=0.68*smoothstep(0.16,0.86,max(max(finalColor.r,finalColor.g),finalColor.b));
+`;
+export const lyraCornea={
+ name:'aleaLyraCornea127',
+ gl:{fragment:{lobePerLight:corneaLight,end:corneaEnd}},
+ gpu:{fragment:{lobePerLight:wgsl(corneaLight),end:wgsl(corneaEnd)}}
+};
 const lining126=`
  albedo*=0.48;
  fresnelF0*=0.04;

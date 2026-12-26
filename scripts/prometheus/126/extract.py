@@ -24,29 +24,49 @@ def read(items, key, width, dtype=np.float32):
     items.foreach_get(key,a.ravel())
     return a
 
-def bake_face(o):
-    mat = o.data.materials[0]
-    tree = mat.node_tree
-    output = next(n for n in tree.nodes if n.type=='OUTPUT_MATERIAL' and n.is_active_output)
-    pigment = tree.nodes['Principled BSDF'].inputs['Base Color'].links[0].from_socket
-    em = tree.nodes.new('ShaderNodeEmission')
+def expose(mat, node='Principled BSDF'):
+    tree=mat.node_tree
+    output=next(n for n in tree.nodes if n.type=='OUTPUT_MATERIAL' and n.is_active_output)
+    pigment=tree.nodes[node].inputs['Base Color'].links[0].from_socket
+    em=tree.nodes.new('ShaderNodeEmission')
     tree.links.new(pigment,em.inputs[0])
     tree.links.new(em.outputs[0],output.inputs[0])
-    for m in o.modifiers:
-        m.show_render=False
-    attr=o.data.color_attributes.new(name='LyraBake',type='FLOAT_COLOR',domain='POINT')
+
+def bake(o, name):
+    o.hide_render=False
+    attr=o.data.color_attributes.new(name=name,type='FLOAT_COLOR',domain='POINT')
     o.data.color_attributes.active_color=attr
     bpy.context.view_layer.objects.active=o
     o.select_set(True)
     bpy.ops.object.bake(type='EMIT')
-    rgb=read(o.data.color_attributes['LyraBake'].data,'color',4)[:,:3]
-    print('face',rgb.min(0),rgb.mean(0),rgb.max(0),flush=True)
-    assert rgb.mean()>.01
-    return rgb
+    rgb=read(o.data.color_attributes[name].data,'color',4)[:,:3]
+    assert np.isfinite(rgb).all() and rgb.mean()>.01
+    np.save(out/(name+'.npy'),rgb)
+    o.select_set(False)
+    o.hide_render=True
 
-colors=bake_face(objects[38])
-np.save(out/'face.npy',colors)
-for i in [38,39,40,45,46,76,77,78,79,81,82,83,84,85,86,87,88,90,91,92,93,41,42,47,51,52,*range(110,120)]:
+# Two samples of the same head. The second keeps the authored skin below
+# the frontal photograph so its shadows can be removed locally.
+face=objects[38]
+for m in face.modifiers:
+    m.show_render=False
+skin=face.data.materials[0]
+expose(skin)
+bake(face,'face')
+for name in ['03 • Ansiktsfärg','03 • Ljus på käken']:
+    fac=skin.node_tree.nodes[name].inputs[0]
+    for link in list(fac.links):
+        skin.node_tree.links.remove(link)
+    fac.default_value=0.
+bake(face,'unprojected')
+
+expose(bpy.data.materials['66 • Ögonvita'],'66 · Ögonvita')
+expose(bpy.data.materials['66 • Iris'],'66 · Irisvävnad')
+expose(bpy.data.materials['59 • Pupill'])
+for i in [39,40]:
+    bake(objects[i],f'eye{i}')
+assert [objects[i].name for i in [43,44]]==['Hornhinna R','Hornhinna L']
+for i in [38,39,40,43,44,45,46,76,77,78,79,81,82,83,84,85,86,87,88,90,91,92,93,41,42,47,51,52,*range(110,120)]:
     o=objects[i]
     matrix=np.array(o.matrix_world)
     def world(p):
