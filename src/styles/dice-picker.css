@@ -1,211 +1,252 @@
-/* Still renders of the bowl's DiceBox models. T3 rolls on the T6 mesh. */
-:is(#diceTypes, #dragDieGhost) .poly-die.d4 { --dice-picker-art: url("../../assets/dice-picker/d4.webp?no-inline"); }
-:is(#diceTypes, #dragDieGhost) .poly-die:is(.d3, .d6) { --dice-picker-art: url("../../assets/dice-picker/d6.webp?no-inline"); }
-:is(#diceTypes, #dragDieGhost) .poly-die.d8 { --dice-picker-art: url("../../assets/dice-picker/d8.webp?no-inline"); }
-:is(#diceTypes, #dragDieGhost) .poly-die.d10 { --dice-picker-art: url("../../assets/dice-picker/d10.webp?no-inline"); }
-:is(#diceTypes, #dragDieGhost) .poly-die.d20 { --dice-picker-art: url("../../assets/dice-picker/d20.webp?no-inline"); }
-:is(#diceTypes, #dragDieGhost) .poly-die.d100 { --dice-picker-art: url("../../assets/dice-picker/d100.webp?no-inline"); }
-
-#diceTypes .die-icon { height: 49px; }
-
-#diceTypes .poly-die,
-#dragDieGhost .poly-die {
-  display: grid;
-  width: 100%;
-  height: 100%;
-  grid-template-rows: minmax(0, 1fr) auto;
-  place-items: center;
-  background: none;
-  border: 0;
-  clip-path: none;
-  padding-bottom: 1px;
-  color: #f5e4bb;
-  font: 800 12px/1 Georgia, serif;
-  filter: none;
+/* ARCANE MAX — one work surface, two views. The artwork is the original tray. */
+@font-face {
+  font-family: AleaDice;
+  src: url('../../features/combat/fonts/cormorant-garamond-bold.woff') format('woff');
+  font-weight: 700;
+  font-display: swap;
 }
-
-#diceTypes .poly-die::before,
-#dragDieGhost .poly-die::before {
-  content: "";
-  position: static;
-  width: 100%;
-  height: 100%;
-  z-index: auto;
-  background: var(--dice-picker-art) center / contain no-repeat;
-  border: 0;
-  clip-path: none;
-  filter: drop-shadow(0 2px 2px #0009);
+:is(#dicePage,#dragDieGhost) {
+  --max-display: AleaDice, Georgia, serif;
+  --max-ivory: #fff1cf;
+  --max-gold: #e7bf7b;
+  --max-line: #cba36555;
+  --max-sky: #15362f;
+  --max-light: #328a70;
+  --max-y: 0%;
+  --max-sigil: url('../../features/character/assets/alea-arcane-sigil.svg');
 }
-
-#diceTypes .poly-die::after,
-#dragDieGhost .poly-die::after { content: none; }
-
-/* Supersedes the older drag ghost's !important sketch styles. */
-#dragDieGhost .poly-die {
-  width: 68px !important;
-  height: 68px !important;
-  background: none !important;
-  border: 0 !important;
-  font: 800 14px/1 Georgia, serif !important;
+:is(#dicePage,#dragDieGhost)[data-stone=ruby] { --max-sky:#381920; --max-light:#bc4049; --max-y:50% }
+:is(#dicePage,#dragDieGhost)[data-stone=sapphire] { --max-sky:#142944; --max-light:#3872c3; --max-y:100% }
+#dicePage [hidden] {display:none!important}
+#dicePage .dicepage {
+  position:relative;
+  max-width:1360px;
+  margin:auto;
+  padding:clamp(12px,1.8vw,26px) clamp(12px,3vw,48px);
+  color:var(--max-ivory);
+  border:1px solid #a87d45;
+  border-radius:8px;
+  background:radial-gradient(ellipse at 29% 42%,var(--max-sky),#0b1214 70%,#06090b);
+  box-shadow:inset 0 0 0 3px #0e0e0c,inset 0 0 0 4px #a87d4540,0 6px 25px #0006;
 }
-
-/* ARCANE dice workspace. Keep the physics host and drop target on the original
-   square, and mask only the excess tabletop around the wooden tray artwork. */
-#dicePage {
-  --dice-bronze: #a97a44;
-  --dice-ivory: #f5e1b5;
-  --dice-blue: #9ce4ff;
+#dicePage :is(h2,h3,p) {margin:0;color:inherit;text-align:inherit;letter-spacing:normal;text-transform:none}
+#dicePage button,#maxValue {
+  color:inherit;cursor:pointer;background:transparent;
+  font:700 1.16rem/1.1 var(--max-display);border:0;outline-offset:3px;
+  padding:0 6px;border-radius:5px;
 }
-#dicePage .dicepage { max-width: none; margin: 0; }
-#dicePage .dice-columns {
-  display: grid;
-  gap: clamp(8px, 1.15vw, 18px);
-  align-items: stretch;
+#dicePage button {display:flex;align-items:center;justify-content:center;gap:7px;user-select:none;touch-action:manipulation}
+#dicePage button svg {width:1.12em;height:1.12em;fill:none;stroke:currentColor;stroke-width:1.35;stroke-linejoin:round;flex:none}
+#dicePage :is(button,input,#dice3dHost):focus-visible {outline:2px solid #ffe4a0}
+#dicePage button:disabled {opacity:.5;cursor:default}
+#dicePage button:enabled:hover {background-color:#fff1c90d}
+#dicePage :is(.max-head,.max-heading,.max-row,.max-tabs,.max-actions) {display:flex;align-items:center;gap:14px}
+#dicePage .max-head::before {content:"";width:54px;aspect-ratio:1;background:var(--max-sigil) center/contain no-repeat}
+#dicePage .max-label {font:650 .65rem/1.4 system-ui,sans-serif;text-transform:uppercase;letter-spacing:.215em;color:var(--max-gold)}
+#dicePage .max-head b {margin-left:4px;padding-left:9px;border-left:1px solid var(--max-line);color:#ffe8b7}
+#dicePage #maxTitle {font:700 clamp(32px,4.6vh,46px)/1 var(--max-display)}
+#dicePage .max-line {height:1px;flex:auto;background:linear-gradient(90deg,transparent,#9e7d4a9e 12%,#9e7d4a9e);margin-inline:8px;position:relative}
+#dicePage .max-line::after {content:"";width:6px;height:6px;border:1px solid #d5ab69;background:#292119;position:absolute;right:0;top:-4px;transform:rotate(45deg)}
+#dicePage .max-tabs {border:1px solid var(--max-line);border-radius:6px;background:#06090b5c;gap:0}
+#dicePage .max-tabs button {min-width:118px;height:44px;color:#dfd1b6;border:1px solid transparent;margin:-1px;font-size:1.25rem}
+#dicePage .max-layout {
+  display:grid;grid-template-columns:55% 45%;align-items:center;margin:10px auto;
 }
-#dicePage .dice-panel,
-#dicePage .dice-controls {
-  min-width: 0;
-  border: 1px solid var(--dice-bronze);
-  border-radius: 12px;
-  background: radial-gradient(ellipse at 50% 0, #35261b, #15110e 75%);
-  box-shadow: inset 0 0 0 2px #1c140e, inset 0 0 0 3px #694725, 0 5px 14px #0005;
-  color: var(--dice-ivory);
+#dicePage .max-view {
+  position:relative;display:grid;place-items:center;isolation:isolate;
+  height:clamp(330px,calc(100svh - 540px),602px);container-type:size;
 }
-#dicePage .dice-panel-heading {
-  z-index: 1;
-  position: relative;
-  margin: 0;
-  padding: .65em .5em;
-  text-align: center;
-  font: 700 clamp(15px, 1.55vw, 24px)/1.2 Georgia, serif;
-  letter-spacing: .075em;
-  text-transform: uppercase;
-  border-bottom: 1px solid #a97a4488;
-  background: linear-gradient(110deg, #261b14, #38271a, #261b14);
+#dicePage .max-view::before {content:"";position:absolute;inset:0;background:radial-gradient(ellipse closest-side,var(--max-light),transparent);opacity:.42;z-index:-1}
+#dicePage .max-field {
+  position:absolute;top:50%;transform:translateY(calc(-50% - 15px));width:min(100cqw,calc(100cqh - 30px));
+  aspect-ratio:1;display:grid;place-items:center;isolation:isolate;
 }
-#dicePage .dice-subject {
-  position: relative;
-  isolation: isolate;
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-}
-#dicePage .dice-subject-art {
-  position: absolute;
-  z-index: -2;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: center;
-}
-#dicePage .dice-subject-art[data-fit="contain"] { object-fit: contain; padding: 3rem 10% 4rem; }
-#dicePage .dice-subject.has-art::after {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  inset: 0;
-  background: linear-gradient(transparent 46%, #110d0988 68%, #110d09 96%);
-  pointer-events: none;
-}
-#dicePage .dice-subject-mark {
-  color: #b48b553c;
-  text-align: center;
-  font: clamp(40px, 8vw, 120px)/1 Georgia, serif;
-}
-#dicePage .dice-subject.has-art .dice-subject-mark { visibility: hidden; }
-#dicePage .dice-subject-caption { padding: .7rem .75rem 1rem; text-align: center; overflow-wrap: anywhere; }
-#dicePage .dice-subject-caption h3 {
-  margin: 0 0 .4rem;
-  font: 700 clamp(20px, 2.45vw, 38px)/1.07 Georgia, serif;
-  text-shadow: 0 2px 6px #000;
-}
-#dicePage .dice-subject-caption p { margin: 0; font: clamp(13px, 1.25vw, 18px)/1.25 Georgia, serif; }
 #dicePage .dice-tray {
-  width: min(100%, 520px);
-  align-self: center;
-  justify-self: center;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  box-shadow: none;
-  border-radius: 0;
-  background-color: transparent;
-  clip-path: polygon(4% 5%, 95% 5%, 99% 86%, 96% 93%, 5% 93%, 1% 88%);
+  position:absolute;inset:0;z-index:-1;width:100%;margin:0;min-height:0;
+  padding:0;box-shadow:none;border:0;border-radius:0;background-color:transparent;
+  clip-path:polygon(4.5% 5%,95% 5%,98.3% 82%,98.3% 90%,95% 94%,4.5% 94%,1.8% 90%,1.8% 82%);
 }
-#dicePage .dice-tray.quick-drop-ready {
-  box-shadow: inset 0 0 0 5px #f7d598, inset 0 0 40px #d7b46d77;
+#dicePage .dice-tray::after {
+  content:"";display:block;position:absolute;inset:13% 12% 16%;transform:none;
+  background:radial-gradient(ellipse at center,#03120fbb 10%,#02110c99 50%,transparent 73%);
 }
-#dicePage .dice-tally { display: grid; grid-template-rows: auto minmax(0, 1fr); overflow: hidden; }
-#dicePage .dice-result {
-  display: flex;
-  margin: 0;
-  min-height: 84px;
-  padding: .55rem;
-  flex-direction: column;
-  gap: .45rem;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-  overflow-wrap: anywhere;
+#dicePage:not(.max-vault) .max-field {filter:drop-shadow(0 10px 12px #0008)}
+#dicePage .dice-tray.quick-drop-ready {filter:brightness(1.6)}
+#dicePage .max-halo {position:absolute;inset:15%;background:var(--max-sigil) center/contain no-repeat;opacity:.29;pointer-events:none}
+#dicePage :is(#dice3dHost,#diceStage) {
+  position:absolute;width:78%;aspect-ratio:1;top:9.6%;left:11%;
+  filter:drop-shadow(1px 10px 7px #000a);
 }
-#dicePage .dice-result-face {
-  color: var(--dice-ivory);
-  font: 800 clamp(38px, 6vw, 88px)/1 Georgia, serif;
-  text-shadow: 0 3px 18px #eab87133;
+#dice3dHost.max-pickable {cursor:zoom-in}
+#dicePage #dice3dHost canvas {position:absolute;inset:0;display:block;width:100%!important;height:100%!important}
+#dicePage.max-vault .dice-tray,#dicePage.max-vault #trayPlate {display:none}
+#dicePage.max-vault .max-halo {inset:0;opacity:.44}
+#dicePage.max-vault :is(#dice3dHost,#diceStage) {top:4%;left:4%;width:92%;filter:drop-shadow(2px 18px 13px #000b);touch-action:pinch-zoom;cursor:grab}
+#dicePage.max-vault #dice3dHost:active {cursor:grabbing}
+#dicePage #diceStage {display:flex;align-items:center;justify-content:center;flex-wrap:wrap;align-content:safe center;gap:3%;overflow:auto}
+#diceStage img {width:100%;display:block}
+#diceStage span {font:700 clamp(15px,5cqh,40px) var(--max-display);border:1px solid var(--max-gold);padding:.12em .25em;background:var(--max-sky);border-radius:6px}
+#dicePage #trayPlate {bottom:13%;max-width:76%;pointer-events:none}
+#dicePage :is(#maxInspect,#dice3dStatus) {
+  position:absolute;bottom:0;color:#e5ded2e0;font:500 .84rem system-ui;letter-spacing:.018em;min-height:30px;
+  display:flex;align-items:center;justify-content:center;padding:0 10px;
 }
-#dicePage .dice-result .roll-outcome {
-  max-width: 100%;
-  margin: 0;
-  font-size: clamp(14px, 1.53vw, 23px);
-  padding: .42em .55em;
+#dicePage #maxInspect {color:#edd3a1}
+#dicePage #maxInspect svg {width:18px;height:18px}
+#dicePage #dice3dStatus:empty {display:none}
+#dicePage #maxInspect:not([hidden])+#dice3dStatus {top:0;bottom:auto;background:#111b18e5;border-radius:5px}
+#dicePage .max-controls {padding:0 7%;border-left:1px solid var(--max-line);min-width:0}
+#dicePage .max-heading {gap:1rem;margin-bottom:clamp(12px,2.4vh,30px)}
+#dicePage #maxHeading {font:700 clamp(38px,5.6vh,62px)/1 var(--max-display);text-shadow:0 4px 14px #0007}
+#maxShape {font:700 1.15rem/1.12 var(--max-display);color:#dfd3bc}
+#dicePage #maxClear {margin-left:auto;color:#d9cdb6;font:500 .85rem system-ui;text-decoration:underline;text-underline-offset:4px;min-height:38px}
+#maxGems {display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+#dicePage #maxGems button {display:grid;place-items:center;gap:9px;min-height:68px;padding:12px 0 7px;border:1px solid var(--max-line);font-size:1.1rem}
+#maxGems i {
+  width:21px;aspect-ratio:1;transform:rotate(45deg);border:1px solid #e6bc7e;box-shadow:0 0 10px var(--shine);
+  background:linear-gradient(45deg,#0004,transparent 60%,#fffa),conic-gradient(from 0deg,var(--tone) 12%,#fff5 13% 24%,var(--tone) 25% 44%,#0007 45% 65%,var(--shine) 66% 87%,var(--tone) 88%),var(--shine);
 }
-#dicePage .dice-result .roll-outcome .outcome-icon { font-size: 1em; }
-#dicePage .dice-controls { display: grid; gap: .55rem; margin-top: .75rem; padding: .55rem; }
-#dicePage .dice-types {
-  grid-template-columns: repeat(auto-fit, minmax(68px, 1fr));
-  gap: .35rem;
+#maxGems [data-gem=emerald] {--tone:#117950;--shine:#28edaf60}
+#maxGems [data-gem=ruby] {--tone:#bf1735;--shine:#ff15366b}
+#maxGems [data-gem=sapphire] {--tone:#1059c7;--shine:#356fff73}
+#dicePage .max-row {justify-content:space-between;margin:14px 0 8px;min-height:1.2rem}
+#dicePage .max-step,#diceSelectionSummary {min-height:46px;border:1px solid var(--max-line);border-radius:5px;background:#06090b55;align-items:center}
+#dicePage .max-step {display:grid;grid-template-columns:48px auto 48px}
+#dicePage .max-step button {height:100%;color:var(--max-gold);font:400 1.35rem system-ui}
+#maxPair {color:#e8d8ae;font:700 1.17rem var(--max-display)}
+#maxValue {cursor:text;text-align:center;width:100%;padding:0;appearance:textfield;min-width:0;font-size:1.75rem;color:#ffecc3}
+#maxValue::-webkit-inner-spin-button,#maxValue::-webkit-outer-spin-button {appearance:none;margin:0}
+#diceSelectionSummary {
+  display:flex;justify-content:center;text-align:center;padding:6px 8px;color:#ebd5ab;
+  font:700 1.36rem/1.12 var(--max-display);margin:14px 0 0;
 }
-#dicePage .die-pick { min-width: 0; background: transparent; border-color: #9a734038; padding: .32rem .15rem; }
-#dicePage .die-icon { height: clamp(60px, 5.3vw, 82px); border: 1px solid transparent; border-radius: 7px; }
-#dicePage .die-pick.active .die-icon {
-  border-color: var(--dice-blue);
-  background: #19314188;
-  box-shadow: 0 0 9px #8bdcff66, inset 0 0 7px #8bdcff44;
+#dicePage #diceResult {margin:6px 0;min-height:24px;max-height:168px;overflow:auto;overflow-wrap:anywhere;font-size:.86rem}
+#dicePage #diceResult:empty {display:none}
+#dicePage #diceResult .total {font:700 1.64rem var(--max-display);color:var(--max-gold);margin:0}
+#dicePage .dice-values button {display:inline-flex;font-size:1.2rem;min-height:30px;padding:0 3px}
+#dicePage .dice-values button:hover {text-decoration:underline}
+#dicePage .max-actions,#dicePage #rollDiceBtn {gap:8px;margin-top:12px}
+#dicePage .max-actions button,#dicePage #rollDiceBtn {min-height:48px}
+#dicePage .max-actions button {flex:1}
+#dicePage #maxTry {border:1px solid #bf9c5e;font-size:1.1rem}
+#dicePage #maxAdd {font-size:1.1rem;flex:1.32}
+#dicePage #rollDiceBtn {width:100%;font-size:1.48rem}
+#dicePage .max-primary {
+  border:1px solid #f1c074;background:linear-gradient(150deg,#ffe8b0,#d09654);
+  box-shadow:inset 0 0 0 2px #c3894677,0 3px 14px #c396411c;color:#311e0b;
 }
-#dicePage .die-count { margin-top: .35rem; gap: 2px; }
-#dicePage .die-count button { width: clamp(24px, 2.45vw, 36px); height: 33px; }
-#dicePage button:focus-visible { outline: 2px solid var(--dice-blue); outline-offset: 2px; }
-#dicePage .dice-roll-actions { display: grid; align-content: center; justify-items: center; gap: .25rem; }
-#dicePage .rollbtn {
-  min-height: 50px;
-  margin: 0;
-  border: 1px solid #d5ad68;
-  border-radius: 9px;
-  background: linear-gradient(#215a3c, #102d22 63%, #0c2118);
-  box-shadow: inset 0 0 0 2px #12291e, inset 0 0 0 3px #c09952, 0 4px 12px #0008;
-  text-shadow: 0 2px 3px #000;
-  color: var(--dice-ivory);
-  font: 700 clamp(20px, 2.45vw, 34px)/1 Georgia, serif;
-  letter-spacing: .07em;
-  text-transform: uppercase;
+#dicePage .max-primary:hover:enabled {filter:brightness(1.09)}
+#dicePage #maxStudy p,#maxHint {font:450 .8rem/1.35 system-ui;color:#d4c8b3}
+#dicePage #maxStudy p {margin-top:12px;text-align:center}
+#dicePage #diceTypes {display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:8px}
+#dicePage .die-pick {padding:3px;min-width:0;border:1px solid var(--max-line);border-radius:6px;background:#02080b25}
+#dicePage .die-icon {display:grid;width:100%;height:auto;touch-action:none;padding:0;justify-content:stretch;cursor:grab}
+#dicePage.max-vault .die-icon {cursor:pointer;touch-action:manipulation}
+#diceTypes .poly-die,#dragDieGhost .poly-die {
+  display:grid;place-items:center;width:100%;height:100%;color:var(--max-ivory);
+  clip-path:none;gap:2px;padding:1px 0;border:none!important;background:none!important;
+  font:700 1.13rem/1 var(--max-display)!important;
 }
-#dicePage .rollbtn:not(:disabled):hover { filter: brightness(1.2); }
-#dicePage .rollbtn span { margin-right: .25em; }
-#diceSelectionSummary { text-align: center; font: 700 14px/1.3 Georgia, serif; }
-#dicePage .dice-clear { width: auto; margin: 0; min-height: 28px; color: #e2c89d; }
-.dice-assistive { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-
-@media (min-width: 900px) {
-  #dicePage .dice-columns { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  #dicePage .dice-tray { width: min(100%, 560px, max(260px, calc(100dvh - 270px))); }
-  #dicePage .dice-controls { grid-template-columns: minmax(0, 1fr) minmax(164px, 25%); }
-  #dicePage .dice-types { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+#diceTypes .poly-die::before,#dragDieGhost .poly-die::before {
+  content:"";position:static;z-index:auto;border:0;width:min(78%,8svh,85px);aspect-ratio:1;
+  background:url('../../dev-tests/dice-max-122/stills/thumbs.webp') var(--max-x) var(--max-y) / 800% 300% no-repeat;
+  filter:drop-shadow(1px 4px 4px #0009);
 }
-@media (max-width: 899px) {
-  #dicePage .dicepage { max-width: 570px; margin-inline: auto; }
-  #dicePage .dice-subject { min-height: 135px; }
-  #dicePage .dice-subject-mark { display: none; }
-  #dicePage .dice-subject-art { object-position: center 42%; }
+#diceTypes .poly-die::after,#dragDieGhost .poly-die::after {content:none}
+#dragDieGhost .poly-die::before {width:68px}
+#dicePage .die-count {margin:1px 0 0;gap:0}
+#dicePage .die-count button {color:var(--max-gold);font:400 1.15rem system-ui;padding:0;width:34%;height:28px}
+#dicePage .die-count b {font:600 .85rem system-ui}
+#dicePage :is(.max-tabs,#maxGems) button[aria-pressed=true],#dicePage .die-pick.active {
+  border-color:#e4b26d;background:linear-gradient(#e9b5691f,#82502c29);
+  box-shadow:inset 0 0 16px #f4ad5414,0 0 9px #deb05c12;color:#ffe4a9;
+}
+#dicePage.max-context .max-layout {grid-template-columns:28% 39% 33%;min-height:352px}
+#dicePage .dice-subject {
+  position:relative;isolation:isolate;overflow:hidden;border:1px solid var(--max-line);border-radius:6px;
+  display:flex;flex-direction:column;justify-content:space-between;align-self:stretch;
+  padding:16px;text-align:center;background:radial-gradient(ellipse,#70604633,#06090b77);
+}
+#dicePage .dice-subject::before {content:"";position:absolute;inset:10%;background:var(--max-sigil) center/contain no-repeat;opacity:.32;z-index:-1}
+#diceSubjectArt {position:absolute;z-index:-1;inset:0;width:100%;height:100%;object-fit:cover}
+#diceSubjectArt[data-fit=contain] {object-fit:contain;padding:28px 5% 65px}
+#dicePage .dice-subject.has-art::after {content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(#110d09e0,transparent 27%,transparent 52%,#110d09ed 88%)}
+#dicePage #diceSubjectTitle {font:700 clamp(24px,2.3vw,36px)/1.07 var(--max-display);text-shadow:0 2px 6px #000;overflow-wrap:anywhere}
+#dicePage #diceSubjectDetails {font-size:.88rem;margin-top:6px}
+#dicePage.max-context .max-controls {padding:0 3% 0 6%}
+#dicePage.max-context #diceResult {max-height:288px}
+#dicePage .dice-result-face {font:700 3rem/1 var(--max-display);color:var(--max-ivory)}
+#dicePage .dice-result .roll-outcome {font-size:clamp(.95rem,1.25vw,1.27rem)}
+#dicePage .dice-result .outcome-icon {font-size:1em}
+@media (min-width:741px) and (max-height:810px) {
+  #dicePage .dicepage {padding-block:10px}
+  #dicePage .max-view {height:300px}
+  #dicePage .max-heading {margin-bottom:10px}
+  #dicePage .max-row {margin:6px 0}
+  #dicePage #maxGems button {min-height:58px}
+  #dicePage .max-layout {margin:4px auto}
+  #diceTypes .poly-die::before {width:min(78%,6.5svh)}
+  #dicePage .max-head::before {width:42px}
+}
+@media (min-width:741px) and (max-width:1050px) {
+  #dicePage .max-controls {padding:0 2% 0 5%}
+  #dicePage .max-layout {grid-template-columns:52% 48%}
+  #dicePage .max-heading {margin-bottom:14px}
+  #dicePage .max-actions button {font-size:1rem}
+  #maxGems {gap:4px}
+  #dicePage.max-context .max-layout {grid-template-columns:24% 40% 36%}
+  #dicePage.max-context #maxGems button {font-size:.94rem}
+}
+/* The fixed sound controls occupy the bottom-left corner on smaller screens. */
+@media (max-width:1400px) {
+  #dicePage {padding-bottom:calc(68px + env(safe-area-inset-bottom))}
+  #dicePage button {scroll-margin-bottom:76px}
+}
+@media (max-width:740px) {
+  #dicePage .dicepage {margin:auto;max-width:500px;padding:12px 9px}
+  #dicePage .max-head {gap:6px;justify-content:space-between}
+  #dicePage .max-head::before {width:32px}
+  #dicePage .max-head .max-label {font-size:.53rem;letter-spacing:.14em}
+  #dicePage .max-head>div:first-child {margin-right:auto}
+  #dicePage #maxTitle {font-size:clamp(22px,6.3vw,30px)}
+  #dicePage .max-head .max-line,#dicePage .max-tabs svg {display:none}
+  #dicePage .max-tabs button {min-width:0;height:39px;font-size:1.05rem;padding:0 10px}
+  #dicePage .max-layout,#dicePage.max-context .max-layout {display:block;margin:6px 0}
+  #dicePage .max-view {height:clamp(230px,34svh,390px)}
+  #dicePage :is(#maxInspect,#dice3dStatus) {font-size:.78rem}
+  #dicePage .max-controls,#dicePage.max-context .max-controls {display:grid;grid-template-columns:29% auto;gap:6px;align-items:center;margin-top:5px;padding:0;border:0}
+  #dicePage .max-heading {margin:0;display:block}
+  #dicePage #maxShape {display:block;font-size:.9rem}
+  #dicePage #maxHeading {font-size:clamp(24px,6.7vw,34px)}
+  #dicePage #maxClear {min-height:27px;padding:0;font-size:.78rem;margin:0}
+  #maxGems {gap:4px}
+  #dicePage #maxGems button {font-size:.95rem;min-height:58px;padding:9px 0 5px;gap:5px}
+  #maxGems i {width:17px}
+  #maxCollect,#maxStudy {grid-column:1/-1}
+  #maxCollect {display:grid;grid-template-columns:1fr 38%;gap:0 6px;align-items:stretch}
+  #dicePage #diceSelectionSummary {margin:0;font-size:1.08rem}
+  #dicePage #diceResult {grid-column:1/-1;grid-row:2}
+  #dicePage.max-context #maxCollect {display:block}
+  #dicePage.max-context .dice-subject {min-height:110px;padding:9px}
+  #dicePage #rollDiceBtn {margin:0;min-height:45px;font-size:1.25rem}
+  #dicePage .max-step {grid-template-columns:42px auto 42px;min-height:44px}
+  #dicePage .max-actions {margin-top:6px}
+  #dicePage #maxStudy p {margin-top:6px;font-size:.72rem}
+  #dicePage .max-row {gap:6px;margin:6px 0}
+  #maxHint {font-size:.7rem;text-align:right}
+  #dicePage #diceTypes {grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
+  #dicePage .die-pick {padding:2px 1px}
+  #diceTypes .poly-die::before {width:min(74%,6.2svh)}
+  #dicePage .die-count button {height:30px}
+}
+@media (max-width:395px) {
+  #dicePage .max-head::before,#dicePage #maxTry svg {display:none}
+  #dicePage .max-tabs button {padding:0 9px}
+  #dicePage .max-actions button {font-size:1rem}
+  #dicePage .max-heading h3 {overflow-wrap:anywhere}
+}
+@media (prefers-reduced-motion:no-preference) {
+  #dicePage .max-halo {transition:inset .45s ease,opacity .45s ease}
+  #dicePage .dice-tray {transition:opacity .32s ease,transform .45s ease}
+  #dicePage.max-vault .dice-tray {display:block;opacity:0;transform:scale(.91);pointer-events:none}
 }
