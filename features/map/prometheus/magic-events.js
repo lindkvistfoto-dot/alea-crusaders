@@ -22,6 +22,20 @@ export function element(name){
   if(/jord|gnom|sten|klippa/.test(s))return 'earth';
   return 'air';
 }
+// Only called for the visible preparation matched to the board token. A
+// combat spell_key can be an item id or a rule UUID, so prefer the snapshot
+// name. The old unsuffixed Expert summon is fire in combatElementalSummonDefinition.
+export function firePreparation(row){
+  const data=row?.source_data;
+  if(row?.action_type!=='spell'||row.slot_key!=='primary'||data?.action_key!=='spell_cast'||
+     data.casting_spell!==true||data.magic_casting?.quick===true)return;
+  const name=String(data.spell_name||'').normalize('NFC').trim().replace(/\s*\(f\)$/iu,'');
+  if(/^eld$/iu.test(name)||!name&&data.spell_key==='eld')return 'orb';
+  if(/^eldväg$/iu.test(name)||!name&&data.spell_key==='eldvag')return 'wall';
+  if(/^frammana\/skicka bort elementar(?:\s*[-–—]\s*eld)?$/iu.test(name)||
+     /^(?:framkalla|frammana) eldelementar$/iu.test(name)||
+     !name&&data.spell_key==='frammana-skicka-bort-elementar-eld')return 'spirit';
+}
 // A final blow can arrive on the same board as the ordinary defeated marker.
 export const attackTarget=(b,r)=>present(b)||b?.status==='dead'&&b.current_kp===0&&
   r?.damage?.defeated===true&&r.damage.kp_after===0&&present({...b,status:'active'});
@@ -107,9 +121,12 @@ export function mageFrame(now,phase,cast,cue){
     // resolved action may drive the hand through the actual throw.
     const hold=1.96+.19*pulse+.08*ready+.037*Math.sin(1.7*age);
     const lift=Math.min(1,Math.max(0,(age-.38)/1.12));
-    return {clip:cast.clip,t:Math.min(hold,age*1.6),
+    const frame={clip:cast.clip,t:Math.min(hold,age*1.6),
       gaze:lift*lift*(3-2*lift)*(.74+.12*pulse+.15*ready),
       charge:form*(.16+.48*pulse+.25*ready),rim:form*(.26+.49*pulse+.22*ready)};
+    // Keep the rig and the fire on the same uninterrupted sigil clock.
+    if(cast.kind)frame.preparation={kind:cast.kind,age};
+    return frame;
   }
   // Seamless slow ping-pong through the original breathing track.
   return {clip:'idle',t:2.5-2.5*Math.cos(now*.00051+phase),charge:0};

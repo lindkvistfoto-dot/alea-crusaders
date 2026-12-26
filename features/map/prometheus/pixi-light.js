@@ -49,7 +49,7 @@ const handColors={fire:0xff6d17,air:0xaadfff,water:0x249cff,earth:0xffc957};
 // Convert the rig's local point using the same pose as the mesh. No emitter
 // can outlive its visible actor. The source is shared by the 3D and FX passes.
 export function emission(p,rect){
- const f=p.marker?.fire,hand=p.marker?.hand,charge=p.data?.charge;
+ const f=p.marker?.fire,hand=p.marker?.preparation??p.marker?.hand,charge=p.data?.charge;
  if(!p.shown||!(f?.strength>.01||hand&&charge>.005))return;
  const [x,y,z]=f?[f.x,f.y,f.z]:hand;
  const c=Math.cos(p.angle),s=Math.sin(p.angle),k=p.scale||1;

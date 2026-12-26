@@ -1,6 +1,6 @@
 import {eldSpell} from '../../combat/eld-path.js';
 import {bodyAttack,atContact} from './impact-clock.js';
-import {bearing,present,magicObserver,sessionKey,modelOf,element,mageFrame,flameFrame,castingDetail} from './magic-events.js';
+import {bearing,present,magicObserver,sessionKey,modelOf,element,firePreparation,mageFrame,flameFrame,castingDetail} from './magic-events.js';
 import {evalinFrame,evalinObserver,evalinSpan,travelPose} from './evalin-events.js';
 import {fireGrade} from '../salamander.js';
 import {presets,validMode} from './quality.js';
@@ -44,8 +44,11 @@ function detach(p){
 }
 function expire(p,s,now){
   if(p.cue&&(now>=p.cue.end||!validCue(s,p.cue)))p.cue=null;
-  if(p.cast&&!planned(s,p,p.visual)){
-    p.previous=p.cast;p.cast=null;p.due=0;
+  if(p.cast){
+    const action=planned(s,p,p.visual);
+    if(action?.id!==p.cast.id||p.cast.kind&&firePreparation(action)!==p.cast.kind){
+      p.previous=p.cast;p.cast=null;p.due=0;
+    }
   }
 }
 // Both paths sample the same pose, including Evalin's release and the
@@ -314,8 +317,9 @@ export function magicStage({view,mode,clock,meter,onLevel,onFallback,duel,worker
         const same=p.cast?.id===action.id;
         const start=Number(visual.dataset.sigilStart??(same?p.cast.start:now));
         const ready=visual.dataset.castingReady==='1'?Number(visual.dataset.sigilReady??(same&&p.cast.ready!=null?p.cast.ready:now)):null;
-        if(!same||start!==p.cast.start||ready!==p.cast.ready){
-          p.cast={start,ready,id:action.id,clip:element(action.source_data.spell_name)};
+        const kind=shared?firePreparation(action):undefined;
+        if(!same||start!==p.cast.start||ready!==p.cast.ready||kind!==p.cast.kind){
+          p.cast={start,ready,id:action.id,clip:kind?'fire':element(action.source_data.spell_name),kind};
           p.due=0;
         }
       }else if(p.cast){

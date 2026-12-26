@@ -1,0 +1,42 @@
+body{background:radial-gradient(ellipse at 12% 0%,#283e4a,transparent 58%),linear-gradient(148deg,#111f2a,#0a121a);color:#fff3dc}
+main{width:min(96%,1120px);padding:clamp(12px,3vh,36px) 1.5%}
+header{display:flex;margin-bottom:14px;padding-bottom:14px;border:0}
+.context{text-align:right}
+.context br{display:initial}
+h1{font-size:clamp(1.7rem,4vw,2.85rem)}
+.workspace{display:block}
+.view{border-color:#987745;box-shadow:0 12px 48px #02050760;background:#0d1822}
+.stage{display:block}
+.combat-board{height:clamp(290px,57svh,840px);aspect-ratio:auto}
+.caption{background:linear-gradient(100deg,#1d2b37,#111e29);gap:8px;font-size:.86rem}
+#engine{color:#f4cd90}
+#spells,.controls,.angles{display:flex;align-items:stretch;gap:8px}
+#spells{margin-bottom:12px}
+#spells button{padding:10px 6px;font:normal clamp(1.05rem,2.1vw,1.35rem)/1.15 Georgia,serif}
+.controls{margin-top:14px;justify-content:space-between}
+.controls button{width:auto;padding:8px 18px;font-size:.93rem}
+button{color:#f9e3be;background:linear-gradient(#fbce9214,#ce985004),#1b2b37a0;border:1px solid #a48a5aaa;box-shadow:inset 0 1px 0 #fffffe14;border-radius:7px;transition:background .1s}
+button:hover,button:focus-visible{background:#374957}
+button[aria-pressed=true]{color:#fff6e2;border-color:#efb76a;background:linear-gradient(120deg,#b65e2878,#bd83272e),#2e2a26;box-shadow:inset 0 0 18px #ee9b3b22}
+button:focus-visible{outline:2px solid #fff9d8;outline-offset:3px}
+#play{min-width:100px}
+footer{padding-top:14px;font-size:.85rem;line-height:1.55}
+@media(max-width:670px){
+ main{width:98%;padding-top:15px}
+ header{display:flex;margin-bottom:0}
+ .context{font-size:.77rem;text-align:right}
+ .context br{display:initial}
+ #spells button{font-size:1rem}
+ #spells button:nth-child(2){min-width:40%}
+ .controls{gap:5px}
+ .controls button{font-size:.85rem;padding:8px 10px}
+ #play{min-width:72px}
+ .angles{gap:4px}
+ .caption{font-size:.75rem;padding:8px 10px}
+ .eyebrow{letter-spacing:.1em}
+}
+@media(max-width:385px){
+ .controls button{padding:8px 6px}
+ .context{display:none}
+}
+a{color:#f4cd90}

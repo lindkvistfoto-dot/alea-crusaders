@@ -82,15 +82,31 @@ function flameSkin(actor,rig,first,last,indices,max){
   return actor.node.addChild(new Mesh3D({geometry,material,skeleton:actor.skeleton}));
 }
 
-export async function createElement(actorSkin,signal,{fireMax=false}={}){
+export async function createElement(actorSkin,signal,{fireMax=false}={},conjuring=false){
   const bytes=await unpack(new URL('./element-41.bin',import.meta.url),signal);
   signal?.throwIfAborted();
   const rig=elementModel(bytes),actor=actorSkin(rig.bones.length);
   const {skin,count}=rig.spec,cut=rig.indices.findIndex(i=>i>=skin);
   const form=flameSkin(actor,rig,0,skin,rig.indices.slice(0,cut),fireMax);
-  const plume=flameSkin(actor,rig,skin,count,rig.indices.slice(cut).map(i=>i-skin),fireMax);
+  // During preparation only the emerging upper body and flowing locks
+  // are visible. Leave the base and ground arcs to the actual summon.
+  let indices=rig.indices.slice(cut);
+  if(conjuring){
+    const ranges=rig.spec.ranges;
+    const column=ranges.find(([name])=>name==='Column')[1];
+    const locks=ranges.find(([name])=>name.startsWith('lock'))[1];
+    let end=0;
+    for(let i=0;i<indices.length;i+=3){
+      const id=indices[i];
+      if(id>=column&&id<locks)continue;
+      indices[end++]=id;indices[end++]=indices[i+1];indices[end++]=indices[i+2];
+    }
+    indices=indices.subarray(0,end);
+  }
+  const plume=flameSkin(actor,rig,skin,count,indices.map(i=>i-skin),fireMax);
   const wisps=fireMax&&fireWisps(actor,rig);
   const meshes=wisps?[form,plume,wisps]:[form,plume];
+  if(conjuring)for(const mesh of meshes)mesh.castShadow=false;
   const lamp=actor.node.addChild(new PointLight({color:0xff7c28,range:1.55,radius:.35}));
   function pose({clip,t,time=t},marker){
     const p=rig.pose(clip,t),style=fireConfig(p,time);
@@ -106,6 +122,7 @@ export async function createElement(actorSkin,signal,{fireMax=false}={}){
     }
     const [x,y,z]=p.q.t9.v;
     lamp.position.set(glide-x,z,y);
+    lamp.visible=!conjuring;
     lamp.intensity=p.scale*.42*power;
     // The wider lighting pass and airborne embers follow the animated source.
     if(marker)marker.fire={x:glide-x,y:z,z:y,strength:p.scale*power,time};
