@@ -12,7 +12,7 @@ export const presets=Object.freeze({
   real3d:scene('Realism',60,144,2560,'high'),
   film3d:scene('Film',60,192,3840,'ultra'),
   // Ultra renders on every animation frame. 60 is the meter's reference.
-  max3d:scene('Astrid MAX',60,192,Infinity,'ultra',{astridMax:true}),
+  max3d:scene('Astrid MAX',60,192,Infinity,'ultra',{astridMax:true,lyraMax:true}),
   auto:{label:'Auto',max:2,fps:30,idle:true},
   medium:{label:'Mellan',max:1,fps:30,idle:true},
   low:{label:'Sparläge',max:0,fps:20,idle:false},

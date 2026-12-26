@@ -109,7 +109,7 @@ function motionPacket(bytes){
 }
 
 
-export function decodeMaxPart(bytes,hair,layouts){
+export function decodeMaxPart(bytes,hair,layouts,model='astrid'){
   if(hair){
     if(bytes.byteLength>=4&&new DataView(bytes).getUint32(0,false)===0x4d543934){
       return {motion:motionPacket(bytes)};
@@ -118,9 +118,9 @@ export function decodeMaxPart(bytes,hair,layouts){
     layouts.add(strip.key);
     return strip;
   }
-  const groups=unpackMaxSurface(bytes);
+  const groups=unpackMaxSurface(bytes,model);
   for(const [name,attributes] of groups){
-    if(!['cornea','wood','rim','boss','blade'].includes(name))attributes.colors1=hitMask('astrid',attributes);
+    if(!['cornea','wood','rim','boss','blade'].includes(name))attributes.colors1=hitMask(model,attributes);
   }
   return groups;
 }

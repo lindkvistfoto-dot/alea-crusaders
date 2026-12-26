@@ -3,9 +3,9 @@ import {decodeMaxPart} from './max-decode.js';
 // One worker per loading actor. Its only persistent state identifies layouts
 // whose index buffer was already sent to that actor's rendering context.
 const layouts=new Set();
-self.onmessage=({data:{bytes,hair}})=>{
+self.onmessage=({data:{bytes,hair,model}})=>{
   try{
-    const part=decodeMaxPart(bytes,hair,layouts);
+    const part=decodeMaxPart(bytes,hair,layouts,model);
     const transfer=new Set();
     function collect(value){
       if(ArrayBuffer.isView(value))transfer.add(value.buffer);

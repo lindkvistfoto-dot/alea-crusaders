@@ -1,0 +1,54 @@
+{
+  "batches": [
+    [
+      "skin-26c969bd0a9c31c9.bin",
+      "skin-91009741e178f846.bin",
+      "skin-5c078a2764858568.bin",
+      "skin-5b098d87f9b2fd32.bin",
+      "skin-41e304214760a860.bin",
+      "skin-2a3f661405f7e695.bin"
+    ],
+    [
+      "eyes-e5639199908f9498.bin"
+    ],
+    [
+      "hair-432eb5e7e9f435bb.bin",
+      "hair-caf36e486172227b.bin",
+      "hair-83ea5b4f07e28567.bin"
+    ],
+    [
+      "lining-d99dd8e1f096515a.bin"
+    ],
+    [
+      "cloth-a51ff335e522cd65.bin",
+      "cloth-5c6efb61bba4bb8a.bin",
+      "cloth-4e02ee290784fa43.bin",
+      "cloth-c0913dde9106ad33.bin"
+    ],
+    [
+      "gem-d4f5d2747c29cde1.bin"
+    ],
+    [
+      "gold-6f521d45f11c8318.bin"
+    ],
+    [
+      "leather-ee928db2a87f6bfc.bin"
+    ],
+    [
+      "oak-c09487162d976da7.bin"
+    ]
+  ],
+  "triangles": {
+    "skin": 406192,
+    "eyes": 92160,
+    "hair": 289434,
+    "lining": 85680,
+    "cloth": 401914,
+    "gem": 60,
+    "gold": 9692,
+    "leather": 32630,
+    "oak": 144
+  },
+  "bytes": 12214507,
+  "total": 1317906
+}

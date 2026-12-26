@@ -96,7 +96,8 @@ export function sceneModels(view,signal,profile,renderer,sharedModel){
       return factory.create();
     }
     if(model==='grave')return (await import('./pixi-grave.js')).createGrave(signal);
-    return createAlly(model,signal,profile);
+    return createAlly(model,signal,profile,sharedModel,
+      model==='lyra'&&profile.lyraMax?maxUpload(renderer,signal,()=>!closed&&slot.active):undefined);
   }
   function remove(entry){
     const {model,slot}=entry;
@@ -223,7 +224,7 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false,
   function destroy(){
     if(closed)return;
     closed=true;
-    if(ownsModel)sharedModel.data=null;
+    if(ownsModel){sharedModel.data=null;sharedModel.lyra=null;}
     try{guard?.destroy();gate?.destroy();timer?.destroy();structure?.destroy();seal?.destroy();cast?.destroy();}
     finally{
       // The map's lighting application shares Pixi's batch pool. Boolean

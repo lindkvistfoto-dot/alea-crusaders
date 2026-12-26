@@ -72,9 +72,10 @@ function addSurface(actor,{name,spear,data}){
   const roughness=metallic?.36:['eyes','gem'].includes(name)?.25:
     ['skin','bone','leather'].includes(name)?.51:.65;
   const mark=actor.mark&&!spear;
-  const geometry=new Geometry3D({...data,colors1:mark?hitMask(actor.key,data):undefined,interleave:false,quantizeNormals:false});
+  const colors1=mark?(data.colors1??hitMask(actor.key,data)):undefined;
+  const geometry=new Geometry3D({...data,colors1,dynamic:!!actor.max,interleave:false,quantizeNormals:false});
   const material=new Material3D({roughness,metallic,vertexColors:true,
-    extraBits:[finish(actor.key,{name,metallic},true),...(mark?[cameraHitBit]:[])]});
+    extraBits:[finish(actor.key,{name,metallic,lyraMax:actor.max},true),...(mark?[cameraHitBit]:[])]});
   material.state.culling=false;
   const mesh=new Mesh3D({geometry,material,skeleton:actor.skeleton,castShadow:true,receiveShadow:true});
   mesh.label=(spear?'spear/':'body/')+name;
@@ -154,7 +155,7 @@ function castingHand(node,{palm,palmOrigin:a}){
   };
 }
 
-export async function createAlly(key,signal,profile={}){
+export async function createAlly(key,signal,profile={},sharedModel,upload){
   signal?.throwIfAborted();
   if(key==='fire'){
     const {createElement}=await import('./pixi-fire.js');
@@ -165,12 +166,14 @@ export async function createAlly(key,signal,profile={}){
   const bytes=await unpack(url,signal);
   signal?.throwIfAborted();
   const rig=key==='lyra'?lyraModel(bytes):evalinModel(bytes);
-  const surfaces=profile.shadows&&await surfaceData(key,rig,profile.shadows==='ultra',signal);
+  const max=key==='lyra'&&profile.lyraMax;
+  const surfaces=max?await (await import('./lyra-max.js')).lyraSurfaces(signal,sharedModel):
+    profile.shadows&&await surfaceData(key,rig,profile.shadows==='ultra',signal);
   signal?.throwIfAborted();
   const {n,body,num,palmOrigin}=rig.info,actor=actorSkin(n);
   actor.detail=!!profile.shadows;actor.key=key;
   const {node,destroy}=actor,spear=[],bodyMeshes=[];
-  actor.mark=!!profile.camera2;
+  actor.mark=!!profile.camera2;actor.max=max;
   if(surfaces){
     for(const surface of surfaces){
       const mesh=addSurface(actor,surface);
@@ -179,6 +182,10 @@ export async function createAlly(key,signal,profile={}){
   }else{
     part(actor,rig,0,body??num);
     if(body)spear.push(part(actor,rig,body,num));
+  }
+  if(upload){
+    try{await upload(node);signal.throwIfAborted();}
+    catch(error){destroy();throw error;}
   }
   const hand=palmOrigin&&castingHand(node,rig.info);
   function pose(frame,marker){

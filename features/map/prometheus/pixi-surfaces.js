@@ -247,14 +247,41 @@ const timber05=`
  specularNormal=normal;
  roughness=clamp(roughness-0.12*rings05+0.08*grain05,0.4,0.90);
 `;
+// The portrait pigment comes from the actual Lyra 08 skin node graph.
+// The head faces -Y in bind space. Preserve the baked cracks, brow and lip
+// colour instead of applying the other portrait's local face coordinates.
+const lyraSkin=`
+ float face126=smoothstep(1.38,1.48,p.z)*(1.0-smoothstep(0.13,0.205,abs(p.x)));
+ float grain126=0.045*coarse+0.048*mid+0.06*fine+0.081*micro;
+ albedo*=mix(vec3(0.53,0.58,0.64),vec3(1.34,1.39,1.36),face126)*(1.0+grain126);
+ normal=normalize(normal+0.035*bump);
+ specularNormal=normal;
+ roughness=clamp(roughness+0.13+0.32*grain126,0.48,0.80);
+ fresnelF0*=0.52;
+ emissive+=albedo*(0.095*face126+0.025+0.07*rim);
+`;
+const lyraEyes=`
+ vec3 reflection126=reflect(-viewDir,normal);
+ float glint126=smoothstep(0.981,0.999,dot(reflection126,vec3(-0.421,0.644,0.638)));
+ float amber126=smoothstep(0.07,0.36,albedo.r-albedo.b);
+ roughness=0.32;
+ fresnelF0*=0.29;
+ emissive+=vec3(0.92,0.82,0.68)*glint126+albedo*0.42*amber126;
+`;
+const lining126=`
+ albedo*=0.48;
+ fresnelF0*=0.04;
+ roughness=0.98;
+`;
 const pbrCache=new Map();
 function portraitFinish(key,g){
- const k=({skin:'skin',eyes:'eye',gem:'eye',bone:'bone',oak:'oak',hair:'hair',fur:'hair',
+ const lyra=g.lyraMax&&({skin:'lyraSkin',eyes:'lyraEyes',lining:'lining126'})[g.name];
+ const k=lyra||({skin:'skin',eyes:'eye',gem:'eye',bone:'bone',oak:'oak',hair:'hair',fur:'hair',
   feather:'feather',leather:'leather',cloth:'cloth'})[g.name]||((g.metallic||0)>.3||/iron|gold|brass|steel/i.test(g.name)?'metal':'leather');
  if(pbrCache.has(k))return pbrCache.get(k);
- const code={skin:human05,cloth:cloth05,eye:eye05,hair:coat05,metal:iron05,bone:horn05,oak:timber05,leather:hide05,feather:feather05}[k];
- const material='{\n'+(k==='eye'?'':cinemaCommon)+code+'\n}';
- const lobePerLight=k==='skin'?skinLight05:'';
+ const code={lyraSkin,lyraEyes,lining126,skin:human05,cloth:cloth05,eye:eye05,hair:coat05,metal:iron05,bone:horn05,oak:timber05,leather:hide05,feather:feather05}[k];
+ const material='{\n'+(k==='eye'||k==='lyraEyes'||k==='lining126'?'':cinemaCommon)+code+'\n}';
+ const lobePerLight=k==='skin'||k==='lyraSkin'?skinLight05:'';
  const bit={name:'alea05'+k,interStage:{vAleaBind:'vec3<f32>'},
  gl:{header:glHeader,vertex:{end:'vAleaBind=aPosition.xyz;'},fragment:{material,lobePerLight}},
  gpu:{header:wgsl(glHeader),vertex:{end:'output.vAleaBind=input.aPosition.xyz;'},fragment:{material:wgsl(material),lobePerLight:wgsl(lobePerLight)}}};
