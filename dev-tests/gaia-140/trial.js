@@ -18,7 +18,7 @@ const torches=[
 ];
 
 export const settings=portrait=>({...presets.max3d.pixi,camera2:portrait});
-export function shot({view,w,h,yaw,zoom,light,party,focus='lyra',flame=true,orb=true,dx=0,dz=0}){
+export function shot({view,w,h,yaw,zoom,light,party,focus='lyra',flame=true,orb=true,dx=0,dz=0,max=true}){
   const portrait=view==='portrait',pitch=portrait?8:Number(view);
   const troop=locations.map((p,i)=>({...p,t:0,beat:1.343,kind:'miss',life:{time:1.5+i},kit:'right-dual',
     data:i===0?{clip:'idle',t:1.5,mirror:false,...(orb?{preparation:{kind:'orb',age:1.5}}:{})}:
@@ -32,7 +32,7 @@ export function shot({view,w,h,yaw,zoom,light,party,focus='lyra',flame=true,orb=
   const rect=framing(viewport,portrait?actors:troop,profile,portrait?'portrait':pitch===80?'map':'fight',
     focus,null,yaw,{pitch,dpr:1,scale:1,fullBody:true});
   const lamps=flame?torches:[];
-  Object.assign(rect,{room:{village:stage,lamps},cameraTheme:'village',timeOfDay:light});
+  Object.assign(rect,{room:{village:{...stage,max},lamps},cameraTheme:'village',timeOfDay:light});
   if(portrait){
     const angle=Math.atan2(rect.cam.tx,rect.cam.tz)+yaw;
     Object.assign(rect.cam,{tx:Math.sin(angle),tz:Math.cos(angle)});

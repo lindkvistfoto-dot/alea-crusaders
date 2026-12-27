@@ -1,12 +1,13 @@
 // DEV only. The same geometry as the village, without a renderer or a
 // graphics context. Keep the immutable buffers across camera changes.
 import {village} from '../../features/map/prometheus/gaia-layout.js';
+import {maxSurface,maxSection} from '../../features/map/prometheus/gaia-max.js';
 import {ground} from '../../features/map/prometheus/gaia-ground.js';
 import {bedrock} from '../../features/map/prometheus/gaia-bedrock.js';
 import {ruins} from '../../features/map/prometheus/gaia-ruins.js';
 import {environment} from '../../features/map/prometheus/pixi-environment.js';
 
-function geometry(){
+function geometry(max){
   const parts=[];
   function take(root,x=0,z=0){
     for(const mesh of root.children){
@@ -14,13 +15,14 @@ function geometry(){
       const p=attributes.aPosition.buffer.data;
       parts.push({x,z,p,indices,n:attributes.aNormal.buffer.data,c:attributes.aColor.buffer.data,
         projected:new Float32Array(p.length),lit:new Uint8ClampedArray(p.length),
-        earth:mesh.label==='GAIA · earth',shadow:mesh.castShadow,twoSided:mesh.material.state.culling===false});
+        earth:mesh.label==='GAIA · earth'||mesh.label==='GAIA MAX · soil',shadow:mesh.castShadow,twoSided:mesh.material.state.culling===false});
     }
     root.destroy({children:true,geometry:true,material:true});
   }
-  take(ground(village.cells));
+  const sections=village.cells.filter(c=>c.kind!=='open').map(cell=>({cell,node:max?maxSection(cell):ruins(cell)}));
+  take(max?maxSurface(village.cells,sections):ground(village.cells));
   take(bedrock(village.cells));
-  for(const cell of village.cells)if(cell.kind!=='open')take(ruins(cell),cell.x,cell.z);
+  for(const {cell,node} of sections)take(node,cell.x,cell.z);
   return parts;
 }
 
@@ -124,8 +126,8 @@ function bake(parts,phase,lamps){
   }
 }
 
-export function softwareVillage(){
-  const parts=geometry();
+export function softwareVillage(max=false){
+  const parts=geometry(max);
   let image,depth,lastPhase,lastLamps;
   function draw(ctx,rect){
     const {width:w,height:h}=ctx.canvas;

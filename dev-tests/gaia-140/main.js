@@ -1,11 +1,17 @@
 import {createScene} from '../../features/map/prometheus/pixi-scene.js';
+import {unproject} from '../../features/map/prometheus/pixi-camera.js';
 import {readback} from '../lyra-139/readback.js';
 import {shot,settings,paintLanes} from './trial.js';
 
 const $=id=>document.getElementById(id);
 const stage=$('stage'),message=$('message'),picture=$('picture'),grid=$('grid');
 const buttons=document.querySelectorAll('button[data-view]');
+const detail={
+  street:{yaw:.66,zoom:4.8,dx:-2.4,dz:-2.3},
+  ivy:{yaw:-.8,zoom:4.6,dx:2.4,dz:2.03}
+};
 let view='45',yaw=0,zoom=1,scene,cpu,owner,closeup,running=false,revision=0,drag;
+let dx=0,dz=0,max=true,cam;
 const next=()=>new Promise(resolve=>requestAnimationFrame(resolve));
 function stop(){
   owner?.abort();
@@ -30,7 +36,7 @@ async function render(){
         controller.signal.throwIfAborted();
         const {softwareVillage}=await import('./cpu.js');
         controller.signal.throwIfAborted();
-        cpu=softwareVillage();
+        cpu=softwareVillage(max);
         if(view==='portrait')view='45';
         portrait=false;
         $('party').checked=false;
@@ -41,8 +47,11 @@ async function render(){
   const {signal}=owner;
   const limit=cpu?1550:scene.limit;
   const scale=Math.min(devicePixelRatio,limit/Math.max(1,stage.clientWidth,stage.clientHeight));
-  const {actors,rect}=shot({view,yaw,zoom,w:Math.round(stage.clientWidth*scale),h:Math.round(stage.clientHeight*scale),
+  const {actors,rect}=shot({view:detail[view]?'29':view,yaw,zoom,dx,dz,max,
+    w:Math.round(stage.clientWidth*scale),h:Math.round(stage.clientHeight*scale),
     party:$('party').checked,light:$('day').value,focus:$('focus').value,orb:$('orb').checked,flame:$('flame').checked});
+  cam=rect.cam;
+  const terrain=max?'Terräng MAX':'GAIA 140';
   if(cpu){
     await next();
     signal.throwIfAborted();
@@ -51,7 +60,7 @@ async function render(){
     cpu.draw(picture.getContext('2d'),rect);
     picture.hidden=false;
     paintLanes(grid,rect.cam);
-    $('status').textContent='Terräng på CPU · Figurer och Kamera 2 kräver WebGPU eller WebGL 2';
+    $('status').textContent=terrain+' · CPU utan materialeffekter · Figurer kräver WebGPU eller WebGL 2';
     return;
   }
   const sample={},start=performance.now();
@@ -74,11 +83,13 @@ async function render(){
     picture.hidden=true;
   }
   paintLanes(grid,rect.cam);
-  $('status').textContent=[scene.name,rect.w+' × '+rect.h,actors.length?actors.length+' i MAX':'Terräng',
+  $('status').textContent=[scene.name,rect.w+' × '+rect.h,terrain,
     ...(sample.triangles?[sample.triangles.toLocaleString('sv-SE')+' figurtrianglar']:[])].join('　·　');
 }
 function controls(){
   const portrait=view==='portrait';
+  $('classic').setAttribute('aria-pressed',String(!max));
+  $('max').setAttribute('aria-pressed',String(max));
   for(const button of buttons){
     button.setAttribute('aria-pressed',String(button.dataset.view===view));
     button.disabled=!!cpu&&button.dataset.view==='portrait';
@@ -94,6 +105,7 @@ async function change(){
   revision++;
   controls();
   if(running)return;
+  stage.setAttribute('aria-busy','true');
   running=true;
   let start;
   do{
@@ -109,23 +121,54 @@ async function change(){
     }finally{clearTimeout(show);}
   }while(start!==revision);
   running=false;
+  stage.setAttribute('aria-busy','false');
 }
 function magnify(k){
   if(view==='portrait')return;
-  zoom=Math.max(.65,Math.min(3.2,zoom*k));change();
+  zoom=Math.max(.65,Math.min(9,zoom*k));change();
 }
-for(const button of buttons)button.onclick=()=>{view=button.dataset.view;yaw=0;zoom=1;change();};
+function choose(next){
+  view=next;
+  ({yaw=0,zoom=1,dx=0,dz=0}=detail[view]||{});
+  change();
+}
+function terrain(next){
+  if(next===max)return;
+  max=next;
+  if(cpu)stop();
+  change();
+}
+$('classic').onclick=()=>terrain(false);
+$('max').onclick=()=>terrain(true);
+for(const button of buttons)button.onclick=()=>choose(button.dataset.view);
 $('less').onclick=()=>magnify(.82);
 $('more').onclick=()=>magnify(1/.82);
 stage.onwheel=e=>{e.preventDefault();magnify(Math.exp(-e.deltaY*.001));};
-stage.onpointerdown=e=>{stage.setPointerCapture(e.pointerId);drag={x:e.clientX,yaw};};
-stage.onpointermove=e=>{if(drag){yaw=drag.yaw+(drag.x-e.clientX)*.008;change();}};
+stage.onpointerdown=e=>{
+  stage.setPointerCapture(e.pointerId);
+  drag={x:e.clientX,yaw};
+  if(e.shiftKey&&view!=='portrait'&&cam){
+    const lens=cam,box=stage.getBoundingClientRect();
+    const point=p=>unproject(lens,(p.clientX-box.left)*lens.cw/box.width,(p.clientY-box.top)*lens.ch/box.height);
+    const [x,z]=point(e);
+    Object.assign(drag,{point,x:dx+x,z:dz+z});
+  }
+};
+stage.onpointermove=e=>{
+  if(!drag)return;
+  if(drag.point){
+    const [x,z]=drag.point(e);
+    dx=Math.min(6.6,Math.max(-6.6,drag.x-x));
+    dz=Math.min(6,Math.max(-6.6,drag.z-z));
+  }else yaw=drag.yaw+(drag.x-e.clientX)*.008;
+  change();
+};
 stage.onlostpointercapture=()=>{drag=undefined;};
 document.querySelector('form').onchange=e=>{
   if(e.target.id==='lanes')grid.style.display=$('lanes').checked?'block':'none';
   else change();
 };
-document.querySelector('form').onreset=()=>{view='45';zoom=1;yaw=0;requestAnimationFrame(change);};
+document.querySelector('form').onreset=()=>requestAnimationFrame(()=>{terrain(true);choose('45');});
 new ResizeObserver(change).observe(stage);
 window.addEventListener('pagehide',stop);
 window.addEventListener('pageshow',e=>{if(e.persisted)change();});

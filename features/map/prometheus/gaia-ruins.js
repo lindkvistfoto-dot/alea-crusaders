@@ -13,7 +13,7 @@ const plants=[0x505432,0x758047,0x676633,0x7e7540,0x98945b,0x556338].map(linear)
 const char=[0x291e1a,0x412c21,0x372a21,0x574032,0x261e1b].map(linear);
 const ash=linear(0x191510),splinter=linear(0x8e613b),lime=linear(0x49453d);
 
-function batch(){
+export function ruinBatch(){
   const positions=[],indices=[],normals=[],colors=[];
   function face(points,tint,value=1){
     const [[x,y,z],[a,b,c],[d,e,f]]=points;
@@ -35,16 +35,16 @@ function batch(){
       face([low[i],high[i],high[j],low[j]],tint,gain);
     }
   }
-  function emit(root,seed,wood=false){
+  function emit(root,seed,wood=false,finishOverride){
     if(!indices.length)return;
     const geometry=new Geometry3D({positions:new Float32Array(positions),normals:new Float32Array(normals),
       colors:new Float32Array(colors),indices:positions.length/3>65535?new Uint32Array(indices):new Uint16Array(indices),
       interleave:false,quantizeNormals:false});
-    const material=new Material3D({roughness:wood?.83:.89,metallic:0,vertexColors:true,
+    const material=finishOverride?.material()??new Material3D({roughness:wood?.83:.89,metallic:0,vertexColors:true,
       extraBits:[wood?finish(null,{name:'oak'}):ruinStone]});
-    if(!wood)material.data.ruinPhase=(seed>>>0)%997/997;
+    if(!wood&&!finishOverride)material.data.ruinPhase=(seed>>>0)%997/997;
     const mesh=root.addChild(new Mesh3D({geometry,material,castShadow:true,receiveShadow:true}));
-    mesh.label=wood?'gaia/charred-oak':'gaia/masonry';
+    mesh.label=finishOverride?.label??(wood?'gaia/charred-oak':'gaia/masonry');
   }
   return {face,belt,emit};
 }
@@ -57,8 +57,8 @@ function randomStream(seed){
   };
 }
 
-export function ruins(cell){
-  const root=new Container3D(),stone=batch(),wood=batch();
+export function ruins(cell,decorate){
+  const root=new Container3D(),stone=ruinBatch(),wood=ruinBatch();
   const difficult=cell.kind==='difficult',rubble=cell.kind==='rubble';
   const ceiling=difficult?.085:rubble?.415:3.5;
   const h=Number.isFinite(cell.height)?Math.min(cell.height,ceiling):Math.min(1.45,ceiling);
@@ -66,11 +66,14 @@ export function ruins(cell){
   const seed=(cell.seed|0)^Math.imul(cell.q,73856093)^Math.imul(cell.r,19349663);
   const rand=randomStream(seed),between=(a,b)=>a+(b-a)*rand();
   const pick=list=>list[Math.floor(rand()*list.length)];
+  // A separate deterministic stream lets detailing change freely without
+  // moving a joint, footing, timber or wall between quality settings.
+  const detail=typeof decorate==='function'?decorate({point,stone,h,rand:randomStream(seed^0xa91152)}):null;
   // The footprint is the intersection of six half-planes, not a circle.
   // Limit the tips of individual blades and timber splinters as well.
   function point(x,y,z,gain=1){
     const k=half/Math.max(half,reach(x,z));
-    return [x*k,Math.min(h,Math.max(0,y)),z*k,gain];
+    return [x*k,Math.min(h,Math.max(detail?-.095:0,y)),z*k,gain];
   }
   function frame(theta,x=0,z=0){
     const c=Math.cos(theta),s=Math.sin(theta);
@@ -85,7 +88,7 @@ export function ruins(cell){
       const a=(i+rand()*.35)*2*Math.PI/n;
       const u=Math.cos(a)*w*between(.76,1),v=Math.sin(a)*d*between(.77,1);
       const lean=between(.52,.92);
-      bottom.push(at(u,y,v,.51));
+      bottom.push(at(u,detail?y-.08:y,v,.51));
       shoulder.push(at(u*lean,y+t*between(.42,.93),v*lean,between(.78,1.08)));
     }
     stone.belt(bottom,shoulder,colour,light);
@@ -115,6 +118,7 @@ export function ruins(cell){
       side.push(at(u,yTop-bite-lip,v+z+drift+rand()*.015,between(.85,1.08)));
       crown.push(at(u+a*bite*.56,yTop-lip,v+z+drift+b*bite*.71,between(.84,1.14)));
     }
+    if(detail)return detail.block({bottom,foot,side,crown,colour,shade,cap,dy,w});
     stone.face(bottom,colour,.48*shade);
     stone.belt(bottom,foot,colour,shade*.75);
     stone.belt(foot,side,colour,shade);
@@ -133,8 +137,9 @@ export function ruins(cell){
         v+sign*(.025+.021*Math.sin(t*8+twist)+out),shade);
       for(let i=0;i<n;i++){
         const a=i/n,b=(i+1)/n;
-        stone.face([path(a,0,0,0,.7),path(b,0,0,0,.7),path(b,.008,0,0,.7)],plants[0]);
         const side=i%2?1:-1,w=between(.022,.048)*(1-.53*a),colour=pick(plants);
+        if(detail)continue; // keep the same random stream for the next course
+        stone.face([path(a,0,0,0,.7),path(b,0,0,0,.7),path(b,.008,0,0,.7)],plants[0]);
         const start=path(a,0,0,0,.45),tip=path(a,w*side,-w*1.53,w*1.33,1.1);
         const a1=path(a,-w*.46*side,-w*.78,w*.6,.8),a2=path(a,w*1.28*side,-w*.14,w*.49,.92);
         for(const leaf of [[start,a1,tip],[start,tip,a2]]){
@@ -152,16 +157,25 @@ export function ruins(cell){
     const breakL=start===-half?between(.49,.82):between(.06,.32);
     const breakR=end===half?between(.49,.82):between(.06,.32);
     const trim=(t,delay)=>Math.max(0,(t-delay)/(1-delay))**.81*between(.73,1.1);
-    const trails=[];
+    const trails=[],courses=[];
+    if(detail){
+      const foundation=(y,g)=>[at(start,y,-.15,g),at(end,y,-.15,g),at(end,y,.15,g),at(start,y,.15,g)];
+      stone.belt(foundation(-.095,.3),foundation(.01,.56),lime);
+    }
     let y=0,left=start,right=end;
     for(let row=0;row<rows;row++){
       const cap=row===rows-1,dy=(height-y)/(rows-row)*(cap?1:between(.85,1.12));
       const erosion=shrink*full;
       left=Math.max(left,start+erosion*trim(row/rows,breakL)*peak);
       right=Math.min(right,end-erosion*trim(row/rows,breakR)*(1-peak));
-      const ring=(y,light)=>[at(left,y,-.15,light),at(right,y,-.15,light),at(right,y,.15,light),at(left,y,.15,light)];
-      const bed=ring(y,.61),mortar=ring(y+dy*(cap?.32:1),.85);
-      stone.belt(bed,mortar,lime,.85);
+      if(detail)courses.push({left,right,y,dy});
+      // Recess mortar from broken ends so the chipped stone remains visible.
+      const inset=detail?Math.min(.056,(right-left)*.17):0;
+      const l=left+inset,r=right-inset,d=detail?.117:.15;
+      const ring=(y,light)=>[at(l,y,-d,light),at(r,y,-d,light),at(r,y,d,light),at(l,y,d,light)];
+      const fill=detail?(cap?.21:.94):(cap?.32:1);
+      const bed=ring(y,.61),mortar=ring(y+dy*fill,.85);
+      stone.belt(bed,mortar,lime,detail?.49:.85);
       stone.face(mortar.reverse(),lime,.83);
       let cursor=left;
       while(cursor<right-.001){
@@ -175,6 +189,7 @@ export function ruins(cell){
       y+=dy;
       if(row>=1&&y>.37&&full>1)trails.push([between(left+.04,right-.04),y-dy*.27]);
     }
+    if(detail&&height>.21)detail.grow(at,courses);
     if(trails.length&&rand()<.89){
       const [x,t]=pick(trails),sign=rand()>.5?1:-1;
       ivy(at,x,t,.221*sign,Math.min(t*.82,between(.31,.77)));
@@ -264,6 +279,8 @@ export function ruins(cell){
     tuft(x,z,Math.min(h*.89,between(.135,.283)));
     if(!difficult)rock(x,0,z,.113,.087,Math.min(.084,h*.4),pick(plants),theta,.68);
   }
-  stone.emit(root,seed);wood.emit(root,seed,true);
+  if(detail)detail.emit(root);
+  else stone.emit(root,seed);
+  wood.emit(root,seed,true);
   return root;
 }

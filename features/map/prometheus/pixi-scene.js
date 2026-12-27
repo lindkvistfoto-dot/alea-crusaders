@@ -240,7 +240,7 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false,
   function destroy(){
     if(closed)return;
     closed=true;
-    if(ownsModel){sharedModel.data=null;sharedModel.lyra=null;sharedModel.evalin=null;}
+    if(ownsModel){sharedModel.data=null;sharedModel.lyra=null;sharedModel.evalin=null;sharedModel.gaia=null;}
     try{guard?.destroy();gate?.destroy();timer?.destroy();structure?.destroy();seal?.destroy();cast?.destroy();}
     finally{
       // The map's lighting application shares Pixi's batch pool. Boolean
@@ -294,7 +294,7 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false,
       if(backdrop&&!backdrop.prepare(rect)&&rect.backdrop?.waitForSky)return [];
       if(waitForAll&&ready.length<(rect.principals??items.length))return [];
       if(!ready.length&&!hasRoom(rect.room)){guard?.reset();structure?.update({});return ready;}
-      if(hasRoom(rect.room))structure??=roomGeometry(view);
+      if(hasRoom(rect.room))structure??=roomGeometry(view,profile.terrainMax,sharedModel);
       // A passer-by behind a wall must not cut a hole in the scenery.
       structure?.update(rect,rect.principals?ready.slice(0,rect.principals):ready);
       const {w,h,width,r}=rect;
