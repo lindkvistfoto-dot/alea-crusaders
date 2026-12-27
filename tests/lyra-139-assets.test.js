@@ -46,11 +46,14 @@ it.each([
       // The timeout covers loading two full models on a CPU-only CI worker.
       await vi.waitUntil(()=>[map.draw(),lens.draw()].every(Boolean),{timeout:120000});
       for(const view of [map,lens]){
-        const body=view.meshes().filter(m=>m.label!=='131/staff');
+        const body=view.meshes().filter(m=>!m.label.startsWith('131/staff/'));
         expect(body.reduce((n,m)=>n+triangles(m.geometry),0)).toBe(total);
         expect(body.reduce((n,m)=>n+(m.geometry.hairData?.count||0),0)).toBe(fibres);
         expect(triangles(view.mesh('face').geometry)).toBe(faceCount);
-        const staff=triangles(view.mesh('staff').geometry);
+        const rod=view.meshes().filter(m=>m.label.startsWith('131/staff/'));
+        expect(rod.map(m=>m.label).sort()).toEqual(['131/staff/gem','131/staff/gold','131/staff/oak']);
+        expect(rod.every(m=>m.material.extraBits.length>0&&m.visible)).toBe(true);
+        const staff=rod.reduce((n,m)=>n+triangles(m.geometry),0);
         expect(staff).toBeGreaterThan(0);
         expect(view.draw().sample).toMatchObject({drawn:1,triangles:total+staff});
       }
@@ -75,13 +78,13 @@ it.each([
       expect(a.data.flame).toBeGreaterThan(0);
       expect(a.data.sunX).toBeCloseTo(Math.sin(24*Math.PI/180),5);
       expect(a.data.sunZ).toBeCloseTo(Math.cos(24*Math.PI/180),5);
-      expect(map.mesh('staff').visible).toBe(false);
+      expect(map.meshes().filter(m=>m.label.startsWith('131/staff/')).every(m=>!m.visible)).toBe(true);
       const lensPose=b.textures.poseMap;
       lens.close();
       expect(lensPose.destroyed).toBe(true);
       expect(a.textures.poseMap.destroyed).toBe(false);
       map.draw();
-      expect(map.mesh('staff').visible).toBe(true);
+      expect(map.meshes().filter(m=>m.label.startsWith('131/staff/')).every(m=>m.visible)).toBe(true);
       expect(a.data.flame).toBe(0);
       expect(pose).toEqual(idle);
     }finally{

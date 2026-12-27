@@ -1,4 +1,5 @@
 import {Mesh3D} from '@pixi/3d'
+import {buildSurfaces} from '../ally-surface.js'
 import {assets} from './load.js'
 import {compactHairMaterial} from './hair.js'
 import {makeMaterial} from './shader.js'
@@ -9,7 +10,7 @@ import {createPreparationMotion} from '../ma01c-motion.js'
 
 // Preserve the combat skeleton for hit anchors, movement and the equipped
 // staff. The portrait uses its original dual-quaternion weights and MA01C.
-export async function createLyra({rig,profile,signal,sharedModel,upload,actorSkin,part,castingHand}){
+export async function createLyra({rig,profile,signal,sharedModel,upload,actorSkin,addSurface,castingHand}){
  const source=assets(sharedModel,signal)
  const tier=profile.lyraTier
  const actor=actorSkin(rig.info.n),{node}=actor
@@ -53,8 +54,16 @@ export async function createLyra({rig,profile,signal,sharedModel,upload,actorSki
   let from=num
   while(from>0&&rig.faces[from-1]>=start)from--
   if(start<0||from===num||from%3)throw Error('Lyra · stav saknas')
-  const rod=part(actor,rig,from,num)
-  rod.label='131/staff'
+  // Keep the existing MAX wood, gold and gemstone finish. Split just the
+  // staff on its original joint, without decoding another full body.
+  const parts=buildSurfaces('lyra',{...rig,info:{...rig.info,body:from}},true,true)
+  if(!parts?.length)throw Error('Lyra · stavmaterial saknas')
+  actor.key='lyra';actor.max=true
+  const staffMeshes=parts.map(part=>{
+   const mesh=addSurface(actor,part)
+   mesh.label='131/staff/'+part.name
+   return mesh
+  })
   const hand=palmOrigin&&castingHand(node,rig.info)
   const pulse=profile.camera2?hitPulse(meshes,false,true):null
   await upload?.(node)
@@ -67,7 +76,7 @@ export async function createLyra({rig,profile,signal,sharedModel,upload,actorSki
     pose40(prep.age,rows)
     effect??=preparation(node,rig,profile,signal,actorSkin)
    }
-   rod.visible=!prep
+   for(const mesh of staffMeshes)mesh.visible=!prep
    effect?.update(frame,rows,marker,hands)
    actor.update(rows,mirror)
    hand?.(rows,prep?{angle:frame.angle}:frame,marker)

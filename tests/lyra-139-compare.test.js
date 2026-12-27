@@ -84,3 +84,29 @@ it('captures a still on the first complete frame before requesting another anima
   });
   expect(copied).toBe(3);
 });
+
+it('separates occasional long frame intervals from optional, delayed GPU timings',async()=>{
+  let t=0;
+  const probes=[];
+  await compare({...settings,intervals:3},{
+    signal:new AbortController().signal,
+    frame:async()=>t+=100,
+    progress:()=>{},
+    open:async()=>{
+      let i=0;
+      return {limit:2048,name:'WebGL2',canDraw:()=>true,destroy:()=>{},
+        draw(items,rect,sample){
+          if(sample.receiveGPU){
+            if(i===1)t+=900;
+            const ms=[3,8,2,7][i++];
+            if(i===4)sample.drain=async()=>sample.receiveGPU(ms);
+            else sample.receiveGPU(ms);
+          }
+          return items;
+        }};
+    },
+    capture(i,canvas,sample){probes.push(sample.timing);}
+  });
+  expect(probes).toHaveLength(3);
+  for(const t of probes)expect(t).toMatchObject({n:3,median:100,max:1000,long:3,gpuMs:5,gpuSamples:4});
+});

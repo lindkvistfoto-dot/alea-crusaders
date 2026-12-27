@@ -25,12 +25,14 @@ export function setupShot({view,pose,size,light},tier){
   return {profile,cast,rect};
 }
 
-function timing(times){
+function timing(times,gpu){
   if(times.length<2)return null;
   const n=times.length-1;
   const gaps=times.slice(1).map((t,i)=>t-times[i]).sort((a,b)=>a-b);
-  return {n,fps:1000*n/(times[n]-times[0]),median:(gaps[(n-1)>>1]+gaps[n>>1])/2,
-    p95:gaps[Math.ceil(n*.95)-1]};
+  const median=a=>(a[(a.length-1)>>1]+a[a.length>>1])/2;
+  return {n,fps:1000*n/(times[n]-times[0]),median:median(gaps),
+    p95:gaps[Math.ceil(n*.95)-1],max:gaps[n-1],long:gaps.filter(t=>t>50).length,
+    gpuMs:gpu.length?median(gpu.sort((a,b)=>a-b)):null,gpuSamples:gpu.length};
 }
 
 // Only accepted submissions count. A full GPU queue still contributes
@@ -58,30 +60,36 @@ export async function compare(settings,{open,signal,progress,capture,
       }
       local.throwIfAborted();
       if(Math.max(rect.w,rect.h)>scene.limit)throw Error('Välj en mindre bildstorlek.');
-      const times=[];
+      const times=[],gpu=[];
+      let drain;
+      const receiveGPU=ms=>gpu.push(ms);
       let warmStart,deadline=performance.now()+120000;
       while(true){
         const now=await frame();
         local.throwIfAborted();
         if(performance.now()>deadline)throw Error('Grafiken svarar inte. Prova en mindre bildstorlek.');
         if(!scene.canDraw())continue;
-        const sample={};
+        const measuring=settings.intervals&&now-warmStart>=1500;
+        const sample=measuring?{token:times,phase:'measure',receiveGPU}:{};
         if(scene.draw(cast,rect,sample)?.length!==1)continue;
         deadline=performance.now()+30000;
         if(settings.intervals&&warmStart===undefined){
           warmStart=now;
-          if(settings.intervals)progress(index,'Värmer upp');
+          progress(index,'Värmer upp');
           continue;
         }
-        if(settings.intervals&&now-warmStart<1500)continue;
+        if(settings.intervals&&!measuring)continue;
+        drain=sample.drain??drain;
         if(settings.intervals&&!times.length)progress(index,'Mäter bildintervall');
         times.push(now);
         if(times.length<=settings.intervals)continue;
         // A WebGPU swapchain image must be copied in the frame it was drawn.
         const pixels=await readback(scene.canvas,scene.name);
+        // Only wait for outstanding GPU queries after the measured intervals.
+        await drain?.();
         local.throwIfAborted();
         capture(index,pixels,{backend:scene.name,software:sample.software,
-          triangles:sample.triangles,width:rect.w,height:rect.h,timing:timing(times)});
+          triangles:sample.triangles,width:rect.w,height:rect.h,timing:timing(times,gpu)});
         break;
       }
     }finally{

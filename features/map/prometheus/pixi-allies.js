@@ -173,7 +173,7 @@ export async function createAlly(key,signal,profile={},sharedModel,upload){
   if(key==='lyra'&&profile.lyraMax&&['pixi','maxi'].includes(profile.lyraTier)){
     const {createLyra}=await import('./lyra-139/actor.js');
     signal.throwIfAborted();
-    return createLyra({rig,profile,signal,sharedModel,upload,actorSkin,part,castingHand});
+    return createLyra({rig,profile,signal,sharedModel,upload,actorSkin,addSurface,castingHand});
   }
   const revision=key==='evalin'&&profile.evalin136===true;
   const tier=revision?(profile.evalinMax?'max':profile.shadows?'real':'bas'):undefined;

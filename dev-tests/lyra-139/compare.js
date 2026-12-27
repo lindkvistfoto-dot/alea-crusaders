@@ -47,7 +47,9 @@ function capture(index,source,{width,height,backend,software,triangles,timing}){
     backend+(software?' · mjukvarurendering':'')
   ];
   if(timing)lines.push(decimal(timing.fps)+' bilder/s · '+timing.n+' intervall',
-    'Median '+decimal(timing.median)+' ms · P95 '+decimal(timing.p95)+' ms');
+    'Median '+decimal(timing.median)+' ms · P95 '+decimal(timing.p95)+' ms',
+    'Över 50 ms · '+timing.long+' st · Längst '+decimal(timing.max)+' ms');
+  if(timing?.gpuSamples)lines.push('GPU-median '+decimal(timing.gpuMs)+' ms · '+timing.gpuSamples+' prov');
   card.querySelector('.stage').replaceChildren(canvas);
   card.querySelector('figcaption').textContent=lines.join('\n');
   card.removeAttribute('aria-busy');
@@ -88,7 +90,7 @@ $('save').onclick=()=>{
   const {width:w,height:h}=source;
   const pad=26;
   canvas.width=3*w+4*pad;
-  canvas.height=h+($('intervals').value==='0'?224:284);
+  canvas.height=h+($('intervals').value==='0'?224:337);
   const c=canvas.getContext('2d');
   c.fillStyle='#0a1116';c.fillRect(0,0,canvas.width,canvas.height);
   c.fillStyle='#f6ead3';c.font='36px Georgia, serif';
