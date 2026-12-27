@@ -1,5 +1,21 @@
 import {combatStep} from './combat-walk.js';
 
+// Forward distance and lateral positions across the fanned toes of the
+// 136 web, in bind metres from the ankle. The narrow heel has no web.
+const web=[
+  [.013,.04],[.05,-.04,.04,.078],[.08,-.06,.044,.08,.105],
+  [.106,-.071,-.042,.045,.08,.112],[.134,-.065,-.035,.04,.067],[.154,.024,.039]
+];
+function webSupport(ground,[x,z],side,r){
+  let top=ground.foot(x,z,0,.112,.033,.026);
+  for(const row of web)for(let k=1;k<row.length;k++){
+    const w=row[k]*side,forward=row[0];
+    const u=x+w*r[0][0]+forward*r[1][0],v=z+w*r[0][1]+forward*r[1][1];
+    top=Math.max(top,ground.height(u,v));
+  }
+  return top;
+}
+
 // PROMETHEUS 42 • Evalin Hugger. Bystrid 33.5 skeleton and score.
 // Solve joints in metres, with the map token as the sole world-space root.
 export function evalinRig(bones){
@@ -118,6 +134,11 @@ export function evalinRig(bones){
         const z=move.watch.feet[i];for(let j=0;j<3;j++)ankle[j]+=z[j]*aw;
         r=then(r,basis(z[3]*aw,z[4]*aw))
      }
+     // Sample after the lunge and recoil, before the existing reach limit.
+     // The 136 web extends 17 cm beyond the ankle. Keep the authored swing
+     // above the new floor, including the roll onto the toes.
+     if(move.ground)ankle[2]+=move.evalin136&&move.ground.height?
+       webSupport(move.ground,ankle,s,r):move.ground.foot(ankle[0],ankle[1],0,.172,.046,.094);
      feet.push({ankle,r});
      const h=rotate(hip,sub(joint('u'+i),joint('p'))),q=sub(ankle,add(root,h));
      const maxHeight=ankle[2]-h[2]+sqrt(max(0,.517**2-q[0]**2-q[1]**2));
@@ -264,9 +285,9 @@ export function evalinRig(bones){
      body:.39*brace-.41*check,hip:.17*brace,transfer:-.3*check,head:-.19*brace,
      pitch:.19*check-.08*late,late,feet:[[0,-.139*heel,.052*sin(P*heel),0,0],[0,0,0,0,0]]};
  }
- function sample(clip,t,{u=0,walk,gait,armed=true,mirror=false,evalin134=false,evalin136=false}={}){
+ function sample(clip,t,{u=0,walk,gait,armed=true,mirror=false,evalin134=false,evalin136=false,ground}={}){
    const watch=clip==='hit'||clip==='block'?reaction(u,clip==='hit'):null;
-   const move={id:typeof clip==='number'?clip:0,u,armed,walk,watch,mirror,evalin134,evalin136,gait:clip===0?gait:null};
+   const move={id:typeof clip==='number'?clip:0,u,armed,walk,watch,mirror,evalin134,evalin136,ground,gait:clip===0?gait:null};
    const air=clip===42&&u>0&&u<.22;
    // Reconstruct release even when a slow device skipped that exact frame.
    // The flying shaft must not inherit the wrist's downward follow-through.

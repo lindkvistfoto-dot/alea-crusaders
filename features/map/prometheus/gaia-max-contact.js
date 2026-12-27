@@ -1,6 +1,26 @@
-// Orthographic depth in map metres. This local scratch buffer is used once
-// per build, before upload, and is never sampled by gameplay or picking.
+// Orthographic depth in map metres. The soil positions are shared by both
+// lenses, so the extra height data expires with their last geometry.
 const scale=52,stride=884,offset=1;
+const floors=new WeakMap();
+export function walkingSurface(soil){
+  return floors.get(soil?.geometry.positions);
+}
+
+// Keep a compact copy (tenths of a millimetre) before adding the scenery
+// to the ambient occlusion pass. Empty texels are not pits at the map rim.
+function elevation(depth){
+  const top=new Int16Array(depth.length);
+  for(let i=0;i<depth.length;i++)top[i]=Math.round(10000*depth[i]);
+  return (x,z)=>{
+    const u=(x+offset)*scale,v=(z+offset)*scale;
+    if(!(u>=0&&v>=0&&u<stride-1&&v<stride-1))return;
+    const i=Math.floor(u),j=Math.floor(v),k=i+j*stride;
+    const a=top[k],b=top[k+1],c=top[k+stride],d=top[k+stride+1];
+    if(Math.min(a,b,c,d)===-10000)return;
+    const near=a+(b-a)*(u-i),far=c+(d-c)*(u-i);
+    return (near+(far-near)*(v-j))*.0001;
+  };
+}
 function stamp(depth,mesh,x,z){
   const {indices,positions:p}=mesh.geometry;
   for(let i=0;i<indices.length;i+=3){
@@ -32,6 +52,7 @@ const rays=[1,-1,stride,-stride,stride+1,stride-1,-stride+1,-stride-1];
 export function contactShade(floor,sections,verge){
   const depth=new Float32Array(stride*stride).fill(-1);
   for(const mesh of floor.children)stamp(depth,mesh,0,0);
+  if(floor.children.length)floors.set(floor.children[0].geometry.positions,elevation(depth));
   for(const mesh of verge?.children||[])stamp(depth,mesh,0,0);
   for(const {cell,node} of sections){
     for(const mesh of node.children){

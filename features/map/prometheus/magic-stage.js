@@ -79,7 +79,7 @@ function sharedPalm(p,item,rect){
     const [hx,hy,hz]=hand;
     const [gx,gy]=groundPoint(rect.cam,
       (item.x+(item.dx||0)-rect.cx)/rect.r+c*hx+s*hz,
-      (item.lift||0)+hy,
+      (item.lift||0)+(item.terrainY||0)+hy,
       (item.y+(item.dy||0)-rect.cy)/rect.r+c*hz-s*hx);
     let px=rect.cx+gx*rect.r,py=rect.cy+gy*rect.r;
     // ICARUS and travel may transform the visual independently of the map.

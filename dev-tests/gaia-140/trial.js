@@ -18,19 +18,27 @@ const torches=[
 ];
 
 export const settings=portrait=>({...presets.max3d.pixi,camera2:portrait});
-export function shot({view,w,h,yaw,zoom,light,party,focus='lyra',flame=true,orb=true,dx=0,dz=0,max=true}){
-  const portrait=view==='portrait',pitch=portrait?8:Number(view);
-  const troop=locations.map((p,i)=>({...p,t:0,beat:1.343,kind:'miss',life:{time:1.5+i},kit:'right-dual',
+export function shot({view,w,h,yaw=0,zoom=1,light,party,focus='lyra',flame=true,orb=true,dx=0,dz=0,max=true,walk,elapsed=0,footing=true}){
+  const portrait=view==='portrait',pitch=walk?20:portrait?8:Number(view);
+  const troop=walk?[]:locations.map((p,i)=>({...p,t:0,beat:1.343,kind:'miss',life:{time:1.5+i},kit:'right-dual',
     data:i===0?{clip:'idle',t:1.5,mirror:false,...(orb?{preparation:{kind:'orb',age:1.5}}:{})}:
       i===2?evalinFrame(1500,0,null,{armed:true,mirror:false}):undefined}));
-  const actors=portrait?troop.filter(p=>p.id===focus):party?troop:[];
+  const actors=walk?[walk.sample(elapsed).actor]:portrait?troop.filter(p=>p.id===focus):party?troop:[];
   const profile=settings(portrait);
-  const span=Math.max(pitch===80?16:pitch===45?13.8:11.85,(pitch===80?16.8:19)*h/w)/zoom;
+  // Show the whole crossing at a low angle. The camera stays put while the
+  // boots cross the ridge, even when comparing a frame with contact off.
+  const size=walk?Math.max(walk.mid*2+.71,4.35*h/w):
+    Math.max(pitch===80?16:pitch===45?13.8:11.85,(pitch===80?16.8:19)*h/w);
+  const span=size/zoom;
   const height=span/(pitch===80?1:.91),width=height*w/h;
-  const box={x:7.45+dx-width/2,y:(pitch===80?7.5:8.92)+dz-height/2,width,height};
+  const box={x:(walk?.cx??7.45)+dx-width/2,y:(walk?.cy??(pitch===80?7.5:8.92))+dz-height/2,width,height};
   const viewport={clientWidth:w,clientHeight:h,viewBox:{baseVal:box}};
-  const rect=framing(viewport,portrait?actors:troop,profile,portrait?'portrait':pitch===80?'map':'fight',
-    focus,null,yaw,{pitch,dpr:1,scale:1,fullBody:true});
+  const rect=framing(viewport,portrait||walk?actors:troop,profile,portrait?'portrait':pitch===80?'map':'fight',
+    walk?actors[0].id:focus,null,yaw+(walk?.yaw||0),{pitch,dpr:1,scale:1,fullBody:true});
+  if(walk){
+    rect.cam.mid=walk.mid;
+    rect.disableFooting=!footing;
+  }
   const lamps=flame?torches:[];
   Object.assign(rect,{room:{village:{...stage,max},lamps},cameraTheme:'village',timeOfDay:light,gaiaTime:0});
   if(portrait){

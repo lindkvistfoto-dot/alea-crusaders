@@ -24,3 +24,18 @@ button:disabled,label:has(:disabled){opacity:.5}
 footer{color:#cabb9f;font-size:13px;padding:10px 2px}
 [hidden]{display:none}
 @media(max-width:720px){body{font-size:13px}#stage{height:55dvh}button,select{padding:8px 10px}form{gap:12px}footer{gap:6px}}
+main:has(#steps:not([hidden])) #stage{height:clamp(360px,calc(100dvh - 263px),1350px)}
+#steps:not([hidden]){display:flex;align-items:center;gap:14px 22px;flex-wrap:wrap;width:100%;margin:0;
+ min-width:0;border:1px solid var(--line);border-radius:5px;padding:10px 14px;background:#191713}
+#steps div{flex:1 1 270px;gap:10px}
+#progress{flex:1;cursor:pointer;min-width:45px}
+#percent{color:var(--gold);font-variant-numeric:tabular-nums;min-width:5ch;text-align:right}
+#play{min-width:85px;color:var(--gold)}
+@media(max-width:1050px){
+ main:has(#steps:not([hidden])) #stage{height:max(300px,48dvh)}
+ #steps:not([hidden]){gap:10px;padding:10px}
+ #steps div{order:1}
+}
+@media(min-width:1051px) and (max-width:1250px){
+ header button{padding-inline:10px}
+}

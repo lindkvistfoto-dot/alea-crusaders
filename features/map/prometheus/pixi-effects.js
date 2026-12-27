@@ -145,14 +145,14 @@ export function stageEffects(stage,view,profile={}){
       if(profile.camera2){
         const grounded=alpha*Math.max(0,1-(p.lift||0)*2);
         const flat=Math.max(.083,cam.s);
-        floor.put(...at(0,0,0),size*1.75,size*flat*1.17,0x110e11,grounded*.84);
-        floor.put(...at(0,0,0),size*.88,size*flat*.68,0x05050a,grounded*.82);
-      }else floor.put(...at(0,0,0),size*1.73,size*(cam?.s||.985)*1.18,0x03050a,alpha);
+        floor.put(...at(0,p.terrainY||0,0),size*1.75,size*flat*1.17,0x110e11,grounded*.84);
+        floor.put(...at(0,p.terrainY||0,0),size*.88,size*flat*.68,0x05050a,grounded*.82);
+      }else floor.put(...at(0,p.terrainY||0,0),size*1.73,size*(cam?.s||.985)*1.18,0x03050a,alpha);
       const source=cinematic&&emission(p,rect);
       if(source){
         const hot=!!p.marker.fire,k=p.scale||1,time=(hot?p.marker.fire.time:p.data.t)||0;
         const strength=Math.min(1,source.power/(hot?3:1.4));
-        const [u,v]=screen(source.x,0,source.z);
+        const [u,v]=screen(source.x,p.terrainY||0,source.z);
         // Keep the flame bed and palm spill beneath the bodies.
         const span=unit*k*(hot?2.45:1.34);
         glow.put(u,v,span,span*(cam?.s||.985),source.color,strength*(hot?.41:.21));
@@ -175,7 +175,7 @@ export function stageEffects(stage,view,profile={}){
       if(!p.target||p.background||p.kind==='miss'||!(t>=0&&t<.41))continue;
       const contact=p.contact;
       const [u,v]=contact?screen(contact.x,contact.y,contact.z):
-        at(.42*Math.sin(p.angle),1.25,.42*Math.cos(p.angle));
+        at(.42*Math.sin(p.angle),1.25+(p.terrainY||0),.42*Math.cos(p.angle));
       const a=1-t/.41,color=p.kind==='parry'?0xffd798:0xffae50;
       flash.put(u,v,1.14*unit,1.14*unit,color,.7*a**3);
       flash.put(u,v,.43*unit,.43*unit,0xfffcdd,a**6);

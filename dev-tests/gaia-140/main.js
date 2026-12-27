@@ -2,6 +2,7 @@ import {createScene} from '../../features/map/prometheus/pixi-scene.js';
 import {unproject} from '../../features/map/prometheus/pixi-camera.js';
 import {readback} from '../lyra-139/readback.js';
 import {shot,settings,paintLanes} from './trial.js';
+import {passage} from './passage.js';
 
 const $=id=>document.getElementById(id);
 const stage=$('stage'),message=$('message'),picture=$('picture'),grid=$('grid');
@@ -15,6 +16,18 @@ const reduced=matchMedia('(prefers-reduced-motion: reduce)');
 $('wind').defaultChecked=!reduced.matches;
 let view='45',yaw=0,zoom=1,scene,cpu,owner,closeup,running=false,revision=0,drag;
 let dx=0,dz=0,max=true,cam,frame;
+let walk,elapsed=0,playing=false;
+function position(u){
+  const percent=Math.round(u*100);
+  if($('percent').textContent!==percent+' %')$('percent').textContent=percent+' %';
+  $('progress').value=u*100;
+}
+function restart(){
+  walk=view==='steg'?passage($('walker').value,$('route').value):undefined;
+  if(!walk)return;
+  elapsed=walk.duration*$('progress').valueAsNumber/100;
+  position(elapsed/walk.duration);
+}
 const next=()=>new Promise(resolve=>requestAnimationFrame(resolve));
 function stop(){
   cancelAnimationFrame(frame);
@@ -24,7 +37,7 @@ function stop(){
   cpu?.destroy();
   cpu=null;
 }
-async function render(){
+async function render(version){
   let portrait=view==='portrait';
   if(!cpu&&(!scene||portrait!==closeup)){
     stop();
@@ -41,17 +54,18 @@ async function render(){
         const {softwareVillage}=await import('./cpu.js');
         controller.signal.throwIfAborted();
         cpu=softwareVillage(max);
-        if(view==='portrait')view='45';
+        if(view==='portrait'||walk){view='45';walk=undefined;}
         portrait=false;
         $('party').checked=false;
         controls();
       }
     }
   }
+  if(version!==revision)return;
   const {signal}=owner;
   const limit=cpu?1550:scene.limit;
   const scale=Math.min(devicePixelRatio,limit/Math.max(1,stage.clientWidth,stage.clientHeight));
-  const {actors,rect}=shot({view:detail[view]?'29':view,yaw,zoom,dx,dz,max,
+  const {actors,rect}=shot({view:detail[view]?'29':view,yaw,zoom,dx,dz,max,walk,elapsed,footing:max&&$('footing').checked,
     w:Math.round(stage.clientWidth*scale),h:Math.round(stage.clientHeight*scale),
     party:$('party').checked,light:$('day').value,focus:$('focus').value,orb:$('orb').checked,flame:$('flame').checked});
   cam=rect.cam;
@@ -74,6 +88,7 @@ async function render(){
   do{
     await next();
     signal.throwIfAborted();
+    if(version!==revision)return;
     if(portrait&&performance.now()-start>12000)rect.backdrop.waitForSky=false;
     if(performance.now()-start>240000)throw Error('Grafiken svarar inte. Prova att ladda om vyn.');
   }while(!scene.canDraw()||scene.draw(actors,rect,sample)?.length!==actors.length);
@@ -90,20 +105,31 @@ async function render(){
     picture.hidden=true;
     // Reuse the submitted view. Pose loading, CPU readback and SVG overlays
     // stay out of the animation loop, including while the tab is hidden.
-    if(animate){
-      const gust=now=>{
-        if(signal.aborted||document.hidden)return;
+    if(animate||walk&&playing){
+      let last;
+      const tick=now=>{
+        if(signal.aborted||document.hidden||revision!==version)return;
         if(scene.canDraw()){
-          rect.gaiaTime=now*.001;
+          if(animate)rect.gaiaTime=now*.001;
+          if(walk&&playing){
+            // Half speed keeps the footfall visible. Hold the playhead
+            // during load, tab suspension and a stalled GPU submission.
+            elapsed+=Math.min(100,now-(last??now))*.5;
+            const {actor,u}=walk.sample(elapsed);
+            actors[0]=actor;
+            position(u);
+          }
+          last=now;
           scene.draw(actors,rect);
         }
-        frame=requestAnimationFrame(gust);
+        frame=requestAnimationFrame(tick);
       };
-      frame=requestAnimationFrame(gust);
+      frame=requestAnimationFrame(tick);
     }
   }
   paintLanes(grid,rect.cam);
   $('status').textContent=[scene.name,rect.w+' × '+rect.h,terrain,
+    ...(walk?[scene.software?'Dra reglaget för att stega':'Gångprov · halv fart']:[]),
     ...(sample.triangles?[sample.triangles.toLocaleString('sv-SE')+' figurtrianglar']:[])].join('　·　');
 }
 function controls(){
@@ -112,9 +138,16 @@ function controls(){
   $('max').setAttribute('aria-pressed',String(max));
   for(const button of buttons){
     button.setAttribute('aria-pressed',String(button.dataset.view===view));
-    button.disabled=!!cpu&&button.dataset.view==='portrait';
+    button.disabled=!!cpu&&['portrait','steg'].includes(button.dataset.view);
   }
   $('actor').hidden=!portrait;
+  $('steps').hidden=!walk;
+  if(scene?.software)playing=false;
+  $('play').hidden=!!scene?.software;
+  $('play').textContent=playing?'Pausa':'Spela';
+  $('footing').disabled=!max;
+  $('footing').parentElement.hidden=!max;
+  for(const id of ['party','orb'])$(id).parentElement.hidden=!!walk;
   for(const id of ['lanes','less','more'])$(id).disabled=portrait;
   $('party').disabled=portrait||!!cpu;
   $('wind').disabled=!max||!!cpu||!!scene?.software;
@@ -134,8 +167,8 @@ async function change(){
     start=revision;
     cancelAnimationFrame(frame);
     const show=setTimeout(()=>{message.hidden=false;},280);
-    message.textContent=$('party').checked||view==='portrait'?'Laddar scenen i MAX …':'Bygger byn …';
-    try{await render();message.hidden=true;}
+    message.textContent=walk||$('party').checked||view==='portrait'?'Laddar scenen i MAX …':'Bygger byn …';
+    try{await render(start);message.hidden=true;}
     catch(error){
       console.error(error);
       message.textContent='Vyn kunde inte ritas. '+error.message;
@@ -152,6 +185,8 @@ function magnify(k){
 }
 function choose(next){
   view=next;
+  restart();
+  playing=!!walk&&!reduced.matches&&!scene?.software;
   ({yaw=0,zoom=1,dx=0,dz=0}=detail[view]||{});
   change();
 }
@@ -187,18 +222,37 @@ stage.onpointermove=e=>{
   change();
 };
 stage.onlostpointercapture=()=>{drag=undefined;};
+$('play').onclick=()=>{playing=!playing;change();};
+$('progress').oninput=()=>{
+  playing=false;
+  elapsed=walk.duration*$('progress').valueAsNumber/100;
+  position(elapsed/walk.duration);
+  change();
+};
 document.querySelector('form').onchange=e=>{
+  if(e.target.id==='progress')return;
+  if(e.target.id==='walker'||e.target.id==='route')restart();
+  // Freeze at the identical pose to compare contact with the flat rig.
+  if(e.target.id==='footing')playing=false;
   if(e.target.id==='lanes')grid.style.display=$('lanes').checked?'block':'none';
   else change();
 };
 document.querySelector('form').onreset=()=>requestAnimationFrame(()=>{terrain(true);choose('45');});
-const first=new URLSearchParams(location.search).get('vy');
-if(Object.hasOwn(detail,first))choose(first);
+const query=new URLSearchParams(location.search),first=query.get('vy');
+if(first==='steg'){
+  for(const [key,id] of [['figur','walker'],['bana','route']]){
+    if([...$(id).options].some(o=>o.value===query.get(key)))$(id).value=query.get(key);
+  }
+  $('footing').checked=query.get('mark')!=='0';
+  if(query.has('steg'))$('progress').value=query.get('steg');
+  choose(first);
+  if(query.has('steg'))playing=false;
+}else if(Object.hasOwn(detail,first))choose(first);
 document.addEventListener('visibilitychange',()=>{
   if(document.hidden)cancelAnimationFrame(frame);
-  else if($('wind').checked&&!$('wind').disabled)change();
+  else if(walk&&playing||$('wind').checked&&!$('wind').disabled)change();
 });
-reduced.onchange=()=>{$('wind').checked=$('wind').defaultChecked=!reduced.matches;change();};
+reduced.onchange=()=>{if(reduced.matches)playing=false;$('wind').checked=$('wind').defaultChecked=!reduced.matches;change();};
 new ResizeObserver(change).observe(stage);
 window.addEventListener('pagehide',stop);
 window.addEventListener('pageshow',e=>{if(e.persisted)change();});

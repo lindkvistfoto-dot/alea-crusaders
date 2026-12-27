@@ -57,7 +57,7 @@ export function emission(p,rect){
  const time=f?.time||0;
  return {
    x:(p.x+(p.dx||0)-cx)/r+k*(c*x+s*z),
-   y:(p.lift||0)+k*y,
+   y:(p.lift||0)+(p.terrainY||0)+k*y,
    z:(p.y+(p.dy||0)-cy)/r/(cam?1:mapTilt)+k*(c*z-s*x),
    color:f?0xff7624:handColors[p.data.clip]||handColors.air,
    power:f?f.strength*(3.05+.29*Math.sin(time*16.755)+.17*Math.sin(time*33.51)):1.4*charge
@@ -77,11 +77,11 @@ function fitShadows(bounds,plane,items,{cam,cx,cy,r,roomBounds}){
      const u=x-x0,v=z-z0,depth=u*cam.tx+v*cam.tz;
      const unit=cam.ortho?cam.k:cam.F/Math.max(.01,cam.D+cam.mid*cam.s-depth*cam.c);
      if(Math.abs(u*cam.tz-v*cam.tx)>cam.cw*.5/unit+margin||
-       Math.abs(depth*cam.s+cam.mid*cam.c)>cam.ch*.5/unit+margin+(p.lift||0))continue;
+       Math.abs(depth*cam.s+cam.mid*cam.c)>cam.ch*.5/unit+margin+(p.lift||0)+(p.terrainY||0))continue;
    }
    left=Math.min(left,x-margin);top=Math.min(top,z-margin);
    right=Math.max(right,x+margin);bottom=Math.max(bottom,z+margin);
-   high=Math.max(high,(p.lift||0)+margin);
+   high=Math.max(high,(p.lift||0)+(p.terrainY||0)+margin);
  }
  plane.visible=Number.isFinite(left);
  if(!plane.visible)return;

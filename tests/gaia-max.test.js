@@ -41,6 +41,10 @@ it('shares only immutable arrays across MAX cameras, removes raised growth on pa
   const nodes=root=>root.children[0].children;
   const soil=root=>nodes(root)[0].children[0].children[0];
   try{
+    const surface=board.prepare(scene(true));
+    expect(typeof surface).toBe('function');
+    expect(lens.prepare(scene(true))).toBe(surface);
+    expect(lens.prepare({...scene(true),disableFooting:true})).toBeUndefined();
     board.update(scene(true));
     lens.update(scene(true));
     expect(nodes(a)).toHaveLength(29);
@@ -67,9 +71,12 @@ it('shares only immutable arrays across MAX cameras, removes raised growth on pa
     lens.update(scene(true),[{x:hero.x,y:hero.z,shown:true}]);
     expect(nodes(b).slice(1).some(n=>n.scale.y<1)).toBe(true);
     expect(nodes(a).every(n=>n.scale.y===1)).toBe(true);
+    expect(board.prepare(scene(true,false))).toBeUndefined();
+    expect(lens.prepare(scene(true))).toBe(surface);
     board.update(scene(true,false));
     expect(soil(a).label).toBe('GAIA · earth');
     expect(wall.geometry.positions.length).toBeGreaterThan(0);
+    expect(board.prepare(scene(false))).toBeUndefined();
     board.update(scene(false));
     expect(nodes(a)).toHaveLength(28);
     expect(nodes(a).some(n=>n.children.some(m=>m.label==='GAIA MAX · undergrowth'))).toBe(false);
