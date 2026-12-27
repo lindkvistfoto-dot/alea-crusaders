@@ -28,6 +28,7 @@ export function evalinRig(bones){
  // Keep every weapon vertex in the hand's coordinate frame, including on the recoil.
  function scoreEvalin(t,move){
   const {id:action,u,walk,gait}=move;
+  const detail=move.evalin134?1:0;
 
   const throwing=action===42,bind=action===5, low=action===9, wide=action===14;
   const f=(...p)=>action?arc(u,...p):0;
@@ -66,6 +67,11 @@ export function evalinRig(bones){
   // walk has a lower centre of mass and a much smaller rise than the run.
   const bob=gait?-.043-.006*cos(2*phase):-.029+.020*cos(2*phase-.361);
   const root=[.017*weight*floating+.061*load-.057*push+.026*fade*sin(phase-.13),.022-.086*load+.167*push+.061*through-.081*check,.539+.0065*breath-.049*load-.066*push-.061*dip-.036*through+.029*check+fade*bob];
+  // Weight transfers onto the planted foot. Feet and the throw stay on
+  // their original tracks. Counter-rotate the head against lateral sway.
+  const rock=detail*fade*sin(phase-.11);
+  root[0]+=.019*rock;
+  root[2]+=.006*detail*fade*cos(phase*2);
   root[0]+=.032*restG+.066*W('transfer')+.063*leanG;
   root[1]+=.033*readyG-.097*shockG+.011*outG;
   root[2]-=.027*readyG+.064*shockG+.024*W('brace');
@@ -138,26 +144,31 @@ export function evalinRig(bones){
   M.neck=basis(twist*.47+yaw*.53,-.201-fold*.42+.041*check,roll*.65);
   M.nape=basis(twist*.18+yaw*.82,-.091-fold*.19+.043*check,roll*.4);
   M.h=basis(yaw+.216*slip-.146*regain,nod-.015-.12*slip+.074*recoil,.039*sin(t*1.35)+.071*wind-.125*check);
+  const search=detail*(1-ready)*(1-aw)*(1-fade);
+  const glance=arc(t%6,.28,.43,1.14,1.38)-.74*arc(t%6,3.54,3.73,4.35,4.64);
+  const look=search*(arc(t%6,.39,.7,1.1,1.55)-.74*arc(t%6,3.67,3.99,4.35,4.77));
+  M.h=then(M.h,basis(.121*look,.016*look+.008*detail*breath,-.029*rock-.027*look));
   const ctrl={};
   const R=(k,m)=>ctrl[k]=m;
-  R('jaw',basis(0,-.116*extend-.038*shock));R('maxilla',basis(0,.02*extend));
+  R('jaw',basis(0,-.116*extend-.038*shock-.022*detail*(1+breath)-.042*detail*push));R('maxilla',basis(0,.02*extend));
   for(let j=0;j<6;j++){
     let lag=.04+.011*j,flutter=f(-.338+lag,.026+lag,.161+lag,.621+lag);
-    R('crown'+j,basis(.163*W('late')-.167*leanG+.196*flutter-.121*wind-.134*check+.025*sin(phase+.3*j)*fade,.162*flutter+.096*fade*sin(2*phase-.45-.214*j)+.034*sin(4*t+j*.184)));
-    if(j<4)R('frill'+j,basis(.07*flutter,.051*sin(6*t-j*.23)+.184*flutter));
+    const wake=detail*(.095*wave(.045+j*.027)+.031*sin(4*t-j*.38)*fade+.026*look);
+    R('crown'+j,basis(wake+.163*W('late')-.167*leanG+.196*flutter-.121*wind-.134*check+.025*sin(phase+.3*j)*fade,.7*wake+.162*flutter+.096*fade*sin(2*phase-.45-.214*j)+.034*sin(4*t+j*.184)));
+    if(j<4)R('frill'+j,basis(.46*wake+.07*flutter,.051*sin(6*t-j*.23)+.184*flutter));
     let lift=(j===0||j>=3)?.224:.065;
     const trailing=j===1||j===2?1:-1;
-    R('hem'+j,basis(.32*tail[2]+.12*wind-.28*flutter+.061*weight,.26*tail[3]+.133*force.ripple+lift*plant+.123*flutter+.202*fade*cos(phase-.66+j*1.57),.039*breath-.07*dip-.41*tail[4]*trailing))
+    R('hem'+j,basis(.075*detail*wave(.1+.019*j)+.32*tail[2]+.12*wind-.28*flutter+.061*weight,.26*tail[3]+.133*force.ripple+lift*plant+.123*flutter+.202*fade*cos(phase-.66+j*1.57),.039*breath-.07*dip-.41*tail[4]*trailing))
   }
   R('sash',basis(.51*tail[4]+.102*push,.14*force.ripple+.31*tail[5]+.256*plant+.142*fade*sin(phase-.56),.087*push));
-  R('scarf',basis(.59*tail[2]+.168*W('late')+.157*wind+.282*slip-.126*recoil-.202*push,-.22*extend+.113*check+.043*sin(phase)*fade,.066*wind));
+  R('scarf',basis(.085*detail*wave(.16)+.064*detail*fade*sin(phase-.54)+.59*tail[2]+.168*W('late')+.157*wind+.282*slip-.126*recoil-.202*push,-.22*extend+.113*check+.043*sin(phase)*fade,.066*wind));
   R('satchel',basis(.15*tail[4]-.122*push,.149*push+.092*fade*sin(phase-.693),-.082*load));
   const blink=[1.49,4.81,8.33,10.64].reduce((v,z)=>v+arc(t%12,z-.058,z,z+.016,z+.095),0);
   for(let i=0;i<2;i++){
     let s=i?-1:1;
     let axis=unit([.664,-s*.75,0]);
     R('lid'+i,axial(axis,-.55*blink-.106*ready));R('lower'+i,axial(axis,.445*blink+.047*ready));
-    R('brow'+i,axial(axis,-.083*ready+.054*weight));R(i?'eyeR':'eyeL',basis(-.08*s-.09*push,-.068*dip));
+    R('brow'+i,axial(axis,-.083*ready+.054*weight+.048*look*s));R(i?'eyeR':'eyeL',basis(-.08*s-.09*push+.108*search*glance-.066*look,-.068*dip));
     const sh=fk(rib,sub(joint('a'+i),joint('r')),torso);
     let relative;
     if(i){
@@ -190,6 +201,9 @@ export function evalinRig(bones){
     if(gait)relative=mix(relative,i&&move.armed?
       [-.095,.272+.021*cos(phase),-.037+.009*sin(2*phase)]:
       [s*.065,.246-s*.042*cos(phase),-.056+.012*sin(phase)],fade);
+    // Let an empty hand settle after the last javelin leaves the grip.
+    const empty=detail*!move.armed*(throwing?ease((u-.35)/.78):1)*(1-ready*.35)*(1-aw)*(1-fade);
+    if(i&&empty)relative=mix(relative,[-.108,.133+.014*breath,-.291+.018*weight],empty);
     const result=limb('a'+i,'f'+i,'w'+i,sh,add(sh,relative),[s*(i?.86:.72),-.62,-.955]);
     const wrist=M['w'+i]=then(M['f'+i],basis(-.072*s,-.13-.129*extend,-s*.082));
     const close=i?(throwing?(move.armed?1-f(-.052,.01,.808,.95):1-ease((u+.052)/.062)):move.armed?1:0):0;
@@ -247,9 +261,9 @@ export function evalinRig(bones){
      body:.39*brace-.41*check,hip:.17*brace,transfer:-.3*check,head:-.19*brace,
      pitch:.19*check-.08*late,late,feet:[[0,-.139*heel,.052*sin(P*heel),0,0],[0,0,0,0,0]]};
  }
- function sample(clip,t,{u=0,walk,gait,armed=true,mirror=false}={}){
+ function sample(clip,t,{u=0,walk,gait,armed=true,mirror=false,evalin134=false}={}){
    const watch=clip==='hit'||clip==='block'?reaction(u,clip==='hit'):null;
-   const move={id:typeof clip==='number'?clip:0,u,armed,walk,watch,mirror,gait:clip===0?gait:null};
+   const move={id:typeof clip==='number'?clip:0,u,armed,walk,watch,mirror,evalin134,gait:clip===0?gait:null};
    const air=clip===42&&u>0&&u<.22;
    // Reconstruct release even when a slow device skipped that exact frame.
    // The flying shaft must not inherit the wrist's downward follow-through.

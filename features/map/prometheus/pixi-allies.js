@@ -76,7 +76,7 @@ function addSurface(actor,{name,spear,data}){
   const mark=actor.mark&&!spear&&!glass;
   const colors1=mark?(data.colors1??hitMask(actor.key,data)):undefined;
   const geometry=new Geometry3D({...data,colors1,dynamic:!!actor.max,interleave:false,quantizeNormals:false});
-  const finishOptions={name,metallic,lyraMax:actor.max&&actor.key==='lyra',evalinMax:actor.max&&actor.key==='evalin'};
+  const finishOptions={name,metallic,evalin134:actor.evalin134,lyraMax:actor.max&&actor.key==='lyra',evalinMax:actor.max&&actor.key==='evalin'};
   const material=new Material3D({roughness,metallic,vertexColors:true,
     ...(glass?{roughness:.14,alphaMode:'blend',alpha:.055}:{}),
     extraBits:glass?[lyraCornea]:[finish(actor.key,finishOptions,true),...(mark?[cameraHitBit]:[])]});
@@ -181,6 +181,7 @@ export async function createAlly(key,signal,profile={},sharedModel,upload){
   actor.detail=!!profile.shadows;actor.key=key;
   const {node,destroy}=actor,spear=[],bodyMeshes=[];
   actor.mark=!!profile.camera2;actor.max=max;
+  actor.evalin134=key==='evalin'&&!!profile.evalin134;
   let grip;
   if(surfaces){
     for(const surface of surfaces){
