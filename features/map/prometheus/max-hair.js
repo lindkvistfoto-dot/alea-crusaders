@@ -119,6 +119,30 @@ export function overviewIndices(lengths,Type){
   return indices;
 }
 
+// The optional walk comparison alternates between both layouts several
+// times per gesture. Share all vertex attributes and keep a second index
+// buffer resident instead of uploading the full indices on every stop.
+function pairedLayouts({overview,meshes}){
+  const index=new RibbonIndices({data:overview,usage:BufferUsage.INDEX|BufferUsage.COPY_DST});
+  const pairs=meshes.map(mesh=>{
+    const full=mesh.geometry;
+    const light=new Geometry3D({attributes:full.attributes,indices:index,bounds3D:full.bounds3D,
+      extraBits:full.extraBits,dynamic:true});
+    index.owners++;
+    // Pixi destroys the active geometry and its buffers. The other layout
+    // owns only its index reference, never a second copy of the vertices.
+    mesh.once('destroyed',()=>{
+      const idle=mesh.geometry===full?light:full;
+      idle.indexBuffer.destroy();
+      idle.destroy(false);
+    });
+    return {mesh,full,light};
+  });
+  return compact=>{
+    for(const {mesh,full,light} of pairs)mesh.geometry=compact?light:full;
+  };
+}
+
 export function maxHair(node,mobile=false){
   const root=node.addChild(new Container3D()),matrix=new Matrix4(),rotation=new Quaternion();
   const deform=[],motions=[],layouts=new Map();
@@ -127,10 +151,15 @@ export function maxHair(node,mobile=false){
   function detail(rect){
     if(!variants.size)return;
     const c=rect.cam;
-    const next=!!c?.ortho&&c.mode==='map'&&c.k*rect.h/c.ch<=(compact?112:96);
+    const trial=rect.strandTrial===true&&c?.mode==='fight';
+    const next=trial||!!c?.ortho&&c.mode==='map'&&c.k*rect.h/c.ch<=(compact?112:96);
     if(next===compact)return;
     compact=next;
-    for(const [buffer,{full,overview}] of variants)buffer.data=compact?overview:full;
+    for(const [buffer,variant] of variants){
+      if(trial&&!variant.swap)variant.swap=pairedLayouts(variant);
+      if(variant.swap)variant.swap(compact);
+      else buffer.data=compact?variant.overview:variant.full;
+    }
   }
   function append(strip){
     if(strip.motion){
@@ -154,7 +183,7 @@ export function maxHair(node,mobile=false){
     indices.owners++;
     if(mobile&&!kind&&!tracks.length&&!variants.has(indices)){
       const full=indices.data,overview=overviewIndices(lengths,full.constructor);
-      if(overview.length<full.length)variants.set(indices,{full,overview});
+      if(overview.length<full.length)variants.set(indices,{full,overview,meshes:[]});
     }
     const material=new Material3D({
       roughness:[.37,.49,.42][kind],metallic:0,baseColor:0xffffff,vertexColors:true,
@@ -163,6 +192,7 @@ export function maxHair(node,mobile=false){
     material.state.culling=false;
     if(sway)motions.push(displacement(material,sway));
     const mesh=root.addChild(new Mesh3D({geometry,material,castShadow:true,receiveShadow:true}));
+    variants.get(indices)?.meshes.push(mesh);
     if(tracks.length)deform.push({mesh,tracks});
     return mesh;
   }

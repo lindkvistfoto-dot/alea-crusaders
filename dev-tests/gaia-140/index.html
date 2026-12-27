@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Skelettbyn · GAIA 146</title>
+  <title>Skelettbyn · GAIA 147</title>
   <link rel="stylesheet" href="./board.css">
 </head>
 <body>
   <main>
     <header>
-      <div><small>ALEA CRUSADERS　/　GAIA 146</small><h1>Skelettbyn</h1></div>
+      <div><small>ALEA CRUSADERS　/　GAIA 147</small><h1>Skelettbyn</h1></div>
       <div id="levels">
         <label>Figurer<select id="figures" aria-label="Figurkvalitet">
           <option value="base">Bas</option><option value="3d">3D</option><option value="max" selected>MAX</option>
@@ -33,6 +33,7 @@
     </header>
     <section id="stage" aria-busy="true" aria-label="Vrid kartan genom att dra. Panorera med skift och dra. Zooma med mushjulet.">
       <canvas id="picture"></canvas><svg id="grid" aria-hidden="true" hidden></svg>
+      <div id="reading" hidden></div>
       <output id="message" aria-live="polite">Bygger byn …</output>
     </section>
     <form>
@@ -47,6 +48,9 @@
           <span id="percent">50 %</span>
         </div>
         <label><input id="footing" type="checkbox" checked> Markkontakt</label>
+        <label hidden title="Behåll alla hårstrån men använd färre punkter per långt strå under gång och svep.">
+          <input id="strands" type="checkbox"> Lättare hår i rörelse
+        </label>
       </fieldset>
       <label>Tid<select id="day">
         <option value="dawn">Gryning</option><option value="morning" selected>Morgon</option>
@@ -59,10 +63,13 @@
       <label><input id="flame" type="checkbox" checked> Fackelljus</label>
       <label><input id="orb" type="checkbox" checked> Eldklot</label>
       <label><input id="lanes" type="checkbox"> Hexar</label>
+      <label title="Mät skickade bildrutor under gång eller svep. Senaste värdet ligger kvar i vila.">
+        <input id="measure" type="checkbox"> Mät flyt
+      </label>
       <div><button type="button" id="less" aria-label="Zooma ut">−</button>
         <button type="reset">Återställ</button><button type="button" id="more" aria-label="Zooma in">+</button></div>
     </form>
-    <footer><span id="status"></span><span>Dra för att vrida · Skift + dra för att panorera</span>
+    <footer><span id="status"></span><span id="times" hidden></span><span>Dra för att vrida · Skift + dra för att panorera</span>
       <span>44 öppna hexar · 28 ruinhexar · Röd kant visar spärrad passage</span></footer>
   </main>
   <script type="module" src="./main.js"></script>

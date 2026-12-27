@@ -6,6 +6,7 @@ import {readback} from '../lyra-139/readback.js';
 import {shot,settings,paintLanes} from './trial.js';
 import {passage} from './passage.js';
 import {cameraFrames} from './orbit.js';
+import {performanceMeter} from './performance.js';
 
 const $=id=>document.getElementById(id);
 const stage=$('stage'),message=$('message'),picture=$('picture'),grid=$('grid');
@@ -19,6 +20,28 @@ const detail={
 const reduced=matchMedia('(prefers-reduced-motion: reduce)');
 // Trial-only comparisons. Never persist overrides to the player's graphics settings.
 const query=new URLSearchParams(location.search),first=query.get('vy');
+$('measure').checked=query.get('mat')==='1';
+$('strands').checked=query.get('har')==='1';
+const coarse=matchMedia('(pointer: coarse)').matches;
+const meter=performanceMeter(),reading=$('reading'),times=$('times');
+let reportAt=0,settle;
+function resetMeter(){
+  meter.reset();
+  reportAt=0;
+  reading.textContent='Spela eller vrid för att mäta';
+  times.hidden=true;
+}
+resetMeter();
+function report(now){
+  if(now<reportAt)return;
+  const stats=meter.read(now);
+  if(!stats)return;
+  reportAt=now+300;
+  const ms=v=>v==null?'–':v.toFixed(1).replace('.',',')+' ms';
+  reading.textContent=Math.round(stats.fps)+' fps · P95 '+Math.round(stats.p95)+' ms';
+  times.hidden=false;
+  times.textContent='Senaste prov · CPU '+ms(stats.cpu)+' · GPU '+ms(stats.gpu)+' · Väntan på GPU '+stats.blocked+' gånger';
+}
 const hdrGuard=query.get('hdr')==='1'||(query.get('hdr')!=='0'&&mobileHDR());
 const backends=query.get('backend')==='webgl'?['webgl']:['webgpu','webgl'];
 const levels={base:'Bas','3d':'3D',max:'MAX'};
@@ -49,6 +72,7 @@ function restart(){
 }
 const next=()=>new Promise(resolve=>requestAnimationFrame(resolve));
 function stop(){
+  clearTimeout(settle);
   motion?.stop();
   motion=null;
   owner?.abort();
@@ -127,6 +151,16 @@ async function render(version){
   }
   controls();
   const animate=!$('wind').disabled&&$('wind').checked;
+  const compare=!$('strands').disabled&&$('strands').checked;
+  const measure=()=>$('measure').checked&&(moved||walk&&playing);
+  rect.strandTrial=!!(compare&&playing);
+  function status(sample){
+    $('status').textContent=[scene.name,rect.w+' × '+rect.h,terrain,
+      ...(hdrGuard&&profile.shadows?['HDR-skydd']:[]),
+      ...(walk?[scene.software?'Dra reglaget för att stega':'Gångprov · halv fart']:[]),
+      ...(rect.strandTrial?['Lättare hår']:[]),
+      ...(sample.triangles?[sample.triangles.toLocaleString('sv-SE')+' figurtrianglar']:[])].join('　·　');
+  }
   const sample={},start=performance.now();
   if(animate)rect.gaiaTime=start*.001;
   do{
@@ -148,11 +182,25 @@ async function render(version){
     // Keep hardware rendering on the GPU during orbit and zoom.
     if(!scene.canvas.isConnected)picture.after(scene.canvas);
     picture.hidden=true;
+    let restore=false;
     motion=cameraFrames({
       scene,failed:failure,
-      needed:()=>!signal.aborted&&!document.hidden&&revision===version&&(moved||animate||walk&&playing),
+      needed:()=>!signal.aborted&&!document.hidden&&revision===version&&(restore||moved||animate||walk&&playing),
+      blocked(now){if(measure())meter.blocked(now);},
       draw(now,dt){
-        const turning=moved;
+        const turning=moved,record=measure(),start=record?performance.now():0;
+        const before=rect.strandTrial;
+        if(compare&&!playing){
+          if(turning){
+            clearTimeout(settle);
+            rect.strandTrial=true;
+            // Restore the detailed strands even if both play and wind are off.
+            settle=setTimeout(()=>{restore=true;motion?.request();},240);
+          }else if(restore)rect.strandTrial=false;
+          restore=false;
+        }
+        const switched=before!==rect.strandTrial;
+        const probe=record||switched?{}:undefined;
         aimLatest();
         if(animate)rect.gaiaTime=now*.001;
         if(walk&&playing){
@@ -161,19 +209,23 @@ async function render(version){
           actors[0]=actor;
           position(u);
         }
-        if(!scene.draw(actors,rect)){
+        if(!scene.draw(actors,rect,probe)){
           moved=turning;
+          rect.strandTrial=before;
+          restore=switched&&!turning;
           return;
         }
         if(turning)overlay();
+        if(record){
+          meter.record(now,probe,performance.now()-start);
+          report(now);
+        }
+        if(switched)status(probe);
       }
     });
   }
   overlay();
-  $('status').textContent=[scene.name,rect.w+' × '+rect.h,terrain,
-    ...(hdrGuard&&profile.shadows?['HDR-skydd']:[]),
-    ...(walk?[scene.software?'Dra reglaget för att stega':'Gångprov · halv fart']:[]),
-    ...(sample.triangles?[sample.triangles.toLocaleString('sv-SE')+' figurtrianglar']:[])].join('　·　');
+  status(sample);
 }
 function controls(){
   const portrait=view==='portrait';
@@ -190,6 +242,12 @@ function controls(){
   $('play').textContent=playing?'Pausa':'Spela';
   $('footing').disabled=!relief;
   $('footing').parentElement.hidden=!relief;
+  const staticOnly=!!(cpu||scene?.software);
+  $('measure').parentElement.hidden=staticOnly;
+  reading.hidden=staticOnly||!$('measure').checked;
+  if(reading.hidden)times.hidden=true;
+  $('strands').disabled=staticOnly||!coarse||!walk||!profile.astridMax||$('walker').value!=='astrid';
+  $('strands').parentElement.hidden=$('strands').disabled;
   for(const id of ['party','orb'])$(id).parentElement.hidden=!!walk||view==='foremal';
   for(const id of ['lanes','less','more'])$(id).disabled=portrait;
   $('party').disabled=portrait||!!cpu;
@@ -208,6 +266,7 @@ async function change(){
   let start;
   do{
     start=revision;
+    clearTimeout(settle);
     motion?.stop();
     motion=null;
     moved=false;
@@ -227,6 +286,7 @@ function magnify(k){
   zoom=Math.max(.65,Math.min(9,zoom*k));move();
 }
 function choose(next){
+  resetMeter();
   view=next;
   restart();
   playing=!!walk&&!reduced.matches&&!scene?.software;
@@ -234,6 +294,7 @@ function choose(next){
   change();
 }
 $('levels').onchange=()=>{
+  resetMeter();
   playing=false;
   if(cpu)stop();
   change();
@@ -265,7 +326,7 @@ stage.onpointermove=e=>{
 stage.onpointerup=stage.onpointercancel=stage.onlostpointercapture=e=>{
   if(drag?.id===e.pointerId)drag=undefined;
 };
-$('play').onclick=()=>{playing=!playing;change();};
+$('play').onclick=()=>{playing=!playing;if(playing)resetMeter();change();};
 $('progress').oninput=()=>{
   playing=false;
   elapsed=walk.duration*$('progress').valueAsNumber/100;
@@ -274,6 +335,8 @@ $('progress').oninput=()=>{
 };
 document.querySelector('form').onchange=e=>{
   if(e.target.id==='progress')return;
+  if(e.target.id==='measure'){resetMeter();controls();return;}
+  if(e.target.id!=='lanes')resetMeter();
   if(e.target.id==='walker'||e.target.id==='route')restart();
   // Freeze at the identical pose to compare contact with the flat rig.
   if(e.target.id==='footing')playing=false;

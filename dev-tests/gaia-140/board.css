@@ -17,6 +17,9 @@ svg,canvas{position:absolute;width:100%;height:100%;inset:0;pointer-events:none}
 .lane,.closed{fill:none;stroke:#8ce4dfb0;stroke-width:1;vector-effect:non-scaling-stroke}
 .closed{stroke:#ff5e3e;stroke-width:4;stroke-linecap:round}
 output{position:absolute;bottom:15px;left:15px;background:#100f0ee6;padding:10px 15px;border-left:2px solid var(--gold)}
+#reading{position:absolute;top:10px;left:10px;pointer-events:none;background:#100f0ee6;color:var(--gold);
+ font:600 13px/1.3 system-ui;font-variant-numeric:tabular-nums;padding:6px 10px;border-left:2px solid var(--gold)}
+#times{flex-basis:100%;font-variant-numeric:tabular-nums;color:var(--gold)}
 form{padding:14px 0;justify-content:space-between;border-bottom:1px solid var(--line)}
 label{gap:7px;cursor:pointer}
 input{accent-color:var(--gold);width:16px;height:16px}
