@@ -1,0 +1,33 @@
+{
+  "motion": [
+    "e08027a12ccefcc5683c.bin"
+  ],
+  "outer": {
+    "width": 3072,
+    "height": 2048,
+    "blocks": [
+      "5607882ddc9f56564bf0.bin",
+      "018dcfdff1821ef2ffa4.bin",
+      "80cf603af86441a6d9a7.bin",
+      "fa492b4beef26a38352f.bin",
+      "ba9793021b345c400704.bin",
+      "edb578024035d8c49b88.bin",
+      "9ea5c70f00382f50752e.bin",
+      "562b2bec9fc67361a986.bin"
+    ]
+  },
+  "agx": {
+    "width": 512,
+    "height": 512,
+    "blocks": [
+      "a5314fc841ac67303d51.bin"
+    ]
+  },
+  "glint": {
+    "width": 256,
+    "height": 256,
+    "blocks": [
+      "574a550739787fe7b416.bin"
+    ]
+  }
+}
