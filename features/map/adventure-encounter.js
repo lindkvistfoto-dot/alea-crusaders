@@ -1,3 +1,4 @@
+import {encounterProfile} from './olympus/roster-model.js';
 import {measurementButton} from './prometheus/measurement-ui.js';
 import {rollSequence,paintReplay,attackReplay,castAhead} from './combat-replay.js';
 import {currentHexLevel,setHexLevel} from './hex-presentation.js';
@@ -87,7 +88,7 @@ export async function separateEncounterBoard(v,encounter){
     npc_character_id:row.source_type==='character'&&row.side!=='heroes'?row.source_id:null}))};
 }
 
-async function readEncounterSources(campaign,figures){
+export async function readEncounterSources(campaign,figures){
   const read=(table,ids,fields,extra='')=>ids.length?
     dbJson(table+'?campaign_id=eq.'+encodeURIComponent(campaign)+'&id=in.('+ids.map(encodeURIComponent).join(',')+
       ')&select=id,campaign_id,name,'+fields+extra,{headers}).then(rows=>new Map(rows.filter(r=>r.campaign_id===campaign).map(row=>[row.id,row]))):
@@ -114,7 +115,7 @@ export async function startPreparedEncounter(draft,available=()=>true){
       throw Error('Figur '+(index+1)+' (hex '+row.q+', '+row.r+') saknas i kampanjens register. Kontrollera Figurer i SL Control Board.');
     figures[index].name=source.name;
   }
-  const actors=encounterActors(figures,sources,pool);
+  const actors=encounterActors(figures,sources,pool,draft);
   const smi=Object.fromEntries(actors.filter(combatInitiativeEligible).map(actor=>[actor.id,
     Math.max(0,combatNumber(combatEffectiveAttribute(actor,'SMI'),combatNumber(actor.state?.smi,10)))]));
   return dbJson('rpc/play_prepared_adventure_encounter',{method:'POST',headers,body:JSON.stringify({
@@ -135,7 +136,7 @@ async function startPlaceEncounter(v,available){
   const [sources,pool]=await Promise.all([readEncounterSources(v.campaign,rows),window.aleaRoundGallery?.getActivePool?.()||[]]);
   if(!available()||v.place?.revision!==revision)return;
   const figures=rows.map(f=>({...f,scene_actor:{state:{footprint:f.footprint,side:f.place_side}}}));
-  const actors=encounterActors(figures,sources,pool);
+  const actors=encounterActors(figures,sources,pool,v);
   const initiative=combatBuildInitiative(actors);
   if(!initiative.order.length)throw Error('Minst en synlig deltagare krävs.');
   return dbJson('rpc/play_place_encounter',{method:'POST',headers,body:JSON.stringify({
@@ -194,7 +195,7 @@ export async function startEncounter(v, available=()=>true){
       'Starta utan rollpersoner');
     if(!confirmed||!available())return;
   }
-  const actors=encounterActors(figures,sources,pool);
+  const actors=encounterActors(figures,sources,pool,v);
   const initiative=combatBuildInitiative(actors);
   if(!initiative.order.length)throw Error('Minst en synlig kombattant behövs för initiativ.');
   return dbJson('rpc/start_adventure_encounter',{method:'POST',headers,body:JSON.stringify({
@@ -202,15 +203,15 @@ export async function startEncounter(v, available=()=>true){
   })});
 }
 
-function encounterActors(figures,sources,pool){
+function encounterActors(figures,sources,pool,scope){
   return figures.map((figure,index)=>{
     const type=figure.monster_id?'monster':figure.npc_id?'npc':'character';
     const source=figure.monster_id||figure.npc_id||figure.character_id||figure.npc_character_id;
     const identity={source_type:type,source_id:source,state:figure.scene_actor?.state||{}};
-    const stats=combatSourceStats(identity,sources);
+    const stats=encounterProfile(scope,figure,combatSourceStats(identity,sources));
     const art=stats.round_background_path||!pool?.length?null:pool[Math.floor(Math.random()*pool.length)];
     const sourceState=identity.state;
-    return {...identity,id:crypto.randomUUID(),figure_id:figure.id,scene_actor_id:figure.scene_actor?.id,name_snapshot:figure.name,
+    return {...identity,id:crypto.randomUUID(),figure_id:figure.id,scene_actor_id:figure.scene_actor?.id,name_snapshot:stats.name_snapshot||figure.name,
       q:figure.q,r:figure.r,status:'active',visible_to_players:figure.player_visible,
       side:sourceState.side||(figure.monster_id?'enemies':figure.character_id?'heroes':'neutral'),sort_order:index,
       current_kp:stats.current_kp,max_kp:stats.max_kp,current_psy:stats.current_psy,max_psy:stats.max_psy,

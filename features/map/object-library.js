@@ -93,6 +93,12 @@ export function createObjectEditor({map,parent,before,live,manager,getScale,onPa
   let draggedDefinition=null,request=0,pending=false,disposed=false,loaded=false,templateId=null,lastScale;
   let roomHost=null,roomArea=null,roomError='',readError='';
   const events=new AbortController();
+  // The SL desk and the original editor share one copy of the object list,
+  // one placement gesture and the same serialized writes.
+  const observers=new Set();
+  const invalidate=()=>{for(const observer of observers)queueMicrotask(observer);};
+  let deskPlacement=null;
+  const forDesk=()=>manager&&live&&!disposed&&adventureCanManage();
   const on=(node,type,fn,options={})=>node.addEventListener(type,fn,{...options,signal:events.signal});
   const notify=message=>{status.textContent=message;};
   const rowById=id=>rows.find(row=>row.id===id);
@@ -113,6 +119,11 @@ export function createObjectEditor({map,parent,before,live,manager,getScale,onPa
     return armed&&(rowById(moving)?.door_swing!=null||openingKind(entry(armed))==='door');
   }
   function cancel() {
+    if(deskPlacement){
+      deskPlacement=null;
+      queueMicrotask(()=>{if(!disposed&&active&&!armed&&!selected&&!templateId)editing(false);});
+      invalidate();
+    }
     jamb=null;placingSecret=false;gesture=null;armed=null;moving=null;preview.replaceChildren();
     notify('');
   }
@@ -390,7 +401,7 @@ export function createObjectEditor({map,parent,before,live,manager,getScale,onPa
         if(!manager){rows=[];definitions.clear();draw();}
         readError='Objekten kunde inte läsas. '+error.message;notify(readError);updateRoom();
       }
-    }
+    }finally{if(current())invalidate();}
   }
   async function save(action,id,values={},origin='editor') {
     if(!manager||pending||disposed)return;
@@ -400,8 +411,10 @@ export function createObjectEditor({map,parent,before,live,manager,getScale,onPa
       if(!live||!shown||active||!loaded||readError||!adventureCanManage()||!rowById(id))return;
     }else if(origin==='room'){
       if(!live||!adventureCanManage()||!roomHost?.isConnected||!roomInstances(roomArea,rows,areas()).some(o=>o.id===id))return;
+    }else if(origin==='desk'){
+      if(!forDesk()||active||!loaded||readError||!rowById(id))return;
     }else if(!active)return;
-    roomError='';pending=true;panel.inert=true;updateRoom();notify('Sparar…');
+    roomError='';pending=true;panel.inert=true;updateRoom();notify('Sparar…');invalidate();
     try{
       const result=await rpc('edit_living_map_object',{p_map_id:map.id,p_live:live,p_action:action,p_id:id,p_values:values});
       if(disposed)return;
@@ -410,8 +423,9 @@ export function createObjectEditor({map,parent,before,live,manager,getScale,onPa
       await refresh();
       inspect();notify('Sparat.');
       for(const other of editors)if(other!==api&&other.map.id===map.id)void other.refresh();
+      return result;
     }catch(error){roomError='Kunde inte spara. '+error.message;notify(roomError);await refresh();}
-    finally{pending=false;panel.inert=false;if(!disposed)updateRoom();}
+    finally{pending=false;panel.inert=false;if(!disposed){updateRoom();invalidate();}}
   }
   function pick(id,secret=false) {
     if(!active||pending||!available(entry(id)))return;
@@ -420,23 +434,25 @@ export function createObjectEditor({map,parent,before,live,manager,getScale,onPa
     notify(fittingDoor()?(placingSecret?'Lönndörr · ':'')+'Markera gångjärnet först och därefter motsatt karm.':'Placera '+entry(id).name+' på kartan.');onPick();
   }
   function place(p) {
+    if(deskPlacement&&(!forDesk()||!deskPlacement.valid())){cancel();return;}
+    const hidden=deskPlacement?.hidden?{player_visible:false}:{};
     p=destination(p);
     if(!armed||!p)return;
     const definition=armed,id=moving,secret=placingSecret;
     if(fittingDoor()){
       if(!jamb){
-        jamb=p;ghost(null);inspect();list();notify('Markera motsatt karm. Första punkten är gångjärnet.');return;
+        jamb=p;ghost(null);inspect();list();notify('Markera motsatt karm. Första punkten är gångjärnet.');invalidate();return;
       }
       const fit=fitDoor(jamb,p,entry(definition),getScale());
       if(!fit){notify('Välj en annan punkt för den motsatta karmen.');return;}
       cancel();
       if(id)void save('edit',id,fit);
-      else void save('place_door',crypto.randomUUID(),{definition,...fit,...(secret?{secret_door:true,player_visible:false}:{})});
+      else void save('place_door',crypto.randomUUID(),{definition,...fit,...hidden,...(secret?{secret_door:true,player_visible:false}:{})});
       return;
     }
     cancel();
     if(id)void save('edit',id,{x:p[0],y:p[1]});
-    else void save('place',crypto.randomUUID(),{definition,x:p[0],y:p[1]});
+    else void save('place',crypto.randomUUID(),{definition,x:p[0],y:p[1],...hidden});
   }
   on(panel.querySelector('[data-place-door]'),'click',()=>{if(active&&!pending)void picker.open({doors:true});});
   on(instancePicker,'change',()=>{
@@ -584,9 +600,39 @@ export function createObjectEditor({map,parent,before,live,manager,getScale,onPa
     for(const btn of panel.querySelectorAll('[data-open-library],[data-place-door]'))btn.disabled=!active;
     cancel();selected=null;templateId=null;
     if(active){parent.append(inputLayer,eyes);onEnter();}else picker?.hide();
-    draw();list();inspect();
+    draw();list();inspect();invalidate();
   }
   const api={map,live,panel,refresh,draw,syncEyes,editing,
+    olympus:manager&&live?{
+      subscribe(fn){observers.add(fn);return ()=>observers.delete(fn);},
+      read(){
+        if(!forDesk())return null;
+        return {rows:readError?[]:rows,definition:entry,loaded,error:readError,saveError:roomError,pending,
+          editing:active,placing:!!deskPlacement,notice:status.textContent};
+      },
+      async catalog(){return forDesk()?loadCatalog():[];},
+      async arm(def,hidden,valid){
+        const ok=()=>forDesk()&&!active&&!pending&&loaded&&!readError&&valid();
+        if(!ok())return false;
+        if(!available(entry(def.id)))await prepare([def],()=>{},ok);
+        if(!ok()||!available(entry(def.id)))return false;
+        editing(true);pick(def.id);
+        deskPlacement={valid,hidden};invalidate();return true;
+      },
+      place(x,y){
+        if(deskPlacement&&!pending&&Number.isFinite(x)&&Number.isFinite(y)){
+          place([x,y]);invalidate();
+        }
+      },
+      stop(){if(deskPlacement)editing(false);},
+      change(id,values){return save(values?'edit':'remove',id,values||{},'desk');},
+      highlight(id){
+        if(!forDesk()||!rowById(id))return;
+        pieces.querySelector('[data-object-id="'+CSS.escape(id)+'"]')?.animate?.(
+          [{filter:'none'},{filter:'brightness(1.7) drop-shadow(0 0 4px #ffbf64)'},{filter:'none'}],
+          {duration:1150,easing:'ease-in-out'});
+      }
+    }:null,
     menuObject(point){
       if(!live||!shown||active||disposed||!loaded||readError||pending||!valid(point))return;
       const hit=objectAt(point,{rows,definition:entry,manager,areas:manager?[]:areas(),mapId:map.id,

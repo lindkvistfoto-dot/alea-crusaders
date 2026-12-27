@@ -1,0 +1,35 @@
+.ol-objects {
+  display:flex;flex-direction:column;min-width:0;min-height:0;height:100%;
+  gap:8px;overflow:auto;overscroll-behavior:contain;
+  color:#eee4d0;font:14px/1.35 system-ui,sans-serif;
+}
+.ol-objects .oo-row {display:flex;align-items:center;gap:5px;min-width:0}
+.ol-objects .oo-head {gap:9px;color:var(--ol-gold);border-bottom:1px solid var(--ol-edge);padding-bottom:8px}
+.ol-objects .oo-head h2,.ol-objects .oo-detail h3 {margin:0;color:var(--ol-gold);font:600 19px/1.2 Georgia,serif}
+.ol-objects .oo-count {margin-right:auto;min-width:24px;padding:2px 6px;border-radius:20px;text-align:center;background:#e5c5861c;font-size:12px}
+.ol-objects svg {display:block;width:17px;height:17px;flex-shrink:0;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+.ol-objects .oo-list {display:flex;flex-direction:column;gap:3px;overflow:auto;min-height:0;flex:auto;scrollbar-width:thin}
+.ol-objects .oo-note {font-size:13px;margin:6px 0;color:#c9c4b8}
+.ol-objects .oo-item {gap:2px;min-height:46px;padding:3px;border-radius:6px;background:#a0bfb708}
+.ol-objects .oo-item:hover,.ol-objects .oo-item:focus-within {background:#a0bfb716}
+.ol-objects button {display:flex;align-items:center;justify-content:center;gap:7px;min-height:32px;padding:6px 9px;margin:0;
+  color:inherit;font:inherit;font-size:13px;border:1px solid var(--ol-edge);border-radius:6px;background:linear-gradient(#293430,#182320);cursor:pointer}
+.ol-objects button:disabled {opacity:.5;cursor:default}
+.ol-objects button:hover:enabled {border-color:var(--ol-gold);background:#403724}
+.ol-objects .oo-item button,.ol-objects .oo-head button {flex:none;min-width:30px;padding:4px}
+.ol-objects .oo-item button {background:none;border-color:transparent}
+.ol-objects .oo-item .oo-name {flex:1 1 0;min-width:0;justify-content:flex-start;text-align:left}
+.ol-objects .oo-name svg {color:var(--ol-gold)}
+.ol-objects .oo-name span {min-width:0;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ol-objects button small {display:block;color:#bdb9ac;margin:0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;font-size:11px}
+.ol-objects .oo-gold {color:var(--ol-gold)}
+.ol-objects .oo-on {color:var(--ol-mint)}
+.ol-objects .oo-danger {color:#ffb09c}
+.ol-objects .oo-library,.ol-objects .oo-detail {display:flex;flex-direction:column;gap:8px;min-height:0;overflow:auto}
+.ol-objects .oo-library label {display:flex;align-items:center;gap:6px;font-size:13px}
+.ol-objects .oo-template {flex:none;display:block;text-align:left;overflow-wrap:anywhere}
+.ol-objects .oo-library input[type=search] {flex:auto;min-width:0;background:#111b1b;color:inherit;padding:5px 8px;border:1px solid var(--ol-edge);border-radius:5px}
+.ol-objects .oo-detail button[aria-pressed] {justify-content:space-between}
+.ol-objects .oo-detail button,.ol-objects .oo-detail h3 {flex:none}
+.ol-objects .oo-bottom {flex-wrap:wrap;border-top:1px solid var(--ol-edge);padding-top:8px}
+.ol-objects .oo-bottom button {flex:1 1 auto}

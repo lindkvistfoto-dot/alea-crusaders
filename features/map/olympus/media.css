@@ -1,0 +1,28 @@
+.olm-deck{display:grid;gap:10px;grid-template-columns:minmax(0,1fr);color:#e9dfcf;container-type:inline-size}
+.olm-deck [hidden]{display:none!important}
+.olm-deck .olm-row{display:flex;align-items:center;gap:5px;flex-wrap:wrap;min-width:0}
+.olm-deck .olm-row button,.olm-deck .olm-row select,.olm-deck .olm-view button{
+  margin:0;padding:6px 9px;border:1px solid #62523c;border-radius:6px;
+  background:linear-gradient(#293430,#182320);color:#f2e7d2;font:inherit;
+  font-size:13px;line-height:1.35;min-height:32px;cursor:pointer
+}
+.olm-deck .olm-row select{flex:1 1 124px;width:124px;min-width:0;background:#111b1b;color-scheme:dark}
+.olm-deck > .olm-row:first-child{border-bottom:1px solid var(--ol-edge,#62523c)}
+.olm-deck > .olm-row:first-child button{display:flex;flex-direction:row-reverse;align-items:center;gap:7px;min-height:40px;
+  background:none;border:none;border-bottom:2px solid transparent;border-radius:0;color:#d1c8b7}
+.olm-deck > .olm-row:first-child button:last-child{margin-left:auto}
+.olm-deck > .olm-row:first-child button[aria-pressed=true]{border-color:#d3ad69;color:#f5d490;background:linear-gradient(0deg,#daa04a24,transparent)}
+.olm-deck .olm-row svg{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+.olm-deck .olm-row button.olm-playing svg{color:#8edaca;filter:drop-shadow(0 0 4px #80cbb244)}
+.olm-deck .olm-row button.olm-primary:enabled{color:#a7e4c6;border-color:#487464;background:#183c34}
+.olm-deck .olm-row button:hover:enabled{color:white;background:#ffffff14}
+.olm-deck .olm-row :disabled{opacity:.55;cursor:default}
+.olm-deck .olm-state{font-size:12px;line-height:1.35;color:#cac4b6}
+.olm-deck audio{flex:1 1 240px;min-width:200px;height:34px;color-scheme:dark}
+.olm-deck .olm-view{margin:auto;position:fixed;inset:0;max-width:95vw;max-height:95dvh;padding:8px;border:1px solid #a48a56;border-radius:7px;background:#0b100f}
+.olm-view::backdrop{background:#000d}
+.olm-deck .olm-view :is(video,img){display:block;max-height:80dvh;max-width:90vw;object-fit:contain;margin:8px auto 0}
+@container (max-width:510px){
+  .olm-deck > .olm-row:first-child button{padding-inline:6px;gap:4px}
+  .olm-deck .olm-row svg{display:none}
+}

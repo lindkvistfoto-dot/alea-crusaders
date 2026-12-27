@@ -349,10 +349,37 @@ async function command(action,row){
   const item=row.source==='clip'?'Filmen':'Bilden';
   $('.eg-result').textContent=item+(action==='share'?' är delad.':action==='revoke'?' är inte längre delad.':' visas i spelarnas delningsram.');
   await refreshRoom(a.id);
+  return true;
  }catch(error){if(scope===stamp&&area()?.id===a.id)$('.eg-result').textContent=error.message||'Bildåtgärden misslyckades. Försök igen.';}
  finally{if(pending.get(row.id)===job){pending.delete(row.id);paintThumbControls();}}
 }
-window.aleaExplorerGallery={sync,mapSelected(id){sync(id);},refreshRoom,receive,enabled:()=>!root.hidden,closeViewer:()=>{if(dialog.open)dialog.close();},
+// OLYMPUS borrows the active gallery. No storage paths, bearer tokens or
+// playback URLs are copied into an auxiliary window.
+function olympus(campaign,map){
+ const stamp=scope,key=roomKey;
+ const valid=()=>usable()&&manage()&&!adventurePlayerPreview&&campaign===centralCampaignId&&
+  map===activeCampaignMap?.id&&mapKey===map&&scope===stamp&&roomKey===key&&
+  scope===[campaign,activeUser().id,manage(),adventurePlayerPreview].join('|');
+ if(!valid())return null;
+ return {
+  room:galleryAreaId,rooms:rooms().map(({id,name})=>[id,name||'Rum']),
+  loading:pendingRoom,failed:galleryFailed,
+  items:roomRows.map(({id,title,source,visible})=>({id,title,film:source==='clip',visible,busy:pending.has(id)})),
+  select(id){
+   if(!valid()||!rooms().some(room=>room.id===id))return;
+   chooseRoom(id);sync();
+  },
+  run(action,id){
+   if(!valid())return false;
+   const row=roomRows.find(item=>item.id===id);
+   if(!row||pending.has(id))return false;
+   if(action==='preview')return openThumbnail(row,control('full'));
+   if(!(row.visible?['frame','full','revoke']:['share']).includes(action))return false;
+   return command(action,row);
+  }
+ };
+}
+window.aleaExplorerGallery={sync,olympus,mapSelected(id){sync(id);},refreshRoom,receive,enabled:()=>!root.hidden,closeViewer:()=>{if(dialog.open)dialog.close();},
  roomFailed(id){if(area()?.id===id)void refreshRoom(id);}};
 roomPicker.onchange=()=>{chooseRoom(roomPicker.value);sync();};
 root.addEventListener('change',e=>{
