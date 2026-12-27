@@ -289,7 +289,9 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false,
       if(!gate.canDraw())return null;
       if(sample)Object.assign(sample,{software,camera:rect.cam?.mode||'map',triangles:0,drawn:0});
       const ready=cast.update(items,rect,sample);
-      if(backdrop)backdrop.prepare(rect);
+      // A single-frame proof cannot pick up the finished skyline on the
+      // next animation tick. Live cameras still show the underpaint at once.
+      if(backdrop&&!backdrop.prepare(rect)&&rect.backdrop?.waitForSky)return [];
       if(waitForAll&&ready.length<(rect.principals??items.length))return [];
       if(!ready.length&&!hasRoom(rect.room)){guard?.reset();structure?.update({});return ready;}
       if(hasRoom(rect.room))structure??=roomGeometry(view);

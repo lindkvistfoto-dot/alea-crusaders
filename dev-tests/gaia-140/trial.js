@@ -37,7 +37,7 @@ export function shot({view,w,h,yaw,zoom,light,party,focus='lyra',flame=true,orb=
     const angle=Math.atan2(rect.cam.tx,rect.cam.tz)+yaw;
     Object.assign(rect.cam,{tx:Math.sin(angle),tz:Math.cos(angle)});
     Object.assign(rect,{principals:1,emitters:[],localLights:lamps.map(p=>lampFrame(p,rect,0)),
-      backdrop:{theme:'village',now:0,reduced:true}});
+      backdrop:{theme:'village',now:0,reduced:true,waitForSky:true}});
   }
   return {actors,rect};
 }
