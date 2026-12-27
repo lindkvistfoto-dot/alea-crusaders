@@ -5,6 +5,7 @@ import {unproject} from '../../features/map/prometheus/pixi-camera.js';
 import {readback} from '../lyra-139/readback.js';
 import {shot,settings,paintLanes} from './trial.js';
 import {passage} from './passage.js';
+import {cameraFrames} from './orbit.js';
 
 const $=id=>document.getElementById(id);
 const stage=$('stage'),message=$('message'),picture=$('picture'),grid=$('grid');
@@ -33,7 +34,7 @@ function quality(){
 }
 $('wind').defaultChecked=!reduced.matches;
 let view='45',yaw=0,zoom=1,scene,cpu,owner,sceneKey,running=false,revision=0,drag;
-let dx=0,dz=0,cam,frame;
+let dx=0,dz=0,cam,motion,moved=false;
 let walk,elapsed=0,playing=false;
 function position(u){
   const percent=Math.round(u*100);
@@ -48,12 +49,27 @@ function restart(){
 }
 const next=()=>new Promise(resolve=>requestAnimationFrame(resolve));
 function stop(){
-  cancelAnimationFrame(frame);
+  motion?.stop();
+  motion=null;
   owner?.abort();
   scene?.destroy();
   scene=null;
   cpu?.destroy();
   cpu=null;
+}
+function failure(error){
+  console.error(error);
+  message.textContent='Vyn kunde inte ritas. '+error.message;
+  message.hidden=false;
+  stop();
+}
+function overlay(){
+  if(cam&&$('lanes').checked&&!cam.face)paintLanes(grid,cam);
+}
+function move(){
+  moved=true;
+  if(motion)motion.request();
+  else if(!running)change();
 }
 async function render(version){
   let portrait=view==='portrait';
@@ -83,20 +99,29 @@ async function render(version){
   const {signal}=owner;
   const limit=cpu?1550:scene.limit;
   const scale=Math.min(devicePixelRatio,limit/Math.max(1,stage.clientWidth,stage.clientHeight));
-  const {actors,rect}=shot({view:detail[view]?'29':view,yaw,zoom,dx,dz,max:relief,figures,scenery,
+  const {actors,rect,aim}=shot({view:detail[view]?'29':view,yaw,zoom,dx,dz,max:relief,figures,scenery,
     showObjects:view==='foremal',walk,elapsed,footing:relief&&$('footing').checked,
     w:Math.round(stage.clientWidth*scale),h:Math.round(stage.clientHeight*scale),
     party:view!=='foremal'&&$('party').checked,light:$('day').value,focus:$('focus').value,orb:$('orb').checked,flame:$('flame').checked});
   cam=rect.cam;
+  moved=false;
+  function aimLatest(){
+    if(!moved)return;
+    aim(yaw,zoom,dx,dz);
+    cam=rect.cam;
+    moved=false;
+  }
   const terrain=relief?'Terräng '+levels[profile.terrainTier]+' · Objekt '+levels[profile.objectTier]:'GAIA 140';
   if(cpu){
     await next();
     signal.throwIfAborted();
+    if(version!==revision)return;
+    aimLatest();
     picture.width=rect.w;
     picture.height=rect.h;
     cpu.draw(picture.getContext('2d'),rect);
     picture.hidden=false;
-    paintLanes(grid,rect.cam);
+    overlay();
     $('status').textContent=terrain+' · CPU utan materialeffekter · Figurer kräver WebGPU eller WebGL 2';
     return;
   }
@@ -108,6 +133,7 @@ async function render(version){
     await next();
     signal.throwIfAborted();
     if(version!==revision)return;
+    aimLatest();
     if(portrait&&performance.now()-start>12000)rect.backdrop.waitForSky=false;
     if(performance.now()-start>240000)throw Error('Grafiken svarar inte. Prova att ladda om vyn.');
   }while(!scene.canDraw()||scene.draw(actors,rect,sample)?.length!==actors.length);
@@ -122,31 +148,28 @@ async function render(version){
     // Keep hardware rendering on the GPU during orbit and zoom.
     if(!scene.canvas.isConnected)picture.after(scene.canvas);
     picture.hidden=true;
-    // Reuse the submitted view. Pose loading, CPU readback and SVG overlays
-    // stay out of the animation loop, including while the tab is hidden.
-    if(animate||walk&&playing){
-      let last;
-      const tick=now=>{
-        if(signal.aborted||document.hidden||revision!==version)return;
-        if(scene.canDraw()){
-          if(animate)rect.gaiaTime=now*.001;
-          if(walk&&playing){
-            // Half speed keeps the footfall visible. Hold the playhead
-            // during load, tab suspension and a stalled GPU submission.
-            elapsed+=Math.min(100,now-(last??now))*.5;
-            const {actor,u}=walk.sample(elapsed);
-            actors[0]=actor;
-            position(u);
-          }
-          last=now;
-          scene.draw(actors,rect);
+    motion=cameraFrames({
+      scene,failed:failure,
+      needed:()=>!signal.aborted&&!document.hidden&&revision===version&&(moved||animate||walk&&playing),
+      draw(now,dt){
+        const turning=moved;
+        aimLatest();
+        if(animate)rect.gaiaTime=now*.001;
+        if(walk&&playing){
+          elapsed+=dt*.5;
+          const {actor,u}=walk.sample(elapsed);
+          actors[0]=actor;
+          position(u);
         }
-        frame=requestAnimationFrame(tick);
-      };
-      frame=requestAnimationFrame(tick);
-    }
+        if(!scene.draw(actors,rect)){
+          moved=turning;
+          return;
+        }
+        if(turning)overlay();
+      }
+    });
   }
-  paintLanes(grid,rect.cam);
+  overlay();
   $('status').textContent=[scene.name,rect.w+' × '+rect.h,terrain,
     ...(hdrGuard&&profile.shadows?['HDR-skydd']:[]),
     ...(walk?[scene.software?'Dra reglaget för att stega':'Gångprov · halv fart']:[]),
@@ -185,23 +208,23 @@ async function change(){
   let start;
   do{
     start=revision;
-    cancelAnimationFrame(frame);
+    motion?.stop();
+    motion=null;
+    moved=false;
     const show=setTimeout(()=>{message.hidden=false;},280);
     message.textContent=walk||$('party').checked||view==='portrait'?'Laddar scenen …':'Bygger byn …';
     try{await render(start);message.hidden=true;}
-    catch(error){
-      console.error(error);
-      message.textContent='Vyn kunde inte ritas. '+error.message;
-      message.hidden=false;
-      stop();
-    }finally{clearTimeout(show);}
-  }while(start!==revision);
+    catch(error){failure(error);}
+    finally{clearTimeout(show);}
+    // Software readback can finish after another move. Submit its latest
+    // pose next, without cancelling the image already being transferred.
+  }while(start!==revision||moved&&!motion);
   running=false;
   stage.setAttribute('aria-busy','false');
 }
 function magnify(k){
   if(view==='portrait')return;
-  zoom=Math.max(.65,Math.min(9,zoom*k));change();
+  zoom=Math.max(.65,Math.min(9,zoom*k));move();
 }
 function choose(next){
   view=next;
@@ -220,8 +243,9 @@ $('less').onclick=()=>magnify(.82);
 $('more').onclick=()=>magnify(1/.82);
 stage.onwheel=e=>{e.preventDefault();magnify(Math.exp(-e.deltaY*.001));};
 stage.onpointerdown=e=>{
+  if(drag||!e.isPrimary)return;
   stage.setPointerCapture(e.pointerId);
-  drag={x:e.clientX,yaw};
+  drag={id:e.pointerId,x:e.clientX,yaw};
   if(e.shiftKey&&view!=='portrait'&&cam){
     const lens=cam,box=stage.getBoundingClientRect();
     const point=p=>unproject(lens,(p.clientX-box.left)*lens.cw/box.width,(p.clientY-box.top)*lens.ch/box.height);
@@ -230,15 +254,17 @@ stage.onpointerdown=e=>{
   }
 };
 stage.onpointermove=e=>{
-  if(!drag)return;
+  if(drag?.id!==e.pointerId)return;
   if(drag.point){
     const [x,z]=drag.point(e);
     dx=Math.min(6.6,Math.max(-6.6,drag.x-x));
     dz=Math.min(6,Math.max(-6.6,drag.z-z));
   }else yaw=drag.yaw+(drag.x-e.clientX)*.008;
-  change();
+  move();
 };
-stage.onlostpointercapture=()=>{drag=undefined;};
+stage.onpointerup=stage.onpointercancel=stage.onlostpointercapture=e=>{
+  if(drag?.id===e.pointerId)drag=undefined;
+};
 $('play').onclick=()=>{playing=!playing;change();};
 $('progress').oninput=()=>{
   playing=false;
@@ -251,7 +277,10 @@ document.querySelector('form').onchange=e=>{
   if(e.target.id==='walker'||e.target.id==='route')restart();
   // Freeze at the identical pose to compare contact with the flat rig.
   if(e.target.id==='footing')playing=false;
-  if(e.target.id==='lanes')grid.style.display=$('lanes').checked?'block':'none';
+  if(e.target.id==='lanes'){
+    grid.style.display=$('lanes').checked?'block':'none';
+    overlay();
+  }
   else change();
 };
 document.querySelector('form').onreset=()=>requestAnimationFrame(()=>{
@@ -270,8 +299,8 @@ if(first==='steg'){
   if(query.has('steg'))playing=false;
 }else if(Object.hasOwn(detail,first))choose(first);
 document.addEventListener('visibilitychange',()=>{
-  if(document.hidden)cancelAnimationFrame(frame);
-  else if(walk&&playing||$('wind').checked&&!$('wind').disabled)change();
+  if(document.hidden){motion?.stop();motion=null;drag=undefined;}
+  else if(moved||walk&&playing||$('wind').checked&&!$('wind').disabled||scene&&!scene.software)change();
 });
 reduced.onchange=()=>{if(reduced.matches)playing=false;$('wind').checked=$('wind').defaultChecked=!reduced.matches;change();};
 new ResizeObserver(change).observe(stage);
