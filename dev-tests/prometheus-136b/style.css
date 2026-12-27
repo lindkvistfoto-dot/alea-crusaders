@@ -1,0 +1,29 @@
+#evalin134{margin:0;background:#0a1016;color:#f4ead6;font:15px system-ui,sans-serif;color-scheme:dark}
+#evalin134 main{width:min(97%,1140px);margin:auto;padding:2vh 0}
+#evalin134 header,#evalin134 footer,#evalin134 label,.rail{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#evalin134 h1{font:normal clamp(27px,4vw,47px) Georgia,serif;margin:6px 0 16px}
+#evalin134 i{color:#c3b6a3;font-size:.73em}
+#evalin134 small,#meter{color:#dfb478;font:12px monospace;letter-spacing:.1em}
+#evalin134 .grid{display:grid;grid-template-columns:1fr 300px;gap:15px}
+#studio,#evalin134 aside{position:relative;background:#121e28;border:1px solid #374451;border-radius:15px;overflow:hidden}
+#evalin134 aside{padding:16px}
+#evalin134 aside small{display:block;margin:10px 0 18px;text-align:center}
+#portrait,#map{background:radial-gradient(ellipse at 42% 34%,#586668,#20323d 54%,#101922 85%);display:grid;place-items:center}
+#portrait{height:clamp(530px,73vh,850px);touch-action:none;cursor:grab}
+#map{aspect-ratio:1;border-radius:10px}
+#evalin134 canvas{display:block;width:100%;height:100%;position:absolute;object-fit:contain}
+#map,#portrait{position:relative}
+.tag,.rail{position:absolute;left:15px;top:15px}
+.rail{top:auto;bottom:12px;flex-wrap:wrap}
+#evalin134 button,#evalin134 select{border:1px solid #435260;border-radius:7px;background:#101b25e8;color:inherit;font:inherit;font-size:14px;padding:8px;cursor:pointer}
+#evalin134 label{margin:7px 0;color:#dce1e0}
+#evalin134 label select{width:60%}
+#evalin134 footer{padding:14px 0}
+#evalin134 button:hover,#evalin134 #play{color:#151718;background:#e6bf83}
+#play{width:74px}
+#seek{flex:1;min-width:40px;accent-color:#e6bf83}
+#clock{font-variant-numeric:tabular-nums}
+#state{color:#a1b5bf;font-size:14px}
+@media(max-width:740px){#evalin134 .grid{grid-template-columns:1fr}#portrait{height:95vw}#evalin134 header{display:block}#map{width:46%;float:left;margin-right:12px}#evalin134 label{clear:both}#evalin134 button{font-size:12px;padding:6px}.rail{gap:4px}#meter{display:block;margin-bottom:9px}}
+#evalin134 .rail{position:static;justify-content:center;padding:10px;gap:6px}
+#evalin134 .rail button{font-size:13px;padding:7px 9px}

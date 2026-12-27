@@ -331,6 +331,17 @@ const vane134=plumage+`
  specularNormal=normalize(normal+vec3(0.026,-0.012,0.015)*vane134);
  roughness=clamp(roughness-sheen134+vane134*0.018,0.32,0.76);
 `;
+// Matte feather vanes. Keep the copper pigment at grazing angles.
+const vane136=`
+ vec3 plumeP=p*vec3(710.0,170.0,520.0);
+ float barbs=aleaGrain(plumeP+vec3(mid*1.6,fine*0.52,mid*0.74))*fineMask;
+ float filaments=aleaGrain(plumeP*2.15)*microMask;
+ albedo*=vec3(0.98,0.97,0.96)*(1.0+0.24*barbs+0.16*filaments+0.11*mid);
+ normal=normalize(normal+0.045*bump);
+ specularNormal=normal;
+ roughness=clamp(0.84+0.07*barbs,0.76,0.92);
+ fresnelF0*=0.12;
+`;
 const bill134=keratin+`
  float line134=aleaGrain(p*vec3(490.0,95.0,830.0))*fineMask;
  albedo*=vec3(1.035,1.0,0.966)*(1.0+line134*0.09);
@@ -354,11 +365,11 @@ const pbrCache=new Map();
 function portraitFinish(key,g){
  const lyra=g.lyraMax&&({skin:'lyraSkin',eyes:'lyraEyes',lining:'lining126'})[g.name];
  const portrait=g.evalin134&&(g.name==='eyes'?'iris134':g.name==='beak'?'bill134':
-   g.name.startsWith('feather')?'vane134':g.name.startsWith('cloth')?'weave134':null);
+   g.name.startsWith('feather')?(g.evalin136?'vane136':'vane134'):g.name.startsWith('cloth')?'weave134':null);
  const k=portrait||lyra||(g.evalinMax&&evalinMaterial(g.name))||({skin:'skin',eyes:'eye',gem:'eye',bone:'bone',oak:'oak',hair:'hair',fur:'hair',
   feather:'feather',leather:'leather',cloth:'cloth'})[g.name]||((g.metallic||0)>.3||/iron|gold|brass|steel/i.test(g.name)?'metal':'leather');
  if(pbrCache.has(k))return pbrCache.get(k);
- const code={vane134,bill134,iris134,weave134,plumage,keratin,amber,lyraSkin,lyraEyes,lining126,skin:human05,cloth:cloth05,eye:eye05,hair:coat05,metal:iron05,bone:horn05,oak:timber05,leather:hide05,feather:feather05}[k];
+ const code={vane136,vane134,bill134,iris134,weave134,plumage,keratin,amber,lyraSkin,lyraEyes,lining126,skin:human05,cloth:cloth05,eye:eye05,hair:coat05,metal:iron05,bone:horn05,oak:timber05,leather:hide05,feather:feather05}[k];
  const material='{\n'+(k==='eye'||k==='amber'||k==='iris134'||k==='lyraEyes'||k==='lining126'?'':cinemaCommon)+code+'\n}';
  const lobePerLight=k==='iris134'?glint134:k==='skin'||k==='lyraSkin'?skinLight05:'';
  const bit={name:'alea05'+k,interStage:{vAleaBind:'vec3<f32>'},

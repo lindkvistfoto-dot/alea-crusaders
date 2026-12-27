@@ -70,6 +70,8 @@ export function evalinRig(bones){
   // Weight transfers onto the planted foot. Feet and the throw stay on
   // their original tracks. Counter-rotate the head against lateral sway.
   const rock=detail*fade*sin(phase-.11);
+  const relaxed=move.evalin136?1-f(-1.21,-.5,.4,1.35):0;
+  root[2]+=.028*relaxed;
   root[0]+=.019*rock;
   root[2]+=.006*detail*fade*cos(phase*2);
   root[0]+=.032*restG+.066*W('transfer')+.063*leanG;
@@ -88,7 +90,7 @@ export function evalinRig(bones){
   const fk=(p,b,m)=>add(p,rotate(m,b));
   for(let i=0;i<2;i++){
      const s=i?-1:1,lead=i===1;
-     const foot=[s*(.148+.034*plant),lead?.105+.294*plant:-.144+.013*push,.063+(lead?.102*land+.072*back:.038*push)];
+     const foot=[s*(.148-.014*relaxed+.034*plant),lead?.105+.294*plant:-.144+.013*push,.063+(lead?.102*land+.072*back:.038*push)];
      const j=dist+(i?.5:0);
      let ankle,pitch;
      if(gait){
@@ -104,7 +106,8 @@ export function evalinRig(bones){
        ankle=mix(foot,run,fade);
        pitch=(lead?-.126*land+.129*back:-.269*push)*(1-fade)+fade*(-.495*sin(T*flight))*sin(P*flight);
      }
-     ankle[2]+=.137*max(0,-sin(pitch))*(lead?1:1-.915*push);
+     if(move.evalin136&&!action)ankle[2]+=.177*max(0,-sin(pitch))+.042*max(0,sin(pitch));
+     else ankle[2]+=.137*max(0,-sin(pitch))*(lead?1:1-.915*push);
      let r=basis((-s*.153+(!lead?-.233*push:.122*push))*(1-fade)-s*.074*fade,pitch);
      if(!lead&&(wide||bind)){
        const plantSide=wide?f(.107,.383,.63,1.111):f(.082,.308,.494,1.003);
@@ -261,9 +264,9 @@ export function evalinRig(bones){
      body:.39*brace-.41*check,hip:.17*brace,transfer:-.3*check,head:-.19*brace,
      pitch:.19*check-.08*late,late,feet:[[0,-.139*heel,.052*sin(P*heel),0,0],[0,0,0,0,0]]};
  }
- function sample(clip,t,{u=0,walk,gait,armed=true,mirror=false,evalin134=false}={}){
+ function sample(clip,t,{u=0,walk,gait,armed=true,mirror=false,evalin134=false,evalin136=false}={}){
    const watch=clip==='hit'||clip==='block'?reaction(u,clip==='hit'):null;
-   const move={id:typeof clip==='number'?clip:0,u,armed,walk,watch,mirror,evalin134,gait:clip===0?gait:null};
+   const move={id:typeof clip==='number'?clip:0,u,armed,walk,watch,mirror,evalin134,evalin136,gait:clip===0?gait:null};
    const air=clip===42&&u>0&&u<.22;
    // Reconstruct release even when a slow device skipped that exact frame.
    // The flying shaft must not inherit the wrist's downward follow-through.

@@ -126,7 +126,7 @@ export function sampleBody(body,t,{action='idle',gesture='auto',curls=[.3,.3,.3,
   const label=s===1?'left':'right',prefix=label+'.',active=label===side
   const J=(n,a,v)=>joint(prefix+n,a.startsWith('@')?a.slice(1):prefix+a,v)
   hip[1]=y
-  const [knee]=solve(hip,ankle,[s*.165,.27,.54],leg,.49)
+  const [knee]=solve(hip,ankle,duck?[hip[0],.27,.64]:[s*.165,.27,.54],leg,.49)
   J('hip','@pelvis',hip);J('thigh','hip',mix(hip,knee,.54));J('knee','thigh',knee)
   J('shin','knee',mix(knee,ankle,.5));J('ankle','shin',ankle)
   const foot=(x,z,dy)=>add(add(ankle,X,x),circle(Z,Y,-tilt),z).map((v,i)=>i===1?v+dy:v)
@@ -134,13 +134,13 @@ export function sampleBody(body,t,{action='idle',gesture='auto',curls=[.3,.3,.3,
   tip(prefix+'heel',prefix+'ankle',foot(0,-.019,-f.ankle+.017))
   const count=duck?3:5
   for(let j=0;j<count;j++){
-   const ray='toe'+j,x=(j-(count-1)/2)*s*(duck?.028:.012)
+   const ray='toe'+j,x=(j-(count-1)/2)*s*(duck?.034:.012)
    let a=add(ball,X,x),prev='ball'
    const pieces=duck?3:j?3:2
    for(let n=0;n<pieces;n++){
     J(ray+n,prev,a);prev=ray+n
     const direction=unit([x*(duck?11:3),-tilt*.6-.058,1])
-    a=add(a,direction,(duck?.071:.043-j*.0036)/pieces)
+    a=add(a,direction,(duck?.078:.043-j*.0036)/pieces)
    }
    tip(prefix+ray+'Tip',prefix+prev,a)
   }

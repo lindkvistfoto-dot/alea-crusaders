@@ -89,6 +89,13 @@ function model(view,id){
     if(!wire){
      e(at('heel'),.027,.017,.024,ink)
      e(at('ball'),duck?.054:.035,.013,.024,trim)
+     if(duck){
+      // Web follows the three rays as the foot rolls.
+      for(let j=0;j<2;j++)for(let n=0;n<3;n++){
+       const a=at("toe"+j+n),b=at("toe"+(j+1)+n)
+       e(mix(a,b,.5),.024+n*.005,.005,.021,trim)
+      }
+     }
     }else for(const k of ['upperArm','forearm','thigh','shin'])dot(at(k),.007,trim)
     for(let j=0;j<(duck?3:5);j++){
      const n='toe'+j,count=duck?3:j?3:2
