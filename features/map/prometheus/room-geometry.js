@@ -1,4 +1,7 @@
 import {Container3D} from '@pixi/3d';
+import {ground} from './gaia-ground.js';
+import {bedrock} from './gaia-bedrock.js';
+import {ruins} from './gaia-ruins.js';
 import {masonry,doorway,leaf,furnishing} from './room-mesh.js';
 
 const defaults={
@@ -55,6 +58,23 @@ function span(edge,r){
 // The source already removed secret, unexplored and hidden features and cut
 // wall segments at authorised door openings. Never consult the campaign here.
 function assemble(room,r,add){
+  if(room.village){
+    const {cells,floor}=room.village;
+    // Exploration retains the painted map. In combat, the controls and
+    // movement indicators stay on the original interactive SVG above it.
+    if(floor)add('village-ground',7.5,7.5,0,15,.03,15,()=>{
+      const center=new Container3D(),mesh=ground(cells);
+      mesh.addChild(bedrock(cells));
+      mesh.position.set(-7.5,0,-7.5);
+      center.addChild(mesh);
+      return center;
+    });
+    for(const cell of cells){
+      if(cell.kind==='open')continue;
+      add('village-'+cell.kind+'-'+cell.seed+'-'+cell.neighbors,cell.x,cell.z,0,
+        Math.sqrt(3),cell.height,2,()=>ruins(cell));
+    }
+  }
   for(const wall of room.walls||[]){
     const data=span(wall,r);
     if(!data)continue;

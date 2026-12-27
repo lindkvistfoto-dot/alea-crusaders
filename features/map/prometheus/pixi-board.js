@@ -251,7 +251,7 @@ function projection(magic,meter){
     if(rect.cam){
       if(!plane)map.closest?.('#combatBody')?.prometheusMask?.(map);
       plane??=perspectiveLayer(map,scene.canvas,rect.projectGround);
-      plane.place(rect.cam);
+      plane.place(rect.cam,rect.room?.village?.floor===true);
       layer=plane.holder;
       if(layer.dataset.prometheusScene!==scene.name)layer.dataset.prometheusScene=scene.name;
     }else if(!layer){

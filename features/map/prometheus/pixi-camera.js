@@ -147,8 +147,22 @@ export function perspectiveLayer(map,canvas,projectGround){
   holder.append(canvas);map.after(holder);
   const gaia=!projectGround&&map.closest?.('#combatBody')?.gaia;
   const base=gaia?foundation(parent,map,gaia):null;
-  let current,previousMask,previousRevision;
-  function place(cam){
+  let current,previousMask,previousRevision,paved=false;
+  function paving(enabled){
+    if(paved===enabled)return;
+    paved=enabled;
+    // Keep the original SVG as the interactive layer. Switch only after
+    // a successful frame and restore its raster if the 3D view goes away.
+    if(enabled){
+      map.before(holder);
+      map.setAttribute('data-gaia-paved','');
+    }else{
+      map.removeAttribute('data-gaia-paved');
+      map.after(holder);
+    }
+  }
+  function place(cam,showPaving=false){
+    paving(showPaving);
     const last=current;
     current=cam;
     // The projected pixels use the same explored-room union as tactical
@@ -193,6 +207,7 @@ export function perspectiveLayer(map,canvas,projectGround){
   }
   function remove(keepGround=false){
     if(!keepGround)projectGround?.(null);
+    if(paved)map.removeAttribute('data-gaia-paved');
     delete map.prometheusProjection;
     base?.remove();
     holder.remove();

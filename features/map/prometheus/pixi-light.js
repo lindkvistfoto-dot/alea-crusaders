@@ -136,6 +136,7 @@ export function lighting(view,quality='ultra'){
      }
    }
    fitShadows(bounds,plane,items,rect);
+   if(rect.room?.village?.floor)plane.visible=false;
    // Broad light under a casting hand or an elemental. Reuse slots across
    // attacks. Film's second shadow map follows a real emitter.
    let slot=0;

@@ -1,0 +1,62 @@
+import {village,closedEdge} from '../../features/map/prometheus/gaia-layout.js';
+import {framing,project} from '../../features/map/prometheus/pixi-camera.js';
+import {evalinFrame} from '../../features/map/prometheus/evalin-events.js';
+import {lampFrame} from '../../features/map/prometheus/room-light.js';
+import {presets} from '../../features/map/prometheus/quality.js';
+
+// Invented positions on the public floor plan. These never enter the encounter.
+const cast=[['lyra',3,3,-.48],['astrid',4,4,-.92],['evalin',5,4,-1.2],
+  ['guard',1,5,1.96],['guard',0,6,2.1],['guard',1,6,2.24],['guard',0,7,2.48]];
+const locations=cast.map(([model,q,r,angle],i)=>{
+  const cell=village.cells.find(c=>c.q===q&&c.r===r&&c.kind==='open');
+  return {model,id:model==='guard'?'guard'+i:model,x:cell.x,y:cell.z,r:1,angle};
+});
+const stage={...village,floor:true};
+const torches=[
+  {x:5.15,y:3.1,h:1.55,range:5,power:4.7,color:0xff832e,period:140,motion:0},
+  {x:10,y:10,h:1.7,range:5.2,power:4.1,color:0xff8a36,period:140,motion:0}
+];
+
+export const settings=portrait=>({...presets.max3d.pixi,camera2:portrait});
+export function shot({view,w,h,yaw,zoom,light,party,focus='lyra',flame=true,orb=true,dx=0,dz=0}){
+  const portrait=view==='portrait',pitch=portrait?8:Number(view);
+  const troop=locations.map((p,i)=>({...p,t:0,beat:1.343,kind:'miss',life:{time:1.5+i},kit:'right-dual',
+    data:i===0?{clip:'idle',t:1.5,mirror:false,...(orb?{preparation:{kind:'orb',age:1.5}}:{})}:
+      i===2?evalinFrame(1500,0,null,{armed:true,mirror:false}):undefined}));
+  const actors=portrait?troop.filter(p=>p.id===focus):party?troop:[];
+  const profile=settings(portrait);
+  const span=Math.max(pitch===80?16:pitch===45?13.8:11.85,(pitch===80?16.8:19)*h/w)/zoom;
+  const height=span/(pitch===80?1:.91),width=height*w/h;
+  const box={x:7.45+dx-width/2,y:(pitch===80?7.5:8.92)+dz-height/2,width,height};
+  const viewport={clientWidth:w,clientHeight:h,viewBox:{baseVal:box}};
+  const rect=framing(viewport,portrait?actors:troop,profile,portrait?'portrait':pitch===80?'map':'fight',
+    focus,null,yaw,{pitch,dpr:1,scale:1,fullBody:true});
+  const lamps=flame?torches:[];
+  Object.assign(rect,{room:{village:stage,lamps},cameraTheme:'village',timeOfDay:light});
+  if(portrait){
+    const angle=Math.atan2(rect.cam.tx,rect.cam.tz)+yaw;
+    Object.assign(rect.cam,{tx:Math.sin(angle),tz:Math.cos(angle)});
+    Object.assign(rect,{principals:1,emitters:[],localLights:lamps.map(p=>lampFrame(p,rect,0)),
+      backdrop:{theme:'village',now:0,reduced:true}});
+  }
+  return {actors,rect};
+}
+
+export function paintLanes(svg,cam){
+  svg.replaceChildren();
+  svg.setAttribute('viewBox','0 0 '+cam.cw+' '+cam.ch);
+  if(cam.face)return;
+  const path=(points,style)=>{
+    const line=document.createElementNS(svg.namespaceURI,'path');
+    line.setAttribute('d','M'+points.map(([x,z])=>project(cam,x-cam.cx,0,z-cam.cy).join(',')).join('L'));
+    line.setAttribute('class',style);
+    svg.append(line);
+  };
+  const corners=Array.from({length:7},(_,i)=>[Math.cos(i*Math.PI/3-Math.PI/2),Math.sin(i*Math.PI/3-Math.PI/2)]);
+  for(const p of village.cells)if(p.kind==='open'){
+    path(corners.map(([u,v])=>[p.x+u,p.z+v]),'lane');
+  }
+  const [a,b]=closedEdge.map(([q,r])=>village.cells.find(p=>p.q===q&&p.r===r));
+  const s=.5/Math.sqrt(3);
+  path([s,-s].map(k=>[(a.x+b.x)/2+k*(a.z-b.z),(a.z+b.z)/2+k*(b.x-a.x)]),'closed');
+}

@@ -319,3 +319,10 @@ dialog.alea-arcane-wheel {
   display:block;position:static;width:100%;height:auto;
   filter:drop-shadow(0 4px 3px #000b);
 }
+
+/* Only after the matching village has been submitted. The lighting mount
+   can be reattached by Kartakademin after a tactical SVG replacement. */
+.combat-map-svg[data-gaia-paved] {background:transparent}
+.combat-map-svg[data-gaia-paved] > image.combat-map-background,
+.combat-map-svg[data-gaia-paved] > foreignObject > [data-kartakademin-mount] {visibility:hidden}
+.combat-map-svg[data-gaia-paved] .combat-hex.terrain-rest:not(.move-reachable,.move-origin,.move-preview,.yellow-brick-road,.hex-trigger-selected,.gm-placement-hex) {stroke-opacity:.18}
