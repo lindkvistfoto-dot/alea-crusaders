@@ -23,15 +23,16 @@ function addresses(points){
  return new Buffer({data,usage:vertexUsage})
 }
 
-function pattern(length,strands,big){
+function pattern(length,strands,big,step){
  const Type=big?Uint32Array:Uint16Array
- const indices=new Type((length-1)*strands*6)
+ const indices=new Type(Math.ceil((length-1)/step)*strands*6)
  let k=0
  for(let j=0;j<strands;j++){
   const start=j*length*2
-  for(let t=start+2;t<start+length*2;t+=2){
-   indices[k++]=t-2;indices[k++]=t-1;indices[k++]=t
-   indices[k++]=t;indices[k++]=t-1;indices[k++]=t+1
+  for(let i=start;i<start+length*2-2;i+=step*2){
+   const t=Math.min(i+step*2,start+length*2-2)
+   indices[k++]=i;indices[k++]=i+1;indices[k++]=t
+   indices[k++]=t;indices[k++]=i+1;indices[k++]=t+1
   }
  }
  return new Buffer({data:indices,usage:indexUsage})
@@ -82,13 +83,14 @@ export function ribbons(part,a,shared,context){
  if(j!==n||2*(j-part.strands)!==part.triangles)throw Error('Ofullständig hårmodell')
  if(shared)context.addresses??=addresses(limit)
  return runs.map(({start,len,count,points})=>{
+  const step=len>=32?(context.stride||1):1
   const big=points>32767,key=len*2+Number(big)
   let buffer=shared&&context.patterns.get(key)
   if(!buffer){
-   buffer=pattern(len,shared?Math.floor((big?limit:32767)/len):count,big)
+   buffer=pattern(len,shared?Math.floor((big?limit:32767)/len):count,big,step)
    if(shared)context.patterns.set(key,buffer)
   }
-  const triangles=(len-1)*count*2
+  const triangles=Math.ceil((len-1)/step)*count*2
   const geo=new Geometry3D({indices:buffer,indexCount:triangles*3,bounds3D,dynamic:true,
    attributes:{aPosition:{buffer:shared?context.addresses:addresses(points),format:'unorm8x4',stride:4,offset:0}}})
   geo.originalTriangles=triangles

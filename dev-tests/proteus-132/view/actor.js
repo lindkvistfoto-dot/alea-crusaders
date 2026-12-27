@@ -5,7 +5,7 @@ import {performer} from './motion.js'
 import {makeFire} from '../fire/effect.js'
 import {environment} from '../../../features/map/prometheus/pixi-environment.js'
 export const titles={bas:'BAS',pixi:'3D',maxi:'MAX'}
-export async function makeActor(signal,board,tier,shadows,progress){
+export async function makeActor(signal,board,tier,shadows,progress,options={}){
  const [rig,agx,glint,skin]=await Promise.all([performer(),image('agx'),image('glint'),image('outer')])
  const node=new Container3D(),root=node.addChild(new Container3D())
  const dm=.096, height=1.625
@@ -24,12 +24,17 @@ export async function makeActor(signal,board,tier,shadows,progress){
    if(next===kind)return
    if(!Object.hasOwn(titles,next))throw Error('Profil saknas')
    const manifest=await meta(next),context=hairContext()
+   context.stride=options.stride||1
+   context.cache=options.cache
+   const medium=options.medium?.length?await meta('pixi'):null
    kind=null;triangles=bytes=strands=0
    scale=manifest.hairRadiusScale||1
    const materials=new Map()
-   for(const [idx,p] of manifest.parts.entries()){
+   for(const [idx,source] of manifest.parts.entries()){
+    const p=medium&&options.medium.includes(source.id)?medium.parts.find(a=>a.id===source.id):source
     signal.throwIfAborted()
     progress((board?'Karta':'Kamera 2')+' · '+titles[next]+'   '+(idx+1)+' / 29')
+    if(options.yield&&idx%3===0)await options.yield()
     const group=await models(p,true,true,context)
     if(!materials.has(p.id)){
      const mat=makeMaterial(p.id,rig.texture,agx,glint,skin,next==='bas'?'fineGrain':next==='pixi'?'weft':'full',true,true)
@@ -48,7 +53,7 @@ export async function makeActor(signal,board,tier,shadows,progress){
     }
     strands+=p.strands||0
    }
-   if((triangles!==manifest.triangles||strands!==manifest.fibres))throw Error('Fel på detaljnivå')
+   if((!options.stride&&triangles!==manifest.triangles)||strands!==manifest.fibres||!(triangles>0))throw Error('Fel på detaljnivå')
    kind=next
   }
 

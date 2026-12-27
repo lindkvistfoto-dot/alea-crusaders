@@ -28,7 +28,7 @@ export async function createMax(profile,signal,read=fetch,upload,sharedModel){
       return weights;
     });
     await upload?.(actor.node);
-    const hair=maxHair(actor.node,globalThis.matchMedia?.('(pointer: coarse)')?.matches===true);
+    const hair=maxHair(actor.node,globalThis.matchMedia?.('(pointer: coarse)')?.matches===true,profile.overview133);
     async function append(part){
       signal.throwIfAborted();
       const mesh=hair.append(part);

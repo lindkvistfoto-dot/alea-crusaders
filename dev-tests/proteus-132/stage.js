@@ -28,14 +28,15 @@ export function frame(board,o){
  }
  return rect
 }
-export async function pane(board,tier,settings,progress,lost){
+export async function pane(board,tier,settings,progress,lost,options={}){
  const stop=new AbortController()
  const profile={...presets[{bas:'base3d',pixi:'real3d',maxi:'max3d'}[tier]].pixi,camera2:!board}
+ if(options.stride){profile.overview133=true;profile.shadows='high'}
  if(!settings.shadows)profile.shadows=false
  let renderer
  profile.lyraFactory=(signal,r)=>{
   renderer=r
-  return makeActor(signal,board,tier,profile.shadows,progress)
+  return makeActor(signal,board,tier,profile.shadows,progress,options)
  }
  const scene=await createScene({profile,backend:settings.api,signal:stop.signal,lost,waitForAll:true})
  const rect=frame(board,settings)

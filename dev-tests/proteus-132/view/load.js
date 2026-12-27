@@ -21,7 +21,16 @@ export async function image(name){
 export async function resource(name){
  return window.rigData?new Blob([inline(window.rigData[name])]):await (await fetch('./tmp/bones/'+name)).blob()
 }
-async function raw(part){
+async function raw(part,cache){
+ if(!cache)return decode(part)
+ let pending=cache.get(part.path)
+ if(!pending){
+  pending=decode(part).catch(e=>{cache.delete(part.path);throw e})
+  cache.set(part.path,pending)
+ }
+ return pending
+}
+async function decode(part){
  const blob=window.binary?new Blob([inline(window.binary[part.path])]):await (await fetch((part.path.includes('/')?'./lower/':'./assets/')+part.path)).blob()
  if(part.bytes!==blob.size)throw Error('Fel på modelldelen '+part.id)
  const z=await new Response(blob.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
@@ -31,8 +40,8 @@ async function raw(part){
 function attr(data,format,stride){
  return {buffer:new Buffer({data,usage:BufferUsage.VERTEX|BufferUsage.COPY_DST}),format,stride,offset:0}
 }
-export async function model(part){
- const a=await raw(part)
+export async function model(part,cache){
+ const a=await raw(part,cache)
  const hair=part.id==='hair',n=part.vertices,v=hair?n*2:n
  const p=new Float32Array(v*3),word=new Uint32Array(p.buffer)
  const axis=new Int16Array(v*4),dye=new Uint8Array(v*4),groups=new Uint8Array(v*4),props=new Uint8Array(v*4)
@@ -101,5 +110,5 @@ export async function model(part){
 import {ribbons,hairContext} from './hair.js'
 export {hairContext,compactHairMaterial} from './hair.js'
 export async function models(part,compact=true,shared=true,context=hairContext()){
- return compact&&part.id==='hair'?ribbons(part,await raw(part),shared,context):[await model(part)]
+ return compact&&part.id==='hair'?ribbons(part,await raw(part,context.cache),shared,context):[await model(part,context.cache)]
 }
