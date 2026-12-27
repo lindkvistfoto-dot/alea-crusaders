@@ -323,15 +323,86 @@ function evalinMaterial(name){
  if(name.startsWith('cloth'))return 'cloth';
  return ({eyes:'amber',beak:'keratin',eyelids:'keratin',scales:'keratin',grip:'keratin'})[name];
 }
+// Pigment and fine directional fibres in rest space. Fade at map distance.
+const vane134=plumage+`
+ float vane134=sin(p.x*1820.0+p.z*940.0+coarse*4.8+mid*1.23)*microMask;
+ float sheen134=0.11*rim*(0.6+0.4*barbs)*exposed05;
+ albedo*=1.0+0.041*vane134;
+ specularNormal=normalize(normal+vec3(0.026,-0.012,0.015)*vane134);
+ roughness=clamp(roughness-sheen134+vane134*0.018,0.32,0.76);
+`;
+// Diffuse vanes. Zero both Fresnel endpoints to suppress grazing reflections too.
+const vane136=`
+ vec3 plumeP=p*vec3(710.0,170.0,520.0);
+ float barbs=aleaGrain(plumeP+vec3(mid*1.6,fine*0.52,mid*0.74))*fineMask;
+ float filaments=aleaGrain(plumeP*2.15)*microMask;
+ albedo*=vec3(0.98,0.97,0.96)*(1.0+0.24*barbs+0.16*filaments+0.11*mid);
+ normal=normalize(normal+0.045*bump);
+ specularNormal=normal;
+ roughness=clamp(0.84+0.07*barbs,0.76,0.92);
+ fresnelF0=vec3(0.0);
+ f90=0.0;
+`;
+const bill134=keratin+`
+ float line134=aleaGrain(p*vec3(490.0,95.0,830.0))*fineMask;
+ albedo*=vec3(1.035,1.0,0.966)*(1.0+line134*0.09);
+ roughness=clamp(roughness+line134*0.12-0.058*rim,0.29,0.64);
+`;
+const iris134=`
+ roughness=0.196;
+ fresnelF0*=0.44;
+`;
+const glint134=`{
+ float align134=max(dot(reflect(-viewDir,normal),lightDir),0.0);
+ float sparkle134=smoothstep(0.993,0.9997,align134)*nDotL;
+ directLight+=light.color*attenuation*shadow*sparkle134*0.37;
+}`;
+const weave134=cloth05+`
+ float weave134=sin(p.x*1580.0)*sin(p.z*1640.0+p.y*420.0)*microMask;
+ albedo*=1.0+0.067*weave134;
+ roughness=clamp(roughness+0.04*weave134,0.51,0.94);
+`;
+// Evalin only. Remove synthetic edge lighting on the weave and the hide.
+// The bill still has a broad highlight. Keep the eye and metal lobes intact.
+const dress136=weave134+`
+ emissive=vec3(0.0);
+ albedo*=1.0+0.07*rim;
+ fresnelF0=vec3(0.0);
+ f90=0.0;
+`;
+const belt136=hide05+`
+ emissive=vec3(0.0);
+ roughness=max(0.66,roughness);
+ fresnelF0*=0.29;
+ f90=0.045;
+`;
+const scale136=keratin+`
+ roughness=max(0.71,roughness);
+ fresnelF0*=0.19;
+ f90=0.022;
+`;
+const beak136=bill134+`
+ roughness=max(0.49,roughness);
+ fresnelF0*=0.72;
+ f90=0.12;
+`;
+const shaft136=timber05+`
+ roughness=max(0.67,roughness);
+ fresnelF0*=0.18;
+ f90=0.035;
+`;
+const trial136={cloth:'dress136',clothWrap:'dress136',clothTrim:'dress136',leather:'belt136',grip:'scale136',scales:'scale136',eyelids:'scale136',beak:'beak136',oak:'shaft136'};
 const pbrCache=new Map();
 function portraitFinish(key,g){
  const lyra=g.lyraMax&&({skin:'lyraSkin',eyes:'lyraEyes',lining:'lining126'})[g.name];
- const k=lyra||(g.evalinMax&&evalinMaterial(g.name))||({skin:'skin',eyes:'eye',gem:'eye',bone:'bone',oak:'oak',hair:'hair',fur:'hair',
+ const portrait=g.evalin134&&(g.name==='eyes'?'iris134':g.name==='beak'?'bill134':
+   g.name.startsWith('feather')?(g.evalin136?'vane136':'vane134'):g.name.startsWith('cloth')?'weave134':null);
+ const k=(g.evalin136&&trial136[g.name])||portrait||lyra||(g.evalinMax&&evalinMaterial(g.name))||({skin:'skin',eyes:'eye',gem:'eye',bone:'bone',oak:'oak',hair:'hair',fur:'hair',
   feather:'feather',leather:'leather',cloth:'cloth'})[g.name]||((g.metallic||0)>.3||/iron|gold|brass|steel/i.test(g.name)?'metal':'leather');
  if(pbrCache.has(k))return pbrCache.get(k);
- const code={plumage,keratin,amber,lyraSkin,lyraEyes,lining126,skin:human05,cloth:cloth05,eye:eye05,hair:coat05,metal:iron05,bone:horn05,oak:timber05,leather:hide05,feather:feather05}[k];
- const material='{\n'+(k==='eye'||k==='amber'||k==='lyraEyes'||k==='lining126'?'':cinemaCommon)+code+'\n}';
- const lobePerLight=k==='skin'||k==='lyraSkin'?skinLight05:'';
+ const code={dress136,belt136,scale136,beak136,shaft136,vane136,vane134,bill134,iris134,weave134,plumage,keratin,amber,lyraSkin,lyraEyes,lining126,skin:human05,cloth:cloth05,eye:eye05,hair:coat05,metal:iron05,bone:horn05,oak:timber05,leather:hide05,feather:feather05}[k];
+ const material='{\n'+(k==='eye'||k==='amber'||k==='iris134'||k==='lyraEyes'||k==='lining126'?'':cinemaCommon)+code+'\n}';
+ const lobePerLight=k==='iris134'?glint134:k==='skin'||k==='lyraSkin'?skinLight05:'';
  const bit={name:'alea05'+k,interStage:{vAleaBind:'vec3<f32>'},
  gl:{header:glHeader,vertex:{end:'vAleaBind=aPosition.xyz;'},fragment:{material,lobePerLight}},
  gpu:{header:wgsl(glHeader),vertex:{end:'output.vAleaBind=input.aPosition.xyz;'},fragment:{material:wgsl(material),lobePerLight:wgsl(lobePerLight)}}};

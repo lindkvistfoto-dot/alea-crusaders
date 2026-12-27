@@ -76,7 +76,7 @@ function addSurface(actor,{name,spear,data}){
   const mark=actor.mark&&!spear&&!glass;
   const colors1=mark?(data.colors1??hitMask(actor.key,data)):undefined;
   const geometry=new Geometry3D({...data,colors1,dynamic:!!actor.max,interleave:false,quantizeNormals:false});
-  const finishOptions={name,metallic,lyraMax:actor.max&&actor.key==='lyra',evalinMax:actor.max&&actor.key==='evalin'};
+  const finishOptions={name,metallic,evalin136:actor.evalin136,evalin134:actor.evalin134,lyraMax:actor.max&&actor.key==='lyra',evalinMax:actor.max&&actor.key==='evalin'};
   const material=new Material3D({roughness,metallic,vertexColors:true,
     ...(glass?{roughness:.14,alphaMode:'blend',alpha:.055}:{}),
     extraBits:glass?[lyraCornea]:[finish(actor.key,finishOptions,true),...(mark?[cameraHitBit]:[])]});
@@ -170,17 +170,21 @@ export async function createAlly(key,signal,profile={},sharedModel,upload){
   const bytes=await unpack(url,signal);
   signal?.throwIfAborted();
   const rig=key==='lyra'?lyraModel(bytes):evalinModel(bytes);
-  const max=key==='lyra'?profile.lyraMax:profile.evalinMax;
+  const revision=key==='evalin'&&profile.evalin136===true;
+  const tier=revision?(profile.evalinMax?'max':profile.shadows?'real':'bas'):undefined;
+  const max=key==='lyra'?profile.lyraMax:profile.evalinMax||revision;
   let surfaces;
   if(max){
     surfaces=key==='lyra'?await (await import('./lyra-max.js')).lyraSurfaces(signal,sharedModel):
-      await (await import('./evalin-max.js')).evalinSurfaces(signal,sharedModel,rig);
+      await (await import('./evalin-max.js')).evalinSurfaces(signal,sharedModel,rig,tier);
   }else if(profile.shadows)surfaces=await surfaceData(key,rig,profile.shadows==='ultra',signal);
   signal?.throwIfAborted();
   const {n,body,num,palmOrigin}=rig.info,actor=actorSkin(n);
   actor.detail=!!profile.shadows;actor.key=key;
   const {node,destroy}=actor,spear=[],bodyMeshes=[];
   actor.mark=!!profile.camera2;actor.max=max;
+  actor.evalin136=revision;
+  actor.evalin134=revision||(key==='evalin'&&!!profile.evalin134);
   let grip;
   if(surfaces){
     for(const surface of surfaces){
@@ -200,7 +204,7 @@ export async function createAlly(key,signal,profile={},sharedModel,upload){
   const hand=palmOrigin&&castingHand(node,rig.info);
   let effect;
   function pose(frame,marker){
-    const rows=rig.sample(frame.clip,frame.t,frame);
+    const rows=rig.sample(frame.clip,frame.t,revision?{...frame,evalin134:true,evalin136:true}:frame);
     if(key==='lyra'&&frame.preparation)effect??=preparation(node,rig,profile,signal,actorSkin);
     effect?.update(frame,rows,marker);
     actor.update(rows,frame.mirror);
