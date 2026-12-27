@@ -77,6 +77,7 @@ export function sceneModels(view,signal,profile,renderer,sharedModel){
     available.set('astrid',acquire('astrid'));
   }
   async function load(model,slot){
+    if(profile.rigFactory&&(model==='duck'||model==='humanoid'))return profile.rigFactory(model);
     if(model==='lyra'&&profile.lyraFactory)return profile.lyraFactory(signal,renderer);
     if(model==='astrid'){
       if(profile.astridMax){
@@ -183,6 +184,10 @@ export function sceneModels(view,signal,profile,renderer,sharedModel){
       }else{
         if(model==='fire')node.scale.set(p.scale,p.scale,p.scale);
         actor.pose(p.data||p,p.marker={});
+      }
+      if(profile.rigFactory){
+        const [x,y,z]=p.bodyScale??[1,1,1];
+        node.scale.set(model==='astrid'&&p.kit.startsWith('left-')?-x:x,y,z);
       }
       if(rect.blade&&profile.camera2&&p===items[0])followBlade(rect.cam,p,actor,rect.blade);
       p.shown=node.visible;

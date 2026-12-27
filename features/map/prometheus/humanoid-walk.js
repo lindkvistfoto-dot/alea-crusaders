@@ -47,12 +47,12 @@ const guard={
   })
 };
 
-function plant(m,leg,side,phase,stride,w,center){
+function plant(m,leg,side,phase,stride,w,center,contact){
   const {hip,knee,ankle,upper,lower,cap,foot}=leg;
   const h=at(m,upper[0],hip),k=at(m,lower[0],knee),a=at(m,foot[0],ankle);
-  const step=combatStep(phase,stride);
+  const step=contact??combatStep(phase,stride);
   const root=at(m,0,hip); // follows the rotated pelvis
-  const end=mix(a,[side*.146,a[1]+step.lift*.092,center+step.z],w);
+  const end=mix(a,[side*.146,a[1]+(step.rise??step.lift*.092),center+step.z],w);
   const pole=mix(k,[(root[0]+end[0])*.5+side*.044,(root[1]+end[1])*.5,(root[2]+end[2])*.5+.22],w);
   const thigh=sub(k,h),shin=sub(a,k);
   const joint=hinge(root,end,pole,Math.hypot(...thigh),Math.hypot(...shin));
@@ -63,7 +63,7 @@ function plant(m,leg,side,phase,stride,w,center){
   align(m,foot,a,end,[w*step.roll,(leg.toeIn||0)*w,0]);
 }
 
-function walk(m,rig,{phase,weight:w,stride,look=0},mirrored){
+function walk(m,rig,{phase,weight:w,stride,look=0,contacts},mirrored){
   // The mesh may be reflected for a left-handed kit. The leading foot
   // and the opponent's world direction must stay on the intended side.
   const cycle=phase-Math.floor(phase)+(mirrored?.5:0),angle=cycle*2*Math.PI;
@@ -92,8 +92,8 @@ function walk(m,rig,{phase,weight:w,stride,look=0},mirrored){
   turn(m,chest,waist,[.104,.089*lead+aim*.22,-.035*load],w,dy*w,dz*w,dx*w);
   turn(m,pelvis,waist,[0,-.106*lead,.028*load],w,dy*w,dz*w,dx*w);
   const center=rig===astrid?-.02:.044;
-  plant(m,legs[0],1,cycle,stride,w,center);
-  plant(m,legs[1],-1,cycle+.5,stride,w,center);
+  plant(m,legs[0],1,cycle,stride,w,center,contacts?.[0]);
+  plant(m,legs[1],-1,cycle+.5,stride,w,center,contacts?.[1]);
 }
 
 export const walkAstrid=(m,gait,mirrored)=>walk(m,astrid,gait,mirrored);

@@ -92,8 +92,8 @@ export function evalinRig(bones){
      const j=dist+(i?.5:0);
      let ankle,pitch;
      if(gait){
-       const step=combatStep(j,gait.stride);
-       ankle=mix(foot,[s*.126,.022+step.z,.063+.049*step.lift],fade);
+       const step=gait.contacts?.[i]??combatStep(j,gait.stride);
+       ankle=mix(foot,[s*.126,.022+step.z,.063+(step.rise??.049*step.lift)],fade);
        pitch=-step.roll*fade;
      }else{
        const k=j-Math.floor(j+.198);

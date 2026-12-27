@@ -21,9 +21,9 @@ const thigh=Math.hypot(.09,.43),shin=Math.hypot(.09,.37);
 const thighRest=Math.atan2(-.09,.43),shinRest=Math.atan2(.09,.37);
 function leg(m,left,gait,sway,drop){
   const {phase,stride,weight}=gait;
-  const {z,lift,roll}=combatStep(phase+(left?0:.5),stride);
+  const {z,lift,roll,rise:targetRise}=gait.contacts?.[left?0:1]??combatStep(phase+(left?0:.5),stride);
   const reach=-weight*z,tilt=weight*roll;
-  const rise=.072*weight*lift+(tilt>0 ? .20 : -.08)*Math.sin(tilt);
+  const rise=(targetRise??.072*lift)*weight+(tilt>0 ? .20 : -.08)*Math.sin(tilt);
   const height=.8+drop-rise,d=Math.hypot(reach,height);
   const bend=Math.acos(Math.min(1,(thigh*thigh+d*d-shin*shin)/(2*d*thigh)));
   const angle=Math.atan2(reach,height)-bend;
