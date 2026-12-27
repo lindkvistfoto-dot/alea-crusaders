@@ -1,6 +1,7 @@
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
-import {it,expect} from 'vitest';
+import {it,expect,vi} from 'vitest';
+import {encounterProfile,preparation,setProfile} from '../features/map/olympus/roster-model.js';
 import {withSceneFootprints,battleDraftRows,toBattleDraft} from '../features/map/adventure-battle-setup.js';
 
 const read=path=>readFileSync(new URL('../features/'+path,import.meta.url),'utf8');
@@ -30,14 +31,19 @@ it('does not guess between scenes, duplicate slots, or actors from a different c
   expect(withSceneFootprints(draft,[scene,other],scene.id).figures[0].footprint).toEqual(shape);
 });
 
-it('passes one hidden actor with three distinct occupied cells through the real Play payload',async()=>{
+function preparePlay(){
   const src=read('map/adventure-encounter.js');
   const start=src.slice(src.indexOf('export async function startPreparedEncounter('),src.indexOf('export async function startEncounter(')).replace('export ','');
   const actors=src.slice(src.indexOf('function encounterActors('),src.indexOf('let mounted;'));
-  const ctx={window:{},headers:{},crypto:{randomUUID:()=>'actor'},adventureCanManage:()=>true,
+  const ctx={encounterProfile,window:{},headers:{},crypto:{randomUUID:()=>'actor'},adventureCanManage:()=>true,
     readEncounterSources:async()=>({monsters:new Map([['source',{name:'Test'}]])}),
     combatSourceStats:()=>({}),combatInitiativeEligible:()=>false,dbJson:(_,options)=>JSON.parse(options.body)};
   runInNewContext(geometry+'\n'+start+'\n'+actors,ctx);
+  return ctx;
+}
+
+it('passes one hidden actor with three distinct occupied cells through the real Play payload',async()=>{
+  const ctx=preparePlay();
   const payload=await ctx.startPreparedEncounter(withSceneFootprints(draft,[scene]),()=>true);
   expect(payload.p_actors).toHaveLength(1);
   const [actor]=payload.p_actors;
@@ -61,4 +67,23 @@ it('rejects travel when a secondary cell crosses a wall even though the anchor c
   expect(ctx.combatReachableHexes(actor).has('9,3')).toBe(false);
   ctx.window.aleaAdventureCombatTerrain.step=()=>true;
   expect(ctx.combatReachableHexes(actor).has('9,3')).toBe(true);
+});
+
+it('keeps the hidden footprint and applies a prepared profile only to the matching game session',async()=>{
+  vi.stubGlobal('supabaseSession',{user:{id:'sl'}});
+  try{
+    const ctx=preparePlay();
+    const game={...withSceneFootprints(draft,[scene]),campaign:'campaign',session:'session'};
+    setProfile(preparation(game),{id:'figure',monster_id:'source'},{
+      name_snapshot:'Kapten',current_kp:9,max_kp:14,state:{smi:13,attack_profile:{weapons:[{name:'Spjut'}]}}
+    });
+    const [actor]=(await ctx.startPreparedEncounter(game)).p_actors;
+    expect(actor.name_snapshot).toBe('Kapten');
+    expect(actor.current_kp).toBe(9);
+    expect(actor.state.attack_profile.weapons[0].name).toBe('Spjut');
+    expect(actor.visible_to_players).toBe(false);
+    expect(actor.state.footprint).toEqual(shape);
+    const other=await ctx.startPreparedEncounter({...game,session:'another'});
+    expect(other.p_actors[0].name_snapshot).toBe('Test');
+  }finally{vi.unstubAllGlobals();}
 });
