@@ -1,3 +1,4 @@
+import {createControlHost} from './control-host.js';
 import {panels,node,button,choose} from './panels.js';
 import styles from './workspace.css?inline';
 
@@ -28,7 +29,7 @@ const isOpen=entry=>{
 
 // This is a set of views of one running game. Child windows have no router,
 // auth client, subscriptions, renderer or listener for external commands.
-export function createWorkspace({anchor,user,authorized,read,actions,onExit}){
+export function createWorkspace({anchor,user,authorized,read,actions,onExit,control}){
   const doc=anchor.ownerDocument,win=doc.defaultView;
   const key='alea.dev.olympus.layout.v1.'+user;
   let storage;
@@ -53,6 +54,15 @@ export function createWorkspace({anchor,user,authorized,read,actions,onExit}){
   });
   const targets=node(doc,'div',null,'ol-row');
   settings.append(summary,presets,...selectors,node(doc,'p','Öppna varje fönster och flytta det till valfri skärm. Fördelningen sparas i den här webbläsaren.'));
+  const board=control&&createControlHost({doc,allowed,announce,sync,
+    source:()=>({control,read,actions}),onClose:()=>{if(main.root.hidden&&!destroyed)toggle();}});
+  if(board){
+    const bar=node(doc,'div',null,'ol-row');
+    const launch=inline=>{if(allowed()&&board.open(inline)&&!main.root.hidden)toggle();};
+    bar.append(button(doc,'SL-kontrollbord',()=>launch(false),'Öppna i eget fönster'),
+      button(doc,'Här på skärmen',()=>launch(true),'Visa kontrollbordet över kartan'));
+    main.grid.before(bar);
+  }
   main.grid.before(settings,targets);
   const defaults={category:'monster',hidden:true,repeat:false,search:''},prefs={...defaults};
   win.addEventListener('pagehide',exit);
@@ -171,7 +181,9 @@ export function createWorkspace({anchor,user,authorized,read,actions,onExit}){
     sync();
   }
   function sync(){
-    if(!allowed()||pending||main.root.hidden&&!children.size)return;
+    if(!allowed())return;
+    board?.sync();
+    if(pending||main.root.hidden&&!children.size)return;
     pending=true;
     queueMicrotask(()=>{
       pending=false;
@@ -188,7 +200,7 @@ export function createWorkspace({anchor,user,authorized,read,actions,onExit}){
     suspend(){
       // No DOM, choices or callbacks from the outgoing map stay active.
       // Abort the transfer if setting up the replacement throws or yields.
-      let waiting=true;
+      let waiting=true;board?.detach();
       for(const surface of [main,...children.values()]){
         surface.modules.clear();surface.grid.replaceChildren();
         surface.context.textContent=surface.message.textContent='';
@@ -197,14 +209,15 @@ export function createWorkspace({anchor,user,authorized,read,actions,onExit}){
       queueMicrotask(()=>{if(waiting)api.destroy();});
       return binding=>{
         waiting=false;
-        ({authorized,read,actions,onExit}=binding);
+        ({authorized,read,actions,onExit,control}=binding);
+        board?.resume();
         if(allowed())arrange();
         return api;
       };
     },
     destroy(){
       if(destroyed)return;
-      destroyed=true;
+      destroyed=true;board?.destroy();
       win.removeEventListener('pagehide',exit);
       for(const n of children.keys())forget(n);
       launcher.remove();main.root.remove();sheet.remove();

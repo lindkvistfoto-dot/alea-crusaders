@@ -44,7 +44,7 @@ export function createPlacement({viewport,resolve,begin,move,release,clear,chang
     changed();
     return true;
   }
-  function accept(e){
+  function accept(e,at=point(e)){
     const t=current;
     if(!t?.nonce||!Array.from(e.dataTransfer?.types||[]).includes(mime))return;
     e.preventDefault();e.stopPropagation();
@@ -52,11 +52,11 @@ export function createPlacement({viewport,resolve,begin,move,release,clear,chang
     if(e.type==='drop'&&e.dataTransfer.getData(mime)!==t.nonce){stop();return;}
     e.dataTransfer.dropEffect='copy';
     if(!t.started){
-      if(!begin(t,point(e))){stop();return;}
+      if(!begin(t,at)){stop();return;}
       t.started=true;
-    }else move(t,point(e));
+    }else move(t,at);
     if(e.type==='drop'&&current===t){
-      t.nonce=null;
+      t.nonce=null;t.released=true;
       release(t);
     }
   }
@@ -65,7 +65,19 @@ export function createPlacement({viewport,resolve,begin,move,release,clear,chang
   on('dragleave',e=>{
     if(current?.nonce&&current.started&&!viewport.contains(e.relatedTarget))move(current,{clientX:-1,clientY:-1});
   });
-  return {arm,stop,get current(){return current;},
+  // A second view of the same map supplies intrinsic pixels. Native drops
+  // still need the one-use ticket. Clicks only consume a click-armed piece.
+  function placeAt(x,y,event){
+    const t=current;
+    if(!t||t.saving||t.released||!Number.isFinite(x)||!Number.isFinite(y))return;
+    const at={clientX:-1,clientY:-1,olympusMap:[x,y]};
+    if(event)return accept(event,at);
+    if(t.nonce)return;
+    if(!t.valid()){stop();return;}
+    move(t,at);
+    if(t===current){t.released=true;release(t);}
+  }
+  return {arm,stop,placeAt,get current(){return current;},
     validate(){if(current&&!current.saving&&!current.valid())stop();},
     destroy(){destroyed=true;events.abort();stop();}};
 }

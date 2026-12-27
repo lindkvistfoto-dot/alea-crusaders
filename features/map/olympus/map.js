@@ -7,7 +7,7 @@ import {readManuscript} from './manuscript.js';
 // Adapt the existing GM map. The original owner still resolves coordinates,
 // validates footprints, handles drafts and performs every authoritative write.
 export function bindOlympus({v,user,reuse,anchor,viewport,menu,battle,authorized,ready,sourceField,
-  idle,begin,move,release,clear}){
+  idle,begin,move,release,clear,mutateFigure,command,startReason,portrait}){
   let workspace,closed=false;
   const allowed=()=>!closed&&authorized();
   const free=()=>!v.objects?.active&&!v.placingCompanion&&!window.aleaDetailMaps?.picking();
@@ -34,6 +34,10 @@ export function bindOlympus({v,user,reuse,anchor,viewport,menu,battle,authorized
   const placement=createPlacement({viewport,begin,move,release,clear,changed:sync,
     resolve(spec){
       if(!allowed()||blocked()||spec.owner!==v||spec.session!==v.session||spec.draft!==v.draftMode)return;
+      if(spec.instance){
+        const row=v.rows.find(r=>r.id===spec.instance);
+        return row&&!row.unavailable?{revision:v.version,row}:undefined;
+      }
       const row=choices(spec.category).find(r=>key(r)===spec.id);
       if(!row||row.unavailable)return;
       return {revision:v.version,row:{...row,player_visible:spec.category==='character'||!spec.hidden}};
@@ -69,7 +73,8 @@ export function bindOlympus({v,user,reuse,anchor,viewport,menu,battle,authorized
       return camera[method](slot,name);
     }
   };
-  const binding={authorized:allowed,read,actions,onExit:destroy};
+  const control={v,battle,blocked,placement,mutateFigure,command,startReason,portrait};
+  const binding={authorized:allowed,read,actions,onExit:destroy,control};
   workspace=reuse?reuse(binding):createWorkspace({anchor,user,...binding});
   v.olympusSync=sync;
   let session=v.session;

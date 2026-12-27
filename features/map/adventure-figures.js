@@ -466,7 +466,10 @@ function sync(map) {
     const user=supabaseSession?.user?.id;
     if(gm&&user){
       v.olympus=bindOlympus({v,user,reuse,anchor:modeSwitch,viewport,menu:figureMenu,sourceField,
-        battle:()=>olympusBattle(v),ready:()=>ready(v),idle:()=>!press&&!drag,
+        battle:()=>olympusBattle(v),portrait:overviewPortrait,
+        mutateFigure:(id,action)=>changeFigure(v,id,action),
+        command:cmd=>olympusCommand(v,cmd),startReason:()=>startBlock(v),
+        ready:()=>ready(v),idle:()=>!press&&!drag,
         authorized:()=>view===v&&v.gm&&user===supabaseSession?.user?.id&&
           v.map.id===activeCampaignMap?.id&&canReadSources(v.campaign),
         begin(ticket,point){
@@ -756,8 +759,8 @@ function updatePointer() {
   if(!drag?.point||!ghost)return;
   const {v,point,row}=drag;
   if(!ready(v)||(drag.ticket&&!drag.ticket.valid())){cancel();return;}
-  const over=viewport.contains(document.elementFromPoint(point.clientX,point.clientY));
-  const at=over?mapPointer(point,v.layer):null;
+  const over=!point.olympusMap&&viewport.contains(document.elementFromPoint(point.clientX,point.clientY));
+  const at=point.olympusMap||(over?mapPointer(point,v.layer):null);
   const width=over?v.grid.width*mapScreenScale(v.layer).scaleX:54;
   ghost.style.display=over||drag.mode==='held'?'block':'none';
   ghost.style.width=width*2+'px';ghost.style.height=width*2+'px';
@@ -828,14 +831,17 @@ async function persist() {
   const {v,row,cell,route,ticket}=drag;
   if(ticket&&!ticket.valid()){cancel();return;}
   if(ticket){drag.ticket=null;ticket.committing();}
-  const saved=await savePlacement(v,row,cell,route);
+  const reserve=ticket?.spec.reserve;
+  const saved=await savePlacement(v,row,cell,route,reserve);
   ticket?.complete(saved);
+  if(saved&&reserve&&view===v)reserve.accept?.(reserve.placedId);
 }
-function savePlacement(v,row,cell,route) {
+function savePlacement(v,row,cell,route,reserve) {
   if(!cell)v.hexLayer.reject(drag.rejected);
   cancel();if(!cell||!ready(v)||v.objects.blocks([cell.x,cell.y]))return;
   const position={q:cell.q,r:cell.r},headers={Prefer:'return=representation'};
   const record={player_visible:true,...row,...position,id:row.id||crypto.randomUUID()};
+  if(reserve)reserve.placedId=record.id;
   if(v.draftMode){
     const rows=[...v.rows.filter(r=>r.id!==record.id),record];
     return change(v,()=>saveDraft(v,rows));
@@ -1049,18 +1055,41 @@ board.addEventListener('click',async e=>{
   }
   const row=v.rows.find(r=>r.id===e.target.closest('[data-instance]')?.dataset.instance);
   if(!row)return;
+  if(action==='move'){selectPiece(v,row.id);void arm(row);return;}
+  void changeFigure(v,row.id,action);
+});
+function changeFigure(v,id,action){
+  if(view!==v||!ready(v)||v.encounter||v.pausedEncounter||!['remove','visibility'].includes(action))return;
+  const row=v.rows.find(r=>r.id===id);
+  if(!row||row.unavailable&&action!=='remove')return;
   if(action==='remove'&&v.companions?.some(c=>c.id===row.id)){
     notice('Använd Skicka bort under Framkallade SLP för att avsluta besvärjelsen.');return;
   }
-  if(action==='move'){selectPiece(v,row.id);void arm(row);return;}
   if(v.draftMode){
     const rows=action==='remove'?v.rows.filter(r=>r.id!==row.id):v.rows.map(r=>r.id===row.id?{...r,player_visible:!r.player_visible}:r);
-    void change(v,()=>saveDraft(v,rows).then(result=>result.length?result:[{id:row.id}]));
-    return;
+    return change(v,()=>saveDraft(v,rows).then(result=>result.length?result:[{id:row.id}]));
   }
   const url=table+'?'+scope(v)+'&id=eq.'+row.id+'&select=id',headers={Prefer:'return=representation'};
-  void change(v,()=>dbJson(url,action==='remove'?{method:'DELETE',headers}:{method:'PATCH',headers,body:JSON.stringify({player_visible:!row.player_visible})}));
-});
+  return change(v,()=>dbJson(url,action==='remove'?{method:'DELETE',headers}:{method:'PATCH',headers,body:JSON.stringify({player_visible:!row.player_visible})}));
+}
+async function olympusCommand(v,cmd){
+  if(view!==v||!v.gm||!adventureCanManage()||!canReadSources(v.campaign)||v.busy)return;
+  if(cmd==='session')return window.openGameSessionPanel();
+  if(!ready(v))throw Error('Kartan eller spelmötet är inte redo.');
+  if(cmd==='start'&&!v.encounter&&!v.pausedEncounter){
+    const reason=startBlock(v);
+    if(reason)throw Error(reason);
+    return startMapEncounter(v);
+  }
+  if(cmd==='pause'&&v.encounter)return changeEncounterPause(v,v.encounter,true);
+  if(cmd==='resume'&&v.pausedEncounter)return changeEncounterPause(v,v.pausedEncounter,false);
+  if(cmd==='finish'){
+    if(v.pausedEncounter)return finishPausedEncounter(v);
+    const frame=page.querySelector('.adventure-encounter-frame')?.contentWindow;
+    if(v.encounter&&frame?.aleaReturnToExploration)return frame.aleaReturnToExploration();
+  }
+  throw Error('Stridsläget har ändrats. Kontrollera kartfönstret.');
+}
 async function lift(p) {
   if(press!==p||p.loading)return;
   const field=sourceField(p.row);
