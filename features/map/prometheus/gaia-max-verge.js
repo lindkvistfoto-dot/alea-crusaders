@@ -11,7 +11,8 @@ const bark=[0x392215,0x684934,0x67452b,0x6a4830].map(rgb);
 const pale=rgb(0xd0a250),ink=rgb(0x291e18),copper=rgb(0xd76921);
 const clamp=x=>Math.min(1,Math.max(0,x));
 
-export function verge({cell,face,point,frame,dew,stem,lane,stone,floor,pick,rand,range,reach,flowering,cushion}){
+export function verge({cell,face,point,frame,dew,stem,lane,stone,floor,pick,rand,range,reach,flowering,cushion},tier='max'){
+  const full=tier==='max',basic=tier==='base';
   const open=cell.kind==='open';
   const X=cell.x,Z=cell.z;
   const wheel=cell.q===2&&cell.r===2;
@@ -21,22 +22,26 @@ export function verge({cell,face,point,frame,dew,stem,lane,stone,floor,pick,rand
   // Pairs of edges share vertices along each curved, tapered ribbon.
   function grass(x,z,h,wind,green,density){
     const lime=pick(fresh),dark=pick(herbs),straw=pick(dry);
-    const count=Math.floor(6+rand()*5+7*density);
+    const count=Math.floor((6+rand()*5+7*density)*(full?1:basic?.46:.76));
     for(let i=0;i<count;i++){
       const angle=wind+i*2.39996+rand()*.65;
       const f=range(.035,.57)*Math.min(.123,h);
       const rx=x+Math.cos(angle)*f,rz=z+Math.sin(angle)*f;
       if(reach(rx,rz)>.865||open&&rx*rx+rz*rz<.531**2)continue;
       const at=frame(rx,floor(rx,rz),rz,angle),s=Math.sin(wind-angle),c=Math.cos(wind-angle);
-      const bend=h*range(.26,1.07),rise=h*range(.54,1.15),w=range(.0023,.0059);
+      const bend=h*range(.26,1.07),rise=h*range(.54,1.15),w=range(.0023,.0059)*(full?1:basic?1.85:1.26);
       const drift=h*range(.09,.37);
       const a=at(0,-.014,-w,.13),b=at(0,-.014,w,.14);
-      const u=bend*.23+c*drift*.29,v=s*drift*.29;
-      const d=at(u,rise*.55,v-w*.71,.71),e=at(u,rise*.55,v+w*.71,.92);
       const tip=at(bend+c*drift,rise-.35*bend,s*drift,1.44);
       const tint=rand()>green?straw:rand()<.28?lime:dark;
+      if(basic){
+        face([a,b,tip],tint,range(.54,1.22));
+        continue;
+      }
+      const u=bend*.23+c*drift*.29,v=s*drift*.29;
+      const d=at(u,rise*.55,v-w*.71,.71),e=at(u,rise*.55,v+w*.71,.92);
       const ribbon=[a,b,d,e];
-      if(rise>.083||bend>rise*.88){
+      if(full&&(rise>.083||bend>rise*.88)){
         const m=bend*.66+c*drift*.71,n=s*drift*.71;
         ribbon.push(at(m,.92*rise-.18*bend,n-w*.4,1.06),at(m,.92*rise-.18*bend,n+w*.4,1.24));
       }
@@ -118,7 +123,7 @@ export function verge({cell,face,point,frame,dew,stem,lane,stone,floor,pick,rand
   }
 
   let wings=rand()<(open?.13:.04);
-  const attempts=open?860:490;
+  const attempts=(open?860:490)*(full?1:basic?.23:.59);
   for(let i=0;i<attempts;i++){
     const x=range(-.865,.865),z=range(-1,1);
     if(!rootable(x,z))continue;
@@ -131,7 +136,7 @@ export function verge({cell,face,point,frame,dew,stem,lane,stone,floor,pick,rand
     const wind=.47+.48*Math.sin(a*2.68-b*1.54);
     const rim=reach(x,z);
     const room=rim<.76&&(!open||x*x+z*z>.65**2);
-    if(room&&rand()<.094){
+    if(!basic&&room&&rand()<.094){
       if(rand()<.16)twig(x,z);
       else fallen(x,z);
     }
@@ -143,7 +148,7 @@ export function verge({cell,face,point,frame,dew,stem,lane,stone,floor,pick,rand
     const scale=(open?.119:front?.075:.22)*(.5+.71*density)*(.52+.48*bank);
     const h=range(.57,1.04)*scale*(.29+.71*worn);
     grass(x,z,h,wind,.63+.35*weather,density);
-    if(!room)continue;
+    if(!room||basic)continue;
     if(rand()<.072)cushion(x,y,z,range(.031,.076));
     if(rand()<.098)weed(x,y,z,Math.min(.11,h*1.09));
     if(bank>.38&&h>.052&&rand()<.033){

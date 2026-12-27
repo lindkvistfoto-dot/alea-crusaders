@@ -476,6 +476,7 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
       const frame=transition.frame(target||viewport(anchors,profile,scene.limit),now,s.planning||!s.motion);
       const rect=tactical.frame(frame,items,cue,now,s.cameraVisible);
       rect.room=room;
+      rect.scenery=s.scenery;
       rect.projectGround=s.root?.prometheusGround;
       rect.film=profile.shadows==='ultra'&&!rect.projectGround;
       rect.timeOfDay=s.timeOfDay;

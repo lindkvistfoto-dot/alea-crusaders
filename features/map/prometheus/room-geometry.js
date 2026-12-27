@@ -6,6 +6,7 @@ import {ground} from './gaia-ground.js';
 import {bedrock} from './gaia-bedrock.js';
 import {ruins} from './gaia-ruins.js';
 import {masonry,doorway,leaf,furnishing} from './room-mesh.js';
+import {sceneryProfile} from './scenery-quality.js';
 
 const defaults={
   table:[1.55,.86,.75],chair:[.5,.51,.98],chest:[.85,.56,.67],crate:[.64,.64,.72],
@@ -19,7 +20,8 @@ const dispose=node=>node.destroy({children:true,geometry:true,material:true});
 // coping. In a perspective duel each character sees a different ray. Test in
 // local wall coordinates so turning to look down a corridor works as well.
 function obscures(piece,actors){
-  const {x,z,halfX,halfZ,cos,sin,height}=piece;
+  const {x,z,halfX,halfZ,cos,sin}=piece;
+  const height=piece.height+piece.node.position.y;
   for(const a of actors){
     if(a.lift>=height)continue;
     const dx=a.x-x,dz=a.z-z;
@@ -60,31 +62,40 @@ function span(edge,r){
 
 // The source already removed secret, unexplored and hidden features and cut
 // wall segments at authorised door openings. Never consult the campaign here.
-function assemble(room,r,add,terrainMax,model){
+function assemble(room,r,add,terrain,objects,model){
+  let surface;
   if(room.village){
-    const {cells,floor,max=terrainMax}=room.village;
+    const {cells,floor}=room.village;
     const sections=[];
-    const prefix=max?(floor?'village-max-':'village-painted-'):'village-';
+    // Both tiers affect the baked ground occlusion. The old flat variant
+    // is reserved for the GAIA 140 reference in the comparison page.
+    const prefix=terrain?'village-'+(floor?terrain:'painted')+'-'+objects+'-':'village-';
     for(const cell of cells){
       if(cell.kind==='open')continue;
       const node=add(prefix+cell.kind+'-'+cell.seed+'-'+cell.neighbors,cell.x,cell.z,0,
-        Math.sqrt(3),max&&floor?sectionHeight(cell):cell.height,2,()=>{
-          if(!max)return ruins(cell);
-          return floor?sharedTerrain(model,cell,()=>maxSection(cell)):maxSection(cell,false);
+        Math.sqrt(3),terrain&&floor?sectionHeight(cell):cell.height,2,()=>{
+          if(!terrain)return ruins(cell);
+          const build=()=>maxSection(cell,floor,terrain,objects);
+          return floor?sharedTerrain(model,cell,build,prefix):build();
         });
-      if(max)sections.push({cell,node});
+      if(terrain)sections.push({cell,node});
     }
     // Exploration retains the painted map. In combat, the controls and
     // movement indicators stay on the original interactive SVG above it.
-    if(floor)add(prefix+'ground',7.5,7.5,0,15,.03,15,()=>{
-      const center=new Container3D();
-      const mesh=max?sharedTerrain(model,cells,()=>maxSurface(cells,sections)):ground(cells);
-      mesh.addChild(bedrock(cells));
-      mesh.position.set(-7.5,0,-7.5);
-      center.addChild(mesh);
-      return center;
-    },true);
+    if(floor){
+      const base=add(prefix+'ground',7.5,7.5,0,15,.03,15,()=>{
+        const center=new Container3D();
+        const mesh=terrain?sharedTerrain(model,cells,()=>maxSurface(cells,sections,terrain),prefix):ground(cells);
+        mesh.addChild(bedrock(cells));
+        mesh.position.set(-7.5,0,-7.5);
+        center.addChild(mesh);
+        return center;
+      },true);
+      if(terrain)surface=walkingSurface(base.children[0].children[0]);
+    }
   }
+  // Keep the frame and both rotating leaves on one sill regardless of swing.
+  const level=(x,z)=>surface?.(x,z)??0;
   for(const wall of room.walls||[]){
     const data=span(wall,r);
     if(!data)continue;
@@ -97,7 +108,7 @@ function assemble(room,r,add,terrainMax,model){
       const centre=(i+.5)*length;
       const px=x+Math.cos(angle)*centre,pz=z+Math.sin(angle)*centre;
       const seed=Math.abs(Math.floor(px*19+pz*57))%7;
-      add(wood?'plank':'stone',px,pz,angle,length,h,d,()=>masonry(length,h,d,wood,seed));
+      add(wood?'plank':'stone',px,pz,angle,length,h,d,()=>masonry(length,h,d,wood,seed,objects),false,level(px,pz));
     }
   }
   for(const door of room.doors||[]){
@@ -108,18 +119,19 @@ function assemble(room,r,add,terrainMax,model){
     const dx=Math.cos(angle),dz=Math.sin(angle),post=Math.min(.135,w*.085);
     const swing=door.open?(Number.isFinite(door.swing)?door.swing:Math.PI/2):0;
     const width=(w-2*post)/(door.double?2:1);
-    add('jamb',x+dx*w/2,z+dz*w/2,angle,w,h,.235,()=>doorway(w,h,.235));
+    const sill=level(x+dx*w/2,z+dz*w/2);
+    add('jamb',x+dx*w/2,z+dz*w/2,angle,w,h,.235,()=>doorway(w,h,.235,objects),false,sill);
     for(const side of door.double?[1,-1]:[1]){
       const heading=angle+(side<0?Math.PI:0)+side*swing;
       const along=side<0?w-post:post;
       const px=x+dx*along+Math.cos(heading)*width/2;
       const pz=z+dz*along+Math.sin(heading)*width/2;
       add('leaf-'+material,px,pz,heading,width,h,.15,()=>{
-        const pivot=new Container3D(),panel=leaf(width,h-.08,material);
+        const pivot=new Container3D(),panel=leaf(width,h-.08,material,objects);
         panel.position.set(-width*.5,.035,0);
         pivot.addChild(panel);
         return pivot;
-      });
+      },false,sill);
     }
   }
   for(const prop of room.props||[]){
@@ -128,15 +140,16 @@ function assemble(room,r,add,terrainMax,model){
     const w=dimension(prop.width,r,width),d=dimension(prop.depth,r,depth);
     const high=kind==='barrel'?Math.min(w,d)*1.25+.04:kind==='chest'?Math.min(.82,d*.82)+.21:h;
     const angle=Number.isFinite(prop.angle)?prop.angle:0;
-    add(kind,prop.x/r,prop.y/r,angle,w,high,d,()=>furnishing(kind,w,d));
+    add(kind,prop.x/r,prop.y/r,angle,w,high,d,()=>furnishing(kind,w,d,objects),false,level(prop.x/r,prop.y/r));
   }
+  return surface;
 }
 
 // Include shadow casters just outside the image. Compare in homogeneous
 // coordinates so a wall crossing the portrait horizon is not discarded.
 function inView(part,cam,x,z,radius){
   if(!(cam.cw>0&&cam.ch>0&&Number.isFinite(cam.mid)))return true;
-  const u=x*cam.tz-z*cam.tx,v=x*cam.tx+z*cam.tz,mid=cam.mid-part.height*.5;
+  const u=x*cam.tz-z*cam.tx,v=x*cam.tx+z*cam.tz,mid=cam.mid-part.node.position.y-part.height*.5;
   const d=cam.ortho?1:cam.D+mid*cam.s-v*cam.c;
   const unit=cam.ortho?cam.k:cam.F;
   const radius3=Math.hypot(radius,part.height*.5)+2.5;
@@ -146,41 +159,44 @@ function inView(part,cam,x,z,radius){
     Math.abs(v*cam.s+mid*cam.c)<=cam.ch*.5*maxDepth/unit+radius3;
 }
 
-export function roomGeometry(view,terrainMax=false,model){
-  let group,room,radius,surface,closed=false;
+export function roomGeometry(view,profile=false,model){
+  let group,room,radius,surface,closed=false,terrainChoice,objectChoice;
   // Visibility and cutaways depend only on the authorised room, the lens
   // and the eye rays. A moving sword or breathing cycle changes none of them.
   let previous;
   let pieces=new Map();
   const blades=[],reduced=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
-  function rebuild(next,r){
+  function rebuild(next,r,scenery){
     previous=undefined;
+    const resolved=typeof profile==='object'?sceneryProfile(profile,scenery):null;
+    const objects=resolved?.objectTier??'max';
+    const terrain=next?.village?.max===false?null:
+      resolved?.terrainTier??((next?.village?.max??profile)?'max':null);
     const keep=new Map();
-    function add(kind,x,z,angle,w,h,d,build,base=false){
-      const key=[kind,x,z,angle,w,h,d].join('/');
+    function add(kind,x,z,angle,w,h,d,build,base=false,y=0){
+      const key=[objects,kind,x,z,angle,w,h,d].join('/');
       if(keep.has(key))return;
       let part=pieces.get(key);
       if(!part){
         const node=build();
-        node.position.set(x,0,z);
+        node.position.set(x,y,z);
         // Positive map angles turn clockwise in X/Z, the inverse of Pixi yaw.
         node.rotation.y=-angle;
         group??=view.root.addChild(new Container3D());
         if(base)group.addChildAt(node,0);else group.addChild(node);
         part={node,x,z,cos:Math.cos(angle),sin:Math.sin(angle),halfX:w/2,halfZ:d/2,height:h,reach:Math.hypot(w/2,d/2)+.08};
       }
+      part.node.position.y=y;
       keep.set(key,part);
       return part.node;
     }
-    if(next)assemble(next,r,add,terrainMax,model);
+    surface=next?assemble(next,r,add,terrain,objects,model):undefined;
     for(const [key,part] of pieces)if(!keep.has(key))dispose(part.node);
     pieces=keep;room=next;radius=r;
     blades.length=0;
-    surface=undefined;
-    if(next?.village?.floor&&(next.village.max??terrainMax)){
+    if(surface&&terrain!=='base'){
       const collect=node=>{
         if(node.label==='GAIA MAX · undergrowth')blades.push(node.material);
-        else if(node.label==='GAIA MAX · soil')surface=walkingSurface(node);
         else if(!node.geometry)for(const child of node.children)collect(child);
       };
       for(const {node} of pieces.values())collect(node);
@@ -189,10 +205,13 @@ export function roomGeometry(view,terrainMax=false,model){
   }
   // Build once before posing even on the first frame. Visibility still
   // depends on the actors which actually finished loading for this draw.
-  function prepare({r,cam,room:source,disableFooting}){
+  function prepare({r,cam,room:source,disableFooting,scenery}){
     if(closed)return;
     const next=cam&&Number.isFinite(r)&&r>0?source:null;
-    if(next!==room||radius!==r)rebuild(next,r);
+    if(next!==room||radius!==r||scenery?.terrain!==terrainChoice||scenery?.objects!==objectChoice){
+      rebuild(next,r,scenery);
+      terrainChoice=scenery?.terrain;objectChoice=scenery?.objects;
+    }
     if(!disableFooting)return surface;
   }
   function update(rect,items=[]){
@@ -224,7 +243,7 @@ export function roomGeometry(view,terrainMax=false,model){
       node.scale.y=obscures(part,actors)?Math.min(1,.12/part.height):1;
       left=Math.min(left,x-reach);top=Math.min(top,z-reach);
       right=Math.max(right,x+reach);bottom=Math.max(bottom,z+reach);
-      high=Math.max(high,part.height*node.scale.y);
+      high=Math.max(high,node.position.y+part.height*node.scale.y);
     }
     if(high)rect.roomBounds={left,top,right,bottom,high};
     previous={lens,actors,bounds:rect.roomBounds};

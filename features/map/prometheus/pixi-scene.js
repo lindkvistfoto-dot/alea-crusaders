@@ -294,7 +294,7 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false,
     function draw(items,rect,sample){
       if(!gate.canDraw())return null;
       if(sample)Object.assign(sample,{software,camera:rect.cam?.mode||'map',triangles:0,drawn:0});
-      if(hasRoom(rect.room))structure??=roomGeometry(view,profile.terrainMax,sharedModel);
+      if(hasRoom(rect.room))structure??=roomGeometry(view,profile,sharedModel);
       const surface=structure?.prepare(rect);
       const ready=cast.update(items,rect,sample,surface);
       if(profile.camera2&&rect.principals===1&&ready[0]?.terrainY&&rect.cam&&!rect.shot){

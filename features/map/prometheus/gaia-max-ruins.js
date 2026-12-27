@@ -1,6 +1,7 @@
 import {Material3D} from '@pixi/3d';
 import {ruins,ruinBatch} from './gaia-ruins.js';
 import {maxMasonry,wetLeaf} from './gaia-max-material.js';
+import {ruinStone} from './gaia-ruin-finish.js';
 import {ivy} from './gaia-max-ivy.js';
 
 const moss=[0x36431d,0x4e6025,0x686f2c,0x727d33,0x465923].map(rgb=>
@@ -33,7 +34,8 @@ function smoke(geometry,phase){
 // Work from the actual chisel cuts and joints of the ordinary ruin. The
 // block faces bulge slightly between the bevels, except where an oblique
 // fissure cuts into the surface and shadows its own edges.
-function weather({point,stone,rand,h},phase){
+function weather({point,stone,rand,h},phase,tier){
+  const full=tier==='max',simple=tier==='base';
   const leaf=ruinBatch();
   const between=(a,b)=>a+(b-a)*rand();
   const habit=.27+.51*rand();
@@ -54,7 +56,7 @@ function weather({point,stone,rand,h},phase){
     for(let i=0;i<7;i++){
       const a=rim[i],b=rim[(i+1)%7];
       stone.face([crown,b,a],which);
-      if(radius<.035||rand()>.66)continue;
+      if(!full||radius<.035||rand()>.66)continue;
       const p=mix(a,crown,rand()*.83);
       const end=point(p[0]+between(-.008,.008),p[1]+between(.004,.016),p[2]+.003,1.46);
       const base=point(p[0]+.006,p[1]-.001,p[2]-.004,.5);
@@ -100,6 +102,14 @@ function weather({point,stone,rand,h},phase){
     const wet=rand()<habit;
     const tintEdge=wet?moss[Math.floor(rand()*moss.length)]:tint;
     stone.face(bottom,tint,.27*light);
+    // Keep the eroded skyline and the recessed mortar. On the lightest
+    // mesh a darkened lower ring replaces chisel cuts and individual pits.
+    if(simple){
+      stone.belt(bottom,side,tint,light);
+      stone.belt(side,crown,wet?mix(tint,tintEdge,.55):tint,light);
+      stone.face(crown.reverse(),tint,light);
+      return;
+    }
     stone.belt(bottom,foot,tint,.63*light);
     for(let i=0;i<8;i++){
       const j=(i+1)%8;
@@ -115,7 +125,8 @@ function weather({point,stone,rand,h},phase){
       const middle=between(.33,.69);
       const cut=span>.145&&rand()<(cap?.72:.36);
       const slit=Math.min(.06,.006/span)*between(.68,1.77);
-      const path=cut?[0,.16,middle-slit,middle,middle+slit,.86,1]:[0,.25,middle,.85,1];
+      const path=full?(cut?[0,.16,middle-slit,middle,middle+slit,.86,1]:[0,.25,middle,.85,1]):
+        (cut?[0,middle-slit,middle,middle+slit,1]:[0,middle,1]);
       const width=Math.min(.027,dy*.117,span*.082);
       const kink=between(-.082,.082);
       let prev;
@@ -151,7 +162,8 @@ function weather({point,stone,rand,h},phase){
     if(wet&&w>.13&&dy>.10){
       const index=rand()<.5?4:0,base=mix(crown[index],crown[index+1],between(.14,.86));
       const exposed=cap||first||last;
-      for(let j=0;j<(cap?12:exposed?6:2);j++){
+      const count=full?(cap?12:exposed?6:2):(cap?4:exposed?2:0);
+      for(let j=0;j<count;j++){
         const side=mix(base,crown[index+(j%2)],rand()*.65);
         const anchor=mix(side,top,rand()*(cap?.91:.095));
         const radius=Math.min(.29*w,between(.021,cap?.109:exposed?.073:.033));
@@ -189,24 +201,24 @@ function weather({point,stone,rand,h},phase){
       const top=at(u+.035,height*.74,v+.021,1.16);
       for(let j=0;j<8;j++){
         stone.face([top,crown[(j+1)%8],crown[j]],colour,between(.77,1.04));
-        if(rand()<.38)cushion(moss[j%moss.length],mix(top,crown[j],.44),between(.03,.055),.012);
+        if(!simple&&rand()<.38)cushion(moss[j%moss.length],mix(top,crown[j],.44),between(.03,.055),.012);
       }
     }
   }
   function grow(at,courses){
-    ivy({at,courses,leaf,rand,dense:main&&(phase<.325||phase>.88)});
+    ivy({at,courses,leaf,rand,dense:main&&(phase<.325||phase>.88),tier});
     if(main&&h>.8&&rand()<.78)fallen(at,courses[0]);
     main=false;
   }
   function emit(root){
     stone.emit(root,0,false,{label:'GAIA MAX · masonry',material:()=>{
-      const material=new Material3D({roughness:.84,metallic:0,vertexColors:true,extraBits:[maxMasonry]});
-      material.data.ruinPhase=phase;
+      const material=new Material3D({roughness:.84,metallic:0,vertexColors:true,extraBits:simple?[]:[full?maxMasonry:ruinStone]});
+      if(!simple)material.data.ruinPhase=phase;
       return material;
     }});
     smoke(root.children[0].geometry,phase);
     leaf.emit(root,0,false,{label:'GAIA MAX · ivy',material:()=>{
-      const material=new Material3D({roughness:.48,metallic:0,vertexColors:true,extraBits:[wetLeaf]});
+      const material=new Material3D({roughness:full?.48:.68,metallic:0,vertexColors:true,extraBits:full?[wetLeaf]:[]});
       material.state.culling=false;
       return material;
     }});
@@ -214,6 +226,6 @@ function weather({point,stone,rand,h},phase){
   return {block,grow,emit};
 }
 
-export function maxRuins(cell){
-  return ruins(cell,args=>weather(args,(cell.seed>>>0)%997/997));
+export function maxRuins(cell,tier='max'){
+  return ruins(cell,args=>weather(args,(cell.seed>>>0)%997/997,tier));
 }

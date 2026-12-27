@@ -17,14 +17,25 @@ const torches=[
   {x:10,y:10,h:1.7,range:5.2,power:4.1,color:0xff8a36,period:140,motion:0}
 ];
 
-export const settings=portrait=>({...presets.max3d.pixi,camera2:portrait});
-export function shot({view,w,h,yaw=0,zoom=1,light,party,focus='lyra',flame=true,orb=true,dx=0,dz=0,max=true,walk,elapsed=0,footing=true}){
+// A mock doorway and furnishings on an empty stretch of road, only for the
+// object comparison. No campaign IDs, placements, discovery or interaction.
+const display={
+  walls:[{a:[5.5,6.45],b:[7.12,6.45]},{a:[8.48,6.45],b:[10.1,6.45]}],
+  doors:[{a:[7.12,6.45],b:[8.48,6.45],material:'oak',double:true}],
+  props:[{kind:'barrel',x:6.42,y:7.08},{kind:'crate',x:5.94,y:7.62,angle:.32},
+    {kind:'chest',x:8.53,y:7.66,angle:-.34},{kind:'barrel',x:9.22,y:7.04}]
+};
+export const settings=(portrait,figures='max')=>({
+  ...(figures==='base'?presets.base3d:figures==='3d'?presets.real3d:presets.max3d).pixi,camera2:portrait
+});
+export function shot({view,w,h,yaw=0,zoom=1,light,party,focus='lyra',flame=true,orb=true,dx=0,dz=0,max=true,walk,elapsed=0,footing=true,
+  figures,scenery,showObjects=false}){
   const portrait=view==='portrait',pitch=walk?20:portrait?8:Number(view);
   const troop=walk?[]:locations.map((p,i)=>({...p,t:0,beat:1.343,kind:'miss',life:{time:1.5+i},kit:'right-dual',
     data:i===0?{clip:'idle',t:1.5,mirror:false,...(orb?{preparation:{kind:'orb',age:1.5}}:{})}:
       i===2?evalinFrame(1500,0,null,{armed:true,mirror:false}):undefined}));
   const actors=walk?[walk.sample(elapsed).actor]:portrait?troop.filter(p=>p.id===focus):party?troop:[];
-  const profile=settings(portrait);
+  const profile=settings(portrait,figures);
   // Show the whole crossing at a low angle. The camera stays put while the
   // boots cross the ridge, even when comparing a frame with contact off.
   const size=walk?Math.max(walk.mid*2+.71,4.35*h/w):
@@ -34,13 +45,14 @@ export function shot({view,w,h,yaw=0,zoom=1,light,party,focus='lyra',flame=true,
   const box={x:(walk?.cx??7.45)+dx-width/2,y:(walk?.cy??(pitch===80?7.5:8.92))+dz-height/2,width,height};
   const viewport={clientWidth:w,clientHeight:h,viewBox:{baseVal:box}};
   const rect=framing(viewport,portrait||walk?actors:troop,profile,portrait?'portrait':pitch===80?'map':'fight',
-    walk?actors[0].id:focus,null,yaw+(walk?.yaw||0),{pitch,dpr:1,scale:1,fullBody:true});
+    walk?actors[0].id:focus,null,yaw+(walk?.yaw||0),{pitch,dpr:1,scale:1,limit:Math.max(w,h),fullBody:true});
   if(walk){
     rect.cam.mid=walk.mid;
     rect.disableFooting=!footing;
   }
   const lamps=flame?torches:[];
-  Object.assign(rect,{room:{village:{...stage,max},lamps},cameraTheme:'village',timeOfDay:light,gaiaTime:0});
+  Object.assign(rect,{room:{village:{...stage,max},lamps,...(showObjects?display:{})},
+    scenery,cameraTheme:'village',timeOfDay:light,gaiaTime:0});
   if(portrait){
     const angle=Math.atan2(rect.cam.tx,rect.cam.tz)+yaw;
     Object.assign(rect.cam,{tx:Math.sin(angle),tz:Math.cos(angle)});

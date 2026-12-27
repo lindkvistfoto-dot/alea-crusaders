@@ -1,6 +1,7 @@
 import {Container3D} from '@pixi/3d';
 import {axis,part,tint,chamfer,nail,iron,oxide,rim,soot} from './gaia-joinery.js';
 import {oldOak,oldIron} from './gaia-max-material.js';
+import {finish} from './pixi-surfaces.js';
 import {wagon} from './gaia-wagon.js';
 import {stream} from './gaia-max-paving.js';
 
@@ -37,17 +38,18 @@ const pick=(colours,rng)=>colours[Math.floor(rng()*colours.length)];
 
 // Hand-hewn beams. Separate strips form deep char checks and splinter
 // into the broken end. End grain is lighter where the heartwood survived.
-function beam(wood,metal,floor,rand,spec,braced){
+function beam(wood,metal,floor,rand,spec,braced,tier){
   const [x,z,u,v,height,width,roll]=spec;
   const start=[x,floor(x,z)+width*.28,z];
   const {at,length}=axis(start,[u,height,v],roll);
   const a=width*.51,b=width*.43;
-  const edge=[],tones=[],n=Math.ceil(length/.106);
+  const full=tier==='max',simple=tier==='base';
+  const edge=[],tones=[],n=full?Math.ceil(length/.106):simple?2:Math.ceil(length/.28);
   const body=pick(coal,rand);
   for(let j=0;j<8;j++){
     const [x,y]=chamfer[j],[m,p]=chamfer[(j+1)%8];
     const groove=.27+rand()*.45;
-    const steps=j%2?[0]:[0,.13,groove-.031,groove,groove+.037,.89];
+    const steps=j%2||simple?[0]:full?[0,.13,groove-.031,groove,groove+.037,.89]:[0,groove-.041,groove,groove+.041];
     for(const f of steps){
       const crack=f===groove;
       const scale=crack?.83:1;
@@ -64,7 +66,8 @@ function beam(wood,metal,floor,rand,spec,braced){
     return [...at(q,cx*a*erode,cy*b*erode),gain*(.66+.6*rand())*Math.min(1,.38+t*4),
       q,j===0&&s===1?4*width:w];
   },(i,j)=>i===n&&rand()<.27?pick(core,rand):tones[j],true,(i,j)=>i===0?black:j%3===0?soot:pick(core,rand));
-  for(let k=0;k<11;k++){
+  const splinters=full?11:simple?2:5;
+  for(let k=0;k<splinters;k++){
     const x=(rand()-.5)*a*1.28,y=(rand()-.5)*b*1.32;
     const w=width*(.022+rand()*.071),end=length-rand()*width*.65;
     const dx=(rand()-.5)*.043,dy=(rand()-.5)*.03;
@@ -82,13 +85,14 @@ function beam(wood,metal,floor,rand,spec,braced){
       const l=d+(t-.5)*width*.47;
       return [...at(l,a*x*size,b*y*size),.64+.47*rand(),l,s*width*4];
     },(i,j)=>i===2?rim:j%3===0?oxide:iron,false);
-    for(let i=0;i<4;i++){
+    if(!simple)for(let i=0;i<4;i++){
       const x=Math.cos(i*Math.PI/2)*a,y=Math.sin(i*Math.PI/2)*b;
       nail(metal,at(d,x*1.05,y*1.05),at(d,x*1.21,y*1.21),width*.08);
     }
   }
   // Localised cinders and torn strips of dry wood scattered at the foot.
-  for(let k=0;k<28;k++){
+  const cinders=full?28:simple?0:8;
+  for(let k=0;k<cinders;k++){
     const x0=x+(rand()-.5)*.66,z0=z+(rand()-.5)*.66;
     if(Math.hypot(x0,z0)>.79)continue;
     const d=.02+.17*rand()**3,w=.004+rand()*.02,angle=rand()*6.283;
@@ -101,19 +105,21 @@ function beam(wood,metal,floor,rand,spec,braced){
   }
 }
 
-export function wreckage(cell,soilHeight){
+export function wreckage(cell,soilHeight,tier='max'){
   const key=which(cell),spars=frames.get(key);
   if(!spars||cell.kind==='open')return;
   const floor=(x,z)=>soilHeight(x+cell.x,z+cell.z);
   const root=new Container3D(),wood=part(),metal=part();
   const rand=stream(cell.seed^0xcb46452);
-  spars.forEach((s,i)=>beam(wood,metal,floor,rand,s,!i));
-  wood.mount(root,'GAIA MAX · charred beams',oldOak);
+  const oakFinish=tier==='max'?oldOak:tier==='3d'?finish(null,{name:'oak'}):null;
+  const ironFinish=tier==='max'?oldIron:tier==='3d'?finish(null,{name:'iron',metallic:.67}):null;
+  spars.forEach((s,i)=>beam(wood,metal,floor,rand,s,!i,tier));
+  wood.mount(root,'GAIA MAX · charred beams',oakFinish);
   if(key==='2,2'){
     const oak=part();
-    wagon(oak,metal,floor,rand);
-    oak.mount(root,'GAIA MAX · broken wheel',oldOak);
+    wagon(oak,metal,floor,rand,tier);
+    oak.mount(root,'GAIA MAX · broken wheel',oakFinish);
   }
-  metal.mount(root,'GAIA MAX · wrought iron',oldIron,.67);
+  metal.mount(root,'GAIA MAX · wrought iron',ironFinish,.67);
   return root;
 }

@@ -7,7 +7,7 @@ import {bedrock} from '../../features/map/prometheus/gaia-bedrock.js';
 import {ruins} from '../../features/map/prometheus/gaia-ruins.js';
 import {environment} from '../../features/map/prometheus/pixi-environment.js';
 
-function geometry(max){
+function geometry(max,terrain,objects){
   const parts=[];
   function take(root,x=0,z=0){
     for(const mesh of root.children){
@@ -19,8 +19,8 @@ function geometry(max){
     }
     root.destroy({children:true,geometry:true,material:true});
   }
-  const sections=village.cells.filter(c=>c.kind!=='open').map(cell=>({cell,node:max?maxSection(cell):ruins(cell)}));
-  take(max?maxSurface(village.cells,sections):ground(village.cells));
+  const sections=village.cells.filter(c=>c.kind!=='open').map(cell=>({cell,node:max?maxSection(cell,true,terrain,objects):ruins(cell)}));
+  take(max?maxSurface(village.cells,sections,terrain):ground(village.cells));
   take(bedrock(village.cells));
   for(const {cell,node} of sections)take(node,cell.x,cell.z);
   return parts;
@@ -126,8 +126,8 @@ function bake(parts,phase,lamps){
   }
 }
 
-export function softwareVillage(max=false){
-  const parts=geometry(max);
+export function softwareVillage(max=false,{terrainTier,objectTier}={}){
+  const parts=geometry(max,terrainTier,objectTier);
   let image,depth,lastPhase,lastLamps;
   function draw(ctx,rect){
     const {width:w,height:h}=ctx.canvas;

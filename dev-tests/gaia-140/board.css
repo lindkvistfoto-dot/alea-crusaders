@@ -5,6 +5,9 @@ main{width:min(97%,2000px);margin:auto}
 header,form,footer,nav,label,form div{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
 header,footer{justify-content:space-between;padding:15px 3px}
 nav,form div{gap:4px}
+#levels{display:flex;flex-wrap:wrap;gap:12px 20px}
+#levels label{display:grid;gap:4px;color:var(--gold);font-size:13px}
+#levels select{color:var(--ivory);font-size:15px}
 h1{font:normal clamp(27px,3vw,40px) Georgia,serif;margin:3px 0 0;letter-spacing:-.03em}
 small{font-size:10px;letter-spacing:.23em;color:var(--gold)}
 #stage{height:clamp(380px,calc(100dvh - 211px),1350px);position:relative;touch-action:none;overflow:hidden;cursor:grab;
@@ -32,9 +35,17 @@ main:has(#steps:not([hidden])) #stage{height:clamp(360px,calc(100dvh - 263px),13
 #percent{color:var(--gold);font-variant-numeric:tabular-nums;min-width:5ch;text-align:right}
 #play{min-width:85px;color:var(--gold)}
 @media(max-width:1050px){
+ header{gap:12px}
+ #levels{gap:6px;max-width:100%}
+ #levels select{font-size:13px;padding:8px 4px;max-width:100%}
+ #levels label{min-width:0}
  main:has(#steps:not([hidden])) #stage{height:max(300px,48dvh)}
  #steps:not([hidden]){gap:10px;padding:10px}
  #steps div{order:1}
+}
+@media(max-width:480px){
+ #levels{width:100%;display:grid;grid-template-columns: .75fr 1fr 1fr}
+ #levels select{width:100%;font-size:12px}
 }
 @media(min-width:1051px) and (max-width:1250px){
  header button{padding-inline:10px}

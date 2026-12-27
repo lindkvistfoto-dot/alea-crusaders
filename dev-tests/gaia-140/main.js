@@ -1,5 +1,6 @@
 import {createScene} from '../../features/map/prometheus/pixi-scene.js';
 import {mobileHDR} from '../../features/map/prometheus/hdr-guard.js';
+import {sceneryProfile} from '../../features/map/prometheus/scenery-quality.js';
 import {unproject} from '../../features/map/prometheus/pixi-camera.js';
 import {readback} from '../lyra-139/readback.js';
 import {shot,settings,paintLanes} from './trial.js';
@@ -11,6 +12,7 @@ const buttons=document.querySelectorAll('button[data-view]');
 const detail={
   street:{yaw:.64,zoom:3.35,dx:-2.51,dz:-3.54},
   hjulet:{yaw:.63,zoom:4.83,dx:-2.49,dz:-5.72},
+  foremal:{yaw:-.18,zoom:3.15,dx:.27,dz:-1.94},
   ivy:{yaw:-.89,zoom:4.18,dx:2.48,dz:2.42}
 };
 const reduced=matchMedia('(prefers-reduced-motion: reduce)');
@@ -18,9 +20,20 @@ const reduced=matchMedia('(prefers-reduced-motion: reduce)');
 const query=new URLSearchParams(location.search),first=query.get('vy');
 const hdrGuard=query.get('hdr')==='1'||(query.get('hdr')!=='0'&&mobileHDR());
 const backends=query.get('backend')==='webgl'?['webgl']:['webgpu','webgl'];
+const levels={base:'Bas','3d':'3D',max:'MAX'};
+for(const [id,key] of [['figures','figurer'],['terrain','terrang'],['objects','objekt']]){
+  const value=query.get(key)==='bas'?'base':query.get(key);
+  if([...$(id).options].some(o=>o.value===value))$(id).value=value;
+}
+function quality(){
+  const figures=$('figures').value,terrain=$('terrain').value,objects=$('objects').value;
+  const scenery={terrain,objects};
+  const profile=sceneryProfile(settings(false,figures),scenery);
+  return {figures,scenery,profile,relief:terrain!=='140'};
+}
 $('wind').defaultChecked=!reduced.matches;
-let view='45',yaw=0,zoom=1,scene,cpu,owner,closeup,running=false,revision=0,drag;
-let dx=0,dz=0,max=query.get('terrang')!=='140',cam,frame;
+let view='45',yaw=0,zoom=1,scene,cpu,owner,sceneKey,running=false,revision=0,drag;
+let dx=0,dz=0,cam,frame;
 let walk,elapsed=0,playing=false;
 function position(u){
   const percent=Math.round(u*100);
@@ -44,11 +57,13 @@ function stop(){
 }
 async function render(version){
   let portrait=view==='portrait';
-  if(!cpu&&(!scene||portrait!==closeup)){
+  const {figures,scenery,profile,relief}=quality();
+  const key=figures+'-'+portrait;
+  if(!cpu&&(!scene||key!==sceneKey)){
     stop();
-    closeup=portrait;
+    sceneKey=key;
     const controller=owner=new AbortController();
-    const options={signal:controller.signal,profile:{...settings(portrait),hdrGuard},waitForAll:true,
+    const options={signal:controller.signal,profile:{...settings(portrait,figures),hdrGuard},waitForAll:true,
       lost:()=>controller.abort(Error('Grafikanslutningen bröts. Välj en annan vy.'))};
     for(const backend of backends){
       try{scene=await createScene({...options,backend});break;}
@@ -57,8 +72,8 @@ async function render(version){
     if(!scene){
       const {softwareVillage}=await import('./cpu.js');
       controller.signal.throwIfAborted();
-      cpu=softwareVillage(max);
-      if(view==='portrait'||walk){view='45';walk=undefined;}
+      cpu=softwareVillage(relief,profile);
+      if(view==='portrait'||walk||view==='foremal'){view='45';walk=undefined;dx=dz=yaw=0;zoom=1;}
       portrait=false;
       $('party').checked=false;
       controls();
@@ -68,11 +83,12 @@ async function render(version){
   const {signal}=owner;
   const limit=cpu?1550:scene.limit;
   const scale=Math.min(devicePixelRatio,limit/Math.max(1,stage.clientWidth,stage.clientHeight));
-  const {actors,rect}=shot({view:detail[view]?'29':view,yaw,zoom,dx,dz,max,walk,elapsed,footing:max&&$('footing').checked,
+  const {actors,rect}=shot({view:detail[view]?'29':view,yaw,zoom,dx,dz,max:relief,figures,scenery,
+    showObjects:view==='foremal',walk,elapsed,footing:relief&&$('footing').checked,
     w:Math.round(stage.clientWidth*scale),h:Math.round(stage.clientHeight*scale),
-    party:$('party').checked,light:$('day').value,focus:$('focus').value,orb:$('orb').checked,flame:$('flame').checked});
+    party:view!=='foremal'&&$('party').checked,light:$('day').value,focus:$('focus').value,orb:$('orb').checked,flame:$('flame').checked});
   cam=rect.cam;
-  const terrain=max?'Terräng MAX':'GAIA 140';
+  const terrain=relief?'Terräng '+levels[profile.terrainTier]+' · Objekt '+levels[profile.objectTier]:'GAIA 140';
   if(cpu){
     await next();
     signal.throwIfAborted();
@@ -132,29 +148,29 @@ async function render(version){
   }
   paintLanes(grid,rect.cam);
   $('status').textContent=[scene.name,rect.w+' × '+rect.h,terrain,
-    ...(hdrGuard?['HDR-skydd']:[]),
+    ...(hdrGuard&&profile.shadows?['HDR-skydd']:[]),
     ...(walk?[scene.software?'Dra reglaget för att stega':'Gångprov · halv fart']:[]),
     ...(sample.triangles?[sample.triangles.toLocaleString('sv-SE')+' figurtrianglar']:[])].join('　·　');
 }
 function controls(){
   const portrait=view==='portrait';
-  $('classic').setAttribute('aria-pressed',String(!max));
-  $('max').setAttribute('aria-pressed',String(max));
+  const {relief,profile}=quality();
+  $('objects').disabled=!relief;
   for(const button of buttons){
     button.setAttribute('aria-pressed',String(button.dataset.view===view));
-    button.disabled=!!cpu&&['portrait','steg'].includes(button.dataset.view);
+    button.disabled=!!cpu&&['portrait','steg','foremal'].includes(button.dataset.view);
   }
   $('actor').hidden=!portrait;
   $('steps').hidden=!walk;
   if(scene?.software)playing=false;
   $('play').hidden=!!scene?.software;
   $('play').textContent=playing?'Pausa':'Spela';
-  $('footing').disabled=!max;
-  $('footing').parentElement.hidden=!max;
-  for(const id of ['party','orb'])$(id).parentElement.hidden=!!walk;
+  $('footing').disabled=!relief;
+  $('footing').parentElement.hidden=!relief;
+  for(const id of ['party','orb'])$(id).parentElement.hidden=!!walk||view==='foremal';
   for(const id of ['lanes','less','more'])$(id).disabled=portrait;
   $('party').disabled=portrait||!!cpu;
-  $('wind').disabled=!max||!!cpu||!!scene?.software;
+  $('wind').disabled=!relief||profile.terrainTier==='base'||!!cpu||!!scene?.software;
   $('wind').parentElement.hidden=$('wind').disabled;
   $('orb').disabled=!!cpu||(portrait?$('focus').value!=='lyra':!$('party').checked);
   grid.style.display=$('lanes').checked&&!portrait?'block':'none';
@@ -171,7 +187,7 @@ async function change(){
     start=revision;
     cancelAnimationFrame(frame);
     const show=setTimeout(()=>{message.hidden=false;},280);
-    message.textContent=walk||$('party').checked||view==='portrait'?'Laddar scenen i MAX …':'Bygger byn …';
+    message.textContent=walk||$('party').checked||view==='portrait'?'Laddar scenen …':'Bygger byn …';
     try{await render(start);message.hidden=true;}
     catch(error){
       console.error(error);
@@ -194,14 +210,11 @@ function choose(next){
   ({yaw=0,zoom=1,dx=0,dz=0}=detail[view]||{});
   change();
 }
-function terrain(next){
-  if(next===max)return;
-  max=next;
+$('levels').onchange=()=>{
+  playing=false;
   if(cpu)stop();
   change();
-}
-$('classic').onclick=()=>terrain(false);
-$('max').onclick=()=>terrain(true);
+};
 for(const button of buttons)button.onclick=()=>choose(button.dataset.view);
 $('less').onclick=()=>magnify(.82);
 $('more').onclick=()=>magnify(1/.82);
@@ -241,7 +254,12 @@ document.querySelector('form').onchange=e=>{
   if(e.target.id==='lanes')grid.style.display=$('lanes').checked?'block':'none';
   else change();
 };
-document.querySelector('form').onreset=()=>requestAnimationFrame(()=>{terrain(true);choose('45');});
+document.querySelector('form').onreset=()=>requestAnimationFrame(()=>{
+  $('figures').value='max';
+  $('terrain').value=$('objects').value='auto';
+  if(cpu)stop();
+  choose('45');
+});
 if(first==='steg'){
   for(const [key,id] of [['figur','walker'],['bana','route']]){
     if([...$(id).options].some(o=>o.value===query.get(key)))$(id).value=query.get(key);

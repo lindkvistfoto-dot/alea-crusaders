@@ -29,7 +29,7 @@ const relief=`
   specularNormal=normal;
 `;
 
-const field=`
+const terrainField=`
   vec3 p=vSurface141;
   float px=max(length(dFdx(p)),length(dFdy(p)));
   vec3 q=p+vec3(p.y*.38,p.z*.21,p.x*.26);
@@ -39,8 +39,8 @@ const field=`
   float mid141=g141Noise(q.yzx*4.86+vec3(4.6,2.1,large*.41));
   float rock=g141Noise(q*15.1+vec3(mid141,large,.0));
   float chip=g141Noise(q.zxy*54.3+vec3(2.91,8.4,rock));
-  float fine=g141Noise(q*149.23);
-  float micro=g141Noise(q.yzx*394.0);
+`;
+const weathering=`
   float flake=rock*(1.0-smoothstep(.02,.074,px));
   float grit=chip*(1.0-smoothstep(.006,.026,px));
   float sand=fine*detail;
@@ -52,6 +52,10 @@ const field=`
   float pores=smoothstep(.23,.48,-sand*.66+dust141+grit*.54);
   float level141=large*.5+mid141*.63+flake*.36+grit*.29+sand*.24+dust141*.21;
 `;
+const field=terrainField+`
+  float fine=g141Noise(q*149.23);
+  float micro=g141Noise(q.yzx*394.0);
+`+weathering;
 
 const mineral=`
   float along=dot(q,vec3(6.7,53.0,19.1))+mid141*6.7+flake+grit*.75;
@@ -127,6 +131,34 @@ const wallField=field.replace('q=p+','q=p+material.ruinPhase*vec3(6.7,1.3,4.9)+'
 export const maxPaving=finish('gaiaPaving141',field+road+mineral+relief);
 export const maxMasonry={...finish('gaiaStone141',wallField+masonry+mineral+relief),bindings:{material:{ruinPhase:'f32'}}};
 export const maxSoil=finish('gaiaSoil141',field+earth+relief);
+
+// Choose once at material creation. Keep the traffic, fissures and broad
+// wet/moss patches registered across views. No dew or sub-centimetre noise
+// on medium. Basic shading uses vertex normals instead of bump mapping.
+const mediumField=terrainField+'float fine=0.0; float micro=0.0;'+weathering;
+export const mediumPaving=finish('gaiaPaving145',mediumField+road+mineral+relief);
+export const mediumSoil=finish('gaiaSoil145',mediumField+earth+relief);
+const baseField=`
+  vec3 p=vSurface141;
+  vec3 q=p+vec3(p.y*.38,p.z*.21,p.x*.26);
+  float large=g141Noise(q*1.17);
+  float mid141=g141Noise(q.yzx*4.86+vec3(4.6,2.1,large*.41));
+  float flake=g141Noise(q*15.1+vec3(mid141,large,.0));
+  float shade=large*.5+mid141*.63+flake*.36;
+  float wet=1.0-smoothstep(-.075,.026,p.y+.043*mid141+.023*flake);
+  float outer=smoothstep(.9,3.8,abs(p.x-(9.0-5.5*smoothstep(3.0,16.0,p.z)-.21*sin(.98*p.z)))+large*.8);
+  albedo*=max(.27,.98+.4*large+.3*mid141+.46*flake);
+`;
+export const basePaving=finish('gaiaPavingBase145',baseField+`
+  float moss=smoothstep(.17,.39,shade+outer*.19-.13);
+  albedo=mix(albedo,vec3(.077,.11,.03),.79*moss)*(1.0-.33*wet);
+  roughness=.83-.39*wet;
+`);
+export const baseSoil=finish('gaiaSoilBase145',baseField+`
+  float moss=smoothstep(.015,.39,shade+outer*.2);
+  albedo=mix(albedo,vec3(.056,.078,.024),moss)*(1.0-.45*wet);
+  roughness=.94-.39*wet;
+`);
 
 // Only the beads on blades and leaf tips use the cool blue vertex tint.
 // Damp cuticles and tiny pores modulate the same lights as the stone.

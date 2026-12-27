@@ -7,6 +7,7 @@ const palette={
   stone:[.88,0,'bone'],oak:[.68,.02,'oak'],iron:[.47,.72,'iron'],cloth:[.95,0,'cloth']
 };
 const linear=rgb=>[16,8,0].map(shift=>((rgb>>shift&255)/255)**2.2);
+const square=[[-1,-1,0,0],[1,-1,0,0],[1,1,0,0],[-1,1,0,0]];
 const octagon=[[-1,-1,1,0],[1,-1,-1,0],[1,-1,0,1],[1,1,0,-1],
   [1,1,-1,0],[-1,1,1,0],[-1,1,0,-1],[-1,-1,0,1]];
 
@@ -33,8 +34,12 @@ function batch(){
   return {face,geometry};
 }
 
-export function fittings(){
+export function fittings(tier='max'){
   const batches=new Map();
+  const full=tier==='max',simple=tier==='base';
+  // Keep the outside dimensions, post spacing and swing origins identical.
+  // Basic blocks use four corners, 3D chamfers them, MAX bevels both ends.
+  const corners=simple?square:octagon;
   // Each ring must run clockwise as viewed from above (map X right, Z down).
   function solid(surface,color,rings,light=1){
     if(!batches.has(surface))batches.set(surface,batch());
@@ -54,29 +59,31 @@ export function fittings(){
     const edge=Math.min(width,height,depth);
     if(!(edge>.0001))return;
     const b=Math.min(edge*.20,bevel);
-    const ring=(dy,shrink)=>octagon.map(([i,j,u,v])=>[
+    const ring=(dy,shrink)=>corners.map(([i,j,u,v])=>[
       x+i*(width/2-shrink)+u*(b*1.55-shrink*.55),y+dy,
       z+j*(depth/2-shrink)+v*(b*1.55-shrink*.55)
     ]);
     const h=height/2;
-    solid(surface,color,[ring(-h,b),ring(-h+b,0),ring(h-b,0),ring(h,b)],light);
+    solid(surface,color,full?[ring(-h,b),ring(-h+b,0),ring(h-b,0),ring(h,b)]:[ring(-h,0),ring(h,0)],light);
   }
   function round(surface,color,x,y,z,radius,height,segments=16,bulge=0){
+    if(!full)segments=Math.min(segments,simple?8:12);
     const edge=Math.min(.012,height*.25,radius*.14);
     const ring=(dy,r)=>Array.from({length:segments},(_,i)=>{
       const a=i/segments*Math.PI*2;
       return [x+r*Math.cos(a),y+dy,z+r*Math.sin(a)];
     });
     const h=height/2;
-    solid(surface,color,[ring(-h,radius-edge),ring(-h+edge,radius),
-      ...(bulge?[ring(0,radius+bulge)]:[]),ring(h-edge,radius),ring(h,radius-edge)]);
+    const belly=bulge?[ring(0,radius+bulge)]:[];
+    solid(surface,color,full?[ring(-h,radius-edge),ring(-h+edge,radius),
+      ...belly,ring(h-edge,radius),ring(h,radius-edge)]:[ring(-h,radius),...belly,ring(h,radius)]);
   }
   function build(){
     const node=new Container3D();
     for(const [surface,data] of batches){
       const [roughness,metallic,name]=palette[surface];
       const material=new Material3D({roughness,metallic,vertexColors:true,
-        extraBits:[finish(null,{name,metallic})]});
+        extraBits:simple?[]:[finish(null,{name,metallic})]});
       node.addChild(new Mesh3D({geometry:data.geometry(),material,castShadow:true,receiveShadow:true}));
     }
     return node;
@@ -85,8 +92,8 @@ export function fittings(){
 }
 
 const timber=0x875332,darkOak=0x4c3021,bronze=0xb58244,iron=0x524e4b;
-export function masonry(length,h,d,wood,seed){
-  const {block,build}=fittings();
+export function masonry(length,h,d,wood,seed,tier='max'){
+  const {block,build}=fittings(tier);
   if(wood){
     const n=Math.ceil(length/.25);
     for(let i=0;i<n;i++)block('oak',timber,(i+.5)*length/n-length*.5,h/2,0,length/n,h,d,.013,.83+.14*((i+seed)%3));
@@ -117,8 +124,8 @@ export function masonry(length,h,d,wood,seed){
   return build();
 }
 
-export function doorway(width,h,d){
-  const {block,build}=fittings();
+export function doorway(width,h,d,tier='max'){
+  const {block,build}=fittings(tier);
   const post=Math.min(.135,width*.085);
   for(const sign of [-1,1]){
     const x=sign*(width-post)/2;
@@ -133,20 +140,20 @@ export function doorway(width,h,d){
   return build();
 }
 
-export function leaf(width,h,surface){
-  const {block,build}=fittings();
+export function leaf(width,h,surface,tier='max'){
+  const {block,build}=fittings(tier);
   const count=surface==='stone'?2:Math.max(3,Math.round(width/.16));
   const color=surface==='oak'?0x91542b:surface==='iron'?0x5c6269:0x9b8b73;
   for(let i=0;i<count;i++)block(surface,color,(i+.5)*width/count,h/2,0,
     width/count,h,.093,.009,.78+(i%3)*.14);
   for(const y of [.14,.78]){
     block('iron',iron,width*.5,h*y,0,width,.106,.125);
-    for(const side of [-1,1])for(const x of [.09,.50,.91])
+    if(tier==='max')for(const side of [-1,1])for(const x of [.09,.50,.91])
       block('iron',bronze,width*x,h*y,.069*side,.036,.036,.024,.009);
   }
   for(const x of [.065,.935])block('iron',iron,width*x,h*.50,0,width*.049,h*.98,.113);
   block('iron',bronze,width*.5,h,0,width,.033,.116);
-  if(width>.44)for(const side of [-1,1]){
+  if(width>.44&&tier!=='base')for(const side of [-1,1]){
     for(const t of [.20,.72])block('iron',bronze,width*.46,t*h,.055*side,width*.55,.034,.023);
     for(const x of [.19,.73])block('iron',bronze,width*x,h*.46,.054*side,.018,h*.52,.015);
   }
@@ -157,8 +164,8 @@ export function leaf(width,h,surface){
   return build();
 }
 
-export function furnishing(kind,w,d){
-  const {block,round,build}=fittings();
+export function furnishing(kind,w,d,tier='max'){
+  const {block,round,build}=fittings(tier);
   const oak=(...args)=>block('oak',timber,...args);
   const corners=(fn)=>{for(const x of [-.42*w,.42*w])for(const z of [-.42*d,.42*d])fn(x,z);};
   function boards(y,count){
@@ -178,7 +185,7 @@ export function furnishing(kind,w,d){
         for(const x of [-.42*w,.42*w])oak(x,h+.23,-.42*d,t,.54,t);
         for(const y of [.24,.46])oak(0,h+y,-.42*d,w,.11,t);
       }else{
-        corners((x,z)=>round('iron',bronze,x,h+.041,z,.022,.012,8));
+        if(tier!=='base')corners((x,z)=>round('iron',bronze,x,h+.041,z,.022,.012,8));
         for(const i of [-1,1]){
           oak(0,h-.096,i*.42*d,w*.84,.112,.049);
           oak(i*.42*w,h-.096,0,.049,.112,d*.84);
@@ -232,7 +239,7 @@ export function furnishing(kind,w,d){
           block(strap,metal,end,h*.5,side*d*.5,.07,h,.04);
         block(strap,metal,end,h+(chest?.095:0),0,.072,chest?.204:.113,d+.02);
         block(strap,metal,0,(s<0?.08:.92)*h,0,w+.022,.06,d+.022);
-        if(chest)for(const y of [.12,.91])block('iron',bronze,end,h*y,d*.5+.023,.04,.04,.025);
+        if(chest&&tier==='max')for(const y of [.12,.91])block('iron',bronze,end,h*y,d*.5+.023,.04,.04,.025);
       }
       break;
     }

@@ -242,6 +242,7 @@ export function secondCamera(create=open,meter){
       else lens.frame(rect,actors,cue,now,!!inspect,reduced,shot);
       const place=secondPlace(s,rect,room,now,reduced);
       rect.room=place.room;
+      rect.scenery=s.scenery;
       rect.backdrop={theme:place.theme,now:reduced?0:now,reduced,constrained,inspect:!!(inspect||wound)};
       const extra=secondCast(rect,items,s,actors,{inspect:!!inspect,constrained,reduced,now,theme:place.theme,lights:place.lights});
       const ready=scene.draw(actors,rect,sample);

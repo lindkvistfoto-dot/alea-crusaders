@@ -13,7 +13,7 @@ const bloom=[0xeee3bf,0xe8c65c,0x9d96cb,0xe7dcb9,0x9d6476].map(rgb);
 const bark=rgb(0x5c432a),gold=rgb(0xcb933c),water=rgb(0xbbd8dd);
 
 // A clump shares one material with its stems, flowers and beads of dew.
-function batch(capacity){
+function batch(capacity,tier){
   let pos=new Float32Array(3*capacity),norm=new Float32Array(3*capacity);
   let colors=new Float32Array(4*capacity),indices=new Uint32Array(2*capacity);
   let sway=new Float32Array(2*capacity);
@@ -60,8 +60,9 @@ function batch(capacity){
     const geometry=new Geometry3D({positions:pos.slice(0,vertices*3),normals:norm.slice(0,vertices*3),
       colors:colors.slice(0,vertices*4),indices:vertices>65535?indices.slice(0,count):new Uint16Array(indices.subarray(0,count)),
       uvs:sway.slice(0,vertices*2),interleave:false,quantizeNormals:false});
-    const material=new Material3D({vertexColors:true,metallic:0,roughness:.65,extraBits:[wetLeaf,breeze]});
-    material.data.gaiaSeconds=0;
+    const extraBits=tier==='max'?[wetLeaf,breeze]:tier==='3d'?[breeze]:[];
+    const material=new Material3D({vertexColors:true,metallic:0,roughness:.65,extraBits});
+    if(tier!=='base')material.data.gaiaSeconds=0;
     material.state.culling=false;
     const mesh=root.addChild(new Mesh3D({geometry,material,castShadow:true,receiveShadow:true}));
     mesh.label='GAIA MAX · undergrowth';
@@ -70,7 +71,8 @@ function batch(capacity){
   return {face,build};
 }
 
-function plant(cell,soilHeight,roadDistance,isPaved,face,absolute){
+function plant(cell,soilHeight,roadDistance,isPaved,face,absolute,tier){
+  const full=tier==='max',basic=tier==='base';
   const {x:cx,z:cz,kind}=cell;
   const open=kind==='open',rubble=kind==='rubble';
   const X=absolute?cx:0,Z=absolute?cz:0;
@@ -92,7 +94,7 @@ function plant(cell,soilHeight,roadDistance,isPaved,face,absolute){
     // Pin the roots, the boundary and the clear radius around a figure.
     // UVs store phase in world space and maximum deflection in metres.
     const free=Math.min(edge-reach(u,v),open?Math.hypot(u,v)-.52:1);
-    const bend=Math.max(0,Math.min(.039,.87*free,(height-base-.018)*.16));
+    const bend=basic?0:Math.max(0,Math.min(.039,.87*free,(height-base-.018)*.16));
     return [X+u,height,Z+v,lum,(cx+u)*2.71+(cz+v)*1.62,bend];
   }
   // Shoot coordinates are local to the root, rotated along its growth.
@@ -104,6 +106,7 @@ function plant(cell,soilHeight,roadDistance,isPaved,face,absolute){
     return point(x-X+dx,y+dy,z-Z+dz,k);
   }
   function dew([x,y,z]){
+    if(!full)return;
     x-=X;z-=Z;
     const d=range(.0014,.0038);
     const top=point(x,y+d*1.72,z,1.34),bottom=point(x,y-d*.22,z,.48);
@@ -122,7 +125,11 @@ function plant(cell,soilHeight,roadDistance,isPaved,face,absolute){
     const a=at(0,0,0,.42),b=at(length*.49,rise*.55,0,1.22),tip=at(length,rise-dip,0,1.08);
     for(const s of [-1,1]){
       const belly=at(length*.38,rise*.45-width*.33+s*tilt,width*s,.79);
-      if(leaflet){
+      if(basic){
+        face([a,belly,tip],color,light);
+        continue;
+      }
+      if(leaflet||!full){
         face([a,belly,tip,b],color,light);
         continue;
       }
@@ -138,7 +145,7 @@ function plant(cell,soilHeight,roadDistance,isPaved,face,absolute){
     const hue=pick(hedge),fresh=pick(newLeaf);
     const base=point(x,y-.025,z),knee=point(x+.016,y+H*.23,z-.015);
     stem(base,knee,H*.036,bark);
-    const count=Math.floor(range(12,18)),phase=rand()*tau;
+    const count=Math.floor(basic?range(5,8):full?range(12,18):range(9,13)),phase=rand()*tau;
     const width=range(.62,.85),height=range(.79,1.02);
     for(let i=0;i<count;i++){
       const angle=phase+i*2.39996+rand()*.23,at=frame(x,y,z,angle);
@@ -146,17 +153,17 @@ function plant(cell,soilHeight,roadDistance,isPaved,face,absolute){
       const h=H*height*Math.sqrt(1-.91*i/count)*range(.89,1.11);
       const elbow=at(spread*.52,h*.5,H*.07);
       stem(knee,elbow,H*.013,bark,.66);
-      for(let j=0;j<3;j++){
+      for(let j=0;j<(basic?1:3);j++){
         const side=j===0?0:j===1?-1:1;
         const u=spread*(side?.79:1),v=H*side*range(.12,.29),high=h*(side?range(.68,.92):1);
         const end=at(u,high,v);
         stem(elbow,end,H*.006,bark,.88);
-        const number=8+Math.floor(rand()*6);
+        const number=full?8+Math.floor(rand()*6):basic?5:7;
         for(let l=0;l<number;l++){
           const t=.05+.94*l/number;
           const root=at(spread*.52*(1-t)+u*t,h*.5*(1-t)+high*t,H*.07*(1-t)+v*t);
           const f=frame(root[0]-X,root[1],root[2]-Z,angle+l*2.4+rand()*.72);
-          const size=H*range(.098,.191)*(1-.21*t);
+          const size=H*range(.098,.191)*(1-.21*t)*(full?1:basic?1.9:1.28);
           const light=(.42+.49*high/H+.38*t)*range(.72,1.31);
           const tint=t>.65&&rand()<.4?fresh:rand()<.6?hue:pick(hedge);
           leaf(f,size,size*range(.22,.37),size*range(.23,.93),size*range(.16,.76),tint,light,rand()<.027);
@@ -219,7 +226,7 @@ function plant(cell,soilHeight,roadDistance,isPaved,face,absolute){
     return last;
   }
 
-  verge({cell,point,frame,dew,face,stem,lane,stone,floor,pick,rand,range,reach,flowering,cushion});
+  verge({cell,point,frame,dew,face,stem,lane,stone,floor,pick,rand,range,reach,flowering,cushion},tier);
   if(open)return;
 
   // Layer woody plants behind the low verge. Keep the exposed side of
@@ -227,7 +234,8 @@ function plant(cell,soilHeight,roadDistance,isPaved,face,absolute){
   const wheel=cell.q===2&&cell.r===2;
   const shelter=[];
   for(let side=0;side<6;side++)if(!(cell.neighbors&(1<<side)))shelter.push(side);
-  const crowns=rand()<.68?2:1,roots=[];
+  const crowns=!basic&&rand()<.68?2:1,roots=[];
+  const fronds=basic?0:full?2:1;
   let ferns=0;
   for(let i=0;i<42;i++){
     const angle=i<18&&shelter.length?pick(shelter)*tau/6+range(-.37,.37):tau*rand();
@@ -240,24 +248,24 @@ function plant(cell,soilHeight,roadDistance,isPaved,face,absolute){
         shrub(x,y,z,H);
         roots.push([x,z]);
       }
-    }else if(ferns<2&&rand()<.16){
+    }else if(ferns<fronds&&rand()<.16){
       fern(x,y,z,range(.22,.41));
       ferns++;
     }
-    if(roots.length===crowns&&ferns===2)break;
+    if(roots.length===crowns&&ferns===fronds)break;
   }
 }
 
-export function growth(cell,soilHeight,roadDistance,isPaved){
-  const mesh=batch(30000);
-  plant(cell,soilHeight,roadDistance,isPaved,mesh.face,false);
+export function growth(cell,soilHeight,roadDistance,isPaved,tier='max'){
+  const mesh=batch(tier==='max'?30000:tier==='3d'?15000:2000,tier);
+  plant(cell,soilHeight,roadDistance,isPaved,mesh.face,false,tier);
   return mesh.build();
 }
 
 // The low verge needs no camera cutaway. Batch it across open cells while
 // taller plants are attached to the individual ruin that shelters them.
-export function openGrowth(cells,soilHeight,roadDistance,isPaved){
-  const mesh=batch(290000);
-  for(const cell of cells)if(cell.kind==='open')plant(cell,soilHeight,roadDistance,isPaved,mesh.face,true);
+export function openGrowth(cells,soilHeight,roadDistance,isPaved,tier='max'){
+  const mesh=batch(tier==='max'?290000:tier==='3d'?110000:24000,tier);
+  for(const cell of cells)if(cell.kind==='open')plant(cell,soilHeight,roadDistance,isPaved,mesh.face,true,tier);
   return mesh.build();
 }

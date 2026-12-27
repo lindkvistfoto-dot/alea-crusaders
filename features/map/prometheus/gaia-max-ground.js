@@ -1,5 +1,5 @@
 import {Container3D,Geometry3D,Material3D,Mesh3D} from '@pixi/3d';
-import {maxPaving,maxSoil} from './gaia-max-material.js';
+import {maxPaving,maxSoil,mediumPaving,mediumSoil,basePaving,baseSoil} from './gaia-max-material.js';
 import {h,rim,sides,nearby,clamp,dice,stream,soilHeight,roadDistance,isPaved,track,footing} from './gaia-max-paving.js';
 
 export {soilHeight,roadDistance,isPaved};
@@ -73,9 +73,7 @@ function batch(capacity,indexCapacity){
 
 // Six triangular fans share their boundaries, even across neighbouring
 // cells. The normals sample the same continuous field used by the roots.
-const rings=16;
-function earth(cell,soil,cache){
- const n=rings;
+function earth(cell,soil,cache,n){
  function sample(x,z){
   const k=Math.round(x*n/h)*4096+Math.round(z*n*2);
   if(cache.has(k))return cache.get(k);
@@ -107,7 +105,7 @@ function earth(cell,soil,cache){
 
 // A chipped crown, slanted bevel and nearly vertical heel for each
 // fragment. Split stones sink independently along their broken edges.
-function slab({x,z,radius,damage,seed,corners}){
+function slab({x,z,radius,damage,seed,corners},tier){
  const rand=stream(seed),stone=pick(gneiss,rand);
  const gain=.73+.34*rand(),lift=.019+rand()*.021-.028*damage;
  // Fit each rigid fragment to its own bed. Respect the wheel tracks
@@ -132,8 +130,15 @@ function slab({x,z,radius,damage,seed,corners}){
   const y=surface(a,b)-.001-.004*rand();
   const light=gain*(.72+.35*rand());
   toe.push([a,Math.min(y-.023,soilHeight(a,b)-.051),b,.077*gain]);
-  shoulder.push([a-.22*u*inset,y-.008-.007*rand(),b-.22*v*inset,light*.66]);
-  top.push([a-u*inset,y,b-v*inset,light]);
+  // Keep the same outline, top and colour on every tier. Advance the
+  // stream even for the two rings that the coarser meshes omit.
+  const bevel=y-.008-.007*rand();
+  if(tier!=='base')shoulder.push([a-.22*u*inset,bevel,b-.22*v*inset,light*.66]);
+  // On the lightest mesh approximate the missing shoulder with one
+  // slightly wider crown instead of opening a new gap between flags.
+  const width=tier==='base'?inset*.32:inset;
+  top.push([a-u*width,y,b-v*width,light]);
+  if(tier!=='max'){rand();continue;}
   const px=x+u*.53,pz=z+v*.53;
   const mid=.47*centre[1]+.53*y;
   core.push([px,.66*mid+.34*surface(px,pz)+.002*rand(),pz,.55*light+.45*gain]);
@@ -141,13 +146,18 @@ function slab({x,z,radius,damage,seed,corners}){
  return {x,z,radius,emit(face,cuts){
   for(let i=0;i<n;i++){
    const j=(i+1)%n;
-   face(centre,core[j],core[i],stone,cuts);
-   face(core[i],core[j],top[j],stone,cuts);
-   face(core[i],top[j],top[i],stone,cuts);
-   face(shoulder[i],top[i],top[j],stone,cuts);
-   face(shoulder[i],top[j],shoulder[j],stone,cuts);
-   face(toe[i],shoulder[i],shoulder[j],stone,cuts);
-   face(toe[i],shoulder[j],toe[j],stone,cuts);
+   if(core.length){
+    face(centre,core[j],core[i],stone,cuts);
+    face(core[i],core[j],top[j],stone,cuts);
+    face(core[i],top[j],top[i],stone,cuts);
+   }else face(centre,top[j],top[i],stone,cuts);
+   if(shoulder.length){
+    face(shoulder[i],top[i],top[j],stone,cuts);
+    face(shoulder[i],top[j],shoulder[j],stone,cuts);
+   }
+   const rim=shoulder.length?shoulder:top;
+   face(toe[i],rim[i],rim[j],stone,cuts);
+   face(toe[i],rim[j],toe[j],stone,cuts);
   }
  }};
 }
@@ -163,7 +173,7 @@ function lay(cell,rock,face){
 
 // Clusters of loose scree at the edge of the street, leaving the central
 // strip mostly clear and keeping every chip inside its own floor polygon.
-function scatter(cell,face){
+function scatter(cell,face,minRadius){
  const rand=stream(cell.seed^0x471a32b1);
  const broken=cell.kind!=='open';
  for(let i=0;i<(broken?35:27);i++){
@@ -177,6 +187,12 @@ function scatter(cell,face){
    const margin=h-Math.max(u,.5*u+h*v);
    const r=Math.min(margin*.88,.005+rand()**4*(.031+.068*skirt));
    if(r<.005||!broken&&u*u+v*v<.17||isPaved(x,z))continue;
+   // Keep the larger stones in exactly the same place for foot contact.
+   // Omitted chips use four draws for the centre and four per rim point.
+   if(r<minRadius){
+    for(let i=0;i<4+4*5;i++)rand();
+    continue;
+   }
    const bed=soilHeight(x,z),color=pick(gravel,rand);
    const y=bed+r*(.37+.52*rand()),angle=rand()*6.283;
    const ring=[],crown=[],gain=.58+.6*rand();
@@ -239,20 +255,28 @@ function roots(cell,face){
   return;
  }
 }
-export function maxGround(cells){
+// The clipping planes, support field and stone layout do not change.
+// Only subdivide the ground and build detail appropriate to this view.
+const detail={
+ base:{rings:8,capacity:3000,minRadius:.021,soil:baseSoil,paving:basePaving},
+ '3d':{rings:12,capacity:4250,minRadius:.011,soil:mediumSoil,paving:mediumPaving},
+ max:{rings:16,capacity:6400,minRadius:.005,soil:maxSoil,paving:maxPaving}
+};
+export function maxGround(cells,tier='max'){
  const root=new Container3D(),n=cells.length;
- const soil=batch(n*(1+3*rings*(rings+1)),n*18*rings*rings),stone=batch(n*6400,n*6800);
+ const level=detail[tier],{rings,capacity}=level;
+ const soil=batch(n*(1+3*rings*(rings+1)),n*18*rings*rings),stone=batch(n*capacity,n*(capacity+400));
  const samples=new Map(),blocks=new Map();
  for(const cell of cells){
-  earth(cell,soil,samples);
+  earth(cell,soil,samples,rings);
   nearby(cell.x,cell.z,1,block=>{
-   if(!blocks.has(block))blocks.set(block,slab(block));
+   if(!blocks.has(block))blocks.set(block,slab(block,tier));
    lay(cell,blocks.get(block),stone.face);
   });
-  scatter(cell,stone.face);
+  scatter(cell,stone.face,level.minRadius);
   roots(cell,stone.face);
  }
- soil.mount(root,'GAIA MAX · soil',maxSoil);
- stone.mount(root,'GAIA MAX · paving',maxPaving);
+ soil.mount(root,'GAIA MAX · soil',level.soil);
+ stone.mount(root,'GAIA MAX · paving',level.paving);
  return root;
 }
