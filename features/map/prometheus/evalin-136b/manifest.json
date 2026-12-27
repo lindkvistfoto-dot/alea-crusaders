@@ -1,0 +1,151 @@
+{
+  "bas": {
+    "batches": [
+      [
+        "bas-beak-7efffa401dca69d2.bin"
+      ],
+      [
+        "bas-eyes-21e9d3bf0408d48f.bin"
+      ],
+      [
+        "bas-eyelids-42173fd90adaf031.bin"
+      ],
+      [
+        "bas-scales-dc1614ba7889f82a.bin"
+      ],
+      [
+        "bas-grip-12d50710e4600dea.bin"
+      ],
+      [
+        "bas-featherBody-6d40ac935595cc2a.bin"
+      ],
+      [
+        "bas-leather-6f367dd72c7f1b34.bin"
+      ],
+      [
+        "bas-clothTrim-3bcec60e2770216a.bin"
+      ],
+      [
+        "bas-feather-06f48f04fdfdaf89.bin"
+      ],
+      [
+        "bas-featherNeck-ee218b805fde74ec.bin"
+      ],
+      [
+        "bas-brass-ddd439ec830bc3c8.bin"
+      ],
+      [
+        "bas-featherThroat-0875fc04c4cad127.bin"
+      ],
+      [
+        "bas-featherCheek-3118dd3bbee830e6.bin"
+      ],
+      [
+        "bas-cloth-2434208f37b7b5e6.bin"
+      ],
+      [
+        "bas-featherCrest-f03244f560488267.bin"
+      ],
+      [
+        "bas-clothWrap-0cebd7e52b4c2903.bin"
+      ]
+    ],
+    "triangles": {
+      "beak": 4086,
+      "eyes": 1536,
+      "eyelids": 1520,
+      "scales": 5136,
+      "grip": 1668,
+      "featherBody": 24328,
+      "leather": 6477,
+      "clothTrim": 6886,
+      "feather": 21905,
+      "featherNeck": 8351,
+      "brass": 255,
+      "featherThroat": 17111,
+      "featherCheek": 11522,
+      "cloth": 9340,
+      "featherCrest": 18204,
+      "clothWrap": 6238
+    },
+    "total": 144563,
+    "bytes": 3086188
+  },
+  "real": {
+    "batches": [
+      [
+        "real-beak-33b68d4870aa6776.bin"
+      ],
+      [
+        "real-eyes-92291cbfe8f54588.bin"
+      ],
+      [
+        "real-eyelids-ecb8101abef857b4.bin"
+      ],
+      [
+        "real-scales-2b759eb3b60207c1.bin"
+      ],
+      [
+        "real-grip-f4adb91a111ab094.bin"
+      ],
+      [
+        "real-featherBody-570b08ddd6cae09c.bin",
+        "real-featherBody-e7466097c99e023c.bin",
+        "real-featherBody-445bbc1e2f9a818f.bin"
+      ],
+      [
+        "real-leather-0d35d70938c058b6.bin"
+      ],
+      [
+        "real-clothTrim-8b87ebf2db007c4d.bin"
+      ],
+      [
+        "real-feather-5edbd19eb5d9073c.bin",
+        "real-feather-d792ecd6d5499b71.bin"
+      ],
+      [
+        "real-featherNeck-981c398a26d8fda3.bin"
+      ],
+      [
+        "real-brass-f4f392c281a842c7.bin"
+      ],
+      [
+        "real-featherThroat-0c72a154b6fdda37.bin",
+        "real-featherThroat-7cd98c4e7f238cce.bin"
+      ],
+      [
+        "real-featherCheek-d94fa9d60bf4b872.bin"
+      ],
+      [
+        "real-cloth-ce12fcdb4605376a.bin"
+      ],
+      [
+        "real-featherCrest-8f6e2fc32ed4e8a2.bin",
+        "real-featherCrest-230955d23ada4a00.bin"
+      ],
+      [
+        "real-clothWrap-c5ce8fb68273d00d.bin"
+      ]
+    ],
+    "triangles": {
+      "beak": 21258,
+      "eyes": 7986,
+      "eyelids": 7904,
+      "scales": 26716,
+      "grip": 8680,
+      "featherBody": 99879,
+      "leather": 34220,
+      "clothTrim": 36902,
+      "feather": 89927,
+      "featherNeck": 34283,
+      "brass": 1403,
+      "featherThroat": 70246,
+      "featherCheek": 47302,
+      "cloth": 48497,
+      "featherCrest": 74733,
+      "clothWrap": 32444
+    },
+    "total": 642380,
+    "bytes": 10056442
+  }
+}
