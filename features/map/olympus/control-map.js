@@ -28,7 +28,7 @@ function mesh(doc,grid){
     'stroke-width':Math.max(.4,w/55)}));
   return [pattern,svg('rect',{width:'100%',height:'100%',fill:'url(#oc-grid)'})];
 }
-export function mountMap(root,{control,live},ui,selectFigure,selectObject,objectClick){
+export function mountMap(root,{control,live},ui,selectFigure,selectObject,objectClick,cameraButton){
   const doc=root.ownerDocument,win=doc.defaultView;
   const {v,placement}=control;
   const el=(cls,tag='div',text)=>node(doc,tag,text,'oc-'+cls);
@@ -62,7 +62,7 @@ export function mountMap(root,{control,live},ui,selectFigure,selectObject,object
   const hex=button(doc,'⬡ Hex',()=>{
     hex.setAttribute('aria-pressed',String(hex.getAttribute('aria-pressed')!=='true'));resize();
   },'Visa eller dölj hexnätet');hex.setAttribute('aria-pressed','true');
-  bar.append(node(doc,'h2','SL-karta'),title,hex,button(doc,'−',()=>magnify(zoom/1.4),'Zooma ut'),reset,
+  bar.append(node(doc,'h2','SL-karta'),title,cameraButton,hex,button(doc,'−',()=>magnify(zoom/1.4),'Zooma ut'),reset,
     button(doc,'+',()=>magnify(zoom*1.4),'Zooma in'));
   port.onwheel=e=>{
     if(e.ctrlKey||!e.deltaY)return;
@@ -117,8 +117,10 @@ export function mountMap(root,{control,live},ui,selectFigure,selectObject,object
     lastObjects=key;objects.replaceChildren();
     for(const row of pointers){
       if(!Number.isFinite(row.x)||!Number.isFinite(row.y))continue;
-      const item=button(doc,row.kind==='door'?(row.open?'◧':'▥'):row.kind==='chest'?'▣':'◇',
-        ()=>{if(live())selectObject(row.id);},row.name+(row.visible?'':' · Dold'));
+      const icon=row.kind==='door'?(row.open?'◧':'▥'):row.kind==='chest'?'▣':
+        row.category==='Ljuskällor'?'☼':row.category==='Skatter och föremål'?'◆':'◇';
+      const item=button(doc,icon,()=>{if(live())selectObject(row.id);},
+        row.name+' · '+row.category+(row.visible?'':' · Dold'));
       item.className='oc-marker';item.dataset.id=row.id;item.classList.toggle('oc-hidden',!row.visible);
       item.classList.toggle('oc-on',!!row.active);item.setAttribute('aria-label',item.title);
       position(item,row.x,row.y);objects.append(item);

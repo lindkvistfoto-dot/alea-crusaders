@@ -80,6 +80,7 @@ export function mountRoster(root,initial,ui){
     const next=addReserve(plan,row,hidden);
     if(!next)return;
     close();tab='reserve';selected=next.id;search.value='';redraw();
+    if(row.id&&!row.reserve)ui.notify('Dold kopia i reserven. Originalet står kvar på kartan.');
     list.scrollTop=list.scrollHeight;
   }
   async function library(){
@@ -187,6 +188,7 @@ export function mountRoster(root,initial,ui){
     item.ondragend=()=>{dragging=false;redraw();};
   }
   async function change(row,action){
+    if(action!=='remove'&&action!=='visibility')return;
     const actual=find(row);
     if(!valid()||!actual||flight)return;
     if(v.encounter){
@@ -194,9 +196,12 @@ export function mountRoster(root,initial,ui){
       return;
     }
     if(!canPrepare())return;
-    const removing=action==='remove',returning=action==='reserve';
-    if(returning&&!doc.defaultView.confirm('Flytta '+nameOf(plan,row)+' från kartan till reserven i denna SL-flik?'))return;
-    if(removing&&!doc.defaultView.confirm('Ta bort '+nameOf(plan,row)+' från '+(row.reserve?'reserven':'kartan')+'?'))return;
+    const removing=action==='remove';
+    if(removing){
+      const what=row.reserve?' ur den lokala reserven?':
+        ' från kartan? Den sparade placeringen tas bort. Tidigare KP och status kan gå förlorade vid ny placering.';
+      if(!doc.defaultView.confirm('Ta bort '+nameOf(plan,row)+what))return;
+    }
     if(!canPrepare()||!find(row))return;
     ui.stop();
     if(row.reserve){
@@ -207,12 +212,8 @@ export function mountRoster(root,initial,ui){
     const local=plan;
     flight=true;
     try{
-      const saved=await ui.mutateFigure(row.id,returning?'remove':action);
-      if(saved&&returning){
-        const copy=addReserve(local,actual,actual.player_visible===false);
-        if(valid()&&plan===local){tab='reserve';selected=copy.id;search.value='';}
-      }
-      if(saved&&(removing||returning))setProfile(local,row,null);
+      const saved=await ui.mutateFigure(row.id,action);
+      if(saved&&removing)setProfile(local,row,null);
     }catch{if(valid())ui.notify('Kunde inte ändra figuren.');}
     finally{flight=false;if(valid())redraw();}
   }
@@ -244,10 +245,16 @@ export function mountRoster(root,initial,ui){
       control(row.reserve?'Placera':'Flytta',()=>{if(!arm(row))ui.notify('Kan inte placera figuren just nu.');},!!row.unavailable);
     }
     if(canEdit)control('Redigera',()=>edit(row),!!row.unavailable);
-    if(!v.encounter&&canEdit)control('Klona',()=>{if(find(row))reserve(row,true);},!!row.unavailable);
+    // A placed ID can carry earlier combat state. Only copies enter this
+    // tab's reserve. Never translate a reserve operation into a deletion.
+    if(!v.encounter&&canEdit){
+      const clone=control(row.reserve?'Klona':'Klona till reserv',()=>{
+        const source=find(row);
+        if(source&&!source.unavailable)reserve(source,true);
+      },!!row.unavailable);
+      clone.title=row.reserve?'Skapa en ny dold kopia i reserven':'Originalet står kvar på kartan. Kopian är dold vid placering.';
+    }
     control(row.player_visible===false?'Visa':'Dölj',()=>change(row,'visibility'),!!(row.reserve&&row.character_id));
-    if(!v.encounter&&!row.reserve&&canEdit&&!v.companions?.some(c=>c.id===row.id))
-      control('Till reserv',()=>change(row,'reserve'),!!row.unavailable);
     if(!v.encounter)control('Ta bort',()=>change(row,'remove')).className='olr-remove';
     card.append(actions);
   }
@@ -288,7 +295,7 @@ export function mountRoster(root,initial,ui){
     reserveBtn.hidden=add.hidden=!!v.encounter;
     reserveBtn.disabled=!plan;add.disabled=!canPrepare();
     foot.textContent=v.encounter?battle?.turn||'Läser striden…':blocked()||
-      (reserveMode()?'Reserven sparas i denna SL-flik. Dra till en hex.':'Dra en figur till en hex eller välj Flytta.');
+      (reserveMode()?'Lokal reserv · försvinner vid omladdning. Dra till en hex.':'Dra en figur till en hex eller välj Flytta.');
     const y=list.scrollTop;
     list.replaceChildren();
     for(const entry of current){

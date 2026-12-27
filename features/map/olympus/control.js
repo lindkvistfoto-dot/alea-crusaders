@@ -4,6 +4,7 @@ import {mountMap} from './control-map.js';
 import {mountRoster} from './roster.js';
 import {mountObjects} from './objects.js';
 import {mountMedia} from './media.js';
+import {mountEvents} from './moirai.js';
 import styles from './control.css?inline';
 
 export function mountControl(root,ctx){
@@ -23,7 +24,8 @@ export function mountControl(root,ctx){
   const map=box('map oc-panel'),media=box('media oc-panel'),items=box('items oc-panel');
   const tools=box('tools oc-panel'),nav=box('bar'),camera=box('views'),book=box('book');
   const toast=box('toast','output');toast.setAttribute('role','status');toast.hidden=true;
-  tools.append(nav,camera,book);center.append(map,media);right.append(items,tools);
+  const events=box('events');
+  tools.append(nav,events,book);center.append(map,media);right.append(items,tools);
   layout.append(left,center,right);root.className='oc';root.append(header,strip,layout,toast);
   function notify(message){
     if(!live()||!message)return;
@@ -47,20 +49,34 @@ export function mountControl(root,ctx){
     flashObject:id=>{if(live())board?.flash(id);}
   };
   function tab(showBook){
-    camera.hidden=showBook;book.hidden=!showBook;
-    views.setAttribute('aria-pressed',String(!showBook));notes.setAttribute('aria-pressed',String(showBook));
+    events.hidden=showBook;book.hidden=!showBook;
+    eventTab.setAttribute('aria-pressed',String(!showBook));notes.setAttribute('aria-pressed',String(showBook));
   }
-  const views=button(doc,'Kameravyer',()=>tab(false)),notes=button(doc,'SL-bok',()=>tab(true));
-  nav.append(views,notes);tab(false);
+  const eventTab=button(doc,'Händelser',()=>tab(false)),notes=button(doc,'SL-bok',()=>tab(true));
+  nav.append(eventTab,notes,node(doc,'small','MOIRAI'));tab(false);
+  const eventPanel=mountEvents(events,v,ui);
+  function openCamera(show){
+    camera.hidden=!show;views.setAttribute('aria-expanded',String(show));
+    if(show)camera.querySelector('input')?.focus();
+  }
+  const views=button(doc,'Kameravyer',()=>openCamera(camera.hidden),'Spara eller visa en kameravy på huvudkartan');
+  camera.id='oc-camera';views.setAttribute('aria-controls',camera.id);
+  camera.append(node(doc,'strong','Kameravyer · huvudkartan'));
+  openCamera(false);
+  function outside(e){
+    if(!camera.hidden&&!camera.contains(e.target)&&!views.contains(e.target))openCamera(false);
+  }
   const updateViews=panels.camera(doc,camera,{camera:(method,slot,name)=>{
     if(!live())return;
     const ok=actions.camera(method,slot,name);
+    if(ok&&method==='restore'){openCamera(false);views.focus();}
     notify(ok?'Kameravy '+({save:'sparad',remove:'borttagen',restore:'visad'})[method]+'.':'Kameravyn är inte tillgänglig.');
     sync();
   }});
   const updateBook=panels.manuscript(doc,book);
   function key(e){
     if(e.key==='Escape'&&!doc.querySelector('dialog[open]')){
+      if(!camera.hidden){openCamera(false);views.focus();return;}
       if(marker)v.objects?.olympus?.stop();else ui.stop();
     }
   }
@@ -74,6 +90,8 @@ export function mountControl(root,ctx){
   }
   function destroy(){
     win.clearTimeout(timeout);win.removeEventListener('keydown',key);
+    doc.removeEventListener('pointerdown',outside);doc.removeEventListener('focusin',outside);
+    eventPanel.destroy();
     for(const module of modules)module.destroy();
     board?.destroy();
     if(!placement.current?.saving)actions.stop();
@@ -81,8 +99,11 @@ export function mountControl(root,ctx){
     root.replaceChildren();
   }
   try{
-    check=mountActions(header,strip,ctx,ui);
-    board=mountMap(map,ctx,ui,id=>{roster.select(id);ui.select(id);},id=>objects.select(id),(...args)=>marker?.(...args));
+    const checkActions=mountActions(header,strip,ctx,ui);
+    check=()=>{checkActions();eventPanel.update();};
+    board=mountMap(map,ctx,ui,id=>{roster.select(id);ui.select(id);},id=>objects.select(id),(...args)=>marker?.(...args),views);
+    map.append(camera);
+    doc.addEventListener('pointerdown',outside);doc.addEventListener('focusin',outside);
     modules.push(roster=mountRoster(left,v,ui));
     modules.push(objects=mountObjects(items,v,ui));
     modules.push(mountMedia(media,v,ui));

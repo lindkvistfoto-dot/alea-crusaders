@@ -33,3 +33,9 @@
 .ol-objects .oo-detail button,.ol-objects .oo-detail h3 {flex:none}
 .ol-objects .oo-bottom {flex-wrap:wrap;border-top:1px solid var(--ol-edge);padding-top:8px}
 .ol-objects .oo-bottom button {flex:1 1 auto}
+.ol-objects .oo-filter {flex:none;width:100%;min-width:0;min-height:30px;font:inherit;font-size:13px;
+  background:#141f23;color:#f1dfbf;border:1px solid var(--ol-edge);border-radius:5px;padding:4px 8px;text-overflow:ellipsis}
+.ol-objects .oo-detail strong {color:var(--ol-gold);font-size:13px;margin-top:3px}
+.ol-objects .oo-detail small {color:#c9c4b8;font-size:12px}
+.ol-objects .oo-detail,.ol-objects .oo-library {scrollbar-width:thin}
+.ol-objects .oo-library > .oo-row,.ol-objects .oo-library > label {flex:none}

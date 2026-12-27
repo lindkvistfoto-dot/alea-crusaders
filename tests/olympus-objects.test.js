@@ -1,5 +1,5 @@
 import {describe,expect,it,vi} from 'vitest';
-import {mountObjects,objectAction} from '../features/map/olympus/objects.js';
+import {mountObjects,objectAction,objectProfile} from '../features/map/olympus/objects.js';
 
 class Element {
   constructor(doc,tag){this.ownerDocument=doc;this.tag=tag;this.children=[];}
@@ -28,7 +28,7 @@ function fixture(){
     current:vi.fn(()=>v),armObject:vi.fn(()=>true)};
   const el=title=>root.find(e=>e.title===title);
   const panel=mountObjects(root,v,ui);
-  return {panel,ui,v,editor,state,el,off,root};
+  return {panel,ui,v,editor,state,el,off,root,defs};
 }
 
 describe('OLYMPUS map objects',()=>{
@@ -47,7 +47,8 @@ describe('OLYMPUS map objects',()=>{
   });
   it('toggles only instance properties and restores the exact set after the first live edit',async()=>{
     const {ui,state,el,editor}=fixture();
-    expect(ui.objects).toHaveBeenCalledWith([{id:'a',name:'Sten',kind:'box',visible:false,open:false,active:true,x:6,y:3}]);
+    expect(ui.objects).toHaveBeenCalledWith([{id:'a',name:'Sten',kind:'box',visible:false,open:false,active:true,x:6,y:3,
+      category:'Övrigt',libraryCategory:'',actions:['Visa för spelare','Ljuspuls på SL-kartan'],triggers:['Objektet visas','Någon närmar sig']}]);
     // The map's periodic refresh may recreate a row without changing its values.
     state.rows=state.rows.map(row=>({...row}));
     await el('Inaktivera egenskaper').onclick();
@@ -112,5 +113,64 @@ describe('OLYMPUS map objects',()=>{
     await old.onclick();
     expect(editor.change).not.toHaveBeenCalled();
     expect(ui.objects).toHaveBeenLastCalledWith([]);
+  });
+});
+
+describe('OLYMPUS object groups and interactions',()=>{
+  it('uses the placed opening type and preserves the original library label',()=>{
+    const door=objectProfile({opening:{grade:2,kind:'door'}},{name:'Dold passage',library_category:'Byggnadsdelar'});
+    expect(door).toMatchObject({category:'Dörrar',libraryCategory:'Byggnadsdelar',kind:'door'});
+    expect(door.actions).toContain('Bryt försegling');
+    expect(door.actions).not.toContain('Öppna');
+    const chest=objectProfile({opened:true},{name:'Beslag',object_type:'chest',library_category:'Förvaring och gods'});
+    expect(chest.category).toBe('Skatter och föremål');
+    expect(chest.actions).toContain('Stäng');
+    expect(chest.triggers).not.toEqual(door.triggers);
+    expect(objectProfile({},{library_category:'Möbler'}).category).toBe('Möbler');
+    expect(objectProfile({},{name:'Fackla'}).category).toBe('Ljuskällor');
+  });
+  it('does not turn a library group, light blocker, or trigger idea into an actuator',()=>{
+    const light=objectProfile({},{library_category:'Eld och belysning'});
+    expect(light.category).toBe('Ljuskällor');
+    expect(light.triggers).toContain('Ljuset tänds');
+    expect(light.actions).not.toContain('Tänd');
+    expect(objectProfile({light_blocking:true},{name:'Sten'}).category).toBe('Övrigt');
+    expect(objectProfile({},{library_category:'Dörrar'}).actions).not.toContain('Öppna');
+    expect(()=>objectAction({},{object_type:'light'},'ignite')).toThrow();
+    expect(()=>objectAction({},{object_type:'treasure'},'loot')).toThrow();
+  });
+  it('filters only the list, retaining markers, and clears an obsolete filter',()=>{
+    const {ui,state,panel,el,root,editor}=fixture();
+    state.rows.push({id:'b',x:10,y:15,object_definition_id:'door',door_swing:90});
+    panel.update();
+    const menu=root.querySelector('.oo-filter');
+    menu.value='Dörrar';menu.onchange();
+    expect(el('Egenskaper för Port')).toBeDefined();
+    expect(el('Egenskaper för Sten')).toBeUndefined();
+    expect(ui.objects.mock.lastCall[0]).toHaveLength(2);
+    panel.select('a');
+    expect(el('‹ Till listan')).toBeDefined();
+    el('‹ Till listan').onclick();
+    expect(root.querySelector('.oo-filter').value).toBe('Dörrar');
+    state.rows.pop();panel.update();
+    expect(el('Egenskaper för Sten')).toBeDefined();
+    expect(root.querySelector('.oo-filter').value).toBe('');
+    expect(editor.change).not.toHaveBeenCalled();
+  });
+  it('combines catalog category and search across original and display labels',async()=>{
+    const {defs,root,el,editor}=fixture();
+    defs.push({id:'torch',name:'Bloss',library_category:'Eld och belysning'});
+    await el('Objektbibliotek').onclick();
+    const category=root.querySelector('.oo-filter'),search=root.find(e=>e.type==='search');
+    category.value='Ljuskällor';category.onchange();
+    expect(el('Sten')).toBeUndefined();
+    search.value='belysning';search.oninput();
+    expect(el('Bloss')).toBeDefined();
+    search.value='PORT';search.oninput();
+    expect(el('Bloss')).toBeUndefined();
+    expect(el('Port')).toBeUndefined();
+    category.value='';category.onchange();
+    expect(el('Port')).toBeDefined();
+    expect(editor.arm).not.toHaveBeenCalled();
   });
 });
