@@ -1,4 +1,10 @@
+import {sectionHeight} from './gaia-wreckage.js';
 import {Container3D} from '@pixi/3d';
+import {maxSurface,maxSection,sharedTerrain} from './gaia-max.js';
+import {walkingSurface} from './gaia-max-contact.js';
+import {ground} from './gaia-ground.js';
+import {bedrock} from './gaia-bedrock.js';
+import {ruins} from './gaia-ruins.js';
 import {masonry,doorway,leaf,furnishing} from './room-mesh.js';
 
 const defaults={
@@ -36,7 +42,7 @@ function eyeRays({cam,cx,cy,r,coin},items){
   for(const p of items){
     // Keep the same wall cutaway as the falling body is replaced.
     if(p.shown===false&&!(coin&&p.target&&p.kind==='down'))continue;
-    const x=(p.x+(p.dx||0))/r,z=(p.y+(p.dy||0))/r,lift=p.lift||0;
+    const x=(p.x+(p.dx||0))/r,z=(p.y+(p.dy||0))/r,lift=(p.lift||0)+(p.terrainY||0);
     const reach=cam.ortho?Infinity:cam.D*cam.s+cam.mid-lift;
     const vx=cam.ortho?cam.tx*cam.c/cam.s:(cx/r+cam.D*cam.tx*cam.c-x)/reach;
     const vz=cam.ortho?cam.tz*cam.c/cam.s:(cy/r+cam.D*cam.tz*cam.c-z)/reach;
@@ -54,7 +60,31 @@ function span(edge,r){
 
 // The source already removed secret, unexplored and hidden features and cut
 // wall segments at authorised door openings. Never consult the campaign here.
-function assemble(room,r,add){
+function assemble(room,r,add,terrainMax,model){
+  if(room.village){
+    const {cells,floor,max=terrainMax}=room.village;
+    const sections=[];
+    const prefix=max?(floor?'village-max-':'village-painted-'):'village-';
+    for(const cell of cells){
+      if(cell.kind==='open')continue;
+      const node=add(prefix+cell.kind+'-'+cell.seed+'-'+cell.neighbors,cell.x,cell.z,0,
+        Math.sqrt(3),max&&floor?sectionHeight(cell):cell.height,2,()=>{
+          if(!max)return ruins(cell);
+          return floor?sharedTerrain(model,cell,()=>maxSection(cell)):maxSection(cell,false);
+        });
+      if(max)sections.push({cell,node});
+    }
+    // Exploration retains the painted map. In combat, the controls and
+    // movement indicators stay on the original interactive SVG above it.
+    if(floor)add(prefix+'ground',7.5,7.5,0,15,.03,15,()=>{
+      const center=new Container3D();
+      const mesh=max?sharedTerrain(model,cells,()=>maxSurface(cells,sections)):ground(cells);
+      mesh.addChild(bedrock(cells));
+      mesh.position.set(-7.5,0,-7.5);
+      center.addChild(mesh);
+      return center;
+    },true);
+  }
   for(const wall of room.walls||[]){
     const data=span(wall,r);
     if(!data)continue;
@@ -116,16 +146,17 @@ function inView(part,cam,x,z,radius){
     Math.abs(v*cam.s+mid*cam.c)<=cam.ch*.5*maxDepth/unit+radius3;
 }
 
-export function roomGeometry(view){
-  let group,room,radius,closed=false;
+export function roomGeometry(view,terrainMax=false,model){
+  let group,room,radius,surface,closed=false;
   // Visibility and cutaways depend only on the authorised room, the lens
   // and the eye rays. A moving sword or breathing cycle changes none of them.
   let previous;
   let pieces=new Map();
+  const blades=[],reduced=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
   function rebuild(next,r){
     previous=undefined;
     const keep=new Map();
-    function add(kind,x,z,angle,w,h,d,build){
+    function add(kind,x,z,angle,w,h,d,build,base=false){
       const key=[kind,x,z,angle,w,h,d].join('/');
       if(keep.has(key))return;
       let part=pieces.get(key);
@@ -135,23 +166,45 @@ export function roomGeometry(view){
         // Positive map angles turn clockwise in X/Z, the inverse of Pixi yaw.
         node.rotation.y=-angle;
         group??=view.root.addChild(new Container3D());
-        group.addChild(node);
+        if(base)group.addChildAt(node,0);else group.addChild(node);
         part={node,x,z,cos:Math.cos(angle),sin:Math.sin(angle),halfX:w/2,halfZ:d/2,height:h,reach:Math.hypot(w/2,d/2)+.08};
       }
       keep.set(key,part);
+      return part.node;
     }
-    if(next)assemble(next,r,add);
+    if(next)assemble(next,r,add,terrainMax,model);
     for(const [key,part] of pieces)if(!keep.has(key))dispose(part.node);
     pieces=keep;room=next;radius=r;
+    blades.length=0;
+    surface=undefined;
+    if(next?.village?.floor&&(next.village.max??terrainMax)){
+      const collect=node=>{
+        if(node.label==='GAIA MAX · undergrowth')blades.push(node.material);
+        else if(node.label==='GAIA MAX · soil')surface=walkingSurface(node);
+        else if(!node.geometry)for(const child of node.children)collect(child);
+      };
+      for(const {node} of pieces.values())collect(node);
+    }
     if(!pieces.size&&group){dispose(group);group=null;}
+  }
+  // Build once before posing even on the first frame. Visibility still
+  // depends on the actors which actually finished loading for this draw.
+  function prepare({r,cam,room:source,disableFooting}){
+    if(closed)return;
+    const next=cam&&Number.isFinite(r)&&r>0?source:null;
+    if(next!==room||radius!==r)rebuild(next,r);
+    if(!disableFooting)return surface;
   }
   function update(rect,items=[]){
     if(closed)return;
     rect.roomBounds=undefined;
     const {r,cx,cy,cam}=rect;
-    const next=cam&&Number.isFinite(r)&&r>0?rect.room:null;
-    if(next!==room||radius!==r)rebuild(next,r);
+    prepare(rect);
     if(!group)return;
+    if(blades.length){
+      const time=rect.gaiaTime??(reduced?.matches?0:performance.now()*.001);
+      for(const m of blades)m.data.gaiaSeconds=time;
+    }
     const lens=[cx,cy,cam.cw,cam.ch,cam.ortho,cam.tx,cam.tz,cam.c,cam.s,cam.D,cam.mid,cam.k,cam.F];
     const actors=eyeRays(rect,items);
     if(previous&&lens.every((v,i)=>previous.lens[i]===v)&&actors.length===previous.actors.length&&
@@ -180,7 +233,7 @@ export function roomGeometry(view){
     if(closed)return;
     closed=true;
     if(group)dispose(group);
-    pieces.clear();group=room=previous=null;
+    pieces.clear();blades.length=0;group=room=previous=surface=null;
   }
-  return {update,destroy};
+  return {prepare,update,destroy};
 }

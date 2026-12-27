@@ -37,7 +37,7 @@ export function secondCast(rect,items,s,actors,{inspect,constrained,reduced,them
     const v=depth(p);
     if(!(v<-range-.45))continue;
     const u=((p.x+(p.dx||0)-cx)*cam.tz-(p.y+(p.dy||0)-cy)*cam.tx)/r;
-    const k=p.scale||1,lift=p.lift||0,top=lift+height[p.model]*k;
+    const k=p.scale||1,lift=(p.lift||0)+(p.terrainY||0),top=lift+height[p.model]*k;
     const z=cam.D+(cam.mid-lift)*cam.s-v*cam.c;
     if(Math.abs(u)>cam.cw*.5*z/cam.F+.38*k||
       ((cam.mid-lift)*cam.c+v*cam.s)*cam.F<-.5*cam.ch*z||

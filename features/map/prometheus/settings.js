@@ -34,7 +34,7 @@ export function figureSettings(toolbar,apply,getEngine){
   retry.textContent='Prova 3D igen';
   retry.addEventListener('click',()=>{explicit=true;apply(mode);});
   select.id='prometheusQuality';
-  select.title='Realism och Film lägger till skuggor. Astrid MAX laddar den mest detaljerade modellen och kan kräva mycket grafikminne. Auto anpassar detalj och bildtakt. Sparläge pausar vilorörelser. 2D visar kartans vanliga figurer.';
+  select.title='Realism och Film visar Lyra 131 i 3D med skuggor. Välj Astrid MAX för att visa Lyra 131 i MAX på kartan. Det kräver mer grafikminne. Kamera 2 har ett eget MAX-val. Auto anpassar detalj och bildtakt. Sparläge pausar vilorörelser. 2D visar kartans vanliga figurer.';
   setHexLevel(document.documentElement,presets[mode].max);
   for(const [id,p] of Object.entries(presets))select.add(new Option(p.label,id));
   select.value=mode;

@@ -18,21 +18,22 @@ body{margin:0;background:#0a121b;color:#eee2cb;font:16px system-ui}
 </style><main id="trio"><header><div><small>ALEA CRUSADERS　 /　 DEV　 /　 136C</small><h1>Astrid, Evalin och Lyra</h1></div>
 <nav><button id="near" aria-pressed="true">Kamera 2</button><button id="map" aria-pressed="false">Stridsvy 80°</button></nav></header>
 <figure id="stage"></figure><nav>
-<select id="tier" aria-label="Grafiknivå"><option value="base3d">BAS</option><option value="real3d" selected>3D · Lyra MAX</option><option value="max3d">MAX</option></select>
+<select id="tier" aria-label="Grafiknivå"><option value="base3d">BAS</option><option value="real3d" selected>3D · Lyra 131</option><option value="max3d">MAX · Lyra 131</option></select>
 <button id="play">Spela</button>
 <label>Vinkel <input type="range" min="-180" max="180" value="0" id="yaw"></label>
 <select id="day" aria-label="Ljus"><option value="day">Dag</option><option value="morning">Morgon</option><option value="night">Natt</option></select>
 <button id="mirror">Byt spjuthand</button></nav>
 <p id="info" role="status">Förbereder hjältarna …</p></main>`
 const $=id=>document.querySelector('#trio #'+id)
-let lyraMax=false,scene,controller,board=false,t=.84,playing=false,previous=0,dirty=true,mirror=false,backend='webgpu'
+const lyraLabels={pixi:'Lyra 131 · 3D',maxi:'Lyra 131 · MAX',legacy:'Lyra 127'}
+let lyraLabel,scene,controller,board=false,t=.84,playing=false,previous=0,dirty=true,mirror=false,backend='webgpu'
 const status=s=>$('info').textContent=s
 const stop=()=>{controller?.abort();scene?.destroy();scene=null}
 async function open(){
  stop()
  const c=controller=new AbortController()
  const profile=battleProfile({...presets[$('tier').value].pixi,camera2:!board})
- lyraMax=profile.lyraMax
+ lyraLabel=lyraLabels[profile.lyraTier]??'Lyra BAS'
  status('Laddar '+$('tier').selectedOptions[0].text+' …')
  const load=()=>createScene({profile,backend,signal:c.signal,waitForAll:true,lost:()=>status('Grafiken kopplades från. Ladda om sidan.')})
  try{
@@ -58,7 +59,7 @@ function draw(){
  const sample={}
  if(scene.draw(cast,rect,sample)?.length===3){
   dirty=false
-  status(backend.toUpperCase()+(lyraMax?'   ·   Lyra MAX':'   ·   Lyra BAS')+'   ·   3 av 3 hjältar   ·   '+sample.triangles.toLocaleString('sv-SE')+' trianglar   ·   Fristående prov med stridsvyns PixiJS-renderare.')
+  status(scene.name+'   ·   '+lyraLabel+'   ·   3 av 3 hjältar   ·   '+sample.triangles.toLocaleString('sv-SE')+' trianglar   ·   Fristående prov med stridsvyns PixiJS-renderare.')
  }
 }
 function tick(now){

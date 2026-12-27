@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="sv">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Skelettbyn · GAIA 144 MAX</title>
+  <link rel="stylesheet" href="./board.css">
+</head>
+<body>
+  <main>
+    <header>
+      <div><small>ALEA CRUSADERS　/　GAIA 144</small><h1>Skelettbyn</h1></div>
+      <nav aria-label="Terrängkvalitet">
+        <button id="classic" aria-pressed="false">GAIA 140</button><button id="max" aria-pressed="true">MAX</button>
+      </nav>
+      <nav aria-label="Kameravinkel">
+        <button data-view="80">80°</button><button data-view="45" aria-pressed="true">45°</button>
+        <button data-view="29">29°</button><button data-view="street">Gatan</button>
+        <button data-view="hjulet">Vagnshjulet</button><button data-view="ivy">Ruinmuren</button>
+        <button data-view="steg">Gångprov</button><button data-view="portrait">Kamera 2</button>
+      </nav>
+    </header>
+    <section id="stage" aria-busy="true" aria-label="Vrid kartan genom att dra. Panorera med skift och dra. Zooma med mushjulet.">
+      <canvas id="picture"></canvas><svg id="grid" aria-hidden="true" hidden></svg>
+      <output id="message" aria-live="polite">Bygger byn …</output>
+    </section>
+    <form>
+      <fieldset id="steps" aria-label="Gångprov" hidden>
+        <label>Figur<select id="walker"><option value="astrid">Astrid</option><option value="lyra">Lyra</option>
+          <option value="evalin">Evalin</option><option value="guard">Skelettvakt</option></select></label>
+        <label>Passage<select id="route"><option value="backe">Krönet</option>
+          <option value="sanka">Sänkan</option><option value="sten">Stenarna</option></select></label>
+        <div>
+          <button type="button" id="play">Spela</button>
+          <input id="progress" type="range" min="0" max="100" step="0.1" value="50" aria-label="Position mellan hexarna">
+          <span id="percent">50 %</span>
+        </div>
+        <label><input id="footing" type="checkbox" checked> Markkontakt</label>
+      </fieldset>
+      <label>Tid<select id="day">
+        <option value="dawn">Gryning</option><option value="morning" selected>Morgon</option>
+        <option value="afternoon">Eftermiddag</option><option value="evening">Kväll</option><option value="night">Natt</option>
+      </select></label>
+      <label id="actor" hidden>Följ<select id="focus"><option value="lyra">Lyra</option><option value="astrid">Astrid</option>
+        <option value="evalin">Evalin</option><option value="guard3">Skelettvakt</option></select></label>
+      <label><input id="party" type="checkbox"> Stridsgrupp · MAX</label>
+      <label><input id="wind" type="checkbox"> Vind</label>
+      <label><input id="flame" type="checkbox" checked> Fackelljus</label>
+      <label><input id="orb" type="checkbox" checked> Eldklot</label>
+      <label><input id="lanes" type="checkbox"> Hexar</label>
+      <div><button type="button" id="less" aria-label="Zooma ut">−</button>
+        <button type="reset">Återställ</button><button type="button" id="more" aria-label="Zooma in">+</button></div>
+    </form>
+    <footer><span id="status"></span><span>Dra för att vrida · Skift + dra för att panorera</span>
+      <span>44 öppna hexar · 28 ruinhexar · Röd kant visar spärrad passage</span></footer>
+  </main>
+  <script type="module" src="./main.js"></script>
+</body></html>

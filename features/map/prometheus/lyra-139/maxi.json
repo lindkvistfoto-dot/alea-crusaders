@@ -1,0 +1,421 @@
+{
+  "total": 11371488,
+  "fibres": 42637,
+  "parts": [
+    {
+      "id": "body",
+      "vertices": 234546,
+      "triangles": 467312,
+      "expanded": 12644124,
+      "bytes": 5615237,
+      "blocks": [
+        "f146df3665303c5e6fd4.bin",
+        "4db66356455b9b785e80.bin",
+        "eda5ae01721e1b118be5.bin",
+        "b6af8869bd1bb87592e0.bin",
+        "e77f7f165035c04d9a8d.bin",
+        "a6092244d46e169e822d.bin"
+      ],
+      "weights": [
+        "e01c1a8938c94424f51f.bin"
+      ]
+    },
+    {
+      "id": "face",
+      "vertices": 199893,
+      "triangles": 399488,
+      "expanded": 10790646,
+      "bytes": 5740167,
+      "blocks": [
+        "96a3d9ae514a42691a4c.bin",
+        "45edddf5f111e8fe73af.bin",
+        "6c89ed043b11619ba509.bin",
+        "ef7e42da07bdf9b91ab0.bin",
+        "764561cd6244d023c5fc.bin",
+        "f741f0e86386b96e8a25.bin"
+      ],
+      "weights": [
+        "74eeb4fc5f8c72d82329.bin"
+      ]
+    },
+    {
+      "id": "eyes",
+      "vertices": 47232,
+      "triangles": 92160,
+      "expanded": 2522880,
+      "bytes": 658818,
+      "blocks": [
+        "8d4dbf58a65b633f30e0.bin"
+      ],
+      "weights": [
+        "577ee091fee19e975c15.bin"
+      ]
+    },
+    {
+      "id": "glass",
+      "vertices": 11136,
+      "triangles": 21504,
+      "expanded": 592128,
+      "bytes": 141204,
+      "blocks": [
+        "47c2ca4613a9afb791d7.bin"
+      ],
+      "weights": [
+        "49c9b97bfaf99eb75db7.bin"
+      ]
+    },
+    {
+      "id": "cap",
+      "vertices": 19026,
+      "triangles": 35280,
+      "expanded": 994140,
+      "bytes": 208893,
+      "blocks": [
+        "071b7e627647edb9e11d.bin"
+      ],
+      "weights": [
+        "dc1ddb41649e9549d488.bin"
+      ]
+    },
+    {
+      "id": "hood",
+      "vertices": 514004,
+      "triangles": 997200,
+      "expanded": 27386520,
+      "bytes": 11554707,
+      "blocks": [
+        "de76bb20d15e161290fd.bin",
+        "afab927d51144e9a0d6b.bin",
+        "edb5e09d73e3133f6fc7.bin",
+        "5b61480a59ea7dc22414.bin",
+        "e7dfae8ac320619ce5ed.bin",
+        "2a1abc373c23a6dfbebf.bin",
+        "387d252c69e403a1a3f4.bin",
+        "aec5f2fc91c45813df90.bin",
+        "66cc60368cc8303d7e82.bin",
+        "240a906f28951826cf53.bin",
+        "d76ba7999abceb003bb6.bin",
+        "4b4d44d4e31564291f33.bin",
+        "f22f84b7355fce8ee718.bin"
+      ],
+      "weights": [
+        "65710f7cef7fdb815e87.bin"
+      ]
+    },
+    {
+      "id": "sjal",
+      "vertices": 121149,
+      "triangles": 238080,
+      "expanded": 6491430,
+      "bytes": 2553927,
+      "blocks": [
+        "d1fceb847bbf3239777e.bin",
+        "c53663d8664235cad0d7.bin",
+        "c950f06247fe0f972b75.bin"
+      ],
+      "weights": [
+        "426d399220584450525c.bin"
+      ]
+    },
+    {
+      "id": "cloak",
+      "vertices": 564652,
+      "triangles": 1097932,
+      "expanded": 30114744,
+      "bytes": 9271384,
+      "blocks": [
+        "d2dacc36a07692f2704e.bin",
+        "ec309da9fa5e62ff9e8a.bin",
+        "fdd078548eafd2fac459.bin",
+        "d09bdf0fdf900785acba.bin",
+        "77912105bc4db130a9a7.bin",
+        "0c7163af4ea9768dd358.bin",
+        "98c15ec3d586050a8ac7.bin",
+        "948a57805080c49e7d30.bin",
+        "1abf16755fb66fb0e9f0.bin",
+        "07ed75f1243b784f9996.bin"
+      ],
+      "weights": [
+        "53a24045a5c07cb265ef.bin"
+      ]
+    },
+    {
+      "id": "skirt",
+      "vertices": 365618,
+      "triangles": 703676,
+      "expanded": 19412652,
+      "bytes": 6352218,
+      "blocks": [
+        "f22e564a016b83e0889b.bin",
+        "55f7fa80fb6e39c8d46c.bin",
+        "03d7665db1be16e512db.bin",
+        "d45e5de8898d42f2d445.bin",
+        "f0ecc0eb84a5347ef5e5.bin",
+        "a5d2d574282c72712939.bin",
+        "efc436bb46ea57f1871b.bin"
+      ],
+      "weights": [
+        "582f036ab577bfe56c2e.bin"
+      ]
+    },
+    {
+      "id": "sleeves",
+      "vertices": 136600,
+      "triangles": 263808,
+      "expanded": 7263696,
+      "bytes": 2282984,
+      "blocks": [
+        "38dc8f628e333d3aefa4.bin",
+        "f6f8a7de3cb5f65788b6.bin",
+        "602fac97cc70caaadf5b.bin"
+      ],
+      "weights": [
+        "aeed96a86e8c2641aff1.bin"
+      ]
+    },
+    {
+      "id": "belt",
+      "vertices": 96510,
+      "triangles": 169330,
+      "expanded": 4927260,
+      "bytes": 1730099,
+      "blocks": [
+        "5fef08ad3bc3f0195c58.bin",
+        "8b8faaf98deea2cd9967.bin"
+      ],
+      "weights": [
+        "de4fac92cee272951d6b.bin"
+      ]
+    },
+    {
+      "id": "boots",
+      "vertices": 135228,
+      "triangles": 258644,
+      "expanded": 7160568,
+      "bytes": 2319485,
+      "blocks": [
+        "1a6e56efa827fccd3f30.bin",
+        "1503a28ae10faf8e7909.bin",
+        "434f00e098980af09c0f.bin"
+      ],
+      "weights": [
+        "6cc52bf3b4430f75f7ad.bin"
+      ]
+    },
+    {
+      "id": "lace",
+      "vertices": 170860,
+      "triangles": 329956,
+      "expanded": 9085272,
+      "bytes": 2924567,
+      "blocks": [
+        "ab66c0deaf33f2446825.bin",
+        "d679657bf26d814b6437.bin",
+        "2d47de9dea6b0c8ce4d6.bin",
+        "d26e901aa22db430c2ea.bin"
+      ],
+      "weights": [
+        "d54a0d372402dc9e52d1.bin"
+      ]
+    },
+    {
+      "id": "hair",
+      "vertices": 210018,
+      "triangles": 408880,
+      "expanded": 5471624,
+      "bytes": 2109860,
+      "strands": 5578,
+      "blocks": [
+        "d7707f22f43432d2480d.bin",
+        "6f83cebcf900f0a2bbc4.bin",
+        "a457fe10fcd0921d027d.bin"
+      ]
+    },
+    {
+      "id": "hair",
+      "vertices": 210004,
+      "triangles": 412522,
+      "expanded": 5467590,
+      "bytes": 2212740,
+      "strands": 3743,
+      "blocks": [
+        "f6b0bcb81c2125d8fc65.bin",
+        "c26c3d8710b0f582b07f.bin",
+        "2abeb0d24b9e9b12ec8f.bin"
+      ]
+    },
+    {
+      "id": "hair",
+      "vertices": 210090,
+      "triangles": 415086,
+      "expanded": 5467434,
+      "bytes": 1955930,
+      "strands": 2547,
+      "blocks": [
+        "1639a284d304cc2d7d69.bin",
+        "599051b8f81c301d8948.bin",
+        "a6a8ebf5bd4f46cfce14.bin"
+      ]
+    },
+    {
+      "id": "hair",
+      "vertices": 210112,
+      "triangles": 417088,
+      "expanded": 5466048,
+      "bytes": 1788729,
+      "strands": 1568,
+      "blocks": [
+        "11eb273606fd5875bf1b.bin",
+        "606b9963cde102e04cd7.bin"
+      ]
+    },
+    {
+      "id": "hair",
+      "vertices": 210112,
+      "triangles": 417088,
+      "expanded": 5466048,
+      "bytes": 1742354,
+      "strands": 1568,
+      "blocks": [
+        "d7425fdb45c3312b8ad0.bin",
+        "1488370eca911e9dc99d.bin"
+      ]
+    },
+    {
+      "id": "hair",
+      "vertices": 210112,
+      "triangles": 417088,
+      "expanded": 5466048,
+      "bytes": 1750088,
+      "strands": 1568,
+      "blocks": [
+        "8ef01613e8da7d0c77cf.bin",
+        "377ad474dcd6efbe60b3.bin"
+      ]
+    },
+    {
+      "id": "hair",
+      "vertices": 210112,
+      "triangles": 417088,
+      "expanded": 5466048,
+      "bytes": 1867807,
+      "strands": 1568,
+      "blocks": [
+        "805327787f45f6beda92.bin",
+        "122d52d11ccfd3a51cca.bin"
+      ]
+    },
+    {
+      "id": "hair",
+      "vertices": 210112,
+      "triangles": 417088,
+      "expanded": 5466048,
+      "bytes": 1795916,
+      "strands": 1568,
+      "blocks": [
+        "ccf55b7f2341566141df.bin",
+        "590dce5b9aa7166a21e9.bin"
+      ]
+    },
+    {
+      "id": "hair",
+      "vertices": 210112,
+      "triangles": 417088,
+      "expanded": 5466048,
+      "bytes": 1742553,
+      "strands": 1568,
+      "blocks": [
+        "49491f4abb3b23b27201.bin",
+        "755fd58bdd755b5944d8.bin"
+      ]
+    },
+    {
+      "id": "hair",
+      "vertices": 210112,
+      "triangles": 417088,
+      "expanded": 5466048,
+      "bytes": 1743443,
+      "strands": 1568,
+      "blocks": [
+        "efa3334ac2d3f2b0739e.bin",
+        "243feee23233edd7536b.bin"
+      ]
+    },
+    {
+      "id": "hair",
+      "vertices": 210004,
+      "triangles": 412450,
+      "expanded": 5467662,
+      "bytes": 1977360,
+      "strands": 3779,
+      "blocks": [
+        "51a03d94beaa812dff11.bin",
+        "0d86b4d9198ed0356509.bin",
+        "8a8660ecb3f9ebeb19f6.bin"
+      ]
+    },
+    {
+      "id": "hair",
+      "vertices": 210012,
+      "triangles": 409760,
+      "expanded": 5470576,
+      "bytes": 1999758,
+      "strands": 5132,
+      "blocks": [
+        "ef5d92974e5a09b1cc78.bin",
+        "1025da728099fc5cb1c8.bin",
+        "a37498ccdb94da8b1ef0.bin"
+      ]
+    },
+    {
+      "id": "hair",
+      "vertices": 210006,
+      "triangles": 412234,
+      "expanded": 5467934,
+      "bytes": 2277565,
+      "strands": 3889,
+      "blocks": [
+        "f424c06b58517e7cddbe.bin",
+        "fba4c2ba0c8a59f34715.bin",
+        "b4032cc55831a62f7687.bin"
+      ]
+    },
+    {
+      "id": "hair",
+      "vertices": 210006,
+      "triangles": 412978,
+      "expanded": 5467190,
+      "bytes": 2341234,
+      "strands": 3517,
+      "blocks": [
+        "1c14baef42e692f333f2.bin",
+        "f9db2c54d967ce173daa.bin",
+        "92a73308287742e13668.bin"
+      ]
+    },
+    {
+      "id": "hair",
+      "vertices": 210024,
+      "triangles": 414214,
+      "expanded": 5466458,
+      "bytes": 2456544,
+      "strands": 2917,
+      "blocks": [
+        "e90fa4856d8f248de87f.bin",
+        "a8547e6da76488ad5964.bin",
+        "b6ef69bbd0569a277f05.bin"
+      ]
+    },
+    {
+      "id": "hair",
+      "vertices": 40248,
+      "triangles": 79378,
+      "expanded": 1047566,
+      "bytes": 514361,
+      "strands": 559,
+      "blocks": [
+        "de0c84050248b3c42f5a.bin"
+      ]
+    }
+  ]
+}

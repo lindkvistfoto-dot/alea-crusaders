@@ -551,7 +551,7 @@ export async function enterEmbeddedEncounter(){
       row.parameters?.shape==='stenvagg'&&combatAreaActive(row));
     const grid=sections.length?combatRuntimeGeometry():undefined;
     if(!context.separateBattle)return context.sharedRoom?.(sections,grid);
-    return separateRoom({map:context.map,gm:context.gm,separate:true,sections,grid,
+    return separateRoom({map:context.map,gaia:context.gaia,gm:context.gm,separate:true,sections,grid,
       config:separateLighting?.roomConfig?.(),lamps:separateLighting?.roomLights?.(),openings:window.aleaOpenSpell?.roomOpenings?.()});
   }
   let arrivals=trackArrivals();

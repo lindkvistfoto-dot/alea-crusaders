@@ -191,6 +191,7 @@ export function secondStage(stage){
   // token is sent to the worker, never map coordinates or a signed URL.
   draw.prepare=rect=>{
     if(!closed&&rect.backdrop&&theme!==rect.backdrop.theme)change(rect.backdrop.theme);
+    return !worker;
   };
   return draw;
 }

@@ -14,7 +14,7 @@ export function bodyPolygon(cam,item){
   const [height,width]=shape;
   const points=[];
   for(const [t,w] of [[.06,-.6],[.7,-1],[.85,-.54],[1,-.38],[1,.38],[.85,.54],[.7,1],[.06,.6]]){
-    const y=(item.lift||0)+t*size*height;
+    const y=(item.lift||0)+(item.terrainY||0)+t*size*height;
     const d=cam.ortho?1:cam.D+(cam.mid-y)*cam.s-v*cam.c;
     if(d<=.12)return '';
     const scale=cam.ortho?cam.k:cam.F/d;
@@ -87,7 +87,7 @@ export function bodyPicking(){
         visual.before(shape);shapes.set(token,shape);
         entry.children=token.childElementCount;
       }
-      const key=[item.x,item.y,item.dx,item.dy,item.lift,item.model,item.scale,item.moving,item.target,item.kind].join('|');
+      const key=[item.x,item.y,item.dx,item.dy,item.lift,item.terrainY,item.model,item.scale,item.moving,item.target,item.kind].join('|');
       if(!changed&&shape.poseKey===key)continue;
       shape.poseKey=key;
       shape.setAttribute('points',bodyPolygon(cam,item));

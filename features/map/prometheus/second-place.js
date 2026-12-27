@@ -50,7 +50,8 @@ function windowFor(source,{cx,cy,r}){
     x:(door.a[0]+door.b[0])/2,y:(door.a[1]+door.b[1])/2,door
   })),2).map(p=>p.door);
   const props=nearest(source.props||[],5);
-  const room=walls.length||doors.length||props.length?{walls,doors,props}:undefined;
+  const room=walls.length||doors.length||props.length||source.village?{walls,doors,props}:undefined;
+  if(source.village)room.village={...source.village,floor:true};
   const lamps=nearest(source.lamps||[],3);
   const next={x,y,r,room,lamps};
   windows.set(source,next);

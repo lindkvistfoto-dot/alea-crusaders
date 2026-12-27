@@ -1,6 +1,6 @@
 import {skinRenderer} from './skin-renderer.js';
 import {binary,unpack} from './magic-data.js';
-import {lyraWalk} from './lyra-walk.js';
+import {lyraWalk,lyraStance} from './lyra-walk.js';
 
 // Bystrid 33.5. Local axes in metres, three rows per joint. Each vertex
 // retains up to four influences. Sample only the palette on the CPU.
@@ -33,7 +33,7 @@ export function lyraModel(bytes){
   const packed=take(Int16Array,step*frames);
   for(let i=step;i<packed.length;i++)packed[i]+=packed[i-step];
   const palette=new Float32Array(step);
-  function sample(name,t,{gaze=0,gait,mirror=false}={}){
+  function sample(name,t,{gaze=0,gait,mirror=false,ground,preparation}={}){
     const [start,last,duration]=loops[name];
     const x=Math.min(last,Math.max(0,t/duration*last)),f=Math.min(last-1,Math.floor(x)),w=x-f;
     const a=step*(start+f);
@@ -43,6 +43,8 @@ export function lyraModel(bytes){
       gaze+=.082*gait.weight;
     }
     if(gaze>0)lookUp(palette,gaze);
+    // MA01C replaces the clip with its own stance after this sample.
+    if(ground&&!preparation)lyraStance(palette,ground);
     return palette;
   }
   return {info,attributes,faces,sample};
