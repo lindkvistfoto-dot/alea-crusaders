@@ -213,8 +213,14 @@ export function sceneModels(view,signal,profile,renderer,sharedModel){
 
 // Pin the current cast at the common entry for the board and camera 2.
 // Standalone model loaders keep their original, single-file contract.
+// Realism and Film use the full combat skin, rig and spell anchors.
+// Keep the lighter presets and explicit adaptive overrides available.
+export function battleProfile(profile){
+  return {...profile,evalin136:true,lyraMax:profile.lyraMax??!!profile.battleLyraMax};
+}
+
 export function battleModels(view,signal,profile,renderer,sharedModel){
-  return sceneModels(view,signal,{...profile,evalin136:true},renderer,sharedModel);
+  return sceneModels(view,signal,battleProfile(profile),renderer,sharedModel);
 }
 
 export async function createScene({profile,signal,backend,lost,waitForAll=false,sharedModel}){
