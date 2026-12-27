@@ -1,10 +1,10 @@
 import './style.css'
 import {pane} from './stage.js'
-document.title='Evalin Hugger · PROTEUS 136B'
+document.title='Evalin Hugger · PROTEUS 136B.1'
 document.body.id='evalin134'
 document.body.innerHTML=`
 <main>
-<header><div><small>ALEA CRUSADERS　 /　 PROTEUS 136B</small>
+<header><div><small>ALEA CRUSADERS　 /　 PROTEUS 136B.1</small>
 <h1>Evalin Hugger <i>från Caddo</i></h1></div><output id="meter">PixiJS 3D</output></header>
 <div class="grid">
 <section id="studio">

@@ -67,3 +67,15 @@ it('samples all actions on both hands and preserves the release',()=>{
   }
  }
 })
+
+it('disables both Fresnel endpoints on Evalin feathers only, in WebGL and WebGPU',async()=>{
+ const {finish}=await import('../features/map/prometheus/pixi-surfaces.js')
+ const material=name=>finish('evalin',{name,evalin134:true,evalin136:true,evalinMax:true},true)
+ for(const name of Object.keys(max.triangles)){
+  for(const api of ['gl','gpu']){
+   const code=material(name)[api].fragment.material
+   expect(code.includes('f90=0.0;')).toBe(name.startsWith('feather'))
+   if(name.startsWith('feather'))expect(code).toContain(api==='gl'?'fresnelF0=vec3(0.0);':'fresnelF0=vec3<f32>(0.0);')
+  }
+ }
+})

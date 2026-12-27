@@ -331,7 +331,7 @@ const vane134=plumage+`
  specularNormal=normalize(normal+vec3(0.026,-0.012,0.015)*vane134);
  roughness=clamp(roughness-sheen134+vane134*0.018,0.32,0.76);
 `;
-// Matte feather vanes. Keep the copper pigment at grazing angles.
+// Diffuse vanes. Zero both Fresnel endpoints to suppress grazing reflections too.
 const vane136=`
  vec3 plumeP=p*vec3(710.0,170.0,520.0);
  float barbs=aleaGrain(plumeP+vec3(mid*1.6,fine*0.52,mid*0.74))*fineMask;
@@ -340,7 +340,8 @@ const vane136=`
  normal=normalize(normal+0.045*bump);
  specularNormal=normal;
  roughness=clamp(0.84+0.07*barbs,0.76,0.92);
- fresnelF0*=0.12;
+ fresnelF0=vec3(0.0);
+ f90=0.0;
 `;
 const bill134=keratin+`
  float line134=aleaGrain(p*vec3(490.0,95.0,830.0))*fineMask;
