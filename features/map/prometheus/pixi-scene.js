@@ -1,5 +1,6 @@
 // Loaded on demand by the DEV board. No game state, selectors or network
 // requests for campaign data belong in the renderer.
+import {actorTier} from './actor-quality.js';
 import {secondCoin} from './second-coin.js';
 import {secondStage} from './second-stage.js';
 import {mobileFrame} from './mobile-frame.js';
@@ -24,7 +25,7 @@ const pitch=80*Math.PI/180,sin=Math.sin(pitch),cos=Math.cos(pitch);
 // not create more triangles in a model. Count attachments only when shown.
 function meshTriangles(node){
   if(!node.visible)return 0;
-  let total=(node.geometry?.indices?.length||0)/3;
+  let total=node.geometry?.originalTriangles??(node.geometry?.indices?.length||0)/3;
   for(const child of node.children||[])total+=meshTriangles(child);
   return total;
 }
@@ -181,7 +182,7 @@ export function sceneModels(view,signal,profile,renderer,sharedModel){
         actor.react(p);
       }else{
         if(model==='fire')node.scale.set(p.scale,p.scale,p.scale);
-        actor.pose(p.data||p,p.marker={});
+        actor.pose(p.data||p,p.marker={},rect);
       }
       if(rect.blade&&profile.camera2&&p===items[0])followBlade(rect.cam,p,actor,rect.blade);
       p.shown=node.visible;
@@ -216,7 +217,9 @@ export function sceneModels(view,signal,profile,renderer,sharedModel){
 // Realism and Film use the full combat skin, rig and spell anchors.
 // Keep the lighter presets and explicit adaptive overrides available.
 export function battleProfile(profile){
-  return {...profile,evalin136:true,lyraMax:profile.lyraMax??!!profile.battleLyraMax};
+  const tier=actorTier('lyra',profile);
+  return {...profile,evalin136:true,lyraMax:profile.lyraMax??!!profile.battleLyraMax,
+    ...(tier?{lyraTier:tier}:{})};
 }
 
 export function battleModels(view,signal,profile,renderer,sharedModel){
@@ -227,7 +230,7 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false,
   const app=new Application();
   // An exploration renderer can live in the parent window. Construct both
   // MAX views there so Pixi recognises the typed arrays from the same realm.
-  const ownsModel=profile.astridMax&&!profile.camera2;
+  const ownsModel=!profile.camera2&&(profile.astridMax||actorTier('lyra',profile)==='pixi');
   if(ownsModel)sharedModel={};
   function openCamera(options){
     if(closed||signal.aborted)throw new DOMException('Board closed','AbortError');
@@ -280,7 +283,7 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false,
     const limit=device?.limits.maxTextureDimension2D||
       Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE),gl.getParameter(gl.MAX_RENDERBUFFER_SIZE),...gl.getParameter(gl.MAX_VIEWPORT_DIMS));
     gate=submissionGate(device,gl,failed);
-    if(device&&ownsModel&&globalThis.matchMedia?.('(pointer: coarse)')?.matches&&
+    if(device&&ownsModel&&profile.astridMax&&globalThis.matchMedia?.('(pointer: coarse)')?.matches&&
        canvas.getContext('webgpu')?.getConfiguration)guard=mobileFrame(device,canvas);
     function draw(items,rect,sample){
       if(!gate.canDraw())return null;

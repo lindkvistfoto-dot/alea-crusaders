@@ -29,7 +29,7 @@ export function preparation(node,rig,profile,signal,actorSkin){
     root.addChild(model.node);
     figure=model;
   }
-  function update(frame,rows,marker){
+  function update(frame,rows,marker,hands){
     const prep=frame.preparation;
     root.visible=!!prep;
     if(figure)figure.node.visible=false;
@@ -38,7 +38,7 @@ export function preparation(node,rig,profile,signal,actorSkin){
       return;
     }
     const {age,kind}=prep;
-    const {a,b}=motion(age,rows);
+    const {a,b}=hands??motion(age,rows);
     const phase=age%6/6,angle=phase*Math.PI*2;
     const opened=smooth(3.05,7.88,Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2])/dm);
     const reach=smooth(2.2,7.4,(b[0]-a[0])/dm);
@@ -54,7 +54,7 @@ export function preparation(node,rig,profile,signal,actorSkin){
     lamp.intensity=.47*strength;
     Object.assign(motes.material.data,{phase,strength,width:spell===2?.073+.107*reach:.096});
     const d=fire.material.data;
-    Object.assign(d,{phase,opened,reach,appear,rise,spell,energy:strength*11.4/layers,
+    Object.assign(d,{phase,opened,reach,appear,rise,spell,energy:strength*(hands?(spell===1?4.3:8.2):11.4)/layers,
       tilt:Math.max(-.21,Math.min(.21,(b[1]-a[1])*.045/dm)),
       extentX:spell===2?2.45+1.92*reach:2.13,extentY:spell===2?2.17:1.93,
       extentZ:spell===0?2.48:3.24});

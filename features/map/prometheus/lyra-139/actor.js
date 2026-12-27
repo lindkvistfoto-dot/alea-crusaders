@@ -1,0 +1,98 @@
+import {Mesh3D} from '@pixi/3d'
+import {assets} from './load.js'
+import {compactHairMaterial} from './hair.js'
+import {makeMaterial} from './shader.js'
+import {performer,dm,floor} from './motion.js'
+import {preparation} from '../ma01c.js'
+import {hitPulse} from '../hit-zone-pulse.js'
+import {createPreparationMotion} from '../ma01c-motion.js'
+
+// Preserve the combat skeleton for hit anchors, movement and the equipped
+// staff. The portrait uses its original dual-quaternion weights and MA01C.
+export async function createLyra({rig,profile,signal,sharedModel,upload,actorSkin,part,castingHand}){
+ const source=assets(sharedModel,signal)
+ const tier=profile.lyraTier
+ const actor=actorSkin(rig.info.n),{node}=actor
+ const textures=new Set(),mats=new Set(),materials=new Map(),meshes=[]
+ const pose40=createPreparationMotion(rig)
+ let effect,scale=1
+ function destroy(){
+  effect?.destroy()
+  actor.destroy()
+  for(const mat of mats)if(!mat.destroyed)mat.destroy()
+  for(const tex of textures)tex.destroy(true)
+ }
+ try{
+  const clip=await source.motion()
+  const motion=performer(clip)
+  textures.add(motion.texture)
+  const maps=[]
+  for(const key of ['agx','glint','outer']){
+   const tex=await source.image(key)
+   textures.add(tex);maps.push(tex)
+  }
+  await source.build(tier,(g,id,radius)=>{
+   let mat=materials.get(id)
+   if(!mat){
+    mat=makeMaterial(id,motion.texture,...maps,tier==='maxi'?'full':'weft',true,true)
+    materials.set(id,mat);mats.add(mat)
+   }
+   if(g.hairData){
+    textures.add(g.hairData.texture)
+    mat=compactHairMaterial(g,mat);mats.add(mat)
+   }
+   scale=radius
+   const mesh=new Mesh3D({geometry:g,material:mat,castShadow:id!=='glass'&&id!=='hair',receiveShadow:false})
+   mesh.label='131/'+id
+   meshes.push(mesh)
+   node.addChild(mesh)
+  })
+  // The rig packer appends the staff as one contiguous indexed range.
+  const {num,palmOrigin,staff}=rig.info
+  const start=rig.attributes[3].findIndex((bone,i)=>i%4===0&&bone===staff)/4
+  let from=num
+  while(from>0&&rig.faces[from-1]>=start)from--
+  if(start<0||from===num||from%3)throw Error('Lyra · stav saknas')
+  const rod=part(actor,rig,from,num)
+  rod.label='131/staff'
+  const hand=palmOrigin&&castingHand(node,rig.info)
+  const pulse=profile.camera2?hitPulse(meshes,false,true):null
+  await upload?.(node)
+  signal.throwIfAborted()
+  function pose(frame,marker={},rect={}){
+   const {clip,t,mirror,preparation:prep}=frame
+   const rows=rig.sample(clip,t,frame)
+   const hands=motion.pose(rows,prep,mirror)
+   if(prep){
+    pose40(prep.age,rows)
+    effect??=preparation(node,rig,profile,signal,actorSkin)
+   }
+   rod.visible=!prep
+   effect?.update(frame,rows,marker,hands)
+   actor.update(rows,mirror)
+   hand?.(rows,prep?{angle:frame.angle}:frame,marker)
+   const source=marker.preparation||marker.hand||[0,0,0]
+   const side=mirror?-1:1,cy=Math.cos(node.rotation.y),sy=Math.sin(node.rotation.y)
+   const age=prep?.age??t,phase=age%6/6,angle=phase*Math.PI*2
+   const pulse=1+.057*Math.sin(19*angle+.65)+.048*Math.sin(9*angle)+.035*Math.cos(33*angle+1)+.059*Math.sin(4*angle)
+   const k=Math.max(0,Math.min(1,(age-.09)/.38))
+   const fire=prep?(prep.kind==='wall'?34:27)*pulse*k*k*(3-2*k):clip==='fire'?12*(frame.charge||0):0
+   const {cam,timeOfDay}=rect
+   const dark=timeOfDay==='night',dusk=timeOfDay==='evening'||timeOfDay==='dawn'
+   // The studio key is relative to the face, independent of the map sun
+   // used for cast shadows. Match 131 at 24 degrees in morning light.
+   const key=(dusk?54:24)*Math.PI/180*(timeOfDay==='evening'||timeOfDay==='afternoon'?-1:1)
+   const x=(cam?.tx??0)*(cam?.c??.17365),z=(cam?.tz??1)*(cam?.c??.17365)
+   const params={angle,follow:1,radiusScale:scale,side139:side,cy,sy,
+    ex:(x*cy-z*sy)*side,ey:cam?.s??.98481,ez:x*sy+z*cy,
+    lx:source[0]*side/dm,ly:source[1]/dm+floor,lz:source[2]/dm,flame:fire,
+    sky:dark?.33:dusk?.64:1,keyGain:dark?.29:dusk?.84:1.55,
+    sideGain:dark?.11:dusk?.29:.43,rimGain:dark?.53:.82,
+    sunX:Math.sin(key)*side,sunZ:Math.cos(key),
+    exposure0:1,hairGain:1,faceGain:1,weaveGain:1,eyeGain:1}
+   for(const mat of mats)Object.assign(mat.data,params)
+  }
+  pose({clip:'idle',t:0})
+  return {node,pose,pulse,destroy,skeleton:actor.skeleton}
+ }catch(e){destroy();throw e}
+}

@@ -299,7 +299,9 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
   let retry,paused=false,pending,scene,scope,request,timer,failed=false,cue,number=0,frames=0;
   let due=0,width=0,measuredMap;
   const pressure=queuePressure(meter),guards=guardTakes();
-  const closeup=secondCamera(options=>options.profile.astridMax&&scene?.openCamera?
+  // Share decoded meshes for matching tiers. A temporary MAX close-up
+  // on a lighter board must release its heavier meshes when it closes.
+  const closeup=secondCamera(options=>!!options.profile.astridMax===!!profile?.astridMax&&scene?.openCamera?
     scene.openCamera(options):loadScene(options),meter),tactical=tacticalLens();
   let recovering=false;
   function mark(key,start){

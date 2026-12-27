@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="sv">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lyra Gråväv · PROTEUS 139E · ALEA DEV</title>
+  <style>
+    :root{color-scheme:dark;--ivory:#f6ead3;--muted:#a7baba;--gold:#e7bf80;--line:#354245}
+    *{box-sizing:border-box}
+    body{margin:0;color:var(--ivory);font:15px/1.48 system-ui,sans-serif;background:radial-gradient(ellipse at 18% 0,#15262c,transparent 58%),#0a1116;min-height:100vh}
+    main{max-width:1450px;margin:auto;padding:clamp(18px,3vw,48px)}
+    header,.actions{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+    p,h1,h2,figure,fieldset{margin:0}
+    .kicker{display:flex;align-items:center;gap:12px;color:var(--gold);font:600 12px/1.4 system-ui;letter-spacing:.18em}
+    .kicker:before{content:'';width:9px;height:9px;border:1px solid;transform:rotate(45deg);background:#d9984126}
+    h1,h2{font:normal clamp(38px,4vw,62px)/1.16 Georgia,serif}
+    h1{margin-top:7px}
+    h2{font-size:clamp(22px,2vw,28px)}
+    p,footer{color:var(--muted)}
+    fieldset{display:flex;gap:12px;align-items:end;flex-wrap:wrap;border:0;border-block:1px solid var(--line);margin-top:22px;padding:15px 0 18px;min-width:0}
+    label{display:grid;gap:5px;flex:1;font-size:13px;font-weight:600;color:#c0cfcd}
+    select,button{font:500 15px system-ui;min-height:43px;border-radius:6px;border:1px solid #495a5b;padding:8px 11px;background:#142127;color:var(--ivory);cursor:pointer}
+    button{padding-inline:22px;font-weight:650}
+    :is(select,button):focus-visible{outline:2px solid #eedcaa;outline-offset:3px}
+    :is(select,button):enabled:hover{border-color:var(--gold)}
+    :disabled{opacity:.52;cursor:default}
+    #run{background:var(--gold);color:#25190b;border-color:#efcf94}
+    #run:enabled:hover{background:#ffdfa9}
+    #save{color:var(--gold);border-color:#836f53;background:transparent}
+    .actions{min-height:57px;margin-block:4px}
+    #status{font-size:14px}
+    #status[data-state=error]{color:#ffb6a4}
+    #status[data-state=done]{color:#a7d6bc}
+    #frames{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(10px,1.5vw,24px)}
+    figure{border:1px solid var(--line);border-radius:8px;background:#111b20;overflow:hidden}
+    figure[aria-busy=true]{border-color:var(--gold)}
+    .headline{padding:10px 16px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+    .headline span{color:var(--gold);font-size:11px;letter-spacing:.12em;text-transform:uppercase}
+    .stage{aspect-ratio:4/5;display:grid;place-items:center;position:relative;background:radial-gradient(ellipse at 50% 34%,#39474c,#172329 64%,#10181f)}
+    .stage span{color:#c3cecb;letter-spacing:.05em}
+    canvas{display:block;width:100%;height:auto}
+    figcaption{font-size:14px;font-variant-numeric:tabular-nums;padding:13px 16px;color:#cad9d7;white-space:pre-line}
+    footer{margin-top:17px;font-size:13px;max-width:100ch}
+    @media(max-width:850px){#frames{grid-template-columns:repeat(3,minmax(240px,1fr));overflow-x:auto;scroll-snap-type:x proximity}figure{scroll-snap-align:start}}
+    @media(max-width:580px){#frames{grid-template-columns:repeat(3,86%)}label{min-width:min(100%,140px)}#run{flex:1}h1{font-size:38px}.kicker{font-size:10px}}
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <div>
+        <p class="kicker">ALEA DEV &nbsp; / &nbsp; PROTEUS 139E</p>
+        <h1>Lyra Gråväv</h1>
+        <p>Tre modeller i samma ljus. Posen är fryst vid 1,5 sekunder.</p>
+      </div>
+      <button id="save" disabled>Spara jämförelse som PNG</button>
+    </header>
+    <fieldset id="controls" aria-label="Inställningar för alla tre modeller">
+      <label>Kamera<select id="view">
+        <option value="map">Karta · 29°</option>
+        <option value="portrait">Närbild · 8°</option>
+      </select></label>
+      <label>Pose<select id="pose">
+        <option value="orb">Förbereder Eld</option>
+        <option value="idle">Vila</option>
+      </select></label>
+      <label>Ljus<select id="light">
+        <option value="morning">Morgon</option>
+        <option value="afternoon">Eftermiddag</option>
+        <option value="evening">Kväll</option>
+        <option value="night">Natt</option>
+      </select></label>
+      <label>Bildstorlek<select id="size">
+        <option value="480">480 × 600</option>
+        <option value="768" selected>768 × 960</option>
+        <option value="1024">1 024 × 1 280</option>
+      </select></label>
+      <label>Prov<select id="intervals">
+        <option value="0">Stillbild</option>
+        <option value="30">Mät 30 intervall</option>
+        <option value="120">Mät 120 intervall</option>
+      </select></label>
+      <button id="run">Jämför</button>
+    </fieldset>
+    <div class="actions">
+      <p id="status" role="status" data-state="ready">Välj Jämför för att rendera en modell i taget.</p>
+      <button id="stop" hidden>Avbryt</button>
+    </div>
+    <section id="frames" aria-label="Modeller i samma skala"></section>
+    <template id="card">
+      <figure>
+        <div class="headline"><h2></h2><span></span></div>
+        <div class="stage"><span>Väntar</span></div>
+        <figcaption></figcaption>
+      </figure>
+    </template>
+    <footer>
+      Alla tre använder stridsvyns MAX-inställningar för ljus och skuggor. Triangelantalet inkluderar stav eller eldeffekt.
+      Mätningen visar tid mellan ritade bilder efter uppvärmning. P95 är tiden som 95 procent av intervallen ryms inom.
+      Håll fliken synlig under provet.
+    </footer>
+  </main>
+  <script type="module" src="./compare.js"></script>
+</body>
+</html>

@@ -4,6 +4,7 @@ import {IMPACT} from './coin.js';
 import {SPEED} from './life.js';
 import {project} from './pixi-camera.js';
 import {BloomEffect,FxaaEffect,SsaoEffect,DepthOfFieldEffect} from '@pixi/3d/extras';
+import {OrthoOcclusion} from './ortho-occlusion.js';
 import {lighting,emission} from './pixi-light.js';
 import {hitCaption} from './second-hit-caption.js';
 
@@ -15,14 +16,18 @@ export function film(view,profile){
   if(!profile.shadows)return light;
   const ao=new SsaoEffect({radius:.195,maxDistance:.19,intensity:.94,power:1.28,bias:.012,
     samples:full?32:12,resolution:full?1:.5,blurStep:1.3});
+  const mapAO=!profile.camera2&&new OrthoOcclusion(full);
   // Only the Realism close-up uses the cheaper depth-of-field pass.
   const dof=(full||profile.camera2)&&new DepthOfFieldEffect({focusDistance:7.8,focusRange:1.42,
     focusFalloff:2.6,maxBlur:9,quality:full?'high':'low'});
-  view.passes=[ao,...(dof?[dof]:[]),new BloomEffect({threshold:.87,intensity:.385,radius:.69,levels:5}),
+  view.passes=[ao,...(dof?[dof]:[]),...(mapAO?[mapAO]:[]),
+    new BloomEffect({threshold:.87,intensity:.385,radius:.69,levels:5}),
     new FxaaEffect({edgeThreshold:.11,edgeSharpness:6})];
   return (now,items,rect)=>{
     const cam=rect.cam;
     ao.enabled=!!cam&&!cam.ortho;
+    // createScene also uses an orthographic camera for an unframed board.
+    if(mapAO)mapAO.enabled=!ao.enabled;
     if(dof){
       dof.enabled=!!cam?.near&&(!profile.camera2||
         !!rect.supportFocus&&(!!rect.roomBounds||items.length>rect.principals));

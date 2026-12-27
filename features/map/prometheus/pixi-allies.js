@@ -170,6 +170,11 @@ export async function createAlly(key,signal,profile={},sharedModel,upload){
   const bytes=await unpack(url,signal);
   signal?.throwIfAborted();
   const rig=key==='lyra'?lyraModel(bytes):evalinModel(bytes);
+  if(key==='lyra'&&profile.lyraMax&&['pixi','maxi'].includes(profile.lyraTier)){
+    const {createLyra}=await import('./lyra-139/actor.js');
+    signal.throwIfAborted();
+    return createLyra({rig,profile,signal,sharedModel,upload,actorSkin,part,castingHand});
+  }
   const revision=key==='evalin'&&profile.evalin136===true;
   const tier=revision?(profile.evalinMax?'max':profile.shadows?'real':'bas'):undefined;
   const max=key==='lyra'?profile.lyraMax:profile.evalinMax||revision;
