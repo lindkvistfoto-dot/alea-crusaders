@@ -1,5 +1,11 @@
 const spell=new URLSearchParams(location.search).get('spell');
-if(new URLSearchParams(location.search).get('proteus')==='135'){
+if(new URLSearchParams(location.search).get('proteus')==='136'){
+  document.querySelector('main').hidden=true;
+  import('../prometheus-136/app.js').catch(error=>{
+    console.error(error);
+    document.body.textContent='Kunde inte öppna PROTEUS 136.';
+  });
+}else if(new URLSearchParams(location.search).get('proteus')==='135'){
   document.querySelector('main').hidden=true;
   import('../prometheus-135/app.js').catch(error=>{
     console.error(error);
