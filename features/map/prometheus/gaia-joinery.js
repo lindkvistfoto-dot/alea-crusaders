@@ -64,7 +64,7 @@ export function part(){
       colors:new Float32Array(colors),uvs:new Float32Array(uvs),
       indices:positions.length/3>65535?new Uint32Array(indices):new Uint16Array(indices),
       interleave:false,quantizeNormals:false});
-    const material=new Material3D({vertexColors:true,metallic,roughness:metallic?.61:.82,extraBits:[surface]});
+    const material=new Material3D({vertexColors:true,metallic,roughness:metallic?.61:.82,extraBits:surface?[surface]:[]});
     const mesh=root.addChild(new Mesh3D({geometry,material,castShadow:true,receiveShadow:true}));
     mesh.label=label;
   }

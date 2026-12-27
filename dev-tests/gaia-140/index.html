@@ -3,20 +3,31 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Skelettbyn · GAIA 144 MAX</title>
+  <title>Skelettbyn · GAIA 146</title>
   <link rel="stylesheet" href="./board.css">
 </head>
 <body>
   <main>
     <header>
-      <div><small>ALEA CRUSADERS　/　GAIA 144</small><h1>Skelettbyn</h1></div>
-      <nav aria-label="Terrängkvalitet">
-        <button id="classic" aria-pressed="false">GAIA 140</button><button id="max" aria-pressed="true">MAX</button>
-      </nav>
+      <div><small>ALEA CRUSADERS　/　GAIA 146</small><h1>Skelettbyn</h1></div>
+      <div id="levels">
+        <label>Figurer<select id="figures" aria-label="Figurkvalitet">
+          <option value="base">Bas</option><option value="3d">3D</option><option value="max" selected>MAX</option>
+        </select></label>
+        <label>Terräng<select id="terrain">
+          <option value="auto">Följ figurer</option><option value="base">Bas</option>
+          <option value="3d">3D</option><option value="max">MAX</option><option value="140">GAIA 140</option>
+        </select></label>
+        <label>Objekt<select id="objects">
+          <option value="auto">Följ figurer</option><option value="base">Bas</option>
+          <option value="3d">3D</option><option value="max">MAX</option>
+        </select></label>
+      </div>
       <nav aria-label="Kameravinkel">
         <button data-view="80">80°</button><button data-view="45" aria-pressed="true">45°</button>
         <button data-view="29">29°</button><button data-view="street">Gatan</button>
         <button data-view="hjulet">Vagnshjulet</button><button data-view="ivy">Ruinmuren</button>
+        <button data-view="foremal">Föremål</button>
         <button data-view="steg">Gångprov</button><button data-view="portrait">Kamera 2</button>
       </nav>
     </header>
@@ -43,7 +54,7 @@
       </select></label>
       <label id="actor" hidden>Följ<select id="focus"><option value="lyra">Lyra</option><option value="astrid">Astrid</option>
         <option value="evalin">Evalin</option><option value="guard3">Skelettvakt</option></select></label>
-      <label><input id="party" type="checkbox"> Stridsgrupp · MAX</label>
+      <label><input id="party" type="checkbox"> Stridsgrupp</label>
       <label><input id="wind" type="checkbox"> Vind</label>
       <label><input id="flame" type="checkbox" checked> Fackelljus</label>
       <label><input id="orb" type="checkbox" checked> Eldklot</label>

@@ -683,6 +683,7 @@ export async function enterEmbeddedEncounter(){
            activeCombat.campaign_id!==centralCampaignId||window.ALEA_SUPABASE_CONFIG?.name!=='development')return null;
         const presented=context.presented&&!document.hidden&&context.motion!==0&&!reduced();
         return {room:architecture,roomRadius:combatRuntimeGeometry()?.size,acquireRoom:context.acquireRoom,
+          scenery:context.desktopMenu?.scenery,
           camera:context.figureCamera,yaw:context.figureYaw,pitch:context.figurePitch,filmScale:context.filmScale,timeOfDay:context.timeOfDay,focus:combatSelectedTargetId,fight:activeCombat,actors:combatants,actions:combatActions,viewer:user+'/'+Boolean(context.gm),
           get cinema(){
             return cinema.read(this,context.gm?window.aleaCombatFeedback?.current?.camera:window.aleaPlayerTurns?.camera);

@@ -109,7 +109,7 @@ export function roomDisplay(v,{menu,viewport,grid,areas,day,center,current,stage
       const target=framing(v.layer,anchors,profile,camera,v.selected,null,menu.yaw,{pitch:menu.pitch,scale:menu.filmScale,limit:scene.limit});
       if(!target){surface.clear();return schedule(160);}
       const rect=transition.frame(target,now);
-      rect.room=structure;rect.timeOfDay=day();
+      rect.room=structure;rect.scenery=menu.scenery;rect.timeOfDay=day();
       const sample=meter.sceneSample('idle',null,now,profile.fps);
       const ready=scene.draw(items,rect,sample);
       if(!ready){

@@ -6,7 +6,8 @@ const leaves=[0x273b1c,0x324924,0x425828,0x445731,0x285039,0x405e39,0x536932].ma
 const young=[0x637c3f,0x718639,0x7d913e,0x627b31,0x648345,0x8c843a].map(linear);
 const stem=linear(0x584728),rib=linear(0x94a768);
 
-export function ivy({at,courses,leaf,rand,dense=false}){
+export function ivy({at,courses,leaf,rand,dense=false,tier='max'}){
+  const full=tier==='max',simple=tier==='base';
   const n=courses.length,{left,right}=courses[0];
   const pick=list=>list[Math.floor(rand()*list.length)];
   // The longest strands cling close to the joints. Wind and gravity pull
@@ -21,7 +22,8 @@ export function ivy({at,courses,leaf,rand,dense=false}){
     const length=Math.min(origin-.07,span),twist=rand()*6.28;
     if(length<.1)return;
     const swing=(rand()-.5)*Math.min(.55,right-left)+fan;
-    const count=Math.ceil(length/(dense?.037:.049));
+    const spacing=full?(dense?.037:.049):simple?.095:.059;
+    const count=Math.ceil(length/spacing);
     const clamp=u=>Math.max(left+.017,Math.min(right-.017,u));
     const stemX=t=>clamp(start+swing*(1-(1-t)**(1.7+.91*Math.cos(twist)))+Math.min(1,t*5)*
       (.074*Math.sin(t*6+twist)+.028*Math.sin(t*16+twist)));
@@ -58,6 +60,21 @@ export function ivy({at,courses,leaf,rand,dense=false}){
       leaf.face([section[0],section[2],hip],stem,.9);
       const fresh=t>.76||rand()<.13,tint=pick(fresh?young:leaves);
       const gain=.62+rand()*.52+depth*2.9,lobe=rand()*(fresh?.6:1),width=.73+.43*rand();
+      if(!full){
+        // A folded blade with fewer points keeps both faces legible from
+        // a low camera, without the separate rib and seven edge segments.
+        for(const side of [-1,1]){
+          const margin=surface(side*width*.43,.29,-.04,.84);
+          const face=(a,b,c)=>leaf.face(side===sign?[a,b,c]:[a,c,b],tint,gain);
+          face(root,hip,margin);
+          if(simple)face(margin,hip,tip);
+          else{
+            face(margin,hip,knee);
+            face(margin,knee,tip);
+          }
+        }
+        continue;
+      }
       for(const side of [-1,1]){
         // Vary the shallow sinuses independently. Young, less divided
         // leaves approach a heart shape with a short tapered point.
@@ -94,7 +111,8 @@ export function ivy({at,courses,leaf,rand,dense=false}){
       const base=.23+rand()*.54,span=1.2+rand()*.86;
       const row=n-1-Math.floor(rand()*n*.22);
       const wind=.16*Math.sin(base*25+sign*3);
-      for(let j=-2;j<=2;j++){
+      const forks=simple?1:2;
+      for(let j=-forks;j<=forks;j++){
         const k=Math.abs(j-wind*4);
         const r=Math.max(1,row-Math.floor(k*rand()*1.58));
         strand(r,sign,span*(1-.21*k)*(.61+.64*rand()),base+j*.09,

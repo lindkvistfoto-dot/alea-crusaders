@@ -1,5 +1,6 @@
 import {setHexLevel} from '../hex-presentation.js';
 import {presets,validMode} from './quality.js';
+import {validSceneryTier} from './scenery-quality.js';
 import {cameras,cameraMode} from './pixi-camera.js';
 import {measurementButton} from './measurement-ui.js';
 
@@ -21,6 +22,7 @@ export function dockFigures(group,home,body){
 
 // Keep a usable in-memory setting even with browser storage disabled.
 const key='alea.dev.prometheus.quality.v1';
+const sceneryKey='alea.dev.prometheus.scenery.v1';
 export function figureSettings(toolbar,apply,getEngine){
   const group=document.createElement('div');
   group.className='prometheus-controls';
@@ -39,6 +41,37 @@ export function figureSettings(toolbar,apply,getEngine){
   for(const [id,p] of Object.entries(presets))select.add(new Option(p.label,id));
   select.value=mode;
   label.append('Figurer ',select);
+  let savedScenery;
+  try{savedScenery=JSON.parse(window.localStorage.getItem(sceneryKey));}catch{}
+  let scenery=Object.freeze({
+    terrain:validSceneryTier(savedScenery?.terrain),
+    objects:validSceneryTier(savedScenery?.objects)
+  });
+  const detail=document.createElement('span');
+  detail.className='prometheus-scenery';
+  for(const [field,id,name,subject] of [
+    ['terrain','prometheusTerrain','Terräng','Mark och växtlighet'],
+    ['objects','prometheusObjects','Objekt','Ruiner, dörrar och inredning']
+  ]){
+    const row=document.createElement('label'),choice=document.createElement('select');
+    choice.id=id;
+    choice.title=subject+'. Följ figurer anpassar nivån i varje vy. Ett eget val gäller både kartan och Kamera 2.';
+    for(const [value,title] of [['auto','Följ figurer'],['base','Bas'],['3d','3D'],['max','MAX']])
+      choice.add(new Option(title,value));
+    choice.value=scenery[field];
+    choice.addEventListener('change',()=>{
+      const value=validSceneryTier(choice.value);
+      if(value===scenery[field])return;
+      endMeasurement();
+      scenery=Object.freeze({...scenery,[field]:value});
+      try{window.localStorage.setItem(sceneryKey,JSON.stringify(scenery));}catch{}
+      const engine=getEngine?.();
+      if(engine?.redraw)engine.redraw();
+      else apply(mode);
+    });
+    row.append(name+' ',choice);
+    detail.append(row);
+  }
   status.setAttribute('role','status');
   status.hidden=true;
   const camera=document.createElement('select');
@@ -121,6 +154,7 @@ export function figureSettings(toolbar,apply,getEngine){
   });
   resolution.addEventListener('change',resize);
   function updateOrbit(){
+    detail.hidden=camera.hidden||unavailable;
     orbit.style.display=enabled()?'inline-flex':'none';
     whole.hidden=!fit||camera.hidden||unavailable;
     resolution.hidden=presets[mode].pixi?.shadows!=='ultra'||unavailable;
@@ -156,7 +190,7 @@ export function figureSettings(toolbar,apply,getEngine){
     getEngine?.()?.redraw?.();
   });
   group.style.flexWrap='wrap';
-  group.append(label,camera,whole,orbit,resolution,multiplier,status);
+  group.append(label,detail,camera,whole,orbit,resolution,multiplier,status);
   function fallback(reason){
     unavailable=!!reason&&reason!=='webgl'&&reason!=='webgl-slow';
     updateOrbit();
@@ -217,6 +251,7 @@ export function figureSettings(toolbar,apply,getEngine){
     updateOrbit();
   }
   return {get explicit(){return explicit;},get mode(){return mode;},get camera(){return camera.value;},
+    get scenery(){return scenery;},
     canOrbit:enabled,
     north:()=>spin(0),
     home(){if(!fit)return false;whole.click();return true;},

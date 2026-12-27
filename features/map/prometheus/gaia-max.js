@@ -13,18 +13,18 @@ function combine(target,child){
 
 // Local wall coordinates keep the ivy, roots and scrub on the same side
 // of the cutaway. Never put a wall or a tall bush on an open cell.
-export function maxSection(cell,floor=true){
+export function maxSection(cell,floor=true,terrain='max',objects='max'){
   if(cell.kind==='open')return;
   // The painted exploration map has no raised soil to support the roots.
-  if(!floor)return maxRuins(cell);
-  const wall=combine(maxRuins(cell),growth(cell,soilHeight,roadDistance,isPaved));
-  const debris=wreckage(cell,soilHeight);
+  if(!floor)return maxRuins(cell,objects);
+  const wall=combine(maxRuins(cell,objects),growth(cell,soilHeight,roadDistance,isPaved,terrain));
+  const debris=wreckage(cell,soilHeight,objects);
   return debris?combine(wall,debris):wall;
 }
 
-export function maxSurface(cells,sections){
-  const floor=maxGround(cells);
-  const verge=openGrowth(cells,soilHeight,roadDistance,isPaved);
+export function maxSurface(cells,sections,terrain='max'){
+  const floor=maxGround(cells,terrain);
+  const verge=openGrowth(cells,soilHeight,roadDistance,isPaved,terrain);
   contactShade(floor,sections,verge);
   return combine(floor,verge);
 }
@@ -32,20 +32,23 @@ export function maxSurface(cells,sections){
 // Keep the shaded vertex arrays on the same board-scoped model as the
 // actors. Each camera uploads and destroys its own Pixi resources. Store
 // no renderers, transforms, lights, visibility state or material instances.
-export function sharedTerrain(model,key,build){
+export function sharedTerrain(model,key,build,variant='max'){
   if(!model)return build();
   const cache=model.gaia??=new WeakMap();
   const saved=cache.get(key);
-  if(!saved){
+  // The secondary lens can use a different preset. Do not retain nine
+  // full village meshes after a user tries every combination.
+  if(saved?.variant!==variant){
     const root=build();
-    cache.set(key,root.children.map(({geometry:g,label,material:m})=>({
+    const meshes=root.children.map(({geometry:g,label,material:m})=>({
       label,uvs:g.uvs,positions:g.positions,normals:g.normals,indices:g.indices,colors:g.attributes.aColor.buffer.data,
       roughness:m.roughness,metallic:m.metallic,extraBits:m.extraBits,culling:m.state.culling,phase:m.data.ruinPhase
-    })));
+    }));
+    cache.set(key,{variant,meshes});
     return root;
   }
   const root=new Container3D();
-  for(const {label,uvs,positions,normals,indices,colors,roughness,metallic,extraBits,culling,phase} of saved){
+  for(const {label,uvs,positions,normals,indices,colors,roughness,metallic,extraBits,culling,phase} of saved.meshes){
     const geometry=new Geometry3D({uvs,positions,normals,indices,colors,interleave:false,quantizeNormals:false});
     const material=new Material3D({roughness,metallic,vertexColors:true,extraBits});
     material.state.culling=culling;
