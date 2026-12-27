@@ -5,6 +5,7 @@ import {SPEED} from './life.js';
 import {project} from './pixi-camera.js';
 import {BloomEffect,FxaaEffect,SsaoEffect,DepthOfFieldEffect} from '@pixi/3d/extras';
 import {OrthoOcclusion} from './ortho-occlusion.js';
+import {HdrGuard,mobileHDR} from './hdr-guard.js';
 import {lighting,emission} from './pixi-light.js';
 import {hitCaption} from './second-hit-caption.js';
 
@@ -21,6 +22,7 @@ export function film(view,profile){
   const dof=(full||profile.camera2)&&new DepthOfFieldEffect({focusDistance:7.8,focusRange:1.42,
     focusFalloff:2.6,maxBlur:9,quality:full?'high':'low'});
   view.passes=[ao,...(dof?[dof]:[]),...(mapAO?[mapAO]:[]),
+    ...((profile.hdrGuard??mobileHDR())?[new HdrGuard()]:[]),
     new BloomEffect({threshold:.87,intensity:.385,radius:.69,levels:5}),
     new FxaaEffect({edgeThreshold:.11,edgeSharpness:6})];
   return (now,items,rect)=>{

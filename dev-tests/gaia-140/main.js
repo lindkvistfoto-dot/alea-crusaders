@@ -1,4 +1,5 @@
 import {createScene} from '../../features/map/prometheus/pixi-scene.js';
+import {mobileHDR} from '../../features/map/prometheus/hdr-guard.js';
 import {unproject} from '../../features/map/prometheus/pixi-camera.js';
 import {readback} from '../lyra-139/readback.js';
 import {shot,settings,paintLanes} from './trial.js';
@@ -13,9 +14,13 @@ const detail={
   ivy:{yaw:-.89,zoom:4.18,dx:2.48,dz:2.42}
 };
 const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+// Trial-only comparisons. Never persist overrides to the player's graphics settings.
+const query=new URLSearchParams(location.search),first=query.get('vy');
+const hdrGuard=query.get('hdr')==='1'||(query.get('hdr')!=='0'&&mobileHDR());
+const backends=query.get('backend')==='webgl'?['webgl']:['webgpu','webgl'];
 $('wind').defaultChecked=!reduced.matches;
 let view='45',yaw=0,zoom=1,scene,cpu,owner,closeup,running=false,revision=0,drag;
-let dx=0,dz=0,max=true,cam,frame;
+let dx=0,dz=0,max=query.get('terrang')!=='140',cam,frame;
 let walk,elapsed=0,playing=false;
 function position(u){
   const percent=Math.round(u*100);
@@ -43,22 +48,20 @@ async function render(version){
     stop();
     closeup=portrait;
     const controller=owner=new AbortController();
-    const options={signal:controller.signal,profile:settings(portrait),waitForAll:true,
+    const options={signal:controller.signal,profile:{...settings(portrait),hdrGuard},waitForAll:true,
       lost:()=>controller.abort(Error('Grafikanslutningen bröts. Välj en annan vy.'))};
-    try{scene=await createScene({...options,backend:'webgpu'});}
-    catch{
+    for(const backend of backends){
+      try{scene=await createScene({...options,backend});break;}
+      catch{controller.signal.throwIfAborted();}
+    }
+    if(!scene){
+      const {softwareVillage}=await import('./cpu.js');
       controller.signal.throwIfAborted();
-      try{scene=await createScene({...options,backend:'webgl'});}
-      catch{
-        controller.signal.throwIfAborted();
-        const {softwareVillage}=await import('./cpu.js');
-        controller.signal.throwIfAborted();
-        cpu=softwareVillage(max);
-        if(view==='portrait'||walk){view='45';walk=undefined;}
-        portrait=false;
-        $('party').checked=false;
-        controls();
-      }
+      cpu=softwareVillage(max);
+      if(view==='portrait'||walk){view='45';walk=undefined;}
+      portrait=false;
+      $('party').checked=false;
+      controls();
     }
   }
   if(version!==revision)return;
@@ -129,6 +132,7 @@ async function render(version){
   }
   paintLanes(grid,rect.cam);
   $('status').textContent=[scene.name,rect.w+' × '+rect.h,terrain,
+    ...(hdrGuard?['HDR-skydd']:[]),
     ...(walk?[scene.software?'Dra reglaget för att stega':'Gångprov · halv fart']:[]),
     ...(sample.triangles?[sample.triangles.toLocaleString('sv-SE')+' figurtrianglar']:[])].join('　·　');
 }
@@ -238,7 +242,6 @@ document.querySelector('form').onchange=e=>{
   else change();
 };
 document.querySelector('form').onreset=()=>requestAnimationFrame(()=>{terrain(true);choose('45');});
-const query=new URLSearchParams(location.search),first=query.get('vy');
 if(first==='steg'){
   for(const [key,id] of [['figur','walker'],['bana','route']]){
     if([...$(id).options].some(o=>o.value===query.get(key)))$(id).value=query.get(key);
