@@ -71,7 +71,7 @@ export async function createLyra({rig,profile,signal,sharedModel,upload,actorSki
   function pose(frame,marker={},rect={}){
    const {clip,t,mirror,preparation:prep}=frame
    const rows=rig.sample(clip,t,frame)
-   const hands=motion.pose(rows,prep,mirror)
+   const hands=motion.pose(rows,prep,mirror,frame.ground)
    if(prep){
     pose40(prep.age,rows)
     effect??=preparation(node,rig,profile,signal,actorSkin)

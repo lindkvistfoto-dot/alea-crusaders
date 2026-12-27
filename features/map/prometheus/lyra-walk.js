@@ -1,4 +1,5 @@
 import {combatStep} from './combat-walk.js';
+import {support,bend} from './lyra-stance.js';
 
 // Lyra 40 stores final skinning matrices in metres, with -Y forward and Z
 // up. Rotate a group in the sampled pose so its fingers and props follow.
@@ -13,6 +14,35 @@ function hinge(m,first,last,y,z,angle,dx=0,dy=0,dz=0){
     }
     m[i+3]+=dx;m[i+7]+=dy;m[i+11]+=dz;
   }
+}
+
+// Probe the actual combat pose after every clip, including a staff thrust.
+// The studio boots and the field boots use the same floor at bind Z = 0.
+export function lyraStance(m,ground){
+  function side(x,upper,lower,foot){
+    function point(j,y,z){
+      const at=k=>m[k]*x+m[k+1]*y+m[k+2]*z+m[k+3],i=j*12;
+      return [at(i),at(i+8),-at(i+4)];
+    }
+    return support(ground,point(upper,0,.92),point(lower,-.09,.49),point(foot,0,.12));
+  }
+  const left=side(.126,139,141,3),right=side(-.126,140,158,0);
+  if(!left.rise&&!right.rise)return 0;
+  // Lower the pelvis once if either leg would overextend. Keep every
+  // upper-body anchor, including the staff and the casting hand, together.
+  const drop=Math.min(left.drop,right.drop);
+  if(drop)for(let j=6;j<160;j++){
+    if(j<139||j>141&&j!==158)m[12*j+11]+=drop;
+  }
+  function move(j,[angle,y,z]){hinge(m,j,j,0,0,angle,0,-z,y);}
+  function apply(leg,upper,lower,foot){
+    const pose=bend(leg,drop);
+    move(upper,pose.upper);
+    move(lower,pose.lower);move(foot+2,pose.lower);
+    move(foot,pose.boot);move(foot+1,pose.boot);
+  }
+  apply(left,139,141,3);apply(right,140,158,0);
+  return drop;
 }
 
 // Idle joint centres (Y,Z): hip (0,.92), knee (-.09,.49), ankle (0,.12).

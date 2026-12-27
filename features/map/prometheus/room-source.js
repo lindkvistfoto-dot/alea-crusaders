@@ -1,3 +1,4 @@
+import {bystridVillage} from './gaia-layout.js';
 import {areaPoints,onSegment,validPolygon,polygonsOverlap} from '../polygon-edit-geometry.js';
 import {doorAngle,doorEnds,doorStyle} from '../door-geometry.js';
 import {contains,segments} from '../kartakademin-geometry.js';
@@ -154,6 +155,8 @@ function build(source,rows){
   const mask=access(map,areas,!gm&&!separate);
   if(!mask)return room;
   origins.set(room,mask.inside);
+  const village=bystridVillage(source,mask);
+  if(village)room.village=village;
   if(source.lamps?.length)room.lamps=source.lamps.filter(l=>mask.inside([l.x,l.y]));
   const cuts=objectsFor(room,mask,source,rows);
   // Only painted wall faces are architecture. The player's academy RPC
@@ -184,7 +187,8 @@ export function createRoomSource(){
     const authorized=gm||objects?.player===true;
     const rows=list(separate?openings:authorized?objects?.rows:null);
     const surfaces=list(gm?config?.geometry:config?.visibleFaces);
-    const keys=[gm,separate,source.lamps,map.id,map.width,map.height,map.pixels_per_meter,config,
+    const keys=[gm,separate,source.battle,config?.freeSight,source.gaia?.width,source.gaia?.height,map.fully_revealed,map.player_visible,
+      source.lamps,map.id,map.width,map.height,map.pixels_per_meter,config,
       config?.pixelsPerMeter,objects?.definition,rows.length,surfaces.length];
     for(const shape of surfaces)keys.push(shape,shape?.map_id,allowed(shape));
     if(!gm&&!separate)for(const a of list(areas))keys.push(a?.map_id,a?.shape_data,a?.status,allowed(a));

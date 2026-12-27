@@ -67,4 +67,4 @@ export function roomStage(open=create){
 // frame. Respect saved and manual choices on every device.
 export const autoRoom=(scene,menu)=>!scene.software||menu.explicit!==false;
 
-export const hasRoom=room=>!!(room?.walls?.length||room?.doors?.length||room?.props?.length);
+export const hasRoom=room=>!!(room?.village?.cells?.length||room?.walls?.length||room?.doors?.length||room?.props?.length);

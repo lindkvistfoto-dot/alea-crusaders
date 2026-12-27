@@ -2,7 +2,7 @@
 import {Container3D, FlatMaterial, Geometry3D, Material3D, Mesh3D, Skeleton} from '@pixi/3d';
 import {hitBit,cameraHitBit,hitMask,hitPulse} from './hit-zone-pulse.js';
 import {turn} from './rig-turn.js';
-import {walkAstrid} from './humanoid-walk.js';
+import {standAstrid,walkAstrid,settle} from './humanoid-walk.js';
 import {finish} from './pixi-surfaces.js';
 
 const JOINTS=76, FRAMES=193, STRIDE=JOINTS*12;
@@ -225,14 +225,16 @@ export function astridRig({motion,groups},profile,expression){
     node.destroy({children:true,geometry:true,material:true});
     skeleton.destroy();
   }
-  function react({t=0,life,kind,defense,incoming,windup,brace,kit,gait}){
+  function react({t=0,life,kind,defense,incoming,windup,brace,kit,gait,ground}){
     // Sample afresh. A skipped draw, camera change or replay cannot change
     // the pose that belongs to a particular instant.
     const frame=pose86(incoming?0:profile.camera2&&windup?windup:t,life);
     // Let idle motion fade out as the shoulders meet the ground.
     pose(incoming&&kind==='down'?frame+(1-frame)*phase(t,1.38,2.4):frame,life,incoming);
     if(gait?.weight&&!t&&!incoming&&!windup&&!brace){
-      walkAstrid(palette,gait,kit?.startsWith('left-'));
+      walkAstrid(palette,gait,kit?.startsWith('left-'),ground);
+    }else if(ground){
+      standAstrid(palette,ground,incoming&&kind==='down'?1-phase(t,1.30,1.44):1);
     }
     if(profile.camera2&&brace){
       // Present both options while awaiting the choice of parry.
@@ -241,6 +243,7 @@ export function astridRig({motion,groups},profile,expression){
       turn(palette,torso,waist,[.06,-.12,-.04],brace);
     }
     if(incoming&&t>0)defend(palette,t,kind,defense);
+    if(ground?.pitch)settle(palette,ground.pitch);
   }
   pose(1);
   const pulse=marked.length?hitPulse(marked,false,profile.camera2):null;

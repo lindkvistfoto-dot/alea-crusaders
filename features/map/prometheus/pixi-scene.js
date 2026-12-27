@@ -5,6 +5,7 @@ import {secondCoin} from './second-coin.js';
 import {secondStage} from './second-stage.js';
 import {mobileFrame} from './mobile-frame.js';
 import {roomGeometry} from './room-geometry.js';
+import {groundPose} from './gaia-footing.js';
 import {hasRoom} from './room-stage.js';
 import {Application,RendererType} from 'pixi.js';
 import {View3D} from '@pixi/3d';
@@ -120,7 +121,7 @@ export function sceneModels(view,signal,profile,renderer,sharedModel){
     }
     available.set(model,slot);
   }
-  function update(items,rect,sample){
+  function update(items,rect,sample,surface){
     if(closed||signal.aborted)return [];
     // Mark retained models in place. Never allocate a second map and one
     // key/value array per actor on every frame of a stable board.
@@ -173,16 +174,21 @@ export function sceneModels(view,signal,profile,renderer,sharedModel){
         }
       }
       node.visible=(!rect.cam?.face||rect.cam.focus===id)&&!(p.target&&p.kind==='down'&&p.t>=IMPACT);
-      node.position.set((p.x+(p.dx||0)-rect.cx)/rect.r,p.lift||0,(p.y+(p.dy||0)-rect.cy)/rect.r/(rect.cam?1:sin));
+      const ground=groundPose(surface,p,rect.r);
+      // Copy the scalar for screen-space effects only. A lens must never
+      // inherit another lens's sampler or add an offset to ICARUS.
+      p.terrainY=ground?.y??0;
+      node.position.set((p.x+(p.dx||0)-rect.cx)/rect.r,(p.lift||0)+p.terrainY,(p.y+(p.dy||0)-rect.cy)/rect.r/(rect.cam?1:sin));
       node.rotation.y=p.angle;
       if(model==='astrid'){
         node.scale.x=p.kit.startsWith('left-')?-1:1;
         actor.detail?.(rect);
         actor.shield.visible=true;
-        actor.react(p);
+        actor.react(ground?{...p,ground}:p);
       }else{
         if(model==='fire')node.scale.set(p.scale,p.scale,p.scale);
-        actor.pose(p.data||p,p.marker={},rect);
+        const pose=p.data||p;
+        actor.pose(ground?{...pose,ground}:pose,p.marker={},rect);
       }
       if(rect.blade&&profile.camera2&&p===items[0])followBlade(rect.cam,p,actor,rect.blade);
       p.shown=node.visible;
@@ -240,7 +246,7 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false,
   function destroy(){
     if(closed)return;
     closed=true;
-    if(ownsModel){sharedModel.data=null;sharedModel.lyra=null;sharedModel.evalin=null;}
+    if(ownsModel){sharedModel.data=null;sharedModel.lyra=null;sharedModel.evalin=null;sharedModel.gaia=null;}
     try{guard?.destroy();gate?.destroy();timer?.destroy();structure?.destroy();seal?.destroy();cast?.destroy();}
     finally{
       // The map's lighting application shares Pixi's batch pool. Boolean
@@ -288,11 +294,17 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false,
     function draw(items,rect,sample){
       if(!gate.canDraw())return null;
       if(sample)Object.assign(sample,{software,camera:rect.cam?.mode||'map',triangles:0,drawn:0});
-      const ready=cast.update(items,rect,sample);
-      if(backdrop)backdrop.prepare(rect);
+      if(hasRoom(rect.room))structure??=roomGeometry(view,profile.terrainMax,sharedModel);
+      const surface=structure?.prepare(rect);
+      const ready=cast.update(items,rect,sample,surface);
+      if(profile.camera2&&rect.principals===1&&ready[0]?.terrainY&&rect.cam&&!rect.shot){
+        rect={...rect,cam:{...rect.cam,mid:rect.cam.mid+ready[0].terrainY}};
+      }
+      // A single-frame proof cannot pick up the finished skyline on the
+      // next animation tick. Live cameras still show the underpaint at once.
+      if(backdrop&&!backdrop.prepare(rect)&&rect.backdrop?.waitForSky)return [];
       if(waitForAll&&ready.length<(rect.principals??items.length))return [];
       if(!ready.length&&!hasRoom(rect.room)){guard?.reset();structure?.update({});return ready;}
-      if(hasRoom(rect.room))structure??=roomGeometry(view);
       // A passer-by behind a wall must not cut a hole in the scenery.
       structure?.update(rect,rect.principals?ready.slice(0,rect.principals):ready);
       const {w,h,width,r}=rect;

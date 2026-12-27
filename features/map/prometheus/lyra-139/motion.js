@@ -1,5 +1,6 @@
 import {BufferImageSource,Texture} from 'pixi.js'
 import {retarget} from './retarget.js'
+import {support,bend} from '../lyra-stance.js'
 
 export const dm=.096,floor=-16.49
 
@@ -7,8 +8,7 @@ export const dm=.096,floor=-16.49
 // hand transforms. During the initial lift the hands follow the blended
 // dual quaternions, while the recorded world-space points are already
 // in the loop. Apply the same normalization as the vertex shader.
-function palm(q,bone,X,mirror){
- const Y=-7.844,Z=.228
+function point(q,bone,X,mirror,Y=-7.844,Z=.228){
  const [x,y,z,w,a,b,c,d]=q.subarray(8*bone,8*bone+8)
  const gain=2/(x*x+y*y+z*z+w*w)
  const u=y*Z-z*Y+a,v=z*X-x*Z+b,r=x*Y-y*X+c
@@ -19,34 +19,70 @@ function palm(q,bone,X,mirror){
  ]
 }
 
+// MA01C replaces the combat rig during the lift. Apply the correction to
+// the blended studio pose once, before the dual quaternions are packed.
+function plant(q,ground){
+ function side(sign,first){
+  return support(ground,point(q,first,sign*.904,false,-7.248,-.211),
+    point(q,first+1,sign,false,-11.33,.75),point(q,first+3,sign*1.32,false,-15.24,0))
+ }
+ const left=side(1,47),right=side(-1,51)
+ if(!left.rise&&!right.rise)return 0
+ const drop=Math.min(left.drop,right.drop)
+ function move(bone,[angle,y,z]){
+  // Pre-multiply by a rigid rotation about local X and translate from
+  // board metres back to the studio origin. Preserve quaternion signs.
+  const i=bone*8,h=.5*Math.atan2(Math.sin(angle),Math.cos(angle)),c=Math.cos(h),s=Math.sin(h)
+  const ty=.5*y/dm+s*s*floor,tz=.5*z/dm-s*c*floor
+  for(let k=i;k<i+8;k+=4){
+   const x=q[k],a=q[k+1],b=q[k+2],w=q[k+3]
+   q[k]=c*x+s*w;q[k+1]=c*a-s*b;q[k+2]=c*b+s*a;q[k+3]=c*w-s*x
+  }
+  q[i+4]+=ty*q[i+2]-tz*q[i+1];q[i+5]+=ty*q[i+3]+tz*q[i]
+  q[i+6]+=tz*q[i+3]-ty*q[i];q[i+7]-=ty*q[i+1]+tz*q[i+2]
+ }
+ if(drop)for(let b=0;b<57;b++)if(b<47||b>54)move(b,[0,drop,0])
+ for(const [leg,b] of [[left,47],[right,51]]){
+  const {upper,lower,boot}=bend(leg,drop)
+  move(b,upper);move(b+1,lower);move(b+2,lower);move(b+3,boot)
+ }
+ return drop
+}
+
 export function performer(clip){
  const data=new Uint8Array(64*4*4)
  const source=new BufferImageSource({resource:data,width:64,height:4,format:'rgba8unorm',
   scaleMode:'nearest',autoGenerateMipmaps:false,alphaMode:'no-premultiply-alpha'})
  const texture=new Texture({source})
  const q=new Float32Array(57*8)
- function pose(rows,prep,mirror){
+ function pack(b,k,v){
+  const h=Math.round(Math.max(0,Math.min(65535,32768+v*(k<4?32766:2048))))
+  const idx=b*4+k%4+(k>=4?512:0)
+  data[idx]=h>>8;data[idx+256]=h&255
+ }
+ function pose(rows,prep,mirror,ground){
   const age=Math.max(0,prep?.age||0),frame=60+(age%6)*30
   const i=Math.floor(frame),t=frame-i
   const value=k=>clip[i*462+k]*(1-t)+clip[(i+1)*462+k]*t
   const u=Math.min(1,age/.4),mix=u*u*(3-2*u)
   if(mix!==1)retarget(rows,q)
+  const adjust=prep&&ground
   for(let b=0;b<57;b++){
    const j=8*b
    let dot=0
    if(mix>0&&mix<1)for(let k=0;k<4;k++)dot+=q[j+k]*value(j+k)
    for(let k=0;k<8;k++){
     const v=mix===0?q[j+k]:(1-mix)*q[j+k]+(dot<0?-mix:mix)*value(j+k)
-    if(mix<1)q[j+k]=v
-    const h=Math.round(Math.max(0,Math.min(65535,32768+v*(k<4?32766:2048))))
-    const idx=b*4+k%4+(k>=4?512:0)
-    data[idx]=h>>8;data[idx+256]=h&255
+    if(mix<1||adjust)q[j+k]=v
+    if(!adjust)pack(b,k,v)
    }
   }
+  const drop=adjust?plant(q,ground):0
+  if(adjust)for(let b=0;b<57;b++)for(let k=0;k<8;k++)pack(b,k,q[8*b+k])
   source.update()
   if(!prep)return
-  if(mix<1)return {a:palm(q,31,-2.7171,mirror),b:palm(q,11,2.7172,mirror)}
-  const hand=k=>[(mirror?-1:1)*dm*value(k),dm*(value(k+1)-floor),dm*value(k+2)]
+  if(mix<1)return {a:point(q,31,-2.7171,mirror),b:point(q,11,2.7172,mirror)}
+  const hand=k=>[(mirror?-1:1)*dm*value(k),dm*(value(k+1)-floor)+drop,dm*value(k+2)]
   return {a:hand(456),b:hand(459)}
  }
  return {pose,texture}

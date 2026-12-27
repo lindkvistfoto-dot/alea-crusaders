@@ -1,5 +1,6 @@
 import {Container3D,PointLight} from '@pixi/3d';
 import {createPreparationMotion} from './ma01c-motion.js';
+import {lyraStance} from './lyra-walk.js';
 import {volume,embers} from './ma01c-flame.js';
 
 const smooth=(a,b,x)=>{
@@ -39,6 +40,10 @@ export function preparation(node,rig,profile,signal,actorSkin){
     }
     const {age,kind}=prep;
     const {a,b}=hands??motion(age,rows);
+    if(frame.ground&&!hands){
+      const drop=lyraStance(rows,frame.ground);
+      a[1]+=drop;b[1]+=drop;
+    }
     const phase=age%6/6,angle=phase*Math.PI*2;
     const opened=smooth(3.05,7.88,Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2])/dm);
     const reach=smooth(2.2,7.4,(b[0]-a[0])/dm);

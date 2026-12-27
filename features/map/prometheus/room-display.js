@@ -17,7 +17,7 @@ export function roomDisplay(v,{menu,viewport,grid,areas,day,center,current,stage
   const pressure=queuePressure(meter);
   const navigation=roomNavigation(viewport,v,menu,current,center);
   const motion=matchMedia('(prefers-reduced-motion: reduce)');
-  const room=(sections,geometry)=>read({map:v.map,gm:v.gm,config:v.config,
+  const room=(sections,geometry)=>read({map:v.map,gaia:v.gaia,battle:Array.isArray(sections),gm:v.gm,config:v.config,
     areas:areas(),lamps:window.aleaKartakademin?.roomLights?.(v.map.id),objects:v.objects?.roomObjects?.(),sections,grid:geometry,active:current()});
   let lastRoom,lastRows,deferred=false,suspended=false;
   let pending,scene,frame,timer,due=0,shown=false,failed=false,closed=false,mode,session;
