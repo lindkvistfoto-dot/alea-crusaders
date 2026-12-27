@@ -56,7 +56,7 @@ export function createPlacement({viewport,resolve,begin,move,release,clear,chang
       t.started=true;
     }else move(t,at);
     if(e.type==='drop'&&current===t){
-      t.nonce=null;
+      t.nonce=null;t.released=true;
       release(t);
     }
   }
@@ -69,13 +69,13 @@ export function createPlacement({viewport,resolve,begin,move,release,clear,chang
   // still need the one-use ticket. Clicks only consume a click-armed piece.
   function placeAt(x,y,event){
     const t=current;
-    if(!t||t.saving||!Number.isFinite(x)||!Number.isFinite(y))return;
+    if(!t||t.saving||t.released||!Number.isFinite(x)||!Number.isFinite(y))return;
     const at={clientX:-1,clientY:-1,olympusMap:[x,y]};
     if(event)return accept(event,at);
     if(t.nonce)return;
     if(!t.valid()){stop();return;}
     move(t,at);
-    if(t===current)release(t);
+    if(t===current){t.released=true;release(t);}
   }
   return {arm,stop,placeAt,get current(){return current;},
     validate(){if(current&&!current.saving&&!current.valid())stop();},

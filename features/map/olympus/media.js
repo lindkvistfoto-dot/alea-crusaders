@@ -155,7 +155,9 @@ export function mountMedia(root,v,ui){
     const g=gallery(),id=items.value;
     if(!g||rooms.value!==g.room||!id)return render();
     const msg={share:'Delad med spelarna.',revoke:'Delningen är avslutad.',frame:'Visas i spelarnas ram.',full:'Helbild skickad till spelarna.'};
-    return run(()=>g.run(action,id),msg[action]);
+    const result=run(()=>g.run(action,id),msg[action]);
+    if(action==='preview')ui.showMap?.();
+    return result;
   }
   function sound(action){
     if(!current())return;

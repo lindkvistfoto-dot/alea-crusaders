@@ -31,7 +31,7 @@ export function mountControl(root,ctx){
     win.clearTimeout(timeout);timeout=win.setTimeout(()=>toast.hidden=true,5500);
   }
   const ui={
-    css,notify,current:()=>live()?v:null,refresh:()=>{if(live())sync();},
+    css,notify,showMap:ctx.returnToMap,current:()=>live()?v:null,refresh:()=>{if(live())sync();},
     select:id=>{if(live())actions.focus(id);},
     arm:(spec,event)=>live()&&!marker&&actions.arm(spec,event),
     stop:()=>{if(live()&&!placement.current?.saving)actions.stop();},

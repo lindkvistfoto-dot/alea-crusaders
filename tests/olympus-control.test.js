@@ -78,3 +78,15 @@ it('limits GM choices to campaigns they manage, leaving the admin list to the ex
   vi.stubGlobal('readPlayableAdminCampaigns',async()=>[{id:'admin'}]);
   expect(await managedCampaigns()).toEqual([{id:'admin'}]);
 });
+
+it('does not retarget a move while the map is still finding its route',()=>{
+  const move=vi.fn(),release=vi.fn();
+  const placement=createPlacement({viewport:new EventTarget(),resolve:()=>({revision:1}),
+    begin:()=>true,move,release,clear:vi.fn(),changed:vi.fn()});
+  placement.arm({instance:'1'});
+  placement.placeAt(51,76);
+  placement.placeAt(22,39);
+  expect(move).toHaveBeenCalledTimes(1);
+  expect(release).toHaveBeenCalledTimes(1);
+  placement.destroy();
+});

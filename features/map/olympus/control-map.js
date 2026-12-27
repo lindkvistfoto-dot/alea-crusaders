@@ -149,7 +149,7 @@ export function mountMap(root,{control,live},ui,selectFigure,selectObject,object
         item.classList.toggle('oc-hero',!!row.character_id||row.source_type==='character');
         item.classList.toggle('oc-hidden',row.player_visible===false);
         if(row.active||row.id===v.selected||data.selected.includes(row.id))item.classList.add('oc-chosen');
-        const url=!v.encounter&&control.portrait?.(row);
+        const url=v.encounter?fight?.portrait?.(row.id):control.portrait?.(row);
         if(url){
           const img=node(doc,'img');img.alt='';img.draggable=false;img.onerror=()=>img.remove();img.src=url;item.append(img);
         }

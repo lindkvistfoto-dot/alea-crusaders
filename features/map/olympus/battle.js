@@ -34,6 +34,11 @@ export function connectOlympusBattle(context,host,surface,focus){
     const actor=rows.find(row=>row.active);
     const turn='SR '+(activeCombat.round_number||1)+(actor?' · '+actor.name:'');
     return {rows,grid,turn,slotCamera,selected:selection.ids(),
+      portrait(id){
+        const row=manageable(id);
+        if(!row||typeof combatRowPortraitUrl!=='function')return '';
+        return combatRowPortraitUrl(row,{allowCombatIcon:false})||'';
+      },
       art(id){
         const row=manageable(id);
         if(!row)return '';

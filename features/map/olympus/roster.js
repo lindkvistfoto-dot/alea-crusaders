@@ -146,7 +146,9 @@ export function mountRoster(root,initial,ui){
   async function edit(row){
     if(!find(row)||!valid())return;
     if(v.encounter){
-      ui.notify(live()?.edit(row.id)?'Snabbredigeringen är öppen i stridsvyn.':'Avsluta pågående målval eller kartåtgärd först.');return;
+      if(live()?.edit(row.id))ui.showMap?.();
+      else ui.notify('Avsluta pågående målval eller kartåtgärd först.');
+      return;
     }
     if(!canPrepare()||!editable(row))return;
     const open=show('Redigera · '+nameOf(plan,row));

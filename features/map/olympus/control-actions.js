@@ -112,6 +112,7 @@ export function mountActions(header,strip,{control,live,returnToMap,close},ui){
   const session=button(doc,'Spelmöte',()=>{if(live()){command('session');returnToMap();}});
   header.append(rest,next,node(doc,'div',null,'oc-space'),session,
     button(doc,'Kartfönster',returnToMap,'Gå till huvudkartan'),button(doc,'×',close,'Stäng kontrollbordet'));
+  const banner=node(doc,'img',null,'oc-banner');banner.alt='';banner.draggable=false;
   const ident=node(doc,'div',null,'oc-id'),title=node(doc,'h2'),tag=node(doc,'small');
   ident.append(tag,title);
   const message=node(doc,'div',null,'oc-summary'),turn=node(doc,'b'),detail=node(doc,'div');
@@ -130,9 +131,11 @@ export function mountActions(header,strip,{control,live,returnToMap,close},ui){
     if(!live())return;
     const action=v.encounter?'pause':v.pausedEncounter?'resume':'start';
     void run(()=>command(action));
+    // The existing no-party confirmation belongs to the map document.
+    if(action==='start'&&!v.draftMode&&!v.rows.some(r=>r.character_id&&r.place_participates!==false))returnToMap();
   });
   play.className='oc-primary';
-  strip.append(ident,message,activate,finish,play);
+  strip.append(banner,ident,message,activate,finish,play);
   function update(force=false){
     if(!live())return;
     const state=dayOf(v),current=campaignActiveMapId===v.map.id;
@@ -143,7 +146,9 @@ export function mountActions(header,strip,{control,live,returnToMap,close},ui){
       !v.ready||!v.grid?'Väntar på kartan.':startReason();
     const available=maps();
     const key=JSON.stringify(available.map(m=>[m.id,m.name]));
-    const sig=JSON.stringify([key,state?.day_number,state?.time_of_day,current,locked(),v.busy,v.ready,
+    const surface=v.encounter&&v.separateBoard?.map||v.map;
+    if(surface.image_url&&banner.getAttribute('src')!==surface.image_url)banner.src=surface.image_url;
+    const sig=JSON.stringify([key,surface.id,surface.name,state?.day_number,state?.time_of_day,current,locked(),v.busy,v.ready,
       v.session,v.encounter,v.pausedEncounter,battle?.turn,hidden,rows.length,v.transitionLabel,reason,v.draftMode]);
     if(!force&&stamp===sig)return;
     stamp=sig;
@@ -159,7 +164,7 @@ export function mountActions(header,strip,{control,live,returnToMap,close},ui){
     phase.disabled=rest.disabled||!state;
     session.disabled=busy||v.busy;
     tag.textContent=current?'Aktuell karta':'Förhandsvisning · SL';
-    title.textContent=(v.encounter&&v.separateBoard?.map||v.map).name;
+    title.textContent=surface.name;
     turn.textContent=v.transitionLabel||(v.encounter?battle?.turn||'Strid':v.pausedEncounter?'Pausad strid':
       v.draftMode?'Uppställning':'Utforskning');
     detail.textContent=reason||rows.length+' på kartan · '+hidden+' dolda';
