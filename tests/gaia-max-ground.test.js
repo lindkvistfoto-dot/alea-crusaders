@@ -86,7 +86,8 @@ test('high relief meets the bedrock rim and keeps all Bystrid walking centres wi
   const g=stones.geometry;
   assert.ok(g.indices instanceof Uint32Array&&g.indices.some(i=>i>65535));
   assert.ok(g.indices.every(i=>i<g.vertexCount));
-  assert.ok(soil.geometry.positions.some((n,i)=>i%3===1&&n>.12));
+  assert.ok(soil.geometry.positions.some((n,i)=>i%3===1&&n>.19));
+  assert.ok(soil.geometry.positions.some((n,i)=>i%3===1&&n<-.08));
   for(const p of village.cells){
    if(p.kind==='open'){
     const top=Math.max(contact(soil,p),contact(stones,p));
@@ -102,6 +103,25 @@ test('high relief meets the bedrock rim and keeps all Bystrid walking centres wi
    }
   }
  }finally{dispose(terrain);}
+});
+
+test('cart ruts sit below the crown and outer beds, with interruptions in each track',()=>{
+ for(const side of [-1,1]){
+  let crown=0,rut=0,outside=0,paved=0,count=0;
+  for(let z=2;z<13;z+=.04){
+   // Find the centreline through the same distance query as the plants.
+   const x=roadDistance(0,z);
+   assert.ok(roadDistance(x,z)<.001);
+   crown+=soilHeight(x,z);
+   rut+=soilHeight(x+side*.69,z);
+   outside+=soilHeight(x+side*1.08,z);
+   if(isPaved(x+side*.69,z))paved++;
+   count++;
+  }
+  assert.ok((crown-rut)/count>.033);
+  assert.ok((outside-rut)/count>.01);
+  assert.ok(paved/count>.29&&paved/count<.89);
+ }
 });
 
 test('the curving road has worn gaps and sparser stone coverage at its shoulders',()=>{

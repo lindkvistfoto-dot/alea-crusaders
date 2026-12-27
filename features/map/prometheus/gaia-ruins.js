@@ -67,7 +67,7 @@ export function ruins(cell,decorate){
   const rand=randomStream(seed),between=(a,b)=>a+(b-a)*rand();
   const pick=list=>list[Math.floor(rand()*list.length)];
   // A separate deterministic stream lets detailing change freely without
-  // moving a joint, footing, timber or wall between quality settings.
+  // moving a joint, footing or wall between quality settings.
   const detail=typeof decorate==='function'?decorate({point,stone,h,rand:randomStream(seed^0xa91152)}):null;
   // The footprint is the intersection of six half-planes, not a circle.
   // Limit the tips of individual blades and timber splinters as well.
@@ -97,7 +97,7 @@ export function ruins(cell,decorate){
   }
 
   // Irregular chamfers and individually chipped corners in both courses.
-  function block(at,left,right,y,dy,depth,v,cap){
+  function block(at,left,right,y,dy,depth,v,cap,first,last){
     const w=right-left;
     const bevel=Math.min(w*.155,dy*.18,depth*.21)*between(.54,1);
     const cut=()=>between(.45,1.8)*bevel;
@@ -118,7 +118,7 @@ export function ruins(cell,decorate){
       side.push(at(u,yTop-bite-lip,v+z+drift+rand()*.015,between(.85,1.08)));
       crown.push(at(u+a*bite*.56,yTop-lip,v+z+drift+b*bite*.71,between(.84,1.14)));
     }
-    if(detail)return detail.block({bottom,foot,side,crown,colour,shade,cap,dy,w});
+    if(detail)return detail.block({bottom,foot,side,crown,colour,shade,cap,dy,w,first,last});
     stone.face(bottom,colour,.48*shade);
     stone.belt(bottom,foot,colour,shade*.75);
     stone.belt(foot,side,colour,shade);
@@ -170,10 +170,10 @@ export function ruins(cell,decorate){
       right=Math.min(right,end-erosion*trim(row/rows,breakR)*(1-peak));
       if(detail)courses.push({left,right,y,dy});
       // Recess mortar from broken ends so the chipped stone remains visible.
-      const inset=detail?Math.min(.056,(right-left)*.17):0;
+      const inset=detail?Math.min(.076,(right-left)*.21):0;
       const l=left+inset,r=right-inset,d=detail?.117:.15;
       const ring=(y,light)=>[at(l,y,-d,light),at(r,y,-d,light),at(r,y,d,light),at(l,y,d,light)];
-      const fill=detail?(cap?.21:.94):(cap?.32:1);
+      const fill=detail?(cap?.14:1.021):(cap?.32:1);
       const bed=ring(y,.61),mortar=ring(y+dy*fill,.85);
       stone.belt(bed,mortar,lime,detail?.49:.85);
       stone.face(mortar.reverse(),lime,.83);
@@ -183,7 +183,8 @@ export function ruins(cell,decorate){
         const stop=right-cursor-width<.18?right:cursor+width;
         const top=cap&&cursor!==left?dy*between(.47,1):dy;
         const joint=Math.min(.006,(stop-cursor)*.06);
-        block(at,cursor+joint,stop-joint,y+dy*.018,top*.968,between(.178,.23),between(-.015,.015),cap);
+        block(at,cursor+joint,stop-joint,y+dy*.018,top*.968,between(.178,.23),between(-.015,.015),cap,
+          cursor===left,stop===right);
         cursor=stop;
       }
       y+=dy;
@@ -279,8 +280,12 @@ export function ruins(cell,decorate){
     tuft(x,z,Math.min(h*.89,between(.135,.283)));
     if(!difficult)rock(x,0,z,.113,.087,Math.min(.084,h*.4),pick(plants),theta,.68);
   }
+  // Keep the timber draws in the shared random stream above to preserve
+  // the scree. MAX supplies its own beams and needs no legacy oak mesh.
   if(detail)detail.emit(root);
-  else stone.emit(root,seed);
-  wood.emit(root,seed,true);
+  else{
+    stone.emit(root,seed);
+    wood.emit(root,seed,true);
+  }
   return root;
 }

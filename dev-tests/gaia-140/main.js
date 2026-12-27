@@ -7,13 +7,17 @@ const $=id=>document.getElementById(id);
 const stage=$('stage'),message=$('message'),picture=$('picture'),grid=$('grid');
 const buttons=document.querySelectorAll('button[data-view]');
 const detail={
-  street:{yaw:.66,zoom:4.8,dx:-2.4,dz:-2.3},
-  ivy:{yaw:-.8,zoom:4.6,dx:2.4,dz:2.03}
+  street:{yaw:.64,zoom:3.35,dx:-2.51,dz:-3.54},
+  hjulet:{yaw:.63,zoom:4.83,dx:-2.49,dz:-5.72},
+  ivy:{yaw:-.89,zoom:4.18,dx:2.48,dz:2.42}
 };
+const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+$('wind').defaultChecked=!reduced.matches;
 let view='45',yaw=0,zoom=1,scene,cpu,owner,closeup,running=false,revision=0,drag;
-let dx=0,dz=0,max=true,cam;
+let dx=0,dz=0,max=true,cam,frame;
 const next=()=>new Promise(resolve=>requestAnimationFrame(resolve));
 function stop(){
+  cancelAnimationFrame(frame);
   owner?.abort();
   scene?.destroy();
   scene=null;
@@ -63,7 +67,10 @@ async function render(){
     $('status').textContent=terrain+' · CPU utan materialeffekter · Figurer kräver WebGPU eller WebGL 2';
     return;
   }
+  controls();
+  const animate=!$('wind').disabled&&$('wind').checked;
   const sample={},start=performance.now();
+  if(animate)rect.gaiaTime=start*.001;
   do{
     await next();
     signal.throwIfAborted();
@@ -81,6 +88,19 @@ async function render(){
     // Keep hardware rendering on the GPU during orbit and zoom.
     if(!scene.canvas.isConnected)picture.after(scene.canvas);
     picture.hidden=true;
+    // Reuse the submitted view. Pose loading, CPU readback and SVG overlays
+    // stay out of the animation loop, including while the tab is hidden.
+    if(animate){
+      const gust=now=>{
+        if(signal.aborted||document.hidden)return;
+        if(scene.canDraw()){
+          rect.gaiaTime=now*.001;
+          scene.draw(actors,rect);
+        }
+        frame=requestAnimationFrame(gust);
+      };
+      frame=requestAnimationFrame(gust);
+    }
   }
   paintLanes(grid,rect.cam);
   $('status').textContent=[scene.name,rect.w+' × '+rect.h,terrain,
@@ -97,6 +117,8 @@ function controls(){
   $('actor').hidden=!portrait;
   for(const id of ['lanes','less','more'])$(id).disabled=portrait;
   $('party').disabled=portrait||!!cpu;
+  $('wind').disabled=!max||!!cpu||!!scene?.software;
+  $('wind').parentElement.hidden=$('wind').disabled;
   $('orb').disabled=!!cpu||(portrait?$('focus').value!=='lyra':!$('party').checked);
   grid.style.display=$('lanes').checked&&!portrait?'block':'none';
   grid.removeAttribute('hidden');
@@ -110,6 +132,7 @@ async function change(){
   let start;
   do{
     start=revision;
+    cancelAnimationFrame(frame);
     const show=setTimeout(()=>{message.hidden=false;},280);
     message.textContent=$('party').checked||view==='portrait'?'Laddar scenen i MAX …':'Bygger byn …';
     try{await render();message.hidden=true;}
@@ -169,6 +192,13 @@ document.querySelector('form').onchange=e=>{
   else change();
 };
 document.querySelector('form').onreset=()=>requestAnimationFrame(()=>{terrain(true);choose('45');});
+const first=new URLSearchParams(location.search).get('vy');
+if(Object.hasOwn(detail,first))choose(first);
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden)cancelAnimationFrame(frame);
+  else if($('wind').checked&&!$('wind').disabled)change();
+});
+reduced.onchange=()=>{$('wind').checked=$('wind').defaultChecked=!reduced.matches;change();};
 new ResizeObserver(change).observe(stage);
 window.addEventListener('pagehide',stop);
 window.addEventListener('pageshow',e=>{if(e.persisted)change();});

@@ -35,7 +35,7 @@ export function contactShade(floor,sections,verge){
   for(const mesh of verge?.children||[])stamp(depth,mesh,0,0);
   for(const {cell,node} of sections){
     for(const mesh of node.children){
-      if(mesh.label?.includes('masonry')||mesh.label?.includes('undergrowth'))stamp(depth,mesh,cell.x,cell.z);
+      if(mesh.castShadow||mesh.label?.includes('masonry'))stamp(depth,mesh,cell.x,cell.z);
     }
   }
   for(const mesh of floor.children){

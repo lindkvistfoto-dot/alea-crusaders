@@ -3,6 +3,7 @@ import {maxGround,soilHeight,roadDistance,isPaved} from './gaia-max-ground.js';
 import {maxRuins} from './gaia-max-ruins.js';
 import {growth,openGrowth} from './gaia-max-growth.js';
 import {contactShade} from './gaia-max-contact.js';
+import {wreckage} from './gaia-wreckage.js';
 
 function combine(target,child){
   for(const mesh of [...child.children])target.addChild(mesh);
@@ -16,7 +17,9 @@ export function maxSection(cell,floor=true){
   if(cell.kind==='open')return;
   // The painted exploration map has no raised soil to support the roots.
   if(!floor)return maxRuins(cell);
-  return combine(maxRuins(cell),growth(cell,soilHeight,roadDistance,isPaved));
+  const wall=combine(maxRuins(cell),growth(cell,soilHeight,roadDistance,isPaved));
+  const debris=wreckage(cell,soilHeight);
+  return debris?combine(wall,debris):wall;
 }
 
 export function maxSurface(cells,sections){
@@ -36,14 +39,14 @@ export function sharedTerrain(model,key,build){
   if(!saved){
     const root=build();
     cache.set(key,root.children.map(({geometry:g,label,material:m})=>({
-      label,positions:g.positions,normals:g.normals,indices:g.indices,colors:g.attributes.aColor.buffer.data,
+      label,uvs:g.uvs,positions:g.positions,normals:g.normals,indices:g.indices,colors:g.attributes.aColor.buffer.data,
       roughness:m.roughness,metallic:m.metallic,extraBits:m.extraBits,culling:m.state.culling,phase:m.data.ruinPhase
     })));
     return root;
   }
   const root=new Container3D();
-  for(const {label,positions,normals,indices,colors,roughness,metallic,extraBits,culling,phase} of saved){
-    const geometry=new Geometry3D({positions,normals,indices,colors,interleave:false,quantizeNormals:false});
+  for(const {label,uvs,positions,normals,indices,colors,roughness,metallic,extraBits,culling,phase} of saved){
+    const geometry=new Geometry3D({uvs,positions,normals,indices,colors,interleave:false,quantizeNormals:false});
     const material=new Material3D({roughness,metallic,vertexColors:true,extraBits});
     material.state.culling=culling;
     if(phase!==undefined)material.data.ruinPhase=phase;

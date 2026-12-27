@@ -13,7 +13,7 @@ const locations=cast.map(([model,q,r,angle],i)=>{
 });
 const stage={...village,floor:true};
 const torches=[
-  {x:5.15,y:3.1,h:1.55,range:5,power:4.7,color:0xff832e,period:140,motion:0},
+  {x:4.43,y:3.87,h:1.76,range:5,power:4.1,color:0xff953e,period:140,motion:0},
   {x:10,y:10,h:1.7,range:5.2,power:4.1,color:0xff8a36,period:140,motion:0}
 ];
 
@@ -32,7 +32,7 @@ export function shot({view,w,h,yaw,zoom,light,party,focus='lyra',flame=true,orb=
   const rect=framing(viewport,portrait?actors:troop,profile,portrait?'portrait':pitch===80?'map':'fight',
     focus,null,yaw,{pitch,dpr:1,scale:1,fullBody:true});
   const lamps=flame?torches:[];
-  Object.assign(rect,{room:{village:{...stage,max},lamps},cameraTheme:'village',timeOfDay:light});
+  Object.assign(rect,{room:{village:{...stage,max},lamps},cameraTheme:'village',timeOfDay:light,gaiaTime:0});
   if(portrait){
     const angle=Math.atan2(rect.cam.tx,rect.cam.tz)+yaw;
     Object.assign(rect.cam,{tx:Math.sin(angle),tz:Math.cos(angle)});

@@ -1,3 +1,4 @@
+import {sectionHeight} from './gaia-wreckage.js';
 import {Container3D} from '@pixi/3d';
 import {maxSurface,maxSection,sharedTerrain} from './gaia-max.js';
 import {ground} from './gaia-ground.js';
@@ -66,7 +67,7 @@ function assemble(room,r,add,terrainMax,model){
     for(const cell of cells){
       if(cell.kind==='open')continue;
       const node=add(prefix+cell.kind+'-'+cell.seed+'-'+cell.neighbors,cell.x,cell.z,0,
-        Math.sqrt(3),max&&floor?Math.max(cell.height,.58):cell.height,2,()=>{
+        Math.sqrt(3),max&&floor?sectionHeight(cell):cell.height,2,()=>{
           if(!max)return ruins(cell);
           return floor?sharedTerrain(model,cell,()=>maxSection(cell)):maxSection(cell,false);
         });
@@ -150,6 +151,7 @@ export function roomGeometry(view,terrainMax=false,model){
   // and the eye rays. A moving sword or breathing cycle changes none of them.
   let previous;
   let pieces=new Map();
+  const blades=[],reduced=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
   function rebuild(next,r){
     previous=undefined;
     const keep=new Map();
@@ -172,6 +174,14 @@ export function roomGeometry(view,terrainMax=false,model){
     if(next)assemble(next,r,add,terrainMax,model);
     for(const [key,part] of pieces)if(!keep.has(key))dispose(part.node);
     pieces=keep;room=next;radius=r;
+    blades.length=0;
+    if(next?.village?.floor&&(next.village.max??terrainMax)){
+      const collect=node=>{
+        if(node.label==='GAIA MAX · undergrowth')blades.push(node.material);
+        else if(!node.geometry)for(const child of node.children)collect(child);
+      };
+      for(const {node} of pieces.values())collect(node);
+    }
     if(!pieces.size&&group){dispose(group);group=null;}
   }
   function update(rect,items=[]){
@@ -181,6 +191,10 @@ export function roomGeometry(view,terrainMax=false,model){
     const next=cam&&Number.isFinite(r)&&r>0?rect.room:null;
     if(next!==room||radius!==r)rebuild(next,r);
     if(!group)return;
+    if(blades.length){
+      const time=rect.gaiaTime??(reduced?.matches?0:performance.now()*.001);
+      for(const m of blades)m.data.gaiaSeconds=time;
+    }
     const lens=[cx,cy,cam.cw,cam.ch,cam.ortho,cam.tx,cam.tz,cam.c,cam.s,cam.D,cam.mid,cam.k,cam.F];
     const actors=eyeRays(rect,items);
     if(previous&&lens.every((v,i)=>previous.lens[i]===v)&&actors.length===previous.actors.length&&
@@ -209,7 +223,7 @@ export function roomGeometry(view,terrainMax=false,model){
     if(closed)return;
     closed=true;
     if(group)dispose(group);
-    pieces.clear();group=room=previous=null;
+    pieces.clear();blades.length=0;group=room=previous=null;
   }
   return {update,destroy};
 }

@@ -142,3 +142,70 @@ export const wetLeaf=finish('gaiaWetLeaf141',`
   fresnelF0*=.42+.26*chlorophyll+droplet*1.35;
   albedo*=(1.0-.44*droplet)*(1.0+chlorophyll*(.39*fibre+.54*fleck));
 `);
+
+// UVs are in metres along and across the timber, including on the hoop.
+// End checks, layers of ash, oak fibres and pitted iron stay in register
+// when the section is lowered for an actor or a second camera moves.
+const tooling=`
+  vec3 p=vSurface141;
+  float px=max(length(dFdx(p)),length(dFdy(p)));
+  float detail=1.0-smoothstep(.002,.013,px);
+  float grainFade=1.0-smoothstep(.0008,.0048,px);
+  float streak=g141Noise(vec3(vUV.x*4.3,vUV.y*68.0,p.x*2.7));
+  float warp=g141Noise(vec3(vUV.x*3.1,vUV.y*14.0,p.z*2.6));
+  float fibre=g141Noise(vec3(vUV.y*429.0+warp*2.7,vUV.x*11.7,p.z*4.0));
+  float chip=g141Noise(p*71.0);
+  float soot=g141Noise(p*14.0+vec3(chip*.51));
+  float dust=g141Noise(p*236.4);
+  float age=smoothstep(-.25,.25,soot+.36*chip);
+`;
+function joinery(name,surface){
+  const bit=finish(name,tooling+surface+relief);
+  bit.gpu.fragment.material=bit.gpu.fragment.material.replaceAll('vUV.','input.vUV.');
+  return bit;
+}
+export const oldOak=joinery('gaiaSplitOak142',`
+  float ash=1.0-smoothstep(.004,.030,albedo.r-albedo.b);
+  float ring=sin(vUV.y*725.0+warp*6.7+fibre*.6);
+  float seam=smoothstep(.67,.96,ring)*smoothstep(.0,.4,streak+.25*warp);
+  float pit=smoothstep(.22,.46,chip-fibre*.36);
+  float split=smoothstep(.26,.46,abs(streak)*.72+.42*fibre);
+  float charFlake=smoothstep(.021,.097,abs(soot+.12*warp))*smoothstep(.016,.09,abs(streak));
+  float charred=ash*(1.0-charFlake);
+  float worn=smoothstep(.14,.41,soot+chip*.41+dust*.24)*(1.0-ash);
+  float rot=1.0-smoothstep(.075,.39,p.y+soot*.27+warp*.13);
+  albedo=mix(albedo,vec3(.118,.095,.073),.49*worn)*(1.0-.52*rot);
+  albedo=mix(albedo,vec3(.044,.053,.012),rot*worn*.78);
+  albedo*=max(.15,1.02+.76*streak+.38*warp+.46*chip+detail*(fibre+.31*dust-.65*pit-.8*split-.46*seam)-.66*charred);
+  albedo=mix(albedo,vec3(.11,.105,.094),ash*age*smoothstep(.17,.48,chip+dust*.45)*.38);
+  roughness=clamp(.72+.18*soot+.11*fibre-.12*ash,.43,.97);
+  occlusion*=1.0-.54*charred;
+  fresnelF0*=.58+.28*ash;
+  float bump=.84;
+  vec3 elevation=vec3(.003*streak+.0016*chip,.00066*fibre-.0016*split-.00071*seam,.00051*dust);
+`);
+export const oldIron=joinery('gaiaOxide142',`
+  float rust=smoothstep(.05,.4,soot+chip*.41+dust*.23);
+  float pit=smoothstep(.21,.41,chip-.38*dust);
+  albedo=mix(albedo,vec3(.175,.056,.018),rust*.77)*max(.31,1.0+.61*chip+.63*dust*detail-.43*pit);
+  roughness=.41+.36*rust+.13*chip+.12*pit;
+  float bump=.78;
+  vec3 elevation=vec3(.0019*chip,.00094*dust-.0017*pit,.00032*fibre);
+`);
+
+// Evaluate gusts in the vertex pass. Both cameras share a time base, with
+// no CPU-side geometry changes and no extra render loop in the game.
+const wind=`
+  float phase142=aUV.x;
+  float t142=material.gaiaSeconds;
+  float amount142=aUV.y*smoothstep(0.0,.38,t142);
+  float gust142=.59*sin(2.1*t142-phase142)+.24*sin(4.5*t142-phase142*2.7)+.13*sin(1.09*t142+phase142*.45);
+  position.x+=amount142*gust142;
+  position.z+=amount142*.34*sin(2.47*t142+phase142);
+  position.y-=amount142*.16*gust142*gust142;
+`;
+export const breeze={
+  name:'gaiaGust142',bindings:{material:{gaiaSeconds:'f32'}},
+  gl:{vertex:{beforeTransform:wind}},
+  gpu:{vertex:{beforeTransform:wgsl(wind).replaceAll('aUV.', 'input.aUV.')}}
+};

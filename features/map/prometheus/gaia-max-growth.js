@@ -1,28 +1,29 @@
 import {Container3D,Geometry3D,Material3D,Mesh3D} from '@pixi/3d';
-import {wetLeaf} from './gaia-max-material.js';
+import {wetLeaf,breeze} from './gaia-max-material.js';
+import {verge} from './gaia-max-verge.js';
 
 const tau=Math.PI*2,edge=Math.sqrt(3)/2;
 const reach=(x,z)=>Math.max(Math.abs(x),Math.abs(x)*.5+Math.abs(z)*edge);
 const rgb=value=>[16,8,0].map(shift=>((value>>shift&255)/255)**2.2);
-const hedge=[0x536829,0x597431,0x455b21,0x687a2d,0x425424,0x345022].map(rgb);
-const newLeaf=[0x879a3b,0x748f3d,0x91a247,0xa4a748].map(rgb);
+const hedge=[0x315126,0x456228,0x3c5a27,0x52632b,0x30542b,0x364819].map(rgb);
+const newLeaf=[0x7d9133,0x63893d,0x799142,0x9ca145].map(rgb);
 const grass=[0x687d33,0x53752e,0x8c9d46,0x455722,0x879a3d,0x6a802e].map(rgb);
-const dry=[0xb49951,0xb8a460,0x9b803d].map(rgb);
 const moss=[0x626925,0x4d6121,0x6a7527,0x506721,0x3e551e].map(rgb);
-const bloom=[0xe3d7ab,0xcac89d,0x9d96c4].map(rgb);
+const bloom=[0xeee3bf,0xe8c65c,0x9d96cb,0xe7dcb9,0x9d6476].map(rgb);
 const bark=rgb(0x5c432a),gold=rgb(0xcb933c),water=rgb(0xbbd8dd);
 
 // A clump shares one material with its stems, flowers and beads of dew.
 function batch(capacity){
   let pos=new Float32Array(3*capacity),norm=new Float32Array(3*capacity);
   let colors=new Float32Array(4*capacity),indices=new Uint32Array(2*capacity);
+  let sway=new Float32Array(2*capacity);
   let vertices=0,count=0;
   function grow(a){
     const b=new a.constructor(a.length*2);
     b.set(a);
     return b;
   }
-  function face(p,tint,gain=1){
+  function face(p,tint,gain=1,strip=false){
     const a=p[0],b=p[1],c=p[2];
     const x=b[0]-a[0],y=b[1]-a[1],z=b[2]-a[2];
     const u=c[0]-a[0],v=c[1]-a[1],w=c[2]-a[2];
@@ -35,7 +36,7 @@ function batch(capacity){
     nx*=flip;ny=ny*flip+length*.26;nz*=flip;
     const inv=1/Math.sqrt(nx*nx+ny*ny+nz*nz);
     const start=vertices;
-    if((start+p.length)*3>pos.length){pos=grow(pos);norm=grow(norm);colors=grow(colors);}
+    if((start+p.length)*3>pos.length){pos=grow(pos);norm=grow(norm);colors=grow(colors);sway=grow(sway);}
     if(count+3*(p.length-2)>indices.length)indices=grow(indices);
     for(let i=0;i<p.length;i++){
       const pt=p[i],k=gain*(pt[3]??1),j=vertices*3,l=vertices*4;
@@ -43,10 +44,14 @@ function batch(capacity){
       norm[j]=nx*inv;norm[j+1]=ny*inv;norm[j+2]=nz*inv;
       colors[l]=Math.min(1,k*tint[0]);colors[l+1]=Math.min(1,k*tint[1]);
       colors[l+2]=Math.min(1,k*tint[2]);colors[l+3]=1;
+      sway[2*vertices]=pt[4]??0;
+      sway[2*vertices+1]=pt[5]??0;
       vertices++;
     }
     for(let i=2;i<p.length;i++){
-      indices[count++]=start;indices[count++]=start+i-1;indices[count++]=start+i;
+      indices[count++]=strip?start+i-2+(i&1):start;
+      indices[count++]=strip?start+i-1-(i&1):start+i-1;
+      indices[count++]=start+i;
     }
   }
   function build(){
@@ -54,8 +59,9 @@ function batch(capacity){
     if(!count)return root;
     const geometry=new Geometry3D({positions:pos.slice(0,vertices*3),normals:norm.slice(0,vertices*3),
       colors:colors.slice(0,vertices*4),indices:vertices>65535?indices.slice(0,count):new Uint16Array(indices.subarray(0,count)),
-      interleave:false,quantizeNormals:false});
-    const material=new Material3D({vertexColors:true,metallic:0,roughness:.65,extraBits:[wetLeaf]});
+      uvs:sway.slice(0,vertices*2),interleave:false,quantizeNormals:false});
+    const material=new Material3D({vertexColors:true,metallic:0,roughness:.65,extraBits:[wetLeaf,breeze]});
+    material.data.gaiaSeconds=0;
     material.state.culling=false;
     const mesh=root.addChild(new Mesh3D({geometry,material,castShadow:true,receiveShadow:true}));
     mesh.label='GAIA MAX · undergrowth';
@@ -75,10 +81,19 @@ function plant(cell,soilHeight,roadDistance,isPaved,face,absolute){
   const floor=(x,z)=>soilHeight(x+cx,z+cz);
   const lane=(x,z)=>roadDistance(x+cx,z+cz);
   const stone=(x,z)=>isPaved?.(x+cx,z+cz);
-  const cap=open?.153:rubble?.52:.88;
+  const cap=open?.31:rubble?.52:.88;
   function point(x,y,z,lum=1){
-    const scale=(edge-.001)/Math.max(edge-.001,reach(x,z));
-    return [X+x*scale,Math.min(cap,y),Z+z*scale,lum];
+    let scale=(edge-.001)/Math.max(edge-.001,reach(x,z));
+    if(open&&x*x+z*z<.52**2)scale=.52/Math.sqrt(x*x+z*z);
+    const u=x*scale,v=z*scale;
+    // Measure the safety envelope from the actual slope, including the
+    // downhill tip of a seed head. The banks now rise over 20 cm.
+    const base=floor(u,v),height=Math.min(open?Math.min(cap,.153+base):cap,y);
+    // Pin the roots, the boundary and the clear radius around a figure.
+    // UVs store phase in world space and maximum deflection in metres.
+    const free=Math.min(edge-reach(u,v),open?Math.hypot(u,v)-.52:1);
+    const bend=Math.max(0,Math.min(.039,.87*free,(height-base-.018)*.16));
+    return [X+u,height,Z+v,lum,(cx+u)*2.71+(cz+v)*1.62,bend];
   }
   // Shoot coordinates are local to the root, rotated along its growth.
   function frame(x,y,z,angle){
@@ -123,11 +138,12 @@ function plant(cell,soilHeight,roadDistance,isPaved,face,absolute){
     const hue=pick(hedge),fresh=pick(newLeaf);
     const base=point(x,y-.025,z),knee=point(x+.016,y+H*.23,z-.015);
     stem(base,knee,H*.036,bark);
-    const count=Math.floor(range(10,15)),phase=rand()*tau;
+    const count=Math.floor(range(12,18)),phase=rand()*tau;
+    const width=range(.62,.85),height=range(.79,1.02);
     for(let i=0;i<count;i++){
       const angle=phase+i*2.39996+rand()*.23,at=frame(x,y,z,angle);
-      const spread=H*(.07+.71*Math.sqrt(i/count))*range(.72,1.02);
-      const h=H*(1-.59*i/count)*range(.8,1.06);
+      const spread=H*width*(.12+.94*Math.sqrt(i/count))*range(.82,1.02);
+      const h=H*height*Math.sqrt(1-.91*i/count)*range(.89,1.11);
       const elbow=at(spread*.52,h*.5,H*.07);
       stem(knee,elbow,H*.013,bark,.66);
       for(let j=0;j<3;j++){
@@ -135,15 +151,15 @@ function plant(cell,soilHeight,roadDistance,isPaved,face,absolute){
         const u=spread*(side?.79:1),v=H*side*range(.12,.29),high=h*(side?range(.68,.92):1);
         const end=at(u,high,v);
         stem(elbow,end,H*.006,bark,.88);
-        const number=7+Math.floor(rand()*5);
+        const number=8+Math.floor(rand()*6);
         for(let l=0;l<number;l++){
           const t=.05+.94*l/number;
           const root=at(spread*.52*(1-t)+u*t,h*.5*(1-t)+high*t,H*.07*(1-t)+v*t);
           const f=frame(root[0]-X,root[1],root[2]-Z,angle+l*2.4+rand()*.72);
-          const size=H*range(.12,.225)*(1-.28*t);
+          const size=H*range(.098,.191)*(1-.21*t);
           const light=(.42+.49*high/H+.38*t)*range(.72,1.31);
           const tint=t>.65&&rand()<.4?fresh:rand()<.6?hue:pick(hedge);
-          leaf(f,size,size*range(.19,.36),size*range(.1,.76),size*range(.1,.78),tint,light,rand()<.027);
+          leaf(f,size,size*range(.22,.37),size*range(.23,.93),size*range(.16,.76),tint,light,rand()<.027);
         }
       }
     }
@@ -187,81 +203,53 @@ function plant(cell,soilHeight,roadDistance,isPaved,face,absolute){
   }
   function flowering(x,y,z,h){
     const petals=pick(bloom);
+    let last;
     for(let j=0;j<5;j++){
       const at=frame(x,y,z,j*2.4),H=h*range(.55,1.03);
       const end=at(h*range(.08,.38),H,0);
-      stem(at(0,0,0),end,.0018,grass[1]);
-      const size=range(.008,.015);
+      stem(at(0,-.013,0),end,.0018,grass[1]);
+      const size=range(.009,.016);
       for(let k=0;k<5;k++){
         const f=frame(end[0]-X,end[1],end[2]-Z,k*tau/5);
         face([end,f(size,.005,-size*.46),f(size*1.23,.006,0),f(size,.005,size*.46)],petals,.76);
       }
-      face([end,offset(end,size*.4,.006,0),offset(end,0,.005,size*.46)],gold);
+      last=frame(end[0]-X,end[1]+.003,end[2]-Z,j*1.73);
+      face([last(.004,0,.004),last(.004,0,-.004),last(-.004,0,-.004),last(-.004,0,.004)],gold);
     }
-  }
-  function tussock(x,y,z,h,count,summer){
-    const hue=pick(grass),straw=summer&&rand()<.42,lean=rand()*tau;
-    const sun=pick(dry);
-    for(let j=0;j<count;j++){
-      const angle=j*2.39996+lean+rand()*.5,at=frame(x,y,z,angle);
-      const bend=h*range(.11,.87),rise=h*range(.47,1.14);
-      const w=range(.0021,.0065),k=range(.58,1.32);
-      const root=h*range(.0,.32),wave=h*.093*Math.cos(angle+.31);
-      const tip=at(root+bend,rise-.39*bend,wave,1.37);
-      const a=at(root+bend*.28,rise*.61,w*.61+wave*.31,.91);
-      const b=at(root+bend*.28,rise*.61,-w*.61+wave*.31,1.05);
-      const tint=straw&&j%3===0?sun:rand()<.68?hue:pick(grass);
-      face([at(root,-.021,w,.17),at(root,-.021,-w,.18),b,a],tint,k);
-      face([a,b,tip],tint,k);
-      if(rand()<.025)dew(tip);
-    }
-    if(straw){
-      const at=frame(x,y,z,lean),u=.19*h;
-      stem(at(0,0,0),at(u,h*1.23,0),.0014,grass[0]);
-      for(let i=0;i<8;i++){
-        const ax=u+i*.002,ay=h*1.21+.007*i,s=i%2===0?1:-1;
-        face([at(ax,ay,0,.48),at(ax+.007,ay+.012,s*.007),at(ax+.005,ay+.023,s*.002,1.21)],sun);
-      }
-    }
+    return last;
   }
 
-  // Concentrate growth in pockets. The quiet central lane and all open
-  // foot placements stay readable even where two dense banks meet.
-  const dense=range(.61,1.27),season=rand();
-  const patches=open?Math.round(dense*22):Math.round(dense*27);
-  let shrubs=0,ferns=0;
-  for(let i=0;i<patches;i++){
-    const a=tau*rand(),r=open?range(.64,.83):range(.29,.81);
-    const x=r*Math.cos(a),z=r*Math.sin(a),distance=lane(x,z);
-    if(open&&distance<1.38&&rand()<.93)continue;
-    if(open&&distance<2.1&&rand()<.48)continue;
-    const pavement=stone(x,z);
-    if(pavement&&open)continue;
+  verge({cell,point,frame,dew,face,stem,lane,stone,floor,pick,rand,range,reach,flowering,cushion});
+  if(open)return;
+
+  // Layer woody plants behind the low verge. Keep the exposed side of
+  // the cart wreck clear so its spoke ends and fractured rim remain visible.
+  const wheel=cell.q===2&&cell.r===2;
+  const shelter=[];
+  for(let side=0;side<6;side++)if(!(cell.neighbors&(1<<side)))shelter.push(side);
+  const crowns=rand()<.68?2:1,roots=[];
+  let ferns=0;
+  for(let i=0;i<42;i++){
+    const angle=i<18&&shelter.length?pick(shelter)*tau/6+range(-.37,.37):tau*rand();
+    const r=range(.34,.71),x=r*Math.cos(angle),z=r*Math.sin(angle);
+    if(wheel&&z>-.42||stone(x,z))continue;
     const y=floor(x,z);
-    if(open&&y>.089)continue;
-    if(!open&&!pavement&&r<.69&&rand()<.31&&shrubs<(season>.55?3:1)){
-      const H=Math.min(cap-y-.05,(rubble?.43:.77)*range(.55,1));
-      if(H>.24){shrub(x,y,z,H);shrubs++;}
-    }else if(!open&&!pavement&&r<.69&&rand()<.22&&ferns<2){
-      fern(x,y,z,range(.21,.41));ferns++;
+    if(r<.61&&roots.length<crowns&&roots.every(([a,b])=>(x-a)**2+(z-b)**2>.42**2)){
+      const H=Math.min(cap-y-.045,(rubble?.43:.77)*range(.74,1));
+      if(H>.24){
+        shrub(x,y,z,H);
+        roots.push([x,z]);
+      }
+    }else if(ferns<2&&rand()<.16){
+      fern(x,y,z,range(.22,.41));
+      ferns++;
     }
-    const H=open?Math.min(.113,.145-y):range(.14,.28);
-    if(!pavement&&rand()<.085)flowering(x,y,z,H);
-    for(let j=0;j<(open?3:5);j++){
-      const phi=rand()*tau,scatter=range(0,open?.074:.169);
-      const u=x+Math.cos(phi)*scatter,v=z+Math.sin(phi)*scatter;
-      if(reach(u,v)>.83||open&&Math.hypot(u,v)<.63)continue;
-      if(stone(u,v))continue;
-      const base=floor(u,v);
-      if(open&&base>.094)continue;
-      if(rand()<.54)cushion(u,base,v,range(.029,open?.072:.108));
-      tussock(u,base,v,H*range(.51,1.01),Math.floor(range(15,27)),season<.64);
-    }
+    if(roots.length===crowns&&ferns===2)break;
   }
 }
 
 export function growth(cell,soilHeight,roadDistance,isPaved){
-  const mesh=batch(13500);
+  const mesh=batch(30000);
   plant(cell,soilHeight,roadDistance,isPaved,mesh.face,false);
   return mesh.build();
 }
@@ -269,7 +257,7 @@ export function growth(cell,soilHeight,roadDistance,isPaved){
 // The low verge needs no camera cutaway. Batch it across open cells while
 // taller plants are attached to the individual ruin that shelters them.
 export function openGrowth(cells,soilHeight,roadDistance,isPaved){
-  const mesh=batch(74000);
+  const mesh=batch(290000);
   for(const cell of cells)if(cell.kind==='open')plant(cell,soilHeight,roadDistance,isPaved,mesh.face,true);
   return mesh.build();
 }

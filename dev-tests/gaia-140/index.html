@@ -3,20 +3,21 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Skelettbyn · GAIA 141 MAX</title>
+  <title>Skelettbyn · GAIA 142 MAX</title>
   <link rel="stylesheet" href="./board.css">
 </head>
 <body>
   <main>
     <header>
-      <div><small>ALEA CRUSADERS　/　GAIA 141</small><h1>Skelettbyn</h1></div>
+      <div><small>ALEA CRUSADERS　/　GAIA 142</small><h1>Skelettbyn</h1></div>
       <nav aria-label="Terrängkvalitet">
         <button id="classic" aria-pressed="false">GAIA 140</button><button id="max" aria-pressed="true">MAX</button>
       </nav>
       <nav aria-label="Kameravinkel">
         <button data-view="80">80°</button><button data-view="45" aria-pressed="true">45°</button>
         <button data-view="29">29°</button><button data-view="street">Gatan</button>
-        <button data-view="ivy">Ruinmuren</button><button data-view="portrait">Kamera 2</button>
+        <button data-view="hjulet">Vagnshjulet</button><button data-view="ivy">Ruinmuren</button>
+        <button data-view="portrait">Kamera 2</button>
       </nav>
     </header>
     <section id="stage" aria-busy="true" aria-label="Vrid kartan genom att dra. Panorera med skift och dra. Zooma med mushjulet.">
@@ -31,6 +32,7 @@
       <label id="actor" hidden>Följ<select id="focus"><option value="lyra">Lyra</option><option value="astrid">Astrid</option>
         <option value="evalin">Evalin</option><option value="guard3">Skelettvakt</option></select></label>
       <label><input id="party" type="checkbox"> Stridsgrupp · MAX</label>
+      <label><input id="wind" type="checkbox"> Vind</label>
       <label><input id="flame" type="checkbox" checked> Fackelljus</label>
       <label><input id="orb" type="checkbox" checked> Eldklot</label>
       <label><input id="lanes" type="checkbox"> Hexar</label>
