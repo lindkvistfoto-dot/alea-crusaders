@@ -211,6 +211,12 @@ export function sceneModels(view,signal,profile,renderer,sharedModel){
   return {update,destroy,warmAstrid};
 }
 
+// Pin the current cast at the common entry for the board and camera 2.
+// Standalone model loaders keep their original, single-file contract.
+export function battleModels(view,signal,profile,renderer,sharedModel){
+  return sceneModels(view,signal,{...profile,evalin136:true},renderer,sharedModel);
+}
+
 export async function createScene({profile,signal,backend,lost,waitForAll=false,sharedModel}){
   const app=new Application();
   // An exploration renderer can live in the parent window. Construct both
@@ -263,7 +269,7 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false,
     const software=softwareDevice(renderer);
     timer=gpuTimer(renderer);
     const light=film(view,profile);
-    cast=sceneModels(view,signal,profile,renderer,sharedModel);
+    cast=battleModels(view,signal,profile,renderer,sharedModel);
     canvas.style.cssText='display:block;width:100%;height:100%;pointer-events:none';
     const limit=device?.limits.maxTextureDimension2D||
       Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE),gl.getParameter(gl.MAX_RENDERBUFFER_SIZE),...gl.getParameter(gl.MAX_VIEWPORT_DIMS));

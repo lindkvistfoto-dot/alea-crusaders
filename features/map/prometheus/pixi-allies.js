@@ -170,7 +170,7 @@ export async function createAlly(key,signal,profile={},sharedModel,upload){
   const bytes=await unpack(url,signal);
   signal?.throwIfAborted();
   const rig=key==='lyra'?lyraModel(bytes):evalinModel(bytes);
-  const revision=key==='evalin'&&(profile.evalin136??!profile.evalin134);
+  const revision=key==='evalin'&&profile.evalin136===true;
   const tier=revision?(profile.evalinMax?'max':profile.shadows?'real':'bas'):undefined;
   const max=key==='lyra'?profile.lyraMax:profile.evalinMax||revision;
   let surfaces;

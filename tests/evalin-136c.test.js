@@ -94,3 +94,35 @@ it('keeps the web and beak tip fixed and adds real wrist and cheek geometry',()=
  expect(data.normals.every(Number.isFinite)).toBe(true)
  expect([...new Set(data.joints)].sort((a,b)=>a-b)).toEqual([0,5,11,28])
 })
+
+it('loads 136C on the board and camera 2, sharing geometry but not pose or weapon state',async()=>{
+ const {battleModels}=await import('../features/map/prometheus/pixi-scene.js')
+ const {presets}=await import('../features/map/prometheus/quality.js')
+ const {Container3D}=await import('@pixi/3d')
+ const {vi}=await import('vitest')
+ const reads=[]
+ vi.stubGlobal('fetch',async url=>{
+  if(typeof url!=='string')return new Response(read(url))
+  reads.push(url.split('/').pop())
+  return new Response(read(new URL('..'+url,import.meta.url)))
+ })
+ const controller=new AbortController(),shared={}
+ const roots=[new Container3D(),new Container3D()]
+ const views=roots.map((root,i)=>battleModels({root},controller.signal,
+   {...presets.base3d.pixi,camera2:i===1},undefined,shared))
+ try{
+  const draw=()=>views.map((view,i)=>view.update([{id:'duck',model:'evalin',x:0,y:0,angle:0,
+    data:{clip:0,t:.84,armed:i===0,mirror:i===1}}],{cx:0,cy:0,r:1}).length)
+  await vi.waitFor(()=>expect(draw()).toEqual([1,1]),{timeout:15000})
+  const meshes=roots.map(root=>root.children[0].children)
+  const [a,b]=meshes.map(ms=>ms.find(m=>m.label==='body/featherCoverts'))
+  expect(a.geometry.attributes.aPosition.buffer.data===b.geometry.attributes.aPosition.buffer.data).toBe(true)
+  expect(a.skeleton===b.skeleton).toBe(false)
+  expect(meshes.map(ms=>ms.some(m=>m.label.startsWith('spear/')&&m.visible))).toEqual([true,false])
+  expect(reads.sort()).toEqual(levels.bas.batches.flat().sort())
+ }finally{
+  controller.abort()
+  views.forEach(v=>v.destroy())
+  vi.unstubAllGlobals()
+ }
+},25000)
