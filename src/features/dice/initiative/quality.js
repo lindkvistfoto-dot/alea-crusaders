@@ -2,7 +2,9 @@
 // letterboxed, inside the encounter iframe, or magnified by pinch zoom.
 export function pixelSizes(canvas,viewport){
   const rect=canvas.getBoundingClientRect();
-  const css=Math.min(rect.width,rect.height);
+  return sizes(Math.min(rect.width,rect.height),viewport);
+}
+function sizes(css,viewport){
   const pixels=css*(window.devicePixelRatio||1)*(viewport?.scale||1);
   // Quantize the demand so subpixel layout jitter never recreates buffers.
   const side=Math.max(0,Math.ceil(pixels/16)*16);
@@ -14,10 +16,24 @@ export function pixelSizes(canvas,viewport){
   };
 }
 
-export function observePixels(canvas,apply){
+function currentViewport(){
   let viewport=window.visualViewport;
   // Only the top-level viewport reports pinch scale in a same-origin frame.
   try{viewport=window.top?.visualViewport||viewport}catch{ /* Cross-origin embed. */ }
+  return viewport;
+}
+
+// Match combatPositionDiceLayer's board threshold and the 740px CSS square
+// without mounting a stage, moving the public dice or measuring a hidden map.
+export function openingSide(board){
+  if(!board)return;
+  const {width,height}=board.getBoundingClientRect();
+  const side=Math.min(width,height,740);
+  if(side>=80)return sizes(side,currentViewport()).motion;
+}
+
+export function observePixels(canvas,apply){
+  const viewport=currentViewport();
   let timer,density;
   const refresh=()=>{
     clearTimeout(timer);

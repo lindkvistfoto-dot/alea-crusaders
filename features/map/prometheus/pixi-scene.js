@@ -1,6 +1,8 @@
+import {cinematicFocus} from './cinematic-focus.js';
 // Loaded on demand by the DEV board. No game state, selectors or network
 // requests for campaign data belong in the renderer.
 import {outsideBoard,setOffscreen,setShadowVisibility} from './actor-frustum.js';
+import {presets} from './quality.js';
 import {actorTier} from './actor-quality.js';
 import {secondCoin} from './second-coin.js';
 import {secondStage} from './second-stage.js';
@@ -49,55 +51,67 @@ function softwareDevice(renderer){
 // Do not build an actor per frame. Guards share immutable geometry, while
 // their skeletons and the presence/absence of a shield are per combatant.
 export function sceneModels(view,signal,profile,renderer,sharedModel){
-  let guards,hero,closed=false,revision=0;
+  let closed=false,revision=0;
+  const guards=new Map(),heroes=new Map();
+  // Only auxiliary models get a lower rig tier. A promoted subject must
+  // always acquire its own full rig, including when a load is in flight.
+  const secondary=profile.camera2&&profile.astridMax;
+  const tiers=secondary?{
+    near:battleProfile({...presets.real3d.pixi,camera2:true}),
+    far:battleProfile({...presets.base3d.pixi,camera2:true})
+  }:null;
+  const level=p=>secondary&&p.background&&p.model!=='grave'?(p.distant?'far':'near'):'';
+  const pool=(model,tier)=>tier?model+'/'+tier:model;
   // The secondary view often alternates between a close-up and a pair.
-  // Keep at most one spare per rig, never per actor, within this renderer.
+  // Keep at most one spare per rig and tier, never per actor.
   // A slot can also own an in-flight load. No battle state or IDs in it.
   const available=new Map(),actors=new Map();
   function dispose(slot){
     slot.disposed=true;
     slot.actor?.destroy();
   }
-  function acquire(model,width){
-    const warm=available.get(model);
+  function acquire(model,width,tier=''){
+    const key=pool(model,tier);
+    const warm=available.get(key);
     if(warm){
-      available.delete(model);
+      available.delete(key);
       warm.active=true;
       return warm;
     }
-    const slot={active:true};
-    load(model,slot,width).then(actor=>{
+    const slot={active:true,key,tier};
+    load(model,slot,width,tier?tiers[tier]:profile).then(actor=>{
       if(closed||signal.aborted||slot.disposed){actor.destroy();return;}
       slot.actor=actor;
     },error=>{
-      if(available.get(model)===slot)available.delete(model);
+      if(available.get(key)===slot)available.delete(key);
       slot.error=error;
     });
     return slot;
   }
   // Fill the existing spare slot while another combatant has the camera.
   // The rig stays detached until a visible pose is actually submitted.
-  function warmAstrid(){
-    if(closed||signal.aborted||available.has('astrid'))return;
-    for(const entry of actors.values())if(entry.model==='astrid')return;
-    available.set('astrid',acquire('astrid'));
+  function warm(model,width){
+    if(closed||signal.aborted||available.has(model))return;
+    for(const entry of actors.values())if(entry.slot.key===model)return;
+    available.set(model,acquire(model,width));
   }
-  async function load(model,slot,width){
+  function warmAstrid(){warm('astrid');}
+  async function load(model,slot,width,profile){
     if(model==='astrid'){
       if(profile.astridMax){
         const {createMax}=await import('./astrid-max.js');
         signal.throwIfAborted();
         return createMax(profile,signal,undefined,maxUpload(renderer,signal,()=>!closed&&slot.active),sharedModel);
       }
-      hero??=unpack(profile.shadows?new URL('./astrid-86-film.bin',import.meta.url):
-        new URL('./astrid-86.bin',import.meta.url),signal);
-      const bytes=await hero;
+      if(!heroes.has(slot.key))heroes.set(slot.key,unpack(profile.shadows?
+        new URL('./astrid-86-film.bin',import.meta.url):new URL('./astrid-86.bin',import.meta.url),signal));
+      const bytes=await heroes.get(slot.key);
       signal.throwIfAborted();
       return createAstrid86(bytes,profile);
     }
     if(model==='guard'){
-      guards??=guardFactory(signal,profile);
-      const factory=await guards;
+      if(!guards.has(slot.key))guards.set(slot.key,guardFactory(signal,profile));
+      const factory=await guards.get(slot.key);
       signal.throwIfAborted();
       return factory.create();
     }
@@ -109,7 +123,7 @@ export function sceneModels(view,signal,profile,renderer,sharedModel){
         ?maxUpload(renderer,signal,()=>!closed&&slot.active):undefined);
   }
   function remove(entry){
-    const {model,slot}=entry;
+    const {slot}=entry;
     actors.delete(entry.id);
     slot.active=false;
     if(entry.attached){
@@ -120,12 +134,12 @@ export function sceneModels(view,signal,profile,renderer,sharedModel){
     }
     if(closed||signal.aborted||slot.error)return dispose(slot);
     // If two actors of the same kind leave together, prefer the warm rig.
-    const spare=available.get(model);
+    const spare=available.get(slot.key);
     if(spare){
       if(spare.actor||!slot.actor)return dispose(slot);
       dispose(spare);
     }
-    available.set(model,slot);
+    available.set(slot.key,slot);
   }
   function update(items,rect,sample,surface){
     if(closed||signal.aborted)return [];
@@ -137,7 +151,7 @@ export function sceneModels(view,signal,profile,renderer,sharedModel){
     revision++;
     for(const p of items){
       const entry=actors.get(p.id);
-      if(entry&&entry.model===p.model)entry.seen=revision;
+      if(entry&&entry.model===p.model&&entry.slot.tier===level(p))entry.seen=revision;
     }
     for(const entry of actors.values())if(entry.seen!==revision)remove(entry);
     const ready=[];
@@ -149,8 +163,9 @@ export function sceneModels(view,signal,profile,renderer,sharedModel){
       if(!entry){
         // Stagger optional cold loads. An empty background slot never
         // delays an authorised pose of either principal.
-        if(p.background&&loadingExtra&&!available.has(model))continue;
-        entry={id,model,slot:acquire(model,rect.w),seen:revision};
+        const tier=level(p);
+        if(p.background&&loadingExtra&&!available.has(pool(model,tier)))continue;
+        entry={id,model,slot:acquire(model,rect.w,tier),seen:revision};
         actors.set(id,entry);
       }
       const {actor,error}=entry.slot;
@@ -208,14 +223,19 @@ export function sceneModels(view,signal,profile,renderer,sharedModel){
       p.contact=hitContact(p,actor);
       actor.pulse?.update(p);
       if(sample){
-        sample.triangles+=meshTriangles(node,sample,entry.slot);
+        const triangles=meshTriangles(node,sample,entry.slot);
+        sample.triangles+=triangles;
+        if(p.background&&node.visible){
+          sample.extras=(sample.extras||0)+1;
+          sample.backgroundTriangles=(sample.backgroundTriangles||0)+triangles;
+        }
         if(entry.slot.omitted?.size)sample.culledActors=(sample.culledActors||0)+1;
         if(node.visible)sample.drawn++;
       }
       ready.push(p);
     }
     // Never hold a spare MAX if another copy is still visible.
-    if(profile.astridMax&&available.has('astrid')&&items.some(p=>p.model==='astrid')){
+    if(profile.astridMax&&available.has('astrid')&&items.some(p=>p.model==='astrid'&&!p.background)){
       dispose(available.get('astrid'));
       available.delete('astrid');
     }
@@ -227,9 +247,10 @@ export function sceneModels(view,signal,profile,renderer,sharedModel){
     for(const entry of actors.values())remove(entry);
     for(const slot of available.values())dispose(slot);
     available.clear();
-    guards?.then(factory=>factory.destroy(),()=>{});
+    for(const pending of guards.values())pending.then(factory=>factory.destroy(),()=>{});
+    guards.clear();heroes.clear();
   }
-  return {update,destroy,warmAstrid};
+  return {update,destroy,warmAstrid,warm};
 }
 
 // Pin the current cast at the common entry for the board and camera 2.
@@ -308,6 +329,7 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false,
     if(software||!device)pairGPU=false;
     timer=gpuTimer(renderer);
     const light=film(view,profile);
+    const focus=profile.camera2?cinematicFocus():null;
     cast=battleModels(view,signal,profile,renderer,sharedModel);
     canvas.style.cssText='display:block;width:100%;height:100%;pointer-events:none';
     const limit=device?.limits.maxTextureDimension2D||
@@ -318,6 +340,7 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false,
     function draw(items,rect,sample){
       if(!gate.canDraw())return null;
       if(sample)Object.assign(sample,{software,camera:rect.cam?.mode||'map',triangles:0,drawn:0});
+      if(sample&&profile.camera2)sample.extras=sample.backgroundTriangles=0;
       if(sample&&profile.board151&&!profile.camera2)sample.board151=true;
       if(hasRoom(rect.room))structure??=roomGeometry(view,profile,sharedModel);
       const surface=structure?.prepare(rect);
@@ -349,6 +372,7 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false,
         view.camera.position.set(0,distance*sin,distance*cos);
         view.camera.lookAt({x:0,y:0,z:0});
       }
+      focus?.(rect,ready);
       seal?.update(rect);
       light(performance.now(),ready,rect);
       if(backdrop)backdrop(rect);
@@ -365,6 +389,7 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false,
     return {canvas,draw,limit,software,canDraw:gate.canDraw,pairGPU:pairGPU&&!!device,paired:!!borrowedGPU,
       openCamera:ownsModel||pairGPU?openCamera:undefined,
       warmAstrid:profile.camera2&&profile.astridMax?cast.warmAstrid:undefined,
+      warmModel:cast.warm,
       empty:()=>{guard?.reset();gate.detach();cast.update([]);structure?.update({});},destroy,name:device?'WebGPU':'WebGL2'};
   }catch(error){destroy();throw error;}
 }

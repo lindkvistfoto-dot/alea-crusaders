@@ -20,9 +20,9 @@ export function film(view,profile){
   const ao=new SsaoEffect({radius:.195,maxDistance:.19,intensity:.94,power:1.28,bias:.012,
     samples:full?32:12,resolution:full?1:.5,blurStep:1.3});
   const mapAO=!profile.camera2&&new OrthoOcclusion(full);
-  // Only the Realism close-up uses the cheaper depth-of-field pass.
+  // Both close-ups use the existing light depth pass, even with MAX heroes.
   const dof=(full||profile.camera2)&&new DepthOfFieldEffect({focusDistance:7.8,focusRange:1.42,
-    focusFalloff:2.6,maxBlur:9,quality:full?'high':'low'});
+    focusFalloff:2.6,maxBlur:9,quality:full&&!profile.camera2?'high':'low'});
   view.passes=[ao,...(dof?[dof]:[]),...(mapAO?[mapAO]:[]),
     ...((profile.hdrGuard??mobileHDR())?[new HdrGuard()]:[]),
     new BloomEffect({threshold:.87,intensity:.385,radius:.69,levels:5}),
@@ -36,7 +36,7 @@ export function film(view,profile){
       dof.enabled=!!cam?.near&&(!profile.camera2||
         !!rect.supportFocus&&(!!rect.roomBounds||items.length>rect.principals));
       if(dof.enabled){
-        dof.focusDistance=cam.D;
+        dof.focusDistance=rect.focusDistance??cam.D;
         dof.focusRange=rect.supportFocus||(cam.face?.65:2.1);
         dof.maxBlur=Math.max(2,Math.min(17,rect.h*(profile.camera2?.008:.012)));
       }
@@ -189,6 +189,18 @@ export function stageEffects(stage,view,profile={}){
         flash.put(u+reach*Math.cos(angle),v+reach*Math.sin(angle)+unit*2.35*t*t,
           length,.19*length,color,a,angle);
       }
+    }
+    if(profile.camera2&&rect.projectile){
+      const {point,tail,scale}=rect.projectile;
+      const [x,y]=project(cam,...point),[tx,ty]=project(cam,...tail);
+      const size=scale*h*cam.F/(cam.ch*cam.D);
+      for(let i=5;i>=0;i--){
+        const k=i/5,px=(x+(tx-x)*k)*w/cam.cw,py=(y+(ty-y)*k)*h/cam.ch;
+        const span=size*(1-.76*k);
+        flash.put(px,py,span,span,0xff530c,.61-.34*k);
+        flash.put(px,py,span*.42,span*.42,0xffd758,.85-.57*k);
+      }
+      flash.put(x*w/cam.cw,y*h/cam.ch,size*.24,size*.24,0xfff6d5,.98);
     }
     if(profile.camera2&&rect.coin?.pose)bronze(rect,floor,glow);
     if(rect.wound&&items[1]?.contact?.zone===rect.wound.key){

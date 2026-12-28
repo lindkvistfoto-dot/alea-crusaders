@@ -658,13 +658,19 @@ export async function enterEmbeddedEncounter(){
   const cinema=responsive?cinemaFeed():null;
   const rehearsal=responsive?rehearsalMeter():null;
   const room116=rehearsal&&context.gm?rehearsalRoom():null;
+  const travel=liveTravel({reduced,motion:()=>context.motion,alignToCue:serverStep,steady:responsive,
+    recoverArrival:responsive&&!context.gm,onStart:rehearsal?.move,
+    visualModel:id=>window.aleaPrometheus?.travelModel?.(id),
+    onTravel:responsive?(...args)=>window.aleaPrometheus?.travel(...args):null});
   if(context.livingHex)setHexLevel(document.documentElement,context.hexLevel);
   if(responsive){
+    document.addEventListener?.('visibilitychange',()=>{if(document.hidden)travel.finish();});
     let cameraBlocked=false;
     window.aleaPrometheus=prometheus({rehearsal,
       mode:context.figureMode,onHexQuality:level=>{
         setHexLevel(document.documentElement,level);context.hexQuality?.(level);
       },onFallback:reason=>{
+        travel.finish();
         cameraBlocked=!!reason;
         document.getElementById('combatArtViewer')?.refreshCameraQuality?.();
         context.figureFallback?.(reason);
@@ -684,6 +690,8 @@ export async function enterEmbeddedEncounter(){
         const presented=context.presented&&!document.hidden&&context.motion!==0&&!reduced();
         return {room:architecture,roomRadius:combatRuntimeGeometry()?.size,acquireRoom:context.acquireRoom,
           scenery:context.desktopMenu?.scenery,
+          travelFrame(now,ready){travel.frame(now,ready,this.fight.active_actor_id);},
+          finishTravel:travel.finish,
           camera:context.figureCamera,yaw:context.figureYaw,pitch:context.figurePitch,filmScale:context.filmScale,timeOfDay:context.timeOfDay,focus:combatSelectedTargetId,fight:activeCombat,actors:combatants,actions:combatActions,viewer:user+'/'+Boolean(context.gm),
           get cinema(){
             return cinema.read(this,context.gm?window.aleaCombatFeedback?.current?.camera:window.aleaPlayerTurns?.camera);
@@ -759,9 +767,6 @@ export async function enterEmbeddedEncounter(){
   let confirmedRevision=0,lastMotion=0;
   // The host already owns the campaign map and gathering subscriptions.
   if(serverStep)window.aleaStepFrame=true;
-  const travel=liveTravel({reduced,motion:()=>context.motion,alignToCue:serverStep,steady:responsive,
-    recoverArrival:responsive&&!context.gm,onStart:rehearsal?.move,
-    onTravel:responsive?(...args)=>window.aleaPrometheus?.travel(...args):null});
   // A passage never sends a shared track. Only the player who submitted
   // this path can replay it, once, after the server confirms the endpoint.
   let pendingEarth=null;
@@ -1749,6 +1754,8 @@ export async function enterEmbeddedEncounter(){
     if(!context.gm||!context.active||!pendingOpening()||rollingOpening)return;
     const actors=combatants.filter(combatInitiativeEligible);
     if(!actors.length)return;
+    initiativeView.prepare(actors);
+    window.aleaPrometheus?.prepare?.();
     const smi=Object.fromEntries(actors.map(actor=>[actor.id,
       Math.max(0,combatNumber(combatEffectiveAttribute(actor,'SMI'),combatNumber(actor.state?.smi,10)))]));
     rollingOpening=true;openingError='';window.renderCombatGmControls();
@@ -1819,6 +1826,7 @@ export async function enterEmbeddedEncounter(){
       board.before(warning);
     }
     if(board&&pendingOpening()){
+      if(!rollingOpening)initiativeView.prepare(combatants.filter(combatInitiativeEligible));
       const panel=document.createElement('section');
       panel.id='preparedBattleOpening';panel.className='combat-gm-controls';
       panel.setAttribute('aria-label','Aktuell stridskarta');
@@ -1936,6 +1944,7 @@ export async function enterEmbeddedEncounter(){
     }
   }
   const resume=async()=>{
+    initiativeView.prepare();
     if(rehearsal)document.addEventListener('visibilitychange',rehearsalVisible);
     rehearsalVisible();
     viewWatch?.observe(window.frameElement,{attributes:true,attributeFilter:['hidden','inert']});

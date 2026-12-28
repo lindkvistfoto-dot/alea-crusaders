@@ -38,8 +38,12 @@ function texture(paint){
 let atlas;
 function textures(){
  return atlas??={
-  wheel:texture(({p,arc,path,repeat,halo})=>{
+  center:texture(({arc,path,repeat,halo})=>{
    halo(0,0,60,'#075fa9',.84);
+   arc(20,'#ffecbd',.46);
+   repeat(6,()=>path('M-30-17.32L0-34.64 30-17.32M-30 17.32L0-34.64 30 17.32','#8be5ffd4',.52));
+  }),
+  wheel:texture(({p,arc,path,repeat})=>{
    arc(44,'#138eff52',17);arc(44,'#072951ce',10);
    arc(44,'#31c3ff95',7);arc(44,'#031a38ac',6.3);
    arc(48,'#b6f2ff',.51);arc(47,'#ffe7a4',.51);arc(40.9,'#ffeaba',.48);
@@ -61,9 +65,8 @@ function textures(){
    });
   }),
   web:texture(({arc,path,repeat,halo})=>{
-   arc(34.8,'#b9f4ff',.49);arc(33.9,'#6bc5ff',.25);arc(20,'#ffecbd',.46);
+   arc(34.8,'#b9f4ff',.49);arc(33.9,'#6bc5ff',.25);
    repeat(6,()=>{
-    path('M-30-17.32L0-34.64 30-17.32M-30 17.32L0-34.64 30 17.32','#8be5ffd4',.52);
     path('M-5-31L0-39 5-31 0-26Z','#fff2c7',.56,'#062c539e');
     halo(0,-34,6,'#029eff');
     path('M0-37.6L1-33 0-29.4-1-33Z','#fff4bd',.36,'#fff4d5');
@@ -128,6 +131,8 @@ export function createSigil(art,fx,origin,make){
  art.prepend(base);
  const disk=make('g',base,{});
  const stamp=(name,parent=disk)=>make('image',parent,{href:images[name],x:-64,y:-64,width:128,height:128});
+ const center=stamp('center');
+ center.setAttribute('data-casting-center','');
  const wheel=stamp('wheel'),web=stamp('web'),crown=stamp('crown'),light=stamp('light');
  const sparks=[stamp('sparks',fx),stamp('sparks',fx)];
  return frame=>{
@@ -142,6 +147,7 @@ export function createSigil(art,fx,origin,make){
   crown.setAttribute('transform',wheel.getAttribute('transform'));
   crown.style.opacity=frame.ready;
   web.setAttribute('transform','rotate('+(-frame.rotation*.82)+')');
+  center.setAttribute('transform',web.getAttribute('transform'));
   light.setAttribute('transform','rotate('+(frame.rotation*2.15)+')');
   light.style.opacity=frame.gold;
   for(let i=0;i<sparks.length;i++){

@@ -6,9 +6,12 @@ export function landFigure(face){
   if(face && !matchMedia('(prefers-reduced-motion: reduce)').matches)
     face.animate([{transform:'translateY(-8px) scale(1.08)'},{transform:'translateY(0) scale(.98)',offset:.75},{transform:'scale(1)'}],{duration:185,easing:'ease-out'});
 }
-export function figureTravel(points,motion=defaults.motion){
+export function figureTravel(points,motion=defaults.motion,model){
   const steps=points.length-1;
-  const step=Math.min(240,1800/steps)*(.5+motion/160);
+  // Only an opted-in combat presentation supplies a model. Keep the
+  // tactical distance, move cost and all exploration speeds unchanged.
+  const speed=model==='astrid' ? .75 : model==='fire' ? .70 : 1;
+  const step=Math.min(240,1800/steps)*(.5+motion/160)/speed;
   return {step,duration:step*steps,keyframes:points.map(([x,y])=>({transform:'translate('+x+'px,'+y+'px)'}))};
 }
 const ns='http://www.w3.org/2000/svg';

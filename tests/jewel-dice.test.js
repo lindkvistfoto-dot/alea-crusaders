@@ -102,12 +102,27 @@ it('uses one Pixi layer for all T10 roles, with independent fades and a reusable
     second=await makeJewelDice();
     vi.stubGlobal('document',{createElement:()=>host});
     second.warm();
+    expect(second.canvas.width).toBe(96);
     expect(second.canvas.dataset.stones).toBeUndefined();
     expect(second.canvas.remove).toHaveBeenCalledOnce();
-    second.attach(host,entries,512);
+    const roles=entries.map(e=>e.role);
+    render.mockClear();
+    second.warm(roles,1536);
+    second.warm(roles,1536);
+    expect(render).toHaveBeenCalledOnce();
+    expect(second.canvas.width).toBe(1536);
+    expect(second.canvas.dataset.stones).toBeUndefined();
+    const nodes=()=>stage.children[0].root.children.filter(node=>node.children.length===3);
+    const warmed=nodes();
+    expect(warmed).toHaveLength(entries.length);
+    second.attach(host,entries,1536);
+    expect(second.canvas.width).toBe(1536);
+    nodes().forEach((node,i)=>expect(node).toBe(warmed[i]));
     expect(second.canvas.hidden).toBe(true);
     second.render();
     expect(second.canvas.hidden).toBe(false);
+    second.detach();
+    expect(second.canvas.width).toBe(96);
     expect(fetchStone).toHaveBeenCalledTimes(2); // first failure plus one successful fetch
   }finally{layer?.dispose();second?.dispose();vi.unstubAllGlobals();vi.restoreAllMocks()}
 });

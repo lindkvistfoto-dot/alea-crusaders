@@ -6,7 +6,7 @@ const ease=x=>x<=0?0:x>=1?1:x*x*(3-2*x);
 
 // Keep the original SVG timeline across both redraws and appended legs.
 // Only differences between the points are independent of the anchor cell.
-export function combatRoute(start,points,duration,times,quick){
+export function combatRoute(start,points,duration,times,quick,visualClock){
   const route={start,from:points[0],to:points.at(-1)};
   if(!(duration>0)||!Number.isFinite(start+duration))return route;
   const legs=[],n=points.length-1;
@@ -19,7 +19,7 @@ export function combatRoute(start,points,duration,times,quick){
     legs.push({at,end,dx,dy,length,angle:Math.atan2(dx,dy)});
     at=end;
   }
-  return {...route,duration,legs,quick};
+  return {...route,duration,legs,quick,visualClock};
 }
 
 function turn(a,b,t){
@@ -30,7 +30,7 @@ export function routePose(p,now){
   const base=strides[p.model],level=p.visual?.dataset?.icarus;
   if(!base||!p.travel?.legs||level&&level!=='ground'||p.target||
     (p.cue||p.active)&&!p.cue?.travel)return;
-  const {start,duration,legs,quick,from}=p.travel,elapsed=now-start;
+  const {start,duration,legs,quick,from,visualClock}=p.travel,elapsed=visualClock?.elapsed??(now-start);
   if(elapsed<0||elapsed>=duration)return;
   let phase=0;
   for(let i=0;i<legs.length;i++){

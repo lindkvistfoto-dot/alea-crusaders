@@ -107,15 +107,16 @@ function presentationLog(){
   };
 }
 
-// Secondary submissions have a different cadence and device. Keep them out
-// of the main camera's interval chain, GPU samples and queue counts.
+// The lens has its own cadence and submission slots, even on a shared
+// WebGPU device. Never charge its blocked attempts to the map.
 function secondary(){
   const cpu=series(SCENE_LIMIT),gpu=series(SCENE_LIMIT),drains=new Set();
   const motion=series(SCENE_LIMIT),profiles=new Map();
   let frames=0,busy=0,yielded=0,width,height,closed=false,last,elapsed=0,fast=0;
+  let independent=0,longest=0,over50=0;
   function cadence(){
     const interval=motion.read();
-    return interval?{interval,fps:1000*interval.count/elapsed,fast}:null;
+    return interval?{interval,fps:1000*interval.count/elapsed,fast,longest,over50}:null;
   }
   function submit(sample,w,h){
     frames++;width=w;height=h;
@@ -124,24 +125,40 @@ function secondary(){
     const mode=sample.cameraBase?'base3d':sample.cameraMax===true?'max3d':sample.cameraMax===false?'real3d':null;
     const backend=sample.backend==='WebGPU'||sample.backend==='WebGL2'?sample.backend:null;
     const software=sample.software===true;
-    const key=mode+'/'+backend+'/'+software;
+    const paired=backend==='WebGPU'&&sample.paired===true;
+    const key=mode+'/'+backend+'/'+software+'/'+paired;
     let row=profiles.get(key);
     if(!row){
       row={mode,backend,software,frames:0,peakTriangles:null,drawnAtPeak:null};
+      if(paired)row.paired=true;
       profiles.set(key,row);
     }
     row.frames++;
-    if(sample.paired)row.paired=true;
+    if(sample.independent===true)independent++;
     if(Number.isSafeInteger(sample.triangles)&&sample.triangles>(row.peakTriangles??-1)){
       row.peakTriangles=sample.triangles;
       row.drawnAtPeak=Number.isSafeInteger(sample.drawn)&&sample.drawn>=0?sample.drawn:null;
+      // Use the same frame for totals and extras. Do not retain extras
+      // from an earlier peak if the new renderer did not report them.
+      delete row.extrasAtPeak;
+      delete row.backgroundTrianglesAtPeak;
+      const {extras,backgroundTriangles}=sample;
+      if(Number.isSafeInteger(extras)&&extras>=0&&row.drawnAtPeak!=null&&extras<=row.drawnAtPeak&&
+        Number.isSafeInteger(backgroundTriangles)&&backgroundTriangles>=0&&backgroundTriangles<=sample.triangles){
+        row.extrasAtPeak=extras;
+        row.backgroundTrianglesAtPeak=backgroundTriangles;
+      }
     }
     // Keep throttled and blocked intervals in the moving sequence. Changing
     // the requested rate is not a reason to discard a slow sample.
     if(sample.motion&&Number.isFinite(sample.now)){
       if(sample.rate===60)fast++;
       const delta=sample.now-last;
-      if(delta>0){motion.add(delta);elapsed+=delta;}
+      if(delta>0){
+        motion.add(delta);elapsed+=delta;
+        longest=Math.max(longest,delta);
+        if(delta>50)over50++;
+      }
       last=sample.now;
     }else last=undefined;
     cpu.add(performance.now()-sample.start);
@@ -156,7 +173,7 @@ function secondary(){
   function stop(){closed=true;drains.clear();}
   return {
     submit,stop,separate(){last=undefined;},busy(){busy++;},yield(){yielded++;},
-    read:()=>frames||busy||yielded?{frames,busy,yielded,width,height,motion:cadence(),cpu:cpu.read(),gpu:gpu.read(),
+    read:()=>frames||busy||yielded?{frames,busy,yielded,independent,width,height,motion:cadence(),cpu:cpu.read(),gpu:gpu.read(),
       profiles:Array.from(profiles.values(),row=>({...row}))}:null,
     async finish(){
       await Promise.allSettled([...drains].map(async drain=>drain()));
@@ -269,8 +286,12 @@ export function frameMeter(rehearsal){
     secondSample(now,motion,rate){
       if(active)return {token:generation,phase:'camera2',start:performance.now(),now,motion,rate};
     },
-    secondFrame(sample,w,h){if(active&&sample?.token===generation)aux.submit(sample,w,h);},
-    secondBusy(){if(active)aux.busy();},
+    secondFrame(sample,w,h){
+      if(!active||sample?.token!==generation)return;
+      aux.submit(sample,w,h);
+      if(sample.independent===true)log.gaps.note('independent');
+    },
+    secondBusy(){if(active){aux.busy();log.gaps.note('camera2Busy');}},
     secondYield(){if(active)aux.yield();},
     scenePulse(now){if(active)log.gaps.pulse(now);},
     board(ms){if(active)stats.board.add(ms);},

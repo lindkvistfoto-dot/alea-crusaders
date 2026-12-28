@@ -4,17 +4,18 @@ import {Container3D} from '@pixi/3d';
 import {boardProfile,presets} from '../features/map/prometheus/quality.js';
 import {sceneModels} from '../features/map/prometheus/pixi-scene.js';
 import {frameMeter} from '../features/map/prometheus/frame-meter.js';
-import {pairedClock} from '../features/map/prometheus/paired-clock.js';
+import {lensFrame} from '../features/map/prometheus/paired-clock.js';
 import {film} from '../features/map/prometheus/pixi-effects.js';
 
 afterEach(()=>vi.unstubAllGlobals());
 
-it('selects the optimized profile only for MAX boards, never changing the shared preset',()=>{
+it('selects optimized profiles for tactical boards, never changing the shared preset',()=>{
   const board=boardProfile('max3d');
   expect(board.board151).toBe(true);
   expect(boardProfile('max3d')).toBe(board);
   expect(presets.max3d.pixi.board151).toBeUndefined();
-  expect(boardProfile('real3d')).toBe(presets.real3d.pixi);
+  expect(boardProfile('real3d')).toMatchObject({...presets.real3d.pixi,evalinBoard:'real'});
+  expect(presets.real3d.pixi.evalinBoard).toBeUndefined();
   expect(boardProfile('unsupported')).toBeUndefined();
 });
 
@@ -36,15 +37,14 @@ it('keeps sunlight, colour and emitter intensity while removing the second shado
   expect(lights({...boardProfile('max3d'),camera2:true})).toEqual(reference);
 });
 
-it('allows just one catch-up pulse for a busy moving camera, never a permanent map stall',()=>{
-  const canPair=vi.fn(()=>false),secondBusy=vi.fn();
-  const clock=pairedClock({canPair},{secondBusy});
-  expect([0,17,34,51].map(t=>clock.ready({},t))).toEqual([false,true,true,true]);
-  expect(secondBusy).toHaveBeenCalledOnce();
-  canPair.mockReturnValueOnce(true);
-  expect(clock.ready({},68)).toBe(true);
-  expect(clock.ready({},85)).toBe(false);
-  expect(secondBusy).toHaveBeenCalledTimes(2);
+it('samples the current pose only for matching, already presented models on a busy board',()=>{
+  const pose={id:'a',visual:{},kit:'sword',model:'astrid',t:.5};
+  const shown={...pose,t:.2,shown:true,terrainY:.7};
+  expect(lensFrame([pose],[shown])).toEqual([expect.objectContaining({t:.5,shown:true,terrainY:.7})]);
+  for(const delta of [{visual:{}},{shown:false},{kit:'bow'},{model:'lyra'},{owner:{}},{row:2}]){
+    expect(lensFrame([pose],[{...shown,...delta}])).toEqual([]);
+  }
+  expect(lensFrame([pose])).toEqual([]);
 });
 
 it('reports actual skipped shadow triangles independently of colour and of GPU time',()=>{

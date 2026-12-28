@@ -176,7 +176,9 @@ export async function createAlly(key,signal,profile={},sharedModel,upload){
     return createLyra({rig,profile,signal,sharedModel,upload,actorSkin,addSurface,castingHand});
   }
   const revision=key==='evalin'&&profile.evalin136===true;
-  const tier=revision?(profile.evalinMax?'max':profile.shadows?'real':'bas'):undefined;
+  const tactical=!profile.camera2&&profile.evalinBoard;
+  const tier=revision?(tactical==='max'?'boardMax':tactical==='real'?'boardReal':
+    profile.evalinMax?'max':profile.shadows?'real':'bas'):undefined;
   const max=key==='lyra'?profile.lyraMax:profile.evalinMax||revision;
   let surfaces;
   if(max){
@@ -201,7 +203,7 @@ export async function createAlly(key,signal,profile={},sharedModel,upload){
     // Keep the 136 MAX body in the colour pass. The original 42 bind
     // mesh is already in RAM and uses this exact skeleton and mirror pose.
     // Cast the spear separately so dropping it still removes its shadow.
-    if(revision&&tier==='max'&&profile.board151&&!profile.camera2&&body>0){
+    if(revision&&(tactical||tier==='max'&&profile.board151)&&!profile.camera2&&body>0){
       shadowProxy=part(actor,rig,0,body);
       shadowProxy.label='shadow/evalin';
       shadowProxy.disablePass('opaque');

@@ -1,5 +1,5 @@
 import {afterEach,expect,it,vi} from 'vitest';
-import {diceWindow,observePixels,pixelSizes} from '../src/features/dice/initiative/quality.js';
+import {diceWindow,observePixels,openingSide,pixelSizes} from '../src/features/dice/initiative/quality.js';
 
 const canvas={getBoundingClientRect:()=>({width:830,height:340})};
 
@@ -12,6 +12,20 @@ it('uses the shorter CSS dimension and supersamples resting dice independently o
   vi.stubGlobal('window',{devicePixelRatio:3});
   expect(pixelSizes(canvas,{scale:1})).toEqual({labels:1080,motion:1080,face:2048,rank:2160});
   expect(pixelSizes(canvas,{scale:3})).toEqual({labels:2560,motion:1536,face:6144,rank:6144});
+});
+
+it('matches the opening board to the CSS square, respecting pinch, the motion limit and absent layout',()=>{
+  const viewport={scale:1};
+  vi.stubGlobal('window',{devicePixelRatio:2,top:{visualViewport:viewport}});
+  const board=h=>({getBoundingClientRect:()=>({width:980,height:h})});
+  expect(openingSide(null)).toBeUndefined();
+  expect(openingSide(board(0))).toBeUndefined();
+  expect(openingSide(board(79))).toBeUndefined();
+  expect(openingSide(board(300))).toBe(1080);
+  expect(openingSide(board(640))).toBe(1280);
+  expect(openingSide(board(900))).toBe(1488);
+  viewport.scale=4;
+  expect(openingSide(board(640))).toBe(1536);
 });
 
 it('coalesces top-frame pinch, layout and display changes and cancels pending work on exit',()=>{
