@@ -24,9 +24,9 @@ const apothem=Math.sqrt(3)/2;
 function gap(a,b){
   return Math.max(Math.min(a,b),-Math.max(a,b))-apothem;
 }
-function ruinScale(piece,actors){
+export function ruinScale(piece,actors,overhead=false){
   const {x,z,height}=piece;
-  const low=Math.min(1,.12/height),inner=.28,outer=.78;
+  const low=Math.min(1,.12/height),inner=overhead?-.08:.28,outer=overhead?0:.78;
   let clearance=outer;
   for(const a of actors){
     const rise=Math.min(height-a.lift,a.reach);
@@ -321,7 +321,7 @@ export function roomGeometry(view,profile=false,model){
       if(!node.visible)continue;
       if(part.lod)objectDetail(part.lod,actors,cx/r,cy/r);
       if(part.ruin){
-        const target=ruinScale(part,actors),current=node.scale.y;
+        const target=ruinScale(part,actors,cam.s>=Math.sin(75*Math.PI/180)),current=node.scale.y;
         // Clear the sight line quickly. Restore a bay more slowly so a
         // small reversal at the edge cannot bounce it back to full height.
         const scale=ease&&wasVisible?Math.max(current-dt/105,Math.min(current+dt/220,target)):target;

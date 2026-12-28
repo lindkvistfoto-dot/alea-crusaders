@@ -4,6 +4,7 @@ import {cinematicFocus} from './cinematic-focus.js';
 import {outsideBoard,setOffscreen,setShadowVisibility} from './actor-frustum.js';
 import {presets} from './quality.js';
 import {actorTier} from './actor-quality.js';
+import {boardInlays} from './board-inlays.js';
 import {secondCoin} from './second-coin.js';
 import {secondStage} from './second-stage.js';
 import {mobileFrame} from './mobile-frame.js';
@@ -94,6 +95,18 @@ export function sceneModels(view,signal,profile,renderer,sharedModel){
     if(closed||signal.aborted||available.has(model))return;
     for(const entry of actors.values())if(entry.slot.key===model)return;
     available.set(model,acquire(model,width));
+  }
+  // Spare rigs have no actor ID or pose. Start at most one per quiet interval.
+  const primed=new Set();
+  let nextPrime=0;
+  function prime(items,now){
+    if(now<nextPrime||closed||signal.aborted)return;
+    const queue=profile.camera2?items.map(p=>p.model):[];
+    if(items.some(p=>p.model==='lyra'))queue.push('fire');
+    const model=queue.find(m=>m&&!primed.has(m));
+    if(!model)return;
+    primed.add(model);nextPrime=now+1200;
+    warm(model);
   }
   function warmAstrid(){warm('astrid');}
   async function load(model,slot,width,profile){
@@ -250,7 +263,7 @@ export function sceneModels(view,signal,profile,renderer,sharedModel){
     for(const pending of guards.values())pending.then(factory=>factory.destroy(),()=>{});
     guards.clear();heroes.clear();
   }
-  return {update,destroy,warmAstrid,warm};
+  return {update,destroy,warmAstrid,warm,prime};
 }
 
 // Pin the current cast at the common entry for the board and camera 2.
@@ -283,12 +296,12 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false,
     return createScene({...options,sharedModel:shared,
       borrowedGPU:pair&&options.backend==='webgpu'?app.renderer.gpu:undefined});
   }
-  let cast,gpu,timer,structure,gate,guard,seal,closed=false;
+  let cast,gpu,timer,structure,gate,guard,seal,inlays,closed=false;
   function destroy(){
     if(closed)return;
     closed=true;
     if(ownsModel){sharedModel.data=null;sharedModel.lyra=null;sharedModel.evalin=null;sharedModel.gaia=null;}
-    try{guard?.destroy();gate?.destroy();timer?.destroy();structure?.destroy();seal?.destroy();cast?.destroy();}
+    try{guard?.destroy();gate?.destroy();timer?.destroy();structure?.destroy();seal?.destroy();inlays?.destroy();cast?.destroy();}
     finally{
       // The map's lighting application shares Pixi's batch pool. Boolean
       // true would release global resources used by its next camera frame.
@@ -325,6 +338,7 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false,
     const paintEffects=stageEffects(app.stage,view,profile);
     const backdrop=profile.camera2&&secondStage(app.stage);
     if(profile.camera2)seal=secondCoin(view);
+    else inlays=boardInlays(view);
     const software=softwareDevice(renderer);
     if(software||!device)pairGPU=false;
     timer=gpuTimer(renderer);
@@ -374,6 +388,7 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false,
       }
       focus?.(rect,ready);
       seal?.update(rect);
+      inlays?.update(rect,ready,surface);
       light(performance.now(),ready,rect);
       if(backdrop)backdrop(rect);
       paintEffects(ready,rect);
@@ -389,7 +404,7 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false,
     return {canvas,draw,limit,software,canDraw:gate.canDraw,pairGPU:pairGPU&&!!device,paired:!!borrowedGPU,
       openCamera:ownsModel||pairGPU?openCamera:undefined,
       warmAstrid:profile.camera2&&profile.astridMax?cast.warmAstrid:undefined,
-      warmModel:cast.warm,
+      warmModel:cast.warm,prime:cast.prime,
       empty:()=>{guard?.reset();gate.detach();cast.update([]);structure?.update({});},destroy,name:device?'WebGPU':'WebGL2'};
   }catch(error){destroy();throw error;}
 }

@@ -202,6 +202,13 @@ export function showReport(panel,report,stats){
   const free=stats?.mode==='max3d'||stats?.free;
   const title=label?'Bildflyt i DEV · '+label:'Bildflyt i DEV';
   panel.append(el('strong',title,'font-size:1.16rem'));
+  if(report.parries?.length){
+    const box=section(panel,'Pareringar · lokala slag under mätningen');
+    for(const row of report.parries){
+      box.append(note((row.enemy?'Fiender':'Övriga')+' · FV '+row.fv+' · '+row.ok+' av '+row.count+
+        ' lyckade ('+Math.round(100*row.ok/row.count)+' %) · T20 1–20 i ordning · '+row.faces.join(' ')));
+    }
+  }
   const events=report.events;
   if(events&&(Object.values(events).some(Boolean)||groups.some(row=>row.backend?.startsWith('PixiJS')))){
     panel.append(note('3D under mätningen · starter '+events.start+' · stängningar '+events.stop+
@@ -268,7 +275,10 @@ export function showReport(panel,report,stats){
     card.append(table([['Omritning',report.board]]));
     card.append(note('Tiden för att bygga och ersätta stridsvyn mäts separat från 3D-bilderna.'));
   }
-  const rowsFor=dice=>Object.entries(report.stages||{}).filter(([key])=>key.startsWith('dice')===dice)
+  const visuals=['diceFocus','diceFire'];
+  const waits=visuals.filter(k=>report.stages?.[k]).map(k=>[stageNames[k],report.stages[k]]);
+  if(waits.length)section(panel,'Visuell respons').append(table(waits));
+  const rowsFor=dice=>Object.entries(report.stages||{}).filter(([key])=>!visuals.includes(key)&&key.startsWith('dice')===dice)
     .map(([key,v])=>[stageNames[key],v]);
   const stages=rowsFor(false),rolls=rowsFor(true);
   if(rolls.length){

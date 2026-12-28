@@ -1,4 +1,4 @@
-import {eldPath,eldReader,eldSpell,firstBarrier} from './eld-path.js';
+import {eldPosition,eldPath,eldReader,eldSpell,firstBarrier} from './eld-path.js';
 
 // Resolve only tokens actually painted on this map. The root already carries
 // footprint centroids. Project the live pose through ICARUS and travel without
@@ -32,28 +32,57 @@ export function anchor(svg,id) {
  return {unit,center,hand:()=>center};
 }
 
+// A cold shader or an expensive camera cut must not consume the flight.
+export function advanceFlight(track,now){
+ const lag=Math.max(0,now-track.last-50);
+ track.start+=lag;
+ track.last=Math.max(now,track.last);
+}
+
+// Preserve charge, interception and rebound when a second WebGL context
+// cannot be allocated. Stay on the same clipped, transformed map.
+function reserveSurface(){
+ const ns='http://www.w3.org/2000/svg',host=document.createElementNS(ns,'g');
+ host.setAttribute('pointer-events','none');host.setAttribute('aria-hidden','true');
+ return {hide:()=>host.remove(),destroy:()=>host.remove(),draw(svg,tracks,now){
+   if(host.parentNode!==svg)svg.appendChild(host);
+   host.replaceChildren();
+   for(const {path,start,unit} of tracks){
+     const t=(now-start)*.001,dt=t-path.impact;
+     if(path.kind==='fail'&&t>path.release)continue;
+     const {px,py}=t<path.release?{px:path.from[0],py:path.from[1]}:eldPosition(path,Math.min(t,path.impact));
+     for(const [color,r,alpha] of [['#ff4200',36,.42],['#ff9b14',19,.94],['#fff9b1',10,1]]){
+       const dot=document.createElementNS(ns,'circle');
+       for(const [k,v] of Object.entries({cx:px*unit,cy:py*unit,r:r*unit*path.scale*(1+Math.max(0,dt)*3),
+         fill:color,opacity:alpha*Math.max(0,1-Math.max(0,dt)*1.6)}))dot.setAttribute(k,v);
+       host.appendChild(dot);
+     }
+   }
+ }};
+}
+
 function install(){
  let read=eldReader();
  const reduce=matchMedia('(prefers-reduced-motion: reduce)');
- let board=null,tracks=[],surface,loading,raf=0,expiry,lastFrame=-Infinity,failed=false;
+ let board=null,tracks=[],surface,loading,raf=0,expiry,lastFrame=-Infinity,reserve=false;
  function idle(){
    tracks=[];cancelAnimationFrame(raf);raf=0;surface?.hide();
    clearTimeout(expiry);
-   if(surface)expiry=setTimeout(()=>{surface?.destroy();surface=null;},30000);
+   if(surface)expiry=setTimeout(()=>{surface?.destroy();surface=null;reserve=false;},30000);
  }
  function allowed(){
    return board?.active&&board.svg?.isConnected&&!document.hidden&&!reduce.matches&&
      !window.aleaAdventureTacticalReadability?.still&&!board.svg.closest('.hidden');
  }
  function fail(error){
-   failed=true;idle();
+   idle();
    console.warn('Eldeffekten kunde inte ritas.',error);
  }
  function next(){
    if(!raf)raf=requestAnimationFrame(frame);
  }
  function begin(c,now){
-   c.start=now;
+   c.start=c.last=now;
    window.aleaPrometheus?.eld?.(c.actor,c.target,c.actionId,c.path.kind,now,c.path.release,c);
  }
  function frame(now){
@@ -62,6 +91,7 @@ function install(){
      if(!allowed())return idle();
      if(now-lastFrame<1000/45)return next();
      lastFrame=now;
+     for(const c of tracks)advanceFlight(c,now);
      const live=tracks.filter(c=>now-c.start<c.path.end*1000);
      if(!live.length)return idle();
      if(live.length!==tracks.length)tracks=live;
@@ -77,12 +107,21 @@ function install(){
        }
        if(now-c.start>=c.path.release*1000)c.follow=false;
      }
-     surface.draw(board.svg,tracks,now);
+     try{surface.draw(board.svg,tracks,now);}
+     catch(error){
+       if(reserve)throw error;
+       surface.hide();surface.destroy();surface=reserveSurface();reserve=true;
+       surface.draw(board.svg,tracks,now);
+     }
+     for(const c of tracks)if(!c.drawn){
+       c.drawn=true;
+       window.aleaPrometheus?.measurement?.stage?.('diceFire',c.at);
+     }
      next();
    }catch(error){fail(error);}
  }
  function launch(cue){
-   if(failed||!allowed())return;
+   if(!allowed())return false;
    const {actor,target,kind,eg,checks}=cue;
    const {svg,actors}=board;
    if(!actors.has(actor)||!actors.has(target))return;
@@ -94,10 +133,17 @@ function install(){
    const path=eldPath({from,origin:a.center,to:b.center,kind,eg,barrier});
    if(!path)return;
    clearTimeout(expiry);
-   const track={actor,target,actionId:cue.actionId,path,to:b.center,eg,barrier,unit:a.unit,follow:a.posed};
+   const track={actor,target,at:performance.now(),actionId:cue.actionId,path,to:b.center,eg,barrier,unit:a.unit,follow:a.posed};
    tracks=[...tracks,track];
-   if(surface){begin(track,performance.now());return next();}
-   if(!loading)loading=import('./eld-pixi.js').then(m=>m.makeFireSurface()).then(result=>{
+   if(surface){begin(track,performance.now());next();}
+   else preload();
+   return true;
+ }
+ function preload(){
+   if(surface||loading)return;
+   loading=import('./eld-pixi.js').then(m=>m.makeFireSurface()).catch(()=>{
+     reserve=true;return reserveSurface();
+   }).then(result=>{
      surface=result;
      if(!tracks.length||!allowed())return idle();
      const now=performance.now();
@@ -113,6 +159,7 @@ function install(){
      if(board&&(fight.id!==board.id||gm!==board.gm||fight.map_id!==board.map))idle();
      board={id:fight.id,map:fight.map_id,active:fight.status==='active',svg,actors,gm};
      const permitted=allowed();
+     if(permitted&&svg.querySelector('[data-icarus][data-preparing="1"]'))preload();
      if(!permitted&&tracks.length)idle();
      // A redraw can revoke discovery in the middle of a cast.
      if(tracks.length){
@@ -128,9 +175,9 @@ function install(){
    if(!eldSpell(action?.source_data))return false;
    try{
      if(board?.gm&&(!action.combat_id||action.combat_id===board.id))
-       launch({actionId:action.id,actor:caster.id,target:target.id,kind,eg,checks});
+       return !!launch({actionId:action.id,actor:caster.id,target:target.id,kind,eg,checks});
    }catch(error){fail(error);}
-   return true;
+   return false;
  }
  document.addEventListener('visibilitychange',()=>{if(document.hidden){idle();read=eldReader();}});
  window.addEventListener('pagehide',idle);

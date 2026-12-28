@@ -50,6 +50,11 @@ function expire(p,s,now){
     p.cue.start=now-p.cue.visualClock.elapsed;
     p.cue.end=p.cue.start+p.cue.duration;
   }
+  if(p.cue?.flight&&Number.isFinite(p.cue.flight.start)){
+    const c=p.cue;
+    c.start=c.flight.start+1000*(c.flight.path.release-(2.88-2.45)/2.06);
+    c.end=c.flight.start+Math.max(1300,c.flight.path.impact*1000+330);
+  }
   if(p.cue&&(now>=p.cue.end||!validCue(s,p.cue)))p.cue=null;
   if(p.cast){
     const action=planned(s,p,p.visual);
@@ -353,10 +358,10 @@ export function magicStage({view,mode,clock,meter,onLevel,onFallback,duel,worker
   // Align Lyra’s prepared pose with its release, once for all targets.
   const eld=safe((id,target,actionId,kind,now,release,flight)=>{
     const p=actors.get(id),s=view();
-    if(!p?.warm||p.model!=='lyra'||failed||!s?.enabled||!s.motion||!p.visual.isConnected||
+    if(!p||(!p.warm&&!shared)||p.model!=='lyra'||failed||!s?.enabled||!s.motion||!p.visual.isConnected||
        id!==s.fight.active_actor_id||!Number.isFinite(release)||scope!==sessionKey(s))return;
     const a=s.actors.find(c=>c.id===id),b=s.actors.find(c=>c.id===target);
-    if(!present(a)||!present(b))return;
+    if(!present(a)||!(present(b)||b?.status==='dead'&&b.visible_to_players===true&&!b.state?.in_reserve))return;
     const rows=s.actions.filter(r=>r.id&&r.combat_id===s.fight.id&&r.combatant_id===id&&r.player_visible===true&&
       r.action_type==='spell'&&r.slot_key==='primary'&&eldSpell(r.source_data)&&
       (actionId?r.id===actionId:r.status==='resolved'&&!r.result?.awaiting_antimagic&&

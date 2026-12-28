@@ -10,6 +10,8 @@ const glyphs=[
  'M-2 1L0-2 2 1M-2 1H2M0 0V2','M-2-1L0 1 2-1M-2 1L0-1 2 1M0-2V2',
  'M-2 2L0 0 2 2M0 0L-1.5-1 0-2 1.5-1Z','M-2-1L0-2 2-1 0 1-2-1M0 1V2'
 ];
+const sheets=new Map();
+export function sigilCanvas(name){return sheets.get(textures()[name]);}
 function texture(paint){
  const c=document.createElement('canvas');
  c.width=c.height=512;
@@ -33,7 +35,7 @@ function texture(paint){
   p.save();for(let j=0;j<n;j++){f(j);p.rotate(tau/n)}p.restore();
  }
  paint({p,arc,path,repeat,halo});
- return c.toDataURL();
+ const url=c.toDataURL();sheets.set(url,c);return url;
 }
 let atlas;
 function textures(){

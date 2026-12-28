@@ -349,3 +349,6 @@ dialog.alea-arcane-wheel {
 .combat-map-svg[data-gaia-paved] > image.combat-map-background,
 .combat-map-svg[data-gaia-paved] > foreignObject > [data-kartakademin-mount] {visibility:hidden}
 .combat-map-svg[data-gaia-paved] .combat-hex.terrain-rest:not(.move-reachable,.move-origin,.move-preview,.yellow-brick-road,.hex-trigger-selected,.gm-placement-hex) {stroke-opacity:.18}
+
+/* Keep SVG hit areas and keyboard targets on the interaction plane. */
+.combat-map-svg [data-pixi-inlay] {opacity:0!important}

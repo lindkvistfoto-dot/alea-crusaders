@@ -27,7 +27,7 @@ export const stageNames=Object.freeze({
   boardArt:'Bilder och paneler',boardLayout:'Placering av karta och tärningar',target:'Målval',
   reach:'Räckviddsberäkning',road:'Visning av gångväg',sidebar:'Turordning',terrain:'Terräng',
   diceServer:'Server till spelarbild (uppskattat)',diceReceive:'Mottagning till spelarbild',
-  diceSample:'Beräkna slag',diceDispatch:'Slag till RPC-start',diceDisplay:'Slag till lokal landning',
+  diceFocus:'Kamera 2 · klick till skickad målbild',diceFire:'ELD · start till första ritning',diceSample:'Beräkna slag',diceDispatch:'Slag till RPC-start',diceDisplay:'Slag till lokal landning',
   cast:'Figurernas positioner',camera:'Kamera',draw:'Inlämning av 3D',projection:'Projektion och markörer'
 });
 
