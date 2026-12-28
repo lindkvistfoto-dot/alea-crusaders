@@ -29,7 +29,21 @@ Varje hugg i 149B har två svar. Välj ett hugg under **Sköldblockeringar** ell
 | `?move=block-up-right&role=guard&hand=left` | Skelettvakten blockerar ett stigande hugg i spegelvänd gard |
 | `?move=parry-left&solo=1` | Astrids svärdsparering mot ett svep, utan angripare |
 
-I `sword-defence.js` länkar varje försvar till ett hugg genom `attack`. Provet placerar figurerna 1,81 m från varandra och spelar båda rörelserna med samma klocka. Träffen sker 48–75 ms före det fria huggets träfftid. Endast angriparen i paret får `bound: true`, så att hugget bromsar vid kontakten. Försvararen ger efter i armen, sedan i axel och ben. Bibliotekets försvar ändrar inga utfall i stridsmotorn.
+I `sword-defence.js` länkar varje försvar till ett hugg genom `attack`. Provet placerar figurerna 1,81 m från varandra och spelar båda rörelserna med samma klocka. Angriparen i paret får `bound` satt till `block` eller `parry` för att bromsa vid rätt kontakt. Försvararen ger efter i armen, sedan i axel och ben. Bibliotekets försvar ändrar inga utfall i stridsmotorn.
+
+## 149D · Jämför tempo
+
+Välj hastighet under scenen för att ändra uppspelningen direkt. **Jämför** visar först A i normal fart och sedan B i vald fart. En kort paus skiljer tagningarna åt. Om hastigheten står på 1× när jämförelsen startas får B 1,5×. Välj 1× eller tryck på **Jämför** igen för att lämna jämförelsen. Klockan visar var i rörelsen du befinner dig. Diamanten markerar samma kontakt oavsett uppspelningshastighet.
+
+| Lägg till efter sökvägen | Visning |
+| --- | --- |
+| `?move=parry-up-right&compare=1&speed=1.5` | Låg parering mot stigande hugg från vänster i 1× och 1,5× |
+| `?move=parry-up-right&at=0.953` | Den nya pareringen pausad vid klingkontakten |
+| `?move=series&speed=1.25` | Hela svärdsserien i 1,25× |
+| `?move=block-down&compare=1&speed=1.75&take=b&at=1.005` | Paus i andra tagningen vid sköldträffen |
+| `?move=spear-flourish&speed=2` | Spjutvirvel i dubbel fart |
+
+Vid det stigande hugget från vänster sträcker försvararen ut armen och möter klingan 50 ms tidigare än vid sköldblockeringen. Växla mellan **Vapen** och **Sköld** vid samma klockslag för att se skillnaden. Ändringen gäller båda riggarna och deras spegelvända varianter. Uppspelningshastigheten påverkar bara studion.
 
 ## HERO MOVES
 

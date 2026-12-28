@@ -122,11 +122,16 @@ function thrustPose({y,duration,impact},t){
 // A defender intercepts the edge before a free cut reaches the body.
 // The paired rehearsal alone checks the swing. First follow the resistance
 // under pressure, then let the blade spring free and draw back to guard.
-export const contactTime=form=>form.impact-.048-.027*Math.abs(form.y);
+export function contactTime(form,defence){
+  // Intercept the low, rising cut on the sword side at arm's reach.
+  // The shield and the other parries retain their original timing.
+  const early=defence==='parry'&&form.id==='cut-up-right' ? .05 : 0;
+  return form.impact-.048-.027*Math.abs(form.y)-early;
+}
 export {pose as guardPose,ease,mix,vector};
 
-function boundCut(form,t){
-  const at=contactTime(form),s=t-at;
+function boundCut(form,t,defence){
+  const at=contactTime(form,defence),s=t-at;
   if(s<=0)return cutPose(form,t);
   const u=Math.min(1,s/.004);
   const give=.002*u*(2-u)+.006*ease(s,0,.055)-.076*ease(s,.055,.285);
@@ -152,7 +157,7 @@ export function swordForm(m,id,seconds,rig,bound=false){
   const form=swordForms.find(f=>f.id===id);
   if(!form)return false;
   const t=Math.max(0,Math.min(form.duration,seconds));
-  const action=form.kind==='thrust'?thrustPose(form,t):bound?boundCut(form,t):cutPose(form,t);
+  const action=form.kind==='thrust'?thrustPose(form,t):bound?boundCut(form,t,bound):cutPose(form,t);
   applySwordPose(m,pose(1,0,action),rig);
   return true;
 }

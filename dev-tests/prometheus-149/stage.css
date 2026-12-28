@@ -30,6 +30,12 @@ input{accent-color:var(--amber);cursor:pointer}
 #zoom{display:grid;gap:5px;position:absolute;bottom:22px;right:22px}
 #zoom button,#again,#loop{font-size:22px;width:38px;line-height:1;padding:3px}
 #zoom button{background:#121618b5}
+#takes{position:absolute;right:18px;top:14px;display:flex;align-items:center;gap:4px;
+ pointer-events:none;background:#101718ec;border:1px solid #68583d;border-radius:4px;
+ padding:3px;color:var(--dim);font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
+#takes span{padding:3px 10px;border-radius:2px}
+#takes i{font-style:normal;color:var(--amber)}
+#takes[data-active=a] span:first-child,#takes[data-active=b] span:last-child{background:var(--amber);color:#161713}
 .transport{gap:12px;padding:14px 16px 8px;border-top:1px solid var(--edge)}
 #play,#play:hover{background:var(--amber);border-color:#f6d69c;color:#161713;font-weight:650;min-width:78px}
 #clock,#moves em,#status{font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--dim);font-size:12px}
@@ -62,6 +68,8 @@ footer{color:var(--dim);font-size:12px}
  #moves{height:auto;overflow:visible}
  .tools{padding:6px 10px 10px}
  #caption{left:18px;top:14px}
+ #takes{top:8px;right:12px;font-size:12px}
+ #frame:has(#takes:not([hidden])) #title{margin-top:9px}
 }
 @media(max-width:600px){
  body{font-size:13px}
@@ -74,9 +82,10 @@ footer{color:var(--dim);font-size:12px}
  small{font-size:9px}
  h1{font-size:24px}
  #frame{height:clamp(305px,52dvh,650px)}
- .transport{display:grid;grid-template-columns:auto 1fr auto auto;gap:5px 8px;padding:5px 9px}
- #seek{grid-column:1/-1;grid-row:1}
- #clock{justify-self:center}
+ .transport{display:grid;grid-template-columns:auto 1fr auto 38px;gap:5px 6px;padding:5px 9px}
+ #seek{grid-column:1/-1;grid-row:1;margin-right:96px}
+ #clock{grid-column:3/-1;grid-row:1;justify-self:end;pointer-events:none}
+ #speed{justify-self:end}
  #zoom{bottom:15px;right:14px}
  .tools{gap:6px}
  .tools button{padding:6px;font-size:12px;min-height:34px}
@@ -86,5 +95,5 @@ footer{color:var(--dim);font-size:12px}
 @media(max-width:350px){
  .transport{column-gap:4px;padding-inline:5px}
  #play{min-width:66px}
- #speed{padding-inline:6px}
+ #speed,#compare{padding-inline:6px}
 }

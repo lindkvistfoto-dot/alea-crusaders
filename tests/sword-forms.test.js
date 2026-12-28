@@ -134,9 +134,28 @@ const face=([x,y,z])=>[-x,y,duelDistance-z];
 
 for(const [i,defender] of rigs.entries()){
   const attacker=rigs[1-i];
+  it(defender.name+' reaches out early against the rising cut from the left without locking the elbow',()=>{
+    const parry=swordDefences.find(c=>c.id==='parry-up-right');
+    const block=swordDefences.find(c=>c.id==='block-up-right');
+    expect(block.impact-parry.impact).toBeCloseTo(.05,5);
+    const atContact=defender.sample(parry.id,parry.impact);
+    const bend=m=>{
+      const [s,e,w]=defender.seams.slice(0,3).map(([,j,p])=>point(m,j,p));
+      return Math.acos(dot(diff(e,s),diff(w,e))/(distance(s,e)*distance(e,w)));
+    };
+    expect(defender.grip(atContact)[2]).toBeGreaterThan(.73);
+    expect(bend(atContact)).toBeGreaterThan(.26);
+    expect(bend(atContact)).toBeLessThan(.7);
+    expect(bend(defender.sample(parry.id,parry.impact+.09))).toBeGreaterThan(bend(atContact)+.05);
+    const during=parry.impact+.025;
+    const free=attacker.sample(parry.attack,during);
+    expect(attacker.sample(parry.attack,during,block.kind)).toEqual(free);
+    expect(attacker.sample(parry.attack,during,parry.kind)).not.toEqual(free);
+  });
+
   it(defender.name+' meets every incoming edge at the boss or the strong of the blade',()=>{
     for(const {attack,id,impact,kind,duration} of swordDefences){
-      const swing=t=>attacker.sample(attack,t,true);
+      const swing=t=>attacker.sample(attack,t,kind);
       expect(swing(impact-.05)).toEqual(attacker.sample(attack,impact-.05));
       expect(swing(duration)).toEqual(attacker.sample(attack,0));
       const hit=defender.sample(id,impact),yielded=defender.sample(id,impact+.155);

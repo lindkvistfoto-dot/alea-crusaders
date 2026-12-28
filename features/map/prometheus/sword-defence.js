@@ -6,7 +6,7 @@ const cuts=swordForms.filter(c=>c.kind==='cut');
 export const swordDefences=Object.freeze(['block','parry'].flatMap(kind=>cuts.map(c=>Object.freeze({
   id:c.id.replace('cut',kind),kind,attack:c.id,x:c.x,y:c.y,
   label:(kind==='block'?'Sköld':'Parering')+' · '+c.label.toLowerCase(),
-  impact:contactTime(c),duration:c.duration
+  impact:contactTime(c,kind),duration:c.duration
 }))));
 
 // Contact keys, in the bind frames of Astrid 86/MAX and Skelettvakt 04.
@@ -39,8 +39,8 @@ const keys={
     {shield:[[-0.59,-0.522,-0.69],[-0.747,-0.074,-0.736]],sword:[0.147,-0.812,[-0.016,-0.948,-0.317],[0.554,-0.454,0.698]]}
   ],
   'cut-up-right':[
-    {shield:[[-0.477,-0.064,0.483],[-0.653,0.086,-1.965]],sword:[0.078,-2.11,[-0.781,-0.625,-0.021],[-0.163,0.409,0.897]]},
-    {shield:[[0.311,-0.303,0.245],[0.462,-0.205,-0.454]],sword:[0.078,-2.101,[-0.42,-0.901,-0.11],[-0.417,0.146,0.897]]}
+    {shield:[[-0.477,-0.064,0.483],[-0.653,0.086,-1.965]],sword:[0.2621,-2.5456,[-0.5826,-0.3699,0.7237],[-0.5159,0.1142,0.849]]},
+    {shield:[[0.311,-0.303,0.245],[0.462,-0.205,-0.454]],sword:[0.2212,-2.544,[-0.5249,-0.4947,0.6927],[-0.3922,-0.0651,0.9176]]}
   ],
   'cut-up':[
     {shield:[[-0.039,0.176,0.634],[-0.642,-0.183,-1.942]],sword:[0.08,-1.349,[-0.704,-0.683,-0.192],[0.459,-0.573,0.679]]},

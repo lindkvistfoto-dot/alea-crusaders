@@ -1,10 +1,11 @@
 import {presets} from '../../features/map/prometheus/quality.js';
 import {actorOf,availableFor,clipFor,clipName,defenceFor,groups,rehearsal} from './rehearsal.js';
+import {speedStudio} from './studio.js';
 
 const byId=id=>document.getElementById(id);
 const stage=byId('stage'),overlay=byId('overlay'),retry=byId('retry');
 const quality=byId('quality'),theme=byId('theme'),mirror=byId('mirror');
-const timebar=byId('time'),play=byId('play'),loop=byId('loop'),speed=byId('speed');
+const timebar=byId('time'),play=byId('play'),loop=byId('loop');
 const moves=byId('moves'),roles=byId('roles'),angles=byId('angles');
 const defence=byId('defence'),attacker=byId('attacker');
 const query=new URLSearchParams(location.search);
@@ -25,6 +26,10 @@ let role=actorOf(initial,query.get('role')),clip=initial;
 let time=0,playing=false,repeat=true,view='cinema',yaw=0,pitch=8,zoom=1,drag;
 let scene,request,scope,last,waiting,attempt;
 const cache={astrid:'guard',evalin:'spear-flourish',guard:'guard'};
+const studio=speedStudio(query,start=>{
+  if(start)seek(0,playing||!reduced);
+  else writeURL();
+});
 
 function writeURL(){
   const url=new URL(location.href);
@@ -33,6 +38,7 @@ function writeURL(){
   if(mirror.checked)url.searchParams.set('hand','left');
   if(clip.attack&&!attacker.checked)url.searchParams.set('solo','1');
   if(theme.value!=='village')url.searchParams.set('theme',theme.value);
+  studio.write(url.searchParams,!playing);
   if(!playing)url.searchParams.set('at',time.toFixed(3));
   history.replaceState(null,'',url);
 }
@@ -89,6 +95,7 @@ function list(){
 }
 function choose(next,who,at,run=at==null&&!reduced){
   const change=who!==role;
+  if(at==null)studio.reset();
   // On a phone the movement list is below the picture. Bring frame one
   // into view before starting the clock, even for the last thrust.
   const frame=byId('frame');
@@ -172,14 +179,9 @@ function draw(now){
     const max=Math.min(scene.limit,presets[quality.value].pixi.limit);
     const scale=Math.min(devicePixelRatio,max/Math.max(width,height));
     const w=Math.round(width*scale),h=Math.round(height*scale);
-    const step=playing&&last!=null?Math.min(.08,(now-last)/1000)*Number(speed.value):0;
-    let next=time+step;
-    const end=next>=clip.duration&&playing;
-    if(end&&repeat){
-      next-=clip.duration;
-      if(clip.id==='guard')next+=clip.peak;
-    }else next=Math.min(next,clip.duration);
-    const frame=rehearsal({clip,time:next,role,w,h,mirror:mirror.checked,solo:!attacker.checked,
+    const elapsed=playing&&last!=null?Math.min(.08,(now-last)/1000):0;
+    const next=studio.frame(clip,time,elapsed,repeat);
+    const frame=rehearsal({clip,time:next.time,role,w,h,mirror:mirror.checked,solo:!attacker.checked,
       theme:theme.value,view,yaw,pitch,zoom,reduced});
     const sample={};
     const ready=scene.draw(frame.items,frame.rect,sample);
@@ -192,7 +194,8 @@ function draw(now){
     }
     waiting=undefined;
     last=now;
-    time=next;
+    time=next.time;
+    studio.commit(next);
     yaw=frame.yaw;
     pitch=frame.pitch;
     if(!overlay.hidden)message('');
@@ -203,7 +206,7 @@ function draw(now){
       byId('status').textContent=scene.name+' · '+sample.triangles.toLocaleString('sv-SE')+' trianglar';
     }
     clock();
-    if(end&&!repeat){pause(true);writeURL();}
+    if(next.stop){pause(true);writeURL();}
     if(playing)tick();
   }catch(error){attempt(error);}
 }
@@ -247,8 +250,9 @@ stage.onpointermove=e=>{
   tick();
 };
 stage.onlostpointercapture=()=>{drag=undefined;};
-play.onclick=()=>seek(!playing&&time>=clip.duration?0:time,!playing);
-byId('again').onclick=()=>seek(0,true);
+function restart(){studio.reset();seek(0,true);}
+play.onclick=()=>!playing&&time>=clip.duration&&!studio.firstTake?restart():seek(time,!playing);
+byId('again').onclick=restart;
 loop.onclick=()=>{repeat=!repeat;loop.setAttribute('aria-pressed',String(repeat));};
 timebar.oninput=()=>seek(timebar.valueAsNumber);
 mirror.onchange=()=>{list();writeURL();tick();};

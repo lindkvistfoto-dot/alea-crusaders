@@ -31,7 +31,7 @@ it('faces the correct incoming cut and preserves the defended pose when pausing,
     expect(rect.principals).toBe(2);
     expect(defender).toMatchObject({model:role,motion:clip.id,motionTime:time,angle:0});
     expect(attacker).toMatchObject({model:role==='guard'?'astrid':'guard',motion:clip.attack,
-      motionTime:time,bound:true,angle:Math.PI});
+      motionTime:time,bound:clip.kind,angle:Math.PI});
     expect((attacker.y-defender.y)/rect.r).toBeCloseTo(duelDistance);
     expect(attacker.y).toBe(-defender.y);
     for(const item of [attacker,defender]){

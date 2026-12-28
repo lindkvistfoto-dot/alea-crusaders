@@ -67,7 +67,7 @@ export function rehearsal({clip,time,role,mirror=false,solo=false,theme='village
     // Both actors use one seekable clock. The incoming cut stops on
     // contact instead of carrying the unopposed blade through the defender.
     const attacker=fighter(model==='guard'?'astrid':'guard',move.attack,motionTime,mirror,time);
-    attacker.bound=true;
+    attacker.bound=move.kind;
     item.y=-duelDistance/2;
     attacker.y=duelDistance/2;
     attacker.angle=Math.PI;
