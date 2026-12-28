@@ -44,6 +44,19 @@ function stage(){
   }
   return {a,b,map,items,markers,show};
 }
+it('keeps projected hit regions unpainted, discoverable by OLYMPUS and removable on concealment',()=>{
+  const {a,show,markers}=stage();
+  show('fight');
+  expect(a.hit.getAttribute('style')).toBe('fill:none');
+  expect(a.hit.getAttribute('pointer-events')).toBe('visibleFill');
+  expect(a.hit.hasAttribute('data-prometheus-body')).toBe(true);
+  expect(a.hit.getAttribute('fill')).toBe('transparent');
+  expect(a.hit.getAttribute('points').split(' ')).toHaveLength(8);
+  a.visual.setAttribute('visibility','hidden');
+  show('fight');
+  expect(a.hit.isConnected).toBe(false);
+  markers.clear();
+});
 function point(el,x,y,cam,move=0,dy=0){
   const [a,b,c,d,e,f]=el.getAttribute('transform').slice(7,-1).split(' ').map(Number);
   const u=x*a+y*c+e+move,v=x*b+y*d+f+dy;
