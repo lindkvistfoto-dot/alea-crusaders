@@ -19,6 +19,9 @@ header p{text-align:right;margin:0}
 .area{fill:#ffcd7020;stroke:#ffd27c;stroke-width:4;stroke-dasharray:20 8;pointer-events:none}
 .combat-map-svg:not([data-gaia-paved]) .combat-indicator-status{display:none}
 [data-gaia-paved] .combat-hex{fill:none;stroke-opacity:.18}
+/* Keep moving hit regions and status bars from repainting the entire
+   perspective SVG. Release the hint as soon as the 3D floor leaves. */
+.combat-map-svg[data-gaia-paved] .combat-token-group{will-change:transform}
 .combat-camera-feed{width:100%;aspect-ratio:320/265;position:relative;background:radial-gradient(ellipse,#292218,#14110c);outline:1px solid #87683e;overflow:hidden}
 .combat-camera-feed:empty:after{content:"Kamera 2";position:absolute;inset:0;display:grid;place-items:center;letter-spacing:2px;color:#c5a274}
 .combat-camera-label{font-size:17px;text-align:center;margin:10px 0 16px}
