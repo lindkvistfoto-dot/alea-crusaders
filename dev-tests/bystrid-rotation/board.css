@@ -87,3 +87,6 @@ tbody tr:hover{background:#e2af611a}
   small{font-size:10px;letter-spacing:1px}
   label{font-size:13px}
 }
+
+.solo .combat-board{background:radial-gradient(ellipse,#443831,#171512 78%)}
+.solo .combat-board:not(:has(canvas)):after{content:"En modell i taget";position:absolute;inset:0;display:grid;place-items:center;color:var(--gold);font:22px Georgia,serif}

@@ -106,3 +106,16 @@ it('runs four 2D board combinations without sending a room to either camera',()=
   expect(trialRoom(trial,'base')).toBe(trial.room);
   expect(trial.actors).toHaveLength(8);
 });
+
+import {models,soloList,idle} from '../dev-tests/bystrid-rotation/solo.js';
+it('tests one idle actor in six settings without terrain or a second actor',()=>{
+  expect(soloList('all')).toHaveLength(36);
+  for(const key of Object.keys(models)){
+    const list=soloList(key);
+    expect(list.every(p=>p.model===key&&p.terrain==='none')).toBe(true);
+    for(const mode of ['real3d','max3d']){
+      expect(list.filter(p=>p.quality===mode).map(p=>p.lens)).toEqual(['off','real3d','max3d']);
+    }
+    expect(idle(key,2200)).toMatchObject({model:key,id:key,active:true,t:0});
+  }
+});

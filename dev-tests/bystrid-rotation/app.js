@@ -1,3 +1,4 @@
+import {models,soloList,singleModel} from './solo.js';
 import {prometheus} from '../../features/map/prometheus/controller.js';
 import {encounter,mount,radius,size,yawAt,assess,label,passes,trialRoom} from './trial.js';
 
@@ -8,20 +9,28 @@ const format=(v,suffix='',digits=1)=>Number.isFinite(v)?v.toLocaleString('sv-SE'
 const gaia={width:size,height:size};
 const trial=encounter();
 let active,session,results=[];
-const describeLevels=({terrain,quality,lens})=>'Terräng '+label(terrain)+' · Kamera 1 '+label(quality)+' · Kamera 2 '+label(lens);
+for(const [id,name] of Object.entries(models))$('model').add(new Option(name,id));
+const describeLevels=({terrain,quality,lens,model})=>(models[model]||'Terräng '+label(terrain))+' · Kamera 1 '+label(quality)+' · Kamera 2 '+label(lens);
 function selection(){
+  if($('plan').value==='solo')return soloList($('model').value);
   return passes($('plan').value,{terrain:$('terrain').value,quality:$('quality').value,lens:$('lens').value});
 }
 function controls(){
   $('resume').hidden=true;
   const plan=$('plan').value;
-  const fixed=plan==='flat'||plan==='cross'||plan==='all';
+  const solo=plan==='solo';
+  $('which').style.display=solo?'grid':'none';
+  $('zoom').disabled=solo;
+  $('zoom').parentElement.style.display=solo?'none':'grid';
+  if(!solo&&$('terrain').value==='none')$('terrain').value='2d';
+  const fixed=solo||plan==='flat'||plan==='cross'||plan==='all';
   for(const key of ['terrain','quality','lens'])$(key).disabled=fixed;
   $('lens').querySelector('[value=off]').disabled=plan==='pair';
   if(plan==='pair'&&$('lens').value==='off')$('lens').value='real3d';
   const list=selection();
   if(fixed)for(const key of ['terrain','quality','lens'])$(key).value=list[0][key];
   $('planNote').textContent={
+    solo:'En ensam modell utan karta. Varje huvudvy körs först ensam, sedan med samma modell i närbild i 3D och MAX.',
     flat:'Platt hexkarta utan 3D-terräng i någon vy. Båda kamerorna växlar mellan 3D och MAX.',
     single:'Välj nivå för varje del. Kamera 2 kan stängas av.',
     pair:'Första varvet körs utan närbild. Andra varvet använder ditt val.',
@@ -32,9 +41,16 @@ function controls(){
   $('start').textContent='Starta '+list.length+' varv · '+list.length*Number($('length').value)+' s';
   progress.max=list.length;progress.value=0;
 }
-form.addEventListener('change',()=>{if(!active)controls();});
+form.addEventListener('change',()=>{if(!active){controls();preview();}});
 controls();
 function preview(){
+  const solo=$('plan').value==='solo';
+  root.classList.toggle('solo',solo);
+  if(solo){
+    map.replaceChildren();
+    $('angle').textContent='Startvy · '+$('pitch').value;
+    return;
+  }
   const zoom=Number($('zoom').value);
   mount(map,trial,1);
   if(zoom>1){
@@ -47,7 +63,7 @@ function preview(){
   $('angle').textContent='Startvy · '+$('pitch').value+' · '+Math.round(zoom*100)+' %';
 }
 preview();
-for(const id of ['zoom','pitch'])$(id).addEventListener('change',preview);
+
 
 function describe(result){
   const {dual,report,baseline,pulses,paired,assessment,index}=result;
@@ -55,7 +71,7 @@ function describe(result){
   const main=report.scene[0],aux=report.camera2;
   const row=document.querySelector('tbody').insertRow();
   const badge={'Inom testgränserna':'60 ✓','Inom BAS-målet':'BAS ✓','Utanför testgränserna':'Under mål'}[assessment]||'Kontrollera';
-  for(const value of [index,label(result.terrain),label(result.quality),label(result.lens),format(main?.fps),
+  for(const value of [index,models[result.model]||label(result.terrain),label(result.quality),label(result.lens),format(main?.fps),
     format(main?.interval?.p95,' ms'),format(main?.gpu?.median,'',2),format(main?.interval?.max,' ms'),
     format(main?.over50),format(aux?.motion?.fps),badge])row.insertCell().textContent=value;
   row.lastElementChild.title=assessment;
@@ -99,7 +115,7 @@ function stop(message){
   run.engine?.measurement.stop();
   run.engine?.stop();
   viewer.dataset.view='gallery';
-  viewer.querySelector('.combat-camera-label').textContent='Kamera 2 · Lyra Gråväv';
+  viewer.querySelector('.combat-camera-label').textContent='Kamera 2';
   form.querySelector('fieldset').disabled=false;
   $('stop').hidden=true;$('start').hidden=false;
   $('resume').hidden=!results.length||results.length===run.list.length;
@@ -116,7 +132,7 @@ async function finishPass(run){
     zoom:run.zoom,pitch:run.s.pitch,duration:run.duration,dpr:run.dpr,report,queue:run.queue,
     paired:!!report.camera2?.profiles.some(p=>p.paired),baseline:run.baseline,
     pulses:run.pulses*1000/(run.last-run.began)};
-  result.assessment=assess(report,{...result,actors:trial.actors.length});
+  result.assessment=assess(report,{...result,actors:run.solo?1:trial.actors.length});
   results.push(result);
   describe(result);
   progress.value=++run.index;
@@ -125,31 +141,36 @@ async function finishPass(run){
 }
 function warm(run){
   const next=run.list[run.index],s=run.s;
-  const changeBoard=run.pass?.quality!==next.quality;
+  const changeBoard=run.pass?.quality!==next.quality||run.pass?.model!==next.model;
   run.pass=next;run.dual=next.lens!=='off';run.max=next.lens==='max3d';
   run.prefix='Varv '+(run.index+1)+'/'+run.list.length+' · ';
   $('current').textContent=describeLevels(next);
   viewer.dataset.view=run.dual?'camera':'gallery';
+  viewer.querySelector('.combat-camera-label').textContent=run.dual?'Kamera 2':'Kamera 2 av';
   if(run.dual)viewer.scrollIntoView({block:'nearest',behavior:'instant'});
   viewer.dataset.cameraMax=String(run.max);
   s.camera2Mode=next.lens;
   s.scenery=run.flat?null:{terrain:next.terrain,objects:next.terrain};
-  if(['flat','cross','all'].includes(session.plan)){
+  if(['solo','flat','cross','all'].includes(session.plan)){
     for(const key of ['terrain','quality','lens'])$(key).value=next[key];
   }
   s.yaw=0;
   if(changeBoard){
     run.engine?.stop();
+    if(run.solo){
+      run.engine=singleModel(run,map,()=>{if(active===run)stop('WebGPU avbröts · '+models[next.model]);});
+    }else{
     mount(map,trial,run.zoom);
     run.engine=prometheus({mode:next.quality,view:()=>active===run?s:null,kitsFor:()=>()=>'right-dual',
       onFallback:reason=>{
         if(reason&&active===run)stop('Avbrutet · 3D-vyn kunde inte fortsätta. Kontrollera grafikstödet.');
       }});
+    }
   }
   run.began=run.ready=run.endFrame=null;run.pulses=0;
   run.wait=performance.now();
   status.textContent=run.prefix+'Laddar scenen…';
-  run.engine.redraw();
+  run.engine.redraw?.();
   if(active===run)run.raf=requestAnimationFrame(tick);
 }
 function tick(now){
@@ -159,8 +180,12 @@ function tick(now){
   if(document.hidden)return stop('Avbrutet · fliken doldes');
   if(devicePixelRatio!==run.dpr||map.clientWidth!==run.width||map.clientHeight!==run.height)
     return stop('Avbrutet · kartans storlek ändrades');
+  if(run.solo){
+    s.yaw=run.began==null?0:yawAt(now-run.began,duration);
+    try{engine.render(now);}catch(error){console.error(error);return stop('Modellfel · '+models[run.pass.model]);}
+  }
   const scene=engine.stats().scene;
-  const ready=scene?.actors===trial.actors.length&&map.hasAttribute('data-gaia-paved')!==run.flat&&
+  const ready=scene?.actors===(run.solo?1:trial.actors.length)&&map.hasAttribute('data-gaia-paved')!==run.flat&&
     (!dual||!!viewer.querySelector('.combat-camera-feed canvas'));
   if(dual&&viewer.dataset.cameraMax!==String(run.max))return stop('Avbrutet · Kamera 2 bytte grafikprofil');
   if(run.began==null){
@@ -169,7 +194,7 @@ function tick(now){
     else if(run.ready==null){
       run.ready=now;
       run.warmFrame=scene.frames;
-      status.textContent=run.prefix+'Värmer upp · '+scene.backend+' · '+scene.actors+' figurer';
+      status.textContent=run.prefix+'Värmer upp · '+scene.backend+' · '+scene.actors+(run.solo?' modell':' figurer');
     }else if(now-run.ready>=2000&&scene.frames>=run.warmFrame+3){
       run.began=now;
       run.lastUI=-Infinity;
@@ -182,7 +207,7 @@ function tick(now){
     run.last=now;
     const elapsed=now-run.began;
     s.yaw=yawAt(elapsed,duration);
-    if(!engine.cameraChanged())engine.redraw();
+    if(!run.solo&&!engine.cameraChanged())engine.redraw();
     if(now-run.lastUI>=250||elapsed>=duration){
       progress.value=run.index+Math.min(elapsed/duration,1);
       $('angle').textContent=Math.round(s.yaw*180/Math.PI)+'°';
@@ -213,22 +238,22 @@ function begin(resume){
     session={plan:$('plan').value,list:selection(),width:map.clientWidth,height:map.clientHeight,dpr:devicePixelRatio};
   }
   const {list}=session;
-  const flat=list[0].terrain==='2d';
+  const solo=session.plan==='solo',flat=solo||list[0].terrain==='2d';
   if(flat)delete root.gaia;
   else root.gaia=gaia;
   map.classList.toggle('flat-board',flat);
   progress.value=results.length;
   form.querySelector('fieldset').disabled=true;
   $('resume').hidden=true;$('stop').hidden=false;$('start').hidden=true;
-  mount(map,trial,Number($('zoom').value));
+  if(!solo)mount(map,trial,Number($('zoom').value));
   progress.max=list.length;
   const s={root,viewer:'trial',enabled:true,motion:true,fight:trial.fight,actors:trial.actors,actions:trial.actions,
     room:()=>trialRoom(trial,list[0].terrain),roomRadius:radius,cameraVisible:()=>true,visibleFire:()=>true,
     evalinKit:()=>({armed:true,mirror:false,key:'spear'}),timeOfDay:'morning',cameraTheme:'village',
     camera:'fight',pitch:parseInt($('pitch').value,10),yaw:0};
   root.scrollIntoView({block:'start',behavior:'instant'});
-  const run=active={s,list,flat,index:results.length,dpr:devicePixelRatio,width:map.clientWidth,height:map.clientHeight,
-    zoom:Number($('zoom').value),duration:1000*Number($('length').value)};
+  const run=active={s,list,solo,flat,index:results.length,dpr:devicePixelRatio,width:map.clientWidth,height:map.clientHeight,
+    zoom:solo?null:Number($('zoom').value),duration:1000*Number($('length').value)};
   run.queue=$('queue').value;
   if(flat||run.queue!=='auto')s.acquireRoom=async options=>{
     const {createScene}=await import('../../features/map/prometheus/pixi-scene.js');
