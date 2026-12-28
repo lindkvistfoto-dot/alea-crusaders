@@ -1,3 +1,4 @@
+import {canUseMotion} from './hero-moves.js';
 import {combatStep} from './combat-walk.js';
 import {spearFlourish} from './evalin-flourish.js';
 
@@ -321,10 +322,10 @@ export function evalinRig(bones){
      body:.39*brace-.41*check,hip:.17*brace,transfer:-.3*check,head:-.19*brace,
      pitch:.19*check-.08*late,late,feet:[[0,-.139*heel,.052*sin(P*heel),0,0],[0,0,0,0,0]]};
  }
- function sample(clip,t,{u=0,walk,gait,armed=true,mirror=false,evalin134=false,evalin136=false,ground,motion,motionTime}={}){
+ function sample(clip,t,{u=0,walk,gait,armed=true,mirror=false,evalin134=false,evalin136=false,ground,motion,motionTime,source_type}={}){
    const watch=clip==='hit'||clip==='block'?reaction(u,clip==='hit'):null;
    const move={id:typeof clip==='number'?clip:0,u,armed,walk,watch,mirror,evalin134,evalin136,ground,gait:clip===0?gait:null};
-   if(clip===0&&armed&&!walk&&!gait&&motion==='spear-flourish'){
+   if(clip===0&&armed&&!walk&&!gait&&motion==='spear-flourish'&&canUseMotion(motion,source_type)){
      move.flourish=spearFlourish(motionTime??t);
      t=move.flourish.time;
    }

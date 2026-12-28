@@ -1,10 +1,11 @@
+import {canUseMotion} from './hero-moves.js';
 import {swordForms,swordForm,readyForm} from './sword-forms.js';
 import {astridRitual,rituals} from './astrid-ritual.js';
 
 export const astridClips=[readyForm,...swordForms,...rituals];
 const index=new Map(astridClips.map(c=>[c.id,c]));
-export function clipAt(id,time){
-  if(!Number.isFinite(time)||time<0)return;
+export function clipAt(id,time,sourceType){
+  if(!Number.isFinite(time)||time<0||!canUseMotion(id,sourceType))return;
   return index.get(id);
 }
 

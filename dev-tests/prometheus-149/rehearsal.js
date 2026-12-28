@@ -1,3 +1,4 @@
+import {isHeroMove,canUseMotion} from '../../features/map/prometheus/hero-moves.js';
 import {astridClips} from '../../features/map/prometheus/astrid-motion.js';
 import {spearFlourishDuration} from '../../features/map/prometheus/evalin-flourish.js';
 
@@ -11,11 +12,19 @@ export function actorOf(clip,role){
   if(role==='guard'&&(clip===series||kata.includes(clip)))return 'guard';
   return 'astrid';
 }
-export const clipFor=id=>clips.find(c=>c.id===id)||astridClips[0];
+const sources={astrid:'character',evalin:'character',guard:'monster'};
+function previewClip(clip,role){
+  return clip&&(!role||canUseMotion(clip.id,sources[role]))?clip:astridClips[0];
+}
+export const clipFor=(id,role)=>previewClip(clips.find(c=>c.id===id),role);
+export function availableFor(clip,role){
+  return actorOf(clip,role)===role&&canUseMotion(clip.id,sources[role]);
+}
 export const groups=[
-  ['Signaturrörelser',[astridClips[0],...astridClips.filter(c=>c.id==='victory'||c.id==='air-path'),series]],
-  ['Hugg',forms.filter(c=>c.kind==='cut')],['Stick',forms.filter(c=>c.kind==='thrust')],
-  ['Signaturrörelser',[flourish]]
+  ['HERO MOVES',clips.filter(c=>isHeroMove(c.id))],
+  ['Stridsrörelser',[astridClips[0],series]],
+  ['Magiförberedelser',[clipFor('air-path')]],
+  ['Hugg',forms.filter(c=>c.kind==='cut')],['Stick',forms.filter(c=>c.kind==='thrust')]
 ];
 export function sample(clip,time){
   if(clip!==series)return {clip,time};
@@ -33,13 +42,15 @@ export function clipName(clip,mirror){
 
 export function rehearsal({clip,time,role,mirror=false,theme='village',view='cinema',yaw=0,pitch=10,
   zoom=1,w,h,reduced=false}){
+  clip=previewClip(clip,role);
   const model=actorOf(clip,role),duck=model==='evalin';
   const {clip:move,time:motionTime}=sample(clip,time);
   const motion=move.id;
-  const item={id:model,model,x:0,y:0,r:1,t:0,kind:'miss',angle:0,life:{time},
+  const source_type=sources[model];
+  const item={id:model,model,source_type,x:0,y:0,r:1,t:0,kind:'miss',angle:0,life:{time},
     kit:mirror?'left-dual':'right-dual',motion,motionTime};
   if(model==='guard')item.kit=mirror?'left-same-dual':'right-same-dual';
-  if(duck)item.data={clip:0,armed:true,mirror,t:motionTime,motion,motionTime};
+  if(duck)item.data={source_type,clip:0,armed:true,mirror,t:motionTime,motion,motionTime};
   const u=Math.max(0,Math.min(1,time/clip.duration)),a=.5-.5*Math.cos(Math.PI*u);
   const victory=motion==='victory',air=motion==='air-path',wide=clip===series||move.kind==='cut';
   let span=duck?2.07:victory?3.52:wide?3.24:air?2.35:motion==='guard'?2.35:2.78;

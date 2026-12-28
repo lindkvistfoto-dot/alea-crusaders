@@ -165,7 +165,7 @@ function cast(s,map,kitsFor,magic,now,cue){
   }
   if(a){
     const kit=duel?.kit||resolve()||nearest?.kit||(a.airId?'right-cast':null);
-    if(kit)result.push({...a,kit,t:duel?.t||0,life,angle:nearest?facing(a,nearest):0,
+    if(kit)result.push({...a,source_type:hero.source_type,kit,t:duel?.t||0,life,angle:nearest?facing(a,nearest):0,
       incoming:!!duel?.incoming,target:!!duel?.incoming,kind:duel?.kind||'miss',defense:duel?.defense,beat:duel?.beat});
   }
   for(const p of magic.idleActors(s,now)){

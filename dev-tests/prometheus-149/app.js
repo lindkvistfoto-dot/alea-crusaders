@@ -1,5 +1,5 @@
 import {presets} from '../../features/map/prometheus/quality.js';
-import {actorOf,clipFor,clipName,groups,rehearsal} from './rehearsal.js';
+import {actorOf,availableFor,clipFor,clipName,groups,rehearsal} from './rehearsal.js';
 
 const byId=id=>document.getElementById(id);
 const stage=byId('stage'),overlay=byId('overlay'),retry=byId('retry');
@@ -18,7 +18,7 @@ function preset(control,value,fallback){
 preset(quality,query.get('quality'),matchMedia('(pointer: coarse)').matches?'high3d':'real3d');
 preset(theme,query.get('theme'),'village');
 mirror.checked=query.get('hand')==='left';
-const initial=clipFor(query.get('move'));
+const initial=clipFor(query.get('move'),query.get('role'));
 let role=actorOf(initial,query.get('role')),clip=initial;
 let time=0,playing=false,repeat=true,view='cinema',yaw=0,pitch=8,zoom=1,drag;
 let scene,request,scope,last,waiting,attempt;
@@ -61,7 +61,7 @@ function list(){
   const old=moves.scrollTop;
   moves.replaceChildren();
   for(const [name,items] of groups){
-    const choices=items.filter(c=>actorOf(c,role)===role);
+    const choices=items.filter(c=>availableFor(c,role));
     if(!choices.length)continue;
     const heading=document.createElement('h3');
     heading.textContent=name;
@@ -208,7 +208,7 @@ roles.onclick=e=>{
 };
 moves.onclick=e=>{
   const id=e.target.closest('button')?.dataset.move;
-  if(id)choose(clipFor(id),role);
+  if(id)choose(clipFor(id,role),role);
 };
 function camera(mode){
   view=mode;zoom=1;

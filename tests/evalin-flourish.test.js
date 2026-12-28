@@ -7,7 +7,7 @@ import {spearFlourishDuration} from '../features/map/prometheus/evalin-flourish.
 const raw=gunzipSync(readFileSync('features/map/prometheus/evalin-42.bin'))
 const rig=evalinModel(new Uint8Array(raw).buffer)
 const bones=Object.fromEntries(rig.info.bones.map((b,i)=>[b.name,i]))
-const opts={evalin134:true,evalin136:true,armed:true,motion:'spear-flourish'}
+const opts={source_type:'character',evalin134:true,evalin136:true,armed:true,motion:'spear-flourish'}
 const sample=(motionTime,extra)=>rig.sample(0,142,{...opts,motionTime,...extra})
 const distance=(a,b)=>Math.hypot(...a.map((v,k)=>v-b[k]))
 
@@ -85,6 +85,15 @@ it('starts exactly in idle, supports seeking and stays clear of attacks, empty h
     const frame={...opts,...extra,motionTime:1.74}
     const expected=rig.sample(clip,.8,{...frame,motion:null}).slice()
     expect(rig.sample(clip,.8,frame)).toEqual(expected)
+    expect(rig.trace.palms).toBeUndefined()
+  }
+})
+
+it('keeps the normal armed pose for non-player ducks even on the heroes side',()=>{
+  const idle=rig.sample(0,142,{...opts,motion:null}).slice()
+  for(const source_type of ['npc','monster',undefined]){
+    expect(sample(1.74)).not.toEqual(idle)
+    expect(sample(1.74,{source_type,side:'heroes'})).toEqual(idle)
     expect(rig.trace.palms).toBeUndefined()
   }
 })

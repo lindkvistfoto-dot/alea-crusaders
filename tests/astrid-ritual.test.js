@@ -121,7 +121,7 @@ it('animates the MAX face through the salute, spell, guard and every blade conta
   const groups=unpackMaxSurface(unpack(maxAssets.batches[2]));
   const actor=await createMax({},new AbortController().signal,undefined,undefined,{data:{motion,groups,strips:[]}});
   function face(id,t){
-    actor.react({motion:id,motionTime:t});
+    actor.react({motion:id,motionTime:t,source_type:'character'});
     const {weights}=actor.node.children[0];
     return Object.fromEntries(groups[0][2].keys.map((name,i)=>[name,weights[i]]));
   }
@@ -141,4 +141,16 @@ it('animates the MAX face through the salute, spell, guard and every blade conta
     expect(face('air-path',4.6).breath).toBeGreaterThan(face('air-path',5.96).breath+.16);
     expect(face('victory',0)).toEqual(idle);
   }finally{actor.destroy();}
+});
+
+it('drops the victory pose when the same rig is reused for an NPC, monster or unknown source',()=>{
+  const args={motion:'victory',motionTime:2.3,side:'heroes'};
+  hero.react({});
+  const idle=hero.palette.slice();
+  for(const source_type of ['npc','monster',undefined]){
+    hero.react({...args,source_type:'character'});
+    expect(hero.palette).not.toEqual(idle);
+    hero.react({...args,source_type});
+    expect(hero.palette).toEqual(idle);
+  }
 });

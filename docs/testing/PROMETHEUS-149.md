@@ -18,6 +18,12 @@ Dra över scenen för att vrida kameran. Välj en vy för att återställa vinke
 
 3D är förvalt på pekskärm med grov pekare och Realism på dator med mus. Film och MAX väljs i menyn. Valet i provet stannar i länken och ändrar ingen spelares inställningar.
 
+## HERO MOVES
+
+Bara rollpersoner (`source_type === 'character'`) kan använda HERO MOVES. Astrids segergest (`victory`) och Evalins spjutsnurr (`spear-flourish`) hör hit. En allierad SLP, ett monster eller en figur utan känd typ får aldrig någon av dem. Lagtillhörighet och vem som styr figuren påverkar inte klassificeringen.
+
+Ange figurens `source_type` från den aktuella kombattanten på Astrids rörelsedata och i Evalins `data`. Behåll den gemensamma garden, huggen och sticken tillgängliga för kompatibla riggar. Luftväg är en magiförberedelse.
+
 ## Använda rörelserna
 
 Alla klipp använder sekunder från rörelsens början. Tid, mål och utfall för en pågående strid tillhör fortfarande stridsmotorn. Gard, anfall, seger och spjutvirvel aktiveras explicit i biblioteket. De ersätter inga befintliga attacker eller turbyten.

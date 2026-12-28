@@ -1,3 +1,4 @@
+import {canUseMotion} from '../features/map/prometheus/hero-moves.js';
 import {afterEach,expect,it,vi} from 'vitest';
 import {readFileSync} from 'node:fs';
 import {gunzipSync} from 'node:zlib';
@@ -6,7 +7,7 @@ import {airState} from '../features/map/prometheus/air-path.js';
 import {airFocus} from '../features/map/prometheus/astrid-ritual.js';
 import {createAstrid86} from '../features/map/prometheus/pixi-motion.js';
 import {clipAt} from '../features/map/prometheus/astrid-motion.js';
-import {actorOf,clipFor,clipName,clips,rehearsal,sample} from '../dev-tests/prometheus-149/rehearsal.js';
+import {actorOf,availableFor,groups,clipFor,clipName,clips,rehearsal,sample} from '../dev-tests/prometheus-149/rehearsal.js';
 
 afterEach(()=>vi.unstubAllGlobals());
 
@@ -108,4 +109,26 @@ it('fits the blade at the start of the full series and keeps the guard orbit con
   expect(first.mid+first.D*Math.tan(first.fov*Math.PI/360)).toBeGreaterThan(2.4);
   const c=clipFor('guard');
   expect(shot(c.id,c.duration).yaw).toBeCloseTo(shot(c.id,c.peak).yaw);
+});
+
+it('reserves exactly two HERO MOVES for player characters, never the allied side as a whole',()=>{
+  const moves=groups.find(([name])=>name==='HERO MOVES')[1];
+  expect(moves.map(c=>c.id)).toEqual(['victory','spear-flourish']);
+  expect(moves.filter(c=>availableFor(c,'astrid'))).toEqual([clipFor('victory')]);
+  expect(moves.filter(c=>availableFor(c,'evalin'))).toEqual([clipFor('spear-flourish')]);
+  expect(moves.filter(c=>availableFor(c,'guard'))).toEqual([]);
+  const catalogue=groups.flatMap(([,items])=>items);
+  expect(new Set(catalogue)).toEqual(new Set(clips));
+  expect(catalogue).toHaveLength(clips.length);
+  for(const clip of moves){
+    expect(canUseMotion(clip.id,'character')).toBe(true);
+    for(const source of ['npc','monster','heroes',undefined,null])expect(canUseMotion(clip.id,source)).toBe(false);
+    const shot=role=>rehearsal({clip,role,time:1.75,w:960,h:640}).items[0];
+    const actor=shot(actorOf(clip));
+    expect((actor.data||actor).source_type).toBe('character');
+    expect(clipFor(clip.id,'guard').id).toBe('guard');
+    expect(shot('guard')).toMatchObject({model:'guard',source_type:'monster',motion:'guard'});
+  }
+  for(const clip of clips.filter(c=>!moves.includes(c)))expect(canUseMotion(clip.id,'npc')).toBe(true);
+  expect(clipAt('air-path',1).id).toBe('air-path');
 });
