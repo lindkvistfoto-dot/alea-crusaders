@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="sv">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#111717">
+  <title>Rörelsebiblioteket · PROMETHEUS 149</title>
+  <link rel="stylesheet" href="./stage.css">
+</head>
+<body>
+<main>
+<header>
+  <div class="brand"><svg viewBox="0 0 42 48" aria-hidden="true"><path d="M21 1 40 12v24L21 47 2 36V12Z M21 6v36 M17 28V12l4-6 4 6v16 M9 25l12 5 12-5 M8 29l13 5 13-5 M13 16l-5 4 5 3 M29 16l5 4-5 3"/></svg>
+    <div><small>ALEA CRUSADERS　/　PROMETHEUS 149</small><h1>Rörelsebiblioteket</h1></div>
+  </div>
+  <div class="group" id="settings">
+    <select id="theme" aria-label="Miljö"><option value="village">Skelettbyn</option><option value="chapel">Kapellet</option><option value="forest">Skogen</option><option value="catacomb">Katakomberna</option></select>
+    <select id="quality" aria-label="Figurkvalitet"><option value="high3d">3D</option><option value="real3d">Realism</option><option value="film3d">Film</option><option value="max3d">MAX</option></select>
+  </div>
+</header>
+<div id="space">
+<section id="screen">
+  <div id="frame">
+    <div id="stage" aria-label="Vrid kameran genom att dra över figuren. Zooma med mushjulet." aria-busy="true"></div>
+    <div class="corners"></div>
+    <div id="caption"><small id="actor"></small><h2 id="title"></h2></div>
+    <div id="overlay" role="status">Förbereder scenen …</div>
+    <button id="retry" hidden>Försök med 3D</button>
+    <div id="zoom"><button id="plus" aria-label="Zooma in">+</button><button id="minus" aria-label="Zooma ut">−</button></div>
+  </div>
+  <div class="transport">
+    <div class="group">
+      <button id="again" title="Från början" aria-label="Från början">↺</button>
+      <button id="play">Spela</button>
+    </div>
+    <div id="seek"><i id="mark" hidden></i><input id="time" type="range" min="0" max="4" step="0.001" value="0" aria-label="Tid i rörelsen"></div>
+    <output id="clock"></output>
+    <select id="speed" aria-label="Hastighet"><option value="0.25">¼×</option><option value="0.5">½×</option><option value="1" selected>1×</option><option value="1.5">1½×</option></select>
+    <button id="loop" aria-label="Upprepa" aria-pressed="true" title="Upprepa">⟳</button>
+  </div>
+  <div class="tools">
+    <div id="angles" class="group" role="group" aria-label="Kameravinkel">
+      <button data-view="cinema">Filmåkning</button><button data-view="front">Framifrån</button>
+      <button data-view="side">Sida</button><button data-view="map">80°</button><button data-view="close">Nära</button>
+    </div>
+    <label><input id="mirror" type="checkbox"> Vänsterhänt</label>
+  </div>
+</section>
+<aside>
+  <div id="roles" class="group"><button data-role="astrid">Astrid</button><button data-role="evalin">Evalin</button><button data-role="guard">Skelett</button></div>
+  <div id="moves"></div>
+</aside>
+</div>
+<footer><span id="hint">Dra för att vrida · Mellanslag för paus · Piltangenter för bildsteg</span><span id="status"></span></footer>
+</main>
+<script type="module" src="./app.js"></script>
+</body></html>

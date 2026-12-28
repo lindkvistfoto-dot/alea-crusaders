@@ -586,3 +586,37 @@ it('reports submitted attacks to the shared rehearsal even when local sampling i
   expect(r.snapshot()).toMatchObject({frames:3,attacks:1});
   board.stop();
 });
+
+it('renders only the chosen public Luftväg on the preparing token, and relinquishes it when hidden',async()=>{
+  const {s,board,frame,map,visuals,replace,scene,clock}=fixture();
+  const action={id:'cast',combat_id:'f',round_number:1,combatant_id:'a',player_visible:true,
+    action_type:'spell',slot_key:'primary',status:'planned',source_data:{
+      action_key:'spell_cast',casting_spell:true,magic_binding:{code:'spell_luftvag'}}};
+  s.actions=[action];
+  const query=map.querySelector;
+  map.querySelector=selector=>{
+    const node=query(selector);
+    if(node!==visuals.a)return node;
+    if(selector.includes('[data-icarus="ground"][data-preparing="1"]'))return node;
+  };
+  const prepare=()=>Object.assign(visuals.a.dataset,{preparing:'1',castingId:'cast',icarus:'ground'});
+  prepare();
+  board.sync(s);await flush();frame();
+  const hero=()=>scene.draw.mock.lastCall?.[0].find(p=>p.id==='a');
+  expect(hero()).toMatchObject({motion:'air-path',motionTime:0});
+  replace();prepare();s.fight.round_number++;
+  board.sync(s);frame(2400);
+  expect(hero().motionTime).toBeCloseTo(2.4);
+  expect(visuals.a.style.opacity).toBe('0');
+  scene.draw.mockClear();
+  action.player_visible=false;
+  board.sync(s);frame(2700);
+  expect(hero()).toBeUndefined();
+  expect(visuals.a.style.opacity).toBe('.85');
+  action.player_visible=true;
+  action.source_data.magic_binding.code='spell_flyga';
+  board.sync(s);frame(3000);
+  expect(hero()).toBeUndefined();
+  expect(clock.begin).not.toHaveBeenCalled();
+  board.stop();
+});

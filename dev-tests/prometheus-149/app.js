@@ -1,0 +1,250 @@
+import {presets} from '../../features/map/prometheus/quality.js';
+import {actorOf,clipFor,clipName,groups,rehearsal} from './rehearsal.js';
+
+const byId=id=>document.getElementById(id);
+const stage=byId('stage'),overlay=byId('overlay'),retry=byId('retry');
+const quality=byId('quality'),theme=byId('theme'),mirror=byId('mirror');
+const timebar=byId('time'),play=byId('play'),loop=byId('loop'),speed=byId('speed');
+const moves=byId('moves'),roles=byId('roles'),angles=byId('angles');
+const query=new URLSearchParams(location.search);
+const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const names={astrid:'Astrid Eldhjärta',guard:'Skelettvakt',evalin:'Evalin Hugger'};
+const symbols={guard:'◇',victory:'♛','air-path':'◎',series:'▷','spear-flourish':'⟳'};
+const clamp=(x,low,high)=>Math.max(low,Math.min(x,high));
+const stamp=n=>n.toFixed(2).replace('.',',');
+function preset(control,value,fallback){
+  control.value=[...control.options].some(o=>o.value===value)?value:fallback;
+}
+preset(quality,query.get('quality'),matchMedia('(pointer: coarse)').matches?'high3d':'real3d');
+preset(theme,query.get('theme'),'village');
+mirror.checked=query.get('hand')==='left';
+const initial=clipFor(query.get('move'));
+let role=actorOf(initial,query.get('role')),clip=initial;
+let time=0,playing=false,repeat=true,view='cinema',yaw=0,pitch=8,zoom=1,drag;
+let scene,request,scope,last,waiting,attempt;
+const cache={astrid:'guard',evalin:'spear-flourish',guard:'guard'};
+
+function writeURL(){
+  const url=new URL(location.href);
+  url.search=new URLSearchParams({move:clip.id,quality:quality.value});
+  if(role==='guard')url.searchParams.set('role',role);
+  if(mirror.checked)url.searchParams.set('hand','left');
+  if(theme.value!=='village')url.searchParams.set('theme',theme.value);
+  if(!playing)url.searchParams.set('at',time.toFixed(3));
+  history.replaceState(null,'',url);
+}
+function tick(){
+  if(!request&&scene&&!document.hidden)request=requestAnimationFrame(draw);
+}
+function pause(value){
+  playing=!value;
+  play.textContent=playing?'Pausa':'Spela';
+  last=undefined;
+  tick();
+}
+function seek(seconds,run=false){
+  time=clamp(seconds,0,clip.duration);
+  pause(!run);
+  clock();
+  writeURL();
+}
+function clock(){
+  timebar.value=time;
+  byId('clock').value=stamp(time)+' / '+stamp(clip.duration)+' s';
+}
+function pressed(group,key,value){
+  for(const button of group.querySelectorAll('button'))
+    button.setAttribute('aria-pressed',String(button.dataset[key]===value));
+}
+function list(){
+  pressed(roles,'role',role);
+  const old=moves.scrollTop;
+  moves.replaceChildren();
+  for(const [name,items] of groups){
+    const choices=items.filter(c=>actorOf(c,role)===role);
+    if(!choices.length)continue;
+    const heading=document.createElement('h3');
+    heading.textContent=name;
+    moves.append(heading);
+    for(const c of choices){
+      const button=document.createElement('button'),icon=document.createElement('b'),end=document.createElement('em');
+      icon.textContent=symbols[c.id]||'→';
+      if(c.kind){
+        const angle=c.kind==='thrust'?-32*c.y:Math.atan2(-c.y,mirror.checked?-c.x:c.x)*180/Math.PI;
+        icon.style.transform='rotate('+angle+'deg)';
+      }
+      icon.setAttribute('aria-hidden','true');
+      end.textContent=stamp(c.duration)+' s';
+      button.dataset.move=c.id;
+      button.append(icon,clipName(c,mirror),end);
+      moves.append(button);
+    }
+  }
+  pressed(moves,'move',clip.id);
+  moves.scrollTop=old;
+}
+function choose(next,who,at){
+  const change=who!==role;
+  role=who;
+  clip=next;
+  cache[role]=clip.id;
+  // The game can keep several actors warm. This viewer needs one.
+  // Release the previous MAX model and its GPU resources before loading another.
+  if(change&&quality.value==='max3d')open();
+  if(change||!moves.children.length){list();moves.scrollTop=0;}
+  pressed(moves,'move',clip.id);
+  byId('actor').textContent=names[role];
+  byId('title').textContent=clipName(clip,mirror.checked);
+  timebar.max=clip.duration;
+  const peak=clip.impact??clip.peak;
+  byId('mark').hidden=!peak;
+  if(peak)byId('mark').style.left=100*peak/clip.duration+'%';
+  seek(at??(reduced?peak||0:0),at==null&&!reduced);
+}
+
+function message(text,error=false){
+  overlay.textContent=text;
+  overlay.hidden=!text;
+  retry.hidden=!error;
+  stage.setAttribute('aria-busy',String(!!text&&!error));
+}
+function close(){
+  cancelAnimationFrame(request);
+  request=last=waiting=undefined;
+  scope?.abort();
+  scene?.destroy();
+  scene=null;
+  stage.replaceChildren();
+}
+async function open(backend=navigator.gpu?'webgpu':'webgl'){
+  close();
+  const controller=scope=new AbortController(),{signal}=controller;
+  delete byId('status').dataset.triangles;
+  byId('status').textContent='';
+  message('Förbereder scenen …');
+  function failed(error){
+    if(signal.aborted)return;
+    if(backend==='webgpu')return open('webgl');
+    console.error(error);
+    close();
+    message('Kunde inte visa figuren. Prova att starta om i 3D.',true);
+  }
+  attempt=failed;
+  try{
+    const profile={...presets[quality.value].pixi,camera2:true};
+    const {createScene}=await import('../../features/map/prometheus/pixi-scene.js');
+    if(signal.aborted)return;
+    const next=await createScene({profile,signal,backend,lost:failed,waitForAll:true});
+    if(signal.aborted)return next.destroy();
+    // A software WebGPU adapter can submit textures without presenting the
+    // canvas. Keep the requested quality but use WebGL on those machines.
+    if(backend==='webgpu'&&next.software){
+      next.destroy();
+      return open('webgl');
+    }
+    stage.replaceChildren(next.canvas);
+    scene=next;
+    tick();
+  }catch(error){failed(error);}
+}
+function draw(now){
+  request=undefined;
+  if(!scene||document.hidden)return;
+  try{
+    const width=stage.clientWidth,height=stage.clientHeight;
+    if(!width||!height)return;
+    const max=Math.min(scene.limit,presets[quality.value].pixi.limit);
+    const scale=Math.min(devicePixelRatio,max/Math.max(width,height));
+    const w=Math.round(width*scale),h=Math.round(height*scale);
+    const step=playing&&last!=null?Math.min(.08,(now-last)/1000)*Number(speed.value):0;
+    let next=time+step;
+    const end=next>=clip.duration&&playing;
+    if(end&&repeat){
+      next-=clip.duration;
+      if(clip.id==='guard')next+=clip.peak;
+    }else next=Math.min(next,clip.duration);
+    const frame=rehearsal({clip,time:next,role,w,h,mirror:mirror.checked,
+      theme:theme.value,view,yaw,pitch,zoom,reduced});
+    const sample={};
+    const ready=scene.draw(frame.items,frame.rect,sample);
+    if(!ready?.length){
+      waiting??=now;
+      if(ready)last=undefined;
+      if(ready&&now-waiting>250)message('Laddar '+names[role]+' …');
+      if(now-waiting>90000)throw Error('Modellen kunde inte laddas');
+      return tick();
+    }
+    waiting=undefined;
+    last=now;
+    time=next;
+    yaw=frame.yaw;
+    pitch=frame.pitch;
+    if(!overlay.hidden)message('');
+    const title=clipName(frame.move,mirror.checked);
+    if(byId('title').textContent!==title)byId('title').textContent=title;
+    if(byId('status').dataset.triangles!==String(sample.triangles)){
+      byId('status').dataset.triangles=sample.triangles;
+      byId('status').textContent=scene.name+' · '+sample.triangles.toLocaleString('sv-SE')+' trianglar';
+    }
+    clock();
+    if(end&&!repeat){pause(true);writeURL();}
+    if(playing)tick();
+  }catch(error){attempt(error);}
+}
+
+roles.onclick=e=>{
+  const who=e.target.closest('button')?.dataset.role;
+  if(!who||who===role)return;
+  const shared=who!=='evalin'&&role!=='evalin'&&actorOf(clip,'guard')==='guard';
+  choose(shared?clip:clipFor(cache[who]),who,shared&&!playing?time:undefined);
+};
+moves.onclick=e=>{
+  const id=e.target.closest('button')?.dataset.move;
+  if(id)choose(clipFor(id),role);
+};
+function camera(mode){
+  view=mode;zoom=1;
+  pressed(angles,'view',view);
+  tick();
+}
+angles.onclick=e=>{if(e.target.dataset.view)camera(e.target.dataset.view);};
+function magnify(factor){zoom=clamp(zoom*factor,.55,2.7);tick();}
+byId('plus').onclick=()=>magnify(1.13);
+byId('minus').onclick=()=>magnify(1/1.13);
+stage.onwheel=e=>{e.preventDefault();magnify(Math.exp(-e.deltaY*.0012));};
+stage.onpointerdown=e=>{
+  if(!e.isPrimary||e.button!==0)return;
+  stage.setPointerCapture(e.pointerId);
+  drag={x:e.clientX,y:e.clientY,yaw,pitch,id:e.pointerId};
+};
+stage.onpointermove=e=>{
+  if(e.pointerId!==drag?.id)return;
+  view='free';pressed(angles,'view',view);
+  yaw=drag.yaw+(e.clientX-drag.x)*230/stage.clientWidth;
+  pitch=clamp(drag.pitch+(e.clientY-drag.y)*125/stage.clientHeight,-10,86);
+  tick();
+};
+stage.onlostpointercapture=()=>{drag=undefined;};
+play.onclick=()=>seek(!playing&&time>=clip.duration?0:time,!playing);
+byId('again').onclick=()=>seek(0,true);
+loop.onclick=()=>{repeat=!repeat;loop.setAttribute('aria-pressed',String(repeat));};
+timebar.oninput=()=>seek(timebar.valueAsNumber);
+mirror.onchange=()=>{list();writeURL();tick();};
+quality.onchange=()=>{writeURL();open();};
+theme.onchange=()=>{writeURL();tick();};
+retry.onclick=()=>{quality.value='high3d';writeURL();open('webgl');};
+document.addEventListener('keydown',e=>{
+  if(e.altKey||e.ctrlKey||e.metaKey||e.target.matches('select,input'))return;
+  if(e.code==='Space'&&!e.target.matches('button'))play.click();
+  else if(e.key==='ArrowRight'||e.key==='ArrowLeft')seek(time+(e.key==='ArrowRight'?1:-1)/60);
+  else return;
+  e.preventDefault();
+});
+new ResizeObserver(tick).observe(stage);
+document.addEventListener('visibilitychange',()=>{last=waiting=undefined;tick();});
+window.addEventListener('pagehide',close);
+window.addEventListener('pageshow',e=>{if(e.persisted)open();});
+const at=query.has('at')?Number(query.get('at')):NaN;
+camera(view);
+choose(initial,role,Number.isFinite(at)?at:undefined);
+open();

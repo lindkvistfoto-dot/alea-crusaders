@@ -1,4 +1,5 @@
 import {combatStep} from './combat-walk.js';
+import {spearFlourish} from './evalin-flourish.js';
 
 // Forward distance and lateral positions across the fanned toes of the
 // 136 web, in bind metres from the ankle. The narrow heel has no web.
@@ -43,13 +44,13 @@ export function evalinRig(bones){
  // Local modelling axes: +Y along the line of attack, -X right. Distances are in metres.
  // Keep every weapon vertex in the hand's coordinate frame, including on the recoil.
  function scoreEvalin(t,move){
-  const {id:action,u,walk,gait}=move;
+  const {id:action,u,walk,gait,flourish:spin}=move;
   const detail=move.evalin134?1:0;
 
   const throwing=action===42,bind=action===5, low=action===9, wide=action===14;
   const f=(...p)=>action?arc(u,...p):0;
   const wind=f(-1.11,low?-.51:-.46,-.313,-.052);
-  const ready=f(-1.21,-.57,.14,1.19);
+  const ready=spin?.focus??f(-1.21,-.57,.14,1.19);
   const retrieve=throwing&&move.armed?f(.5,.884,.926,1.35):0;
   const push=f(low?-.473:-.419,-.054,.084,wide?.993:.846);
   const extend=f(low?-.361:-.313,wide?.06:-.018,wide?.174:bind?.008:.126,bind?.442:.607);
@@ -72,11 +73,11 @@ export function evalinRig(bones){
 
   const aw=move.watch?.weight||0,W=k=>aw?move.watch[k]*aw:0;
   const readyG=W('guard'),shockG=W('check'),outG=W('ease'),leanG=W('side'),restG=W('sway');
-  const roll=.061*restG+.127*leanG+.038*weight*floating+.085*load-.09*push-.117*dip+.062*check+.044*fade*sin(phase);
-  const heading=W('hip')+.102+.121*wind-.357*push-.3*through+.095*check+fade*(gait ? .11*cos(phase) : .117*sin(phase-.85));
+  const roll=(spin?.roll??0)+.061*restG+.127*leanG+.038*weight*floating+.085*load-.09*push-.117*dip+.062*check+.044*fade*sin(phase);
+  const heading=(spin?.hip??0)+W('hip')+.102+.121*wind-.357*push-.3*through+.095*check+fade*(gait ? .11*cos(phase) : .117*sin(phase-.85));
   const hip=basis(heading-.121*slip+.097*recoil,-.013-.038*push,roll*.48);
-  const twist=W('body')-.209*leanG+.151+.642*wind-.74*extend-.358*through+.263*shock+.171*check+.055*weight*floating+(gait?-.083:.164)*fade*cos(phase);
-  const fold=.092*readyG-.12*shockG+.057*W('brace')+.094+.068*load+.28*push+.275*dip-.13*check+.101*through+.116*fade;
+  const twist=(spin?.twist??0)+W('body')-.209*leanG+.151+.642*wind-.74*extend-.358*through+.263*shock+.171*check+.055*weight*floating+(gait?-.083:.164)*fade*cos(phase);
+  const fold=(spin?.fold??0)+.092*readyG-.12*shockG+.057*W('brace')+.094+.068*load+.28*push+.275*dip-.13*check+.101*through+.116*fade;
   const torso=basis(twist-.237*slip+.18*recoil,-fold+.022*breath+.153*recoil-.106*slip,roll+.19*slip-.124*recoil);
   const core=basis(.48*twist+.52*heading,-fold*.419,roll*.763);
   // Keep the eyes level as weight moves over the planted foot. The combat
@@ -101,6 +102,7 @@ export function evalinRig(bones){
   const tail=[0,0,wave(.045),wave(.075),wave(.112),wave(.16)];
   const force={shift:wave(.04),sink:wave(0),nod:wave(.065),ripple:wave(.13)};
   root[0]+=.019*force.shift;root[2]-=.033*force.sink;
+  if(spin)for(let k=0;k<3;k++)root[k]+=spin.delta[k];
   const feet=[];
   const joint=name=>bones[keys[name]].origin;
   const fk=(p,b,m)=>add(p,rotate(m,b));
@@ -129,6 +131,10 @@ export function evalinRig(bones){
        const plantSide=wide?f(.107,.383,.63,1.111):f(.082,.308,.494,1.003);
        ankle[0]+=(wide?-.094:.077)*plantSide;ankle[1]+=(wide?.172:-.127)*plantSide;
        ankle[2]+=.073*sin(P*plantSide)**2-.0113*plantSide*push
+     }
+     if(spin){
+       const [x,y,z,yaw]=spin.feet[i];
+       ankle=add(ankle,[x,y,z]);r=then(r,basis(yaw));
      }
      if(aw){
         const z=move.watch.feet[i];for(let j=0;j<3;j++)ankle[j]+=z[j]*aw;
@@ -163,8 +169,8 @@ export function evalinRig(bones){
   }
   const waist=fk(root,sub(joint('t2'),joint('p')),hip),rib=fk(waist,sub(joint('r'),joint('t2')),core);
   rib[2]+=.004*breath;
-  const yaw=W('head')+.074*restG-.034+.079*sin(t*1.236)*floating-.128*ready+.25*check-.192*through-(gait?.look||0)*brisk*(move.mirror?-1:1);
-  const nod=-.065*force.nod+W('pitch')+.111*shockG-.133*outG+.07+.022*breath+(gait ? .012 : .039)*sin(phase*2-.5)*fade-.054*load-.219*dip-.107*through+.152*check-.073*push+.117*extend;
+  const yaw=(spin?.head??0)+W('head')+.074*restG-.034+.079*sin(t*1.236)*floating-.128*ready+.25*check-.192*through-(gait?.look||0)*brisk*(move.mirror?-1:1);
+  const nod=(spin?.nod??0)-.065*force.nod+W('pitch')+.111*shockG-.133*outG+.07+.022*breath+(gait ? .012 : .039)*sin(phase*2-.5)*fade-.054*load-.219*dip-.107*through+.152*check-.073*push+.117*extend;
   M.neck=basis(twist*.47+yaw*.53,-.201-fold*.42+.041*check,roll*.65);
   M.nape=basis(twist*.18+yaw*.82,-.091-fold*.19+.043*check,roll*.4);
   M.h=basis(yaw+.216*slip-.146*regain,nod-.015-.12*slip+.074*recoil,.039*sin(t*1.35)+.071*wind-.125*check);
@@ -174,19 +180,20 @@ export function evalinRig(bones){
   M.h=then(M.h,basis(.121*look,.016*look+.008*detail*breath,-.029*rock-.027*look));
   const ctrl={};
   const R=(k,m)=>ctrl[k]=m;
-  R('jaw',basis(0,-.116*extend-.038*shock-.022*detail*(1+breath)-.042*detail*push));R('maxilla',basis(0,.02*extend));
+  R('jaw',basis(0,-(spin?.jaw??0)-.116*extend-.038*shock-.022*detail*(1+breath)-.042*detail*push));R('maxilla',basis(0,.02*extend));
   for(let j=0;j<6;j++){
     let lag=.04+.011*j,flutter=f(-.338+lag,.026+lag,.161+lag,.621+lag);
-    const wake=detail*(.095*wave(.045+j*.027)+.031*sin(4*t-j*.38)*fade+.026*look);
+    const wake=(spin?.wake??0)+detail*(.095*wave(.045+j*.027)+.031*sin(4*t-j*.38)*fade+.026*look);
     R('crown'+j,basis(wake+.163*W('late')-.167*leanG+.196*flutter-.121*wind-.134*check+.025*sin(phase+.3*j)*fade,.7*wake+.162*flutter+.096*fade*sin(2*phase-.45-.214*j)+.034*sin(4*t+j*.184)));
     if(j<4)R('frill'+j,basis(.46*wake+.07*flutter,.051*sin(6*t-j*.23)+.184*flutter));
     let lift=(j===0||j>=3)?.224:.065;
     const trailing=j===1||j===2?1:-1;
-    R('hem'+j,basis(.075*detail*wave(.1+.019*j)+.32*tail[2]+.12*wind-.28*flutter+.061*weight,.26*tail[3]+.133*force.ripple+lift*plant+.123*flutter+.202*fade*cos(phase-.66+j*1.57),.039*breath-.07*dip-.41*tail[4]*trailing))
+    R('hem'+j,basis((spin?.wake??0)*.63+.075*detail*wave(.1+.019*j)+.32*tail[2]+.12*wind-.28*flutter+.061*weight,(spin?.lift??0)+.26*tail[3]+.133*force.ripple+lift*plant+.123*flutter+.202*fade*cos(phase-.66+j*1.57),.039*breath-.07*dip-.41*tail[4]*trailing))
   }
-  R('sash',basis(.51*tail[4]+.102*push,.14*force.ripple+.31*tail[5]+.256*plant+.142*fade*sin(phase-.56),.087*push));
-  R('scarf',basis(.085*detail*wave(.16)+.064*detail*fade*sin(phase-.54)+.59*tail[2]+.168*W('late')+.157*wind+.282*slip-.126*recoil-.202*push,-.22*extend+.113*check+.043*sin(phase)*fade,.066*wind));
-  R('satchel',basis(.15*tail[4]-.122*push,.149*push+.092*fade*sin(phase-.693),-.082*load));
+  R('sash',basis((spin?.wake??0)+.51*tail[4]+.102*push,.14*force.ripple+.31*tail[5]+.256*plant+.142*fade*sin(phase-.56),.087*push));
+  R('scarf',basis((spin?.wake??0)+.085*detail*wave(.16)+.064*detail*fade*sin(phase-.54)+.59*tail[2]+.168*W('late')+.157*wind+.282*slip-.126*recoil-.202*push,-.22*extend+.113*check+.043*sin(phase)*fade,.066*wind));
+  R('satchel',basis((spin?.lift??0)*.51+.15*tail[4]-.122*push,.149*push+.092*fade*sin(phase-.693),-.082*load));
+  const palms=spin&&[];
   const blink=[1.49,4.81,8.33,10.64].reduce((v,z)=>v+arc(t%12,z-.058,z,z+.016,z+.095),0);
   for(let i=0;i<2;i++){
     let s=i?-1:1;
@@ -228,11 +235,30 @@ export function evalinRig(bones){
     // Let an empty hand settle after the last javelin leaves the grip.
     const empty=detail*!move.armed*(throwing?ease((u-.35)/.78):1)*(1-ready*.35)*(1-aw)*(1-fade);
     if(i&&empty)relative=mix(relative,[-.108,.133+.014*breath,-.291+.018*weight],empty);
-    const result=limb('a'+i,'f'+i,'w'+i,sh,add(sh,relative),[s*(i?.86:.72),-.62,-.955]);
-    const wrist=M['w'+i]=then(M['f'+i],basis(-.072*s,-.13-.129*extend,-s*.082));
-    const close=i?(throwing?(move.armed?1-f(-.052,.01,.808,.95):1-ease((u+.052)/.062)):move.armed?1:0):0;
+    let palm=[.003*s,.009,-.039],target=add(sh,relative),alignment;
+    const hand=spin?.hands[i];
+    if(hand){
+      // In bind space the palm runs along Y, fingers down -Z. Solve to
+      // the shaft itself, offsetting the IK goal by that rotated socket.
+      const edge=unit(cross([s*-.24,1,-.14],hand.across));
+      alignment=[edge,hand.across,cross(edge,hand.across)];
+      const socket=[-.016*s,.016,-.053];
+      target=mix(target,sub(add(rib,hand.palm),rotate(alignment,socket)),spin.weight);
+      palm=mix(palm,socket,spin.weight);
+    }
+    const result=limb('a'+i,'f'+i,'w'+i,sh,target,[s*(i?.86:.72),-.62,-.955]);
+    let wrist=then(M['f'+i],basis(-.072*s,-.13-.129*extend,-s*.082));
+    let close=i?(throwing?(move.armed?1-f(-.052,.01,.808,.95):1-ease((u+.052)/.062)):move.armed?1:0):0;
+    if(hand){
+      const x=unit(mix(wrist[0],alignment[0],spin.weight));
+      const z=unit(cross(x,mix(wrist[1],alignment[1],spin.weight)));
+      wrist=[x,cross(z,x),z];
+      close=lerp(close,hand.grip,spin.weight);
+    }
+    M['w'+i]=wrist;
     for(let j=0;j<5;j++)R('digit'+i+j,basis(0,.104+close*(.366+.18*ready),(.18+.59*close)*s));
-    let grip=fk(result.C,[.003*s,.009,-.039],wrist);
+    let grip=fk(result.C,palm,wrist);
+    if(hand)palms.push({grip,close,at:hand.at});
     if(i){
       let D=unit([-.172+.049*weight,.473+.052*sin(t*2.43),.862+.067*breath]);
       D=unit(mix(D,gait?[.045,.984,.171+.01*cos(phase)]:[.061,.912,.433],fade));
@@ -254,11 +280,20 @@ export function evalinRig(bones){
         D=unit(mix(D,[.014,.992,.125],line));
         D=unit(mix(D,[.13,-.166,.98],retrieve));
       }
-      // An axisymmetric shaft uses a stable transverse frame across vertical.
-      const U=unit(cross([0,1,-1],D));
-      const W=[U,cross(D,U),D];
       const gripZ=low?.275:bind?.286:wide?.194:.153;
-      const at=lerp(.284,gripZ,ready);
+      let at=lerp(.284,gripZ,ready);
+      if(spin){
+        D=unit(mix(D,spin.D,spin.weight));
+        at=lerp(at,hand.at,spin.weight);
+        palms[1].at=at;
+        // Keep the pivot on the bearing palm, including when a slow device
+        // skips a handoff. Either hand can be the sole support.
+        const other=add(palms[0].grip,D,at-palms[0].at);
+        grip=mix(grip,other,spin.support);
+      }
+      // The windmill crosses the old up-vector; choose its rotation plane.
+      const U=unit(cross(spin?[0,1,spin.weight-1]:[0,1,-1],D));
+      const W=[U,cross(D,U),D];
       const o=sub(grip,rotate(W,[-.201,.084,at]));
       F.finery=[o,W];config.trace={gripWeight:close,tip:fk(o,[-.201,.084,1.272],W),grip,goal,root,shoulder:sh,wrist:result.C,elbow:result.B,axis:D};
     }
@@ -276,6 +311,7 @@ export function evalinRig(bones){
      for(let d=0;d<3;d++)palette.set([r[0][d],r[1][d],r[2][d],q[d]],j*12+d*4)
   }
   config.trace.feet=[F.b0[0],F.b1[0]];
+  if(spin)config.trace.palms=palms;
  }
 
  function reaction(u,hit){
@@ -285,9 +321,13 @@ export function evalinRig(bones){
      body:.39*brace-.41*check,hip:.17*brace,transfer:-.3*check,head:-.19*brace,
      pitch:.19*check-.08*late,late,feet:[[0,-.139*heel,.052*sin(P*heel),0,0],[0,0,0,0,0]]};
  }
- function sample(clip,t,{u=0,walk,gait,armed=true,mirror=false,evalin134=false,evalin136=false,ground}={}){
+ function sample(clip,t,{u=0,walk,gait,armed=true,mirror=false,evalin134=false,evalin136=false,ground,motion,motionTime}={}){
    const watch=clip==='hit'||clip==='block'?reaction(u,clip==='hit'):null;
    const move={id:typeof clip==='number'?clip:0,u,armed,walk,watch,mirror,evalin134,evalin136,ground,gait:clip===0?gait:null};
+   if(clip===0&&armed&&!walk&&!gait&&motion==='spear-flourish'){
+     move.flourish=spearFlourish(motionTime??t);
+     t=move.flourish.time;
+   }
    const air=clip===42&&u>0&&u<.22;
    // Reconstruct release even when a slow device skipped that exact frame.
    // The flying shaft must not inherit the wrist's downward follow-through.
