@@ -2,10 +2,12 @@ import {isHeroMove,canUseMotion} from '../../features/map/prometheus/hero-moves.
 import {astridClips} from '../../features/map/prometheus/astrid-motion.js';
 import {spearFlourishDuration} from '../../features/map/prometheus/evalin-flourish.js';
 import {swordDefences,duelDistance} from '../../features/map/prometheus/sword-defence.js';
+import {swordSequence} from '../../features/map/prometheus/sword-tempo.js';
 
 const forms=astridClips.filter(c=>c.kind==='cut'||c.kind==='thrust');
 const kata=[astridClips[0],...forms];
-const series={id:'series',label:'Hela svärdsserien',duration:kata.reduce((s,c)=>s+c.duration,0)};
+const series={id:'series',label:'Hela svärdsserien',duration:kata.reduce((s,c)=>s+c.duration,0),
+  tempo:swordSequence(kata)};
 const flourish={id:'spear-flourish',label:'Spjutvirvel',duration:spearFlourishDuration,peak:3.18};
 export const clips=[...astridClips,series,flourish];
 export function actorOf(clip,role){

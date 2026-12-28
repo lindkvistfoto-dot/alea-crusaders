@@ -26,9 +26,12 @@ let role=actorOf(initial,query.get('role')),clip=initial;
 let time=0,playing=false,repeat=true,view='cinema',yaw=0,pitch=8,zoom=1,drag;
 let scene,request,scope,last,waiting,attempt;
 const cache={astrid:'guard',evalin:'spear-flourish',guard:'guard'};
-const studio=speedStudio(query,start=>{
+let timeline;
+const studio=speedStudio(query,initial,start=>{
+  syncTimeline();
+  durations();
   if(start)seek(0,playing||!reduced);
-  else writeURL();
+  else{last=undefined;clock();writeURL();}
 });
 
 function writeURL(){
@@ -58,8 +61,21 @@ function seek(seconds,run=false){
   writeURL();
 }
 function clock(){
-  timebar.value=time;
-  byId('clock').value=stamp(time)+' / '+stamp(clip.duration)+' s';
+  const at=timeline.playTime(time);
+  timebar.value=at;
+  byId('clock').value=stamp(at)+' / '+stamp(timeline.duration)+' s';
+}
+function syncTimeline(){
+  timeline=studio.clock(clip);
+  timebar.max=timeline.duration;
+  const peak=clip.impact??clip.peak;
+  byId('mark').hidden=!peak;
+  if(peak)byId('mark').style.left=100*timeline.playTime(peak)/timeline.duration+'%';
+}
+function durations(){
+  for(const button of moves.querySelectorAll('button[data-move]')){
+    button.querySelector('em').textContent=stamp(studio.duration(clipFor(button.dataset.move)))+' s';
+  }
 }
 function pressed(group,key,value){
   for(const button of group.querySelectorAll('button'))
@@ -83,7 +99,7 @@ function list(){
         icon.style.transform='rotate('+angle+'deg)';
       }
       icon.setAttribute('aria-hidden','true');
-      end.textContent=stamp(c.duration)+' s';
+      end.textContent=stamp(studio.duration(c))+' s';
       button.dataset.move=c.id;
       if(c.attack)button.setAttribute('aria-label',clipName(c,mirror.checked));
       button.append(icon,clipName(c.attack?clipFor(c.attack):c,mirror.checked),end);
@@ -103,6 +119,7 @@ function choose(next,who,at,run=at==null&&!reduced){
     frame.scrollIntoView({block:'start',behavior:'instant'});
   role=who;
   clip=next;
+  studio.select(clip);
   cache[role]=clip.id;
   // A duel can keep both actors warm. Switching may also load Evalin.
   // Release the previous MAX model and its GPU resources before loading another.
@@ -115,10 +132,8 @@ function choose(next,who,at,run=at==null&&!reduced){
   if(clip.attack)pressed(defence,'defence',clip.kind);
   byId('actor').textContent=names[role];
   byId('title').textContent=clipName(clip,mirror.checked);
-  timebar.max=clip.duration;
+  syncTimeline();
   const peak=clip.impact??clip.peak;
-  byId('mark').hidden=!peak;
-  if(peak)byId('mark').style.left=100*peak/clip.duration+'%';
   seek(at??(reduced?peak||0:0),run);
 }
 
@@ -195,7 +210,7 @@ function draw(now){
     waiting=undefined;
     last=now;
     time=next.time;
-    studio.commit(next);
+    if(studio.commit(next))syncTimeline();
     yaw=frame.yaw;
     pitch=frame.pitch;
     if(!overlay.hidden)message('');
@@ -250,11 +265,11 @@ stage.onpointermove=e=>{
   tick();
 };
 stage.onlostpointercapture=()=>{drag=undefined;};
-function restart(){studio.reset();seek(0,true);}
+function restart(){studio.reset();syncTimeline();seek(0,true);}
 play.onclick=()=>!playing&&time>=clip.duration&&!studio.firstTake?restart():seek(time,!playing);
 byId('again').onclick=restart;
 loop.onclick=()=>{repeat=!repeat;loop.setAttribute('aria-pressed',String(repeat));};
-timebar.oninput=()=>seek(timebar.valueAsNumber);
+timebar.oninput=()=>seek(timeline.sourceTime(timebar.valueAsNumber));
 mirror.onchange=()=>{list();writeURL();tick();};
 attacker.onchange=()=>{writeURL();tick();};
 quality.onchange=()=>{writeURL();open();};
@@ -263,7 +278,8 @@ retry.onclick=()=>{quality.value='high3d';writeURL();open();};
 document.addEventListener('keydown',e=>{
   if(e.altKey||e.ctrlKey||e.metaKey||e.target.matches('select,input'))return;
   if(e.code==='Space'&&!e.target.matches('button'))play.click();
-  else if(e.key==='ArrowRight'||e.key==='ArrowLeft')seek(time+(e.key==='ArrowRight'?1:-1)/60);
+  else if(e.key==='ArrowRight'||e.key==='ArrowLeft')
+    seek(timeline.sourceTime(timeline.playTime(time)+(e.key==='ArrowRight'?1:-1)/60));
   else return;
   e.preventDefault();
 });

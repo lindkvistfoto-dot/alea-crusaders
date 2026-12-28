@@ -31,19 +31,26 @@ Varje hugg i 149B har två svar. Välj ett hugg under **Sköldblockeringar** ell
 
 I `sword-defence.js` länkar varje försvar till ett hugg genom `attack`. Provet placerar figurerna 1,81 m från varandra och spelar båda rörelserna med samma klocka. Angriparen i paret får `bound` satt till `block` eller `parry` för att bromsa vid rätt kontakt. Försvararen ger efter i armen, sedan i axel och ben. Bibliotekets försvar ändrar inga utfall i stridsmotorn.
 
-## 149D · Jämför tempo
+## 149E · Stridstempo
 
-Välj hastighet under scenen för att ändra uppspelningen direkt. **Jämför** visar först A i normal fart och sedan B i vald fart. En kort paus skiljer tagningarna åt. Om hastigheten står på 1× när jämförelsen startas får B 1,5×. Välj 1× eller tryck på **Jämför** igen för att lämna jämförelsen. Klockan visar var i rörelsen du befinner dig. Diamanten markerar samma kontakt oavsett uppspelningshastighet.
+**Strid** är förvalt för huggen och deras sköldblockeringar och svärdspareringar. Tempot växlar mjukt från 1,4× i ansatsen till 1,6× när armen accelererar och 1,75× genom träffen. Efter träffen bromsar rörelsen till 1,5× och går tillbaka till gard i 1,35×. I hela svärdsserien får bara huggen det nya tempot. Stick, stridsposition, HERO MOVES och Luftväg behåller sin ursprungliga fart.
+
+Välj hastighet under scenen för att byta tempo utan att tappa posen. **Jämför** visar först A i originaltempot 1× och sedan B i valt tempo. En kort paus skiljer tagningarna åt. Från 1× får B automatiskt Strid för hugg och försvar och 1,5× för andra rörelser. Välj 1× eller tryck på **Jämför** igen för att lämna jämförelsen.
+
+Klockan visar speltiden vid aktuellt tempo. Diamanten markerar kontakten. Länkar med `at` anger alltid tid i originalrörelsen för att äldre länkar ska visa samma pose. `sword-tempo.js` räknar om tiden i båda riktningarna. Angrepp och försvar delar en tidskurva även när träffen sker före det fria huggets träffpunkt.
 
 | Lägg till efter sökvägen | Visning |
 | --- | --- |
+| `?move=parry-down&speed=combat&compare=1&role=guard` | Astrid hugger mot Skelettvakten, först i 1× och sedan i Strid |
+| `?move=block-left&speed=combat` | Astrid blockerar ett svep i Strid |
+| `?move=series&speed=1` | Hela svärdsserien i originaltempo |
 | `?move=parry-up-right&compare=1&speed=1.5` | Låg parering mot stigande hugg från vänster i 1× och 1,5× |
 | `?move=parry-up-right&at=0.953` | Den nya pareringen pausad vid klingkontakten |
 | `?move=series&speed=1.25` | Hela svärdsserien i 1,25× |
 | `?move=block-down&compare=1&speed=1.75&take=b&at=1.005` | Paus i andra tagningen vid sköldträffen |
 | `?move=spear-flourish&speed=2` | Spjutvirvel i dubbel fart |
 
-Vid det stigande hugget från vänster sträcker försvararen ut armen och möter klingan 50 ms tidigare än vid sköldblockeringen. Växla mellan **Vapen** och **Sköld** vid samma klockslag för att se skillnaden. Ändringen gäller båda riggarna och deras spegelvända varianter. Uppspelningshastigheten påverkar bara studion.
+Vid det stigande hugget från vänster sträcker försvararen ut armen och möter klingan 50 ms tidigare än vid sköldblockeringen i originalet, cirka 29 ms tidigare i Strid. Växla mellan **Vapen** och **Sköld** vid samma klockslag för att se skillnaden. Ändringen gäller båda riggarna och deras spegelvända varianter. Uppspelningshastigheten påverkar bara studion.
 
 ## HERO MOVES
 
