@@ -1,6 +1,7 @@
 // Astrid 86 and MAX use the same metre-scale skin and rigid armour frames.
 // Always start at pose(1). The player owns time, equipped kit and mirroring.
 import {turn} from './rig-turn.js';
+import {astridTorso} from './astrid-torso.js';
 import {swordStance} from './sword-body.js';
 
 export const rituals=[
@@ -10,7 +11,7 @@ export const rituals=[
 
 const span=(start,end)=>Array.from({length:1+end-start},(_,i)=>i+start);
 const zero=[0,0,0];
-const head=[5,6,67,68,69],torso=[...span(2,46),...span(67,75)];
+const head=[5,6,67,68,69];
 const chest=[.0048,1.0079,-.0458],neck=[.006,1.454,.041];
 const right={
   shoulder:[-.16784,1.33905,.04149],elbow:[-.4253,1.2781,.1277],wrist:[-.41419,1.4169,.35522],
@@ -175,7 +176,7 @@ function gesture(m,pose){
   arm(m,right,r1,r2,r3,rise);
   arm(m,left,l1,l2,l3);
   turn(m,head,neck,look,1);
-  turn(m,torso,chest,lean,1);
+  turn(m,astridTorso,chest,lean,1);
   swordStance(m,1,shift);
 }
 

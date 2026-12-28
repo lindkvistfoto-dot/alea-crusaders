@@ -2,6 +2,7 @@
 import {Container3D, FlatMaterial, Geometry3D, Material3D, Mesh3D, Skeleton} from '@pixi/3d';
 import {hitBit,cameraHitBit,hitMask,hitPulse} from './hit-zone-pulse.js';
 import {turn} from './rig-turn.js';
+import {astridTorso as torso} from './astrid-torso.js';
 import {standAstrid,walkAstrid,settle} from './humanoid-walk.js';
 import {finish} from './pixi-surfaces.js';
 
@@ -52,7 +53,7 @@ export function rigid(m,k,x,y,z){
 // Joint ranges in the two 86 armatures. The shield uses the bracer's
 // coordinate system. Never move a piece of equipment in isolation.
 const range=(first,last)=>Array.from({length:last-first+1},(_,i)=>first+i);
-const body=range(0,JOINTS-1),torso=[...range(2,46),...range(67,75)];
+const body=range(0,JOINTS-1);
 const leftForearm=[...range(10,26),BRACER],leftArm=[8,9,...leftForearm];
 const rightForearm=[...range(30,46),SWORD,75],rightArm=[28,29,...rightForearm];
 const leftShoulder=[.1775,1.3293,.0324],leftElbow=[.2895,1.0814,-.0261];
