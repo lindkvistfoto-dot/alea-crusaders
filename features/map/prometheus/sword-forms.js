@@ -4,16 +4,16 @@ import {applySwordPose} from './sword-body.js';
 // name the source of a cut for the right-handed reference stance. The
 // renderer mirrors the complete rig (including its weapon) for lefties.
 const diagonal=Math.SQRT1_2;
-const cut=(id,label,x,y,duration,impact,lead=0)=>({id,label,duration,impact,kind:'cut',x,y,lead});
+const cut=(id,label,x,y,duration,impact)=>({id,label,duration,impact,kind:'cut',x,y});
 const thrust=(id,label,y,duration,impact)=>({id,label,duration,impact,kind:'thrust',y});
 export const swordForms=Object.freeze([
   cut('cut-down','Lodrätt överhugg',0,-1,2.38,1.08),
-  cut('cut-down-left','Snedhugg från höger',diagonal,-diagonal,2.24,1.02,.03),
-  cut('cut-down-right','Snedhugg från vänster',-diagonal,-diagonal,2.31,1.06,-.005),
-  cut('cut-left','Svep från höger',1,0,2.12,.96,.01),
-  cut('cut-right','Svep från vänster',-1,0,2.19,1.01,-.016),
+  cut('cut-down-left','Snedhugg från höger',diagonal,-diagonal,2.24,1.02),
+  cut('cut-down-right','Snedhugg från vänster',-diagonal,-diagonal,2.31,1.06),
+  cut('cut-left','Svep från höger',1,0,2.12,.96),
+  cut('cut-right','Svep från vänster',-1,0,2.19,1.01),
   cut('cut-up-left','Stigande hugg från höger',diagonal,diagonal,2.25,1.02),
-  cut('cut-up-right','Stigande hugg från vänster',-diagonal,diagonal,2.32,1.07,-.052),
+  cut('cut-up-right','Stigande hugg från vänster',-diagonal,diagonal,2.32,1.07),
   cut('cut-up','Lodrätt underhugg',0,1,2.27,1.03),
   thrust('thrust-high','Högt stick',1,1.96,.89),
   thrust('thrust-mid','Rakt stick',0,1.79,.78),
@@ -51,36 +51,54 @@ export function swordGuard(m,amount=1,seconds=0,rig){
   if(amount>0)applySwordPose(m,pose(amount,seconds),rig);
 }
 
-// The body leads, then elbow, then point. Smooth through contact rather
-// than treating it as a key where the sword would slow down or stop.
-function cutPose({x,y,impact,duration,lead},t){
-  const s=t-impact+lead;
-  const wind=ease(t,0,impact-.29),recover=ease(t,impact+.27,duration);
+// Two cubic Hermite segments. Match the angular speed (rad/s) on both
+// sides of impact. Only the backswing and the finish come to rest.
+function stroke(s,start,hit,finish,speed,before,after){
+  const u=Math.min(1,Math.abs(s)/(s<0?before:after));
+  return mix(hit,s<0?start:finish,u*u*(3-2*u))+s*speed*(1-u)**2;
+}
+
+function cutPose({x,y,impact,duration},t){
+  const s=t-impact;
+  const inside=x<0,direction=inside?-1:1;
+  const low=Math.max(0,y),high=Math.max(0,-y),across=Math.abs(x);
+  const wind=ease(t,0,impact-.46),recover=ease(t,impact+.31,duration);
   const w=wind-recover;
-  const arc=(a,b,delay)=>mix(a,b,ease(s,-.30+delay,.24+delay));
-  const inside=x<0,low=Math.max(0,y),high=Math.max(0,-y);
-  function direction(angle,dx,dy){
-    return [x*Math.sin(angle)+dx,y*Math.sin(angle)+dy,Math.cos(angle)];
+
+  // Wind up on the back foot. Uncoil from the hips before the arm goes.
+  // From the shield side the elbow stays in front of the chest longer.
+  const body=ease(t,0,impact-.47)-ease(t,impact+.23,duration-.09);
+  const drive=ease(s,-.51,inside?.31:.18);
+  const turn=direction*(2*drive-1);
+  const release=ease(t,.03,impact-.32)-ease(t,impact+.41,duration);
+  const elbow=inside?stroke(s,-.43,-.39,1.39,4.12,.47,.32)
+    :stroke(s,-2.14+.15*high,-.14,.93,4.85,.47,.32);
+  const hand=inside?stroke(s,-1.60,.21,1.52-.47*high,4.8,.435,.30)
+    :stroke(s,-.79-.14*high,.50,1.52-.47*high,5.25,.435,.30);
+  const speed=inside?7.90:8.44+(1-across)*.8;
+  const point=stroke(s,inside?-2.55:-2.63,inside?-.27:-.28,1.36-.86*high,
+    speed,.415+.04*low**3,.30-.145*high);
+
+  // Cock the fist above the elbow for sweeps and over the shoulder for
+  // overhead cuts. Soften these offsets on diagonals. A rising cut circles
+  // outside the knee, then the edge rolls into line behind the elbow.
+  const chamber=1-ease(s,-.43,-.14);
+  const raised=high**3*chamber,side=across**4*chamber;
+  const plane=Math.atan2(x,-y);
+  const roll=plane+direction*(.12*high-1.14*low**3-.41*across**3)*(1-ease(s,-.33,-.011));
+  const armPlane=plane+direction*(.58*high-1.14*low**3-.21*across)*(1-ease(s,-.39,-.02));
+  function arm(angle,dx,dy){
+    return [Math.sin(armPlane)*Math.sin(angle)+dx,-Math.cos(armPlane)*Math.sin(angle)+dy,Math.cos(angle)];
   }
-  const u=arc(inside?-.88:-1.22,inside?1.23:.98,-.02);
-  const f=arc(-.48+low*.43,1.3-high*.16,.008);
-  const a=direction(u,-.19+.23*Math.abs(x),-.27+.15*high);
-  const b=direction(f,.075,.07-.16*high);
-  const beta=arc(-1.74+.59*low,.91-.39*high,.02);
-  const turn=x===0?.75:x;
-  const drive=ease(s,-.34,.22),load=ease(t,0,impact-.36);
-  const body=load-ease(t,impact+.19,duration-.07);
-  const transfer=turn*(2*drive-1);
-  const release=ease(t,.04,impact-.12)-ease(t,impact+.34,duration);
-  const roll=Math.atan2(x,-y);
+  const height=-.22+.12*high+.22*low-(inside?.18:0)-.36*side-.58*low**3*chamber;
+  const crouch=-.055-.029*low+.069*raised+drive*(.045+.059*low-.05*high);
   return {
-    upper:vector(guardArm,a,w),forearm:vector(guardFore,b,w),
-    pitch:mix(guardPitch,Math.PI/2+beta,w),
-    roll:mix(guardRoll,roll,w),twist:(.46+.64*transfer)*body,
-    cover:release*(.71+.27*transfer),lift:-.065*body,
-    shift:[.094*transfer*body,-.047+body*(-.028-low*.019+drive*.019),
-      .042+(-.084*load+.158*drive)*body],
-    lean:(-.066+.17*drive)*body,bank:(-.085*transfer+.055*x)*body
+    upper:vector(guardArm,arm(elbow,-.16+.13*across,height),w),
+    forearm:vector(guardFore,arm(hand,.075+.61*raised,.15-.12*high+.76*side+.38*raised),w),
+    pitch:mix(guardPitch,Math.PI/2+point,w),roll:mix(guardRoll,roll,w),
+    twist:(.42+.92*turn)*body,cover:release*(.78+.22*turn),lift:-.095*body,
+    shift:[.119*turn*body,-.047+crouch*body,.042+(-.112+.216*drive)*body],
+    lean:(-.148+.302*drive+low*(.29-.43*drive))*body,bank:(-.164*turn+.062*x)*body
   };
 }
 

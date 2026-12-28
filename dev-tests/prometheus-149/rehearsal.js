@@ -88,7 +88,9 @@ export function rehearsal({clip,time,role,mirror=false,theme='village',view='cin
     span+=( (duck?3.12:3.94)-span)*high;
     mid+=(.86-mid)*high;
   }
-  const across=view==='close'?1.26:duck?2.1:air?2.16:victory?2.48:motion==='guard'&&!wide?2.1:3.42;
+  // Allow the full lateral follow-through on narrow screens. Keep the
+  // same width between clips during continuous playback.
+  const across=view==='close'?1.26:duck?2.1:air?2.16:victory?2.48:wide?3.96:motion==='guard'?2.1:3.42;
   const width=across+(2.1-across)*pull;
   span=Math.max(span,width*h/w)/zoom;
   const az=yaw*Math.PI/180,el=pitch*Math.PI/180;

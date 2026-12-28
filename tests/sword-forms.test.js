@@ -44,6 +44,27 @@ const rigs=[
 ];
 
 for(const {name,sample,feet,tip,grip,seams} of rigs){
+  it(name+' loads the sword arm, opens the elbow and carries the edge past contact',()=>{
+    const flex=m=>{
+      const [shoulder,elbow,wrist]=seams.slice(0,3).map(([,joint,p])=>point(m,joint,p));
+      const upper=distance(shoulder,elbow),lower=distance(elbow,wrist);
+      return Math.acos((distance(shoulder,wrist)**2-upper**2-lower**2)/(2*upper*lower));
+    };
+    for(const {id,kind,impact,x,y} of swordForms){
+      if(kind!=='cut')continue;
+      const load=sample(id,impact-.44),strike=sample(id,impact),finish=sample(id,impact+.21);
+      const along=([a,b])=>a*x+b*y;
+      // The point goes behind the actor. A fully extended arm pivoting
+      // as one rigid lever, or a straight push, should fail these checks.
+      expect(tip(load)[2],id).toBeLessThan(0);
+      expect(flex(load),id).toBeGreaterThan(Math.PI/3);
+      expect(flex(load)-flex(strike),id).toBeGreaterThan(.35);
+      expect(finish[14]-load[14],id).toBeGreaterThan(.15);
+      expect(along(grip(finish))-along(grip(load)),id).toBeGreaterThan(.7);
+      expect(along(tip(finish))-along(tip(strike)),id).toBeGreaterThan(.75);
+    }
+  });
+
   it(name+' cuts through the target in eight directions and thrusts at three heights',()=>{
     const directions=new Set(),heights=[];
     for(const {id,kind,impact,x,y} of swordForms){
@@ -54,7 +75,8 @@ for(const {name,sample,feet,tip,grip,seams} of rigs){
         expect(depth,id).toBeGreaterThan(1.3);
         const before=tip(sample(id,impact-.025)),after=tip(sample(id,impact+.025));
         const [dx,dy]=after.map((v,i)=>v-before[i]);
-        expect(dx*x+dy*y,id).toBeGreaterThan(.27);
+        // Sweep at least 40 cm across the target in the 50 ms around impact.
+        expect(dx*x+dy*y,id).toBeGreaterThan(.4);
         expect(Math.abs(x*dy-y*dx),id).toBeLessThan(.12);
       }else{
         heights.push(height);
