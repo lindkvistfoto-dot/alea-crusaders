@@ -3,6 +3,7 @@
 // describe the *first posed frame*, not the modelling T-pose.
 import {hinge} from './anatomy.js';
 import {turn} from './rig-turn.js';
+import {astridPelvis,astridTorso,turnSwordTorso} from './astrid-torso.js';
 
 const span=(a,b)=>Array.from({length:b-a+1},(_,i)=>a+i);
 const sub=(a,b)=>a.map((x,i)=>x-b[i]);
@@ -22,8 +23,7 @@ function move(m,chain,from,to,rotation){
 }
 
 const astrid={
-  lower:[0,1,55,56,65,66],upper:[...span(2,46),...span(67,75)],
-  chest:[...span(2,27),67,68,69,71,72],
+  lower:astridPelvis,upper:astridTorso,turnChest:turnSwordTorso,
   waist:[.0048,1.0079,-.0458],neck:[.006,1.48,.054],head:[5,6,67,68,69],
   legs:[
     {hip:[.10521,.85028,-.02948],knee:[.18447,.50503,.17325],ankle:[.22343,.07438,.11090],
@@ -127,6 +127,7 @@ export function applySwordPose(m,pose,rig=astrid){
   turn(m,l.forearm,l.elbow,block?brace(lower,block.forearm):lower,1);
   turn(m,l.arm,l.shoulder,block?brace(upperShield,block.upper):upperShield,1);
   turn(m,head,neck,look,1);
-  turn(m,rig.chest,waist,chest,1);
+  if(rig.turnChest)rig.turnChest(m,waist,chest);
+  else turn(m,rig.chest,waist,chest,1);
   swordStance(m,1,shift,rig);
 }

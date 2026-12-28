@@ -3,6 +3,7 @@
 import {hinge} from './anatomy.js';
 import {combatStep} from './combat-walk.js';
 import {turn} from './rig-turn.js';
+import {astridPelvis,astridTorso} from './astrid-torso.js';
 
 const span=(a,b)=>Array.from({length:b-a+1},(_,i)=>a+i);
 const sub=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]];
@@ -42,7 +43,7 @@ const astrid={
     66,142,0,  -46,157,0,  60,162,0,  -44,170,2,  -40,183,5,
     56,172,1,  53,182,3,  46,194,6,  37,207,8,  -19,207,9,  17,213,9,  3,214,9
   ],
-  pelvis:[0,1,55,56,65,66],chest:[...span(2,46),...span(67,75)],head:[5,6,67,68,69],
+  pelvis:astridPelvis,chest:astridTorso,head:[5,6,67,68,69],
   legs:[
     {hip:[.1093,.9137,-.0202],knee:[.1544,.5095,.0141],ankle:[.1856,.0744,-.0087],
       upper:[47,58],cap:[48,60],lower:[49,62],foot:[50,64]},
