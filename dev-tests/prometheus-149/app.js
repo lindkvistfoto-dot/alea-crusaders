@@ -85,6 +85,11 @@ function list(){
 }
 function choose(next,who,at){
   const change=who!==role;
+  // On a phone the movement list is below the picture. Bring frame one
+  // into view before starting the clock, even for the last thrust.
+  const frame=byId('frame');
+  if(moves.children.length&&frame.getBoundingClientRect().top<0)
+    frame.scrollIntoView({block:'start',behavior:'instant'});
   role=who;
   clip=next;
   cache[role]=clip.id;
