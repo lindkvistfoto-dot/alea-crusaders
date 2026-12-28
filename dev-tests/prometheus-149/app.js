@@ -76,7 +76,7 @@ function list(){
       icon.setAttribute('aria-hidden','true');
       end.textContent=stamp(c.duration)+' s';
       button.dataset.move=c.id;
-      button.append(icon,clipName(c,mirror),end);
+      button.append(icon,clipName(c,mirror.checked),end);
       moves.append(button);
     }
   }
@@ -132,7 +132,10 @@ async function open(backend=navigator.gpu?'webgpu':'webgl'){
     if(backend==='webgpu')return open('webgl');
     console.error(error);
     close();
-    message('Kunde inte visa figuren. Prova att starta om i 3D.',true);
+    const unavailable=/no available renderer|webgl2 setup/i.test(error?.message||'');
+    message(unavailable?'För 3D krävs WebGL 2 eller WebGPU. Kontrollera webbläsarens grafikacceleration.':
+      'Kunde inte visa figuren. Prova att starta om i 3D.',true);
+    retry.textContent=unavailable?'Försök igen':'Försök med 3D';
   }
   attempt=failed;
   try{
@@ -237,7 +240,7 @@ timebar.oninput=()=>seek(timebar.valueAsNumber);
 mirror.onchange=()=>{list();writeURL();tick();};
 quality.onchange=()=>{writeURL();open();};
 theme.onchange=()=>{writeURL();tick();};
-retry.onclick=()=>{quality.value='high3d';writeURL();open('webgl');};
+retry.onclick=()=>{quality.value='high3d';writeURL();open();};
 document.addEventListener('keydown',e=>{
   if(e.altKey||e.ctrlKey||e.metaKey||e.target.matches('select,input'))return;
   if(e.code==='Space'&&!e.target.matches('button'))play.click();
