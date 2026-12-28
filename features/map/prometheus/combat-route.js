@@ -44,7 +44,7 @@ export function routePose(p,now){
     if(elapsed>=end){phase+=cycles;continue;}
     let f=(elapsed-at)/ms;
     phase+=cycles*f;
-    if(!i&&quick&&p.originX!=null){
+    if(!i&&quick&&p.originX!=null&&!visualClock){
       // The first leg alone can use CSS ease-out. Sample its actual
       // transform for cornering without accelerating an already fast gait.
       const x=p.x-p.originX-from[0],y=p.y-p.originY-from[1];
@@ -53,8 +53,8 @@ export function routePose(p,now){
     // A very short slide blends only partway into guard. Never snap a
     // shield all the way up and back in the space of a single fast hex.
     const weight=ease(Math.min(elapsed,duration-elapsed)/115);
-    const heading=f<.3&&i?turn(legs[i-1].angle,angle,.5+f/.6):
-      f>.7&&legs[i+1]?turn(angle,legs[i+1].angle,(f-.7)/.6):angle;
+    const heading=f<.42&&i?turn(legs[i-1].angle,angle,.5+f/.84):
+      f>.58&&legs[i+1]?turn(angle,legs[i+1].angle,(f-.58)/.84):angle;
     return {heading,gait:{phase,weight,stride,look:0}};
   }
 }

@@ -7,7 +7,7 @@ import {magicStage} from './magic-stage.js';
 import {modelOf} from './magic-events.js';
 import {standby,idlePair} from './standby.js';
 import {RETURN,SPEED} from './life.js';
-import {astrid,heroine,foe,grave,arrivals,cells,weak,blade,shortSword,pairFor,direction,observer,resolvedPair} from './events.js';
+import {astrid,heroine,foe,grave,guard,arrivals,cells,weak,blade,shortSword,pairFor,direction,observer,resolvedPair} from './events.js';
 import {geometry,claw} from './grave-space.js';
 import {nextFrame} from './graphics-budget.js';
 import {adaptiveQuality} from './quality.js';
@@ -517,7 +517,7 @@ export function prometheus({view:readView,rehearsal,canRefresh,kitsFor,loadout=(
     if(!s?.motion||!(s.enabled||s.planning)||s.fight.active_actor_id!==id)return;
     const actor=s.actors.find(x=>x.id===id);
     if(actor?.visible_to_players!==true||actor.status!=='active'||actor.state?.in_reserve)return;
-    return astrid(actor)?'astrid':modelOf(actor,s.fight.round_number);
+    return astrid(actor)?'astrid':guard(actor)?'guard':modelOf(actor,s.fight.round_number);
   }
   function travel(id,start,duration,points,token,times,quick,visualClock){
     if(!token)return magic.travel(id,start,duration,points,times,quick);
@@ -544,11 +544,11 @@ export function prometheus({view:readView,rehearsal,canRefresh,kitsFor,loadout=(
     });
   }
   return {prepare:safe(()=>board.warm(view())),beginRefresh,impact:safe(clock.impact),loss:safe(clock.loss),travel:safe(travel),eld:magic.eld,flame:magic.flame,configure:safe(configure),stats:()=>({...quality.snapshot(),scene:board.stats(),backend,renderWidth,gpuReady,gpuReason,...idle.stats(),magic:magic.stats()}),
-    measurement:{roll:meter.roll,start:meter.start,stop:meter.stop,finish:meter.finish,snapshot:meter.snapshot,
+    measurement:{parry:meter.parry,roll:meter.roll,start:meter.start,stop:meter.stop,finish:meter.finish,snapshot:meter.snapshot,
       get note(){return meter.token?meter.sceneNote:null;},
       get stage(){return meter.token?meter.stage:null;},
       get board(){return meter.token?meter.board:null;}},
-    confirmed:safe(confirmBoard),cameraChanged:safe(board.cameraChanged),travelModel:safe(travelModel),
+    confirmed:safe(confirmBoard),focusChanged:safe(board.focusChanged),cameraChanged:safe(board.cameraChanged),travelModel:safe(travelModel),
     redraw:safe(()=>{
       const start=meter.token&&performance.now();
       if(!quality.flat)magic.sync();

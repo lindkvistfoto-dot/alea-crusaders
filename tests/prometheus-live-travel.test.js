@@ -90,7 +90,7 @@ it('keeps the marker, Evalin gait and pose together through two long gaps and a 
   travel.move('e',[[1,0],[2,0],[3,0]]);
   const first=(await frame(183)).actor;
   expect(token('e').animation.currentTime).toBe(50);
-  expect(first.x).toBeCloseTo(100+200*50/480);
+  expect(first.x).toBeCloseTo(100+200*50/640);
   scene.canDraw=()=>false;
   const submitted=scene.draw.mock.calls.length;
   await frame(1167);
@@ -101,12 +101,12 @@ it('keeps the marker, Evalin gait and pose together through two long gaps and a 
   expect(token('e').animation.currentTime).toBe(50);
   scene.canDraw=()=>true;
   const next=(await frame()).actor;
-  expect(next.x).toBeCloseTo(100+200*100/480);
+  expect(next.x).toBeCloseTo(100+200*100/640);
   expect(next.gait.phase-first.gait.phase).toBeCloseTo(50*.0013);
   expect(next.data.gait).toBe(next.gait);
   expect(next.data.walk[0]).toBeCloseTo(100*.0036);
   expect(token('e').animation.currentTime).toBe(100);
-  for(let i=0;i<8;i++)await frame(50);
+  for(let i=0;i<11;i++)await frame(50);
   expect(token('e').dataset.prometheusMoving).toBeUndefined();
   expect((await frame()).actor.x).toBe(300);
   engine.stop();
@@ -126,7 +126,7 @@ it('ends visual travel immediately for a new turn on an already confirmed destin
   engine.stop();
 });
 
-it.each([['a',320],['l',240],['e',240],['fire',240/.7]])(
+it.each([['a',400],['l',320],['e',320],['fire',240/.595]])(
   'uses the visual pace for %s without changing the saved route',async(id,duration)=>{
     const {s,engine,frame,travel,token,replace}=fixture(true);
     if(id==='fire'){

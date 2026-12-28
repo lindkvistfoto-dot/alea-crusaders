@@ -120,6 +120,12 @@ async function play(){
   }
   if(active.some(s=>s.ritual)){paint();ticker.start();}
   const batch=active, src=batch[0].src;
+  // Give the shared renderer two submissions to take ownership before
+  // allocating a separate WebGL atlas for an already covered fire spirit.
+  if(batch.some(s=>s.cue)&&typeof requestAnimationFrame==='function'){
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())));
+    if(batch!==active||batch.every(covered)||document.hidden||reduced.matches)return;
+  }
   if(atlas?.src!==src){
     atlas?.ready.then(url=>{if(url)URL.revokeObjectURL(url);});
     // A blocked image or unavailable WebGL leaves the static pose and light.

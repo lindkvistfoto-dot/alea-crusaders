@@ -37,6 +37,11 @@ export function cameraSubjects(items,s,cue,intent=s.cinema){
 }
 
 export function secondCamera(create=open,meter){
+  let requested;
+  function requestFocus(id,at){
+    requested={id,at,token:meter?.token};
+    due=period=0;
+  }
   let profile=realism,maxFailed=false,warmed=false;
   let pending,scene,retryAt=0,due=0,last,host,lastView,action,caption;
   const lens=secondLens(),preference=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
@@ -99,7 +104,7 @@ export function secondCamera(create=open,meter){
     try{old?.destroy();}catch{}
   }
   function stop(){
-    clear();action=previous=lastYaw=lastPitch=undefined;quietUntil=0;
+    requested=null;clear();action=previous=lastYaw=lastPitch=undefined;quietUntil=0;
     maxFailed=false;
     release();
   }
@@ -322,6 +327,16 @@ export function secondCamera(create=open,meter){
         warmed=true;
         scene.warmAstrid();
       }
+      if(requested){
+        if(now-requested.at>5000||requested.id!==s.focus)requested=null;
+        else if(subjects.some(p=>p.id===requested.id)){
+          if(requested.token&&requested.token===meter?.token)meter.stage('diceFocus',requested.at);
+          requested=null;
+        }
+      }
+      if(!motion&&!recovering&&!rotating&&!reduced&&!inspect&&!scene.software){
+        scene.prime?.(items.filter(p=>p.shown&&permitted(p,s)),now);
+      }
       pictured=subjects.map(p=>p.id).concat(extra);
       source=room;
       if(sample){
@@ -349,5 +364,5 @@ export function secondCamera(create=open,meter){
   function independent(){
     return !!(pictured&&host&&scene?.name==='WebGPU'&&!scene.paired&&!scene.software);
   }
-  return {warm,update,clear,recheck,canPair,independent,stop};
+  return {requestFocus,warm,update,clear,recheck,canPair,independent,stop};
 }

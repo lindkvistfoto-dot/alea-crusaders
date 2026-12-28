@@ -208,7 +208,9 @@ export function frameMeter(rehearsal){
       if(missing&(1<<i))row.loss++;
     }
   }
+  let parries;
   function reset(){
+    parries=[];
     counts=presentationCounts();
     log?.stop();log=presentationLog();
     aux?.stop();aux=secondary();releases={};
@@ -229,6 +231,7 @@ export function frameMeter(rehearsal){
     const out={camera2:aux.read(),releases:{...releases},active,late,webglLate,gpuStatus:gpu,limit:LIMIT,duel:{...presentation},queue:{...queue},stages:{},
       scene:log.read(),events:{...events},gaps:log.gaps.read(),sceneLimit:SCENE_LIMIT,warmupMs:WARMUP};
     out.combat=counts.snapshot();
+    out.parries=parries.map(row=>({...row,faces:row.faces.slice()}));
     if(coverage.samples)out.coverage={...coverage,rows:coverage.rows.map(row=>({...row}))};
     for(const key in stats)out[key]=stats[key].read();
     for(const [key,value] of Object.entries(stages))out.stages[key]=value.read();
@@ -295,6 +298,15 @@ export function frameMeter(rehearsal){
     secondYield(){if(active)aux.yield();},
     scenePulse(now){if(active)log.gaps.pulse(now);},
     board(ms){if(active)stats.board.add(ms);},
+    parry(roll,fv,success,enemy){
+      if(!active||!Number.isInteger(roll)||roll<1||roll>20||!Number.isFinite(fv))return;
+      let row=parries.find(p=>p.fv===fv&&p.enemy===enemy);
+      if(!row){
+        row={fv,enemy,count:0,ok:0,faces:Array(20).fill(0)};
+        parries.push(row);
+      }
+      row.count++;row.ok+=Number(!!success);row.faces[roll-1]++;
+    },
     stage(key,start,end=performance.now()){
       if(!active||typeof key!=='string'||!Object.hasOwn(stageNames,key)||!Number.isFinite(start)||!Number.isFinite(end)||start>end)return;
       (stages[key]??=series(SCENE_LIMIT)).add(end-start);

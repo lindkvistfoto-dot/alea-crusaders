@@ -188,6 +188,7 @@ function cast(s,map,kitsFor,magic,now,cue){
 function projection(magic,meter){
   let layer,plane,ground,drop,ungrade,phase,picture;
   const markers=cameraMarkers();
+  let decorated=new Set();
   const saved=new Map();
   function release(visual){
     const {node,opacity,owner}=saved.get(visual);
@@ -206,6 +207,8 @@ function projection(magic,meter){
     picture=null;
     ungrade?.();ungrade=phase=undefined;
     markers.clear();
+    for(const node of decorated)node.removeAttribute('data-pixi-inlay');
+    decorated.clear();
     endDrop();
     if(plane)plane.remove(keepGround);else layer?.remove();
     layer=ground=plane=null;
@@ -300,6 +303,14 @@ function projection(magic,meter){
       if(!classic)node.style.opacity='0';
       if(visual.dataset)visual.dataset.prometheusPainted='1';
       if(owner&&!reused)magic.painted?.(item,rect);
+    }
+    const next=rect.board?.markers||new Set();
+    for(const node of decorated)if(!next.has(node))node.removeAttribute('data-pixi-inlay');
+    for(const node of next)if(!decorated.has(node))node.setAttribute('data-pixi-inlay','');
+    decorated=next;
+    if(drop){
+      const display=next.has(drop.visual)?'none':'';
+      drop.effect.disc.style.display=drop.effect.shadow.style.display=display;
     }
     markers.show(map,rect,items,drop);
     if(picture){picture.items=items;picture.rect=rect;}else picture={items,rect};
@@ -533,6 +544,7 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
       const frame=transition.frame(target||viewport(anchors,profile,scene.limit),now,s.planning||!s.motion);
       const rect=tactical.frame(frame,items,cue,now,s.cameraVisible);
       rect.room=room;
+      if(rect.cam&&s.cameraVisible)rect.board={svg:map,now,image:s.defeatedImage,visible:s.cameraVisible,markers:new Set()};
       rect.scenery=s.scenery;
       rect.projectGround=s.root?.prometheusGround;
       rect.film=profile.shadows==='ultra'&&!rect.projectGround;
@@ -543,6 +555,9 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
       if(!ready){
         recovering=true;pressure.blocked(now);closeup.recheck(s,items,room);
         return schedule();
+      }
+      if(!cue&&!recovering&&s.motion&&!scene.software&&ready.some(p=>p.model==='lyra'&&p.shown)){
+        scene.prime?.(ready,now);
       }
       guards.painted(guardTake,ready);
       pressure.released();
@@ -676,7 +691,12 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
     cue={...next,kit:'solo-grave',id:'scene-'+(++number),start:performance.now(),t:0};
     return true;
   }
-  return {stop,hide,sync,warm,cameraChanged,travel,attack,fall,emerge,has,configure,get active(){return !!profile&&!failed;},get failed(){return failed;},
+  function focusChanged(id,at){
+    if(!profile||failed||paused||!scene||document.hidden)return;
+    closeup.requestFocus(id,at);
+    due=0;schedule();
+  }
+  return {stop,hide,sync,warm,cameraChanged,focusChanged,travel,attack,fall,emerge,has,configure,get active(){return !!profile&&!failed;},get failed(){return failed;},
     hasGuard:(a,b)=>!!scene&&loaded.get(a.id)==='guard'&&!!loaded.get(b.id),
     stats:()=>profile?{backend:scene?.name,actors:layer.count(),width,frames,fps:profile.fps,failed}:null};
 }

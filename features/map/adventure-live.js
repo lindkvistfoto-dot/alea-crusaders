@@ -26,7 +26,10 @@ export function liveTravel({now=()=>performance.now(),reduced=()=>false,motion,a
     track.token=base.token;track.drawn=track.cells.length;
     // The opted-in step starts on receipt of the authorised cue, including
     // when it arrives between paints. Never backdate it to the input event.
-    if(track.quickStart)frames[0].easing='ease-out';
+    if(track.clock){
+      // Decelerate only on the last leg. Keep the route and rig on the same transform.
+      frames.at(-2).easing='cubic-bezier(.33,.33,.72,1)';
+    }else if(track.quickStart)frames[0].easing='ease-out';
     const animation=base.token.animate(frames,{duration:track.duration,easing:'linear',fill:settled?'none':'forwards'});
     track.animation=animation;
     // Sample the correct point even if the 3D layer reads the token's

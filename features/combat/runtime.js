@@ -1792,6 +1792,7 @@ async function chooseCombatParry(defenderId,attackActionId,parryKey='',consent){
   }
   const rolled=await combatExpertRoll('Parering · '+defender.name_snapshot+' med '+option.name,option.fv,
    {kind:option.kind==='shield'?'shield':'parry',roller:defender,target:attacker});
+  globalThis.aleaPrometheus?.measurement?.parry?.(rolled.roll,option.fv,rolled.success,defender.side==='enemies');
   const parryResult={
    success:rolled.success,outcome:rolled.outcome,roll:rolled.roll,confirmation_roll:rolled.confirmation_roll,
    fv:option.fv,item_key:option.key,item_name:option.name,item_kind:option.kind
@@ -4345,7 +4346,9 @@ function combatMovementDragEnd(event){
 }
 function combatTokenClick(event,combatantId){
  if(Date.now()<combatMovementSuppressClickUntil||Date.now()<combatMapSuppressClickUntil){event?.stopPropagation?.();return}
+ const at=performance.now();
  selectCombatTarget(combatantId)
+ if(combatSelectedTargetId===combatantId)globalThis.aleaPrometheus?.focusChanged?.(combatantId,at);
 }
 function combatMovementHasUsedMoreThanHalf(combatant){
  return combatMovementSpent(combatant)>combatHalfMoveLimit(combatant)
@@ -6745,11 +6748,13 @@ function combatIndicatorStatusMarkup(actor,cell,size,{gm=false,turn=false,defeat
  const complete=snapshot?.finished.has(id)===true;
  const current=combatIndicatorNumber(actor.current_kp),max=combatIndicatorNumber(actor.max_kp);
  const isFoe=actor.side==='enemies';
- const assigned=actor.source_type==='character'&&!isFoe&&current!==null&&max>0;
+ const companion=actor.source_type==='npc'&&actor.side==='heroes'&&
+  !!actor.state?.summon_template_key&&actor.status==='active'&&!defeated;
+ const assigned=(actor.source_type==='character'||companion)&&!isFoe&&current!==null&&max>0;
  const total=isFoe&&snapshot?Math.min(20,snapshot.damage.get(id)||0):null;
  const fraction=assigned?Math.min(1,current/max):total===null?null:total/20;
  const fill=isFoe?'enemy':fraction>2/3?'high':fraction>1/3?'middle':'low';
- const vitals=assigned?'Återstående KP: '+current+' / '+max:
+ const vitals=companion&&!gm?'Frammanad allierad':assigned?'Återstående KP: '+current+' / '+max:
   total===null?'':'Tillfogad skada: '+(total===20?'20+':total)+' KP (20+ vid full stapel)';
  const turnText=defeated?'Nedkämpad':turn?'På tur':status?(complete?'Har avslutat sin tur':'Har sin tur kvar'):'';
  const hidden=gm&&actor.visible_to_players===false?'Dold för spelarna':'';

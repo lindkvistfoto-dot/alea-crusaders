@@ -82,8 +82,20 @@ function flameSkin(actor,rig,first,last,indices,max){
   return actor.node.addChild(new Mesh3D({geometry,material,skeleton:actor.skeleton}));
 }
 
+// Reuse the decoded immutable source for both lenses and the conjuration.
+// Each rig can rewrite its own index buffer when preparing the spell.
+let template;
+async function elementBytes(signal){
+  if(!template)template=unpack(new URL('./element-41.bin',import.meta.url)).catch(error=>{
+    template=null;throw error;
+  });
+  const bytes=await template;
+  signal?.throwIfAborted();
+  return bytes.slice(0);
+}
+
 export async function createElement(actorSkin,signal,{fireMax=false}={},conjuring=false){
-  const bytes=await unpack(new URL('./element-41.bin',import.meta.url),signal);
+  const bytes=await elementBytes(signal);
   signal?.throwIfAborted();
   const rig=elementModel(bytes),actor=actorSkin(rig.bones.length);
   const {skin,count}=rig.spec,cut=rig.indices.findIndex(i=>i>=skin);
