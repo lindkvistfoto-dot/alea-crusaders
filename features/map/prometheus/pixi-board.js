@@ -1,3 +1,4 @@
+import {airPreparation,airToken} from './air-cue.js';
 import {secondCamera} from './second-camera.js';
 import {strikeTime,tacticalLens} from './duel-camera.js';
 import {cameraTransition} from './camera-transition.js';
@@ -133,7 +134,14 @@ function cast(s,map,kitsFor,magic,now,cue){
   const hero=s.actors.find(c=>duel?c.id===duel.a.id&&heroine(c):astrid(c));
   const pair=cue&&tokens(s.root,cue.a,cue.b,map);
   if(cue&&!pair)return [];
-  const a=hero&&spot(map,hero,'astrid',duel&&pair.from);
+  let a=hero&&spot(map,hero,'astrid',duel&&pair.from);
+  if(hero&&!a&&!duel&&!hero[heldToken]){
+    const visual=airToken(s,map,hero);
+    if(visual){
+      a=spot(map,hero,'astrid',visual);
+      if(a)a.airId=visual.dataset.castingId;
+    }
+  }
   const resolve=a&&kitsFor(hero);
   let nearest;
   for(const enemy of s.actors){
@@ -156,8 +164,8 @@ function cast(s,map,kitsFor,magic,now,cue){
     if(a&&(heroKit||active&&duel)&&(active||!nearest||nearest.id!==duel?.b.id&&distance(a,b)<distance(a,nearest)))nearest=b;
   }
   if(a){
-    const kit=duel?.kit||resolve()||nearest?.kit;
-    if(kit)result.push({...a,kit,t:duel?.t||0,life,angle:nearest?facing(a,nearest):0,
+    const kit=duel?.kit||resolve()||nearest?.kit||(a.airId?'right-cast':null);
+    if(kit)result.push({...a,source_type:hero.source_type,kit,t:duel?.t||0,life,angle:nearest?facing(a,nearest):0,
       incoming:!!duel?.incoming,target:!!duel?.incoming,kind:duel?.kind||'miss',defense:duel?.defense,beat:duel?.beat});
   }
   for(const p of magic.idleActors(s,now)){
@@ -232,7 +240,7 @@ function projection(magic,meter){
       const p=byId.get(old.id);
       if(!p)return discard('roster');
       if(old.model!==p.model||old.scale!==p.scale||old.r!==p.r||old.owner!==p.owner)return discard('model');
-      if(old.kit!==p.kit||old.data?.armed!==p.data?.armed||old.data?.mirror!==p.data?.mirror)return discard('equipment');
+      if(old.airId!==p.airId||old.kit!==p.kit||old.data?.armed!==p.data?.armed||old.data?.mirror!==p.data?.mirror)return discard('equipment');
       if(!samePlacement(old,p))return discard('position');
       next.push({...old,visual:p.visual,originX:p.originX??p.x,originY:p.originY??p.y,travel:p.travel,
         preview:p.preview,column:p.column,row:p.row,moving:p.moving||old.x!==p.x||old.y!==p.y});
@@ -298,7 +306,7 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
   const layer=projection(magic,meter),orient=stageFacing(),transition=cameraTransition();
   let retry,paused=false,pending,scene,scope,request,timer,failed=false,cue,number=0,frames=0;
   let due=0,width=0,measuredMap;
-  const pressure=queuePressure(meter),guards=guardTakes();
+  const pressure=queuePressure(meter),guards=guardTakes(),prepareAir=airPreparation();
   // Share decoded meshes for matching tiers. A temporary MAX close-up
   // on a lighter board must release its heavier meshes when it closes.
   const closeup=secondCamera(options=>!!options.profile.astridMax===!!profile?.astridMax&&scene?.openCamera?
@@ -362,7 +370,7 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
   function stop(){
     if(measuredMap)meter.interrupt?.(document.hidden?'hidden':'scene');
     measuredMap=null;
-    hide();guards.reset();loaded.clear();confirmed.clear();orient.reset();
+    hide();guards.reset();prepareAir.reset();loaded.clear();confirmed.clear();orient.reset();
     pending?.abort();pending=null;scope=null;
     const old=scene;scene=null;
     if(old)meter.sceneEvent?.('stop');
@@ -436,6 +444,7 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
       const stageState=staging(s,map,now);
       const items=cast(stageState,map,kitsFor,magic,now,cue);
       const room=s.room?.();
+      if(!items.length)prepareAir.reset();
       rebind(items,map,room);
       if(!items.length)closeup.clear();
       if(!items.length&&(!hasRoom(room)||!s.roomRadius)){
@@ -454,6 +463,7 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
         return schedule();
       }
       orient(items,stageState,cue,now);
+      prepareAir(stageState,items,now,cue);
       const guardTake=guards.frame(s,items,now,!!cue);
       let stage=mark('cast',sample?.start);
       if(sample){

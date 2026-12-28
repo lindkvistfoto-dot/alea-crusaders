@@ -420,12 +420,14 @@ export function magicStage({view,mode,clock,meter,onLevel,onFallback,duel,worker
     if(!shared||failed||!(s?.enabled||s?.planning)||!s.motion||scope!==sessionKey(s))return [];
     const result=[];
     for(const p of actors.values()){
-      if(!p.visual.isConnected||!p.token.isConnected||
-         modelOf(s.actors.find(c=>c.id===p.id),s.fight.round_number)!==p.model)continue;
+      if(!p.visual.isConnected||!p.token.isConnected)continue;
+      const actor=s.actors.find(c=>c.id===p.id);
+      if(modelOf(actor,s.fight.round_number)!==p.model)continue;
       if(p.model==='fire'&&(!s.visibleFire?.(p.id)||
          !p.face?.querySelector('[data-fire-size] > [data-summon-pose]')))continue;
       expire(p,s,now);
       const data=poseAt(p,now);
+      if(p.model==='evalin')data.source_type=actor.source_type;
       result.push({owner:p,id:p.id,model:p.model,visual:p.visual,data,angle:data.angle,
         scale:p.model==='fire'?p.span/3.12:1,active:!!(p.cast||p.cue),cue:p.cue});
     }

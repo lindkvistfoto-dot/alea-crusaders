@@ -5,6 +5,10 @@ import {turn} from './rig-turn.js';
 import {standAstrid,walkAstrid,settle} from './humanoid-walk.js';
 import {finish} from './pixi-surfaces.js';
 
+import {applyAstridClip,clipAt} from './astrid-motion.js';
+import {airFocus} from './astrid-ritual.js';
+import {airState,summonAir} from './air-path.js';
+
 const JOINTS=76, FRAMES=193, STRIDE=JOINTS*12;
 const SWORD=70, BRACER=72;
 const layers={
@@ -202,9 +206,9 @@ export function astridRig({motion,groups},profile,expression){
   }
   node.addChild(shield);
   shield.visible=false;
-  function pose(frame,life,incoming=false){
+  function pose(frame,life,incoming=false,clip,motionTime){
     if(expression){
-      const values=expression(frame,life,incoming);
+      const values=expression(frame,life,incoming,clip,motionTime);
       for(const {mesh,keys} of targets)for(let i=0;i<keys.length;i++)mesh.weights[i]=values[keys[i]];
     }
     const f=Math.min(FRAMES-1,Math.max(0,frame-1));
@@ -225,7 +229,29 @@ export function astridRig({motion,groups},profile,expression){
     node.destroy({children:true,geometry:true,material:true});
     skeleton.destroy();
   }
-  function react({t=0,life,kind,defense,incoming,windup,brace,kit,gait,ground}){
+  let air,stowed=false;
+  function react({t=0,life,kind,defense,incoming,windup,brace,kit,gait,ground,motion,motionTime,source_type,bound}){
+    const clip=motion&&!incoming&&!t&&!brace&&!windup&&!gait?.weight&&clipAt(motion,motionTime,source_type);
+    if(stowed){shield.visible=true;stowed=false;}
+    if(clip){
+      pose(1,life,false,clip,motionTime);
+      applyAstridClip(palette,clip,motionTime,bound);
+      if(ground)standAstrid(palette,ground,1);
+      if(ground?.pitch)settle(palette,ground.pitch);
+      if(clip.id==='air-path'){
+        // The sword, hilt and jewels share rigid joint 70 but use four
+        // different meshes, some shared with the armour. Stow only this
+        // attachment inside the torso. Preserve nonzero normal lengths.
+        const k=SWORD*16;
+        palette.set([.00001,0,0,0,0,.00001,0,0,0,0,.00001,0,0,1.08,0,1],k);
+        stowed=shield.visible;
+        shield.visible=false;
+        air??=summonAir(node,profile);
+        air(airState(motionTime,airFocus(motionTime,palette)));
+      }else air?.(null);
+      return;
+    }
+    air?.(null);
     // Sample afresh. A skipped draw, camera change or replay cannot change
     // the pose that belongs to a particular instant.
     const frame=pose86(incoming?0:profile.camera2&&windup?windup:t,life);

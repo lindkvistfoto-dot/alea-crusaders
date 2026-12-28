@@ -1,5 +1,8 @@
+import {swordDefences,swordDefence} from './sword-defence.js';
 import {Container3D,Geometry3D,Material3D,Mesh3D,Skeleton} from '@pixi/3d';
 import {unpack} from './magic-data.js';
+import {swordForm,readyForm,swordForms} from './sword-forms.js';
+import {skeletonSwordRig} from './sword-body.js';
 import {rigid} from './pixi-motion.js';
 import {hitBit,cameraHitBit,hitMask,hitPulse} from './hit-zone-pulse.js';
 import {standGuard,walkGuard,settle} from './humanoid-walk.js';
@@ -148,7 +151,11 @@ function fall(m,t){
   }
 }
 
-function poseGuard(m,motion,{t=0,kind='miss',kit='right-dual',life,incoming,defense,windup,brace:ready,gait,ground},camera2){
+function poseGuard(m,motion,{t=0,kind='miss',kit='right-dual',life,incoming,defense,windup,brace:ready,gait,ground,motion:form,motionTime,bound},camera2){
+  // A real combat cue always takes priority over a rehearsal clip.
+  const defence=form&&swordDefences.find(c=>c.id===form);
+  const sample=form&&!incoming&&!t&&!windup&&!ready&&!gait?.weight&&kind==='miss'&&
+    Number.isFinite(motionTime)&&motionTime>=0&&(form===readyForm.id||swordForms.some(f=>f.id===form)||!!defence);
   if(camera2&&windup){incoming=true;t=windup;}
   const down=!incoming&&kind==='down';
   const parry=!incoming&&kind==='parry';
@@ -156,7 +163,7 @@ function poseGuard(m,motion,{t=0,kind='miss',kit='right-dual',life,incoming,defe
   const blade=parry&&(defense==='weapon'||kit.endsWith('weapon'));
   const impact=down||parry||incoming?1.30:1.343;
   const brace=parry?ease(t,.57,impact)-ease(t,impact,2.26):0;
-  const idle=9*(1-Math.cos((life?.time??0)*1.59))*(1-brace);
+  const idle=sample?0:9*(1-Math.cos((life?.time??0)*1.59))*(1-brace);
   let frame=idle,weight=1;
   // Source frames 0..20 breathe, 20..34 block, 35..39 recoil and
   // 46..90 counterattack. Align only the chosen clip to the combat clock.
@@ -193,6 +200,8 @@ function poseGuard(m,motion,{t=0,kind='miss',kit='right-dual',life,incoming,defe
   }
   rigid(m,25*16,-.213,.853,0);
   rigid(m,14*16,.213,1.131,0);
+  if(sample&&defence)swordDefence(m,defence,motionTime,skeletonSwordRig);
+  else if(sample)swordForm(m,form,motionTime,skeletonSwordRig,bound);
   // Match Astrid's blade at 1.30 on both sides of the contact line.
   // Reaching across the body also requires moving the other hand clear.
   if(blade){
@@ -219,11 +228,12 @@ function poseGuard(m,motion,{t=0,kind='miss',kit='right-dual',life,incoming,defe
     turn(m,5,7,0,1.521,-.019,1,2,.13*ready);
   }
   if(down&&t>1.52)fall(m,t);
-  if(ground?.pitch)settle(m,ground.pitch);
+  if(!sample&&ground?.pitch)settle(m,ground.pitch);
   // Hero hand comes first. The default opponent uses the other hand.
   const mirrored=kit.startsWith('left-')===same;
   if(gait?.weight&&!t&&!incoming&&!windup&&!ready&&!down)walkGuard(m,gait,mirrored,ground);
   else if(ground)standGuard(m,ground,down?1-ease(t,1.30,1.52):1);
+  if(sample&&ground?.pitch)settle(m,ground.pitch);
   if(mirrored){
     for(let k=0;k<m.length;k+=4)m[k]=-m[k];
   }
