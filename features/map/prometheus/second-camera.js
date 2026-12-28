@@ -45,7 +45,7 @@ export function secondCamera(create=open,meter){
   let waiting,waitingRound,waitingFight;
   let pictured,source,pressure=0,limited=false;
   let previous,quietUntil=0,period=0,lastYaw,lastPitch;
-  const pair={};
+  const pair={},levels=new Map();
   // The feed has no border or padding. Let the browser supply its size
   // after layout instead of forcing it after each map/marker write.
   let resize,width,height,intersection,offscreen=false;
@@ -90,7 +90,7 @@ export function secondCamera(create=open,meter){
     last=null;host=null;spoken=null;due=period=0;
     pair.at=undefined;
     pictured=source=undefined;
-    if(separate){meter?.secondBreak?.();lens.reset();pressure=0;limited=false;}
+    if(separate){levels.clear();meter?.secondBreak?.();lens.reset();pressure=0;limited=false;}
   }
   function release(){
     const op=pending;pending=null;
@@ -108,7 +108,7 @@ export function secondCamera(create=open,meter){
     if(profile===max)maxFailed=true;
     else retryAt=now+3000;
   }
-  function start(backend){
+  function start(backend,models){
     const op=pending=new AbortController();
     function lost(){
       if(pending!==op)return;
@@ -119,7 +119,22 @@ export function secondCamera(create=open,meter){
       if(pending!==op){value.destroy();return;}
       scene=value;
       scene.canvas.setAttribute('role','img');
+      if(models&&scene.warmModel)for(const model of models)scene.warmModel(model);
     }).catch(lost);
+  }
+  // The opening warm-up is detached. Only the active actor and a
+  // selected, visible partner may start a full-resolution lens load.
+  function warm(s,items){
+    if(pending||retryAt||s.planning||preference?.matches||!s.cameraVisible)return;
+    const section=s.root?.querySelector?.('#combatArtViewer');
+    if(section?.dataset?.view!=='camera'||section.dataset.battleId!==String(s.fight.id))return;
+    const feed=section.querySelector('.combat-camera-feed');
+    if(!feed?.clientWidth||!feed.clientHeight||feed.hidden||feed.isConnected===false)return;
+    const actor=s.fight.active_actor_id;
+    const subjects=items.filter(p=>(p.id===actor||p.id===s.focus)&&permitted(p,s));
+    if(!subjects.some(p=>p.id===actor))return;
+    profile=selectedProfile(s,section);
+    start('webgpu',new Set(subjects.map(p=>p.model)));
   }
   // A busy map can skip the next draw. A revoked view must not wait for it.
   function recheck(s,items,room){
@@ -135,9 +150,7 @@ export function secondCamera(create=open,meter){
       }
     }catch{clear();}
   }
-  // The board may wait one pulse for a matching moving lens. Never put
-  // startup, a stale canvas, idle poses or a camera switch in its way.
-  // This is a read-only check. update() still checks the actual slot.
+  // Readiness is local to this lens. It must never hold back the map.
   function canPair(s,now){
     if(pair.at==null||now<pair.at||now-pair.at>100||now+1<due||!pictured||!scene?.canDraw||
        offscreen||!host||host.hidden||host.isConnected===false||width===0||height===0||
@@ -151,11 +164,12 @@ export function secondCamera(create=open,meter){
       return scene.canDraw();
     }catch{return true;}
   }
-  function update(s,items,cue,now,recovering=false,hardware=false,room,map60=true){
+  function update(s,items,cue,now,recovering=false,hardware=false,room,map60=true,independent=false){
     try{
       // The board owns the clock. A missed map frame can trim extras
       // but does not cost the close-up another frame on recovery.
-      const late=recovering||now-previous>22;
+      if(independent&&!canPair(s,now)){meter?.secondBusy?.();return;}
+      const late=(recovering&&!independent)||now-previous>22;
       const rotating=previous!=null&&(s.yaw!==lastYaw||s.pitch!==lastPitch);
       lastYaw=s.yaw;lastPitch=s.pitch;
       if(late)quietUntil=now+350;
@@ -253,6 +267,7 @@ export function secondCamera(create=open,meter){
         pressure++;quietUntil=now+250;meter?.secondBusy?.();return;
       }
       const sample=meter?.secondSample?.(now,motion,rate);
+      if(independent&&sample)sample.independent=true;
       // The secondary renderer writes contact/marker data only to its copies.
       const actors=subjects.map(p=>({...p}));
       const [a,b]=actors;
@@ -292,7 +307,7 @@ export function secondCamera(create=open,meter){
       rect.room=place.room;
       rect.scenery=s.scenery;
       rect.backdrop={theme:place.theme,now:reduced?0:now,reduced,constrained,inspect:!!(inspect||wound)};
-      const extra=secondCast(rect,items,s,actors,{inspect:!!inspect,constrained,reduced,now,theme:place.theme,lights:place.lights});
+      const extra=secondCast(rect,items,s,actors,{inspect:!!inspect,constrained,reduced,now,levels,theme:place.theme,lights:place.lights});
       pair.at=undefined;
       const ready=scene.draw(actors,rect,sample);
       if(!ready||ready.length<subjects.length){
@@ -331,5 +346,8 @@ export function secondCamera(create=open,meter){
       }
     }catch{fail(now);}
   }
-  return {update,clear,recheck,canPair,stop};
+  function independent(){
+    return !!(pictured&&host&&scene?.name==='WebGPU'&&!scene.paired&&!scene.software);
+  }
+  return {warm,update,clear,recheck,canPair,independent,stop};
 }

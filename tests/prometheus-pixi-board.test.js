@@ -71,6 +71,40 @@ it('keeps the previous token until a frame is submitted, restores opacity and ne
   expect(scene.destroy).toHaveBeenCalledOnce();
 });
 
+it.each([false,true])('keeps Lyra’s preparing root visible through rebind and restores the token on 3D failure (face %s)',async(hasFace)=>{
+  const {s,a,board,frame,scene,magic,visuals,replace}=fixture();
+  a.name_snapshot='Lyra Gråväv';
+  magic.idleActors=()=>[{id:a.id,visual:visuals.a,model:'lyra',data:{},angle:0}];
+  const caster=()=>{
+    const root=visuals.a,face=hasFace?{style:{opacity:'.72'}}:null;
+    Object.assign(root.dataset,{icarus:'ground',preparing:'1'});
+    root.querySelector=selector=>selector==='[data-face]'?face:
+      !hasFace&&selector.includes('.combat-miniature')?{className:'combat-miniature'}:null;
+    return {root,face};
+  };
+  const first=caster();
+  board.sync(s);await flush();
+  expect(first.root.dataset.prometheusPainted).toBeUndefined();
+  frame();
+  expect(first.root.style.opacity).toBe('.85');
+  expect(first.root.dataset.prometheusPainted).toBe('1');
+  if(hasFace)expect(first.face.style.opacity).toBe('0');
+  replace();
+  const next=caster();
+  board.sync(s);
+  expect(first.root.dataset.prometheusPainted).toBeUndefined();
+  if(hasFace)expect(first.face.style.opacity).toBe('.72');
+  expect(next.root.style.opacity).toBe('.85');
+  expect(next.root.dataset.prometheusPainted).toBe('1');
+  if(hasFace)expect(next.face.style.opacity).toBe('0');
+  scene.draw.mockImplementationOnce(()=>{throw Error('lost');});
+  frame(30);
+  expect(next.root.dataset.prometheusPainted).toBeUndefined();
+  expect(next.root.style.opacity).toBe('.85');
+  if(hasFace)expect(next.face.style.opacity).toBe('.72');
+  board.stop();
+});
+
 it('accepts a confirmed swing on replacement nodes and emits contact once on a submitted frame',async()=>{
   const {s,board,frame,replace,scene,attack,clock}=fixture();
   board.sync(s);await flush();frame();
@@ -661,5 +695,54 @@ it('opts only a standalone desktop GAIA MAX board into sharing with a Realism cl
   delete s.acquireRoom;
   vi.stubGlobal('matchMedia',()=>({matches:true}));
   expect((await load('max3d')).pairGPU).toBeUndefined();
+  board.stop();
+});
+
+it('warms each authorised model before the opening frame, without hiding its SVG',async()=>{
+  const {s,board,scene,visuals,frame}=fixture();
+  s.cameraVisible=p=>p.id==='a';
+  scene.warmModel=vi.fn();
+  board.sync(s);await flush();
+  expect(scene.warmModel.mock.calls.map(([model])=>model)).toEqual(['astrid']);
+  expect(visuals.a.style.opacity).toBe('.85');
+  expect(visuals.a.dataset.prometheusPainted).toBeUndefined();
+  frame();
+  expect(visuals.a.dataset.prometheusPainted).toBe('1');
+  board.stop();
+  expect(visuals.a.dataset.prometheusPainted).toBeUndefined();
+});
+
+it('keeps submitting to either available GPU without letting the lens show a revoked actor',async()=>{
+  const {s,board,scene,map,meter,frame}=fixture();
+  const feed={clientWidth:320,clientHeight:265,append(el){el.parentNode=this;}},label={};
+  const section={dataset:{view:'camera',battleId:'f',cameraMax:'true'},
+    querySelector:k=>k==='.combat-camera-feed'?feed:label};
+  s.root.querySelector=k=>k==='#combatArtViewer'?section:map;
+  s.cameraVisible=()=>true;
+  let primary=true,secondary=true;
+  const lens={name:'WebGPU',limit:4096,canDraw:()=>secondary,warmModel:vi.fn(),
+    canvas:{setAttribute(){},remove(){this.parentNode=null;}},
+    draw:vi.fn(items=>items),destroy(){}};
+  meter.secondSample=()=>({});meter.secondFrame=vi.fn();meter.stage=vi.fn();
+  scene.openCamera=async()=>lens;
+  scene.canDraw=()=>primary;
+  scene.warmModel=vi.fn();
+  scene.draw.mockImplementation(items=>items.map(p=>Object.assign(p,{shown:true})));
+  board.sync(s);await flush();
+  expect(lens.warmModel.mock.calls).toEqual([['astrid']]);
+  expect(lens.canvas.parentNode).toBeUndefined();
+  frame();
+  expect(lens.canvas.parentNode).toBe(feed);
+  secondary=false;frame(85);frame(170);
+  expect(scene.draw).toHaveBeenCalledTimes(3);
+  expect(lens.draw).toHaveBeenCalledOnce();
+  primary=false;secondary=true;frame(255);
+  expect(lens.draw).toHaveBeenCalledTimes(2);
+  expect(meter.secondFrame.mock.lastCall[0].independent).toBe(true);
+  expect(scene.draw).toHaveBeenCalledTimes(3);
+  s.cameraVisible=()=>false;
+  frame(340);
+  expect(lens.canvas.parentNode).toBeNull();
+  expect(lens.draw).toHaveBeenCalledTimes(2);
   board.stop();
 });

@@ -336,6 +336,13 @@ dialog.alea-arcane-wheel {
 /* Only after the matching village has been submitted. The lighting mount
    can be reattached by Kartakademin after a tactical SVG replacement. */
 .combat-map-svg[data-gaia-paved] {background:transparent}
+/* On paved boards the interactive SVG is in front of the Pixi actors.
+   Keep the outer runes and sparks, and uncover the caster only once its
+   3D pose has been drawn. Releasing the pose restores the full SVG seal. */
+.combat-map-svg[data-gaia-paved] [data-prometheus-painted="1"] [data-casting-center] {display:none}
+/* A classic token has no data-face wrapper. Preserve its hit area and
+   ICARUS effects even when the previous 3D frame is rebound before them. */
+.combat-map-svg [data-icarus][data-preparing="1"][data-prometheus-painted="1"] :is(.combat-miniature,.combat-token,.combat-token-label) {opacity:0}
 /* Keep moving hit regions and status bars from repainting the entire
    perspective SVG. Release the hint as soon as the 3D floor leaves. */
 .combat-map-svg[data-gaia-paved] .combat-token-group{will-change:transform}

@@ -1,5 +1,6 @@
 import {eldSpell} from '../../combat/eld-path.js';
 import {bodyAttack,atContact} from './impact-clock.js';
+import {guardTarget} from './guard-take.js';
 import {bearing,present,magicObserver,sessionKey,modelOf,element,firePreparation,mageFrame,flameFrame,castingDetail} from './magic-events.js';
 import {evalinFrame,evalinObserver,evalinSpan,travelPose} from './evalin-events.js';
 import {fireGrade} from '../salamander.js';
@@ -43,6 +44,12 @@ function detach(p){
   p.saved=null;
 }
 function expire(p,s,now){
+  // Only walking and gliding borrow the token clock. Keep all other
+  // combat cues and the flame's own flicker on their original clocks.
+  if(p.cue?.visualClock){
+    p.cue.start=now-p.cue.visualClock.elapsed;
+    p.cue.end=p.cue.start+p.cue.duration;
+  }
   if(p.cue&&(now>=p.cue.end||!validCue(s,p.cue)))p.cue=null;
   if(p.cast){
     const action=planned(s,p,p.visual);
@@ -344,7 +351,7 @@ export function magicStage({view,mode,clock,meter,onLevel,onFallback,duel,worker
   });
   // Pixi owns the projectile clock, including first-use shader loading.
   // Align Lyra’s prepared pose with its release, once for all targets.
-  const eld=safe((id,target,actionId,kind,now,release)=>{
+  const eld=safe((id,target,actionId,kind,now,release,flight)=>{
     const p=actors.get(id),s=view();
     if(!p?.warm||p.model!=='lyra'||failed||!s?.enabled||!s.motion||!p.visual.isConnected||
        id!==s.fight.active_actor_id||!Number.isFinite(release)||scope!==sessionKey(s))return;
@@ -357,7 +364,7 @@ export function magicStage({view,mode,clock,meter,onLevel,onFallback,duel,worker
     if(rows.length!==1||p.spellId===rows[0].id)return;
     const row=rows[0];
     p.spellId=row.id;p.cast=null;
-    p.cue={...reference(s,row,target),clip:'fire',prepared:true,success:kind!=='fail',angle:bearing(a,b),
+    p.cue={...reference(s,row,target),clip:'fire',flight,prepared:true,success:kind!=='fail',angle:bearing(a,b),
       start:now+1000*(release-(2.88-2.45)/2.06),end:now+1300};
     p.due=0;start();schedule();
   });
@@ -370,10 +377,10 @@ export function magicStage({view,mode,clock,meter,onLevel,onFallback,duel,worker
     p.cue={clip,angle,start:startAt,end:startAt+duration};
     p.due=0;start();schedule();
   });
-  const travel=safe((id,at,duration,points,times,quick)=>{
+  const travel=safe((id,at,duration,points,times,quick,visualClock)=>{
     const s=view();
     if(failed||!(s?.enabled||shared&&s?.planning)||!s.motion||
-       !(duration>0)||points.length<2||at+duration<=performance.now())return;
+       !(duration>0)||points.length<2||(visualClock?.elapsed??(performance.now()-at))>=duration)return;
     // A stationary anchor while waiting for a shared route is not a walk.
     if(points.length===2&&points[0][0]===points[1][0]&&points[0][1]===points[1][1])return;
     // A replacement token can receive the remaining route before the
@@ -382,7 +389,8 @@ export function magicStage({view,mode,clock,meter,onLevel,onFallback,duel,worker
     const p=actors.get(id);
     if(!p?.visual.isConnected||p.model!=='fire'&&p.model!=='evalin')return;
     const angles=points.slice(1).map(([x,y],i)=>Math.atan2(x-points[i][0],y-points[i][1]));
-    const cue=p.cue={clip:p.model==='fire'?2:'walk',travel:true,angles,times:times?.slice(),quick,start:at,end:at+duration};
+    const cue=p.cue={clip:p.model==='fire'?2:'walk',travel:true,angles,times:times?.slice(),quick,start:at,end:at+duration,
+      visualClock,duration};
     p.due=0;start();schedule();
     return safe(()=>{
       if(p.cue!==cue)return;
@@ -391,7 +399,18 @@ export function magicStage({view,mode,clock,meter,onLevel,onFallback,duel,worker
       schedule();
     });
   });
-  function handles(a,b,name,mode){
+  function handles(a,b,name,mode,guardReady=false){
+    if(guardReady&&shared&&!failed){
+      const s=view(),target=actors.get(b?.id);
+      if(s?.enabled&&!s.planning&&target?.warm&&target.shared&&target.visual.isConnected&&
+         guardTarget(s,a,b,name,mode)===target.model){
+        const map=s.root?.querySelector('.combat-board .combat-map-svg');
+        const from=map&&locate(map,a)?.visual;
+        const visible=(id,visual)=>!!visual?.isConnected&&(!s.cameraVisible||
+          s.cameraVisible({id,visual,x:+visual.dataset.x,y:+visual.dataset.y}));
+        return visible(a.id,from)&&visible(b.id,target.visual);
+      }
+    }
     const p=actors.get(a.id);
     // Keep Pixi/standard motion if the first frame is still loading.
     return !!p?.warm&&!failed&&p.visual.isConnected&&p.token.isConnected&&bodyAttack(a,b,name,mode,p.kit);

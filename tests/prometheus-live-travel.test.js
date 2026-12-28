@@ -6,7 +6,7 @@ afterEach(()=>{vi.unstubAllGlobals();vi.useRealTimers();});
 
 // Use the live route, controller, presentation meter and model selection.
 // Simulate SVG matrices and GPU submissions so a busy frame is repeatable.
-function fixture(){
+function fixture(visual=false){
   vi.useFakeTimers();
   let tick;
   vi.stubGlobal('requestAnimationFrame',fn=>{tick=fn;return 1;});
@@ -30,7 +30,12 @@ function fixture(){
     fight:{id:'f',campaign_id:'c',round_number:3,active_actor_id:'e'},
     evalinKit:()=>kit,acquireRoom:vi.fn(async()=>scene)};
   const engine=prometheus({mode:'max3d',kitsFor:()=>()=> 'right-dual',view:()=>s});
-  const travel=liveTravel({motion:()=>80,alignToCue:true,onTravel:engine.travel});
+  const travel=liveTravel({motion:()=>80,alignToCue:!visual,steady:visual,onTravel:engine.travel,
+    visualModel:visual?engine.travelModel:undefined});
+  if(visual){
+    s.travelFrame=(now,ready)=>travel.frame(now,ready,s.fight.active_actor_id);
+    s.finishTravel=travel.finish;
+  }
   const grid={xPitch:100,rowPitch:80};
   function replace(){
     map?.remove();
@@ -43,10 +48,17 @@ function fixture(){
       token.matrix={dx:0,dy:0};
       token.animate=(frames,options)=>{
         const {promise,resolve}=Promise.withResolvers();
-        return token.animation={frames,options,finished:promise,finish:resolve,cancel(){}};
+        return token.animation={frames,options,finished:promise,finish:resolve,pause:vi.fn(),cancel(){}};
       };
       visual.dataset={size:50,x:(q+r/2)*100,y:r*80,icarus:'ground',preparing:'0'};
-      visual.getCTM=()=>token.matrix;
+      visual.getCTM=()=>{
+        const anim=token.animation;
+        if(!anim?.pause.mock.calls.length)return token.matrix;
+        // Simulate the horizontal Web Animations transform on the token.
+        const dx=key=>parseFloat(key.transform.slice(10));
+        const start=dx(anim.frames[0]),end=dx(anim.frames.at(-1));
+        return {dx:start+(end-start)*anim.currentTime/anim.options.duration,dy:0};
+      };
       visual.closest=sel=>sel.includes('data-prometheus-moving')&&token.dataset.prometheusMoving?token:null;
       visual.querySelector=sel=>sel==='[data-face]'?face:null;
       token.querySelector=sel=>sel==='[data-icarus]'?visual:sel==='[data-face]'?face:null;
@@ -71,6 +83,69 @@ function fixture(){
   return {s,kit,scene,engine,frame,travel,replace,token:id=>tokens[id],
     covered:()=>Object.values(tokens).every(t=>t.face.style.opacity==='0')};
 }
+
+it('keeps the marker, Evalin gait and pose together through two long gaps and a replaced SVG',async()=>{
+  const {s,scene,engine,frame,travel,replace,token}=fixture(true);
+  await frame();
+  travel.move('e',[[1,0],[2,0],[3,0]]);
+  const first=(await frame(183)).actor;
+  expect(token('e').animation.currentTime).toBe(50);
+  expect(first.x).toBeCloseTo(100+200*50/480);
+  scene.canDraw=()=>false;
+  const submitted=scene.draw.mock.calls.length;
+  await frame(1167);
+  expect(scene.draw).toHaveBeenCalledTimes(submitted);
+  expect(token('e').animation.currentTime).toBe(50);
+  s.actors[1].q=3;
+  replace();
+  expect(token('e').animation.currentTime).toBe(50);
+  scene.canDraw=()=>true;
+  const next=(await frame()).actor;
+  expect(next.x).toBeCloseTo(100+200*100/480);
+  expect(next.gait.phase-first.gait.phase).toBeCloseTo(50*.0013);
+  expect(next.data.gait).toBe(next.gait);
+  expect(next.data.walk[0]).toBeCloseTo(100*.0036);
+  expect(token('e').animation.currentTime).toBe(100);
+  for(let i=0;i<8;i++)await frame(50);
+  expect(token('e').dataset.prometheusMoving).toBeUndefined();
+  expect((await frame()).actor.x).toBe(300);
+  engine.stop();
+});
+
+it('ends visual travel immediately for a new turn on an already confirmed destination',async()=>{
+  const {s,engine,frame,travel,token,replace}=fixture(true);
+  await frame();
+  s.actors[1].q=2;
+  replace();
+  travel.replay('e',[[1,0],[2,0]]);
+  await frame();
+  expect(token('e').animation.currentTime).toBe(16);
+  s.fight.active_actor_id='a';
+  await frame();
+  expect(token('e').dataset.prometheusMoving).toBeUndefined();
+  engine.stop();
+});
+
+it.each([['a',320],['l',240],['e',240],['fire',240/.7]])(
+  'uses the visual pace for %s without changing the saved route',async(id,duration)=>{
+    const {s,engine,frame,travel,token,replace}=fixture(true);
+    if(id==='fire'){
+      s.actors.push({id,q:3,r:0,status:'active',current_kp:9,source_type:'npc',visible_to_players:true,
+        state:{summon_template_key:'eldsalamander_frammanad'}});
+      replace();
+    }
+    s.fight.active_actor_id=id;
+    await frame();
+    const actor=s.actors.find(p=>p.id===id);
+    const q=actor.q,cells=[[q,0],[q+1,0]];
+    travel.move(id,cells);
+    expect(token(id).animation.options.duration).toBeCloseTo(duration);
+    expect(token(id).animation.pause).toHaveBeenCalledOnce();
+    expect(cells).toEqual([[q,0],[q+1,0]]);
+    expect(actor.q).toBe(q);
+    travel.clear();
+    engine.stop();
+  });
 
 it('keeps Evalin on the moving hex through GM confirmation, replacement and a busy MAX frame',async()=>{
   const {s,scene,engine,frame,travel,replace,token,covered}=fixture();

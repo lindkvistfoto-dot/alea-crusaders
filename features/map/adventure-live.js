@@ -9,14 +9,14 @@ const same=(a,b)=>a&&b&&a[0]===b[0]&&a[1]===b[1];
 
 // Keep the animation on the same timeline when the authoritative board
 // replaces its SVG halfway through a move. Never interpolate a missing leg.
-export function liveTravel({now=()=>performance.now(),reduced=()=>false,motion,alignToCue=false,recoverArrival=false,steady=recoverArrival,onStart,onTravel}){
+export function liveTravel({now=()=>performance.now(),reduced=()=>false,motion,alignToCue=false,recoverArrival=false,steady=recoverArrival,onStart,onTravel,visualModel}){
   const tracks=new Map(),arrivals=new Map();
   let round;
   let anchors=new Map(),grid;
   function paint(id){
     const base=anchors.get(id),track=tracks.get(id);
     if(!base||!track||!grid)return;
-    const elapsed=now()-track.start;
+    const elapsed=track.clock?.elapsed??(now()-track.start);
     if(track.token===base.token&&track.drawn===track.cells.length)return;
     const settled=same(base.cell,track.cells.at(-1));
     if(elapsed>=track.duration&&settled){drop(id);return;}
@@ -31,15 +31,28 @@ export function liveTravel({now=()=>performance.now(),reduced=()=>false,motion,a
     track.animation=animation;
     // Sample the correct point even if the 3D layer reads the token's
     // transformation synchronously while binding the replacement SVG.
-    if(track.quickStart&&animation.timeline===base.token.ownerDocument?.timeline&&
+    // A native animation can finish while Pixi is unable to submit even
+    // one frame. In a live 3D encounter scrub the same transform as the
+    // board poses, including the marker inside the moving token.
+    if(track.clock&&(!animation.pause||!animation.finish))track.clock=null;
+    if(track.clock){
+      animation.pause();
+      animation.currentTime=elapsed;
+    }else if(track.quickStart&&animation.timeline===base.token.ownerDocument?.timeline&&
        Number.isFinite(animation.timeline?.currentTime))animation.startTime=track.start;
     else animation.currentTime=Math.max(0,elapsed);
     // Share the original start and the segment offsets. Replacing the SVG
     // must not restart the stride or accelerate the last leg of a long path.
     if(onTravel){
       track.release?.();
-      const release=onTravel(id,track.start,track.duration,points,base.token,track.times,track.quickStart);
+      const args=[id,track.start,track.duration,points,base.token,track.times,track.quickStart];
+      if(track.clock)args.push(track.clock);
+      const release=onTravel(...args);
       track.release=typeof release==='function'?release:null;
+      if(track.clock&&!track.release){
+        track.clock=null;
+        animation.play();
+      }
     }
     animation.finished.then(()=>{
       if(track.animation!==animation||tracks.get(id)!==track)return;
@@ -53,6 +66,36 @@ export function liveTravel({now=()=>performance.now(),reduced=()=>false,motion,a
   function drop(id){
     const t=tracks.get(id);
     t?.animation?.cancel();t?.release?.();tracks.delete(id);
+  }
+  // A new turn or attack takes precedence over the visual tail. A token
+  // still anchored at the origin must retain its final offset until the
+  // authoritative destination arrives, just as on normal completion.
+  function finish(...ids){
+    for(const [id,t] of tracks){
+      if(!t.clock||ids.length&&!ids.includes(id))continue;
+      if(same(anchors.get(id)?.cell,t.cells.at(-1)))drop(id);
+      else if(t.clock.elapsed<t.duration){
+        t.clock.elapsed=t.duration;
+        t.animation.finish();
+      }
+    }
+  }
+  function frame(stamp,canDraw,active){
+    if(!tracks.size)return;
+    let ready;
+    for(const [id,t] of tracks){
+      const clock=t.clock;
+      if(!clock||clock.elapsed>=t.duration)continue;
+      if((active!==undefined&&active!==id)||reduced()){finish(id);continue;}
+      // One display clock for SVG, gait, flame and portrait. A missed
+      // second of wall time must not consume four unseen hexes.
+      ready??=!canDraw||canDraw();
+      if(!ready||stamp<=clock.last)continue;
+      clock.elapsed=Math.min(t.duration,clock.elapsed+Math.min(50,stamp-clock.last));
+      clock.last=stamp;
+      if(clock.elapsed===t.duration)t.animation.finish();
+      else t.animation.currentTime=clock.elapsed;
+    }
   }
   function start(id,cells,replay){
     const base=anchors.get(id);
@@ -78,13 +121,15 @@ export function liveTravel({now=()=>performance.now(),reduced=()=>false,motion,a
       if(t&&!same(t.cells.at(-1),cells[0])){drop(id);t=null;}
       if(!t&&!same(base.cell,cells[0]))return false;
     }
-    if(!t||now()>=t.start+t.duration){
+    if(!t||(t.clock?.elapsed??(now()-t.start))>=t.duration){
       if(t)drop(id);
       t={start:late&&!arrival.hold?arrival.at:now(),duration:0,cells:[cells[0]],times:[0],quickStart:alignToCue&&cells.length<=3};
+      t.model=onTravel&&visualModel?.(id);
+      if(t.model)t.clock={elapsed:0,last:t.start};
       tracks.set(id,t);
     }
     // Long walks use the same pace per hex as short walks in DEV.
-    const {step}=figureTravel(steady?cells.slice(0,2):cells,motion());
+    const {step}=figureTravel(steady?cells.slice(0,2):cells,motion(),t.model);
     for(const cell of cells.slice(1)){
       t.cells.push(cell);t.duration+=step;t.times.push(t.duration);
     }
@@ -133,6 +178,7 @@ export function liveTravel({now=()=>performance.now(),reduced=()=>false,motion,a
     },
     move:(id,cells)=>start(id,cells,false),
     replay:(id,cells)=>start(id,cells,true),
+    frame,finish,
     clear(){for(const id of tracks.keys())drop(id);anchors.clear();for(const a of arrivals.values())a.release?.();arrivals.clear();}
   };
 }

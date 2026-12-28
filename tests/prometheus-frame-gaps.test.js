@@ -100,6 +100,7 @@ it('matches only overlapping long tasks even if reported before, after or at the
   drain=[{startTime:309,duration:90}];
   const r=m.stop();
   expect(r.gaps.peaks.map(g=>g.task)).toEqual([55,55.5,64]);
+  expect(r.gaps.peaks.map(g=>g.mainThreadMs)).toEqual([55,55.5,64]);
   expect(r.gaps.observed).toBe(true);
   expect(stops).toBe(1);
   onRecords([{startTime:110,duration:87}]);
@@ -282,6 +283,7 @@ it('aligns the parent timeline, reports synchronous pauses and discards private 
       {sourceFunctionName:'loadActiveCombat',startTime:2700,duration:350,forcedStyleAndLayoutDuration:50}]}]);
   const r=m.stop(),g=r.gaps.peaks[0];
   expect(g.parentTask).toBeCloseTo(2526.8);
+  expect(g.mainThreadMs).toBeCloseTo(2526.8);
   expect(g).toMatchObject({parentTaskOwner:'outer',parentScriptOwner:'outer',parentScript:2000,parentScriptName:'unknown',parentLayout:30,
     pausedScriptName:'unknown',forcedScriptName:'loadActiveCombat',db:1,refresh:1,poll:1,missed:151,stages:{dbParse:25}});
   expect(disconnect).toHaveBeenCalledOnce();
@@ -370,4 +372,73 @@ it('does not infer camera 2 quality or geometry from a delayed, unlabelled or in
   const ui=reportText(r);
   expect(ui).toContain('Okänd profil');
   expect(ui).not.toContain('figurtrianglar');
+});
+
+it('distinguishes pulse stalls, elapsed map waits and lens slots, including late task records',()=>{
+  let send;
+  vi.stubGlobal('PerformanceObserver',class{
+    static supportedEntryTypes=['longtask'];
+    constructor(fn){send=entries=>fn({getEntries:()=>entries});}
+    observe(){}
+    takeRecords(){return [];}
+    disconnect(){}
+  });
+  const m=frameMeter();m.start();submit(m,0);
+  m.scenePulse(20);m.sceneNote('queue');
+  m.secondBusy();m.secondBusy();
+  m.secondFrame(Object.assign(m.secondSample(20,true,60),{independent:true}),600,450);
+  m.scenePulse(40);m.sceneQueue(35);submit(m,60);
+  const before=m.snapshot();
+  submit(m,160);
+  send([{startTime:65,duration:84,name:'private-url'}]);
+  const r=m.stop();
+  expect(before.gaps.peaks[0].mainThreadMs).toBe(0);
+  expect(r.gaps.peaks).toMatchObject([
+    {ms:100,longestPulse:100,mainThreadMs:84,queue:0,queueMs:0,camera2Busy:0,independent:0},
+    {ms:60,longestPulse:20,mainThreadMs:0,queue:1,queueMs:35,camera2Busy:2,independent:1}
+  ]);
+  expect(r.events.queue).toBe(1);
+  expect(r.camera2).toMatchObject({busy:2,independent:1,yielded:0});
+  const ui=reportText(r);
+  expect(ui).toContain('Mer än 50 ms mellan bildpulser · 1. Observerad kötid för kartan · 1.');
+  expect(ui).toContain('Överlapp med lång uppgift på huvudtråden · 1.');
+  expect(ui).toContain('1 bild medan kartkön var upptagen');
+  expect(ui).toContain('Egen kö upptagen vid 2 ritförsök');
+  expect(ui).not.toContain('företräde');
+  expect(JSON.stringify(r)).not.toContain('private');
+});
+
+it('splits shared and separate WebGPU devices and reports extras from each profile’s actual peak',()=>{
+  const m=frameMeter();m.start();
+  function frame(t,paired,triangles,extras,backgroundTriangles){
+    m.secondFrame(Object.assign(m.secondSample(t,true,60),
+      {backend:'WebGPU',cameraBase:true,paired,triangles,drawn:4,extras,backgroundTriangles}),600,450);
+  }
+  frame(0,true,900,2,200);
+  frame(17,true,850,3,300);
+  frame(34,false,700,1,160);
+  frame(51,false,750,'private-id',NaN);
+  const r=m.stop();
+  expect(r.camera2.profiles).toMatchObject([
+    {paired:true,frames:2,peakTriangles:900,extrasAtPeak:2,backgroundTrianglesAtPeak:200},
+    {frames:2,peakTriangles:750}
+  ]);
+  expect(r.camera2.profiles[1].extrasAtPeak).toBeUndefined();
+  expect(JSON.stringify(r)).not.toContain('private');
+  const ui=reportText(r);
+  expect(ui).toContain('BAS · WebGPU');
+  expect(ui).toContain('2 statister med 200 trianglar');
+  expect(ui).toContain('samma WebGPU-enhet som kartan');
+  expect(ui).toContain('separat WebGPU-enhet');
+});
+
+it('keeps the longest moving lens interval after rolling the percentile window and excludes pauses',()=>{
+  const m=frameMeter();m.start();
+  const frame=t=>m.secondFrame(m.secondSample(t,true,60),600,450);
+  frame(0);frame(950);m.secondBreak();
+  for(let i=0;i<7300;i++)frame(4000+17*i);
+  const r=m.stop();
+  expect(r.camera2.motion).toMatchObject({over50:1,longest:950,interval:{count:7300,samples:7200,max:17}});
+  expect(reportText(r)).toContain('längsta 950,0 ms');
+  expect(r.gaps.count).toBe(0);
 });

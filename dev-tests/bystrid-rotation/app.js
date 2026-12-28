@@ -66,7 +66,7 @@ preview();
 
 
 function describe(result){
-  const {dual,report,baseline,pulses,paired,assessment,index}=result;
+  const {report,baseline,pulses,assessment,index}=result;
   const title='Varv '+index+' · '+describeLevels(result);
   const main=report.scene[0],aux=report.camera2;
   const row=document.querySelector('tbody').insertRow();
@@ -89,19 +89,29 @@ function describe(result){
   if(main?.board151)note(['Kamera 1 använder MAX optimerad']);
   if(main?.shadowSkippedFrames)note(['Solskuggor utanför bild i '+main.shadowSkippedFrames+' av '+main.frames+' bilder',
     'i snitt '+format(main.totalCulledShadowTriangles/main.frames,'',0)+' överhoppade skuggtrianglar per bild']);
-  if(aux)note(['Kamera 2, GPU-median '+format(aux.gpu?.median,' ms',2),'P95 bildintervall '+format(aux.motion?.interval?.p95,' ms')]);
+  if(aux)note(['Kamera 2, GPU-median '+format(aux.gpu?.median,' ms',2),'P95 bildintervall '+format(aux.motion?.interval?.p95,' ms'),
+    'Längsta intervall i rörelse '+format(aux.motion?.longest,' ms'),format(aux.motion?.over50)+' över 50 ms']);
   const ms=v=>format(v,' ms',2);
   note(['Webbläsarens bildanrop före laddning '+format(baseline,' per sekund'),
-    'Under varvet '+format(pulses,' per sekund'),...(dual?[paired?'Gemensam WebGPU-kö':'Separata kameror']:[])]);
+    'Under varvet '+format(pulses,' per sekund')]);
   if(main)note([format(main.frames)+' bilder',format(main.triangles)+' figurtrianglar',
     'CPU P95 '+ms(main.cpu?.p95),'GPU P95 '+ms(main.gpu?.p95),
-    'Längsta intervall '+ms(main.interval?.max),'Längsta kötid '+ms(report.queue?.max)]);
+    'Längsta intervall '+ms(main.longest),'Kartkön upptagen vid '+format(report.events?.queue)+' ritförsök',
+    'Längsta observerade kötid för kartan '+ms(report.queue?.max)]);
   if(aux)note(['Kamera 2',format(aux.frames)+' bilder',aux.width+' × '+aux.height+' px',
     'CPU P95 '+ms(aux.cpu?.p95),'GPU P95 '+ms(aux.gpu?.p95),
-    'Upptagen '+format(aux.busy)+' gånger','Gav huvudvyn företräde '+format(aux.yielded)+' gånger']);
+    'Egen kö upptagen vid '+format(aux.busy)+' ritförsök',format(aux.independent)+' bilder medan kartkön var upptagen',
+    'Avstod i reservläge '+format(aux.yielded)+' gånger']);
+  for(const row of aux?.profiles||[]){
+    const device=row.backend==='WebGPU'?(row.paired?'Delad WebGPU-enhet med kartan':'Separat WebGPU-enhet'):row.backend;
+    const details=['Kamera 2',device||'Okänd enhet',format(row.frames)+' bilder',format(row.peakTriangles)+' figurtrianglar som mest'];
+    if(row.extrasAtPeak!=null)details.push('Varav '+format(row.extrasAtPeak)+' statister med '+format(row.backgroundTrianglesAtPeak)+' trianglar');
+    note(details);
+  }
   for(const gap of report.gaps?.peaks?.slice(0,3)||[]){
-    note(['Bildintervall '+ms(gap.ms),'Längsta väntan mellan anrop '+ms(gap.longestPulse),
-      'Grafikkö '+ms(gap.queueMs),'Lång uppgift '+ms(gap.task),
+    note(['Bildintervall '+ms(gap.ms),'Längsta tid mellan bildpulser '+ms(gap.longestPulse||null),
+      'Observerad kötid för kartan '+ms(gap.queueMs),'Lång uppgift på huvudtråden, överlapp '+ms(gap.mainThreadMs),
+      'Kamera 2, upptagen kö '+format(gap.camera2Busy)+' gånger',format(gap.independent)+' bilder medan kartkön var upptagen',
       'Kartans ritning '+ms(gap.stages?.draw),'Kamera 2 '+ms(gap.stages?.camera2)]);
   }
   $('details').append(panel);

@@ -1,4 +1,4 @@
-import {observePixels} from './quality.js';
+import {observePixels,openingSide} from './quality.js';
 import plate from '../../../../dev-tests/campaign-book/art/arcane-plakett.webp?url';
 import lineArt from '../../../../dev-tests/campaign-book/art/arcane-avdelare.webp?url';
 import gem from '../../../../features/material/arcane-morphing-assets/v01/center_blue_gem.webp?url';
@@ -30,15 +30,26 @@ export function prepareReplay(){
     finally{if(gpu.canvas.parentElement===host)gpu.canvas.remove();}
   });
 }
-export function prepare(still){
+let artReady;
+function prepareArt(){
   const art=Object.entries({plate,line:lineArt,gem,sigil}).map(([key,src])=>{
     const image=new Image();
     image.src=src;
     return image.decode().then(()=>{pic[key]=image;}).catch(()=>{});
   });
   const font=document.fonts?.load('700 36px ArcaneRound').catch(()=>{});
-  // Warm the first roll before Play, never await it on the rules clock.
-  return Promise.all([...art,font,!still&&initiativeLayer()]).then(()=>{});
+  return Promise.all([...art,font]);
+}
+export function prepare(still,roles){
+  // Art survives a suspended encounter. Only the GPU layer is released.
+  artReady??=prepareArt();
+  const task=!still&&initiativeLayer();
+  const warm=task&&roles?.length&&task.then(layer=>{
+    if(!layer||prepared!==task||layer.canvas.parentElement||layer.lost())return;
+    const side=openingSide(document.querySelector('#combatPage .combat-board'));
+    if(side)layer.warm(roles,side);
+  });
+  return Promise.all([artReady,task,warm]).then(()=>{});
 }
 
 // One board per encounter frame. Keep the compiled programs between rounds
@@ -74,6 +85,20 @@ export function grid(count,i){
 }
 
 const ease=x=>1-Math.pow(1-limit(x),3),limit=x=>Math.min(1,Math.max(0,x)),mix=(a,b,t)=>a+(b-a)*t;
+export const startRoll=1.05,land=startRoll+.78;
+const orderStart=2.52;
+// Spend up to 440 ms of the stationary face hold on the throw if a frame
+// stalls. Keep at least 250 ms of hold at normal cadence. The order and
+// reveal use the original deadlines, even after a tab-sized gap.
+export function throwClock(){
+  let time=0;
+  return elapsed=>{
+    if(time>=land||elapsed>=orderStart)return time=elapsed;
+    const next=Math.max(time,startRoll)+.05;
+    time=Math.max(elapsed-.44,Math.min(next,elapsed));
+    return time;
+  };
+}
 const ss=x=>{x=limit(x);return x*x*(3-2*x)};
 let seed=33455;
 const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
@@ -261,7 +286,6 @@ export function createScene(canvas,round,entries,still){
    }
    c.restore()
   }
-  const startRoll=1.05,land=startRoll+.78;
   function strip(x,y,w,h,top,color,opacity,wide){
    const a=w/2,b=h/2,k=wide?23:19;
    c.save();c.globalAlpha*=opacity;c.translate(x,y);
@@ -288,7 +312,7 @@ export function createScene(canvas,round,entries,still){
    halo(x,y,r*1.35,color,.13);
   }
 
-  const orderStart=2.52,orderTransition=.48,numberThreshold=.57;
+  const orderTransition=.48,numberThreshold=.57;
   function row(i,t,index){
     const o=entries[i], {x,y,scale}=positions[i];
     const start=ss((t-.155-(i%3)*.035-Math.floor(i/3)*.035)/.235);

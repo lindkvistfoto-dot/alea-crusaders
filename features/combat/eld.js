@@ -54,7 +54,7 @@ function install(){
  }
  function begin(c,now){
    c.start=now;
-   window.aleaPrometheus?.eld?.(c.actor,c.target,c.actionId,c.path.kind,now,c.path.release);
+   window.aleaPrometheus?.eld?.(c.actor,c.target,c.actionId,c.path.kind,now,c.path.release,c);
  }
  function frame(now){
    raf=0;
@@ -70,8 +70,11 @@ function install(){
      for(const c of tracks){
        if(!c.follow)continue;
        const a=anchor(board.svg,c.actor),b=anchor(board.svg,c.target);
-       if(a?.posed&&b)c.path=eldPath({from:a.hand(),origin:a.center,to:b.center,kind:c.path.kind,
-         eg:c.eg,barrier:c.barrier})||c.path;
+       if(a?.posed&&b){
+         c.to=b.center;
+         c.path=eldPath({from:a.hand(),origin:a.center,to:b.center,kind:c.path.kind,
+           eg:c.eg,barrier:c.barrier})||c.path;
+       }
        if(now-c.start>=c.path.release*1000)c.follow=false;
      }
      surface.draw(board.svg,tracks,now);
@@ -91,7 +94,7 @@ function install(){
    const path=eldPath({from,origin:a.center,to:b.center,kind,eg,barrier});
    if(!path)return;
    clearTimeout(expiry);
-   const track={actor,target,actionId:cue.actionId,path,eg,barrier,unit:a.unit,follow:a.posed};
+   const track={actor,target,actionId:cue.actionId,path,to:b.center,eg,barrier,unit:a.unit,follow:a.posed};
    tracks=[...tracks,track];
    if(surface){begin(track,performance.now());return next();}
    if(!loading)loading=import('./eld-pixi.js').then(m=>m.makeFireSurface()).then(result=>{

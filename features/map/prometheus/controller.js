@@ -4,6 +4,7 @@ import {hexLevel} from '../hex-presentation.js';
 import {impactClock} from './impact-clock.js';
 import {pixiBoard,visibleDefeat} from './pixi-board.js';
 import {magicStage} from './magic-stage.js';
+import {modelOf} from './magic-events.js';
 import {standby,idlePair} from './standby.js';
 import {RETURN,SPEED} from './life.js';
 import {astrid,heroine,foe,grave,arrivals,cells,weak,blade,shortSword,pairFor,direction,observer,resolvedPair} from './events.js';
@@ -421,6 +422,7 @@ export function prometheus({view:readView,rehearsal,canRefresh,kitsFor,loadout=(
     const s=view();
     if(!s)return stop();
     const cue=observe(s),arrival=arrive(s);
+    if(cue)s.finishTravel?.(cue.a.id,cue.b.id);
     if(cue||!s.enabled||playing)entry=null;
     else if(arrival)entry=arrival;
     if(!board.active&&s.motion&&!playing&&!cue){
@@ -482,6 +484,7 @@ export function prometheus({view:readView,rehearsal,canRefresh,kitsFor,loadout=(
     if(quality.flat)return false;
     const s=view();
     if(!s?.enabled||!s.motion||s.fight.active_actor_id!==a?.id)return false;
+    s.finishTravel?.(a.id,b?.id);
     if(action?.status==='resolved'&&action.result?.resolution_id&&action.target_combatant_id===b?.id&&
        s.actions.some(row=>row.id===action.id&&row.result?.resolution_id===action.result.resolution_id))return true;
     entry=null;
@@ -505,9 +508,18 @@ export function prometheus({view:readView,rehearsal,canRefresh,kitsFor,loadout=(
     // If the original effect started during warm-up, do not replay this
     // action when its result arrives after the worker becomes ready.
     if(!match)idle.stop();
-    return clock.reserve(s,a,b,action,match||magic.handles(a,b,name,mode));
+    const guardReady=!!b&&board.active&&board.hasGuard?.(a,b);
+    return clock.reserve(s,a,b,action,match||magic.handles(a,b,name,mode,guardReady));
   }
-  function travel(id,start,duration,points,token,times,quick){
+  function travelModel(id){
+    if(!board.active||document.hidden)return;
+    const s=view();
+    if(!s?.motion||!(s.enabled||s.planning)||s.fight.active_actor_id!==id)return;
+    const actor=s.actors.find(x=>x.id===id);
+    if(actor?.visible_to_players!==true||actor.status!=='active'||actor.state?.in_reserve)return;
+    return astrid(actor)?'astrid':modelOf(actor,s.fight.round_number);
+  }
+  function travel(id,start,duration,points,token,times,quick,visualClock){
     if(!token)return magic.travel(id,start,duration,points,times,quick);
     const s=view();
     if(quality.flat||!(s?.enabled||board.active&&s?.planning)||!s.motion||document.hidden||!token.isConnected)return;
@@ -519,11 +531,11 @@ export function prometheus({view:readView,rehearsal,canRefresh,kitsFor,loadout=(
     // board once, after all animations have resumed at their original offsets.
     const stamp=String(++serial);
     token.dataset.prometheusMoving=stamp;
-    if(board.active)board.travel(id,token,start,points,duration,times,quick);
+    if(board.active)board.travel(id,token,start,points,duration,times,quick,visualClock);
     if(playing&&(playing.a.id===id||playing.b.id===id))cancel();
     const pair=idlePair(s);
     if(pair&&(pair.a.id===id||pair.b.id===id))idle.stop();
-    const release=magic.travel(id,start,duration,points,times,quick);
+    const release=magic.travel(id,start,duration,points,times,quick,visualClock);
     return safe(()=>{
       if(token.dataset.prometheusMoving!==stamp)return;
       delete token.dataset.prometheusMoving;
@@ -531,12 +543,12 @@ export function prometheus({view:readView,rehearsal,canRefresh,kitsFor,loadout=(
       if(token.isConnected&&!quality.flat&&!board.active)restPair(view());
     });
   }
-  return {beginRefresh,impact:safe(clock.impact),loss:safe(clock.loss),travel:safe(travel),eld:magic.eld,flame:magic.flame,configure:safe(configure),stats:()=>({...quality.snapshot(),scene:board.stats(),backend,renderWidth,gpuReady,gpuReason,...idle.stats(),magic:magic.stats()}),
+  return {prepare:safe(()=>board.warm(view())),beginRefresh,impact:safe(clock.impact),loss:safe(clock.loss),travel:safe(travel),eld:magic.eld,flame:magic.flame,configure:safe(configure),stats:()=>({...quality.snapshot(),scene:board.stats(),backend,renderWidth,gpuReady,gpuReason,...idle.stats(),magic:magic.stats()}),
     measurement:{roll:meter.roll,start:meter.start,stop:meter.stop,finish:meter.finish,snapshot:meter.snapshot,
       get note(){return meter.token?meter.sceneNote:null;},
       get stage(){return meter.token?meter.stage:null;},
       get board(){return meter.token?meter.board:null;}},
-    confirmed:safe(confirmBoard),cameraChanged:safe(board.cameraChanged),
+    confirmed:safe(confirmBoard),cameraChanged:safe(board.cameraChanged),travelModel:safe(travelModel),
     redraw:safe(()=>{
       const start=meter.token&&performance.now();
       if(!quality.flat)magic.sync();

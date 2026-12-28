@@ -138,11 +138,11 @@ export async function makeJewelDice(){
       canvas.hidden=true;
       host.append(canvas);
     }
-    function detach(){
+    function detach(keepSize=false){
       canvas.remove();
       delete canvas.dataset.stones;
       // Do not retain a magnified MSAA buffer for the rest of the fight.
-      if((cropped||currentSide>1080)&&!gl.isContextLost())project(96,false);
+      if(!keepSize&&(cropped||currentSide>1080)&&!gl.isContextLost())project(96,false);
       for(const die of dice){
         die.node.visible=false;
         die.rest=null;
@@ -178,14 +178,22 @@ export async function makeJewelDice(){
       node.visible=opacity>.001;
       return {x,y};
     }
-    function warm(){
-      // Compile the actual three finishes on a tiny detached surface.
-      // No encounter data, random values, ticker or readback are involved.
-      const sample=Object.keys(stones).map(role=>({role,die:10}));
-      attach(document.createElement('div'),sample,96);
-      for(let i=0;i<sample.length;i++)pose(i,10,.78,200+i*340,540,95,1);
-      app.render();
-      detach();
+    function warm(roles=Object.keys(stones),side=96){
+      // Start tiny, then reuse the visible party's instances and motion
+      // buffer for Play. Never resize a live throw or redraw an unchanged lobby.
+      if(canvas.parentElement||closed||!roles.length||roles.length>20||side>1536)return;
+      if(currentSide===side&&!cropped&&dice.length===roles.length&&
+        roles.every((role,i)=>stones[role]===dice[i].stone))return;
+      const sample=roles.map(role=>({role,die:10}));
+      const cols=Math.ceil(Math.sqrt(sample.length)),step=1080/cols;
+      let drawn=false;
+      try{
+        attach(document.createElement('div'),sample,side);
+        for(let i=0;i<sample.length;i++)
+          pose(i,10,.78,(i%cols+.5)*step,(Math.floor(i/cols)+.5)*step,Math.min(95,step/3),1);
+        app.render();
+        drawn=true;
+      }finally{detach(drawn);}
     }
     return {canvas,attach,detach,warm,pose,dispose,lost:()=>closed||gl.isContextLost(),
       render(side=currentSide,hold=false){

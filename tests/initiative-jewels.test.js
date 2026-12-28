@@ -21,7 +21,7 @@ const rolls=actors.map(({id},i)=>({
 
 // Exercise the real map presentation and its clock. Only the DOM, canvas
 // primitives and the two GPU drivers are replaced.
-async function board({gm=false,still=false,init}={}){
+async function board({gm=false,still=false,init,lobby=false}={}){
   const text=[];
   const gradient=()=>({addColorStop(){}});
   const context={
@@ -37,7 +37,8 @@ async function board({gm=false,still=false,init}={}){
       querySelectorAll(type){return this.children.filter(c=>c.tag===type)}};
   }
   const layer={...element('div'),clientWidth:720,clientHeight:720};
-  vi.stubGlobal('document',{getElementById:()=>layer,createElement:element});
+  vi.stubGlobal('document',{getElementById:()=>layer,createElement:element,
+    querySelector:key=>key==='#combatPage .combat-board'?layer:null});
   vi.stubGlobal('window',Object.assign(new EventTarget(),{visualViewport:Object.assign(new EventTarget(),{scale:1})}));
   vi.stubGlobal('Path2D',class {});
   vi.stubGlobal('Image',class {async decode(){}});
@@ -58,6 +59,11 @@ async function board({gm=false,still=false,init}={}){
   await vi.dynamicImportSettled();
   expect(makeJewelDice).toHaveBeenCalledTimes(still?0:1);
   expect(makeDice).not.toHaveBeenCalled();
+  if(lobby){
+    window.devicePixelRatio=2;
+    view.prepare(actors.filter(a=>a.visible_to_players));
+    await vi.dynamicImportSettled();
+  }
   const entries=initiativeEntries(fight,actors,rolls,gm,0);
   expect(view.play(fight,entries)).toBe(true);
   await vi.dynamicImportSettled();
@@ -72,6 +78,12 @@ afterEach(async()=>{
   vi.resetAllMocks();
 });
 
+// Exercise the normal landing with actual pulses between the two samples.
+// A 900 ms jump across the whole throw now exercises recovery instead.
+function rollToContact(tick){
+  for(let i=1;i<=42;i++)tick(1100+i*1000/60);
+}
+
 it.each([true,false])('presents the recorded initiative in Pixi with only visible roles (GM %s)',async gm=>{
   const {tick,stage,gpu,view,reveal}=await board({gm});
   tick(1100);
@@ -82,6 +94,7 @@ it.each([true,false])('presents the recorded initiative in Pixi with only visibl
   const expected=[['player',10],['foe',8],...(gm?[['foe',7]]:[]),['npc',9]];
   const rows=gpu.attach.mock.calls.at(-1)[1];
   expect(rows.map(row=>[row.role,row.die])).toEqual(expected);
+  rollToContact(tick);
   gpu.pose.mockClear();
   tick(2000);
   const faces=gpu.pose.mock.calls.map(([i,die])=>[i,die]).sort(([a],[b])=>a-b);
@@ -109,11 +122,25 @@ it.each([true,false])('presents the recorded initiative in Pixi with only visibl
   expect(gpu.dispose).toHaveBeenCalledOnce();
 });
 
+it('warms only the eligible finishes at the actual motion size before Play and never takes a live canvas',async()=>{
+  const {view,gpu}=await board({lobby:true});
+  expect(gpu.warm.mock.calls).toEqual([[],[['player','foe','npc'],1440]]);
+  const [,entries,side]=gpu.attach.mock.lastCall;
+  expect(gpu.warm.mock.lastCall).toEqual([entries.map(e=>e.role),side]);
+  expect(gpu.warm.mock.invocationCallOrder.at(-1)).toBeLessThan(gpu.attach.mock.invocationCallOrder[0]);
+  view.prepare(actors.slice(0,1));
+  await vi.dynamicImportSettled();
+  expect(gpu.warm).toHaveBeenCalledTimes(2);
+  expect(makeJewelDice).toHaveBeenCalledOnce();
+  view.suspend();
+});
+
 it.each(['init','lost','pose','render'])('keeps the faces and original clock on GPU failure (%s)',async failure=>{
   const init=failure==='init'?async()=>{throw Error('WebGL 2 unavailable')}:undefined;
   const {tick,stage,gpu,view,reveal,text}=await board({init});
   tick(1100);
   if(failure!=='init')expect(stage.dataset.renderer).toBe('pixi3d');
+  rollToContact(tick);
   if(failure==='lost')gpu.lost.mockReturnValue(true);
   if(failure==='pose')gpu.pose.mockImplementationOnce(()=>null).mockImplementationOnce(()=>{throw Error('Invalid pose')});
   if(failure==='render')gpu.render.mockImplementationOnce(()=>{throw Error('WebGL lost')});
@@ -140,6 +167,7 @@ it.each(['skip','timeout'])('disposes late renderers without switching a roll to
   pending.resolve(gpu);
   await vi.dynamicImportSettled();
   if(reason==='timeout'){
+    rollToContact(tick);
     tick(2000);
     expect(text).toEqual(expect.arrayContaining(['10','9','8']));
     tick(3500);
@@ -201,6 +229,50 @@ it('does not skip alternate animation frames at a 60 Hz cadence',async()=>{
   view.stop();
 });
 
+it('warms a fresh layer on resume without opening another stage or replaying a roll',async()=>{
+  const {view,gpu,stage,reveal}=await board();
+  view.suspend();
+  await vi.dynamicImportSettled();
+  expect(gpu.dispose).toHaveBeenCalledOnce();
+  view.prepare();view.prepare();
+  await vi.dynamicImportSettled();
+  expect(makeJewelDice).toHaveBeenCalledTimes(2);
+  expect(gpu.warm).toHaveBeenCalledTimes(2);
+  expect(gpu.attach).toHaveBeenCalledOnce();
+  expect(stage.isConnected).toBe(false);
+  expect(reveal).toHaveBeenCalledOnce();
+  view.suspend();
+});
+
+it('keeps the first 3D throw visible after startup stalls with the original reveal deadline',async()=>{
+  const {tick,view,gpu,reveal}=await board();
+  window.aleaAudio={play:vi.fn()};
+  tick(100);
+  tick(1350); // 1.25 s without a pulse across the start of the throw
+  expect(gpu.pose.mock.lastCall[2]).toBeCloseTo(.05);
+  tick(1650);
+  expect(gpu.pose.mock.lastCall[2]).toBeLessThan(.2);
+  tick(2000);
+  expect(gpu.pose.mock.lastCall[2]).toBeLessThan(.78);
+  expect(window.aleaAudio.play.mock.calls).toEqual([['dice.roll']]);
+  tick(2300);
+  expect(gpu.render).toHaveBeenLastCalledWith(1728,true);
+  expect(window.aleaAudio.play.mock.calls).toEqual([['dice.roll'],['dice.land']]);
+  tick(2750);
+  expect(reveal).not.toHaveBeenCalled();
+  tick(2800);
+  expect(reveal).toHaveBeenCalledExactlyOnceWith(2);
+  view.stop();
+});
+
+it('does not hold the sidebar if the whole throw was blocked',async()=>{
+  const {tick,view,reveal}=await board();
+  tick(1100);tick(2800);
+  expect(reveal).toHaveBeenCalledExactlyOnceWith(2);
+  expect(view.waiting(2)).toBe(false);
+  view.stop();
+});
+
 it('sharpens held results on pinch without replaying the roll, audio or reveal',async()=>{
   const {tick,view,reveal,gpu,stage}=await board();
   window.aleaAudio={play:vi.fn()};
@@ -208,6 +280,7 @@ it('sharpens held results on pinch without replaying the roll, audio or reveal',
   try{
     tick(1100);
     expect(gpu.render).toHaveBeenLastCalledWith(1080,false);
+    rollToContact(tick);
     tick(2000);
     expect(gpu.render).toHaveBeenLastCalledWith(1728,true);
     gpu.pose.mockClear();

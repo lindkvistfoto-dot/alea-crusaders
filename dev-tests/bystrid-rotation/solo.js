@@ -1,5 +1,4 @@
 import {boardProfile} from '../../features/map/prometheus/quality.js';
-import {pairedClock} from '../../features/map/prometheus/paired-clock.js';
 import {framing} from '../../features/map/prometheus/pixi-camera.js';
 import {frameMeter} from '../../features/map/prometheus/frame-meter.js';
 import {queuePressure} from '../../features/map/prometheus/pixi-timing.js';
@@ -42,7 +41,6 @@ export function singleModel(run,map,fail){
     const {createScene}=await import('../../features/map/prometheus/pixi-scene.js');
     return createScene(options);
   },measurement);
-  const pair=pairedClock(close,measurement);
   s.acquireRoom({profile,backend:'webgpu',signal:op.signal,lost}).then(value=>{
     if(op.signal.aborted)return value.destroy();
     scene=value;
@@ -53,8 +51,14 @@ export function singleModel(run,map,fail){
   function render(now){
     if(!scene)return;
     measurement.scenePulse(now);
-    if(!gate.ready(scene,now)){recovering=true;return;}
-    if(!recovering&&!pair.ready(s,now))return;
+    if(!gate.ready(scene,now)){
+      recovering=true;
+      if(stats.frames&&close.independent()){
+        const item={...idle(model,now),shown:true};
+        close.update(s,[item],null,now,true,!scene.software,undefined,profile.fps>=60,true);
+      }
+      return;
+    }
     const sample=measurement.sceneSample('action',undefined,now,60);
     const items=[idle(model,now)];
     const rect=framing(viewport,items,profile,'fight',model,undefined,s.yaw,{pitch:s.pitch,limit:scene.limit});

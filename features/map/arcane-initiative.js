@@ -5,6 +5,7 @@ const palette={
   foe:{label:'Fiende',base:'#641b1d',shine:'#da7166',accent:'#91332c'},
   npc:{label:'SLP',base:'#102e52',shine:'#7fadcf',accent:'#305584'}
 };
+const group={player:0,foe:1,npc:2};
 
 function roleOf(row){
   if(row.side==='enemies')return 'foe';
@@ -32,7 +33,6 @@ export function arrangeInitiative(results,visible){
     const role=roleOf(byId.get(result.combatant_id));
     return {...result,rank:index+1,role,...palette[role]};
   });
-  const group={player:0,foe:1,npc:2};
   return entries.sort((a,b)=>group[a.role]-group[b.role]||
     a.combatant_id.localeCompare(b.combatant_id));
 }
@@ -40,10 +40,17 @@ export function arrangeInitiative(results,visible){
 export function roundPresentation(reduced,onReveal){
   let current=null;
   // Load the art in the encounter frame, outside the Play / turn action.
-  const ready=import('../../src/features/dice/initiative/scene.js').then(scene=>{
-    scene.prepare(reduced());
-    return scene;
-  }).catch(()=>null);
+  const ready=import('../../src/features/dice/initiative/scene.js').catch(()=>null);
+  function prepare(eligible){
+    // Suspending the iframe releases its graphics context. Start warming
+    // the replacement while the encounter data is still being read.
+    // At the lobby, pass only the finishes in display order. No identifiers,
+    // ranks or random values are needed for this detached frame.
+    const roles=eligible?.length&&eligible.length<=20?
+      eligible.map(roleOf).sort((a,b)=>group[a]-group[b]):null;
+    void ready.then(scene=>scene?.prepare(reduced(),roles)).catch(()=>{});
+  }
+  prepare();
 
   function stop(){
     if(!current)return;
@@ -115,19 +122,21 @@ export function roundPresentation(reduced,onReveal){
       stage.append(canvas);
       const paint=scene.createScene(canvas,round,entries,still);
       state.dispose=paint.dispose;
-      const start=performance.now();
-      let rolled=false,landed=false,last=-Infinity;
+      const start=performance.now(),advance=scene.throwClock();
+      let rolled=false,landed=false,due=0;
       function frame(at){
         if(current!==state)return;
         if(!stage.isConnected)return stop();
-        const t=Math.max(0,at-start)/1000;
-        if(t>=4.5)return stop();
-        // A 25 ms gate on a 60 Hz display skips every other roll frame.
-        const interval=stage.dataset.renderer==='pixi3d'?1000/60-.9:1000/40;
-        if(at-last>=interval){
-          last=at;
-          if(!still&&!rolled&&t>=1.05){rolled=true;window.aleaAudio?.play('dice.roll');}
-          if(!still&&!landed&&t>=1.83){landed=true;window.aleaAudio?.play('dice.land');}
+        const elapsed=Math.max(0,at-start)/1000;
+        if(elapsed>=4.5)return stop();
+        // Keep the 60 Hz phase through the opening glint and the first die.
+        // One draw per pulse at most, even after a blocked frame.
+        const interval=1000/60;
+        if(at+.9>=due){
+          due=(due&&at-due<interval?due:at)+interval;
+          const t=advance(elapsed);
+          if(!still&&!rolled&&t>=scene.startRoll){rolled=true;window.aleaAudio?.play('dice.roll');}
+          if(!still&&!landed&&t>=scene.land){landed=true;window.aleaAudio?.play('dice.land');}
           try{if(paint(still?3.5:t))reveal(state);}
           catch(error){textOnly();console.warn('Visar sparad turordning',error);return;}
           stage.classList.add('painted');
@@ -152,5 +161,5 @@ export function roundPresentation(reduced,onReveal){
     stop();
     void ready.then(scene=>scene?.releaseInitiative());
   }
-  return {play,stop,suspend,reconcile,waiting:round=>Number(current?.round)===round&&!current.revealed};
+  return {play,prepare,stop,suspend,reconcile,waiting:round=>Number(current?.round)===round&&!current.revealed};
 }

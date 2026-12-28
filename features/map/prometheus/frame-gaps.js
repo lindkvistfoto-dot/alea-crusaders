@@ -38,7 +38,8 @@ export function missedFrames(dt,fps){
 }
 
 export function frameGaps(){
-  const notes={poll:0,refresh:0,db:0,queue:0,map:0,assets:0,empty:0,resize:0,busy:0,cancel:0,restart:0};
+  const notes={poll:0,refresh:0,db:0,queue:0,camera2Busy:0,independent:0,
+    map:0,assets:0,empty:0,resize:0,busy:0,cancel:0,restart:0};
   const keys=Object.keys(notes),peaks=[],brief=[],tasks=[];
   let priorTime,priorPhase,priorCPU,priorGPU,priorWidth,priorHeight,priorActors,origin;
   let priorRound,priorMovement,priorFps,queueMs=0,queueApproximate=false;
@@ -236,8 +237,11 @@ export function frameGaps(){
   }
   function read(){
     flush();
+    // Both observers may report the same task and can arrive after the
+    // frame. Keep the longest overlap, distinct from a missing pulse or
+    // elapsed queue wait. None of these durations should be added.
     const publicGap=({start,end,readback,stages,...data})=>({...data,at:start-origin,gpu:readback?.ms??null,
-      stages:{...stages}});
+      mainThreadMs:observed?Math.max(data.task,data.parentTask||0):null,stages:{...stages}});
     return {count,transitions,pauses,pausedMs,maxPause,reasons:{...reasons},observed,loaf,
       short,missed,shortTransitions,transitionMissed,withQueue,withMap,
       peaks:peaks.map(publicGap),brief:brief.map(publicGap)};

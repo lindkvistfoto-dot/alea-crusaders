@@ -57,14 +57,14 @@ function observation(gap){
     if(before)marks.push(before+' i rörelse före avbrottet');
     if(after)marks.push(after+' i rörelse efter avbrottet');
   }
-  if(gap.task>0)marks.push('huvudtråden var upptagen i minst '+number(gap.task)+' ms');
+  if(gap.mainThreadMs>0)marks.push('lång uppgift på huvudtråden överlappade '+number(gap.mainThreadMs)+' ms');
   for(const [key,ms] of Object.entries(gap.stages||{}).sort((a,b)=>b[1]-a[1]).slice(0,3)){
     marks.push(stageNames[key]+' '+number(ms)+' ms');
   }
   if(gap.script)marks.push('skript · '+(invokers[gap.scriptName]||gap.scriptName)+' · '+number(gap.script)+' ms');
   const context={outer:'huvudsidan',local:'stridsvyn'};
-  if(gap.taskOwner||gap.parentTaskOwner)marks.push('lång uppgift i '+context[gap.taskOwner||gap.parentTaskOwner]);
-  if(gap.parentTask&&!gap.task)marks.push('huvudsidan registrerade en lång uppgift · '+number(gap.parentTask)+' ms');
+  const taskOwner=gap.parentTask>gap.task?gap.parentTaskOwner:gap.taskOwner;
+  if(taskOwner)marks.push('lång uppgift i '+context[taskOwner]);
   if(gap.scriptOwner)marks.push('skriptet kördes i '+context[gap.scriptOwner]);
   if(gap.parentScript)marks.push('skript '+(gap.parentScriptOwner?'i '+context[gap.parentScriptOwner]:'registrerat av huvudsidan')+' · '+(invokers[gap.parentScriptName]||gap.parentScriptName)+' · '+number(gap.parentScript)+' ms');
   if(gap.layout)marks.push('från layoutstart till bildslut · '+number(gap.layout)+' ms');
@@ -75,9 +75,11 @@ function observation(gap){
   if(gap.poll)marks.push('bakgrundskontroll av spelarvyn');
   if(gap.refresh)marks.push('inläsning av stridsdata startade');
   if(gap.heapWindow>0)marks.push('JS-minne '+(gap.heapDelta>0?'+':'')+number(gap.heapDelta/1048576,2)+' MiB på '+number(gap.heapWindow)+' ms');
-  if(gap.pulses)marks.push('högst '+number(gap.longestPulse)+' ms mellan bildpulser');
-  if(gap.queue)marks.push('GPU-kön var upptagen vid '+gap.queue+' ritförsök');
-  if(gap.queueMs)marks.push('observerad kötid '+(gap.queueApproximate?'cirka ':'')+number(gap.queueMs)+' ms');
+  if(gap.longestPulse)marks.push('högst '+number(gap.longestPulse)+' ms mellan bildpulser');
+  if(gap.queue)marks.push('kartkön upptagen vid '+gap.queue+' ritförsök');
+  if(gap.queueMs)marks.push('observerad kötid '+(gap.queueApproximate?'cirka ':'')+number(gap.queueMs)+' ms för kartan');
+  if(gap.camera2Busy)marks.push('Kamera 2 saknade ledig plats vid '+gap.camera2Busy+' ritförsök');
+  if(gap.independent)marks.push('Kamera 2 ritade '+gap.independent+(gap.independent===1?' bild':' bilder')+' medan kartkön var upptagen');
   if(gap.assets)marks.push('modeller laddades vid '+gap.assets+' ritförsök');
   if(gap.empty)marks.push('scenen var tom');
   if(gap.busy)marks.push(gap.busy+' överhoppade ritförsök');
@@ -98,9 +100,18 @@ function showGaps(panel,data){
   const label=gap=>gap.transition?names[gap.from]+' → '+names[gap.phase]:names[gap.phase];
   const card=section(panel,worst?'Längsta bildintervall · '+number(worst.ms)+' ms · '+label(worst):'Mätavbrott');
   if(worst){
+    if(peaks.length){
+      const late=peaks.filter(g=>g.longestPulse>50).length;
+      const queued=peaks.filter(g=>g.queueMs>0).length;
+      const busy=peaks.filter(g=>g.mainThreadMs>0).length;
+      card.append(note('Visade kartintervall över 50 ms · '+peaks.length+'. Mer än 50 ms mellan bildpulser · '+
+        late+'. Observerad kötid för kartan · '+queued+'. '+
+        (data.observed?'Överlapp med lång uppgift på huvudtråden · '+busy+'. ':'Mätning av långa uppgifter saknas. ')+
+        'Samma intervall kan ingå i flera grupper.'));
+    }
     if(data.missed!=null){
       card.append(note('Uppskattat bortfall inom grupperna · '+number(data.missed,0)+' bilder. '+
-        'Av dessa låg '+data.withQueue+' i intervall med upptagen grafikkö och '+data.withMap+' i intervall med kartbyte. '+
+        'Av dessa låg '+data.withQueue+' i intervall med upptagen kartkö och '+data.withMap+' i intervall med kartbyte. '+
         'Samma bild kan ingå i båda. Vid gruppbyte med samma måltakt tillkom '+data.transitionMissed+'.'));
     }
     const major=peaks.filter(g=>g.ms>=1000&&!g.transition);
@@ -199,7 +210,12 @@ export function showReport(panel,report,stats){
       ' · försök med WebGL 2 '+events.retry+' · växlingar till reservvisning '+events.fallback+
       ' · påbörjade dueller '+events.duel));
   }
-  if(events?.queue)panel.append(note('Upptagen grafikkö vid '+events.queue+' ritförsök. Den senaste bilden behölls i väntan på nästa.'));
+  if(events?.queue||report.camera2)panel.append(note('Kamera 1 · kartkön upptagen vid '+(events?.queue||0)+' ritförsök.'));
+  const queue=report.queue;
+  if(queue?.count)panel.append(note('Observerad kötid för kartan · '+queue.count+' avslutade väntetider · totalt '+
+    number(queue.total)+' ms · som längst '+number(queue.max)+' ms.'+
+    (queue.approximate?' '+queue.approximate+' uppskattades vid nästa kontroll.':'')+
+    ' Väntan kan omfatta arbete på huvudtråden.'));
   if(report.coverage){
     const {samples,held,rows}=report.coverage;
     const card=section(panel,'Figurer i mobilens kartvy');
@@ -217,18 +233,25 @@ export function showReport(panel,report,stats){
   if(report.camera2){
     const c=report.camera2,box=section(panel,'Kamera 2 · separat mätning');
     for(const row of c.profiles||[]){
-      const profile=row.mode==='max3d'?'MAX':row.mode==='real3d'?'Realism':'Okänd profil';
+      const profile=row.mode==='max3d'?'MAX':row.mode==='real3d'?'3D Realism':row.mode==='base3d'?'BAS':'Okänd profil';
       const details=[profile,row.backend,row.software?'mjukvarurendering':'',
         number(row.frames,0)+(row.frames===1?' bild':' bilder')];
       if(row.peakTriangles!=null)details.push('som mest '+number(row.peakTriangles,0)+' figurtrianglar'+
         (row.drawnAtPeak==null?'':' ('+row.drawnAtPeak+(row.drawnAtPeak===1?' figur)':' figurer)')));
+      if(row.extrasAtPeak!=null)details.push('varav '+row.extrasAtPeak+(row.extrasAtPeak===1?' statist':' statister')+
+        ' med '+number(row.backgroundTrianglesAtPeak,0)+' trianglar');
+      if(row.backend==='WebGPU')details.push(row.paired?'samma WebGPU-enhet som kartan':'separat WebGPU-enhet');
+      if(row.backend==='WebGL2')details.push('egen WebGL2-kontext');
       box.append(note(details.filter(Boolean).join(' · ')));
     }
     if(c.profiles?.length>1)box.append(note('Totalt '+number(c.frames,0)+' bilder. Tider och bildtakt nedan gäller alla lägen tillsammans.'));
     box.append(note((c.width?'Senaste bild '+c.width+' × '+c.height+' px · ':'')+
-      'Egen kö upptagen '+c.busy+' gånger · lämnade företräde åt kartan '+c.yielded+' gånger.'));
+      'Egen kö upptagen vid '+c.busy+' ritförsök · '+(c.independent||0)+(c.independent===1?' bild':' bilder')+
+      ' medan kartkön var upptagen'+(c.yielded?' · avstod i reservläge '+c.yielded+(c.yielded===1?' gång':' gånger'):'')+'.'));
     if(c.motion)box.append(note('Under rörelse · '+number(c.motion.fps)+' bilder/s · '+
-      c.motion.fast+' bilder med mål 60 bilder/s. Kartan har företräde. Vila har mål 15 bilder/s.'));
+      c.motion.fast+' bilder med mål 60 bilder/s. Vila har mål 15 bilder/s.'));
+    if(c.motion?.longest)box.append(note('Under hela rörelsemätningen · '+c.motion.over50+' av '+
+      number(c.motion.interval.count,0)+' intervall över 50 ms · längsta '+number(c.motion.longest)+' ms.'));
     if(c.frames)box.append(table([['Bildintervall i rörelse',c.motion?.interval],['CPU-arbete',c.cpu],['GPU-tid',c.gpu]]));
     if(c.frames&&!c.gpu)box.append(note('GPU-prov för Kamera 2 saknas.'));
   }
@@ -240,10 +263,6 @@ export function showReport(panel,report,stats){
     for(const row of rolls)box.append(note(labels[row.phase]+' · '+row.frames+' av '+row.results+' resultat kvar i bild efter två bildpulser'));
     box.append(note('Lokalt under mätningen. Räknar unika attacker som lämnats till grafiken och synliga resultatfält. Skärmens slutliga bild mäts inte.'));
   }
-  const queue=report.queue;
-  if(queue?.count)panel.append(note('Observerad kötid · '+queue.count+' avslutade väntetider · totalt '+
-    number(queue.total)+' ms · som längst '+number(queue.max)+' ms.'+
-    (queue.approximate?' '+queue.approximate+' uppskattades vid nästa kontroll.':'')));
   if(report.board){
     const card=section(panel,'Kartans och panelernas HTML');
     card.append(table([['Omritning',report.board]]));
@@ -265,7 +284,7 @@ export function showReport(panel,report,stats){
     panel.append(detail);
   }
   if(!groups.length&&!report.webglWorker){
-    panel.append(note('Inga bilder registrerades. Starta mätningen när figurerna syns.'));
+    panel.append(note('Inga kartbilder registrerades. Starta mätningen när figurerna syns.'));
     return;
   }
   if(report.duel.last){

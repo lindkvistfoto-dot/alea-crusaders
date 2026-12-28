@@ -120,3 +120,14 @@ it('keeps the principals during a cold load, restores far mesh shadow flags and 
     expect(draw([b,other])).toEqual([b]);
   }finally{control.abort();cast.destroy();}
 },15000);
+
+it('holds the detail tier through small oscillations at the three-hex boundary',()=>{
+  const levels=new Map();
+  function range(hexes){
+    const p={...rear,x:guard.x,y:-hexes*20*Math.sqrt(3)};
+    return frame([p],{levels}).actors[2].distant;
+  }
+  expect([2.9,3.05,3.28,2.95,2.72].map(range)).toEqual([false,false,true,true,false]);
+  frame([],{levels});
+  expect(levels.size).toBe(0);
+});
