@@ -43,7 +43,7 @@ describe('DEV-only OLYMPIA isolation',()=>{
     const root=mkdtempSync(join(tmpdir(),'alea-pages-'));
     try {
       writeFileSync(join(root,'index.html'),'<button data-dev-only-tool="olympia">OLYMPIA</button><section data-dev-only-tool="olympia"><iframe src="./olympia-v2/"></iframe></section>');
-      for (const path of ['olympia','olympia-v2','olympia-mini','dev/olympia-v2']) {
+      for (const path of ['olympia','olympia-v2','olympia-mini','dev/olympia-v2','apps/diamondview','diamondview']) {
         mkdirSync(join(root,path),{recursive:true});
         writeFileSync(join(root,path,'index.html'),'tool');
       }
@@ -52,6 +52,8 @@ describe('DEV-only OLYMPIA isolation',()=>{
       expect(liveHtml).not.toMatch(/OLYMPIA|data-dev-only-tool|olympia-v2/i);
       expect(existsSync(join(root,'olympia-v2'))).toBe(false);
       expect(existsSync(join(root,'olympia-mini'))).toBe(false);
+      expect(existsSync(join(root,'apps/diamondview'))).toBe(false);
+      expect(existsSync(join(root,'diamondview'))).toBe(false);
       expect(existsSync(join(root,'dev/olympia-v2/index.html'))).toBe(true);
     } finally {
       rmSync(root,{recursive:true,force:true});
