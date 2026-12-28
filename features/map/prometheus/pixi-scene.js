@@ -238,7 +238,7 @@ export function battleModels(view,signal,profile,renderer,sharedModel){
   return sceneModels(view,signal,battleProfile(profile),renderer,sharedModel);
 }
 
-export async function createScene({profile,signal,backend,lost,waitForAll=false,sharedModel}){
+export async function createScene({profile,signal,backend,lost,waitForAll=false,sharedModel,pairGPU=false,borrowedGPU}){
   const app=new Application();
   // An exploration renderer can live in the parent window. Construct both
   // MAX views there so Pixi recognises the typed arrays from the same realm.
@@ -246,7 +246,11 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false,
   if(ownsModel)sharedModel={};
   function openCamera(options){
     if(closed||signal.aborted)throw new DOMException('Board closed','AbortError');
-    return createScene({...options,sharedModel});
+    const match=!!options.profile.astridMax===!!profile.astridMax;
+    // In a paired trial only the owner handles loss and destroys the
+    // device. Both renderers still own their render targets and rigs.
+    return createScene({...options,sharedModel:match?sharedModel:undefined,
+      borrowedGPU:pairGPU&&options.backend==='webgpu'?app.renderer.gpu:undefined});
   }
   let cast,gpu,timer,structure,gate,guard,seal,closed=false;
   function destroy(){
@@ -263,21 +267,24 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false,
   }
   function failed(){if(!closed&&!signal.aborted)lost();}
   try{
-    if(backend==='webgpu'){
+    if(backend==='webgpu'&&!borrowedGPU){
       const adapter=await navigator.gpu?.requestAdapter({powerPreference:'high-performance'});
       if(!adapter?.features.has('indirect-first-instance'))throw Error('WebGPU unavailable');
       gpu=await timedDevice(adapter);
     }
     signal.throwIfAborted();
-    await app.init({...(gpu?{gpu}:{}),preference:[backend],width:16,height:16,backgroundAlpha:0,resolution:1,
+    const context=borrowedGPU??gpu;
+    await app.init({...(context?{gpu:context}:{}),preference:[backend],width:16,height:16,backgroundAlpha:0,resolution:1,
       autoStart:false,antialias:true,preserveDrawingBuffer:true,powerPreference:'high-performance'});
     signal.throwIfAborted();
     const {canvas,renderer}=app,device=renderer.gpu?.device,gl=renderer.gl;
     renderer.limits.maxBatchableTextures=Math.min(16,renderer.limits.maxBatchableTextures);
     if(backend==='webgpu'){
       if(renderer.type!==RendererType.WEBGPU||!device?.features.has('indirect-first-instance'))throw Error('WebGPU setup');
-      device.addEventListener('uncapturederror',failed,{signal});
-      device.lost.then(failed);
+      if(!borrowedGPU){
+        device.addEventListener('uncapturederror',failed,{signal});
+        device.lost.then(failed);
+      }
     }else{
       if(renderer.type!==RendererType.WEBGL||!gl?.getParameter(gl.VERSION).includes('WebGL 2'))throw Error('WebGL2 setup');
       canvas.addEventListener('webglcontextlost',failed,{signal});
@@ -343,7 +350,8 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false,
       gate.submitted();
       return ready;
     }
-    return {canvas,draw,limit,software,canDraw:gate.canDraw,openCamera:ownsModel?openCamera:undefined,
+    return {canvas,draw,limit,software,canDraw:gate.canDraw,pairGPU:pairGPU&&!!device,paired:!!borrowedGPU,
+      openCamera:ownsModel||pairGPU?openCamera:undefined,
       warmAstrid:profile.camera2&&profile.astridMax?cast.warmAstrid:undefined,
       empty:()=>{guard?.reset();gate.detach();cast.update([]);structure?.update({});},destroy,name:device?'WebGPU':'WebGL2'};
   }catch(error){destroy();throw error;}

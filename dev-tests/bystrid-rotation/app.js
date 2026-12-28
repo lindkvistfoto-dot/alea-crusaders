@@ -23,7 +23,7 @@ function preview(){
 preview();
 for(const id of ['zoom','pitch'])$(id).addEventListener('change',preview);
 
-function describe({dual,max,duration,report}){
+function describe({dual,max,duration,report,baseline,pulses,paired}){
   const title=!dual?'Av':max?'MAX':'Realism';
   const main=report.scene[0],aux=report.camera2;
   const row=document.querySelector('tbody').insertRow();
@@ -48,6 +48,8 @@ function describe({dual,max,duration,report}){
     panel.append(line);
   };
   const ms=v=>format(v,' ms',2);
+  note(['Webbläsarens bildanrop före laddning '+format(baseline,' per sekund'),
+    'Under varvet '+format(pulses,' per sekund'),...(dual?[paired?'Gemensam WebGPU-kö':'Separata kameror']:[])]);
   if(main)note([format(main.frames)+' bilder',format(main.triangles)+' figurtrianglar',
     'CPU P95 '+ms(main.cpu?.p95),'GPU P95 '+ms(main.gpu?.p95),
     'Längsta intervall '+ms(main.interval?.max),'Längsta kötid '+ms(report.queue?.max)]);
@@ -82,7 +84,8 @@ async function finishPass(run){
   const report=await run.engine.measurement.finish();
   if(active!==run)return;
   const result={dual:run.dual,max:run.max,quality:run.quality,zoom:run.zoom,pitch:run.s.pitch,
-    duration:run.duration,dpr:run.dpr,report};
+    duration:run.duration,dpr:run.dpr,report,paired:run.paired,baseline:run.baseline,
+    pulses:run.pulses*1000/(run.last-run.began)};
   results.push(result);
   describe(result);
   if(run.dual)return stop('Klart · se jämförelsen under kartan');
@@ -93,7 +96,7 @@ function warm(run){
   viewer.dataset.view=run.dual?'camera':'gallery';
   if(run.dual)viewer.scrollIntoView({block:'nearest',behavior:'instant'});
   run.s.yaw=0;
-  run.began=run.ready=run.endFrame=null;
+  run.began=run.ready=run.endFrame=null;run.pulses=0;
   run.wait=performance.now();
   status.textContent=run.dual?'Laddar Kamera 2…':'Laddar terräng och figurer…';
   run.raf=requestAnimationFrame(tick);
@@ -124,6 +127,8 @@ function tick(now){
     }
   }else if(!ready)return stop('Avbrutet · en kamera eller figur försvann');
   if(run.began!=null){
+    if(now>run.began)run.pulses++;
+    run.last=now;
     const elapsed=now-run.began;
     s.yaw=yawAt(elapsed,duration);
     if(!engine.cameraChanged())engine.redraw();
@@ -161,12 +166,40 @@ form.addEventListener('submit',event=>{
   root.scrollIntoView({block:'start',behavior:'instant'});
   const run=active={s,quality,max,dual:false,dpr:devicePixelRatio,width:map.clientWidth,height:map.clientHeight,
     zoom:Number($('zoom').value),duration:1000*Number($('length').value)};
+  if($('queue').value==='shared')s.acquireRoom=async options=>{
+    const {createScene}=await import('../../features/map/prometheus/pixi-scene.js');
+    const scene=await createScene({...options,pairGPU:true});
+    const open=scene.openCamera;
+    return {...scene,openCamera:async setup=>{
+      const lens=await open(setup);
+      run.paired=lens.paired;
+      return lens;
+    }};
+  };
   run.engine=prometheus({mode:quality,view:()=>active===run?s:null,kitsFor:()=>()=>'right-dual',
     onFallback:reason=>{
       if(reason&&active===run)stop('Avbrutet · 3D-vyn kunde inte fortsätta. Kontrollera grafikstödet och starta om provet.');
     }});
-  warm(run);
-  run.engine.redraw();
+  // Measure the browser's own callback rate before either scene exists.
+  // Leave the animation visible so low-power display policies also apply.
+  status.textContent='Mäter webbläsarens bildtakt…';
+  let first,pulses=0;
+  function calibrate(now){
+    if(active!==run)return;
+    first??=now;
+    const dt=now-first;
+    if(dt>=1200){
+      run.baseline=pulses*1000/dt;
+      progress.value=0;
+      warm(run);
+      run.engine.redraw();
+      return;
+    }
+    progress.value=2*dt/1200;
+    pulses++;
+    run.raf=requestAnimationFrame(calibrate);
+  }
+  run.raf=requestAnimationFrame(calibrate);
 });
 $('stop').onclick=()=>stop('Provet avbröts');
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stop('Avbrutet · fliken doldes');});
