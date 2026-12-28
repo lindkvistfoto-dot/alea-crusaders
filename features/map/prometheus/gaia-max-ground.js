@@ -60,7 +60,7 @@ function batch(capacity,indexCapacity){
  }
  function mount(root,label,surface){
   if(!ni)return;
-  const geometry=new Geometry3D({positions:pos.subarray(0,nv*3),normals:norm.subarray(0,nv*3),
+  const geometry=new Geometry3D({dynamic:true,positions:pos.subarray(0,nv*3),normals:norm.subarray(0,nv*3),
    colors:tint.subarray(0,nv*4),indices:nv>65535?indices.subarray(0,ni):new Uint16Array(indices.subarray(0,ni)),
    interleave:false,quantizeNormals:false});
   const material=new Material3D({roughness:.89,vertexColors:true,extraBits:[surface]});

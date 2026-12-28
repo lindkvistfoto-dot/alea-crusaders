@@ -42,7 +42,7 @@ export function secondCamera(create=open,meter){
   let spoken;
   let waiting,waitingRound,waitingFight;
   let pictured,source,pressure=0,limited=false;
-  let previous,quietUntil=0,period=0,lastYaw,lastPitch;
+  let previous,quietUntil=0,period=0,lastYaw,lastPitch,lastHold,spare=0;
   // The feed has no border or padding. Let the browser supply its size
   // after layout instead of forcing it after each map/marker write.
   let resize,width,height,intersection,offscreen=false;
@@ -72,6 +72,7 @@ export function secondCamera(create=open,meter){
       meter?.secondBreak?.();
     }
     due=period=0;
+    lastHold=undefined;spare=0;
   }
   function clear(separate=true,keepTake=false){
     if(!keepTake){direction.reset();poses.reset();injury.reset();waiting=null;}
@@ -84,6 +85,7 @@ export function secondCamera(create=open,meter){
       section?.cameraLoading?.(false);
     }
     last=null;host=null;spoken=null;due=period=0;
+    lastHold=undefined;spare=0;
     pictured=source=undefined;
     if(separate){meter?.secondBreak?.();lens.reset();pressure=0;limited=false;}
   }
@@ -134,7 +136,8 @@ export function secondCamera(create=open,meter){
     try{
       // Only spend spare desktop MAX headroom on a moving close-up. The
       // board owns the clock and the first free submission after a stall.
-      const late=recovering||now-previous>22;
+      const gap=now-previous,afterHold=previous!=null&&previous===lastHold;
+      const late=recovering||gap>22;
       const rotating=previous!=null&&(s.yaw!==lastYaw||s.pitch!==lastPitch);
       lastYaw=s.yaw;lastPitch=s.pitch;
       if(late)quietUntil=now+350;
@@ -224,13 +227,16 @@ export function secondCamera(create=open,meter){
       if(!w||!h)return sleep();
       if(!pending)start('webgpu');
       if(!scene)return;
-      // The held spell keeps pulsing, but it does not need a second
-      // queued picture while the player turns the map. Yield only if the
-      // prior WebGPU submission is still running. Neither wind-up, release
-      // nor any other action inherits a lower rate or a recovery timer.
+      // Below 30 board fps a 30 fps target still submits both views on
+      // every pulse. Under sustained pressure, give the map one unshared
+      // pulse per doubling of the interval following a held-spell draw.
+      // Pay in board pulses, not wall time. Clear on recovery or action.
       const hold=rotating&&pictured&&scene.name==='WebGPU'&&!cue&&!inspect&&!shot&&!wound&&
         subjects.length===1&&subjects[0].model==='lyra'&&subjects[0].data?.preparation?.age>=1.5&&
         !subjects[0].cue&&!subjects[0].moving&&!subjects[0].travel;
+      if(!hold||!late)spare=0;
+      else if(afterHold&&limited)spare=Math.floor(Math.log2(Math.max(1,Math.round(gap*60/1000))));
+      if(spare>0){spare--;meter?.secondYield?.();return;}
       if(scene.canDraw&&!scene.canDraw(undefined,hold?1:2)){
         if(hold&&scene.canDraw()){meter?.secondYield?.();return;}
         pressure++;quietUntil=now+250;meter?.secondBusy?.();return;
@@ -281,6 +287,7 @@ export function secondCamera(create=open,meter){
         if(profile===max&&!pictured)section.cameraLoading?.(true);
         return;
       }
+      lastHold=hold?now:undefined;
       if(!warmed&&!rotating&&!recovering&&scene.warmAstrid&&items.some(p=>p.model==='astrid'&&p.shown&&permitted(p,s))){
         warmed=true;
         scene.warmAstrid();

@@ -39,6 +39,27 @@ function describe({dual,max,duration,report}){
   if(aux)details.push('Kamera 2, GPU-median '+format(aux.gpu?.median,' ms',2));
   p.textContent=details.join(' · ');
   $('details').append(p);
+  const panel=document.createElement('details'),head=document.createElement('summary');
+  head.textContent='Bildtider och väntan · Kamera 2 '+title.toLowerCase();
+  panel.append(head);
+  const note=parts=>{
+    const line=document.createElement('p');
+    line.textContent=parts.join(' · ');
+    panel.append(line);
+  };
+  const ms=v=>format(v,' ms',2);
+  if(main)note([format(main.frames)+' bilder',format(main.triangles)+' figurtrianglar',
+    'CPU P95 '+ms(main.cpu?.p95),'GPU P95 '+ms(main.gpu?.p95),
+    'Längsta intervall '+ms(main.interval?.max),'Längsta kötid '+ms(report.queue?.max)]);
+  if(aux)note(['Kamera 2',format(aux.frames)+' bilder',aux.width+' × '+aux.height+' px',
+    'CPU P95 '+ms(aux.cpu?.p95),'GPU P95 '+ms(aux.gpu?.p95),
+    'Upptagen '+format(aux.busy)+' gånger','Gav huvudvyn företräde '+format(aux.yielded)+' gånger']);
+  for(const gap of report.gaps?.peaks?.slice(0,3)||[]){
+    note(['Bildintervall '+ms(gap.ms),'Längsta väntan mellan anrop '+ms(gap.longestPulse),
+      'Grafikkö '+ms(gap.queueMs),'Lång uppgift '+ms(gap.task),
+      'Kartans ritning '+ms(gap.stages?.draw),'Kamera 2 '+ms(gap.stages?.camera2)]);
+  }
+  $('details').append(panel);
   $('results').hidden=false;
   if(dual)$('results').scrollIntoView({block:'nearest',behavior:'instant'});
 }

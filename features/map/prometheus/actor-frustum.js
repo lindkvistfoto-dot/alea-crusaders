@@ -18,13 +18,19 @@ function resting(p){
 // World units are hex radii. The resting envelope includes the full kit
 // and hair in either hand/facing, plus room for uneven ground. Test the
 // cylinder, not the projected feet. A weapon crossing an edge must stay.
-const radius=2.2,centre=1.5,halfHeight=2.2;
+// Astrid and Evalin reach about 0.65 and 0.89 horizontally at rest, with
+// shield, raised sword and spear. Keep extra room above and below the rig.
+// Lyra's separate studio skin retains the larger generic envelope.
+const astrid={radius:1.10,centre:1.20,halfHeight:1.65};
+const evalin={radius:1.25,centre:.85,halfHeight:1.30};
+const lyra={radius:2.20,centre:1.50,halfHeight:2.20};
 export function outsideBoard(p,rect,{x,y,z}){
   const cam=rect.cam;
   if(!cam||cam.near||cam.face||rect.principals||!resting(p))return false;
   const {s,c,tx,tz,mid,D,ortho,fov}=cam;
   // At the pole lookAt's fallback up vector can differ from map yaw.
   if(!(c>.0001&&D>0&&rect.w>0&&rect.h>0&&rect.r>0))return false;
+  const {radius,centre,halfHeight}=p.model==='astrid'?astrid:p.model==='evalin'?evalin:lyra;
   const u=x*tz-z*tx,v=x*tx+z*tz,dy=mid-y-centre;
   const down=dy*c+v*s;
   const aspect=rect.w/rect.h;

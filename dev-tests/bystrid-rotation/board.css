@@ -45,3 +45,6 @@ td:first-child,th:first-child{text-align:left}
   label{grid-template-columns:1fr}
 }
 @media(max-width:475px){aside{grid-template-columns:1fr}.combat-camera-feed{max-width:225px;margin:auto}}
+
+#details summary{cursor:pointer;color:#d8b27f;font-size:13px;margin:6px 0}
+#details details p{margin:4px 0 4px 12px;font-variant-numeric:tabular-nums}

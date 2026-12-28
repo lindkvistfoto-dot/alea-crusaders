@@ -29,6 +29,10 @@ export function maxSurface(cells,sections,terrain='max'){
   return combine(floor,verge);
 }
 
+// Build every village mesh with dedicated buffers (dynamic: true),
+// including bedrock and the cached lens below. Otherwise Pixi pools both
+// villages by attribute layout, and either renderer using even one wall
+// uploads the whole combined atlas. Vertex data stays immutable.
 // Keep the shaded vertex arrays on the same board-scoped model as the
 // actors. Each camera uploads and destroys its own Pixi resources. Store
 // no renderers, transforms, lights, visibility state or material instances.
@@ -49,7 +53,7 @@ export function sharedTerrain(model,key,build,variant='max'){
   }
   const root=new Container3D();
   for(const {label,uvs,positions,normals,indices,colors,roughness,metallic,extraBits,culling,phase} of saved.meshes){
-    const geometry=new Geometry3D({uvs,positions,normals,indices,colors,interleave:false,quantizeNormals:false});
+    const geometry=new Geometry3D({dynamic:true,uvs,positions,normals,indices,colors,interleave:false,quantizeNormals:false});
     const material=new Material3D({roughness,metallic,vertexColors:true,extraBits});
     material.state.culling=culling;
     if(phase!==undefined)material.data.ruinPhase=phase;

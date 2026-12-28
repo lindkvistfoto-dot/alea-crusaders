@@ -29,17 +29,21 @@ it('keeps actors, spells, flights and attacks without a known resting envelope',
 
 it('never cuts a sampled part inside the viewport through a turn, a resize or a change of projection',()=>{
   let outside=0,overlap=0;
-  for(const mode of ['fight','map'])for(const pitch of [20,43,80])for(const w of [525,756,1100]){
+  for(const [actor,radius,bottom,top] of [
+    [hero,1.08,-.45,2.85],
+    [{model:'evalin',data:{clip:0}},1.23,-.45,2.15],
+    [{model:'lyra',data:{clip:'idle'}},2.18,-.7,3.7]
+  ])for(const mode of ['fight','map'])for(const pitch of [20,43,80])for(const w of [525,756,1100]){
     for(let i=0;i<24;i++){
       const rect=lens(pitch,i*Math.PI/12,mode,15/4.66,4.7,8,w,756),{cam}=rect;
       for(const x of [-7,-4,-2,0,2,4,7])for(const z of [-5,0,5]){
-        const y=.18*Math.sin(x+z),skip=outsideBoard(hero,rect,{x,y,z});
+        const y=.18*Math.sin(x+z),skip=outsideBoard(actor,rect,{x,y,z});
         if(skip)outside++;
         const [u,v]=project(cam,x,y,z);
         const feetOutside=u<0||u>cam.cw||v<0||v>cam.ch;
-        for(const up of [-.7,1.5,3.7])for(let j=0;j<16;j++){
+        for(const up of [bottom,(bottom+top)/2,top])for(let j=0;j<16;j++){
           const a=j*Math.PI/8;
-          const [px,py]=project(cam,x+2.18*Math.cos(a),y+up,z+2.18*Math.sin(a));
+          const [px,py]=project(cam,x+radius*Math.cos(a),y+up,z+radius*Math.sin(a));
           if(px<0||px>cam.cw||py<0||py>cam.ch)continue;
           if(feetOutside)overlap++;
           if(skip)throw Error('Clipped visible extent '+[mode,pitch,i,x,y,z,up,j]);
@@ -49,6 +53,18 @@ it('never cuts a sampled part inside the viewport through a turn, a resize or a 
   }
   expect(outside).toBeGreaterThan(1000);
   expect(overlap).toBeGreaterThan(1000);
+});
+
+it('skips remote resting heroes in the 466% Lyra orbit while retaining every edge overlap',()=>{
+  const counts=[0,0],steps=360,span=15/4.66;
+  const duck={model:'evalin',data:{clip:0}};
+  for(let i=0;i<steps;i++){
+    const rect=lens(20,i*Math.PI/180,'fight',span,4*Math.sqrt(3)-span/2,6-span/2);
+    if(outsideBoard(hero,rect,{x:1.5*Math.sqrt(3),y:0,z:-1.5}))counts[0]++;
+    if(outsideBoard(duck,rect,{x:3*Math.sqrt(3),y:0,z:0}))counts[1]++;
+  }
+  expect(counts[0]).toBeGreaterThan(110);
+  expect(counts[1]).toBeGreaterThan(220);
 });
 
 it('restores only the memberships that this rig gave up',()=>{

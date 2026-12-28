@@ -114,3 +114,19 @@ it('does not reattach the old picture if the subject is hidden while the pane is
   expect(scene.draw).toHaveBeenCalledOnce();
   camera.stop();
 });
+
+it('lets the map recover during a long hold without delaying the actual cast',async()=>{
+  const {frame,scene,meter,mage,camera}=setup();
+  for(let i=0;i<=24;i+=2){frame(i);await Promise.resolve();}
+  // At 30 map pulses/s the old 30 fps fallback submitted both every time.
+  expect(scene.draw).toHaveBeenCalledTimes(7);
+  expect(meter.secondYield).toHaveBeenCalledTimes(5);
+  frame(84);await Promise.resolve();
+  expect(scene.draw).toHaveBeenCalledTimes(7);
+  mage.cue={clip:'fire',prepared:true,start:3000,success:true};
+  mage.data=mageFrame(3100,0,null,mage.cue);
+  frame(86);
+  expect(scene.draw).toHaveBeenCalledTimes(8);
+  expect(scene.draw.mock.lastCall[0][0].data).toEqual(mage.data);
+  camera.stop();
+});

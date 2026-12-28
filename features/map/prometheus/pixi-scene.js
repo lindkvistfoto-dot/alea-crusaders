@@ -28,7 +28,7 @@ const pitch=80*Math.PI/180,sin=Math.sin(pitch),cos=Math.cos(pitch);
 function meshTriangles(node,sample,omitted){
   if(!node.visible)return 0;
   let total=node.geometry?.originalTriangles??(node.geometry?.indices?.length||0)/3;
-  if(omitted?.has(node))sample.culledTriangles+=total;
+  if(omitted?.has(node))sample.culledTriangles=(sample.culledTriangles||0)+total;
   for(const child of node.children||[])total+=meshTriangles(child,sample,omitted);
   return total;
 }
@@ -127,7 +127,8 @@ export function sceneModels(view,signal,profile,renderer,sharedModel){
     if(closed||signal.aborted)return [];
     // Mark retained models in place. Never allocate a second map and one
     // key/value array per actor on every frame of a stable board.
-    if(sample){sample.culledActors=0;sample.culledTriangles=0;}
+    // Preserve the two-field inventory for callers with no omissions.
+    if(sample?.culledActors!=null){sample.culledActors=0;sample.culledTriangles=0;}
     revision++;
     for(const p of items){
       const entry=actors.get(p.id);
@@ -200,7 +201,7 @@ export function sceneModels(view,signal,profile,renderer,sharedModel){
       actor.pulse?.update(p);
       if(sample){
         sample.triangles+=meshTriangles(node,sample,entry.slot.omitted);
-        if(entry.slot.omitted?.size)sample.culledActors++;
+        if(entry.slot.omitted?.size)sample.culledActors=(sample.culledActors||0)+1;
         if(node.visible)sample.drawn++;
       }
       ready.push(p);
