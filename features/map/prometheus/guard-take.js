@@ -12,7 +12,7 @@ export function guardTarget(s,a,b,name,mode){
 
 function outcome(r){
   if(r.hit_resolved!==true||r.awaiting_parry!==false)return;
-  if(r.success===false&&['fail','fumble'].includes(r.outcome)&&!r.damage&&!r.parry)return 'miss';
+  if(r.success===false&&['fail','fumble'].includes(r.outcome)&&!r.parry)return 'miss';
   if(r.success!==true)return;
   if(r.parry_decision==='parried')return r.parry?.success===true&&!r.damage?'parry':undefined;
   if(!r.parry?.success&&r.damage?.defeated===false&&r.damage.net_damage>=0)return 'hit';
@@ -78,9 +78,14 @@ export function guardTakes(clock){
     current??=pending.shift();
     if(!current)return;
     const take=current;
-    const row=s.actions.find(r=>r.id===take.row.id&&r.action_type==='attack'&&r.status==='resolved'&&r.player_visible===true&&
+    const confirmed=s.actions.find(r=>r.id===take.row.id&&r.action_type==='attack'&&r.status==='resolved'&&r.player_visible===true&&
       r.combat_id===s.fight.id&&r.round_number===s.fight.round_number&&r.combatant_id===take.source&&
       r.target_combatant_id===take.victim&&r.result?.resolution_id===take.resolution);
+    // A public miss may still carry hit fields from a previous roll. Keep
+    // those out of the KP gate, contact clock and lens without editing the log.
+    const result=confirmed?.result;
+    const row=take.kind==='miss'&&(result?.damage||result?.hit_location)?
+      {...confirmed,result:{...result,damage:undefined,hit_location:undefined}}:confirmed;
     const a=items.find(p=>p.id===take.source),b=items.find(p=>p.id===take.victim);
     const source=s.actors.find(p=>p.id===take.source),victim=s.actors.find(p=>p.id===take.victim);
     if(!row||s.viewer!==take.viewer||outcome(row.result)!==take.kind||
@@ -128,7 +133,8 @@ export function guardTakes(clock){
     const angle=Math.atan2(b.x-a.x,b.y-a.y);
     Object.assign(a,{incoming:true,t:take.t,angle,kind:take.kind,beat:take.beat,active:true});
     Object.assign(b,{target:true,t:take.t,angle:angle+Math.PI,kind:take.kind,beat:take.beat,
-      hitZone:row.result.hit_location?.key,defense:take.kind==='hit'&&!row.result.damage.net_damage?'armor':null});
+      hitZone:take.kind==='hit'?row.result.hit_location?.key:undefined,
+      defense:take.kind==='hit'&&!row.result.damage.net_damage?'armor':null});
     defend(b,take);
     const lean=Math.sin(Math.PI*Math.min(1,take.t/2.6))*.17*a.r;
     a.dx=lean*Math.sin(angle);a.dy=lean*Math.cos(angle);

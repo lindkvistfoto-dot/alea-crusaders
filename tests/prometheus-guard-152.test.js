@@ -175,3 +175,17 @@ it('leaves a strike already assigned to the fallback animation alone',()=>{
   expect(frame(0).take).toBeUndefined();
   stage.stop();
 });
+
+it.each(['fail','fumble'])('keeps a confirmed %s while discarding leftover wound data from the pose',outcome=>{
+  const {result,resolve,frame,stage}=setup('evalin','miss');
+  Object.assign(result,{outcome,hit_location:{key:'abdomen'},
+    damage:{kp_before:8,kp_after:4,net_damage:4,defeated:false}});
+  resolve();
+  const {take,b}=frame(0);
+  expect(take.kind).toBe('miss');
+  expect(b.hitZone).toBeUndefined();
+  expect(take.row.result.damage).toBeUndefined();
+  expect(take.contact.delta).toBeUndefined();
+  expect(result.damage.net_damage).toBe(4);
+  stage.stop();
+});
