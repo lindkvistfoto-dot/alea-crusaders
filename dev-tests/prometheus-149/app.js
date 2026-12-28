@@ -1,11 +1,12 @@
 import {presets} from '../../features/map/prometheus/quality.js';
-import {actorOf,availableFor,clipFor,clipName,groups,rehearsal} from './rehearsal.js';
+import {actorOf,availableFor,clipFor,clipName,defenceFor,groups,rehearsal} from './rehearsal.js';
 
 const byId=id=>document.getElementById(id);
 const stage=byId('stage'),overlay=byId('overlay'),retry=byId('retry');
 const quality=byId('quality'),theme=byId('theme'),mirror=byId('mirror');
 const timebar=byId('time'),play=byId('play'),loop=byId('loop'),speed=byId('speed');
 const moves=byId('moves'),roles=byId('roles'),angles=byId('angles');
+const defence=byId('defence'),attacker=byId('attacker');
 const query=new URLSearchParams(location.search);
 const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const names={astrid:'Astrid Eldhjärta',guard:'Skelettvakt',evalin:'Evalin Hugger'};
@@ -18,6 +19,7 @@ function preset(control,value,fallback){
 preset(quality,query.get('quality'),matchMedia('(pointer: coarse)').matches?'high3d':'real3d');
 preset(theme,query.get('theme'),'village');
 mirror.checked=query.get('hand')==='left';
+attacker.checked=query.get('solo')!=='1';
 const initial=clipFor(query.get('move'),query.get('role'));
 let role=actorOf(initial,query.get('role')),clip=initial;
 let time=0,playing=false,repeat=true,view='cinema',yaw=0,pitch=8,zoom=1,drag;
@@ -29,6 +31,7 @@ function writeURL(){
   url.search=new URLSearchParams({move:clip.id,quality:quality.value});
   if(role==='guard')url.searchParams.set('role',role);
   if(mirror.checked)url.searchParams.set('hand','left');
+  if(clip.attack&&!attacker.checked)url.searchParams.set('solo','1');
   if(theme.value!=='village')url.searchParams.set('theme',theme.value);
   if(!playing)url.searchParams.set('at',time.toFixed(3));
   history.replaceState(null,'',url);
@@ -76,14 +79,15 @@ function list(){
       icon.setAttribute('aria-hidden','true');
       end.textContent=stamp(c.duration)+' s';
       button.dataset.move=c.id;
-      button.append(icon,clipName(c,mirror.checked),end);
+      if(c.attack)button.setAttribute('aria-label',clipName(c,mirror.checked));
+      button.append(icon,clipName(c.attack?clipFor(c.attack):c,mirror.checked),end);
       moves.append(button);
     }
   }
   pressed(moves,'move',clip.id);
   moves.scrollTop=old;
 }
-function choose(next,who,at){
+function choose(next,who,at,run=at==null&&!reduced){
   const change=who!==role;
   // On a phone the movement list is below the picture. Bring frame one
   // into view before starting the clock, even for the last thrust.
@@ -93,18 +97,22 @@ function choose(next,who,at){
   role=who;
   clip=next;
   cache[role]=clip.id;
-  // The game can keep several actors warm. This viewer needs one.
+  // A duel can keep both actors warm. Switching may also load Evalin.
   // Release the previous MAX model and its GPU resources before loading another.
   if(change&&quality.value==='max3d')open();
   if(change||!moves.children.length){list();moves.scrollTop=0;}
   pressed(moves,'move',clip.id);
+  if(moves.scrollHeight>moves.clientHeight)
+    moves.querySelector('[aria-pressed=true]')?.scrollIntoView({block:'nearest'});
+  defence.hidden=!clip.attack;
+  if(clip.attack)pressed(defence,'defence',clip.kind);
   byId('actor').textContent=names[role];
   byId('title').textContent=clipName(clip,mirror.checked);
   timebar.max=clip.duration;
   const peak=clip.impact??clip.peak;
   byId('mark').hidden=!peak;
   if(peak)byId('mark').style.left=100*peak/clip.duration+'%';
-  seek(at??(reduced?peak||0:0),at==null&&!reduced);
+  seek(at??(reduced?peak||0:0),run);
 }
 
 function message(text,error=false){
@@ -171,7 +179,7 @@ function draw(now){
       next-=clip.duration;
       if(clip.id==='guard')next+=clip.peak;
     }else next=Math.min(next,clip.duration);
-    const frame=rehearsal({clip,time:next,role,w,h,mirror:mirror.checked,
+    const frame=rehearsal({clip,time:next,role,w,h,mirror:mirror.checked,solo:!attacker.checked,
       theme:theme.value,view,yaw,pitch,zoom,reduced});
     const sample={};
     const ready=scene.draw(frame.items,frame.rect,sample);
@@ -210,6 +218,12 @@ moves.onclick=e=>{
   const id=e.target.closest('button')?.dataset.move;
   if(id)choose(clipFor(id,role),role);
 };
+defence.onclick=e=>{
+  const kind=e.target.dataset.defence;
+  if(!kind||kind===clip.kind)return;
+  const next=defenceFor(clip.attack,kind);
+  if(next)choose(next,role,time,playing);
+};
 function camera(mode){
   view=mode;zoom=1;
   pressed(angles,'view',view);
@@ -238,6 +252,7 @@ byId('again').onclick=()=>seek(0,true);
 loop.onclick=()=>{repeat=!repeat;loop.setAttribute('aria-pressed',String(repeat));};
 timebar.oninput=()=>seek(timebar.valueAsNumber);
 mirror.onchange=()=>{list();writeURL();tick();};
+attacker.onchange=()=>{writeURL();tick();};
 quality.onchange=()=>{writeURL();open();};
 theme.onchange=()=>{writeURL();tick();};
 retry.onclick=()=>{quality.value='high3d';writeURL();open();};

@@ -230,12 +230,12 @@ export function astridRig({motion,groups},profile,expression){
     skeleton.destroy();
   }
   let air,stowed=false;
-  function react({t=0,life,kind,defense,incoming,windup,brace,kit,gait,ground,motion,motionTime,source_type}){
+  function react({t=0,life,kind,defense,incoming,windup,brace,kit,gait,ground,motion,motionTime,source_type,bound}){
     const clip=motion&&!incoming&&!t&&!brace&&!windup&&!gait?.weight&&clipAt(motion,motionTime,source_type);
     if(stowed){shield.visible=true;stowed=false;}
     if(clip){
       pose(1,life,false,clip,motionTime);
-      applyAstridClip(palette,clip,motionTime);
+      applyAstridClip(palette,clip,motionTime,bound);
       if(ground)standAstrid(palette,ground,1);
       if(ground?.pitch)settle(palette,ground.pitch);
       if(clip.id==='air-path'){

@@ -1,3 +1,4 @@
+import {swordDefences} from '../features/map/prometheus/sword-defence.js';
 import {afterAll,expect,it} from 'vitest';
 import {readFileSync} from 'node:fs';
 import {gunzipSync} from 'node:zlib';
@@ -131,7 +132,7 @@ it('animates the MAX face through the salute, spell, guard and every blade conta
     expect(face('victory',4.8)).toEqual(idle);
     const ready=face('guard',readyForm.peak);
     expect(ready.focus).toBeGreaterThan(.3);
-    for(const {id,duration,impact} of swordForms){
+    for(const {id,duration,impact} of [...swordForms,...swordDefences]){
       expect(face(id,0)).toEqual(ready);
       expect(face(id,impact).eyes).toBeCloseTo(maxExpression(103).eyes);
       expect(face(id,impact+.2).breath).toBeGreaterThan(.58);

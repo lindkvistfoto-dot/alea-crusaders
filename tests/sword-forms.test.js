@@ -1,3 +1,4 @@
+import {duelDistance,swordDefences} from '../features/map/prometheus/sword-defence.js';
 import {readFileSync} from 'node:fs';
 import {gunzipSync} from 'node:zlib';
 import {afterAll,beforeAll,expect,it,vi} from 'vitest';
@@ -22,7 +23,7 @@ const point=(m,j,[x,y,z])=>[0,1,2].map(r=>{
   return m[i]*x+m[i+4]*y+m[i+8]*z+m[i+12];
 });
 const distance=(a,b)=>Math.hypot(...a.map((v,i)=>v-b[i]));
-const params=(motion,motionTime)=>({motion,motionTime,kind:'miss',life:{time:2},t:0});
+const params=(motion,motionTime,bound=false)=>({motion,motionTime,bound,kind:'miss',life:{time:2},t:0});
 function guardPose(p){
   guard.pose({kit:'right-same-dual',...p});
   return guard.skeleton.inverseBindMatrices.slice();
@@ -31,14 +32,14 @@ function guardPose(p){
 // Use the two shipped rigs and their normal rendering entrypoints. These
 // are bind-space landmarks on each mesh, independent of the motion code.
 const rigs=[
-  {name:'Astrid 86',feet:[50,54,63,64],
-    sample(id,t){hero.react({kit:'right-dual',...params(id,t)});return hero.palette.slice();},
+  {name:'Astrid 86',feet:[50,54,63,64],boss:m=>point(m,72,[.515,.995,.163]),
+    sample(id,t,bound){hero.react({kit:'right-dual',...params(id,t,bound)});return hero.palette.slice();},
     tip:m=>point(m,70,[-.422,2.348,.259]),grip:m=>point(m,70,[-.38076,1.45005,.43003]),
     seams:[[27,28,[-.16595,1.40206,-.01557]],[28,30,[-.27793,1.14803,-.03497]],
       [30,31,[-.38982,.9103,.01104]],[30,75,[-.34247,1.00860,-.00973],[-.41775,1.35770,.26125]],
       [10,72,[.35305,1.01312,-.01060],[.34445,.96050,.04499]]]},
-  {name:'Skelettvakt 04',feet:[11,20],
-    sample:(id,t)=>guardPose(params(id,t)),
+  {name:'Skelettvakt 04',feet:[11,20],boss:m=>point(m,14,[.401,.952,.094]),
+    sample:(id,t,bound)=>guardPose(params(id,t,bound)),
     tip:m=>point(m,25,[-.213,.777,.687]),grip:m=>point(m,25,[-.213,.777,0]),
     seams:[[4,22,[-.213,1.469,0]],[22,23,[-.213,1.131,0]],[23,25,[-.213,.853,0]]]}
 ];
@@ -95,7 +96,7 @@ for(const {name,sample,feet,tip,grip,seams} of rigs){
     const rest=sample(readyForm.id,0),ready=sample(readyForm.id,readyForm.peak);
     const length=distance(tip(rest),grip(rest));
     expect(ready[13]).toBeLessThan(rest[13]-.04);
-    for(const {id,duration} of [readyForm,...swordForms]){
+    for(const {id,duration} of [readyForm,...swordForms,...swordDefences]){
       if(id!==readyForm.id)expect(sample(id,0)).toEqual(ready);
       expect(sample(id,duration)).toEqual(ready);
       let error=0,clearance=3,jump=0;
@@ -124,3 +125,51 @@ it('mirrors the complete guard and gives combat precedence over sword rehearsal'
   expect(guardPose({...pose,...parry})).toEqual(guardPose(parry));
   expect(guardPose({...pose,motionTime:NaN})).toEqual(guardPose(params()));
 });
+
+const diff=(a,b)=>a.map((v,i)=>v-b[i]);
+const dot=(a,b)=>a.reduce((s,v,i)=>s+v*b[i],0);
+const cross=([x,y,z],[a,b,c])=>[y*c-z*b,z*a-x*c,x*b-y*a];
+const at=(p,axis,t)=>p.map((v,i)=>v+axis[i]*t);
+const face=([x,y,z])=>[-x,y,duelDistance-z];
+
+for(const [i,defender] of rigs.entries()){
+  const attacker=rigs[1-i];
+  it(defender.name+' meets every incoming edge at the boss or the strong of the blade',()=>{
+    for(const {attack,id,impact,kind,duration} of swordDefences){
+      const swing=t=>attacker.sample(attack,t,true);
+      expect(swing(impact-.05)).toEqual(attacker.sample(attack,impact-.05));
+      expect(swing(duration)).toEqual(attacker.sample(attack,0));
+      const hit=defender.sample(id,impact),yielded=defender.sample(id,impact+.155);
+      expect(hit[14]-yielded[14],id).toBeGreaterThan(.1);
+      expect(hit[13]-yielded[13],id).toBeGreaterThan(.03);
+      // Sample the first few milliseconds too. Checking just the contact
+      // frame would miss a weapon passing through during the recoil.
+      let side;
+      for(const dt of [0,.004,.012,.02,.033,.05]){
+        const m=swing(impact+dt),p=defender.sample(id,impact+dt);
+        const a=face(attacker.grip(m)),u=diff(face(attacker.tip(m)),a);
+        const boss=defender.boss(p);
+        if(kind==='block'){
+          const t=dot(diff(boss,a),u)/dot(u,u);
+          expect(t,id).toBeGreaterThan(0);
+          expect(t,id).toBeLessThan(1);
+          if(!dt)expect(distance(boss,at(a,u,t)),id).toBeLessThan(.035);
+          continue;
+        }
+        const g=defender.grip(p),v=diff(defender.tip(p),g),n=cross(u,v);
+        const gap=dot(diff(a,g),n)/Math.hypot(...n);
+        if(!dt){
+          const h=dot(cross(diff(g,a),u),n)/dot(n,n);
+          const t=dot(cross(diff(g,a),v),n)/dot(n,n);
+          expect(h,id).toBeGreaterThan(.22);
+          expect(h,id).toBeLessThan(.55);
+          expect(t,id).toBeGreaterThan(.35);
+          expect(t,id).toBeLessThan(1);
+          expect(Math.abs(gap),id).toBeLessThan(.035);
+          side=Math.sign(gap);
+        }
+        expect(side*gap,id).toBeGreaterThan(.003);
+      }
+    }
+  });
+}

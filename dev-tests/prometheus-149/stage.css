@@ -38,6 +38,8 @@ input{accent-color:var(--amber);cursor:pointer}
 #mark{position:absolute;top:0;width:6px;height:6px;transform:translateX(-50%) rotate(45deg);background:#ffe5a7;pointer-events:none}
 #angles{flex-wrap:wrap}
 .tools{padding:6px 16px 12px}
+#defence{flex-wrap:wrap}
+#defence label{margin-left:5px}
 label{display:flex;align-items:center;gap:5px;color:var(--dim);cursor:pointer}
 aside{border-left:1px solid #68583d;background:linear-gradient(155deg,#262a25,#111718);padding:13px 10px;display:flex;flex-direction:column;min-height:0}
 #roles button{flex:1;font:clamp(16px,1.3vw,19px) Georgia,serif;padding:.55em .24em}
@@ -50,6 +52,9 @@ aside{border-left:1px solid #68583d;background:linear-gradient(155deg,#262a25,#1
 h3{margin:20px 10px 6px;color:#c9ae80}
 footer{color:var(--dim);font-size:12px}
 [hidden]{display:none!important}
+@media(min-width:901px){
+ aside{contain:size}
+}
 @media(max-width:900px){
  #space{display:block}
  #frame{height:clamp(345px,59dvh,740px)}
@@ -77,4 +82,9 @@ footer{color:var(--dim);font-size:12px}
  .tools button{padding:6px;font-size:12px;min-height:34px}
  #angles{gap:4px}
  #title{font-size:21px}
+}
+@media(max-width:350px){
+ .transport{column-gap:4px;padding-inline:5px}
+ #play{min-width:66px}
+ #speed{padding-inline:6px}
 }

@@ -119,9 +119,32 @@ function thrustPose({y,duration,impact},t){
   };
 }
 
+// A defender intercepts the edge before a free cut reaches the body.
+// The paired rehearsal alone checks the swing. First follow the resistance
+// under pressure, then let the blade spring free and draw back to guard.
+export const contactTime=form=>form.impact-.048-.027*Math.abs(form.y);
+export {pose as guardPose,ease,mix,vector};
+
+function boundCut(form,t){
+  const at=contactTime(form),s=t-at;
+  if(s<=0)return cutPose(form,t);
+  const u=Math.min(1,s/.004);
+  const give=.002*u*(2-u)+.006*ease(s,0,.055)-.076*ease(s,.055,.285);
+  const action=cutPose(form,at+give);
+  const release=ease(t,at+.18,form.duration-.08);
+  const arm=ease(t,at+.135,form.duration-.135);
+  return {
+    upper:vector(action.upper,guardArm,arm),forearm:vector(action.forearm,guardFore,arm),
+    pitch:mix(action.pitch,guardPitch,release),roll:mix(action.roll,guardRoll,release),
+    shift:vector(action.shift,[0,-.047,.042],release),
+    twist:action.twist*(1-release),lean:action.lean*(1-release),bank:action.bank*(1-release),
+    cover:action.cover*(1-release),lift:action.lift*(1-release)
+  };
+}
+
 // Pure sampling keeps successive playthroughs and manual seeks identical.
 // The caller supplies the original skin palette freshly posed at frame one.
-export function swordForm(m,id,seconds,rig){
+export function swordForm(m,id,seconds,rig,bound=false){
   if(id===readyForm.id){
     swordGuard(m,ease(seconds,0,readyForm.peak),Math.max(0,seconds-readyForm.peak),rig);
     return true;
@@ -129,6 +152,7 @@ export function swordForm(m,id,seconds,rig){
   const form=swordForms.find(f=>f.id===id);
   if(!form)return false;
   const t=Math.max(0,Math.min(form.duration,seconds));
-  applySwordPose(m,pose(1,0,form.kind==='cut'?cutPose(form,t):thrustPose(form,t)),rig);
+  const action=form.kind==='thrust'?thrustPose(form,t):bound?boundCut(form,t):cutPose(form,t);
+  applySwordPose(m,pose(1,0,action),rig);
   return true;
 }

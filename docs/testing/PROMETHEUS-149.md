@@ -18,6 +18,19 @@ Dra över scenen för att vrida kameran. Välj en vy för att återställa vinke
 
 3D är förvalt på pekskärm med grov pekare och Realism på dator med mus. Film och MAX väljs i menyn. Valet i provet stannar i länken och ändrar ingen spelares inställningar.
 
+## 149C · Försvar mot tunga hugg
+
+Varje hugg i 149B har två svar. Välj ett hugg under **Sköldblockeringar** eller **Vapenpareringar**. Den valda figuren försvarar sig. Pausa vid diamanten och växla mellan **Sköld** och **Vapen** för att jämföra samma ögonblick. Avmarkera **Visa angripare** för att granska fotarbete och återgång till gard.
+
+| Lägg till efter sökvägen | Visning |
+| --- | --- |
+| `?move=block-down` | Astrid tar emot överhugget med skölden |
+| `?move=parry-down&at=1.005` | Samma hugg pausat när klingorna möts |
+| `?move=block-up-right&role=guard&hand=left` | Skelettvakten blockerar ett stigande hugg i spegelvänd gard |
+| `?move=parry-left&solo=1` | Astrids svärdsparering mot ett svep, utan angripare |
+
+I `sword-defence.js` länkar varje försvar till ett hugg genom `attack`. Provet placerar figurerna 1,81 m från varandra och spelar båda rörelserna med samma klocka. Träffen sker 48–75 ms före det fria huggets träfftid. Endast angriparen i paret får `bound: true`, så att hugget bromsar vid kontakten. Försvararen ger efter i armen, sedan i axel och ben. Bibliotekets försvar ändrar inga utfall i stridsmotorn.
+
 ## HERO MOVES
 
 Bara rollpersoner (`source_type === 'character'`) kan använda HERO MOVES. Astrids segergest (`victory`) och Evalins spjutsnurr (`spear-flourish`) hör hit. En allierad SLP, ett monster eller en figur utan känd typ får aldrig någon av dem. Lagtillhörighet och vem som styr figuren påverkar inte klassificeringen.

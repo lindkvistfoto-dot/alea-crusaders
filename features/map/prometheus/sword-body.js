@@ -119,14 +119,13 @@ export function applySwordPose(m,pose,rig=astrid){
   move(m,s.hand,s.wrist,wrist,[0,0,s.align[0]*pose.weight]);
   turn(m,s.hand,wrist,[pitch+s.align[1]*pose.weight,0,0],1);
   turn(m,s.hand,wrist,[0,0,roll],1);
-  if(l.raised){
-    const w=pose.weight;
-    turn(m,l.forearm,l.elbow,[-.21,.06,-.07],w);
-    turn(m,l.arm,l.shoulder,[-.16*w,-.24*w+pose.open*.66,.075*w],1);
-  }else{
-    turn(m,l.forearm,l.elbow,cover,1);
-    turn(m,l.arm,l.shoulder,shield,1);
-  }
+  const w=pose.weight;
+  const lower=l.raised?[-.21*w,.06*w,-.07*w]:cover;
+  const upperShield=l.raised?[-.16*w,-.24*w+pose.open*.66,.075*w]:shield;
+  const block=pose.block;
+  const brace=(start,target)=>add(start,scale(sub(target,start),block.amount));
+  turn(m,l.forearm,l.elbow,block?brace(lower,block.forearm):lower,1);
+  turn(m,l.arm,l.shoulder,block?brace(upperShield,block.upper):upperShield,1);
   turn(m,head,neck,look,1);
   turn(m,rig.chest,waist,chest,1);
   swordStance(m,1,shift,rig);

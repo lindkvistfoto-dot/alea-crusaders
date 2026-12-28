@@ -1,3 +1,4 @@
+import {swordDefences,swordDefence} from './sword-defence.js';
 import {Container3D,Geometry3D,Material3D,Mesh3D,Skeleton} from '@pixi/3d';
 import {unpack} from './magic-data.js';
 import {swordForm,readyForm,swordForms} from './sword-forms.js';
@@ -150,10 +151,11 @@ function fall(m,t){
   }
 }
 
-function poseGuard(m,motion,{t=0,kind='miss',kit='right-dual',life,incoming,defense,windup,brace:ready,gait,ground,motion:form,motionTime},camera2){
+function poseGuard(m,motion,{t=0,kind='miss',kit='right-dual',life,incoming,defense,windup,brace:ready,gait,ground,motion:form,motionTime,bound},camera2){
   // A real combat cue always takes priority over a rehearsal clip.
+  const defence=form&&swordDefences.find(c=>c.id===form);
   const sample=form&&!incoming&&!t&&!windup&&!ready&&!gait?.weight&&kind==='miss'&&
-    Number.isFinite(motionTime)&&motionTime>=0&&(form===readyForm.id||swordForms.some(f=>f.id===form));
+    Number.isFinite(motionTime)&&motionTime>=0&&(form===readyForm.id||swordForms.some(f=>f.id===form)||!!defence);
   if(camera2&&windup){incoming=true;t=windup;}
   const down=!incoming&&kind==='down';
   const parry=!incoming&&kind==='parry';
@@ -198,7 +200,8 @@ function poseGuard(m,motion,{t=0,kind='miss',kit='right-dual',life,incoming,defe
   }
   rigid(m,25*16,-.213,.853,0);
   rigid(m,14*16,.213,1.131,0);
-  if(sample)swordForm(m,form,motionTime,skeletonSwordRig);
+  if(sample&&defence)swordDefence(m,defence,motionTime,skeletonSwordRig);
+  else if(sample)swordForm(m,form,motionTime,skeletonSwordRig,bound);
   // Match Astrid's blade at 1.30 on both sides of the contact line.
   // Reaching across the body also requires moving the other hand clear.
   if(blade){

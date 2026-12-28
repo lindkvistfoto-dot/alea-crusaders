@@ -84,7 +84,7 @@ it('anchors the effect on both palms, reuses it on seeks and restores the origin
 it('seeks the continuous sequence in both armatures and mirrors the actor-relative cut labels',()=>{
   const series=clipFor('series');
   let t=0;
-  for(const c of clips.filter(c=>c.id==='guard'||c.kind)){
+  for(const c of clips.filter(c=>c.id==='guard'||c.kind==='cut'||c.kind==='thrust')){
     expect(sample(series,t+.01).clip).toBe(c);
     for(const role of ['astrid','guard']){
       const {items:[p],rect}=rehearsal({clip:series,role,mirror:true,time:t+.01,w:412,h:540});
