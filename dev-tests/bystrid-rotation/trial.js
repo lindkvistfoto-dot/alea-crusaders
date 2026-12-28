@@ -57,9 +57,13 @@ export function mount(map,{actors},zoom){
 export const yawAt=(elapsed,duration)=>Math.min(1,Math.max(0,elapsed/duration))*Math.PI*2;
 const terrainTiers=['base','3d','max'];
 const modes=['base3d','real3d','max3d'];
-export const label=value=>({base:'BAS','3d':'3D',max:'MAX',base3d:'BAS',real3d:'3D',max3d:'MAX',off:'Av'})[value];
+export const label=value=>({'2d':'2D',base:'BAS','3d':'3D',max:'MAX',base3d:'BAS',real3d:'3D',max3d:'MAX',off:'Av'})[value];
 export function passes(plan,{terrain,quality,lens}={}){
   const one=(terrain,quality,lens)=>({terrain,quality,lens});
+  if(plan==='flat'){
+    const levels=['real3d','max3d'];
+    return levels.flatMap(q=>levels.map(l=>one('2d',q,l)));
+  }
   if(plan==='cross'){
     // Keep the 3D reference fixed and change exactly one setting in each test.
     return [one('3d','real3d','real3d'),one('3d','real3d','base3d'),one('3d','real3d','max3d'),
@@ -72,7 +76,7 @@ export function passes(plan,{terrain,quality,lens}={}){
     return modes.flatMap(q=>terrainTiers.flatMap((t,i)=>
       (i%2?[...modes].reverse():modes).map(l=>one(t,q,l))));
   }
-  if(!terrainTiers.includes(terrain)||!modes.includes(quality))throw Error('Okänd huvudvy');
+  if((terrain!=='2d'&&!terrainTiers.includes(terrain))||!modes.includes(quality))throw Error('Okänd huvudvy');
   if(plan==='single'&&(lens==='off'||modes.includes(lens)))return [one(terrain,quality,lens)];
   if(plan==='pair'&&modes.includes(lens))return [one(terrain,quality,'off'),one(terrain,quality,lens)];
   throw Error('Okänt kameraprov');
@@ -90,4 +94,9 @@ export function assess(report,{dual,max,actors,duration,lens=max?'max3d':'real3d
   if(row.fps>=57&&row.interval.p95<=18.5&&row.over50<=.01*row.interval.count)return 'Inom testgränserna';
   if(row.goal===30&&row.fps>=28.5&&row.interval.p95<=37&&row.over50<=.01*row.interval.count)return 'Inom BAS-målet';
   return 'Utanför testgränserna';
+}
+
+// No room goes to either renderer. The camera still projects the SVG hexes.
+export function trialRoom(trial,terrain){
+  return terrain==='2d'?undefined:trial.room;
 }

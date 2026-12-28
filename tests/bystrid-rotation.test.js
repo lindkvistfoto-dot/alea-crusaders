@@ -1,5 +1,5 @@
 import {expect,it} from 'vitest';
-import {encounter,assess,mount,yawAt,size,passes,label} from '../dev-tests/bystrid-rotation/trial.js';
+import {encounter,assess,mount,yawAt,size,passes,label,trialRoom} from '../dev-tests/bystrid-rotation/trial.js';
 import {firePreparation} from '../features/map/prometheus/magic-events.js';
 import {frameMeter} from '../features/map/prometheus/frame-meter.js';
 
@@ -92,4 +92,17 @@ it('rejects a wrong close-up, unplanned pauses and fallback and separates 30 fro
   expect(assess({...report,gaps:{pauses:1}},run)).toContain('Ofullständig');
   expect(assess({...report,events:{fallback:1}},run)).toContain('Ofullständig');
   expect(assess({...report,scene:[{...scene,goal:60}]},run)).toBe('Utanför testgränserna');
+});
+
+it('runs four 2D board combinations without sending a room to either camera',()=>{
+  const trial=encounter(),list=passes('flat');
+  expect(list.map(p=>[p.quality,p.lens])).toEqual([
+    ['real3d','real3d'],['real3d','max3d'],['max3d','real3d'],['max3d','max3d']]);
+  for(const p of list){
+    expect(p.terrain).toBe('2d');
+    expect(trialRoom(trial,p.terrain)).toBeUndefined();
+    expect(passes('single',p)).toEqual([p]);
+  }
+  expect(trialRoom(trial,'base')).toBe(trial.room);
+  expect(trial.actors).toHaveLength(8);
 });

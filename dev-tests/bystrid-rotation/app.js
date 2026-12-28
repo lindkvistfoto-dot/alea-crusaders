@@ -1,11 +1,11 @@
 import {prometheus} from '../../features/map/prometheus/controller.js';
-import {encounter,mount,radius,size,yawAt,assess,label,passes} from './trial.js';
+import {encounter,mount,radius,size,yawAt,assess,label,passes,trialRoom} from './trial.js';
 
 const $=id=>document.getElementById(id);
 const root=$('combatBody'),viewer=$('combatArtViewer'),map=root.querySelector('svg');
 const progress=root.querySelector('progress'),status=$('status'),form=$('config');
 const format=(v,suffix='',digits=1)=>Number.isFinite(v)?v.toLocaleString('sv-SE',{maximumFractionDigits:digits})+suffix:'–';
-root.gaia={width:size,height:size};
+const gaia={width:size,height:size};
 const trial=encounter();
 let active,session,results=[];
 const describeLevels=({terrain,quality,lens})=>'Terräng '+label(terrain)+' · Kamera 1 '+label(quality)+' · Kamera 2 '+label(lens);
@@ -15,12 +15,14 @@ function selection(){
 function controls(){
   $('resume').hidden=true;
   const plan=$('plan').value;
-  const fixed=plan==='cross'||plan==='all';
+  const fixed=plan==='flat'||plan==='cross'||plan==='all';
   for(const key of ['terrain','quality','lens'])$(key).disabled=fixed;
   $('lens').querySelector('[value=off]').disabled=plan==='pair';
   if(plan==='pair'&&$('lens').value==='off')$('lens').value='real3d';
   const list=selection();
+  if(fixed)for(const key of ['terrain','quality','lens'])$(key).value=list[0][key];
   $('planNote').textContent={
+    flat:'Platt hexkarta utan 3D-terräng i någon vy. Båda kamerorna växlar mellan 3D och MAX.',
     single:'Välj nivå för varje del. Kamera 2 kan stängas av.',
     pair:'Första varvet körs utan närbild. Andra varvet använder ditt val.',
     cross:'Jämför med 3D i alla tre delar. En del åt gången byts till BAS eller MAX.',
@@ -131,7 +133,10 @@ function warm(run){
   if(run.dual)viewer.scrollIntoView({block:'nearest',behavior:'instant'});
   viewer.dataset.cameraMax=String(run.max);
   s.camera2Mode=next.lens;
-  s.scenery={terrain:next.terrain,objects:next.terrain};
+  s.scenery=run.flat?null:{terrain:next.terrain,objects:next.terrain};
+  if(['flat','cross','all'].includes(session.plan)){
+    for(const key of ['terrain','quality','lens'])$(key).value=next[key];
+  }
   s.yaw=0;
   if(changeBoard){
     run.engine?.stop();
@@ -155,7 +160,7 @@ function tick(now){
   if(devicePixelRatio!==run.dpr||map.clientWidth!==run.width||map.clientHeight!==run.height)
     return stop('Avbrutet · kartans storlek ändrades');
   const scene=engine.stats().scene;
-  const ready=scene?.actors===trial.actors.length&&map.hasAttribute('data-gaia-paved')&&
+  const ready=scene?.actors===trial.actors.length&&map.hasAttribute('data-gaia-paved')!==run.flat&&
     (!dual||!!viewer.querySelector('.combat-camera-feed canvas'));
   if(dual&&viewer.dataset.cameraMax!==String(run.max))return stop('Avbrutet · Kamera 2 bytte grafikprofil');
   if(run.began==null){
@@ -208,22 +213,29 @@ function begin(resume){
     session={plan:$('plan').value,list:selection(),width:map.clientWidth,height:map.clientHeight,dpr:devicePixelRatio};
   }
   const {list}=session;
+  const flat=list[0].terrain==='2d';
+  if(flat)delete root.gaia;
+  else root.gaia=gaia;
+  map.classList.toggle('flat-board',flat);
   progress.value=results.length;
   form.querySelector('fieldset').disabled=true;
   $('resume').hidden=true;$('stop').hidden=false;$('start').hidden=true;
   mount(map,trial,Number($('zoom').value));
   progress.max=list.length;
   const s={root,viewer:'trial',enabled:true,motion:true,fight:trial.fight,actors:trial.actors,actions:trial.actions,
-    room:()=>trial.room,roomRadius:radius,cameraVisible:()=>true,visibleFire:()=>true,
+    room:()=>trialRoom(trial,list[0].terrain),roomRadius:radius,cameraVisible:()=>true,visibleFire:()=>true,
     evalinKit:()=>({armed:true,mirror:false,key:'spear'}),timeOfDay:'morning',cameraTheme:'village',
     camera:'fight',pitch:parseInt($('pitch').value,10),yaw:0};
   root.scrollIntoView({block:'start',behavior:'instant'});
-  const run=active={s,list,index:results.length,dpr:devicePixelRatio,width:map.clientWidth,height:map.clientHeight,
+  const run=active={s,list,flat,index:results.length,dpr:devicePixelRatio,width:map.clientWidth,height:map.clientHeight,
     zoom:Number($('zoom').value),duration:1000*Number($('length').value)};
   run.queue=$('queue').value;
-  if(run.queue!=='auto')s.acquireRoom=async options=>{
+  if(flat||run.queue!=='auto')s.acquireRoom=async options=>{
     const {createScene}=await import('../../features/map/prometheus/pixi-scene.js');
-    return createScene({...options,pairGPU:run.queue==='shared'});
+    // Match the desktop GAIA queue choice while omitting its raised foundation.
+    const auto=run.queue==='auto'&&options.profile.astridMax&&options.backend==='webgpu'&&
+      !matchMedia('(pointer: coarse)').matches;
+    return createScene({...options,pairGPU:auto?'realism':run.queue==='shared'});
   };
   // Measure the browser's own callback rate before either scene exists.
   // Leave the animation visible so low-power display policies also apply.
