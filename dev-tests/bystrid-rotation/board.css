@@ -1,0 +1,47 @@
+:root{color-scheme:dark;scrollbar-gutter:stable;font:15px/1.45 system-ui,sans-serif;color:#f5e6cf;background:#100e0c}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse at 30% 0%,#352416 0%,transparent 65%)}
+main{width:min(1112px,96%);margin:auto;padding:20px 0 42px}
+header,.caption{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+header{margin-bottom:16px;border-bottom:1px solid #735634;padding-bottom:14px}
+h1,h2,.combat-camera-label{font:600 clamp(25px,3vw,38px)/1.2 Georgia,serif;color:#f5d490;margin:4px 0}
+h2{font-size:23px}
+small{font-size:11px;letter-spacing:2px;color:#d4a765}
+p{font-size:13px;color:#d4c3aa;margin:12px 0 0}
+header p{text-align:right;margin:0}
+#combatBody{display:grid;grid-template-columns:minmax(0,756px) minmax(288px,320px);gap:22px;justify-content:center}
+.left{min-width:0}
+.combat-board{position:relative;overflow:hidden;aspect-ratio:1;background:radial-gradient(ellipse,#40392a,#151511);outline:1px solid #906635}
+.combat-map-svg{display:block;width:100%;height:100%;position:relative}
+.combat-hex{fill:#27271f;stroke:#766443;stroke-width:1.5}
+.combat-hex.open{fill:#604b32}
+.combat-hex.rubble{fill:#393827}
+.area{fill:#ffcd7020;stroke:#ffd27c;stroke-width:4;stroke-dasharray:20 8;pointer-events:none}
+.combat-map-svg:not([data-gaia-paved]) .combat-indicator-status{display:none}
+[data-gaia-paved] .combat-hex{fill:none;stroke-opacity:.18}
+.combat-camera-feed{width:100%;aspect-ratio:320/265;position:relative;background:radial-gradient(ellipse,#292218,#14110c);outline:1px solid #87683e;overflow:hidden}
+.combat-camera-feed:empty:after{content:"Kamera 2";position:absolute;inset:0;display:grid;place-items:center;letter-spacing:2px;color:#c5a274}
+.combat-camera-label{font-size:17px;text-align:center;margin:10px 0 16px}
+fieldset{display:grid;gap:8px;border:0;padding:0;margin:0}
+label{display:grid;grid-template-columns:1fr 1.2fr;align-items:center;font-size:14px}
+button,select{background:#251d14;border:1px solid #936f40;border-radius:6px;padding:8px 10px;color:#f8e5c4;font:inherit;cursor:pointer}
+button:hover,select:hover{border-color:#f5c074}
+:disabled{opacity:.72;cursor:default}
+form button{margin-top:14px;width:100%;font-weight:650}
+#start{background:#e5bc7b;color:#2a1709}
+.caption{margin:12px 0 2px;color:#f2d394;min-height:26px}
+progress{width:100%;height:7px;accent-color:#e2af61}
+#results{border-top:1px solid #735634;margin-top:18px}
+.scroll{overflow:auto}
+table{width:100%;border-collapse:collapse;white-space:nowrap;margin-top:10px;font-variant-numeric:tabular-nums}
+th,td{text-align:right;padding:8px;border-bottom:1px solid #51402d}
+th{font-size:13px;color:#d8b27f}
+td:first-child,th:first-child{text-align:left}
+@media(max-width:780px){
+  #combatBody{grid-template-columns:minmax(0,1fr)}
+  aside{display:grid;grid-template-columns:1fr 1.4fr;gap:10px}
+  aside p{grid-column:1/-1;margin:0}
+  header p{text-align:left}
+  label{grid-template-columns:1fr}
+}
+@media(max-width:475px){aside{grid-template-columns:1fr}.combat-camera-feed{max-width:225px;margin:auto}}

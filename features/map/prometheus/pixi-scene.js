@@ -1,5 +1,6 @@
 // Loaded on demand by the DEV board. No game state, selectors or network
 // requests for campaign data belong in the renderer.
+import {outsideBoard,setOffscreen} from './actor-frustum.js';
 import {actorTier} from './actor-quality.js';
 import {secondCoin} from './second-coin.js';
 import {secondStage} from './second-stage.js';
@@ -24,10 +25,11 @@ const pitch=80*Math.PI/180,sin=Math.sin(pitch),cos=Math.cos(pitch);
 
 // Geometry for the submitted actor poses only. A second shadow pass does
 // not create more triangles in a model. Count attachments only when shown.
-function meshTriangles(node){
+function meshTriangles(node,sample,omitted){
   if(!node.visible)return 0;
   let total=node.geometry?.originalTriangles??(node.geometry?.indices?.length||0)/3;
-  for(const child of node.children||[])total+=meshTriangles(child);
+  if(omitted?.has(node))sample.culledTriangles+=total;
+  for(const child of node.children||[])total+=meshTriangles(child,sample,omitted);
   return total;
 }
 
@@ -125,6 +127,7 @@ export function sceneModels(view,signal,profile,renderer,sharedModel){
     if(closed||signal.aborted)return [];
     // Mark retained models in place. Never allocate a second map and one
     // key/value array per actor on every frame of a stable board.
+    if(sample){sample.culledActors=0;sample.culledTriangles=0;}
     revision++;
     for(const p of items){
       const entry=actors.get(p.id);
@@ -191,11 +194,13 @@ export function sceneModels(view,signal,profile,renderer,sharedModel){
         actor.pose(ground?{...pose,ground}:pose,p.marker={},rect);
       }
       if(rect.blade&&profile.camera2&&p===items[0])followBlade(rect.cam,p,actor,rect.blade);
+      if(!profile.camera2)setOffscreen(entry.slot,node.visible&&outsideBoard(p,rect,node.position));
       p.shown=node.visible;
       p.contact=hitContact(p,actor);
       actor.pulse?.update(p);
       if(sample){
-        sample.triangles+=meshTriangles(node);
+        sample.triangles+=meshTriangles(node,sample,entry.slot.omitted);
+        if(entry.slot.omitted?.size)sample.culledActors++;
         if(node.visible)sample.drawn++;
       }
       ready.push(p);

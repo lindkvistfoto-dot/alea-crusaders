@@ -130,10 +130,12 @@ export function perspectiveLayer(map,canvas,projectGround){
     restore.push(()=>{el.style[key]=prior;});
     el.style[key]=value;
   }
-  // The embedded board's CSS already gives its SVG the board's full
-  // content box. Inset the sibling into that same box, without undoing
-  // the ground transform and forcing layout on every orbit frame.
-  const fillsBoard=parent.matches?.('.adventure-tactical-overlay #combatPage .combat-board')&&
+  // Both the embedded board and the separate GAIA battle use a full-size
+  // SVG. Inset its sibling without clearing the transform for a layout read.
+  // Leave standalone trials and potentially letterboxed boards alone.
+  const gaia=!projectGround&&map.closest?.('#combatBody')?.gaia;
+  const fillsBoard=(parent.matches?.('.adventure-tactical-overlay #combatPage .combat-board')||
+    gaia&&parent.matches?.('#combatPage #combatBody .combat-board'))&&
     map.classList.contains('combat-map-svg');
   if(fillsBoard)holder.style.inset='0';
   else{
@@ -145,7 +147,6 @@ export function perspectiveLayer(map,canvas,projectGround){
   change(map,'overflow','visible');
   change(map,'transform','none');
   holder.append(canvas);map.after(holder);
-  const gaia=!projectGround&&map.closest?.('#combatBody')?.gaia;
   const base=gaia?foundation(parent,map,gaia):null;
   let current,previousMask,previousRevision,paved=false;
   function paving(enabled){

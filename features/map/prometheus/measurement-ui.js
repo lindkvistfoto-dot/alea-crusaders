@@ -154,6 +154,9 @@ function showGroup(panel,row,free){
   }
   if(row.software)card.append(note('Mjukvarurendering upptäckt. Detta prov mäter inte ett fysiskt grafikkort.'));
   card.append(note(config.filter(Boolean).join(' · ')));
+  if(row.culledFrames)card.append(note('Utanför bild · '+row.culledFrames+' av '+row.frames+
+    ' bilder. Huvudkameran hoppade över i snitt '+number(row.totalCulledTriangles/row.frames,0)+
+    ' ogenomskinliga figurtrianglar per bild. Skuggorna behölls.'));
   card.append(el('p',result(row),'margin:.35rem 0;font-weight:600'));
   card.append(table([['Bildintervall',row.interval],['CPU-arbete',row.cpu],['GPU-tid',row.gpu]]));
   if(pixi){

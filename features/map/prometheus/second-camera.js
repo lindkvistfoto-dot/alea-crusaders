@@ -42,11 +42,17 @@ export function secondCamera(create=open,meter){
   let spoken;
   let waiting,waitingRound,waitingFight;
   let pictured,source,pressure=0,limited=false;
-  let previous,quietUntil=0,period=0;
+  let previous,quietUntil=0,period=0,lastYaw,lastPitch;
   // The feed has no border or padding. Let the browser supply its size
   // after layout instead of forcing it after each map/marker write.
-  let resize,width,height;
+  let resize,width,height,intersection,offscreen=false;
   function observe(feed){
+    if(typeof globalThis.IntersectionObserver==='function'){
+      intersection??=new IntersectionObserver(entries=>{
+        for(const entry of entries)if(entry.target===host)offscreen=entry.isIntersecting===false;
+      });
+      intersection.observe?.(feed);
+    }
     if(!globalThis.ResizeObserver)return;
     resize??=new ResizeObserver(entries=>{
       for(const entry of entries)if(entry.target===host){
@@ -56,9 +62,21 @@ export function secondCamera(create=open,meter){
     });
     resize.observe(feed);
   }
+  // Temporary clipping and zero-size layout passes must not throw away
+  // the renderer and all its decoded rigs. Detach the old picture so it
+  // can never flash on resume before a newly authorised frame is ready.
+  function sleep(){
+    if(pictured){
+      scene?.canvas.remove();
+      pictured=source=undefined;
+      meter?.secondBreak?.();
+    }
+    due=period=0;
+  }
   function clear(separate=true,keepTake=false){
     if(!keepTake){direction.reset();poses.reset();injury.reset();waiting=null;}
     resize?.disconnect();width=height=undefined;
+    intersection?.disconnect?.();offscreen=false;
     scene?.canvas.remove();
     if(host){
       const section=host.closest?.('#combatArtViewer');
@@ -76,7 +94,7 @@ export function secondCamera(create=open,meter){
     try{old?.destroy();}catch{}
   }
   function stop(){
-    clear();action=previous=undefined;quietUntil=0;
+    clear();action=previous=lastYaw=lastPitch=undefined;quietUntil=0;
     maxFailed=false;
     release();
   }
@@ -117,6 +135,8 @@ export function secondCamera(create=open,meter){
       // Only spend spare desktop MAX headroom on a moving close-up. The
       // board owns the clock and the first free submission after a stall.
       const late=recovering||now-previous>22;
+      const rotating=previous!=null&&(s.yaw!==lastYaw||s.pitch!==lastPitch);
+      lastYaw=s.yaw;lastPitch=s.pitch;
       if(late)quietUntil=now+350;
       previous=now;
       const section=s.root?.querySelector?.('#combatArtViewer');
@@ -176,6 +196,7 @@ export function secondCamera(create=open,meter){
         const names=subjects.map(p=>s.actors.find(a=>a.id===p.id)?.name_snapshot||'Kombatant');
         caption=names.join(' · ');
       }
+      if(offscreen||feed.hidden||width===0||height===0)return sleep();
       const shot=direction.read(s,subjects,intent,cue,now,!!inspect||reduced);
       const wound=injury.frame(s,subjects,cue,now,tail,skipHit);
       waiting=shot?.wait?intent:null;
@@ -200,10 +221,20 @@ export function secondCamera(create=open,meter){
       due=(!contact&&!late&&interval===period&&now-due<interval?due:now)+interval;
       period=interval;
       const w=width??feed.clientWidth,h=height??feed.clientHeight;
-      if(!w||!h){stop();return;}
+      if(!w||!h)return sleep();
       if(!pending)start('webgpu');
       if(!scene)return;
-      if(scene.canDraw&&!scene.canDraw()){pressure++;quietUntil=now+250;meter?.secondBusy?.();return;}
+      // The held spell keeps pulsing, but it does not need a second
+      // queued picture while the player turns the map. Yield only if the
+      // prior WebGPU submission is still running. Neither wind-up, release
+      // nor any other action inherits a lower rate or a recovery timer.
+      const hold=rotating&&pictured&&scene.name==='WebGPU'&&!cue&&!inspect&&!shot&&!wound&&
+        subjects.length===1&&subjects[0].model==='lyra'&&subjects[0].data?.preparation?.age>=1.5&&
+        !subjects[0].cue&&!subjects[0].moving&&!subjects[0].travel;
+      if(scene.canDraw&&!scene.canDraw(undefined,hold?1:2)){
+        if(hold&&scene.canDraw()){meter?.secondYield?.();return;}
+        pressure++;quietUntil=now+250;meter?.secondBusy?.();return;
+      }
       const sample=meter?.secondSample?.(now,motion,rate);
       // The secondary renderer writes contact/marker data only to its copies.
       const actors=subjects.map(p=>({...p}));
@@ -250,7 +281,7 @@ export function secondCamera(create=open,meter){
         if(profile===max&&!pictured)section.cameraLoading?.(true);
         return;
       }
-      if(!warmed&&scene.warmAstrid&&items.some(p=>p.model==='astrid'&&p.shown&&permitted(p,s))){
+      if(!warmed&&!rotating&&!recovering&&scene.warmAstrid&&items.some(p=>p.model==='astrid'&&p.shown&&permitted(p,s))){
         warmed=true;
         scene.warmAstrid();
       }

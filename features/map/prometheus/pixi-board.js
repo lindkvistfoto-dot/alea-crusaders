@@ -562,6 +562,13 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
     }
     return true;
   }
+  // A queued frame samples yaw and pitch from view() and rechecks the
+  // current cast, permissions and GPU queue. A drag changes no game state.
+  function cameraChanged(){
+    if(!profile||failed||paused||!scene||request==null||document.hidden)return false;
+    due=0;
+    return true;
+  }
   function has(a,b){
     return !!scene&&loaded.get(a.id)==='astrid'&&loaded.get(b.id)===(grave(b)?'grave':'guard');
   }
@@ -621,6 +628,6 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
     cue={...next,kit:'solo-grave',id:'scene-'+(++number),start:performance.now(),t:0};
     return true;
   }
-  return {stop,hide,sync,travel,attack,fall,emerge,has,configure,get active(){return !!profile&&!failed;},get failed(){return failed;},
+  return {stop,hide,sync,cameraChanged,travel,attack,fall,emerge,has,configure,get active(){return !!profile&&!failed;},get failed(){return failed;},
     stats:()=>profile?{backend:scene?.name,actors:layer.count(),width,frames,fps:profile.fps,failed}:null};
 }

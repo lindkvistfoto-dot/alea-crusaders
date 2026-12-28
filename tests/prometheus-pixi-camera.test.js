@@ -1,5 +1,5 @@
 import {expect,it} from 'vitest';
-import {framing,groundMatrix,project,screenPoint,unproject,cameraMode} from '../features/map/prometheus/pixi-camera.js';
+import {perspectiveLayer,framing,groundMatrix,project,screenPoint,unproject,cameraMode} from '../features/map/prometheus/pixi-camera.js';
 import {presets} from '../features/map/prometheus/quality.js';
 
 const map={viewBox:{baseVal:{x:105,y:170,width:1200,height:825}},clientWidth:932,clientHeight:643};
@@ -67,4 +67,23 @@ it('preserves the zoom anchor across the perspective distance limit',()=>{
   const check=framing(shifted,items,film,'fight','a').cam;
   expect(screenPoint(check,bounds,230,167).x).toBeCloseTo(former.x,6);
   expect(screenPoint(check,bounds,230,167).y).toBeCloseTo(former.y,6);
+});
+
+it('insets the separate GAIA scene without measuring a transformed SVG on each turn',()=>{
+  let reads=0;
+  function bounds(){reads++;return {left:0,top:0};}
+  const parent={matches:selector=>selector==='#combatPage #combatBody .combat-board',getBoundingClientRect:bounds};
+  const svg={...map,parentElement:parent,style:{},classList:{contains:c=>c==='combat-map-svg'},
+    closest:()=>({gaia:{}}),getBoundingClientRect:bounds,querySelector(){},after(){},
+    ownerDocument:{createElement:()=>({style:{},dataset:{},append(){},remove(){},querySelector(){},setAttribute(){}})}};
+  const layer=perspectiveLayer(svg,{});
+  expect(layer.holder.style.inset).toBe('0');
+  const first=framing(svg,items,film,'fight',null,null,0,{pitch:20}).cam;
+  layer.place(first);
+  const initial=svg.style.transform;
+  layer.place(framing(svg,items,film,'fight',null,null,1,{pitch:20}).cam);
+  expect(svg.style.transform).not.toBe(initial);
+  expect(reads).toBe(0);
+  layer.remove();
+  expect(svg.prometheusProjection).toBeUndefined();
 });

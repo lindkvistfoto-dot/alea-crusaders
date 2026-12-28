@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="sv">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Bystrid · Kameraprov | ALEA Crusaders DEV</title>
+  <link rel="stylesheet" href="./board.css">
+</head>
+<body>
+  <main>
+    <header>
+      <div><small>ALEA CRUSADERS &nbsp; / &nbsp; DEV &nbsp; / &nbsp; PROMETHEUS</small><h1>Bystrid i Skelettbyn</h1></div>
+      <p>Åtta figurer · GAIA · Eld<br>Samma rotation med och utan Kamera 2</p>
+    </header>
+    <section id="combatPage">
+      <div id="combatBody">
+        <div class="left">
+          <div class="combat-board"><svg class="combat-map-svg" role="img" aria-label="Stridskarta med åtta figurer"></svg></div>
+          <div class="caption"><span role="status" id="status">Redo för kameraprov</span><output id="angle"></output></div>
+          <progress value="0" max="2" aria-label="Avklarad del av provet"></progress>
+        </div>
+        <aside>
+          <section id="combatArtViewer" data-view="gallery" data-battle-id="trial">
+            <div class="combat-camera-feed"></div>
+            <div class="combat-camera-label">Kamera 2 · Lyra Gråväv</div>
+          </section>
+          <form id="config">
+            <fieldset>
+              <label>Huvudkarta<select id="quality"><option value="max3d">Astrid MAX</option><option value="film3d">Film</option><option value="real3d">Realism</option></select></label>
+              <label>Kamera 2<select id="lens"><option value="real3d">Realism</option><option value="max3d">MAX</option></select></label>
+              <label>Lutning<select id="pitch"><option>20°</option><option>43°</option><option>80°</option></select></label>
+              <label>Zoom<select id="zoom"><option value="4.66">466 %</option><option value="2">200 %</option><option value="1">100 %</option></select></label>
+              <label>Tid per varv<select id="length"><option value="15">15 sekunder</option><option value="30">30 sekunder</option><option value="60">60 sekunder</option></select></label>
+            </fieldset>
+            <button type="submit" id="start">Starta båda varven</button><button type="button" id="stop" hidden>Avbryt provet</button>
+          </form>
+          <p>Lyra förbereder Eld medan kameran roterar. Guldramen visar vilket område kameran zoomar in på. Provet använder stridsvyns grafikmotor och sparar inga kampanjdata.</p>
+          <p>Låt fliken vara synlig. Inläsning och uppvärmning ingår inte i mätningen.</p>
+        </aside>
+      </div>
+    </section>
+    <section id="results" hidden>
+      <div class="caption"><h2>Huvudkartans bildflyt</h2><button id="save" type="button">Spara JSON</button></div>
+      <div class="scroll"><table>
+        <thead><tr><th>Kamera 2</th><th>Bilder/s</th><th>P95</th><th>GPU, median</th><th>Över 50 ms</th><th>Full grafikkö¹</th><th>Kamera 2, bilder/s</th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+      <div id="details"></div>
+      <p>¹ Antal ritförsök där huvudkartans grafikkö var upptagen. Ett streck betyder att mätvärdet saknas.</p>
+      <p>Målet är 60 bilder/s. Testgränserna från Labb 05 är minst 57 bilder/s, P95 högst 18,5 ms och högst 1 % av intervallen över 50 ms.</p>
+    </section>
+  </main>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

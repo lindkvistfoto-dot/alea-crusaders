@@ -16,6 +16,39 @@ const dimension=(value,r,fallback)=>value>0&&Number.isFinite(value/r)?value/r:fa
 const valid=p=>Array.isArray(p)&&Number.isFinite(p[0])&&Number.isFinite(p[1]);
 const dispose=node=>node.destroy({children:true,geometry:true,material:true});
 
+// A village section fills a pointy hex, including its ivy and broken beams.
+// Measure separation between the ray segment and that footprint on the
+// three hex normals and the segment normal. Heights are in hex radii.
+const apothem=Math.sqrt(3)/2;
+function gap(a,b){
+  return Math.max(Math.min(a,b),-Math.max(a,b))-apothem;
+}
+function ruinScale(piece,actors){
+  const {x,z,height}=piece;
+  const low=Math.min(1,.12/height),inner=.28,outer=.78;
+  let clearance=outer;
+  for(const a of actors){
+    const rise=Math.min(height-a.lift,a.reach);
+    if(rise<=0)continue;
+    const u=a.x-x,v=a.z-z,dx=rise*a.vx,dz=rise*a.vz;
+    const endX=u+dx,endZ=v+dz;
+    let distance=Math.max(gap(u,endX),
+      gap(u*.5+v*apothem,endX*.5+endZ*apothem),
+      gap(u*.5-v*apothem,endX*.5-endZ*apothem));
+    if(distance>=clearance)continue;
+    const length=Math.hypot(dx,dz);
+    if(length>1e-8){
+      const support=Math.max(Math.abs(dx),Math.abs(dx)*.5+Math.abs(dz)*apothem);
+      distance=Math.max(distance,(Math.abs(u*dz-v*dx)-support)/length);
+    }
+    clearance=Math.min(clearance,distance);
+    if(clearance<=inner)return low;
+  }
+  if(clearance>=outer)return 1;
+  const t=(clearance-inner)/(outer-inner);
+  return low+(1-low)*t*t*(3-2*t);
+}
+
 // The actor-to-camera segment ends above a wall once it has risen past the
 // coping. In a perspective duel each character sees a different ray. Test in
 // local wall coordinates so turning to look down a corridor works as well.
@@ -184,7 +217,8 @@ export function roomGeometry(view,profile=false,model){
         node.rotation.y=-angle;
         group??=view.root.addChild(new Container3D());
         if(base)group.addChildAt(node,0);else group.addChild(node);
-        part={node,x,z,cos:Math.cos(angle),sin:Math.sin(angle),halfX:w/2,halfZ:d/2,height:h,reach:Math.hypot(w/2,d/2)+.08};
+        part={node,x,z,ruin:!base&&kind.startsWith('village-'),
+          cos:Math.cos(angle),sin:Math.sin(angle),halfX:w/2,halfZ:d/2,height:h,reach:Math.hypot(w/2,d/2)+.08};
       }
       part.node.position.y=y;
       keep.set(key,part);
@@ -214,7 +248,7 @@ export function roomGeometry(view,profile=false,model){
     }
     if(!disableFooting)return surface;
   }
-  function update(rect,items=[]){
+  function update(rect,items=[],now=performance.now()){
     if(closed)return;
     rect.roomBounds=undefined;
     const {r,cx,cy,cam}=rect;
@@ -226,27 +260,42 @@ export function roomGeometry(view,profile=false,model){
     }
     const lens=[cx,cy,cam.cw,cam.ch,cam.ortho,cam.tx,cam.tz,cam.c,cam.s,cam.D,cam.mid,cam.k,cam.F];
     const actors=eyeRays(rect,items);
-    if(previous&&lens.every((v,i)=>previous.lens[i]===v)&&actors.length===previous.actors.length&&
-       actors.every((a,i)=>{
-         const b=previous.actors[i];
-         return a.x===b.x&&a.z===b.z&&a.lift===b.lift;
-       })){
+    const sameActors=previous&&actors.length===previous.actors.length&&actors.every((a,i)=>{
+      const b=previous.actors[i];
+      return a.x===b.x&&a.z===b.z&&a.lift===b.lift;
+    });
+    if(sameActors&&!previous.settling&&lens.every((v,i)=>previous.lens[i]===v)){
+      previous.at=now;
       rect.roomBounds=previous.bounds;
       return;
     }
+    // Limit rapid sweeps on the tactical camera only. New rooms, altered
+    // actor positions and close-ups must get their own cut on the first frame.
+    const ease=sameActors&&actors.length&&!cam.near&&!previous.near&&!reduced?.matches&&
+      now>=previous.at&&now-previous.at<250;
+    const dt=ease?Math.min(now-previous.at,32):0;
+    let settling=false;
     group.position.set(-cx/r,0,-cy/r);
     let left=Infinity,top=Infinity,right=-Infinity,bottom=-Infinity,high=0;
     for(const part of pieces.values()){
       const {x,z,node,reach}=part;
+      const wasVisible=node.visible;
       node.visible=inView(part,cam,x-cx/r,z-cy/r,reach);
       if(!node.visible)continue;
-      node.scale.y=obscures(part,actors)?Math.min(1,.12/part.height):1;
+      if(part.ruin){
+        const target=ruinScale(part,actors),current=node.scale.y;
+        // Clear the sight line quickly. Restore a bay more slowly so a
+        // small reversal at the edge cannot bounce it back to full height.
+        const scale=ease&&wasVisible?Math.max(current-dt/105,Math.min(current+dt/220,target)):target;
+        node.scale.y=scale;
+        if(scale!==target)settling=true;
+      }else node.scale.y=obscures(part,actors)?Math.min(1,.12/part.height):1;
       left=Math.min(left,x-reach);top=Math.min(top,z-reach);
       right=Math.max(right,x+reach);bottom=Math.max(bottom,z+reach);
       high=Math.max(high,node.position.y+part.height*node.scale.y);
     }
     if(high)rect.roomBounds={left,top,right,bottom,high};
-    previous={lens,actors,bounds:rect.roomBounds};
+    previous={lens,actors,bounds:rect.roomBounds,settling,at:now,near:cam.near};
   }
   function destroy(){
     if(closed)return;

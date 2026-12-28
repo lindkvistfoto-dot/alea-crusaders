@@ -59,6 +59,14 @@ function presentationLog(){
     Object.assign(row,{width,height,actors});
     if(sample.camera)Object.assign(row,{camera:sample.camera,software:sample.software,
       triangles:sample.triangles,drawn:sample.drawn});
+    // The total cast still includes all shadow casters. Count only the
+    // opaque triangles omitted by the main lens, never infer GPU time.
+    if(sample.culledActors>0&&sample.culledTriangles>0){
+      row.culledFrames=(row.culledFrames||0)+1;
+      row.peakCulledActors=Math.max(row.peakCulledActors||0,sample.culledActors);
+      row.peakCulledTriangles=Math.max(row.peakCulledTriangles||0,sample.culledTriangles);
+      row.totalCulledTriangles=(row.totalCulledTriangles||0)+sample.culledTriangles;
+    }
     const same=last?.row===row&&last.id===id;
     const dt=same?now-last.now:0;
     const warm=now-origins.get(backend)>=WARMUP;

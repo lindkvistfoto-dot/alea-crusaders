@@ -93,10 +93,25 @@ export function figureSettings(toolbar,apply,getEngine){
   function enabled(){
     return (restore||fit)&&!unavailable&&!camera.hidden&&['map','fight','low'].includes(camera.value);
   }
+  let orbitWindow;
   function spin(degrees){
     if(!enabled())return;
     angle=((degrees%360)+360)%360;
-    updateOrbit();getEngine?.()?.redraw?.();
+    const engine=getEngine?.();
+    if(!engine?.cameraChanged?.()){
+      updateOrbit();engine?.redraw?.();
+      return;
+    }
+    // The toolbar may move between the adventure and the battle iframe.
+    // Keep input exact, then publish the final angle once in its own window.
+    const win=group.ownerDocument?.defaultView??window;
+    if(orbitWindow===win)return;
+    orbitWindow=win;
+    win.requestAnimationFrame(()=>{
+      if(orbitWindow!==win)return;
+      orbitWindow=undefined;
+      updateOrbit();
+    });
   }
   function button(text,title,step){
     const b=document.createElement('button');
@@ -230,7 +245,12 @@ export function figureSettings(toolbar,apply,getEngine){
   updateTest();
   test.title='Öppna ett isolerat 3D-prov i en ny flik';
   test.target='_blank';test.rel='noopener noreferrer';
-  group.append(test);
+  const battle=document.createElement('a');
+  battle.className='btn';battle.textContent='Testa Bystrid';
+  battle.href='/dev-tests/bystrid-rotation/index.html';
+  battle.title='Jämför samma rotation med och utan Kamera 2 i en ny flik';
+  battle.target='_blank';battle.rel='noopener noreferrer';
+  group.append(test,battle);
   const help=document.createElement('button');
   help.type='button';help.className='btn';help.textContent='Styrning';
   const hints=document.createElement('span');

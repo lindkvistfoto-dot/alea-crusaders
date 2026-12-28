@@ -620,3 +620,26 @@ it('renders only the chosen public Luftväg on the preparing token, and relinqui
   expect(clock.begin).not.toHaveBeenCalled();
   board.stop();
 });
+
+it('uses the queued frame for orbit input and still checks visibility before painting',async()=>{
+  const {s,board,frame,scene}=fixture();
+  s.room=vi.fn();
+  expect(board.cameraChanged()).toBe(false);
+  board.sync(s);
+  expect(board.cameraChanged()).toBe(false);
+  await flush();
+  frame();
+  s.room.mockClear();
+  scene.draw.mockClear();
+  for(let i=0;i<4;i++)expect(board.cameraChanged()).toBe(true);
+  expect(s.room).not.toHaveBeenCalled();
+  frame(2);
+  expect(s.room).toHaveBeenCalledTimes(1);
+  expect(scene.draw).toHaveBeenCalledTimes(1);
+  expect(board.cameraChanged()).toBe(true);
+  s.enabled=false;
+  frame(4);
+  expect(scene.draw).toHaveBeenCalledTimes(1);
+  expect(board.cameraChanged()).toBe(false);
+  board.stop();
+});

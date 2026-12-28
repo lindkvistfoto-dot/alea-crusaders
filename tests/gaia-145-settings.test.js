@@ -105,3 +105,25 @@ it('redraws a running scene only when an override actually changes',()=>{
   expect(redraw).toHaveBeenCalledTimes(2);
   expect(apply).not.toHaveBeenCalled();
 });
+
+it('samples all drag deltas immediately and updates controls once per queued battle frame',()=>{
+  const storage={getItem:k=>k===figureKey?'max3d':null};
+  const engine={cameraChanged:vi.fn(()=>true),redraw:vi.fn()};
+  const {menu,control}=toolbar(storage,()=>engine);
+  window.requestAnimationFrame=vi.fn();
+  menu.present(()=>{});
+  menu.restoreCamera({camera:'fight',yaw:0,pitch:20});
+  engine.redraw.mockClear();
+  const reset=control('prometheusRotation').children[1];
+  for(let i=0;i<4;i++)menu.orbit(15,1);
+  expect(menu.yaw).toBeCloseTo(Math.PI/3);
+  expect(menu.pitch).toBe(24);
+  expect(engine.redraw).not.toHaveBeenCalled();
+  expect(window.requestAnimationFrame).toHaveBeenCalledTimes(1);
+  window.requestAnimationFrame.mock.calls[0][0]();
+  expect(reset.textContent).toBe('60°');
+  engine.cameraChanged.mockReturnValue(false);
+  menu.north();
+  expect(engine.redraw).toHaveBeenCalledTimes(1);
+  expect(reset.textContent).toBe('0°');
+});
