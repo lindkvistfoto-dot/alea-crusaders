@@ -296,6 +296,7 @@ export function secondCamera(create=open,meter){
       source=room;
       if(sample){
         sample.cameraMax=profile===max;
+        if(scene.paired)sample.paired=true;
         sample.backend=scene.name;
         meter.secondFrame(sample,rect.w,rect.h);
         meter.stage('camera2',sample.start);

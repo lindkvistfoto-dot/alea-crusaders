@@ -57,3 +57,19 @@ it('keeps independent lifetimes when the queue is separate',async()=>{
   scene.destroy();
   expect(devices[0].destroy).toHaveBeenCalledOnce();
 });
+
+it('shares the desktop queue only with the Realism lens and keeps MAX independent',async()=>{
+  const {devices,board,lens}=setup();
+  const scene=await createScene({...board,pairGPU:'realism'});
+  const close=await scene.openCamera(lens);
+  expect(close.paired).toBe(true);
+  close.destroy();
+  const max=await scene.openCamera({...lens,profile:{...board.profile,camera2:true}});
+  expect(max.paired).toBe(false);
+  max.destroy();
+  expect(devices).toHaveLength(2);
+  expect(devices[0].destroy).not.toHaveBeenCalled();
+  expect(devices[1].destroy).toHaveBeenCalledOnce();
+  scene.destroy();
+  expect(devices[0].destroy).toHaveBeenCalledOnce();
+});

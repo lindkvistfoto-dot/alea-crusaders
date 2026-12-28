@@ -247,10 +247,11 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false,
   function openCamera(options){
     if(closed||signal.aborted)throw new DOMException('Board closed','AbortError');
     const match=!!options.profile.astridMax===!!profile.astridMax;
-    // In a paired trial only the owner handles loss and destroys the
-    // device. Both renderers still own their render targets and rigs.
+    // Only the owner handles device loss and destroys the shared device.
+    // Keep MAX-on-MAX independent unless explicitly paired by the lab.
+    const pair=pairGPU===true||pairGPU==='realism'&&!options.profile.astridMax;
     return createScene({...options,sharedModel:match?sharedModel:undefined,
-      borrowedGPU:pairGPU&&options.backend==='webgpu'?app.renderer.gpu:undefined});
+      borrowedGPU:pair&&options.backend==='webgpu'?app.renderer.gpu:undefined});
   }
   let cast,gpu,timer,structure,gate,guard,seal,closed=false;
   function destroy(){
@@ -295,6 +296,7 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false,
     const backdrop=profile.camera2&&secondStage(app.stage);
     if(profile.camera2)seal=secondCoin(view);
     const software=softwareDevice(renderer);
+    if(software||!device)pairGPU=false;
     timer=gpuTimer(renderer);
     const light=film(view,profile);
     cast=battleModels(view,signal,profile,renderer,sharedModel);

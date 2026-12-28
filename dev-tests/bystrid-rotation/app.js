@@ -84,7 +84,7 @@ async function finishPass(run){
   const report=await run.engine.measurement.finish();
   if(active!==run)return;
   const result={dual:run.dual,max:run.max,quality:run.quality,zoom:run.zoom,pitch:run.s.pitch,
-    duration:run.duration,dpr:run.dpr,report,paired:run.paired,baseline:run.baseline,
+    duration:run.duration,dpr:run.dpr,report,queue:run.queue,paired:report.camera2?.profiles.some(p=>p.paired),baseline:run.baseline,
     pulses:run.pulses*1000/(run.last-run.began)};
   results.push(result);
   describe(result);
@@ -166,15 +166,10 @@ form.addEventListener('submit',event=>{
   root.scrollIntoView({block:'start',behavior:'instant'});
   const run=active={s,quality,max,dual:false,dpr:devicePixelRatio,width:map.clientWidth,height:map.clientHeight,
     zoom:Number($('zoom').value),duration:1000*Number($('length').value)};
-  if($('queue').value==='shared')s.acquireRoom=async options=>{
+  run.queue=$('queue').value;
+  if(run.queue!=='auto')s.acquireRoom=async options=>{
     const {createScene}=await import('../../features/map/prometheus/pixi-scene.js');
-    const scene=await createScene({...options,pairGPU:true});
-    const open=scene.openCamera;
-    return {...scene,openCamera:async setup=>{
-      const lens=await open(setup);
-      run.paired=lens.paired;
-      return lens;
-    }};
+    return createScene({...options,pairGPU:run.queue==='shared'});
   };
   run.engine=prometheus({mode:quality,view:()=>active===run?s:null,kitsFor:()=>()=>'right-dual',
     onFallback:reason=>{

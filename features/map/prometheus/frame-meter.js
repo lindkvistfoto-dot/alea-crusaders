@@ -126,6 +126,7 @@ function secondary(){
       profiles.set(key,row);
     }
     row.frames++;
+    if(sample.paired)row.paired=true;
     if(Number.isSafeInteger(sample.triangles)&&sample.triangles>(row.peakTriangles??-1)){
       row.peakTriangles=sample.triangles;
       row.drawnAtPeak=Number.isSafeInteger(sample.drawn)&&sample.drawn>=0?sample.drawn:null;

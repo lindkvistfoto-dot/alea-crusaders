@@ -400,7 +400,13 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
       else if(available(state))fail();
     };
     retry=lost;
-    (s.acquireRoom||createScene)({profile,backend,signal:operation.signal,lost}).then(next=>{
+    // On the separate desktop GAIA board, submit the Realism close-up
+    // behind its matching MAX frame on the same queue. Other boards and
+    // borrowed exploration sessions keep their own device lifetimes.
+    const options={profile,backend,signal:operation.signal,lost};
+    if(!s.acquireRoom&&s.root?.gaia&&profile.astridMax&&backend==='webgpu'&&
+        !globalThis.matchMedia?.('(pointer: coarse)')?.matches)options.pairGPU='realism';
+    (s.acquireRoom||createScene)(options).then(next=>{
       if(operation!==pending){next.destroy();return;}
       scene=next;meter.sceneEvent?.('start');
       if(!paused)schedule();
