@@ -1,4 +1,5 @@
-import {presets} from '../../features/map/prometheus/quality.js';
+import {boardProfile} from '../../features/map/prometheus/quality.js';
+import {pairedClock} from '../../features/map/prometheus/paired-clock.js';
 import {framing} from '../../features/map/prometheus/pixi-camera.js';
 import {frameMeter} from '../../features/map/prometheus/frame-meter.js';
 import {queuePressure} from '../../features/map/prometheus/pixi-timing.js';
@@ -25,7 +26,7 @@ export function idle(model,now){
 // Use the production renderers and close-up scheduler. No board, SVG
 // projection, tactical markers, room or campaign is submitted to Pixi.
 export function singleModel(run,map,fail){
-  const {s,pass:{quality,model}}=run,profile=presets[quality].pixi;
+  const {s,pass:{quality,model}}=run,profile=boardProfile(quality);
   const measurement=frameMeter(),gate=queuePressure(measurement);
   const op=new AbortController(),stats={actors:0,frames:0,backend:'WebGPU'};
   const viewport={clientWidth:run.width,clientHeight:run.height,
@@ -37,10 +38,11 @@ export function singleModel(run,map,fail){
   const lost=()=>{if(!op.signal.aborted)fail();};
   const close=secondCamera(async options=>{
     if(options.backend!=='webgpu')throw Error('WebGPU');
-    if(scene?.openCamera&&(scene.pairGPU||!!profile.astridMax===!!options.profile.astridMax))return scene.openCamera(options);
+    if(scene?.openCamera)return scene.openCamera(options);
     const {createScene}=await import('../../features/map/prometheus/pixi-scene.js');
     return createScene(options);
   },measurement);
+  const pair=pairedClock(close,measurement);
   s.acquireRoom({profile,backend:'webgpu',signal:op.signal,lost}).then(value=>{
     if(op.signal.aborted)return value.destroy();
     scene=value;
@@ -52,6 +54,7 @@ export function singleModel(run,map,fail){
     if(!scene)return;
     measurement.scenePulse(now);
     if(!gate.ready(scene,now)){recovering=true;return;}
+    if(!recovering&&!pair.ready(s,now))return;
     const sample=measurement.sceneSample('action',undefined,now,60);
     const items=[idle(model,now)];
     const rect=framing(viewport,items,profile,'fight',model,undefined,s.yaw,{pitch:s.pitch,limit:scene.limit});
@@ -63,7 +66,7 @@ export function singleModel(run,map,fail){
     stats.actors=ready.length;
     stats.frames++;
     measurement.sceneFrame(sample,scene.name,rect.w,rect.h,ready.length);
-    close.update(s,ready,null,now,recovering,!scene.software,undefined,!!profile.astridMax);
+    close.update(s,ready,null,now,recovering,!scene.software,undefined,profile.fps>=60);
     recovering=false;
   }
   return {measurement,render,stats:()=>({scene:stats}),stop(){

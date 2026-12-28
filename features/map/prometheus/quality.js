@@ -20,6 +20,13 @@ export const presets=Object.freeze({
 });
 export const validMode=value=>Object.hasOwn(presets,value)?value:'auto';
 
+// Keep the full reference preset intact for portraits, the lab and camera 2.
+// The same board key lets exploration and combat hand off a warm renderer.
+const optimizedMax=Object.freeze({...presets.max3d.pixi,board151:true});
+export function boardProfile(mode){
+  return mode==='max3d'?optimizedMax:presets[validMode(mode)].pixi;
+}
+
 export function adaptiveQuality(preference){
   const mode=validMode(preference),{max,fps,idle}=presets[mode];
   let level=Math.min(max,1),hot=0,cool=0,steps=0,measured=0,total=0;

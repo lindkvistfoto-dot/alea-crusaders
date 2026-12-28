@@ -8,7 +8,8 @@ import {combatRoute} from './combat-route.js';
 import {filmGround} from './pixi-environment.js';
 import {astrid,heroine,foe,grave,guard,cells,weak,shortSword,resolvedPair} from './events.js';
 import {sessionKey,modelOf} from './magic-events.js';
-import {presets,validMode} from './quality.js';
+import {boardProfile} from './quality.js';
+import {pairedClock} from './paired-clock.js';
 import {guardTakes} from './guard-take.js';
 import {SPEED} from './life.js';
 import {END,IMPACT} from './coin.js';
@@ -302,15 +303,16 @@ function projection(magic,meter){
 }
 
 export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&loadout(actor,target),magic,clock,meter,onFallback,resume,land,effects,createScene=loadScene}){
-  let profile=presets[validMode(mode)].pixi;
+  let profile=boardProfile(mode);
   const layer=projection(magic,meter),orient=stageFacing(),transition=cameraTransition();
   let retry,paused=false,pending,scene,scope,request,timer,failed=false,cue,number=0,frames=0;
   let due=0,width=0,measuredMap;
   const pressure=queuePressure(meter),guards=guardTakes(),prepareAir=airPreparation();
   // Share decoded meshes for matching tiers. A temporary MAX close-up
   // on a lighter board must release its heavier meshes when it closes.
-  const closeup=secondCamera(options=>(scene?.pairGPU||!!options.profile.astridMax===!!profile?.astridMax)&&scene?.openCamera?
+  const closeup=secondCamera(options=>scene?.openCamera?
     scene.openCamera(options):loadScene(options),meter),tactical=tacticalLens();
+  const pair=pairedClock(closeup,meter);
   let recovering=false;
   function mark(key,start){
     if(start===undefined||!meter.stage)return;
@@ -364,7 +366,7 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
     return true;
   }
   function hide(){
-    closeup.stop();tactical.reset();recovering=false;
+    closeup.stop();pair.reset();tactical.reset();recovering=false;
     paused=true;transition.reset();cancel();cue=null;due=0;pressure.reset();layer.clear();
   }
   function stop(){
@@ -377,7 +379,7 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
     try{old?.destroy();}catch{}
   }
   function configure(mode){
-    stop();profile=presets[validMode(mode)].pixi;failed=false;
+    stop();profile=boardProfile(mode);failed=false;
   }
   function fail(){
     meter.sceneEvent?.('fallback');
@@ -468,6 +470,11 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
         mark('cast',sample?.start);
         return schedule();
       }
+      if(!cue&&!recovering&&!items.some(p=>p.cue||p.moving||p.travel)&&!pair.ready(s,now)){
+        closeup.recheck(s,items,room);
+        mark('cast',sample?.start);
+        return schedule();
+      }
       orient(items,stageState,cue,now);
       prepareAir(stageState,items,now,cue);
       const guardTake=guards.frame(s,items,now,!!cue);
@@ -527,7 +534,7 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
         meter.sceneFrame?.(sample,scene.name,width,rect.h,ready.length);
       }
       closeup.update(s,ready,cue||guardTake,now,recovering,
-        scene.name==='WebGPU'&&!scene.software,room,!!profile.astridMax);
+        scene.name==='WebGPU'&&!scene.software,room,profile.fps>=60);
       recovering=false;
       const interval=profile.shadows==='ultra'?0:1000/profile.fps;
       due=interval&&due&&now-due<interval?due+interval:now+interval;

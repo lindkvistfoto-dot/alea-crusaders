@@ -36,16 +36,18 @@ export function figureSettings(toolbar,apply,getEngine){
   retry.textContent='Prova 3D igen';
   retry.addEventListener('click',()=>{explicit=true;apply(mode);});
   select.id='prometheusQuality';
-  select.title='Realism och Film visar Lyra 131 i 3D med skuggor. Välj Astrid MAX för att visa Lyra 131 i MAX på kartan. Det kräver mer grafikminne. Kamera 2 har ett eget MAX-val. Auto anpassar detalj och bildtakt. Sparläge pausar vilorörelser. 2D visar kartans vanliga figurer.';
+  select.title='Realism och Film visar Lyra 131 i 3D. MAX på spelplanen anpassar hår, kläder och skuggor för översikten. Kamera 2 har ett eget MAX-val med full detalj. Auto anpassar detalj och bildtakt. Sparläge pausar vilorörelser. 2D visar kartans vanliga figurer.';
   setHexLevel(document.documentElement,presets[mode].max);
-  for(const [id,p] of Object.entries(presets))select.add(new Option(p.label,id));
+  for(const [id,p] of Object.entries(presets))select.add(new Option(id==='max3d'?'3D · MAX optimerad':p.label,id));
   select.value=mode;
   label.append('Figurer ',select);
   let savedScenery;
   try{savedScenery=JSON.parse(window.localStorage.getItem(sceneryKey));}catch{}
+  // Only an explicit saved "auto" links a scenery choice to figure detail.
+  const savedTier=value=>value==='auto'?'auto':validSceneryTier(value)==='auto'?'3d':value;
   let scenery=Object.freeze({
-    terrain:validSceneryTier(savedScenery?.terrain),
-    objects:validSceneryTier(savedScenery?.objects)
+    terrain:savedTier(savedScenery?.terrain),
+    objects:savedTier(savedScenery?.objects)
   });
   const detail=document.createElement('span');
   detail.className='prometheus-scenery';
@@ -55,8 +57,8 @@ export function figureSettings(toolbar,apply,getEngine){
   ]){
     const row=document.createElement('label'),choice=document.createElement('select');
     choice.id=id;
-    choice.title=subject+'. Följ figurer anpassar nivån i varje vy. Ett eget val gäller både kartan och Kamera 2.';
-    for(const [value,title] of [['auto','Följ figurer'],['base','Bas'],['3d','3D'],['max','MAX']])
+    choice.title=subject+'. Förvalet är 3D i båda vyerna. Välj Följ figurer för att koppla nivån till figurerna i varje vy.';
+    for(const [value,title] of [['base','Bas'],['3d','3D'],['max','MAX'],['auto','Följ figurer']])
       choice.add(new Option(title,value));
     choice.value=scenery[field];
     choice.addEventListener('change',()=>{

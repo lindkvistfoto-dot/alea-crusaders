@@ -63,18 +63,78 @@ it('keeps every healthy spell frame during orbit and postpones unrelated MAX pre
   camera.stop();
 });
 
-it('leaves a queued hold alone while rotating and resumes as soon as the device is free',async()=>{
-  const {frame,scene,meter,done,camera}=setup();
+it.each([
+  ['MAX',true,true,'WebGPU',false,true,60],
+  ['3D',false,true,'WebGPU',false,true,60],
+  ['BAS board',true,false,'WebGPU',false,true,30],
+  ['software',true,true,'WebGPU',true,true,30],
+  ['WebGL',true,true,'WebGL2',false,true,30],
+  ['reduced',true,true,'WebGPU',false,false,30]
+])('respects %s hardware and motion limits without an independent timer',async(_,max,map60,backend,software,motion,fps)=>{
+  const {scene,state,camera}=setup();
+  scene.name=backend;
+  scene.software=software;
+  state.motion=motion;
+  state.root.querySelector('#combatArtViewer').dataset.cameraMax=String(max);
+  for(let i=0;i<=120;i++){
+    camera.update(state,state.actors,null,i*1000/60,false,true,undefined,map60);
+    await Promise.resolve();
+  }
+  expect(scene.draw).toHaveBeenCalledTimes(2*fps);
+  scene.canDraw.mockReturnValue(false);
+  expect(camera.canPair(state,2034)).toBe(fps!==60);
+  camera.stop();
+});
+
+it('allows a held spell the second slot and only pauses while both slots are busy',async()=>{
+  const {frame,scene,meter,done,camera,state}=setup();
   const task=Promise.withResolvers();
-  done.mockReturnValueOnce(task.promise);
+  done.mockReturnValueOnce(task.promise).mockReturnValueOnce(task.promise);
   frame(0);await Promise.resolve();
-  frame(1);frame(2);
-  expect(scene.draw).toHaveBeenCalledOnce();
-  expect(meter.secondYield).toHaveBeenCalledOnce();
-  expect(meter.secondBusy).not.toHaveBeenCalled();
+  frame(1);
+  expect(camera.canPair(state,1000/30)).toBe(true);
+  frame(2);
+  expect(camera.canPair(state,40)).toBe(true);
+  expect(camera.canPair(state,50)).toBe(false);
+  frame(3);
+  expect(scene.draw).toHaveBeenCalledTimes(2);
+  expect(meter.secondYield).not.toHaveBeenCalled();
+  expect(meter.secondBusy).toHaveBeenCalledOnce();
   task.resolve();await Promise.resolve();
-  frame(3);await Promise.resolve();frame(4);
+  expect(camera.canPair(state,200/3)).toBe(true);
+  frame(4);
   expect(scene.draw).toHaveBeenCalledTimes(3);
+  camera.stop();
+});
+
+it('never holds the board for a stale, hidden, mismatched or unready feed',async()=>{
+  const {frame,scene,camera,feed,state}=setup();
+  const section=state.root.querySelector('#combatArtViewer');
+  frame(0);
+  expect(camera.canPair(state,17)).toBe(true);
+  await Promise.resolve();frame(1);await Promise.resolve();
+  scene.canDraw.mockReturnValue(false);
+  expect(camera.canPair(state,34)).toBe(false);
+  scene.canDraw.mockClear();
+  expect(camera.canPair(state,500)).toBe(true);
+  feed.hidden=true;
+  expect(camera.canPair(state,34)).toBe(true);
+  feed.hidden=false;
+  section.dataset.view='gallery';
+  expect(camera.canPair(state,34)).toBe(true);
+  section.dataset.view='camera';section.dataset.cameraMax='false';
+  expect(camera.canPair(state,34)).toBe(true);
+  section.dataset.cameraMax='true';
+  state.fight.active_actor_id='a';
+  expect(camera.canPair(state,34)).toBe(true);
+  state.fight.active_actor_id='l';
+  state.motion=false;
+  expect(camera.canPair(state,34)).toBe(true);
+  state.motion=true;
+  state.cameraVisible=()=>false;
+  camera.recheck(state,state.actors);
+  expect(camera.canPair(state,34)).toBe(true);
+  expect(scene.canDraw).not.toHaveBeenCalled();
   camera.stop();
 });
 
@@ -138,18 +198,17 @@ it('does not reattach the old picture if the subject is hidden while the pane is
   camera.stop();
 });
 
-it('lets the map recover during a long hold without delaying the actual cast',async()=>{
+it('keeps every available board frame during slow rotations and spell release',async()=>{
   const {frame,scene,meter,mage,camera}=setup();
   for(let i=0;i<=24;i+=2){frame(i);await Promise.resolve();}
-  // At 30 map pulses/s the old 30 fps fallback submitted both every time.
-  expect(scene.draw).toHaveBeenCalledTimes(7);
-  expect(meter.secondYield).toHaveBeenCalledTimes(5);
+  expect(scene.draw).toHaveBeenCalledTimes(12);
+  expect(meter.secondYield).not.toHaveBeenCalled();
   frame(84);await Promise.resolve();
-  expect(scene.draw).toHaveBeenCalledTimes(7);
+  expect(scene.draw).toHaveBeenCalledTimes(13);
   mage.cue={clip:'fire',prepared:true,start:3000,success:true};
   mage.data=mageFrame(3100,0,null,mage.cue);
   frame(86);
-  expect(scene.draw).toHaveBeenCalledTimes(8);
+  expect(scene.draw).toHaveBeenCalledTimes(14);
   expect(scene.draw.mock.lastCall[0][0].data).toEqual(mage.data);
   camera.stop();
 });

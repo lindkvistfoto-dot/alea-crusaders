@@ -86,6 +86,9 @@ function describe(result){
   };
   if(main)note([main.backend,main.width+' × '+main.height+' px','CPU, median '+format(main.cpu?.median,' ms',2),
     'i snitt '+format((main.totalCulledTriangles||0)/main.frames,'',0)+' överhoppade figurtrianglar per bild i huvudvyn']);
+  if(main?.board151)note(['Kamera 1 använder MAX optimerad']);
+  if(main?.shadowSkippedFrames)note(['Solskuggor utanför bild i '+main.shadowSkippedFrames+' av '+main.frames+' bilder',
+    'i snitt '+format(main.totalCulledShadowTriangles/main.frames,'',0)+' överhoppade skuggtrianglar per bild']);
   if(aux)note(['Kamera 2, GPU-median '+format(aux.gpu?.median,' ms',2),'P95 bildintervall '+format(aux.motion?.interval?.p95,' ms')]);
   const ms=v=>format(v,' ms',2);
   note(['Webbläsarens bildanrop före laddning '+format(baseline,' per sekund'),

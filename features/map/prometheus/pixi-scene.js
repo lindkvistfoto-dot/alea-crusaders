@@ -1,6 +1,6 @@
 // Loaded on demand by the DEV board. No game state, selectors or network
 // requests for campaign data belong in the renderer.
-import {outsideBoard,setOffscreen} from './actor-frustum.js';
+import {outsideBoard,setOffscreen,setShadowVisibility} from './actor-frustum.js';
 import {actorTier} from './actor-quality.js';
 import {secondCoin} from './second-coin.js';
 import {secondStage} from './second-stage.js';
@@ -25,11 +25,13 @@ const pitch=80*Math.PI/180,sin=Math.sin(pitch),cos=Math.cos(pitch);
 
 // Geometry for the submitted actor poses only. A second shadow pass does
 // not create more triangles in a model. Count attachments only when shown.
-function meshTriangles(node,sample,omitted){
+function meshTriangles(node,sample,slot){
   if(!node.visible)return 0;
   let total=node.geometry?.originalTriangles??(node.geometry?.indices?.length||0)/3;
-  if(omitted?.has(node))sample.culledTriangles=(sample.culledTriangles||0)+total;
-  for(const child of node.children||[])total+=meshTriangles(child,sample,omitted);
+  if(slot.omittedShadows?.has(node))sample.culledShadowTriangles=(sample.culledShadowTriangles||0)+total;
+  if(node===slot.actor.shadowProxy)return 0;
+  if(slot.omitted?.has(node))sample.culledTriangles=(sample.culledTriangles||0)+total;
+  for(const child of node.children||[])total+=meshTriangles(child,sample,slot);
   return total;
 }
 
@@ -56,7 +58,7 @@ export function sceneModels(view,signal,profile,renderer,sharedModel){
     slot.disposed=true;
     slot.actor?.destroy();
   }
-  function acquire(model){
+  function acquire(model,width){
     const warm=available.get(model);
     if(warm){
       available.delete(model);
@@ -64,7 +66,7 @@ export function sceneModels(view,signal,profile,renderer,sharedModel){
       return warm;
     }
     const slot={active:true};
-    load(model,slot).then(actor=>{
+    load(model,slot,width).then(actor=>{
       if(closed||signal.aborted||slot.disposed){actor.destroy();return;}
       slot.actor=actor;
     },error=>{
@@ -80,7 +82,7 @@ export function sceneModels(view,signal,profile,renderer,sharedModel){
     for(const entry of actors.values())if(entry.model==='astrid')return;
     available.set('astrid',acquire('astrid'));
   }
-  async function load(model,slot){
+  async function load(model,slot,width){
     if(model==='astrid'){
       if(profile.astridMax){
         const {createMax}=await import('./astrid-max.js');
@@ -100,7 +102,9 @@ export function sceneModels(view,signal,profile,renderer,sharedModel){
       return factory.create();
     }
     if(model==='grave')return (await import('./pixi-grave.js')).createGrave(signal);
-    return createAlly(model,signal,profile,sharedModel,
+    // Choose once on first use, never reload a rig during a resize/orbit.
+    const actorProfile=model==='lyra'&&profile.board151?{...profile,boardWidth151:width}:profile;
+    return createAlly(model,signal,actorProfile,sharedModel,
       (model==='lyra'&&profile.lyraMax||model==='evalin'&&profile.evalinMax)
         ?maxUpload(renderer,signal,()=>!closed&&slot.active):undefined);
   }
@@ -129,6 +133,7 @@ export function sceneModels(view,signal,profile,renderer,sharedModel){
     // key/value array per actor on every frame of a stable board.
     // Preserve the two-field inventory for callers with no omissions.
     if(sample?.culledActors!=null){sample.culledActors=0;sample.culledTriangles=0;}
+    if(sample?.culledShadowTriangles!=null)sample.culledShadowTriangles=0;
     revision++;
     for(const p of items){
       const entry=actors.get(p.id);
@@ -145,7 +150,7 @@ export function sceneModels(view,signal,profile,renderer,sharedModel){
         // Stagger optional cold loads. An empty background slot never
         // delays an authorised pose of either principal.
         if(p.background&&loadingExtra&&!available.has(model))continue;
-        entry={id,model,slot:acquire(model),seen:revision};
+        entry={id,model,slot:acquire(model,rect.w),seen:revision};
         actors.set(id,entry);
       }
       const {actor,error}=entry.slot;
@@ -195,12 +200,15 @@ export function sceneModels(view,signal,profile,renderer,sharedModel){
         actor.pose(ground?{...pose,ground}:pose,p.marker={},rect);
       }
       if(rect.blade&&profile.camera2&&p===items[0])followBlade(rect.cam,p,actor,rect.blade);
-      if(!profile.camera2)setOffscreen(entry.slot,node.visible&&outsideBoard(p,rect,node.position));
+      if(!profile.camera2){
+        setOffscreen(entry.slot,node.visible&&outsideBoard(p,rect,node.position));
+        if(profile.board151||profile.shadows==='high')setShadowVisibility(entry.slot,p,rect,node.position);
+      }
       p.shown=node.visible;
       p.contact=hitContact(p,actor);
       actor.pulse?.update(p);
       if(sample){
-        sample.triangles+=meshTriangles(node,sample,entry.slot.omitted);
+        sample.triangles+=meshTriangles(node,sample,entry.slot);
         if(entry.slot.omitted?.size)sample.culledActors=(sample.culledActors||0)+1;
         if(node.visible)sample.drawn++;
       }
@@ -243,14 +251,15 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false,
   // An exploration renderer can live in the parent window. Construct both
   // MAX views there so Pixi recognises the typed arrays from the same realm.
   const ownsModel=!profile.camera2&&(profile.astridMax||actorTier('lyra',profile)==='pixi');
-  if(ownsModel)sharedModel={};
+  if(ownsModel)sharedModel={lyraCommon:{}};
   function openCamera(options){
     if(closed||signal.aborted)throw new DOMException('Board closed','AbortError');
     const match=!!options.profile.astridMax===!!profile.astridMax;
     // Only the owner handles device loss and destroys the shared device.
     // Keep MAX-on-MAX independent unless explicitly paired by the lab.
     const pair=pairGPU===true||pairGPU==='realism'&&!options.profile.astridMax;
-    return createScene({...options,sharedModel:match?sharedModel:undefined,
+    const shared=match?sharedModel:sharedModel?.lyraCommon?{lyraCommon:sharedModel.lyraCommon}:undefined;
+    return createScene({...options,sharedModel:shared,
       borrowedGPU:pair&&options.backend==='webgpu'?app.renderer.gpu:undefined});
   }
   let cast,gpu,timer,structure,gate,guard,seal,closed=false;
@@ -309,6 +318,7 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false,
     function draw(items,rect,sample){
       if(!gate.canDraw())return null;
       if(sample)Object.assign(sample,{software,camera:rect.cam?.mode||'map',triangles:0,drawn:0});
+      if(sample&&profile.board151&&!profile.camera2)sample.board151=true;
       if(hasRoom(rect.room))structure??=roomGeometry(view,profile,sharedModel);
       const surface=structure?.prepare(rect);
       const ready=cast.update(items,rect,sample,surface);

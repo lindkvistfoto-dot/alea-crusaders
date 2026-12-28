@@ -59,8 +59,13 @@ function presentationLog(){
     Object.assign(row,{width,height,actors});
     if(sample.camera)Object.assign(row,{camera:sample.camera,software:sample.software,
       triangles:sample.triangles,drawn:sample.drawn});
-    // The total cast still includes all shadow casters. Count only the
-    // opaque triangles omitted by the main lens, never infer GPU time.
+    // A shadow-only proxy is not part of the colour geometry. Track
+    // skipped shadow submissions separately; never infer GPU time.
+    if(sample.board151)row.board151=true;
+    if(sample.culledShadowTriangles>0){
+      row.shadowSkippedFrames=(row.shadowSkippedFrames||0)+1;
+      row.totalCulledShadowTriangles=(row.totalCulledShadowTriangles||0)+sample.culledShadowTriangles;
+    }
     if(sample.culledActors>0&&sample.culledTriangles>0){
       row.culledFrames=(row.culledFrames||0)+1;
       row.peakCulledActors=Math.max(row.peakCulledActors||0,sample.culledActors);

@@ -1,7 +1,8 @@
 import {readFileSync} from 'node:fs';
 import {expect,it,vi} from 'vitest';
-import {Container3D,RenderPassBit} from '@pixi/3d';
-import {outsideBoard,setOffscreen} from '../features/map/prometheus/actor-frustum.js';
+import {Container3D,Material3D,Mesh3D,PlaneGeometry,RenderPassBit} from '@pixi/3d';
+import {outsideBoard,setOffscreen,setShadowVisibility} from '../features/map/prometheus/actor-frustum.js';
+import {environment} from '../features/map/prometheus/pixi-environment.js';
 import {battleModels} from '../features/map/prometheus/pixi-scene.js';
 import {framing,project} from '../features/map/prometheus/pixi-camera.js';
 import {presets} from '../features/map/prometheus/quality.js';
@@ -78,6 +79,68 @@ it('restores only the memberships that this rig gave up',()=>{
   expect(disabled.enablePass).not.toHaveBeenCalled();
 });
 
+it('retains a shadow crossing the viewport and restores only its own casters on day or pose changes',()=>{
+  const node=new Container3D(),slot={actor:{node}},rect=lens(43);
+  const mesh=castShadow=>new Mesh3D({castShadow,geometry:new PlaneGeometry(),material:new Material3D()});
+  const body=node.addChild(mesh(true));
+  const nested=node.addChild(new Container3D());
+  const weapon=nested.addChild(mesh(true));
+  const hair=nested.addChild(mesh(false));
+  const before=[body,weapon,hair].map(m=>m.renderPassMask);
+  const pos={x:-3.5,y:.1,z:0};
+  expect(outsideBoard(hero,rect,pos)).toBe(true);
+  setOffscreen(slot,true);
+  for(const timeOfDay of ['morning','morning','evening','morning']){
+    setShadowVisibility(slot,hero,{...rect,timeOfDay},pos);
+    expect(body.castShadow).toBe(timeOfDay==='evening');
+    expect(weapon.castShadow).toBe(timeOfDay==='evening');
+    expect(hair.castShadow).toBe(false);
+    expect(body.renderPassMask&RenderPassBit.OPAQUE).toBe(0);
+  }
+  for(const pose of [{active:true},{motion:'walk'},{lift:.1},{scale:2},{model:'fire'}]){
+    setShadowVisibility(slot,{...hero,...pose},rect,pos);
+    expect(weapon.castShadow).toBe(true);
+    setShadowVisibility(slot,hero,rect,pos);
+    expect(weapon.castShadow).toBe(false);
+  }
+  setOffscreen(slot,false);
+  expect([body,weapon,hair].map(m=>m.renderPassMask)).toEqual(before);
+  node.destroy({children:true,geometry:true,material:true});
+});
+
+it('never drops a sampled directional shadow inside the viewport through an orbit, including raised receivers',()=>{
+  const duck={model:'evalin',data:{clip:0}};
+  // In the morning the shadow from Evalin moves towards the centre in x
+  // but passes below the screen before crossing the right edge.
+  const pos={x:3*Math.sqrt(3),y:.1,z:0};
+  expect(outsideBoard(duck,lens(20),pos,environment('morning').dir)).toBe(true);
+  expect(outsideBoard(duck,lens(20),{...pos,y:NaN},environment('morning').dir)).toBe(false);
+  let retained=0,skipped=0;
+  for(const phase of ['morning','evening','night']){
+    const sun=environment(phase).dir;
+    for(const mode of ['map','fight'])for(const pitch of [20,80])for(let i=0;i<36;i++){
+      const rect=lens(pitch,i*Math.PI/18,mode);
+      for(const [actor,x,z,top,r] of [[hero,1.5*Math.sqrt(3),-1.5,2.85,1.1],[duck,3*Math.sqrt(3),0,2.15,1.25]]){
+        const pos={x,y:.1,z};
+        if(!outsideBoard(actor,rect,pos))continue;
+        const skip=outsideBoard(actor,rect,pos,sun);
+        if(skip)skipped++;
+        for(const y of [0,top*.5,top])for(let j=0;j<12;j++)for(const receiver of [-1,-.008,.34,1]){
+          const d=(pos.y+y-receiver)/sun[1];
+          if(d<0)continue;
+          const a=j*Math.PI/6;
+          const [u,v]=project(rect.cam,x+r*Math.cos(a)-sun[0]*d,receiver,z+r*Math.sin(a)-sun[2]*d);
+          if(u<0||u>rect.cam.cw||v<0||v>rect.cam.ch)continue;
+          if(skip)throw Error('Clipped shadow '+[phase,mode,pitch,i,j,actor.model,y,receiver]);
+          retained++;
+        }
+      }
+    }
+  }
+  expect(retained).toBeGreaterThan(0);
+  expect(skipped).toBeGreaterThan(0);
+});
+
 function inventory(root){
   const masks=new Map();
   let shadow=0,opaque=0;
@@ -95,6 +158,58 @@ function inventory(root){
   visit(root);
   return {masks,shadow,opaque};
 }
+
+it('casts only Evalin’s rig proxy and equipped spear in 151, then restores them after an offscreen slot is reused',async()=>{
+  const root=new Container3D(),control=new AbortController();
+  const models=battleModels({root},control.signal,{...profile,board151:true});
+  const rect=lens(43,0,'fight',4,-2,-2);
+  const duck={id:'e',model:'evalin',x:0,y:0,r:1,angle:0,t:0,kind:'miss',
+    data:{clip:0,t:1.5,armed:true,mirror:false}};
+  const sample={drawn:0,triangles:0};
+  vi.stubGlobal('fetch',async url=>new Response(readFileSync(typeof url==='string'?new URL('..'+url,import.meta.url):url)));
+  try{
+    await vi.waitFor(()=>expect(models.update([duck],rect)).toHaveLength(1),{timeout:80000});
+    models.update([duck],rect,sample);
+    const before=inventory(root),{SHADOW,OPAQUE}=RenderPassBit;
+    const proxies=[],weapons=[],bodies=[];
+    for(const mesh of before.masks.keys()){
+      if(mesh.label==='shadow/evalin')proxies.push(mesh);
+      else if(mesh.label.startsWith('spear/'))weapons.push(mesh);
+      else bodies.push(mesh);
+    }
+    expect(proxies).toHaveLength(1);
+    expect(proxies[0].renderPassMask).toBe(SHADOW);
+    expect(weapons.length).toBeGreaterThan(0);
+    for(const mesh of weapons)expect(mesh.renderPassMask).toBe(OPAQUE|SHADOW);
+    expect(bodies.length).toBeGreaterThan(0);
+    for(const mesh of bodies)expect(mesh.renderPassMask).toBe(OPAQUE);
+    expect(sample.triangles).toBe(before.opaque);
+    // MAX 136 with plumage vs the smaller rig 42, plus the same spear.
+    expect(before.opaque).toBe(9702996+11760+2580);
+    expect(before.shadow).toBe(74561+2580);
+
+    duck.data.armed=false;
+    models.update([duck],rect);
+    const unarmed=inventory(root);
+    expect(unarmed.shadow).toBe(proxies[0].geometry.indices.length/3);
+    expect(before.shadow-unarmed.shadow).toBe(before.opaque-unarmed.opaque);
+    expect(before.shadow).toBeGreaterThan(unarmed.shadow);
+
+    duck.data.armed=true;
+    duck.x=-4;
+    models.update([duck],rect,sample);
+    expect(inventory(root)).toMatchObject({shadow:0,opaque:0});
+    expect(sample.culledTriangles).toBe(before.opaque);
+    expect(sample.culledShadowTriangles).toBe(before.shadow);
+    models.update([],rect);
+    models.update([{...duck,id:'reused',x:0}],rect,sample);
+    const after=inventory(root);
+    expect(sample.culledShadowTriangles).toBe(0);
+    expect(after.shadow).toBe(before.shadow);
+    expect(after.opaque).toBe(before.opaque);
+    for(const [mesh,mask] of before.masks)expect(after.masks.get(mesh)).toBe(mask);
+  }finally{models.destroy();control.abort();vi.unstubAllGlobals();}
+},120000);
 
 it('keeps the same MAX casters and restores their main passes on re-entry and slot reuse',async()=>{
   const root=new Container3D(),control=new AbortController();
