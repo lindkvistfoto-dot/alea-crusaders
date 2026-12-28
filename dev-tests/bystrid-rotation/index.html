@@ -10,45 +10,79 @@
   <main>
     <header>
       <div><small>ALEA CRUSADERS &nbsp; / &nbsp; DEV &nbsp; / &nbsp; PROMETHEUS</small><h1>Bystrid i Skelettbyn</h1></div>
-      <p>Åtta figurer · GAIA · Eld<br>Samma rotation med och utan Kamera 2</p>
+      <p>Åtta figurer · Lyra förbereder Eld<br>Samma rotation i varje prov</p>
     </header>
-    <section id="combatPage">
+    <section id="combatPage" aria-label="Kameraprov">
       <div id="combatBody">
-        <div class="left">
-          <div class="combat-board"><svg class="combat-map-svg" role="img" aria-label="Stridskarta med åtta figurer"></svg></div>
+        <div class="readout">
           <div class="caption"><span role="status" id="status">Redo för kameraprov</span><output id="angle"></output></div>
-          <progress value="0" max="2" aria-label="Avklarad del av provet"></progress>
+          <div id="current">Terräng 3D · Kamera 1 3D · Kamera 2 3D</div>
+          <progress value="0" max="7" aria-label="Avklarad del av provet"></progress>
+        </div>
+        <div class="left">
+          <div class="combat-board"><svg class="combat-map-svg" role="img" aria-label="Kamera 1 · Stridskarta med åtta figurer"></svg></div>
+          <p>Guldramen visar startutsnittet. Låt fliken vara synlig och behåll fönstrets storlek under provet.</p>
+          <p>Inläsning och uppvärmning ingår inte i mätningen. Inga kampanjdata sparas.</p>
         </div>
         <aside>
-          <section id="combatArtViewer" data-view="gallery" data-battle-id="trial">
+          <section id="combatArtViewer" data-view="gallery" data-battle-id="trial" aria-label="Kamera 2 · Närbild">
             <div class="combat-camera-feed"></div>
             <div class="combat-camera-label">Kamera 2 · Lyra Gråväv</div>
           </section>
           <form id="config">
             <fieldset>
-              <label>Huvudkarta<select id="quality"><option value="max3d">Astrid MAX</option><option value="film3d">Film</option><option value="real3d">Realism</option></select></label>
-              <label>Kamera 2<select id="lens"><option value="real3d">Realism</option><option value="max3d">MAX</option></select></label>
-              <label>WebGPU<select id="queue"><option value="auto">Som i strid</option><option value="separate">Egna köer</option><option value="shared">Gemensam kö</option></select></label>
+              <label class="plan">Testserie
+                <select id="plan" aria-describedby="planNote">
+                  <option value="single">Eget val</option>
+                  <option value="pair">Med och utan Kamera 2</option>
+                  <option value="cross" selected>En del i taget · 7 varv</option>
+                  <option value="all">Alla 27 kombinationer</option>
+                </select>
+              </label>
+              <p id="planNote">Börja i 3D och variera en del i taget mellan BAS och MAX.</p>
+              <label>Terräng
+                <select id="terrain"><option value="base">BAS</option><option value="3d" selected>3D</option><option value="max">MAX</option></select>
+              </label>
+              <label>Kamera 1 · 8 figurer
+                <select id="quality"><option value="base3d">BAS</option><option value="real3d" selected>3D</option><option value="max3d">MAX</option></select>
+              </label>
+              <label>Kamera 2 · närbild
+                <select id="lens"><option value="base3d">BAS</option><option value="real3d" selected>3D</option><option value="max3d">MAX</option><option value="off">Av</option></select>
+              </label>
+              <label class="queue">WebGPU
+                <select id="queue"><option value="auto">Som i strid</option><option value="separate">Egna köer</option><option value="shared">Gemensam kö</option></select>
+              </label>
               <label>Lutning<select id="pitch"><option>20°</option><option>43°</option><option>80°</option></select></label>
               <label>Zoom<select id="zoom"><option value="4.66">466 %</option><option value="2">200 %</option><option value="1">100 %</option></select></label>
-              <label>Tid per varv<select id="length"><option value="15">15 sekunder</option><option value="30">30 sekunder</option><option value="60">60 sekunder</option></select></label>
+              <label>Tid per varv
+                <select id="length"><option value="6">6 sekunder</option><option value="10">10 sekunder</option><option value="15" selected>15 sekunder</option><option value="30">30 sekunder</option><option value="60">60 sekunder</option></select>
+              </label>
             </fieldset>
-            <button type="submit" id="start">Starta båda varven</button><button type="button" id="stop" hidden>Avbryt provet</button>
+            <button type="button" id="resume" hidden>Fortsätt provet</button>
+            <button type="submit" id="start">Starta provet</button><button type="button" id="stop" hidden>Avbryt provet</button>
           </form>
-          <p>Lyra förbereder Eld medan kameran roterar. Guldramen visar vilket område kameran zoomar in på. Provet använder stridsvyns grafikmotor och sparar inga kampanjdata.</p>
-          <p>Låt fliken vara synlig. Inläsning och uppvärmning ingår inte i mätningen.</p>
+          <p>Terräng omfattar mark och objekt i båda vyerna. Kamerorna använder BAS med mål på 30 bilder/s, 3D med Realism eller MAX med högsta detaljnivå.</p>
         </aside>
       </div>
     </section>
-    <section id="results" hidden>
-      <div class="caption"><h2>Huvudkartans bildflyt</h2><button id="save" type="button">Spara JSON</button></div>
-      <div class="scroll"><table>
-        <thead><tr><th>Kamera 2</th><th>Bilder/s</th><th>P95</th><th>GPU, median</th><th>Över 50 ms</th><th>Full grafikkö¹</th><th>Kamera 2, bilder/s</th></tr></thead>
-        <tbody></tbody>
-      </table></div>
+    <section id="results" hidden aria-labelledby="resultsTitle">
+      <div class="caption"><h2 id="resultsTitle">Resultat per varv</h2><button id="save" type="button">Spara JSON</button></div>
+      <div id="summary"></div>
+      <div class="scroll" tabindex="0" role="region" aria-label="Mätvärden för båda kamerorna">
+        <table aria-label="Bildflyt per kombination">
+          <thead>
+            <tr>
+              <th scope="col">#</th><th scope="col">Terräng</th><th scope="col">Kamera 1</th><th scope="col">Kamera 2</th>
+              <th scope="col">Bilder/s</th><th scope="col">P95</th><th scope="col">GPU (ms)</th><th scope="col">Längst</th>
+              <th scope="col">&gt;50 ms</th><th scope="col">K2 bilder/s</th><th scope="col">Test</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p>Mätvärdena gäller Kamera 1 utom kolumnen K2 bilder/s. P95 visar tiden som 95 % av bildintervallen höll sig inom. GPU visar mediantid och Längst visar det längsta bildintervallet. Ett streck betyder att värdet saknas.</p>
+      <p>För 60 ✓ krävs minst 57 bilder/s och P95 ≤ 18,5 ms. BAS ✓ gäller vid minst 28,5 bilder/s och P95 ≤ 37 ms i BAS. Båda tillåter högst 1 % över 50 ms.</p>
       <div id="details"></div>
-      <p>¹ Antal ritförsök där huvudkartans grafikkö var upptagen. Ett streck betyder att mätvärdet saknas.</p>
-      <p>Målet är 60 bilder/s. Testgränserna från Labb 05 är minst 57 bilder/s, P95 högst 18,5 ms och högst 1 % av intervallen över 50 ms.</p>
     </section>
   </main>
   <script type="module" src="./app.js"></script>

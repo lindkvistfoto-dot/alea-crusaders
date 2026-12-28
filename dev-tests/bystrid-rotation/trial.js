@@ -55,13 +55,39 @@ export function mount(map,{actors},zoom){
 
 // A fixed-time orbit keeps the camera path independent of frame rate.
 export const yawAt=(elapsed,duration)=>Math.min(1,Math.max(0,elapsed/duration))*Math.PI*2;
-export function assess(report,{dual,max,actors,duration}){
+const terrainTiers=['base','3d','max'];
+const modes=['base3d','real3d','max3d'];
+export const label=value=>({base:'BAS','3d':'3D',max:'MAX',base3d:'BAS',real3d:'3D',max3d:'MAX',off:'Av'})[value];
+export function passes(plan,{terrain,quality,lens}={}){
+  const one=(terrain,quality,lens)=>({terrain,quality,lens});
+  if(plan==='cross'){
+    // Keep the 3D reference fixed and change exactly one setting in each test.
+    return [one('3d','real3d','real3d'),one('3d','real3d','base3d'),one('3d','real3d','max3d'),
+      one('base','real3d','real3d'),one('max','real3d','real3d'),
+      one('3d','base3d','real3d'),one('3d','max3d','real3d')];
+  }
+  if(plan==='all'){
+    // Keep the main scene alive for nine runs at a time. Reverse the lens
+    // order on alternate rows to avoid reloading a lens across terrain changes.
+    return modes.flatMap(q=>terrainTiers.flatMap((t,i)=>
+      (i%2?[...modes].reverse():modes).map(l=>one(t,q,l))));
+  }
+  if(!terrainTiers.includes(terrain)||!modes.includes(quality))throw Error('Okänd huvudvy');
+  if(plan==='single'&&(lens==='off'||modes.includes(lens)))return [one(terrain,quality,lens)];
+  if(plan==='pair'&&modes.includes(lens))return [one(terrain,quality,'off'),one(terrain,quality,lens)];
+  throw Error('Okänt kameraprov');
+}
+
+export function assess(report,{dual,max,actors,duration,lens=max?'max3d':'real3d'}){
   const row=report.scene[0],camera=report.camera2;
   if(report.scene.length!==1||!row?.interval||row.actors!==actors||report.events.retry||
-    report.events.fallback||report.events.stop||report.events.start||report.releases.room)return 'Ofullständig huvudvy';
-  if(dual&&(!camera?.frames||camera.profiles.some(p=>p.mode!==(max?'max3d':'real3d'))))return 'Kamera 2 saknas eller bytte profil';
+    report.events.fallback||report.events.stop||report.events.start||report.releases.room||
+    report.events.flat||report.events.suspend||report.gaps?.pauses)return 'Ofullständig huvudvy';
+  if(dual&&(!camera?.frames||!camera.profiles?.length||camera.profiles.some(p=>p.mode!==lens)))return 'Kamera 2 saknas eller bytte profil';
   if(!dual&&camera?.frames)return 'En extra kamera var aktiv';
   if(row.software||camera?.profiles.some(p=>p.software))return 'Mjukvarurendering';
-  if(row.interval.count<60||row.interval.count*1000/row.fps<duration*.95)return 'För kort mätserie';
-  return row.fps>=57&&row.interval.p95<=18.5&&row.over50<=.01*row.interval.count?'Inom testgränserna':'Utanför testgränserna';
+  if(row.interval.count<60||!(row.fps>0)||row.interval.count*1000/row.fps<duration*.95)return 'För kort mätserie';
+  if(row.fps>=57&&row.interval.p95<=18.5&&row.over50<=.01*row.interval.count)return 'Inom testgränserna';
+  if(row.goal===30&&row.fps>=28.5&&row.interval.p95<=37&&row.over50<=.01*row.interval.count)return 'Inom BAS-målet';
+  return 'Utanför testgränserna';
 }

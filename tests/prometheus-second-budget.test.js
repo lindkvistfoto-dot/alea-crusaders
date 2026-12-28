@@ -2,10 +2,11 @@ import {afterEach,expect,it,vi} from 'vitest';
 import {secondCamera} from '../features/map/prometheus/second-camera.js';
 import {submissionGate} from '../features/map/prometheus/pixi-timing.js';
 import {mageFrame} from '../features/map/prometheus/magic-events.js';
+import {frameMeter} from '../features/map/prometheus/frame-meter.js';
 
 afterEach(()=>vi.unstubAllGlobals());
 
-function setup(){
+function setup(recorder){
   const held={clip:'fire',kind:'orb',start:0};
   const mage={model:'lyra',id:'l',shown:true,active:true,angle:0,x:0,y:0,r:20,
     data:mageFrame(2800,0,held)};
@@ -20,7 +21,7 @@ function setup(){
   const scene={name:'WebGPU',limit:8192,canDraw:vi.fn(gate.canDraw),
     canvas:{setAttribute(){},remove(){this.parentNode=null;}},
     warmAstrid:vi.fn(),draw:vi.fn(items=>{gate.submitted();return items;}),destroy:vi.fn()};
-  const open=vi.fn(async()=>scene),meter={secondYield:vi.fn(),secondBreak:vi.fn(),secondBusy:vi.fn()};
+  const open=vi.fn(async()=>scene),meter=recorder??{secondYield:vi.fn(),secondBreak:vi.fn(),secondBusy:vi.fn()};
   const camera=secondCamera(open,meter);
   function frame(i,rotate=true){
     if(rotate)state.yaw=i*.02;
@@ -28,6 +29,28 @@ function setup(){
   }
   return {camera,scene,state,feed,frame,open,done,meter,mage,held};
 }
+
+it.each([
+  ['base3d','BAS',false,320,265,30],
+  ['real3d','Realism','high',640,530,60],
+  ['max3d','MAX','ultra',800,663,60]
+])('uses the selected %s close-up independently of a fast MAX board',async(mode,label,shadows,width,height,fps)=>{
+  const meter=frameMeter();
+  const {frame,scene,state,camera,open}=setup(meter);
+  const viewer=state.root.querySelector('#combatArtViewer');
+  viewer.dataset.cameraMax=String(mode==='max3d');
+  if(mode==='base3d')state.camera2Mode=mode;
+  scene.canvas.setAttribute=vi.fn();
+  meter.start();
+  for(let i=0;i<=120;i++){frame(i);await Promise.resolve();}
+  const report=await meter.finish();
+  expect(open.mock.calls[0][0].profile).toMatchObject({fps,shadows,camera2:true});
+  expect(scene.canvas.setAttribute).toHaveBeenCalledWith('aria-label',expect.stringContaining('Kamera 2 · '+label+' · '));
+  expect(report.camera2).toMatchObject({width,height,frames:fps*2,profiles:[{mode,backend:'WebGPU'}]});
+  expect(report.camera2.motion.fps).toBeCloseTo(fps);
+  expect(report.camera2.motion.fast).toBe(fps===60?fps*2:0);
+  camera.stop();
+});
 
 it('keeps every healthy spell frame during orbit and postpones unrelated MAX preloading',async()=>{
   const {frame,scene,meter,camera}=setup();

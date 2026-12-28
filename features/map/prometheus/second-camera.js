@@ -10,6 +10,7 @@ import {secondPlace} from './second-place.js';
 
 // Use the board's already filtered poses and clock. No second encounter
 // subscription, action replay or animation loop. The lens has its own rig.
+const base={...presets.base3d.pixi,limit:768,camera2:true};
 const realism={...presets.real3d.pixi,limit:768,camera2:true};
 const max={...presets.max3d.pixi,camera2:true};
 const open=options=>import('./pixi-scene.js').then(m=>m.createScene(options));
@@ -152,7 +153,8 @@ export function secondCamera(create=open,meter){
         section.cameraMaxFailed?.();
         maxFailed=false;
       }
-      const selected=section.dataset.cameraMax==='true'?max:realism;
+      // Only the isolated rotation trial opts into the light close-up.
+      const selected=s.camera2Mode==='base3d'?base:section.dataset.cameraMax==='true'?max:realism;
       if(profile!==selected){
         // Change just this renderer. Preserve the current take, tab choice
         // and action clock, including a cut in the middle of an attack.
@@ -211,7 +213,7 @@ export function secondCamera(create=open,meter){
       else if(now>=quietUntil)pressure=0;
       if(pressure>=3)limited=true;
       else if(!pressure)limited=false;
-      const fast=hardware&&(mapMax||profile===max);
+      const fast=hardware&&profile.fps>=60&&(mapMax||profile===max);
       const rate=!motion?15:fast&&now>=quietUntil&&scene?.name==='WebGPU'&&!scene.software?60:30;
       const interval=1000/rate;
       // A new motion must not inherit the rest pose's remaining delay.
@@ -296,6 +298,7 @@ export function secondCamera(create=open,meter){
       source=room;
       if(sample){
         sample.cameraMax=profile===max;
+        if(profile===base)sample.cameraBase=true;
         if(scene.paired)sample.paired=true;
         sample.backend=scene.name;
         meter.secondFrame(sample,rect.w,rect.h);
@@ -308,7 +311,8 @@ export function secondCamera(create=open,meter){
         section.cameraLoading?.(false);
         if(!inspect)section.querySelector('.combat-camera-label').textContent=caption;
         const detail=wound?' · '+wound.label+' · −'+wound.damage.net_damage+' KP':'';
-        scene.canvas.setAttribute('aria-label','Kamera 2 · '+(profile===max?'MAX':'Realism')+' · '+section.querySelector('.combat-camera-label').textContent+detail);
+        const label=profile===max?'MAX':profile===base?'BAS':'Realism';
+        scene.canvas.setAttribute('aria-label','Kamera 2 · '+label+' · '+section.querySelector('.combat-camera-label').textContent+detail);
         spoken=note;
         if(scene.canvas.parentNode!==feed)feed.append(scene.canvas);
       }

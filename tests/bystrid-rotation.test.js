@@ -1,5 +1,5 @@
 import {expect,it} from 'vitest';
-import {encounter,assess,mount,yawAt,size} from '../dev-tests/bystrid-rotation/trial.js';
+import {encounter,assess,mount,yawAt,size,passes,label} from '../dev-tests/bystrid-rotation/trial.js';
 import {firePreparation} from '../features/map/prometheus/magic-events.js';
 import {frameMeter} from '../features/map/prometheus/frame-meter.js';
 
@@ -55,4 +55,41 @@ it('counts skipped opaque geometry once per submitted frame without changing mod
   expect(assess(report,run)).toBe('Inom testgränserna');
   report.scene[0].software=true;
   expect(assess(report,run)).toBe('Mjukvarurendering');
+});
+
+it('covers every terrain, eight-actor board and close-up exactly once',()=>{
+  const all=passes('all');
+  expect(all).toHaveLength(27);
+  const names=new Set(all.map(({terrain,quality,lens})=>[terrain,quality,lens].map(label).join('-')));
+  const tiers=['BAS','3D','MAX'];
+  for(const a of tiers)for(const b of tiers)for(const c of tiers)expect(names.has([a,b,c].join('-'))).toBe(true);
+  for(const quality of ['base3d','real3d','max3d'])expect(all.filter(p=>p.quality===quality)).toHaveLength(9);
+  const [reference,...varied]=passes('cross');
+  expect(reference).toEqual({terrain:'3d',quality:'real3d',lens:'real3d'});
+  expect(new Set(varied.map(x=>JSON.stringify(x))).size).toBe(6);
+  for(const pick of varied){
+    expect(Object.keys(pick).filter(k=>pick[k]!==reference[k])).toHaveLength(1);
+    expect(all).toContainEqual(pick);
+  }
+});
+
+it('keeps terrain and board fixed for the optional off control, distinct from BAS',()=>{
+  const selected={terrain:'max',quality:'base3d',lens:'base3d'};
+  const off={...selected,lens:'off'};
+  expect(passes('pair',selected)).toEqual([off,selected]);
+  expect(passes('single',selected)).toEqual([selected]);
+  expect(passes('single',off)).toEqual([off]);
+  expect(()=>passes('pair',off)).toThrow();
+  expect(()=>passes('single',{...selected,terrain:'auto'})).toThrow();
+});
+
+it('rejects a wrong close-up, unplanned pauses and fallback and separates 30 from 60',()=>{
+  const run={dual:true,lens:'base3d',actors:8,duration:6000};
+  const scene={actors:8,goal:30,fps:30,interval:{count:180,p95:33.5},over50:0};
+  const report={scene:[scene],camera2:{frames:130,profiles:[{mode:'base3d'}]},events:{},releases:{}};
+  expect(assess(report,run)).toBe('Inom BAS-målet');
+  expect(assess(report,{...run,lens:'real3d'})).toContain('Kamera 2');
+  expect(assess({...report,gaps:{pauses:1}},run)).toContain('Ofullständig');
+  expect(assess({...report,events:{fallback:1}},run)).toContain('Ofullständig');
+  expect(assess({...report,scene:[{...scene,goal:60}]},run)).toBe('Utanför testgränserna');
 });

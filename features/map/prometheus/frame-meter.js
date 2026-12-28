@@ -116,7 +116,7 @@ function secondary(){
     frames++;width=w;height=h;
     // Count the profile used for this submission. The map setting and
     // the requested cadence are independent of the close-up's renderer.
-    const mode=sample.cameraMax===true?'max3d':sample.cameraMax===false?'real3d':null;
+    const mode=sample.cameraBase?'base3d':sample.cameraMax===true?'max3d':sample.cameraMax===false?'real3d':null;
     const backend=sample.backend==='WebGPU'||sample.backend==='WebGL2'?sample.backend:null;
     const software=sample.software===true;
     const key=mode+'/'+backend+'/'+software;
