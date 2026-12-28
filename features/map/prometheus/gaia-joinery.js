@@ -60,7 +60,7 @@ export function part(){
   }
   function mount(root,label,surface,metallic=0){
     if(!indices.length)return;
-    const geometry=new Geometry3D({positions:new Float32Array(positions),normals:new Float32Array(normals),
+    const geometry=new Geometry3D({dynamic:true,positions:new Float32Array(positions),normals:new Float32Array(normals),
       colors:new Float32Array(colors),uvs:new Float32Array(uvs),
       indices:positions.length/3>65535?new Uint32Array(indices):new Uint16Array(indices),
       interleave:false,quantizeNormals:false});

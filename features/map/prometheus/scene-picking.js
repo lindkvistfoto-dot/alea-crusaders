@@ -81,7 +81,13 @@ export function bodyPicking(){
       }
       if(!shape){
         shape=token.ownerDocument.createElementNS(token.namespaceURI,'polygon');
+        // OLYMPUS selects the outline by its original fill attribute.
+        // Leave that hook intact, but skip painting a transparent polygon
+        // through a large perspective transform on every camera change.
+        // visibleFill hits the same interior and honours hidden tokens.
         shape.setAttribute('fill','transparent');
+        shape.setAttribute('style','fill:none');
+        shape.setAttribute('pointer-events','visibleFill');
         shape.setAttribute('aria-hidden','true');
         shape.setAttribute('data-prometheus-body','');
         visual.before(shape);shapes.set(token,shape);

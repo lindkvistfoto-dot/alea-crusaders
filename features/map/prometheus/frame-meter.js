@@ -59,6 +59,19 @@ function presentationLog(){
     Object.assign(row,{width,height,actors});
     if(sample.camera)Object.assign(row,{camera:sample.camera,software:sample.software,
       triangles:sample.triangles,drawn:sample.drawn});
+    // A shadow-only proxy is not part of the colour geometry. Track
+    // skipped shadow submissions separately; never infer GPU time.
+    if(sample.board151)row.board151=true;
+    if(sample.culledShadowTriangles>0){
+      row.shadowSkippedFrames=(row.shadowSkippedFrames||0)+1;
+      row.totalCulledShadowTriangles=(row.totalCulledShadowTriangles||0)+sample.culledShadowTriangles;
+    }
+    if(sample.culledActors>0&&sample.culledTriangles>0){
+      row.culledFrames=(row.culledFrames||0)+1;
+      row.peakCulledActors=Math.max(row.peakCulledActors||0,sample.culledActors);
+      row.peakCulledTriangles=Math.max(row.peakCulledTriangles||0,sample.culledTriangles);
+      row.totalCulledTriangles=(row.totalCulledTriangles||0)+sample.culledTriangles;
+    }
     const same=last?.row===row&&last.id===id;
     const dt=same?now-last.now:0;
     const warm=now-origins.get(backend)>=WARMUP;
@@ -108,7 +121,7 @@ function secondary(){
     frames++;width=w;height=h;
     // Count the profile used for this submission. The map setting and
     // the requested cadence are independent of the close-up's renderer.
-    const mode=sample.cameraMax===true?'max3d':sample.cameraMax===false?'real3d':null;
+    const mode=sample.cameraBase?'base3d':sample.cameraMax===true?'max3d':sample.cameraMax===false?'real3d':null;
     const backend=sample.backend==='WebGPU'||sample.backend==='WebGL2'?sample.backend:null;
     const software=sample.software===true;
     const key=mode+'/'+backend+'/'+software;
@@ -118,6 +131,7 @@ function secondary(){
       profiles.set(key,row);
     }
     row.frames++;
+    if(sample.paired)row.paired=true;
     if(Number.isSafeInteger(sample.triangles)&&sample.triangles>(row.peakTriangles??-1)){
       row.peakTriangles=sample.triangles;
       row.drawnAtPeak=Number.isSafeInteger(sample.drawn)&&sample.drawn>=0?sample.drawn:null;

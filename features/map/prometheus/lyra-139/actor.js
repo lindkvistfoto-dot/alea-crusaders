@@ -47,7 +47,7 @@ export async function createLyra({rig,profile,signal,sharedModel,upload,actorSki
    mesh.label='131/'+id
    meshes.push(mesh)
    node.addChild(mesh)
-  })
+  },profile)
   // The rig packer appends the staff as one contiguous indexed range.
   const {num,palmOrigin,staff}=rig.info
   const start=rig.attributes[3].findIndex((bone,i)=>i%4===0&&bone===staff)/4

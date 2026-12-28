@@ -12,7 +12,9 @@ import {hitCaption} from './second-hit-caption.js';
 // Same HDR passes and sampling grid as Bystrid 05. Do not rebuild passes
 // per attack. Only the lens state changes when switching cameras.
 export function film(view,profile){
-  const full=profile.shadows==='ultra';
+  // PROTEUS 133 keeps the sun and emissive light, using the Realism
+  // occlusion budget without a second 4096² shadow map for a held spell.
+  const full=profile.shadows==='ultra'&&(!profile.board151||profile.camera2);
   const light=lighting(view,full?'film':profile.shadows?'real':'base');
   if(!profile.shadows)return light;
   const ao=new SsaoEffect({radius:.195,maxDistance:.19,intensity:.94,power:1.28,bias:.012,

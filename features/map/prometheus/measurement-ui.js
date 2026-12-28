@@ -151,9 +151,16 @@ function showGroup(panel,row,free){
     config.unshift(cameras[row.camera]);
     if(row.drawn!==row.actors)config.push(row.drawn+' i bild');
     if(row.triangles)config.push(number(row.triangles,0)+' figurtrianglar');
+    if(row.board151)config.push('MAX optimerad på kartan');
   }
   if(row.software)card.append(note('Mjukvarurendering upptäckt. Detta prov mäter inte ett fysiskt grafikkort.'));
   card.append(note(config.filter(Boolean).join(' · ')));
+  if(row.culledFrames)card.append(note('Utanför bild · '+row.culledFrames+' av '+row.frames+
+    ' bilder. Huvudkameran hoppade över i snitt '+number(row.totalCulledTriangles/row.frames,0)+
+    ' ogenomskinliga figurtrianglar per bild.'));
+  if(row.shadowSkippedFrames)card.append(note('Skuggor utanför bild · '+row.shadowSkippedFrames+' av '+row.frames+
+    ' bilder. Solens skuggkarta hoppade över i snitt '+number(row.totalCulledShadowTriangles/row.frames,0)+
+    ' figurtrianglar per bild.'));
   card.append(el('p',result(row),'margin:.35rem 0;font-weight:600'));
   card.append(table([['Bildintervall',row.interval],['CPU-arbete',row.cpu],['GPU-tid',row.gpu]]));
   if(pixi){

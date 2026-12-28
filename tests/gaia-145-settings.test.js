@@ -56,22 +56,22 @@ it('restores device preferences without changing the saved actor profile or view
   const values=new Map([[figureKey,'max3d']]);
   const storage={getItem:k=>values.get(k)??null,setItem:(k,v)=>values.set(k,v)};
   const {menu,apply,choose,detail}=toolbar(storage);
-  expect(menu.scenery).toEqual({terrain:'auto',objects:'auto'});
+  expect(menu.scenery).toEqual({terrain:'3d',objects:'3d'});
   expect(detail.hidden).toBe(false);
   menu.present(()=>{});
   menu.restoreCamera({camera:'low',yaw:Math.PI/2,pitch:42});
   const initial=menu.scenery;
-  choose('prometheusTerrain','3d');
+  choose('prometheusTerrain','max');
   choose('prometheusObjects','base');
   expect(apply.mock.calls).toEqual([['max3d'],['max3d']]);
   expect(menu.scenery).not.toBe(initial);
-  expect(menu.scenery).toEqual({terrain:'3d',objects:'base'});
+  expect(menu.scenery).toEqual({terrain:'max',objects:'base'});
   expect(values.get(figureKey)).toBe('max3d');
   expect(menu.camera).toBe('low');
   expect(menu.yaw).toBeCloseTo(Math.PI/2);
   expect(menu.pitch).toBe(42);
   const second=toolbar(storage);
-  expect(second.control('prometheusTerrain').value).toBe('3d');
+  expect(second.control('prometheusTerrain').value).toBe('max');
   expect(second.control('prometheusObjects').value).toBe('base');
   second.choose('prometheusQuality','flat');
   expect(second.detail.hidden).toBe(true);
@@ -87,12 +87,12 @@ it('restores device preferences without changing the saved actor profile or view
 it('validates each saved choice and keeps live overrides with inaccessible storage',()=>{
   const saved=JSON.stringify({terrain:'toString',objects:'3d'});
   const bad=toolbar({getItem:k=>k===detailKey?saved:null});
-  expect(bad.menu.scenery).toEqual({terrain:'auto',objects:'3d'});
+  expect(bad.menu.scenery).toEqual({terrain:'3d',objects:'3d'});
   const blocked=()=>{throw Error('Storage disabled');};
   const session=toolbar({getItem:blocked,setItem:blocked});
-  expect(session.menu.scenery).toEqual({terrain:'auto',objects:'auto'});
+  expect(session.menu.scenery).toEqual({terrain:'3d',objects:'3d'});
   session.choose('prometheusObjects','max');
-  expect(session.menu.scenery).toEqual({terrain:'auto',objects:'max'});
+  expect(session.menu.scenery).toEqual({terrain:'3d',objects:'max'});
   expect(session.apply).toHaveBeenCalledWith('film3d');
 });
 
@@ -101,7 +101,42 @@ it('redraws a running scene only when an override actually changes',()=>{
   const {choose,apply}=toolbar(null,()=>({redraw}));
   choose('prometheusTerrain','base');
   choose('prometheusTerrain','base');
-  choose('prometheusObjects','3d');
+  choose('prometheusObjects','max');
   expect(redraw).toHaveBeenCalledTimes(2);
   expect(apply).not.toHaveBeenCalled();
+});
+
+it('keeps fresh maps at 3D through figure changes, retaining old explicit follow settings',()=>{
+  const values=new Map();
+  const storage={getItem:k=>values.get(k),setItem:(k,v)=>values.set(k,v)};
+  const {menu,choose}=toolbar(storage);
+  for(const mode of ['base3d','max3d','real3d']){
+    choose('prometheusQuality',mode);
+    expect(sceneryProfile(presets[mode].pixi,menu.scenery)).toMatchObject({terrainTier:'3d',objectTier:'3d'});
+  }
+  choose('prometheusTerrain','auto');
+  choose('prometheusObjects','base');
+  expect(toolbar(storage).menu.scenery).toEqual({terrain:'auto',objects:'base'});
+});
+
+it('samples all drag deltas immediately and updates controls once per queued battle frame',()=>{
+  const storage={getItem:k=>k===figureKey?'max3d':null};
+  const engine={cameraChanged:vi.fn(()=>true),redraw:vi.fn()};
+  const {menu,control}=toolbar(storage,()=>engine);
+  window.requestAnimationFrame=vi.fn();
+  menu.present(()=>{});
+  menu.restoreCamera({camera:'fight',yaw:0,pitch:20});
+  engine.redraw.mockClear();
+  const reset=control('prometheusRotation').children[1];
+  for(let i=0;i<4;i++)menu.orbit(15,1);
+  expect(menu.yaw).toBeCloseTo(Math.PI/3);
+  expect(menu.pitch).toBe(24);
+  expect(engine.redraw).not.toHaveBeenCalled();
+  expect(window.requestAnimationFrame).toHaveBeenCalledTimes(1);
+  window.requestAnimationFrame.mock.calls[0][0]();
+  expect(reset.textContent).toBe('60°');
+  engine.cameraChanged.mockReturnValue(false);
+  menu.north();
+  expect(engine.redraw).toHaveBeenCalledTimes(1);
+  expect(reset.textContent).toBe('0°');
 });

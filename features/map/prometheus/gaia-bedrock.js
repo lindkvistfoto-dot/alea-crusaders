@@ -69,7 +69,7 @@ function surfaces(edges,caps){
   }
   function emit(root){
     if(!count)return;
-    const geometry=new Geometry3D({positions:pos.subarray(0,3*vertices),normals:norm.subarray(0,3*vertices),
+    const geometry=new Geometry3D({dynamic:true,positions:pos.subarray(0,3*vertices),normals:norm.subarray(0,3*vertices),
       colors:colors.subarray(0,4*vertices),indices:indices.subarray(0,count),
       interleave:false,quantizeNormals:false});
     const material=new Material3D({roughness:.94,vertexColors:true,extraBits:[ruinStone]});

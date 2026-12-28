@@ -37,7 +37,7 @@ export function ruinBatch(){
   }
   function emit(root,seed,wood=false,finishOverride){
     if(!indices.length)return;
-    const geometry=new Geometry3D({positions:new Float32Array(positions),normals:new Float32Array(normals),
+    const geometry=new Geometry3D({dynamic:true,positions:new Float32Array(positions),normals:new Float32Array(normals),
       colors:new Float32Array(colors),indices:positions.length/3>65535?new Uint32Array(indices):new Uint16Array(indices),
       interleave:false,quantizeNormals:false});
     const material=finishOverride?.material()??new Material3D({roughness:wood?.83:.89,metallic:0,vertexColors:true,

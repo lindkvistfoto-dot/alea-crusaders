@@ -48,6 +48,12 @@ it('shares only immutable arrays across MAX cameras, removes raised growth on pa
     board.update(scene(true));
     lens.update(scene(true));
     expect(nodes(a)).toHaveLength(29);
+    // A single shared layout would pull the other camera's atlas back in.
+    function dedicated(node){
+      if(node.geometry)expect(node.geometry.dynamic,node.label).toBe(true);
+      for(const child of node.children)dedicated(child);
+    }
+    dedicated(a);dedicated(b);
     expect(soil(a).label).toBe('GAIA MAX · soil');
     expect(soil(b).geometry.positions===soil(a).geometry.positions).toBe(true);
     expect(soil(b).geometry===soil(a).geometry).toBe(false);

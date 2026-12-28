@@ -119,7 +119,7 @@ export function overviewIndices(lengths,Type){
   return indices;
 }
 
-export function maxHair(node,mobile=false){
+export function maxHair(node,mobile=false,board=false){
   const root=node.addChild(new Container3D()),matrix=new Matrix4(),rotation=new Quaternion();
   const deform=[],motions=[],layouts=new Map();
   const variants=new Map();
@@ -142,6 +142,12 @@ export function maxHair(node,mobile=false){
     pending=null;
     const {positions,normals,colors,indices,bounds3D,kind,tracks,morphTargets,lengths}=materialize(strip,layouts);
     if(sway)checked(sway.weights.length===positions.length&&!kind);
+    // The local RibbonIndices owns its binding. Never mutate the decoded
+    // strip arrays that the full-resolution second camera will also read.
+    if(board&&!kind&&!tracks.length&&indices.owners===0){
+      const reduced=overviewIndices(lengths,indices.data.constructor);
+      if(reduced.length<indices.data.length)indices.data=reduced;
+    }
     const bits=kind?[]:[finish('astrid',{name:'hair',metallic:0},true)];
     if(sway)bits.push(motionBit(sway.groups));
     // Keep arrays in dedicated GPU buffers. A second full-size geometry atlas
@@ -152,7 +158,7 @@ export function maxHair(node,mobile=false){
       morphTargets,extraBits:[ribbon],dynamic:true,interleave:false,quantizeNormals:false
     });
     indices.owners++;
-    if(mobile&&!kind&&!tracks.length&&!variants.has(indices)){
+    if(!board&&mobile&&!kind&&!tracks.length&&!variants.has(indices)){
       const full=indices.data,overview=overviewIndices(lengths,full.constructor);
       if(overview.length<full.length)variants.set(indices,{full,overview});
     }
@@ -162,7 +168,7 @@ export function maxHair(node,mobile=false){
     });
     material.state.culling=false;
     if(sway)motions.push(displacement(material,sway));
-    const mesh=root.addChild(new Mesh3D({geometry,material,castShadow:true,receiveShadow:true}));
+    const mesh=root.addChild(new Mesh3D({geometry,material,castShadow:!board,receiveShadow:true}));
     if(tracks.length)deform.push({mesh,tracks});
     return mesh;
   }

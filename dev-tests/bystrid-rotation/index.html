@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="sv">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Bystrid · Kameraprov | ALEA Crusaders DEV</title>
+  <link rel="stylesheet" href="./board.css">
+</head>
+<body>
+  <main>
+    <header>
+      <div><small>ALEA CRUSADERS &nbsp; / &nbsp; DEV &nbsp; / &nbsp; PROMETHEUS</small><h1>Bystrid i Skelettbyn</h1></div>
+      <p>Enskilda modeller eller åtta figurer<br>Samma rotation i varje prov</p>
+    </header>
+    <section id="combatPage" aria-label="Kameraprov">
+      <div id="combatBody">
+        <div class="readout">
+          <div class="caption"><span role="status" id="status">Redo för kameraprov</span><output id="angle"></output></div>
+          <div id="current">Terräng 3D · Kamera 1 3D · Kamera 2 3D</div>
+          <progress value="0" max="7" aria-label="Avklarad del av provet"></progress>
+        </div>
+        <div class="left">
+          <div class="combat-board"><svg class="combat-map-svg" role="img" aria-label="Kamera 1 · Huvudvy"></svg></div>
+          <p>Låt fliken vara synlig och behåll fönstrets storlek under provet.</p>
+          <p>Inläsning och uppvärmning ingår inte i mätningen. Inga kampanjdata sparas.</p>
+        </div>
+        <aside>
+          <section id="combatArtViewer" data-view="gallery" data-battle-id="trial" aria-label="Kamera 2 · Närbild">
+            <div class="combat-camera-feed"></div>
+            <div class="combat-camera-label">Kamera 2</div>
+          </section>
+          <form id="config">
+            <fieldset>
+              <label class="plan">Testserie
+                <select id="plan" aria-describedby="planNote">
+                  <option value="single">Eget val</option>
+                  <option value="pair">Med och utan Kamera 2</option>
+                  <option value="solo" selected>En modell i taget</option>
+                  <option value="flat">2D-karta · 4 varv</option>
+                  <option value="cross">En del i taget · 7 varv</option>
+                  <option value="all">Alla 27 kombinationer</option>
+                </select>
+              </label>
+              <p id="planNote">Börja i 3D och variera en del i taget mellan BAS och MAX.</p>
+              <label id="which">Modell<select id="model"><option value="all">Alla sex</option></select></label>
+              <label>Terräng
+                <select id="terrain"><option value="none" disabled>Ingen</option><option value="2d">2D</option><option value="base">BAS</option><option value="3d" selected>3D</option><option value="max">MAX</option></select>
+              </label>
+              <label>Kamera 1
+                <select id="quality"><option value="base3d">BAS</option><option value="real3d" selected>3D</option><option value="max3d">MAX optimerad</option></select>
+              </label>
+              <label>Kamera 2 · närbild
+                <select id="lens"><option value="base3d">BAS</option><option value="real3d" selected>3D</option><option value="max3d">MAX</option><option value="off">Av</option></select>
+              </label>
+              <label class="queue">WebGPU
+                <select id="queue"><option value="auto">Som i strid</option><option value="separate">Egna köer</option><option value="shared">Gemensam kö</option></select>
+              </label>
+              <label>Lutning<select id="pitch"><option>20°</option><option>43°</option><option>80°</option></select></label>
+              <label>Zoom<select id="zoom"><option value="4.66">466 %</option><option value="2">200 %</option><option value="1">100 %</option></select></label>
+              <label>Tid per varv
+                <select id="length"><option value="6" selected>6 sekunder</option><option value="10">10 sekunder</option><option value="15">15 sekunder</option><option value="30">30 sekunder</option><option value="60">60 sekunder</option></select>
+              </label>
+            </fieldset>
+            <button type="button" id="resume" hidden>Fortsätt provet</button>
+            <button type="submit" id="start">Starta provet</button><button type="button" id="stop" hidden>Avbryt provet</button>
+          </form>
+          <p>Terräng omfattar mark och objekt i båda vyerna. Kamerorna använder BAS med mål på 30 bilder/s, 3D med Realism eller MAX med högsta detaljnivå.</p>
+        </aside>
+      </div>
+    </section>
+    <section id="results" hidden aria-labelledby="resultsTitle">
+      <div class="caption"><h2 id="resultsTitle">Resultat per varv</h2><button id="save" type="button">Spara JSON</button></div>
+      <div id="summary"></div>
+      <div class="scroll" tabindex="0" role="region" aria-label="Mätvärden för båda kamerorna">
+        <table aria-label="Bildflyt per kombination">
+          <thead>
+            <tr>
+              <th scope="col">#</th><th scope="col">Modell / terräng</th><th scope="col">Kamera 1</th><th scope="col">Kamera 2</th>
+              <th scope="col">Bilder/s</th><th scope="col">P95</th><th scope="col">GPU (ms)</th><th scope="col">Längst</th>
+              <th scope="col">&gt;50 ms</th><th scope="col">K2 bilder/s</th><th scope="col">Test</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p>Mätvärdena gäller Kamera 1 utom kolumnen K2 bilder/s. P95 visar tiden som 95 % av bildintervallen höll sig inom. GPU visar mediantid och Längst visar det längsta bildintervallet. Ett streck betyder att värdet saknas.</p>
+      <p>För 60 ✓ krävs minst 57 bilder/s och P95 ≤ 18,5 ms. BAS ✓ gäller vid minst 28,5 bilder/s och P95 ≤ 37 ms i BAS. Båda tillåter högst 1 % över 50 ms.</p>
+      <div id="details"></div>
+    </section>
+  </main>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

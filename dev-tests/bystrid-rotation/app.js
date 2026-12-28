@@ -1,0 +1,298 @@
+import {models,soloList,singleModel} from './solo.js';
+import {prometheus} from '../../features/map/prometheus/controller.js';
+import {encounter,mount,radius,size,yawAt,assess,label,passes,trialRoom} from './trial.js';
+
+const $=id=>document.getElementById(id);
+const root=$('combatBody'),viewer=$('combatArtViewer'),map=root.querySelector('svg');
+const progress=root.querySelector('progress'),status=$('status'),form=$('config');
+const format=(v,suffix='',digits=1)=>Number.isFinite(v)?v.toLocaleString('sv-SE',{maximumFractionDigits:digits})+suffix:'–';
+const gaia={width:size,height:size};
+const trial=encounter();
+let active,session,results=[];
+for(const [id,name] of Object.entries(models))$('model').add(new Option(name,id));
+const describeLevels=({terrain,quality,lens,model})=>(models[model]||'Terräng '+label(terrain))+' · Kamera 1 '+label(quality)+' · Kamera 2 '+label(lens);
+function selection(){
+  if($('plan').value==='solo')return soloList($('model').value);
+  return passes($('plan').value,{terrain:$('terrain').value,quality:$('quality').value,lens:$('lens').value});
+}
+function controls(){
+  $('resume').hidden=true;
+  const plan=$('plan').value;
+  const solo=plan==='solo';
+  $('which').style.display=solo?'grid':'none';
+  $('zoom').disabled=solo;
+  $('zoom').parentElement.style.display=solo?'none':'grid';
+  if(!solo&&$('terrain').value==='none')$('terrain').value='2d';
+  const fixed=solo||plan==='flat'||plan==='cross'||plan==='all';
+  for(const key of ['terrain','quality','lens'])$(key).disabled=fixed;
+  $('lens').querySelector('[value=off]').disabled=plan==='pair';
+  if(plan==='pair'&&$('lens').value==='off')$('lens').value='real3d';
+  const list=selection();
+  if(fixed)for(const key of ['terrain','quality','lens'])$(key).value=list[0][key];
+  $('planNote').textContent={
+    solo:'En ensam modell utan karta. Varje huvudvy körs först ensam, sedan med samma modell i närbild i 3D och MAX.',
+    flat:'Platt hexkarta utan 3D-terräng i någon vy. Båda kamerorna växlar mellan 3D och MAX.',
+    single:'Välj nivå för varje del. Kamera 2 kan stängas av.',
+    pair:'Första varvet körs utan närbild. Andra varvet använder ditt val.',
+    cross:'Jämför med 3D i alla tre delar. En del åt gången byts till BAS eller MAX.',
+    all:'Alla nivåer kombineras automatiskt. Varje kombination körs en gång.'
+  }[plan];
+  $('current').textContent=(fixed?'Start · ':'')+describeLevels(list[0]);
+  $('start').textContent='Starta '+list.length+' varv · '+list.length*Number($('length').value)+' s';
+  progress.max=list.length;progress.value=0;
+}
+form.addEventListener('change',()=>{if(!active){controls();preview();}});
+controls();
+function preview(){
+  const solo=$('plan').value==='solo';
+  root.classList.toggle('solo',solo);
+  if(solo){
+    map.replaceChildren();
+    $('angle').textContent='Startvy · '+$('pitch').value;
+    return;
+  }
+  const zoom=Number($('zoom').value);
+  mount(map,trial,1);
+  if(zoom>1){
+    const box=document.createElementNS(map.namespaceURI,'rect'),span=size/zoom;
+    box.setAttribute('class','area');
+    for(const [key,value] of Object.entries({width:span,height:span,x:trial.actors[0].x-span/2,y:trial.actors[0].y-span/2}))
+      box.setAttribute(key,value);
+    map.append(box);
+  }
+  $('angle').textContent='Startvy · '+$('pitch').value+' · '+Math.round(zoom*100)+' %';
+}
+preview();
+
+
+function describe(result){
+  const {dual,report,baseline,pulses,paired,assessment,index}=result;
+  const title='Varv '+index+' · '+describeLevels(result);
+  const main=report.scene[0],aux=report.camera2;
+  const row=document.querySelector('tbody').insertRow();
+  const badge={'Inom testgränserna':'60 ✓','Inom BAS-målet':'BAS ✓','Utanför testgränserna':'Under mål'}[assessment]||'Kontrollera';
+  for(const value of [index,models[result.model]||label(result.terrain),label(result.quality),label(result.lens),format(main?.fps),
+    format(main?.interval?.p95,' ms'),format(main?.gpu?.median,'',2),format(main?.interval?.max,' ms'),
+    format(main?.over50),format(aux?.motion?.fps),badge])row.insertCell().textContent=value;
+  row.lastElementChild.title=assessment;
+  row.dataset.result=badge.endsWith('✓')?'pass':badge==='Under mål'?'slow':'invalid';
+  const panel=document.createElement('details'),head=document.createElement('summary');
+  head.textContent=title+' · '+assessment;
+  panel.append(head);
+  const note=parts=>{
+    const line=document.createElement('p');
+    line.textContent=parts.join(' · ');
+    panel.append(line);
+  };
+  if(main)note([main.backend,main.width+' × '+main.height+' px','CPU, median '+format(main.cpu?.median,' ms',2),
+    'i snitt '+format((main.totalCulledTriangles||0)/main.frames,'',0)+' överhoppade figurtrianglar per bild i huvudvyn']);
+  if(main?.board151)note(['Kamera 1 använder MAX optimerad']);
+  if(main?.shadowSkippedFrames)note(['Solskuggor utanför bild i '+main.shadowSkippedFrames+' av '+main.frames+' bilder',
+    'i snitt '+format(main.totalCulledShadowTriangles/main.frames,'',0)+' överhoppade skuggtrianglar per bild']);
+  if(aux)note(['Kamera 2, GPU-median '+format(aux.gpu?.median,' ms',2),'P95 bildintervall '+format(aux.motion?.interval?.p95,' ms')]);
+  const ms=v=>format(v,' ms',2);
+  note(['Webbläsarens bildanrop före laddning '+format(baseline,' per sekund'),
+    'Under varvet '+format(pulses,' per sekund'),...(dual?[paired?'Gemensam WebGPU-kö':'Separata kameror']:[])]);
+  if(main)note([format(main.frames)+' bilder',format(main.triangles)+' figurtrianglar',
+    'CPU P95 '+ms(main.cpu?.p95),'GPU P95 '+ms(main.gpu?.p95),
+    'Längsta intervall '+ms(main.interval?.max),'Längsta kötid '+ms(report.queue?.max)]);
+  if(aux)note(['Kamera 2',format(aux.frames)+' bilder',aux.width+' × '+aux.height+' px',
+    'CPU P95 '+ms(aux.cpu?.p95),'GPU P95 '+ms(aux.gpu?.p95),
+    'Upptagen '+format(aux.busy)+' gånger','Gav huvudvyn företräde '+format(aux.yielded)+' gånger']);
+  for(const gap of report.gaps?.peaks?.slice(0,3)||[]){
+    note(['Bildintervall '+ms(gap.ms),'Längsta väntan mellan anrop '+ms(gap.longestPulse),
+      'Grafikkö '+ms(gap.queueMs),'Lång uppgift '+ms(gap.task),
+      'Kartans ritning '+ms(gap.stages?.draw),'Kamera 2 '+ms(gap.stages?.camera2)]);
+  }
+  $('details').append(panel);
+  $('results').hidden=false;
+  const passed=results.filter(item=>item.assessment==='Inom testgränserna').length;
+  $('summary').textContent=results.length+' av '+session.list.length+' varv klara · '+passed+' inom gränserna för 60 bilder/s';
+}
+
+function stop(message){
+  if(!active)return;
+  const run=active;
+  active=null;
+  cancelAnimationFrame(run.raf);
+  run.engine?.measurement.stop();
+  run.engine?.stop();
+  viewer.dataset.view='gallery';
+  viewer.querySelector('.combat-camera-label').textContent='Kamera 2';
+  form.querySelector('fieldset').disabled=false;
+  $('stop').hidden=true;$('start').hidden=false;
+  $('resume').hidden=!results.length||results.length===run.list.length;
+  $('resume').textContent='Fortsätt från varv '+(results.length+1);
+  status.textContent=message;
+  $('current').textContent=results.length?'Senast · '+describeLevels(results.at(-1)):'Inga slutförda varv';
+  preview();
+  if(results.length===run.list.length)$('results').scrollIntoView({block:'start',behavior:'instant'});
+}
+async function finishPass(run){
+  const report=await run.engine.measurement.finish();
+  if(active!==run)return;
+  const result={...run.pass,index:run.index+1,dual:run.dual,max:run.max,scenery:run.s.scenery,
+    zoom:run.zoom,pitch:run.s.pitch,duration:run.duration,dpr:run.dpr,report,queue:run.queue,
+    paired:!!report.camera2?.profiles.some(p=>p.paired),baseline:run.baseline,
+    pulses:run.pulses*1000/(run.last-run.began)};
+  result.assessment=assess(report,{...result,actors:run.solo?1:trial.actors.length});
+  results.push(result);
+  describe(result);
+  progress.value=++run.index;
+  if(run.index===run.list.length)return stop('Klart · se jämförelsen under kartan');
+  warm(run);
+}
+function warm(run){
+  const next=run.list[run.index],s=run.s;
+  const changeBoard=run.pass?.quality!==next.quality||run.pass?.model!==next.model;
+  run.pass=next;run.dual=next.lens!=='off';run.max=next.lens==='max3d';
+  run.prefix='Varv '+(run.index+1)+'/'+run.list.length+' · ';
+  $('current').textContent=describeLevels(next);
+  viewer.dataset.view=run.dual?'camera':'gallery';
+  viewer.querySelector('.combat-camera-label').textContent=run.dual?'Kamera 2':'Kamera 2 av';
+  if(run.dual)viewer.scrollIntoView({block:'nearest',behavior:'instant'});
+  viewer.dataset.cameraMax=String(run.max);
+  s.camera2Mode=next.lens;
+  s.scenery=run.flat?null:{terrain:next.terrain,objects:next.terrain};
+  if(['solo','flat','cross','all'].includes(session.plan)){
+    for(const key of ['terrain','quality','lens'])$(key).value=next[key];
+  }
+  s.yaw=0;
+  if(changeBoard){
+    run.engine?.stop();
+    if(run.solo){
+      run.engine=singleModel(run,map,()=>{if(active===run)stop('WebGPU avbröts · '+models[next.model]);});
+    }else{
+    mount(map,trial,run.zoom);
+    run.engine=prometheus({mode:next.quality,view:()=>active===run?s:null,kitsFor:()=>()=>'right-dual',
+      onFallback:reason=>{
+        if(reason&&active===run)stop('Avbrutet · 3D-vyn kunde inte fortsätta. Kontrollera grafikstödet.');
+      }});
+    }
+  }
+  run.began=run.ready=run.endFrame=null;run.pulses=0;
+  run.wait=performance.now();
+  status.textContent=run.prefix+'Laddar scenen…';
+  run.engine.redraw?.();
+  if(active===run)run.raf=requestAnimationFrame(tick);
+}
+function tick(now){
+  const run=active;
+  if(!run)return;
+  const {s,engine,dual,duration}=run;
+  if(document.hidden)return stop('Avbrutet · fliken doldes');
+  if(devicePixelRatio!==run.dpr||map.clientWidth!==run.width||map.clientHeight!==run.height)
+    return stop('Avbrutet · kartans storlek ändrades');
+  if(run.solo){
+    s.yaw=run.began==null?0:yawAt(now-run.began,duration);
+    try{engine.render(now);}catch(error){console.error(error);return stop('Modellfel · '+models[run.pass.model]);}
+  }
+  const scene=engine.stats().scene;
+  const ready=scene?.actors===(run.solo?1:trial.actors.length)&&map.hasAttribute('data-gaia-paved')!==run.flat&&
+    (!dual||!!viewer.querySelector('.combat-camera-feed canvas'));
+  if(dual&&viewer.dataset.cameraMax!==String(run.max))return stop('Avbrutet · Kamera 2 bytte grafikprofil');
+  if(run.began==null){
+    if(now-run.wait>120000)return stop('Inläsningen tog för lång tid. Prova att starta om.');
+    if(!ready)run.ready=null;
+    else if(run.ready==null){
+      run.ready=now;
+      run.warmFrame=scene.frames;
+      status.textContent=run.prefix+'Värmer upp · '+scene.backend+' · '+scene.actors+(run.solo?' modell':' figurer');
+    }else if(now-run.ready>=2000&&scene.frames>=run.warmFrame+3){
+      run.began=now;
+      run.lastUI=-Infinity;
+      status.textContent=run.prefix+'Mäter rotationen';
+      engine.measurement.start();
+    }
+  }else if(!ready)return stop('Avbrutet · en kamera eller figur försvann');
+  if(run.began!=null){
+    if(now>run.began)run.pulses++;
+    run.last=now;
+    const elapsed=now-run.began;
+    s.yaw=yawAt(elapsed,duration);
+    if(!run.solo&&!engine.cameraChanged())engine.redraw();
+    if(now-run.lastUI>=250||elapsed>=duration){
+      progress.value=run.index+Math.min(elapsed/duration,1);
+      $('angle').textContent=Math.round(s.yaw*180/Math.PI)+'°';
+      run.lastUI=now;
+    }
+    // Include a submitted frame at the end of the sweep even with a busy queue.
+    if(elapsed>=duration){
+      run.endFrame??=scene.frames;
+      if(scene.frames>run.endFrame){
+        finishPass(run).catch(()=>{if(active===run)stop('Kunde inte sammanställa mätningen');});
+        return;
+      }
+    }
+  }
+  run.raf=requestAnimationFrame(tick);
+}
+
+function begin(resume){
+  if(active)return;
+  if(resume&&(session.width!==map.clientWidth||session.height!==map.clientHeight||session.dpr!==devicePixelRatio)){
+    status.textContent='Återställ fönstrets storlek eller starta om serien';
+    return;
+  }
+  if(!resume){
+    results=[];
+    $('summary').textContent='';
+    $('results').hidden=true;$('details').replaceChildren();document.querySelector('tbody').replaceChildren();
+    session={plan:$('plan').value,list:selection(),width:map.clientWidth,height:map.clientHeight,dpr:devicePixelRatio};
+  }
+  const {list}=session;
+  const solo=session.plan==='solo',flat=solo||list[0].terrain==='2d';
+  if(flat)delete root.gaia;
+  else root.gaia=gaia;
+  map.classList.toggle('flat-board',flat);
+  progress.value=results.length;
+  form.querySelector('fieldset').disabled=true;
+  $('resume').hidden=true;$('stop').hidden=false;$('start').hidden=true;
+  if(!solo)mount(map,trial,Number($('zoom').value));
+  progress.max=list.length;
+  const s={root,viewer:'trial',enabled:true,motion:true,fight:trial.fight,actors:trial.actors,actions:trial.actions,
+    room:()=>trialRoom(trial,list[0].terrain),roomRadius:radius,cameraVisible:()=>true,visibleFire:()=>true,
+    evalinKit:()=>({armed:true,mirror:false,key:'spear'}),timeOfDay:'morning',cameraTheme:'village',
+    camera:'fight',pitch:parseInt($('pitch').value,10),yaw:0};
+  root.scrollIntoView({block:'start',behavior:'instant'});
+  const run=active={s,list,solo,flat,index:results.length,dpr:devicePixelRatio,width:map.clientWidth,height:map.clientHeight,
+    zoom:solo?null:Number($('zoom').value),duration:1000*Number($('length').value)};
+  run.queue=$('queue').value;
+  if(flat||run.queue!=='auto')s.acquireRoom=async options=>{
+    const {createScene}=await import('../../features/map/prometheus/pixi-scene.js');
+    // Match the desktop GAIA queue choice while omitting its raised foundation.
+    const auto=run.queue==='auto'&&options.profile.astridMax&&options.backend==='webgpu'&&
+      !matchMedia('(pointer: coarse)').matches;
+    return createScene({...options,pairGPU:auto?'realism':run.queue==='shared'});
+  };
+  // Measure the browser's own callback rate before either scene exists.
+  // Leave the animation visible so low-power display policies also apply.
+  status.textContent='Mäter webbläsarens bildtakt…';
+  let first,pulses=0;
+  function calibrate(now){
+    if(active!==run)return;
+    first??=now;
+    const dt=now-first;
+    if(dt>=1200){
+      run.baseline=pulses*1000/dt;
+      warm(run);
+      return;
+    }
+    pulses++;
+    run.raf=requestAnimationFrame(calibrate);
+  }
+  run.raf=requestAnimationFrame(calibrate);
+}
+form.addEventListener('submit',event=>{event.preventDefault();begin(false);});
+$('resume').onclick=()=>begin(true);
+$('stop').onclick=()=>stop('Provet avbröts');
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stop('Avbrutet · fliken doldes');});
+window.addEventListener('pagehide',()=>stop('Avbrutet'));
+$('save').onclick=()=>{
+  const link=document.createElement('a');
+  const data=JSON.stringify({trial:'bystrid-rotation',version:2,...session,complete:results.length===session.list.length,results},null,2);
+  link.href=URL.createObjectURL(new Blob([data],{type:'application/json'}));
+  link.download='Bystrid-kameraprov.json';
+  link.click();
+  setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+};

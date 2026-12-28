@@ -1,20 +1,34 @@
 import {Geometry3D,Box} from '@pixi/3d'
 import {Buffer,BufferUsage,Texture,BufferImageSource} from 'pixi.js'
-import {ribbons,hairContext} from './hair.js'
+import {decodeHair,ribbons,hairContext} from './hair.js'
 import pixi from './pixi.json'
 import maxi from './maxi.json'
 import lookup from './lookup.json'
 import {yieldToPage} from '../max-stream.js'
 
+// PROTEUS 133 keeps MAX materials, face, eyes and every hair strand.
+// Only the tactical camera may borrow the lower-density body surfaces.
+const clothing=new Set(['body','boots','skirt','cloak','hood','sjal','belt','lace','sleeves'])
+const boardParts=new Map(pixi.parts.filter(p=>clothing.has(p.id)).map(p=>[p.id,p]))
+export function lyraStride(tier,profile={}){
+ if(tier!=='maxi'||profile.board151!==true||profile.camera2)return 1
+ const width=profile.boardWidth151??1890
+ return width>1920?2:width>1500?3:4
+}
+
 // Share the immutable typed arrays between cameras, never GPU handles,
 // pose textures or material bindings. Cancellation only affects one reader.
 const stores=new WeakMap()
+function storeFor(owner){
+ if(!owner)return new Map()
+ if(!stores.has(owner))stores.set(owner,new Map())
+ return stores.get(owner)
+}
 export function assets(shared,signal){
- let cache=shared&&stores.get(shared)
- if(!cache){
-  cache=new Map()
-  if(shared)stores.set(shared,cache)
- }
+ const meshes=storeFor(shared)
+ // Images and clips have identical source bytes across 3D and MAX.
+ // A mixed pair must not pin the lens's MAX meshes to a 3D board.
+ const common=shared?.lyraCommon?storeFor(shared.lyraCommon):meshes
  async function inflate(names){
   signal.throwIfAborted()
   const pieces=await Promise.all(names.map(async name=>{
@@ -27,6 +41,7 @@ export function assets(shared,signal){
  }
  async function once(key,make){
   signal.throwIfAborted()
+  const cache=typeof key==='string'?common:meshes
   const prev=cache.get(key)
   if(prev){
    try{
@@ -57,26 +72,32 @@ export function assets(shared,signal){
   if(data.length!==241*462*4)throw Error('MA01C · pose data')
   return new Float32Array(data.buffer)
  }
- async function build(tier,accept){
-  const manifest=tier==='maxi'?maxi:pixi,context=hairContext()
-  let triangles=0,strands=0
-  for(const p of manifest.parts){
+ async function build(tier,accept,profile){
+  const stride=lyraStride(tier,profile)
+  const manifest=tier==='maxi'?maxi:pixi,context=hairContext(stride)
+  let sourceTriangles=0,strands=0
+  for(const original of manifest.parts){
+   const p=stride>=3?boardParts.get(original.id)??original:original
    const hair=p.id==='hair'
    const data=await once(p,async()=>{
     const [a,skin]=await Promise.all([inflate(p.blocks),hair?null:inflate(p.weights)])
     if(a.length!==p.expanded)throw Error('Lyra 131 · '+p.id)
-    return hair?a:decode(p,a,skin)
+    return hair?decodeHair(p,a):decode(p,a,skin)
    })
    signal.throwIfAborted()
-   const geometries=hair?ribbons(p,data,true,context):[geometry(data)]
+   const geometries=hair?ribbons(data,context):[geometry(data)]
+   let triangles=0
    for(const g of geometries){
     accept(g,p.id,manifest.hairRadiusScale||1)
-    triangles+=g.originalTriangles??g.indices.length/3
+    // Validate the source independently of the shorter draw range.
+    triangles+=hair?2*(g.hairData.points-g.hairData.count):g.indices.length/3
    }
+   if(triangles!==p.triangles)throw Error('Lyra 131 · '+p.id)
+   sourceTriangles+=original.triangles
    strands+=p.strands||0
    await yieldToPage()
   }
-  if(triangles!==manifest.total||strands!==manifest.fibres)throw Error('Ofullständig Lyra 131')
+  if(sourceTriangles!==manifest.total||strands!==manifest.fibres)throw Error('Ofullständig Lyra 131')
  }
  return {image,motion,build}
 }

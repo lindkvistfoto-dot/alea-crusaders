@@ -536,7 +536,7 @@ export function prometheus({view:readView,rehearsal,canRefresh,kitsFor,loadout=(
       get note(){return meter.token?meter.sceneNote:null;},
       get stage(){return meter.token?meter.stage:null;},
       get board(){return meter.token?meter.board:null;}},
-    confirmed:safe(confirmBoard),
+    confirmed:safe(confirmBoard),cameraChanged:safe(board.cameraChanged),
     redraw:safe(()=>{
       const start=meter.token&&performance.now();
       if(!quality.flat)magic.sync();

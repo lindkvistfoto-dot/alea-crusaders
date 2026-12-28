@@ -1,3 +1,4 @@
+import { mapLayerVisibility } from './map-layer-visibility.js';
 import { lightDensity, roomLamp } from './prometheus/room-light.js';
 import { groundWindow } from './prometheus/ground-window.js';
 import { Application, BlurFilter, Container, Graphics, RenderTexture, Sprite, Texture } from 'pixi.js';
@@ -10,7 +11,7 @@ export async function mountLighting(host, map, readCamera, film = false) {
   const app = new Application();
   let lightTexture, target, frame, imageTexture;
   let destroyed = false;
-  let resizeObserver, bitmap;
+  let resizeObserver, bitmap, presentation;
   const projections = new Map();
   const wallProjections = new Map();
   function releaseProjection(entry) {
@@ -116,7 +117,7 @@ export async function mountLighting(host, map, readCamera, film = false) {
     app.canvas.className = 'kartakademin-canvas';
     app.canvas.setAttribute('aria-hidden', 'true');
 
-    let cameraDirty = Boolean(readCamera), previous;
+    let cameraDirty = Boolean(readCamera), lightDirty = true, previous;
     function applyCamera() {
       cameraDirty = false;
       const camera = readCamera();
@@ -169,17 +170,19 @@ export async function mountLighting(host, map, readCamera, film = false) {
 
       }
       app.renderer.render({ container: lightmap, target, clear: true });
+      lightDirty = false;
       app.render();
     }
 
     // A moving camera and animated lights share one presentation. The
     // lightmap still samples the exact timestamp of every animation frame.
     function schedule() {
-      if (!destroyed && frame === undefined && (animated || cameraDirty)) frame = requestAnimationFrame(tick);
+      if (!destroyed && !presentation.hidden && !document.hidden &&
+          frame === undefined && (animated || cameraDirty)) frame = requestAnimationFrame(tick);
     }
     function tick(time) {
       frame = undefined;
-      if (destroyed || !app.canvas.isConnected || document.hidden || gl?.isContextLost()) return;
+      if (destroyed || !app.canvas.isConnected || document.hidden || presentation.hidden || gl?.isContextLost()) return;
       const moved = cameraDirty && applyCamera();
       if (animated) paint(time);
       else if (moved) app.render();
@@ -189,16 +192,22 @@ export async function mountLighting(host, map, readCamera, film = false) {
     // Pixi restores its context, but the light render texture has lost its
     // contents. Refill it from the authorised scene, without reloading art.
     function restore() {
-      if (destroyed || gl?.isContextLost()) return;
-      if (cameraDirty) applyCamera();
-      paint(performance.now());
-      schedule();
+      lightDirty = true;
+      resume();
     }
     function resume() {
-      if (destroyed || !app.canvas.isConnected || document.hidden || gl?.isContextLost()) return;
-      // Reusing a static lightmap only requires presenting the cached scene.
+      if (destroyed) return;
+      presentation.refresh();
+      if (document.hidden || presentation.hidden || !app.canvas.isConnected || gl?.isContextLost()) {
+        cancelAnimationFrame(frame);
+        frame = undefined;
+        return;
+      }
+      // A hidden update still computed the authorised room lamps for 3D.
+      // Refresh its 2D lightmap before revealing the retained canvas again.
       if (readCamera) applyCamera();
-      app.render();
+      if (lightDirty || animated) paint(performance.now());
+      else app.render();
       schedule();
     }
 
@@ -378,6 +387,7 @@ export async function mountLighting(host, map, readCamera, film = false) {
       destroyed = true;
       app.canvas.removeEventListener('webglcontextrestored', restore);
       document.removeEventListener('visibilitychange', resume);
+      presentation.disconnect();
       resizeObserver?.disconnect();
       cancelAnimationFrame(frame);
       lightmap.destroy({ children: true });
@@ -394,8 +404,9 @@ export async function mountLighting(host, map, readCamera, film = false) {
     }
 
     host.prepend(app.canvas);
+    presentation = mapLayerVisibility(host, resume, true);
     if (readCamera) {
-      if (!gl?.isContextLost() && applyCamera()) app.render();
+      if (!presentation.hidden && !document.hidden && !gl?.isContextLost() && applyCamera()) app.render();
       resizeObserver = new ResizeObserver(syncCamera);
       resizeObserver.observe(host);
     }
@@ -403,6 +414,7 @@ export async function mountLighting(host, map, readCamera, film = false) {
     document.addEventListener('visibilitychange', resume);
     return { update, syncCamera, resume, destroy, get roomLights(){return lamps;} };
   } catch (error) {
+    presentation?.disconnect();
     resizeObserver?.disconnect();
     cancelAnimationFrame(frame);
     if (app.renderer) app.destroy({ removeView: true }, { children: true });

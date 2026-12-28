@@ -2,7 +2,7 @@ import {cameraTransition} from './camera-transition.js';
 import {frameMeter} from './frame-meter.js';
 import {queuePressure} from './pixi-timing.js';
 import {framing,cameraMode} from './pixi-camera.js';
-import {presets} from './quality.js';
+import {presets,boardProfile} from './quality.js';
 import {explorationCast} from './room-actors.js';
 import {roomSurface} from './room-surface.js';
 import {roomStage,hasRoom,autoRoom} from './room-stage.js';
@@ -49,7 +49,7 @@ export function roomDisplay(v,{menu,viewport,grid,areas,day,center,current,stage
       if(retry)open('webgl');
       else {failed=true;menu.fallback('pixi');}
     }
-    stage.acquire({backend,profile:presets[mode].pixi,signal:request.signal,lost}).then(value=>{
+    stage.acquire({backend,profile:boardProfile(mode),signal:request.signal,lost}).then(value=>{
       if(request!==pending||!active()){value.destroy();if(request===pending)stop();return;}
       scene=value;meter.sceneEvent('start');
       if(!autoRoom(scene,menu)){

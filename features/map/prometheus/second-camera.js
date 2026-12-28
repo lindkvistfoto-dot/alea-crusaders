@@ -10,8 +10,10 @@ import {secondPlace} from './second-place.js';
 
 // Use the board's already filtered poses and clock. No second encounter
 // subscription, action replay or animation loop. The lens has its own rig.
+const base={...presets.base3d.pixi,limit:768,camera2:true};
 const realism={...presets.real3d.pixi,limit:768,camera2:true};
 const max={...presets.max3d.pixi,camera2:true};
+const selectedProfile=(s,section)=>s.camera2Mode==='base3d'?base:section.dataset.cameraMax==='true'?max:realism;
 const open=options=>import('./pixi-scene.js').then(m=>m.createScene(options));
 const permitted=(p,s)=>s.cameraVisible(p)&&(p.model!=='fire'||!s.visibleFire||s.visibleFire(p.id));
 
@@ -42,11 +44,18 @@ export function secondCamera(create=open,meter){
   let spoken;
   let waiting,waitingRound,waitingFight;
   let pictured,source,pressure=0,limited=false;
-  let previous,quietUntil=0,period=0;
+  let previous,quietUntil=0,period=0,lastYaw,lastPitch;
+  const pair={};
   // The feed has no border or padding. Let the browser supply its size
   // after layout instead of forcing it after each map/marker write.
-  let resize,width,height;
+  let resize,width,height,intersection,offscreen=false;
   function observe(feed){
+    if(typeof globalThis.IntersectionObserver==='function'){
+      intersection??=new IntersectionObserver(entries=>{
+        for(const entry of entries)if(entry.target===host)offscreen=entry.isIntersecting===false;
+      });
+      intersection.observe?.(feed);
+    }
     if(!globalThis.ResizeObserver)return;
     resize??=new ResizeObserver(entries=>{
       for(const entry of entries)if(entry.target===host){
@@ -56,9 +65,22 @@ export function secondCamera(create=open,meter){
     });
     resize.observe(feed);
   }
+  // Temporary clipping and zero-size layout passes must not throw away
+  // the renderer and all its decoded rigs. Detach the old picture so it
+  // can never flash on resume before a newly authorised frame is ready.
+  function sleep(){
+    if(pictured){
+      scene?.canvas.remove();
+      pictured=source=undefined;
+      meter?.secondBreak?.();
+    }
+    due=period=0;
+    pair.at=undefined;
+  }
   function clear(separate=true,keepTake=false){
     if(!keepTake){direction.reset();poses.reset();injury.reset();waiting=null;}
     resize?.disconnect();width=height=undefined;
+    intersection?.disconnect?.();offscreen=false;
     scene?.canvas.remove();
     if(host){
       const section=host.closest?.('#combatArtViewer');
@@ -66,6 +88,7 @@ export function secondCamera(create=open,meter){
       section?.cameraLoading?.(false);
     }
     last=null;host=null;spoken=null;due=period=0;
+    pair.at=undefined;
     pictured=source=undefined;
     if(separate){meter?.secondBreak?.();lens.reset();pressure=0;limited=false;}
   }
@@ -76,7 +99,7 @@ export function secondCamera(create=open,meter){
     try{old?.destroy();}catch{}
   }
   function stop(){
-    clear();action=previous=undefined;quietUntil=0;
+    clear();action=previous=lastYaw=lastPitch=undefined;quietUntil=0;
     maxFailed=false;
     release();
   }
@@ -112,11 +135,29 @@ export function secondCamera(create=open,meter){
       }
     }catch{clear();}
   }
-  function update(s,items,cue,now,recovering=false,hardware=false,room,mapMax=true){
+  // The board may wait one pulse for a matching moving lens. Never put
+  // startup, a stale canvas, idle poses or a camera switch in its way.
+  // This is a read-only check. update() still checks the actual slot.
+  function canPair(s,now){
+    if(pair.at==null||now<pair.at||now-pair.at>100||now+1<due||!pictured||!scene?.canDraw||
+       offscreen||!host||host.hidden||host.isConnected===false||width===0||height===0||
+       scene.canvas.parentNode!==host||preference?.matches||s.motion===false||s.planning||
+       s.fight?.active_actor_id!==pair.actor||s.focus!==pair.focus||s.fight?.round_number!==pair.round||
+       s.cinema!==pair.intent)return true;
     try{
-      // Only spend spare desktop MAX headroom on a moving close-up. The
-      // board owns the clock and the first free submission after a stall.
+      const section=s.root?.querySelector?.('#combatArtViewer');
+      if(section?.dataset?.view!=='camera'||section.dataset.battleId!==String(s.fight.id)||
+         selectedProfile(s,section)!==profile||section.querySelector('.combat-camera-feed')!==host)return true;
+      return scene.canDraw();
+    }catch{return true;}
+  }
+  function update(s,items,cue,now,recovering=false,hardware=false,room,map60=true){
+    try{
+      // The board owns the clock. A missed map frame can trim extras
+      // but does not cost the close-up another frame on recovery.
       const late=recovering||now-previous>22;
+      const rotating=previous!=null&&(s.yaw!==lastYaw||s.pitch!==lastPitch);
+      lastYaw=s.yaw;lastPitch=s.pitch;
       if(late)quietUntil=now+350;
       previous=now;
       const section=s.root?.querySelector?.('#combatArtViewer');
@@ -129,7 +170,8 @@ export function secondCamera(create=open,meter){
         section.cameraMaxFailed?.();
         maxFailed=false;
       }
-      const selected=section.dataset.cameraMax==='true'?max:realism;
+      // Only the isolated rotation trial opts into the light close-up.
+      const selected=selectedProfile(s,section);
       if(profile!==selected){
         // Change just this renderer. Preserve the current take, tab choice
         // and action clock, including a cut in the middle of an attack.
@@ -176,6 +218,7 @@ export function secondCamera(create=open,meter){
         const names=subjects.map(p=>s.actors.find(a=>a.id===p.id)?.name_snapshot||'Kombatant');
         caption=names.join(' · ');
       }
+      if(offscreen||feed.hidden||width===0||height===0)return sleep();
       const shot=direction.read(s,subjects,intent,cue,now,!!inspect||reduced);
       const wound=injury.frame(s,subjects,cue,now,tail,skipHit);
       waiting=shot?.wait?intent:null;
@@ -187,23 +230,28 @@ export function secondCamera(create=open,meter){
       else if(now>=quietUntil)pressure=0;
       if(pressure>=3)limited=true;
       else if(!pressure)limited=false;
-      const fast=hardware&&(mapMax||profile===max);
-      const rate=!motion?15:fast&&now>=quietUntil&&scene?.name==='WebGPU'&&!scene.software?60:30;
+      const fast=hardware&&map60&&profile.fps>=60&&!reduced&&scene?.name==='WebGPU'&&!scene.software;
+      const rate=!motion?15:fast?60:30;
+      if(rate!==60)pair.at=undefined;
       const interval=1000/rate;
       // A new motion must not inherit the rest pose's remaining delay.
       const contact=shot?.phase==='strike'&&subjects[1]?.t===subjects[1]?.beat;
       if(!contact&&interval>=period&&now+1<due)return;
-      if(recovering&&scene?.canvas.parentNode===feed){meter?.secondYield?.();return;}
+      if(!contact&&recovering&&!fast&&scene?.canvas.parentNode===feed){meter?.secondYield?.();return;}
       // On a 75 Hz display the next pulse can be 10 ms after a 60 Hz
       // deadline. Keep that phase unless the board stalled or we lost
       // a whole period. Never submit twice on the same board pulse.
       due=(!contact&&!late&&interval===period&&now-due<interval?due:now)+interval;
       period=interval;
       const w=width??feed.clientWidth,h=height??feed.clientHeight;
-      if(!w||!h){stop();return;}
+      if(!w||!h)return sleep();
       if(!pending)start('webgpu');
       if(!scene)return;
-      if(scene.canDraw&&!scene.canDraw()){pressure++;quietUntil=now+250;meter?.secondBusy?.();return;}
+      // Both WebGPU slots are available to all actions, including a held
+      // spell. Do not extrapolate secondary queue load from the map's gap.
+      if(scene.canDraw&&!scene.canDraw()){
+        pressure++;quietUntil=now+250;meter?.secondBusy?.();return;
+      }
       const sample=meter?.secondSample?.(now,motion,rate);
       // The secondary renderer writes contact/marker data only to its copies.
       const actors=subjects.map(p=>({...p}));
@@ -245,12 +293,17 @@ export function secondCamera(create=open,meter){
       rect.scenery=s.scenery;
       rect.backdrop={theme:place.theme,now:reduced?0:now,reduced,constrained,inspect:!!(inspect||wound)};
       const extra=secondCast(rect,items,s,actors,{inspect:!!inspect,constrained,reduced,now,theme:place.theme,lights:place.lights});
+      pair.at=undefined;
       const ready=scene.draw(actors,rect,sample);
       if(!ready||ready.length<subjects.length){
         if(profile===max&&!pictured)section.cameraLoading?.(true);
         return;
       }
-      if(!warmed&&scene.warmAstrid&&items.some(p=>p.model==='astrid'&&p.shown&&permitted(p,s))){
+      if(rate===60&&!inspect&&!cue&&!wound&&a.id===s.fight.active_actor_id){
+        pair.at=now;pair.actor=a.id;pair.round=s.fight.round_number;
+        pair.focus=s.focus;pair.intent=s.cinema;
+      }
+      if(!warmed&&!rotating&&!recovering&&scene.warmAstrid&&items.some(p=>p.model==='astrid'&&p.shown&&permitted(p,s))){
         warmed=true;
         scene.warmAstrid();
       }
@@ -258,6 +311,8 @@ export function secondCamera(create=open,meter){
       source=room;
       if(sample){
         sample.cameraMax=profile===max;
+        if(profile===base)sample.cameraBase=true;
+        if(scene.paired)sample.paired=true;
         sample.backend=scene.name;
         meter.secondFrame(sample,rect.w,rect.h);
         meter.stage('camera2',sample.start);
@@ -269,11 +324,12 @@ export function secondCamera(create=open,meter){
         section.cameraLoading?.(false);
         if(!inspect)section.querySelector('.combat-camera-label').textContent=caption;
         const detail=wound?' · '+wound.label+' · −'+wound.damage.net_damage+' KP':'';
-        scene.canvas.setAttribute('aria-label','Kamera 2 · '+(profile===max?'MAX':'Realism')+' · '+section.querySelector('.combat-camera-label').textContent+detail);
+        const label=profile===max?'MAX':profile===base?'BAS':'Realism';
+        scene.canvas.setAttribute('aria-label','Kamera 2 · '+label+' · '+section.querySelector('.combat-camera-label').textContent+detail);
         spoken=note;
         if(scene.canvas.parentNode!==feed)feed.append(scene.canvas);
       }
     }catch{fail(now);}
   }
-  return {update,clear,recheck,stop};
+  return {update,clear,recheck,canPair,stop};
 }

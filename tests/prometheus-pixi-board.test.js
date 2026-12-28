@@ -620,3 +620,46 @@ it('renders only the chosen public Luftväg on the preparing token, and relinqui
   expect(clock.begin).not.toHaveBeenCalled();
   board.stop();
 });
+
+it('uses the queued frame for orbit input and still checks visibility before painting',async()=>{
+  const {s,board,frame,scene}=fixture();
+  s.room=vi.fn();
+  expect(board.cameraChanged()).toBe(false);
+  board.sync(s);
+  expect(board.cameraChanged()).toBe(false);
+  await flush();
+  frame();
+  s.room.mockClear();
+  scene.draw.mockClear();
+  for(let i=0;i<4;i++)expect(board.cameraChanged()).toBe(true);
+  expect(s.room).not.toHaveBeenCalled();
+  frame(2);
+  expect(s.room).toHaveBeenCalledTimes(1);
+  expect(scene.draw).toHaveBeenCalledTimes(1);
+  expect(board.cameraChanged()).toBe(true);
+  s.enabled=false;
+  frame(4);
+  expect(scene.draw).toHaveBeenCalledTimes(1);
+  expect(board.cameraChanged()).toBe(false);
+  board.stop();
+});
+
+it('opts only a standalone desktop GAIA MAX board into sharing with a Realism close-up',async()=>{
+  const {s,board,open}=fixture();
+  const load=async mode=>{board.configure(mode);board.sync(s);await flush();return open.mock.lastCall[0];};
+  expect((await load('max3d')).pairGPU).toBeUndefined();
+  s.root.gaia={width:1254,height:1254};
+  expect((await load('real3d')).pairGPU).toBeUndefined();
+  const owner=await load('max3d');
+  expect(owner.pairGPU).toBe('realism');
+  owner.lost();
+  await flush();
+  expect(open.mock.lastCall[0].backend).toBe('webgl');
+  expect(open.mock.lastCall[0].pairGPU).toBeUndefined();
+  s.acquireRoom=open;
+  expect((await load('max3d')).pairGPU).toBeUndefined();
+  delete s.acquireRoom;
+  vi.stubGlobal('matchMedia',()=>({matches:true}));
+  expect((await load('max3d')).pairGPU).toBeUndefined();
+  board.stop();
+});

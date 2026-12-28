@@ -220,7 +220,7 @@ describe('Live close-up continuity',()=>{
   });
 });
 
-it('matches a healthy MAX map in motion and backs off after a stall without a burst',async()=>{
+it('uses the first recovered hardware map frame and never schedules a catch-up burst',async()=>{
   const {scene,state,actors,camera}=setup();
   scene.name='WebGPU';
   const step=(i,recovering=false)=>camera.update(state,actors,null,i*1000/60,recovering,true);
@@ -229,9 +229,9 @@ it('matches a healthy MAX map in motion and backs off after a stall without a bu
   for(let i=2;i<=61;i++)step(i);
   expect(scene.draw).toHaveBeenCalledTimes(60);
   step(62,true);
-  expect(scene.draw).toHaveBeenCalledTimes(60);
+  expect(scene.draw).toHaveBeenCalledTimes(61);
   for(let i=63;i<=82;i++)step(i);
-  expect(scene.draw).toHaveBeenCalledTimes(70);
+  expect(scene.draw).toHaveBeenCalledTimes(81);
   for(let i=83;i<=122;i++)step(i);
   scene.draw.mockClear();
   for(let i=123;i<=182;i++)step(i);

@@ -57,7 +57,7 @@ function batch(capacity,tier){
   function build(){
     const root=new Container3D();
     if(!count)return root;
-    const geometry=new Geometry3D({positions:pos.slice(0,vertices*3),normals:norm.slice(0,vertices*3),
+    const geometry=new Geometry3D({dynamic:true,positions:pos.slice(0,vertices*3),normals:norm.slice(0,vertices*3),
       colors:colors.slice(0,vertices*4),indices:vertices>65535?indices.slice(0,count):new Uint16Array(indices.subarray(0,count)),
       uvs:sway.slice(0,vertices*2),interleave:false,quantizeNormals:false});
     const extraBits=tier==='max'?[wetLeaf,breeze]:tier==='3d'?[breeze]:[];

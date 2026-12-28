@@ -190,13 +190,22 @@ export async function createAlly(key,signal,profile={},sharedModel,upload){
   actor.mark=!!profile.camera2;actor.max=max;
   actor.evalin136=revision;
   actor.evalin134=revision||(key==='evalin'&&!!profile.evalin134);
-  let grip;
+  let grip,shadowProxy;
   if(surfaces){
     for(const surface of surfaces){
       const mesh=addSurface(actor,surface);
       if(max&&surface.name==='grip')grip=mesh;
       if(surface.spear)spear.push(mesh);
       else if(surface.name!=='cornea')bodyMeshes.push(mesh);
+    }
+    // Keep the 136 MAX body in the colour pass. The original 42 bind
+    // mesh is already in RAM and uses this exact skeleton and mirror pose.
+    // Cast the spear separately so dropping it still removes its shadow.
+    if(revision&&tier==='max'&&profile.board151&&!profile.camera2&&body>0){
+      shadowProxy=part(actor,rig,0,body);
+      shadowProxy.label='shadow/evalin';
+      shadowProxy.disablePass('opaque');
+      for(const mesh of bodyMeshes)mesh.castShadow=false;
     }
   }else{
     part(actor,rig,0,body??num);
@@ -221,5 +230,5 @@ export async function createAlly(key,signal,profile={},sharedModel,upload){
     hand?.(rows,frame.preparation?{angle:frame.angle}:frame,marker);
   }
   pose({clip:key==='lyra'?'idle':0,t:0,armed:false});
-  return {node,pose,destroy(){effect?.destroy();destroy();},pulse:actor.mark&&bodyMeshes.length?hitPulse(bodyMeshes,false,true):null};
+  return {node,pose,shadowProxy,destroy(){effect?.destroy();destroy();},pulse:actor.mark&&bodyMeshes.length?hitPulse(bodyMeshes,false,true):null};
 }

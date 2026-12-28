@@ -4,6 +4,7 @@ import {Mesh, MeshGeometry, Shader, Texture, Ticker, WebGLRenderer} from 'pixi.j
 import fragment from './salamander-flame.glsl?raw';
 
 import {ignite} from './salamander-ritual.js';
+import {mapLayerVisibility} from './map-layer-visibility.js';
 
 const columns=8, rows=6, frames=columns*rows;
 const vertex=`
@@ -68,8 +69,10 @@ function createLayer(pose,url,opacity){
 
 // There is one projected Standard pose and one board per document. A battle
 // runs in its own iframe. Only retain the current pose's texture sheet.
-let atlas, reduced, visibility, active=[];
-const covered=s=>s.pose.closest('[data-magic-active="fire"]');
+let atlas, reduced, visibility, presentation, active=[];
+// The shared scene hides the face with inline opacity. Only the worker
+// fallback sets data-magic-active. Neither needs another SVG animation.
+const covered=s=>presentation?.hidden||s.face?.style?.opacity==='0'||s.face?.dataset?.magicActive==='fire';
 const ticker=new Ticker();
 ticker.maxFPS=24;
 function paint(){
@@ -112,7 +115,7 @@ async function play(){
   if(active.every(covered))return;
   // Start the circle on placement, even on a cold WebGL/texture cache.
   for(const s of active){
-    if(!s.cue||s.cue.cancelled)continue;
+    if(!s.cue||s.cue.cancelled||covered(s))continue;
     s.ritual=ignite(s.pose,s.cue.start,s.phase*100,s.opacity);
   }
   if(active.some(s=>s.ritual)){paint();ticker.start();}
@@ -125,7 +128,7 @@ async function play(){
   const url=await atlas.ready;
   if(!url||batch!==active||reduced.matches||document.hidden)return;
   for(const s of batch){
-    if(!s.pose.isConnected||s.layer?.isConnected)continue;
+    if(!s.pose.isConnected||s.layer?.isConnected||covered(s))continue;
     s.layer=createLayer(s.pose,url,s.opacity);
     s.frame=-1;
   }
@@ -136,6 +139,7 @@ async function play(){
 export function syncFire(root,lights,motion=80,cues){
   stop();
   visibility?.disconnect();
+  presentation?.disconnect();presentation=undefined;
   active=[];
   if(!lights.length||!motion||!root)return;
   if(!reduced){
@@ -153,21 +157,23 @@ export function syncFire(root,lights,motion=80,cues){
     // Keep the cadence stable through redraws, independent between siblings.
     let seed=0;
     for(const ch of id)seed=(Math.imul(seed,31)+ch.charCodeAt(0))>>>0;
-    active.push({pose,src,cue:cues?.get(id),phase:seed/4294967296,speed:(.93+.14*(seed%97)/97)*(.6+motion/200),
+    const face=pose.closest('[data-face]')||pose.closest('[data-icarus]');
+    active.push({pose,face,src,cue:cues?.get(id),phase:seed/4294967296,speed:(.93+.14*(seed%97)/97)*(.6+motion/200),
       opacity:Math.min(1,motion/80)});
   }
   // The worker may yield to Pixi between redraws (quality change, slow
   // device, context loss). Reuse the cue start and never restart a ritual.
   if(active.length&&typeof MutationObserver==='function'){
-    visibility??=new MutationObserver(()=>{
+    function refresh(){
       if(!active.length||document.hidden||reduced.matches)return;
       if(active.every(covered))return ticker.stop();
       if(active.some(s=>!covered(s)&&!s.layer))void play();
       else {paint();ticker.start();}
-    });
-    for(const s of active){
-      const face=s.pose.closest('[data-face]');
-      if(face)visibility.observe(face,{attributes:true,attributeFilter:['data-magic-active']});
+    }
+    presentation=mapLayerVisibility(root,refresh);
+    visibility??=new MutationObserver(refresh);
+    for(const {face} of active){
+      if(face)visibility.observe(face,{attributes:true,attributeFilter:['data-magic-active','style']});
     }
   }
   void play();

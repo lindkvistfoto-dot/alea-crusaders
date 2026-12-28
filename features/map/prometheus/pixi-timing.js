@@ -76,8 +76,10 @@ export function submissionGate(device,gl,failed){
     notify=null;
     callback?.();
   }
-  function canDraw(onOpen){
-    if(pending>=2){
+  // A nonessential close-up can wait for an empty queue. The board and
+  // every regular submission still use the full two-frame WebGPU budget.
+  function canDraw(onOpen,limit=2){
+    if(pending>=2||limit===1&&pending>0){
       if(onOpen)notify=onOpen;
       return false;
     }
