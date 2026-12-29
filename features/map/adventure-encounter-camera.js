@@ -184,10 +184,11 @@ export function connectDesktopBattle(context){
     if(context.camera){
       const {scale}=context.camera();
       context.pan(dx*scale,dy*scale);
+      if(surface()?.prometheusProjection)surface().prometheusGlide=true;
     }else{
       combatMapPreset=null;
       combatMapView.x-=dx;combatMapView.y-=dy;
-      combatMapApplyView();
+      combatMapApplyView(true);
     }
   }
   function separate(map,a,b,factor){

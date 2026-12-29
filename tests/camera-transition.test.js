@@ -17,7 +17,7 @@ it.each([['map','fight'],['fight','low'],['low','duel'],['duel','portrait'],
   const move=cameraTransition(),src=target(a),dst=target(b);
   expect(move.frame(src,10)).toBe(src);
   move.frame(dst,20);
-  for(const time of [21,33,67,156,223,285,306,380]){
+  for(const time of [21,33,67,156,223,285,306,380,610,870,915,1100]){
     const rect=move.frame(dst,time),{cam}=rect;
     const {cw,ch,px,py,cx,cy,r,k}=cam;
     expect([rect.cx,rect.cy,rect.w,rect.h]).toEqual([cx,cy,dst.w,dst.h]);
@@ -40,7 +40,7 @@ it.each([['map','fight'],['fight','low'],['low','duel'],['duel','portrait'],
       expect(hit.x).toBeCloseTo(x,7);expect(hit.y).toBeCloseTo(y,7);
     }
   }
-  expect(move.frame(dst,410)).toBe(dst);
+  expect(move.frame(dst,1210)).toBe(dst);
   expect(move.active).toBe(false);
 });
 
@@ -48,14 +48,14 @@ it('takes the short direction across north, resumes from the visible pose and ho
   const move=cameraTransition();
   const a=target('map',11*Math.PI/6),b=target('map',Math.PI/6);
   move.frame(a,0);move.frame(b,1);
-  const mid=move.frame(b,111);
+  const mid=move.frame(b,361);
   expect(mid.cam.tx).toBeCloseTo(0);expect(mid.cam.tz).toBeCloseTo(1);
   expect(mid.cam.ortho).toBe(true);
   const next=target('fight',Math.PI/6);
-  const start=move.frame(next,125);
+  const start=move.frame(next,375);
   expect(groundMatrix(start.cam)).toEqual(groundMatrix(mid.cam));
   const dragged=target('fight',.51);
-  expect(move.frame(dragged,150)).toBe(dragged);
+  expect(move.frame(dragged,400)).toBe(dragged);
   expect(move.active).toBe(false);
 });
 
@@ -99,7 +99,7 @@ it('continues a portrait turn when the actor rotates through the opposite bearin
     [{...actors[0],angle:Math.PI-.29+angle}],presets.film3d.pixi,'portrait','p');
   move.frame(target('map',0),0);
   move.frame(varying(-.02),1);
-  const a=move.frame(varying(-.005),190).cam,b=move.frame(varying(.005),192).cam;
+  const a=move.frame(varying(-.005),590).cam,b=move.frame(varying(.005),592).cam;
   expect(a.tx).toBeGreaterThan(.99);
   expect(b.tx).toBeGreaterThan(.99);
   expect(Math.abs(a.tz-b.tz)).toBeLessThan(.05);

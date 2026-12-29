@@ -352,3 +352,66 @@ dialog.alea-arcane-wheel {
 
 /* Keep SVG hit areas and keyboard targets on the interaction plane. */
 .combat-map-svg [data-pixi-inlay] {opacity:0!important}
+
+/* The turn lives outside the replaceable encounter shell. Only a long
+   history needs scroll input. Ordinary throws leave the board clickable. */
+.combat-turn-dice{
+  --turn-size:clamp(54px,7vw,72px);position:absolute;z-index:5;inset:auto 0 2%;
+  display:flex;flex-flow:row wrap;align-items:center;justify-content:center;
+  gap:2px 8px;max-width:98%;width:max-content;margin:auto;max-height:36%;
+  pointer-events:none;overflow:auto;scrollbar-width:thin;scrollbar-color:#ad8c52 transparent;
+}
+.combat-turn-dice.turn-overflow{pointer-events:auto;overscroll-behavior:contain}
+.combat-turn-dice:has(.turn-rolling):not(.turn-overflow){overflow:visible}
+.combat-turn-roll{
+  position:relative;display:flex;align-items:center;justify-content:center;
+  max-width:100%;min-width:0;box-sizing:border-box;filter:drop-shadow(0 2px 3px #000b)
+}
+.combat-turn-roll .combat-replay-dice{
+  display:grid;place-items:center;flex:0 1 auto;min-width:0;
+  width:calc(var(--turn-size) * var(--die-count,1));max-width:63%;
+}
+.combat-turn-roll .combat-replay-dice:has(canvas) .turn-fallback{display:none}
+.combat-turn-roll .combat-replay-dice > canvas{max-width:100%;filter:none}
+.combat-turn-roll .combat-replay-dice:not(:has(canvas)){width:auto;min-width:var(--turn-size)}
+.combat-turn-roll .turn-fallback{
+  display:flex;flex-wrap:wrap;justify-content:center;gap:2px;box-sizing:border-box;
+  min-height:var(--turn-size);align-items:center;padding:3px 6px
+}
+.combat-turn-roll .turn-face{
+  display:flex;align-items:baseline;gap:2px;justify-content:center;padding:6px 5px;
+  min-width:20px;color:#fff4cf;text-shadow:0 1px 3px black;font:bold 17px/1 Georgia,serif;
+  border:1px solid #dcb771;border-radius:32% 18%;
+  background:linear-gradient(145deg,#fff3,#0008),var(--die-colour,#573a26)
+}
+.combat-turn-roll .combat-roll-plaque{
+  position:relative;isolation:isolate;margin:0 0 0 -3px;padding:5px 12px 6px 15px;max-width:146px;
+  min-width:0;line-height:1.13;font-size:12px;letter-spacing:0;text-align:left;
+  --rim:var(--plate-glow,var(--plaque-accent,#deb578));
+  --shape:polygon(0 50%,7px 0,calc(100% - 7px) 0,100% 50%,calc(100% - 7px) 100%,7px 100%);
+  border:0;background:linear-gradient(#ffe8b6,var(--rim) 25%,#725037 90%,var(--rim));
+  clip-path:var(--shape);color:#fff3d4;font-family:Georgia,serif;font-weight:700;
+}
+.combat-turn-roll .combat-roll-plaque::after{
+  content:"";position:absolute;inset:1px;z-index:-1;clip-path:var(--shape);
+  background:linear-gradient(#382515,#170f0b 76%,#24180f);box-shadow:inset 0 0 0 2px #160e0a,inset 0 0 0 3px #af834547;
+}
+.combat-turn-roll .combat-roll-plaque::before{
+  content:"";position:absolute;top:50%;left:5px;width:4px;height:4px;
+  transform:translateY(-50%) rotate(45deg);background:var(--rim);
+  border:1px solid #402918;box-shadow:0 0 3px #221104;
+}
+.combat-turn-roll .turn-roller{
+  display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  font-size:11px;color:var(--plaque-accent);margin-bottom:1px
+}
+.combat-turn-roll .turn-purpose{display:block;color:#ffefcc}
+.combat-turn-roll .turn-values{color:#ffe1a0}
+.combat-turn-roll .turn-group+.turn-group::before,.combat-turn-roll .turn-outcome:not(:empty)::before{content:" \00b7  ";color:#bb8f4e}
+.combat-turn-roll .turn-die-type{font-size:10px;opacity:.88}
+.combat-turn-roll .turn-outcome{color:var(--plate-glow,#ffe3a2)}
+@media(max-width:760px){
+  .combat-turn-dice{--turn-size:44px;gap:3px 5px;max-height:41%}
+  .combat-turn-roll .combat-roll-plaque{max-width:112px;font-size:11px;padding:5px 10px 6px 14px}
+  .combat-turn-roll .turn-roller{font-size:10px}
+}

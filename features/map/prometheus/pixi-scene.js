@@ -9,6 +9,7 @@ import {boardInlays} from './board-inlays.js';
 import {secondCoin} from './second-coin.js';
 import {secondStage} from './second-stage.js';
 import {mobileFrame} from './mobile-frame.js';
+import {villageLoader} from './village-loader.js';
 import {roomGeometry} from './room-geometry.js';
 import {groundPose} from './gaia-footing.js';
 import {hasRoom} from './room-stage.js';
@@ -300,12 +301,12 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false,
     return createScene({...options,diagnostic,sharedModel:shared,
       borrowedGPU:pair&&options.backend==='webgpu'?app.renderer.gpu:undefined});
   }
-  let cast,gpu,timer,structure,gate,guard,seal,inlays,closed=false;
+  let cast,gpu,timer,structure,village,gate,guard,seal,inlays,closed=false;
   function destroy(){
     if(closed)return;
     closed=true;
     if(ownsModel){sharedModel.data=null;sharedModel.lyra=null;sharedModel.evalin=null;sharedModel.gaia=null;}
-    try{guard?.destroy();gate?.destroy();timer?.destroy();structure?.destroy();seal?.destroy();inlays?.destroy();cast?.destroy();}
+    try{village?.reset();guard?.destroy();gate?.destroy();timer?.destroy();structure?.destroy();seal?.destroy();inlays?.destroy();cast?.destroy();}
     finally{
       // The map's lighting application shares Pixi's batch pool. Boolean
       // true would release global resources used by its next camera frame.
@@ -354,6 +355,8 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false,
     const light=film(view,profile,diagnostic);
     const focus=profile.camera2?cinematicFocus():null;
     cast=battleModels(view,signal,profile,renderer,sharedModel);
+    village=villageLoader(profile,sharedModel?.lyraCommon??sharedModel??{},signal,
+      maxUpload(renderer,signal,()=>!closed));
     canvas.style.cssText='display:block;width:100%;height:100%;pointer-events:none';
     const limit=device?.limits.maxTextureDimension2D||
       Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE),gl.getParameter(gl.MAX_RENDERBUFFER_SIZE),...gl.getParameter(gl.MAX_VIEWPORT_DIMS));
@@ -365,9 +368,13 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false,
       if(sample)Object.assign(sample,{software,adapterLabel,camera:rect.cam?.mode||'map',triangles:0,drawn:0});
       if(sample&&profile.camera2)sample.extras=sample.backgroundTriangles=0;
       if(sample&&profile.board151&&!profile.camera2)sample.board151=true;
-      if(hasRoom(rect.room))structure??=roomGeometry(view,profile,sharedModel);
+      const mark=sample?.mark;
+      let at=mark?.();
+      if(hasRoom(rect.room))structure??=roomGeometry(view,profile,sharedModel,village);
       const surface=structure?.prepare(rect);
+      at=mark?.(profile.camera2?'lensBuild':'mapBuild',at);
       const ready=cast.update(items,rect,sample,surface);
+      mark?.(profile.camera2?'lensModels':'mapModels',at);
       if(profile.camera2&&rect.principals===1&&ready[0]?.terrainY&&rect.cam&&!rect.shot){
         rect={...rect,cam:{...rect.cam,mid:rect.cam.mid+ready[0].terrainY}};
       }
@@ -401,8 +408,10 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false,
       light(performance.now(),ready,rect,sample);
       if(backdrop)backdrop(rect);
       paintEffects(ready,rect);
+      at=mark?.();
       timer.begin(sample);
       try{app.render();}finally{timer.end();}
+      mark?.(profile.camera2?'lensRender':'mapRender',at);
       if(guard){
         if(ready.length!==items.length)guard.reset();
         else guard.inspect(ready,rect,sample);
@@ -410,10 +419,10 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false,
       gate.submitted();
       return ready;
     }
-    return {canvas,draw,limit,software,adapterLabel,canDraw:gate.canDraw,pairGPU:pairGPU&&!!device,paired:!!borrowedGPU,
+    return {canvas,draw,villageReady:village.ready,limit,software,adapterLabel,canDraw:gate.canDraw,pairGPU:pairGPU&&!!device,paired:!!borrowedGPU,
       openCamera:ownsModel||pairGPU||diagnostic?openCamera:undefined,
       warmAstrid:profile.camera2&&profile.astridMax?cast.warmAstrid:undefined,
       warmModel:cast.warm,prime:cast.prime,
-      empty:()=>{guard?.reset();gate.detach();cast.update([]);structure?.update({});},destroy,name:device?'WebGPU':'WebGL2'};
+      empty:()=>{village.reset();guard?.reset();gate.detach();cast.update([]);structure?.update({});},destroy,name:device?'WebGPU':'WebGL2'};
   }catch(error){destroy();throw error;}
 }

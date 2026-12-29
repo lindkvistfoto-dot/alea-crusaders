@@ -113,7 +113,7 @@ export function secondCamera(create=open,meter){
     if(profile===max)maxFailed=true;
     else retryAt=now+3000;
   }
-  function start(backend,models){
+  function start(backend,models,initial){
     const op=pending=new AbortController();
     function lost(){
       if(pending!==op)return;
@@ -124,6 +124,7 @@ export function secondCamera(create=open,meter){
       if(pending!==op){value.destroy();return;}
       scene=value;
       scene.canvas.setAttribute('role','img');
+      if(initial)scene.villageReady?.(initial.room?.(),initial.scenery);
       if(models&&scene.warmModel)for(const model of models)scene.warmModel(model);
     }).catch(lost);
   }
@@ -139,7 +140,7 @@ export function secondCamera(create=open,meter){
     const subjects=items.filter(p=>(p.id===actor||p.id===s.focus)&&permitted(p,s));
     if(!subjects.some(p=>p.id===actor))return;
     profile=selectedProfile(s,section);
-    start('webgpu',new Set(subjects.map(p=>p.model)));
+    start('webgpu',new Set(subjects.map(p=>p.model)),s);
   }
   // A busy map can skip the next draw. A revoked view must not wait for it.
   function recheck(s,items,room){
@@ -266,6 +267,10 @@ export function secondCamera(create=open,meter){
       if(!w||!h)return sleep();
       if(!pending)start('webgpu');
       if(!scene)return;
+      if(scene.villageReady?.(room,s.scenery)===false){
+        if(!pictured)section.cameraLoading?.(true);
+        return;
+      }
       // Both WebGPU slots are available to all actions, including a held
       // spell. Do not extrapolate secondary queue load from the map's gap.
       if(scene.canDraw&&!scene.canDraw()){

@@ -10,7 +10,7 @@ export function figureTravel(points,motion=defaults.motion,model){
   const steps=points.length-1;
   // Only an opted-in combat presentation supplies a model. Keep the
   // tactical distance, move cost and all exploration speeds unchanged.
-  const speed=({astrid:.60,fire:.595,evalin:.75,lyra:.75,guard:.75})[model]||1;
+  const speed=({astrid:.40,fire:.40,evalin:.50,lyra:.50,guard:.50})[model]||1;
   const step=Math.min(240,1800/steps)*(.5+motion/160)/speed;
   return {step,duration:step*steps,keyframes:points.map(([x,y])=>({transform:'translate('+x+'px,'+y+'px)'}))};
 }

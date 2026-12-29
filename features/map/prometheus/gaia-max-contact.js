@@ -2,6 +2,13 @@
 // lenses, so the extra height data expires with their last geometry.
 const scale=52,stride=884,offset=1;
 const floors=new WeakMap();
+const elevations=new WeakMap();
+export function floorSamples(positions){return elevations.get(positions);}
+export function restoreFloor(positions,top){
+  if(elevations.get(positions)===top)return;
+  elevations.set(positions,top);
+  floors.set(positions,sampler(top));
+}
 export function walkingSurface(soil){
   return floors.get(soil?.geometry.positions);
 }
@@ -11,6 +18,9 @@ export function walkingSurface(soil){
 function elevation(depth){
   const top=new Int16Array(depth.length);
   for(let i=0;i<depth.length;i++)top[i]=Math.round(10000*depth[i]);
+  return top;
+}
+function sampler(top){
   return (x,z)=>{
     const u=(x+offset)*scale,v=(z+offset)*scale;
     if(!(u>=0&&v>=0&&u<stride-1&&v<stride-1))return;
@@ -52,7 +62,7 @@ const rays=[1,-1,stride,-stride,stride+1,stride-1,-stride+1,-stride-1];
 export function contactShade(floor,sections,verge){
   const depth=new Float32Array(stride*stride).fill(-1);
   for(const mesh of floor.children)stamp(depth,mesh,0,0);
-  if(floor.children.length)floors.set(floor.children[0].geometry.positions,elevation(depth));
+  if(floor.children.length)restoreFloor(floor.children[0].geometry.positions,elevation(depth));
   for(const mesh of verge?.children||[])stamp(depth,mesh,0,0);
   for(const {cell,node} of sections){
     for(const mesh of node.children){

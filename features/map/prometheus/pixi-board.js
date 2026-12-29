@@ -420,6 +420,7 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
       seen.add(p.model);
       scene.warmModel(p.model,rect?.w);
     }
+    scene.villageReady?.(s.room?.(),s.scenery);
     closeup.warm(s,items);
   }
   function start(s,backend='webgpu'){
@@ -504,6 +505,12 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
       // Check permissions and rebind a replaced SVG even under backpressure.
       // Only a submitted map frame can release a contact. An independent
       // lens can still advance with the authorised cast on this same pulse.
+      if(scene.villageReady?.(room,s.scenery)===false){
+        closeup.recheck(s,items,room);
+        pressure.reset();
+        meter.sceneNote?.('assets');
+        return schedule();
+      }
       if(!pressure.ready(scene,now)){
         recovering=true;
         closeup.recheck(s,items,room);
@@ -541,8 +548,10 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
       // During a resize the SVG can briefly measure zero. Keep the last
       // projection instead of reallocating an unrelated full-map canvas.
       if(!target&&map.viewBox?.baseVal){pressure.reset();return schedule(80);}
-      const frame=transition.frame(target||viewport(anchors,profile,scene.limit),now,s.planning||!s.motion);
-      const rect=tactical.frame(frame,items,cue,now,s.cameraVisible);
+      const frame=transition.frame(target||viewport(anchors,profile,scene.limit),now,s.planning||!s.motion,map.prometheusGlide);
+      if(map.prometheusGlide)delete map.prometheusGlide;
+      const shot=s.opening?.frame(frame,items,now,s.cameraVisible,!!cue||s.planning,loaded);
+      const rect=tactical.frame(shot??frame,items,cue,now,s.cameraVisible);
       rect.room=room;
       if(rect.cam&&s.cameraVisible)rect.board={svg:map,now,image:s.defeatedImage,visible:s.cameraVisible,markers:new Set()};
       rect.scenery=s.scenery;

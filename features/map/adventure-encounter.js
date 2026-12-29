@@ -1,5 +1,6 @@
 import {encounterProfile} from './olympus/roster-model.js';
 import {measurementButton} from './prometheus/measurement-ui.js';
+import {diceTurn} from './turn-dice.js';
 import {rollSequence,paintReplay,attackReplay,castAhead} from './combat-replay.js';
 import {currentHexLevel,setHexLevel} from './hex-presentation.js';
 import {bystridFoundation,isGeneralprov110} from './adventure-battle-setup.js';
@@ -10,6 +11,7 @@ import {evalinKit} from './prometheus/evalin-events.js';
 import {figureSettings} from './prometheus/settings.js';
 import {presets} from './prometheus/quality.js';
 import {prometheus} from './prometheus/controller.js';
+import {battleOpening} from './prometheus/battle-opening.js';
 import {presentRoll} from './prometheus/combat-presentation.js';
 import {cameraAccess} from './prometheus/encounter-visibility.js';
 import {cinemaFeed} from './prometheus/cinema-feed.js';
@@ -642,7 +644,9 @@ export async function enterEmbeddedEncounter(){
     if(holdSidebar&&context.active&&context.presented&&activeCombat?.id===context.id&&
        Number(activeCombat.round_number)===round)combatRefreshInitiativeSidebar();
   });
-  const initiativeView=roundPresentation(reduced,refreshSidebar);
+  const opening=battleOpening(()=>context.active&&context.presented&&!document.hidden&&
+    !combatMovementPlan&&window.aleaPrometheus?.cameraQuality?.enabled);
+  const initiativeView=roundPresentation(reduced,refreshSidebar,opening);
   const serverStep=stepTrial(context.id);
   const shortRoutes=routeTrial(context.id);
   if(shortRoutes)window.aleaRouteFrame=true;
@@ -672,6 +676,7 @@ export async function enterEmbeddedEncounter(){
       },onFallback:reason=>{
         travel.finish();
         cameraBlocked=!!reason;
+        if(cameraBlocked)opening.finish();
         document.getElementById('combatArtViewer')?.refreshCameraQuality?.();
         context.figureFallback?.(reason);
       },
@@ -690,6 +695,7 @@ export async function enterEmbeddedEncounter(){
         const presented=context.presented&&!document.hidden&&context.motion!==0&&!reduced();
         return {room:architecture,roomRadius:combatRuntimeGeometry()?.size,acquireRoom:context.acquireRoom,
           scenery:context.desktopMenu?.scenery,
+          opening:opening.active?opening:null,
           travelFrame(now,ready){travel.frame(now,ready,this.fight.active_actor_id);},
           finishTravel:travel.finish,
           camera:context.figureCamera,yaw:context.figureYaw,pitch:context.figurePitch,filmScale:context.filmScale,timeOfDay:context.timeOfDay,focus:combatSelectedTargetId,fight:activeCombat,actors:combatants,actions:combatActions,viewer:user+'/'+Boolean(context.gm),
@@ -776,9 +782,9 @@ export async function enterEmbeddedEncounter(){
     pendingEarth=proposal;
     return ()=>{if(pendingEarth===proposal)pendingEarth=null;};
   }
-  // Spectators play the already resolved faces. They never need a second
-  // physics world just because the board was resized or redrawn.
-  if(responsive&&!context.gm)window.aleaRecordedDiceViewer=true;
+  // Both DEV roles replay resolved combat faces. The fallback DiceBox
+  // initializes itself on demand, never on every resize or board redraw.
+  if(responsive)window.aleaRecordedDiceViewer=true;
   let stopAttacks,director,endPlayerMeter;
   if(responsive&&!context.gm&&window.aleaPrometheus){
     const controls=document.createElement('div');
@@ -795,6 +801,7 @@ export async function enterEmbeddedEncounter(){
     .then(scene=>scene.prepareReplay()).catch(()=>{});
   const display=liveDice(document.getElementById('combatDiceLayer'),reduced,
     cinema?(event,card)=>{
+      if(event)opening.interrupt();
       if(event?.data.stage==='result'&&Number.isFinite(event.queuedAt))
         window.aleaPrometheus?.measurement?.stage?.('diceDisplay',event.queuedAt);
       event?.onPresent?.(card,event.queuedPresentation);
@@ -817,6 +824,10 @@ export async function enterEmbeddedEncounter(){
     combatPositionDiceLayer();
     return dice.show(event,rows,combatDicePresentation);
   }}):null;
+  const syncDiceTurn=responsive&&diceTurn(()=>{
+    if(director)director.clear();else dice.clear();
+    presentation?.cancel();
+  });
   function showRoll(event){
     if(!presentation||event.fight!==context.id||!context.active||!context.presented||!readyForLive||
        activeCombat?.id!==context.id||activeCombat.status!=='active'||document.hidden)return false;
@@ -1807,6 +1818,7 @@ export async function enterEmbeddedEncounter(){
     try{sessionStorage.setItem(openingStorageKey(round),'1')}catch(_){}
   }
   window.renderCombatGmControls=()=>{
+    if(syncDiceTurn)syncDiceTurn(activeCombat);
     renderEncounterActions();
     turns.paint();
     if(!context.gm&&window.aleaElementals&&activeCombat?.phase==='movement'){

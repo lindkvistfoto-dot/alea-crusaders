@@ -13,6 +13,7 @@ def source(path, start='', end=None):
 client = '\n'.join([
     source('map/adventure-direct', 'export function cueGate', 'export function frameTrace'),
     source('map/adventure-live', 'function mergeHint', 'export function encounterStream'),
+    source('map/turn-dice'),
     source('map/adventure-live', 'export function liveDice'),
     source('map/combat-roll-publisher'),
     source('map/combat-replay'),

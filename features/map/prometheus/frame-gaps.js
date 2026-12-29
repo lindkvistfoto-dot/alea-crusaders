@@ -20,7 +20,25 @@ const functions=new Set([
 ]);
 const invokers=new Set(['event-listener','user-callback','resolve-promise','reject-promise','classic-script','module-script']);
 
+// The browser may include the target, an element id or other text. Derive
+// only a constant event category, even for anonymous and minified code.
+function scriptLabel(script){
+  if(functions.has(script.sourceFunctionName))return script.sourceFunctionName;
+  if(script.invokerType==='event-listener'&&typeof script.invoker==='string'){
+    const event=script.invoker;
+    if(/(?:^|\.)on(?:click|pointerdown|pointerup|tap|touchend|keydown)$/.test(event))return 'control';
+    if(/(?:^|\.)on(?:pointermove|mousemove|touchmove|wheel|scroll)$/.test(event))return 'pan';
+    if(/(?:^|\.)onmessage$/.test(event))return /^Worker\./.test(event)?'workerMessage':'message';
+    if(/(?:^|\.)on(?:load|loadend|readystatechange)$/.test(event))return 'loaded';
+    if(/(?:^|\.)on(?:change|input|resize)$/.test(event))return 'change';
+  }
+  return invokers.has(script.invokerType)?script.invokerType:'unknown';
+}
+
 export const stageNames=Object.freeze({
+  mapBuild:'Karta · bygg terräng',lensBuild:'Kamera 2 · bygg terräng',
+  mapModels:'Karta · uppdatera modeller',lensModels:'Kamera 2 · uppdatera modeller',
+  mapRender:'Karta · Pixi-rendering',lensRender:'Kamera 2 · Pixi-rendering',
   health:'Synkstatus för SL',shell:'Bygg stridsvy',dom:'Ersätt stridsvy',live:'Synka stridsdata',prometheus:'Synka 3D',
   magic:'Synka magi',bind:'Återanslut figurer',dbParse:'Tolka databassvar',details:'Kombatantdetaljer',
   camera2:'Kamera 2 · CPU',boardHtml:'Stridsvyns HTML',boardSync:'Synk av karta och 3D',boardEffects:'Karteffekter',
@@ -106,8 +124,7 @@ export function frameGaps(){
       const style=entry.styleAndLayoutStart;
       if(style>0)record(style+offset,end,parent?'parentLayout':'layout');
       for(const script of entry.scripts||[]){
-        const label=functions.has(script.sourceFunctionName)?script.sourceFunctionName:
-          invokers.has(script.invokerType)?script.invokerType:'unknown';
+        const label=scriptLabel(script);
         const from=Math.max(start,script.startTime+offset),to=Math.min(end,script.startTime+offset+script.duration);
         const owner=script.window===globalThis?'local':
           script.window&&script.window===globalThis.parent?'outer':undefined;

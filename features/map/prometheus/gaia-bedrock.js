@@ -1,5 +1,6 @@
 import {Container3D,Geometry3D,Material3D,Mesh3D} from '@pixi/3d';
 import {ruinStone} from './gaia-ruin-finish.js';
+import {completeVillage} from './gaia-layout.js';
 
 const h=Math.sqrt(3)/2;
 const rim=[[h,-.5],[h,.5],[0,1],[-h,.5],[-h,-.5],[0,-1]];
@@ -30,7 +31,11 @@ function boundary(cells){
       if(!edges.delete(b.key+'/'+a.key))edges.set(a.key+'/'+b.key,{a,b,seed:(seed|0)^Math.imul(i+1,0x9e3779b1)});
     }
   }
-  for(const p of vertices.values()){
+  return {edges,caps,vertices};
+}
+
+function courses(vertices){
+  for(const p of vertices){
     const {x,z,dx,dz}=p;
     const wave=.045*Math.sin(x*2.7+z*1.63)+.021*Math.cos(z*4.1-x*3.59);
     p.rows=insets.map((d,i)=>{
@@ -39,15 +44,14 @@ function boundary(cells){
       return [x+d*dx,depths[i]+drop,z+d*dz];
     });
   }
-  return {edges,caps};
 }
 
-function surfaces(edges,caps){
+function surfaces(edges,caps,extra=0){
   // At most 30 fractured slabs and three 12-leaf stems per exposed edge.
-  const capacity=edges*(30*22+36*10)+caps*18;
+  const capacity=edges*(30*22+36*10)+caps*18+extra;
   const pos=new Float32Array(3*capacity),norm=new Float32Array(3*capacity);
   const colors=new Float32Array(4*capacity);
-  const indices=new (capacity>65535?Uint32Array:Uint16Array)(edges*(30*30+36*12)+caps*18);
+  const indices=new (capacity>65535?Uint32Array:Uint16Array)(edges*(30*30+36*12)+caps*18+extra);
   let vertices=0,count=0;
   function face(points,color,value){
     const p=points[0],q=points[1],r=points[2];
@@ -60,7 +64,8 @@ function surfaces(edges,caps){
       const point=points[i],k=value*(point[3]??1),j=vertices*3,l=vertices*4;
       pos[j]=point[0];pos[j+1]=point[1];pos[j+2]=point[2];
       norm[j]=u/length;norm[j+1]=v/length;norm[j+2]=w/length;
-      colors[l]=k*color[0];colors[l+1]=k*color[1];colors[l+2]=k*color[2];colors[l+3]=1;
+      const tint=point[4]??color;
+      colors[l]=k*tint[0];colors[l+1]=k*tint[1];colors[l+2]=k*tint[2];colors[l+3]=1;
       vertices++;
     }
     for(let i=2;i<points.length;i++){
@@ -144,9 +149,89 @@ function cliff({a,b,seed},face){
   }
 }
 
+// Join the fully released Bystrid board to its 15 × 15 foundation. Its
+// outer rows end at z=1 and z=14. The right edge of both rows is 16h,
+// leaving two corner pockets beyond the four edge strips. No new cells
+// are added to the walking surface, the picking layer or the visibility map.
+const divisions=7;
+const bankColours=palette([0x4c3a2b,0x4f452f,0x434a28,0x445424]);
+function bank({a,b,seed},face,corner=false){
+  const horizontal=!corner&&(a.z<=1&&b.z<=1||a.z>=14&&b.z>=14);
+  if(!horizontal&&a.x===0&&b.x===0)return;
+  const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+  // A shallow, mossy stone shelf slopes up to the edge of the frame.
+  // Independent strips share all their ends, including acute corners.
+  const at=(u,v)=>{
+    if(u>0&&u<1&&v>0&&v<1){
+      u+=(rand()-.5)*.49/divisions;v+=(rand()-.5)*.49/divisions;
+    }
+    const x=a.x+(b.x-a.x)*u,z=a.z+(b.z-a.z)*u;
+    const X=horizontal?x:x+((x<7.5?0:15)-x)*v;
+    const Z=horizontal?z+((z<7.5?0:15)-z)*v:z;
+    const wave=.5+.24*Math.cos(X*9+Z*6)+.19*Math.sin(X*21-Z*5);
+    // The top/bottom strips meet the corner pockets at a right angle.
+    // Pin that shared vertical seam to the same level as the hex rim.
+    const width=horizontal?Math.min(z,15-z,x,16*h-x):Math.min(x,15-x);
+    const y=-.02-(.028+.07*wave)*Math.sin(Math.PI*v)*Math.min(1,2*width);
+    const roots=.5+.22*Math.sin(6*X+Z*8)+.26*Math.cos(4*X-3*Z);
+    return [X,y,Z,.52+.52*wave+.10*rand(),bankColours[Math.floor(4*roots)]];
+  };
+  let before;
+  for(let i=0;i<=divisions;i++){
+    const row=[];
+    for(let j=0;j<=divisions;j++){
+      row.push(at(i/divisions,j/divisions));
+      if(!i||!j)continue;
+      const A=before[j-1],B=row[j-1],C=row[j],D=before[j];
+      face([A,B,C],null,1);
+      face([A,C,D],null,1);
+      if(rand()>.26)continue;
+      // Fractured gravel lies within its triangle, away from the playable hex.
+      const chip=rand()<.25?growth:rand()<.6?shale:ledge;
+      const tint=chip[Math.floor(rand()*chip.length)],gain=.64+rand()*.42;
+      const center=[(A[0]+B[0]+C[0])/3,(A[1]+B[1]+C[1])/3,(A[2]+B[2]+C[2])/3];
+      const gravel=[A,B,C].map(p=>{
+        const f=.17+rand()*.65;
+        return [...center.map((v,k)=>v+(p[k]-v)*f),.42];
+      });
+      center[1]+=.008+rand()*.024;
+      for(let k=0;k<3;k++)face([gravel[k],gravel[(k+1)%3],center],tint,gain);
+    }
+    before=row;
+  }
+}
+function foundation(edges,face){
+  for(const edge of edges.values())bank(edge,face);
+  bank({a:{x:16*h,z:0},b:{x:16*h,z:1},seed:211},face,true);
+  bank({a:{x:16*h,z:14},b:{x:16*h,z:15},seed:818},face,true);
+  const corners=[[0,0],[15,0],[15,15],[0,15]],ring=[];
+  for(const [i,[x,z]] of corners.entries()){
+    const [u,v]=corners[(i+1)%4];
+    for(let j=0;j<15;j++){
+      const X=x+(u-x)*j/15,Z=z+(v-z)*j/15;
+      ring.push({x:X,z:Z,dx:X===0?1:X===15?-1:0,dz:Z===0?1:Z===15?-1:0});
+    }
+  }
+  courses(ring);
+  for(let i=0;i<ring.length;i++){
+    const a=ring[i],b=ring[(i+1)%ring.length];
+    cliff({a,b,seed:Math.imul(i+1,0x9e3779b1)},face);
+    face([[7.5,bottom,7.5],a.rows[6],b.rows[6]],shale[0],.25);
+  }
+}
+
 export function bedrock(cells){
-  const {edges,caps}=boundary(cells);
-  const root=new Container3D(),mesh=surfaces(edges.size,caps.length);
+  const root=new Container3D(),{edges,caps,vertices}=boundary(cells);
+  // Restricted or partial layouts must retain their exact silhouette,
+  // including holes. Only the canonical released floor has a square base.
+  if(completeVillage(cells)){
+    const mesh=surfaces(60,0,(edges.size+2)*divisions**2*15+60*3);
+    foundation(edges,mesh.face);
+    mesh.emit(root);
+    return root;
+  }
+  const mesh=surfaces(edges.size,caps.length);
+  courses(vertices.values());
   for(const edge of edges.values())cliff(edge,mesh.face);
   for(const {x,z,corners} of caps){
     for(let i=0;i<6;i++){

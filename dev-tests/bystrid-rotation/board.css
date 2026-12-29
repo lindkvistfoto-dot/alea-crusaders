@@ -99,3 +99,10 @@ tbody tr:hover{background:#e2af611a}
 td[data-margin="God"]{color:#94dbad}
 td[data-margin="Liten"]{color:#f7d097}
 td[data-margin="Över budget"]{color:#f7a999}
+
+.opening #current{text-align:center}
+.opening #start:disabled{opacity:.55;cursor:wait}
+.opening #config button{margin-top:0}
+@media(min-width:781px){
+  #combatBody.opening,.opening .readout{grid-template-columns:minmax(0,min(756px,max(400px,100svh - 214px))) minmax(240px,288px);justify-content:center}
+}
