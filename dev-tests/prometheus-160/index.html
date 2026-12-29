@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="sv"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mobilprovet · PROMETHEUS 160</title>
+<link rel="stylesheet" href="../prometheus-158/style.css">
+<style>
+#board canvas{width:min(100%,390px);display:block;margin:auto;background:#202421}
+#board{max-height:44vh;overflow:hidden}#board canvas{max-height:44vh;object-fit:contain}
+a{color:#dfbe7e}.scroll{overflow:auto}td:first-child{min-width:9em}td{white-space:nowrap}td:first-child{white-space:normal}form{align-items:flex-end}button:disabled{opacity:.5}#results{margin:12px 0}.pair figure{flex:1;min-width:130px;margin:0}pre{white-space:pre-wrap}h1{font-size:clamp(2rem,4vw,3rem)}
+</style>
+<main><header><span>ALEA CRUSADERS　/　PROMETHEUS 160</span>
+<h1>Vad kostar en kartbild?</h1>
+<p>Bystrid · Astrid MAX · 80° · en kamera. Samma startbild och rörelser i varje prov. Låt fliken vara synlig. En tom bild i början är avsiktlig.</p></header>
+<form>
+<label>Serie<select id="group"><option value="all">Hela mobilprovet</option><option value="queue">Kö och mätning</option><option value="passes">Grafikpass</option><option value="models">Rollpersoner</option><option value="quick">Referens</option></select></label>
+<label>Scen<select id="orbit"><option value="0">Tre hjältar · vila</option><option value="1">Sex figurer · omlopp</option><option value="2">Tre hjältar · utan terräng</option><option value="3">Bara Astrid</option><option value="4">Bara Lyra</option><option value="5">Bara Evalin</option><option value="6">Evalin med terräng</option></select></label>
+<label>Motor<select id="backend"><option value="webgpu">WebGPU</option><option value="both">Båda motorerna</option><option value="webgl">WebGL 2</option></select></label>
+<label>Bildstorlek<select id="width"><option>1014</option><option>768</option><option>384</option></select></label>
+<label>Bilder per prov<select id="frames"><option>120</option><option>360</option><option value="4">4 · funktionstest</option></select></label>
+<button id="start">Starta provet</button><button type="button" id="stop" hidden>Avbryt</button>
+</form>
+<div role="status" id="status">Redo</div><div id="board"></div>
+<div id="results"></div>
+<button id="copy" hidden>Kopiera resultat</button>
+<details id="data" hidden><summary>Mätdata och uppstart</summary><pre></pre></details>
+<section hidden id="inspect"><h2>Bildkontroll</h2><select aria-label="Variant" id="view"></select>
+<p id="delta"></p><div class="pair"><figure><figcaption>MAX</figcaption><canvas></canvas></figure><figure><figcaption>Provbild</figcaption><canvas></canvas></figure></div></section>
+<footer>WebGPU visar färdiga kökvittenser per sekund. WebGL 2 visar inlämningar med en väntande synkpunkt. Ingen av dem mäter skärmens slutbild. P95 gäller intervallet mellan bilder. Pixi och figurskydd tidsmäts i extra bilder utanför mätserien. CPU och GPU anges som median. Tom scen behåller kameran och eftereffekterna. Ett ködjup på tre kan öka väntetiden. Grafikproven som döljer innehåll används endast för felsökning.</footer>
+<p><a href="../prometheus-158/?plan=159">Två kameror och 20 figurer · 159</a></p></main>
+<script type="module" src="./app.js"></script></html>

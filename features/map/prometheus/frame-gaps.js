@@ -58,6 +58,8 @@ export const stageNames=Object.freeze({
   health:'Synkstatus för SL',shell:'Bygg stridsvy',dom:'Ersätt stridsvy',live:'Synka stridsdata',prometheus:'Synka 3D',
   gridPatch:'Ersätt vy · behåll hexlager',gridFull:'Ersätt vy · nytt hexlager',
   mapHtml:'Bygg kartans SVG',gmPanel:'Bygg SL-kontroller',mapView:'Placera kartan',rollLayout:'Placera tärningslagret',
+  bindLayout:'Återanslut · läs kartstorlek',effectFire:'Eld i rummet',effectEarth:'Jordväg',
+  effectDoor:'Öppna',effectWall:'Stenvägg',effectFlight:'Flygning',effectSpell:'ELD · synk',
   magic:'Synka magi',bind:'Återanslut figurer',dbParse:'Tolka databassvar',details:'Kombatantdetaljer',
   camera2:'Kamera 2 · CPU',boardHtml:'Stridsvyns HTML',boardSync:'Synk av karta och 3D',boardEffects:'Karteffekter',
   boardArt:'Bilder och paneler',boardLayout:'Placering av karta och tärningar',target:'Målval',

@@ -119,6 +119,7 @@ function ribbons({lengths,len,count,uint32,size,segments,balanced}){
 }
 
 export function overviewMesh(job){
+  if(job.ribbons)return job.ribbons.map(ribbons);
   if(job.limits)return guardSurfaces(job);
   return job.positions?surface(job):ribbons(job);
 }

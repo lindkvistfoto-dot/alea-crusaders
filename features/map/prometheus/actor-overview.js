@@ -111,10 +111,24 @@ function detail(node,model,signal,select,mobile=false){
     while(cursor<records.length&&records[cursor][active])cursor++;
     if(cursor===records.length||signal.aborted)return stop();
     const record=records[cursor++],{job}=record;
-    pending={record,tier:active};
+    pending={list:[record],tier:active};
     try{
       const {segments,step}=mobile&&!portraitPart.test(record.mesh.label)?mobileTiers[active]:tiers[active];
-      if(!job.positions)return worker.postMessage({...job,segments,balanced:mobile});
+      if(!job.positions){
+        // Keep the exact same indices. Bound both transfer size and the
+        // number of meshes published together on a mobile animation tick.
+        const {list}=pending;
+        let budget=job.count*segments;
+        if(mobile)while(cursor<records.length&&list.length<12){
+          const following=records[cursor];
+          if(following.job.positions||following[active]||
+            budget+following.job.count*segments>32768)break;
+          budget+=following.job.count*segments;
+          list.push(following);cursor++;
+        }
+        const jobs=list.map(r=>({...r.job,segments,balanced:mobile}));
+        return worker.postMessage(jobs.length===1?jobs[0]:{ribbons:jobs});
+      }
       const message={step:step/job.scale};
       for(const key of ['positions','indices']){
         const source=job[key],dest=message[key]=new source.constructor(source.length);
@@ -135,15 +149,21 @@ function detail(node,model,signal,select,mobile=false){
     worker.onmessageerror=worker.onerror=stop;
     worker.onmessage=({data})=>{
       if(!worker||signal.aborted)return stop();
-      const {record,tier}=pending,{mesh,full}=record;
-      record[tier]=full;
-      if(data){
-        const overview=new Geometry3D({attributes:full.attributes,indices:data,
-          bounds3D:full.bounds3D,dynamic:true,extraBits:full.extraBits});
-        if(full.hairData)overview.hairData=full.hairData;
-        record[tier]=overview;
+      const {list,tier}=pending;
+      const replies=list.length===1?[data]:data;
+      if(!Array.isArray(replies)||replies.length!==list.length||
+        replies.some(x=>x!=null&&!(x instanceof Uint16Array||x instanceof Uint32Array)))return stop();
+      for(const [i,record] of list.entries()){
+        const {mesh,full}=record,indices=replies[i];
+        record[tier]=full;
+        if(indices){
+          const overview=new Geometry3D({attributes:full.attributes,indices,
+            bounds3D:full.bounds3D,dynamic:true,extraBits:full.extraBits});
+          if(full.hairData)overview.hairData=full.hairData;
+          record[tier]=overview;
+        }
+        if(active===tier)mesh.geometry=record[tier];
       }
-      if(active===tier)mesh.geometry=record[tier];
       next();
     };
     next();
