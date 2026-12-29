@@ -5,6 +5,14 @@ export const diagnosticNames={
   noEffects:'Utan bildeffekter',noInlays:'Markdekor i SVG',flat:'Utan 3D-terräng',repeat:'Referens igen'
 };
 
+export function mobileSeries(){
+  return ['before','mobile','after'].map(variant=>({
+    variant,pitch:80,lens:'off',terrain:'3d',quality:'max3d',camera:'map'
+  }));
+}
+const mobileNames={before:'Mobil 154',mobile:'Mobil 155',after:'Mobil 154 igen'};
+export const variantName=key=>mobileNames[key]??diagnosticNames[key];
+
 // Alternate the order so warming up the device does not always penalise MAX.
 export function orbitSeries(){
   return [35,60,80].flatMap((pitch,i)=>
@@ -20,7 +28,16 @@ export function diagnostics({terrain,quality,lens}){
 // The historic verdict only covers the board. A healthy map must never
 // mask a stalled lens or a near-empty secondary measurement.
 export function verdict(report,run){
+  if(run.camera==='map'&&report.scene[0]?.camera!=='map')return 'Fel kartkamera';
   const first=assess(report,run);
+  if(run.camera==='map'&&first==='Inom testgränserna'){
+    // The entire group stays inside this orbit. Avoid a green verdict
+    // when a device did not check every actor, even if frames arrived fast.
+    const coverage=report.coverage;
+    if(!coverage?.samples||coverage.rows.length!==run.actors||
+       coverage.rows.some(r=>r.samples!==coverage.samples))return 'Ofullständig figurkontroll';
+    if(coverage.held||coverage.rows.some(r=>r.empty))return 'Kontrollera figurtäckningen';
+  }
   if(!run.dual||!['Inom testgränserna','Inom BAS-målet','Utanför testgränserna'].includes(first))return first;
   const motion=report.camera2?.motion;
   if(!motion?.interval||!(motion.fps>0)||motion.interval.count<60||
@@ -83,14 +100,20 @@ export function compareReference(row,ref){
 }
 
 export function compactReport(session,results){
-  const lines=['PROMETHEUS 154 · '+results.length+' / '+session.list.length+' varv · '+session.width+' × '+session.height+
+  const lines=['PROMETHEUS '+(session.plan==='mobile'?'155':'154')+' · '+results.length+' / '+session.list.length+' varv · '+session.width+' × '+session.height+
     ' CSS-px · DPR '+fixed(session.dpr)+' · '+(session.adapter||'Grafikadapter okänd')];
   for(const r of results){
-    lines.push('',r.index+'. '+[diagnosticNames[r.variant],r.model||label(r.terrain),label(r.quality),label(r.lens),
+    lines.push('',r.index+'. '+[variantName(r.variant),r.model||label(r.terrain),label(r.quality),label(r.lens),
       r.pitch+'°',r.zoom?fixed(r.zoom*100,' %'):'',fixed(r.duration/1000,' s'),r.queue,
       r.report.scene[0]?.backend,r.dual?(r.paired?'delad enhet':'separata enheter'):'',
       'Bildpulser '+fixed(r.pulses,'/s'),r.assessment].filter(Boolean).join(' · '),
       describeStats('K1',r.k1),describeStats('K2',r.k2));
+    if(session.plan==='mobile'){
+      const main=r.report.scene[0],coverage=r.report.coverage;
+      lines.push('Karta · '+(main?.actors??'–')+' figurer · solskugga '+(main?.sunSize||'–')+' px · '+
+        (coverage?'Kontrollerade bilder '+coverage.samples+' · figurer '+coverage.rows.length+' · tomma figurprov '+
+          coverage.rows.reduce((sum,row)=>sum+row.empty,0)+' · återanvända bilder '+coverage.held:'Figurkontroll saknas'));
+    }
     const delta=compareReference(r,results[0]);
     if(delta)lines.push(delta);
   }

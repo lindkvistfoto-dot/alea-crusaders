@@ -151,6 +151,11 @@ function showGaps(panel,data){
   }
 }
 
+function sceneTable(row){
+  return table([['Bildintervall',row.interval],['CPU-arbete',row.cpu],['GPU-tid',row.gpu],
+    ['GPU · uppdatera skugga',row.gpuRefresh],['GPU · återanvänd skugga',row.gpuReuse]]);
+}
+
 function showGroup(panel,row,free){
   const pixi=row.backend.startsWith('PixiJS');
   const label=pixi?row.backend:'Tidigare visning · '+row.backend;
@@ -176,14 +181,15 @@ function showGroup(panel,row,free){
     ' bilder. Solens skuggkarta hoppade över i snitt '+number(row.totalCulledShadowTriangles/row.frames,0)+
     ' figurtrianglar per bild.'));
   card.append(el('p',result(row),'margin:.35rem 0;font-weight:600'));
-  card.append(table([['Bildintervall',row.interval],['CPU-arbete',row.cpu],['GPU-tid',row.gpu]]));
+  card.append(sceneTable(row));
+  if(row.gpuRefresh||row.gpuReuse)card.append(note('GPU-proven delas upp efter begärd uppdatering eller återanvändning av solskuggan. Tiden gäller hela Pixi-ritningen. Annat i scenen kan också variera.'));
   if(pixi){
     if(!row.method)card.append(note('GPU-tid saknas. Ingen kompatibel tidsmätare var tillgänglig.'));
     else card.append(note('GPU · '+row.method+' · '+(row.gpu?.count||0)+' av '+row.attempts+' prov giltiga.'));
     if(row.steady.interval){
       const detail=el('details','');
       detail.append(el('summary','Efter 2 s uppvärmning','cursor:pointer;'+gold),note(result(row.steady)));
-      detail.append(table([['Bildintervall',row.steady.interval],['CPU-arbete',row.steady.cpu],['GPU-tid',row.steady.gpu]]));
+      detail.append(sceneTable(row.steady));
       if(free)detail.append(note('Jämför Astrid MAX och Film med fri bildtakt vid samma upplösning, kameravinkel och antal figurer.'));
       else if(row.steady.interval.count<60)detail.append(note('Färre än 60 intervall. Mät fler bilder före jämförelse med Labb 05.'));
       else if(row.phase==='stress'||row.software){
@@ -234,7 +240,7 @@ export function showReport(panel,report,stats){
       card.append(note((i+1)+'. '+models[row.model]+' · '+row.loss+' bortfall · '+
         row.empty+' tomma av '+row.samples+' prov.'));
     }
-    card.append(note('Vi söker täckande pixlar vid varje figur före visning. Bortfall betyder ett tomt prov där föregående visade bild hade täckning i samma stilla vy. Figurer kan överlappa. Skärmens slutbild mäts inte.'));
+    card.append(note('Vi kontrollerar täckning nära figurernas mitt före visning. En figur utanför bilden eller nära kanten kan sakna prov. Bortfall betyder ett tomt prov där föregående visade bild hade täckning i samma stilla vy. Figurer kan överlappa. Skärmens slutbild mäts inte.'));
   }
   const reasons={room:'rum eller sikt',drop:'fallanimation',roster:'ändrad uppsättning',size:'bildstorlek',
     model:'modell eller skala',position:'position',equipment:'utrustning'};
@@ -333,7 +339,7 @@ export function showReport(panel,report,stats){
     info.append(table([['Bildpuls',report.raf]]));
   }
   if(groups.some(row=>row.backend?.startsWith('PixiJS'))){
-    info.append(note('PixiJS · CPU omfattar förberedelse och inlämning. GPU mäts för var sjätte bild när stödet finns. Ofärdiga och ogiltiga GPU-prov utelämnas. Tiderna överlappar och ska inte summeras.'));
+    info.append(note('PixiJS · CPU omfattar förberedelse och inlämning. GPU mäts för ungefär var sjätte bild när stödet finns. Mobilens efterföljande figurkontroll ingår inte i GPU-tiden. Ofärdiga och ogiltiga GPU-prov utelämnas. Tiderna överlappar och ska inte summeras.'));
     info.append(note('Översikten inkluderar uppvärmning. Mätningen efter uppvärmning börjar två sekunder efter den första bilden med respektive renderare.'));
   }
   info.append(note('Tabellerna visar upp till '+number(report.sceneLimit,0)+' senaste prover per rad i scenen och '+report.limit+

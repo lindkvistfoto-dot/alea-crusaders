@@ -1,3 +1,4 @@
+import {mobileBoard} from './quality.js';
 import {Geometry3D} from '@pixi/3d';
 import {yieldToPage} from './max-stream.js';
 
@@ -53,7 +54,7 @@ export function boardDetail(node,model,profile,signal){
   if(filmBoard(profile)&&['lyra','evalin'].includes(model))return detail(node,model,signal,filmLevel);
   if(profile.camera2||!(profile.board151||profile.evalinBoard)||
     !['astrid','lyra','evalin'].includes(model))return;
-  return detail(node,model,signal,boardLevel);
+  return detail(node,model,signal,boardLevel,mobileBoard(profile));
 }
 
 // Camera 2 marks even a full-body shot as near. Check the actual room
@@ -84,7 +85,13 @@ export function lensDetail(node,model,profile,signal){
 // Both WebGL and WebGPU cache draw counts with the geometry. Swap via
 // Mesh3D's setter. Never edit a live index buffer or copy the shared rig.
 const tiers={wide:{segments:6,step:.007},medium:{segments:11,step:.0045},lens:{segments:16,step:.0024}};
-function detail(node,model,signal,select){
+// The mobile board uses dense targets. An orthographic cell spans at
+// most 0.99 / 1.33 render pixels per axis at the two upper zoom cutoffs.
+// Keep the original cells on the face. The full rig, including expression
+// morphs, is restored synchronously on a close cut.
+const mobileTiers={wide:{segments:4,step:.009},medium:{segments:6,step:.0065}};
+const portraitPart=/^(?:131\/(?:face|eyes|glass)|body\/(?:eyes|eyelids|beak))$/;
+function detail(node,model,signal,select,mobile=false){
   const records=[];
   let worker,active='full',cursor=0,pending;
   function collect(mesh){
@@ -106,8 +113,8 @@ function detail(node,model,signal,select){
     const record=records[cursor++],{job}=record;
     pending={record,tier:active};
     try{
-      const {segments,step}=tiers[active];
-      if(!job.positions)return worker.postMessage({...job,segments});
+      const {segments,step}=mobile&&!portraitPart.test(record.mesh.label)?mobileTiers[active]:tiers[active];
+      if(!job.positions)return worker.postMessage({...job,segments,balanced:mobile});
       const message={step:step/job.scale};
       for(const key of ['positions','indices']){
         const source=job[key],dest=message[key]=new source.constructor(source.length);
@@ -142,6 +149,7 @@ function detail(node,model,signal,select){
     next();
   }
   return {
+    get preparing(){return !!worker;},
     update(rect,position,p){
       const tier=select(rect,position,active,p);
       if(tier===active)return;

@@ -5,12 +5,12 @@ import {PostEffect} from '@pixi/3d';
 // NaNs even at zero weight). Test exponent bits before doing arithmetic.
 // Only broken pixels sample neighbours. Retain the original coverage at
 // silhouettes and stay inside the active image of Pixi's pooled texture.
-const fragment={
+export const hdrRead={
   gpu:`
 fn finiteHDR(c:vec4f)->bool{
   return all((bitcast<vec4u>(c)&vec4u(0x7f800000u))!=vec4u(0x7f800000u));
 }
-fn effect(uv:vec2f)->vec4f{
+fn safeColor(uv:vec2f)->vec4f{
   let stepUV=inputTexel();
   let p=vec2i(uv/stepUV);
   let c=textureLoad(uTexture,p,0);
@@ -32,7 +32,7 @@ fn effect(uv:vec2f)->vec4f{
 bool finiteHDR(vec4 c){
   return all(notEqual(floatBitsToUint(c)&uvec4(0x7f800000u),uvec4(0x7f800000u)));
 }
-vec4 effect(vec2 uv){
+vec4 safeColor(vec2 uv){
   vec2 stepUV=inputTexel();
   ivec2 p=ivec2(uv/stepUV);
   vec4 c=texelFetch(uTexture,p,0);
@@ -50,6 +50,11 @@ vec4 effect(vec2 uv){
   if(mean.a>0.0)return vec4(clamp(mean.rgb*(a/mean.a),0.0,4096.0),a);
   return vec4(vec3(0.18*a),a);
 }`
+};
+
+const fragment={
+  gpu:hdrRead.gpu+'\nfn effect(uv:vec2f)->vec4f{return safeColor(uv);}',
+  gl:hdrRead.gl+'\nvec4 effect(vec2 uv){return safeColor(uv);}'
 };
 
 export class HdrGuard extends PostEffect{
