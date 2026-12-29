@@ -1,3 +1,4 @@
+import {sunBudget} from './shadow-budget.js';
 import {lampFrame} from './room-light.js';
 import {environment} from './pixi-environment.js';
 import {SpotLight,DirectionalLight, PointLight, PlaneGeometry, Box, Material3D, Mesh3D} from '@pixi/3d';
@@ -93,7 +94,8 @@ function fitShadows(bounds,plane,items,{cam,cx,cy,r,roomBounds}){
  plane.material.data.mapZ=z0;
 }
 
-export function lighting(view,quality='ultra'){
+export function lighting(view,quality='ultra',profile={},diagnostic){
+ const shadows=diagnostic!=='noShadows';
  const upgraded=quality!=='base',cinema=quality==='real'||quality==='film',film=quality==='film';
  const moon=[[0xb2d9ff,5.75,.62,1.30,-1],[0x9bc4ff,1.05,-.85,.54,.91],[0xffdba6,1.26,.41,.42,.90],[0xffb166,2.1,-.8,.33,-.77]];
  if(upgraded){
@@ -102,12 +104,16 @@ export function lighting(view,quality='ultra'){
  }
  const bounds=Box.fromCenterSize({x:0,y:1,z:0},{x:19,y:7,z:19});
  const sources=(upgraded?sunlit:classic).map(([color,intensity,x,y,z],i)=>{
-  const l=new DirectionalLight({intensity,color,castShadow:upgraded&&i===0,
+  const l=new DirectionalLight({intensity,color,castShadow:shadows&&upgraded&&i===0,
     shadow:{bounds,bias:.00032,normalBias:.004,update:1}});
   l.position.set(x,y,z);l.lookAt({x:0,y:0,z:0});
   return view.root.addChild(l);
  });
  if(!upgraded)return ()=>{};
+ // Keep the full Film/portrait reference. Only tactical boards and
+ // the standard 3D second lens use size-aware shadows.
+ const budget=shadows&&!film&&(profile.evalinBoard||profile.board151||profile.camera2)
+   ?sunBudget(view,sources[0],profile):null;
  const plane=new Mesh3D({
   geometry:new PlaneGeometry({width:1,height:1}),
   material:new Material3D({extraBits:[cinema?wet:catcher],alphaMode:'blend',roughness:1}),
@@ -117,7 +123,7 @@ export function lighting(view,quality='ultra'){
  const hitLight=view.root.addChild(new PointLight({color:0xffaf55,range:1.48,radius:.21,intensity:0}));
  const pool=[],fixtures=[];
  let phase,theme;
- return (now,items,rect)=>{
+ return (now,items,rect,sample)=>{
    const next=environment(rect.timeOfDay);
    if(phase!==next||theme!==rect.cameraTheme){
      phase=next;theme=rect.cameraTheme;
@@ -136,6 +142,7 @@ export function lighting(view,quality='ultra'){
      }
    }
    fitShadows(bounds,plane,items,rect);
+   budget?.(now,items,rect,sample);
    if(rect.room?.village?.floor)plane.visible=false;
    // Broad light under a casting hand or an elemental. Reuse slots across
    // attacks. Film's second shadow map follows a real emitter.
@@ -144,7 +151,7 @@ export function lighting(view,quality='ultra'){
      const source=cinema&&!rect.principals&&emission(p,rect);
      if(!source)continue;
      const lamp=pool[slot]??=view.root.addChild(new SpotLight({
-       coneAngle:76,penumbra:.62,castShadow:film&&slot===0,
+       coneAngle:76,penumbra:.62,castShadow:shadows&&film&&slot===0,
        shadow:{bias:.0005,normalBias:.004,update:1}
      }));
      const k=p.scale||1;

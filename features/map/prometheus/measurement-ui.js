@@ -162,10 +162,13 @@ function showGroup(panel,row,free){
     config.unshift(cameras[row.camera]);
     if(row.drawn!==row.actors)config.push(row.drawn+' i bild');
     if(row.triangles)config.push(number(row.triangles,0)+' figurtrianglar');
+    if(row.adapterLabel)config.push(row.adapterLabel);
     if(row.board151)config.push('MAX optimerad på kartan');
   }
   if(row.software)card.append(note('Mjukvarurendering upptäckt. Detta prov mäter inte ett fysiskt grafikkort.'));
   card.append(note(config.filter(Boolean).join(' · ')));
+  if(row.sunSize)card.append(note('Solskugga · senast '+row.sunSize+' × '+row.sunSize+
+    ' px · återanvändning begärd för '+row.sunReuse+' av '+row.frames+' bilder.'));
   if(row.culledFrames)card.append(note('Utanför bild · '+row.culledFrames+' av '+row.frames+
     ' bilder. Huvudkameran hoppade över i snitt '+number(row.totalCulledTriangles/row.frames,0)+
     ' ogenomskinliga figurtrianglar per bild.'));

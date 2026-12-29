@@ -54,8 +54,8 @@ form button{margin-top:14px;width:100%;font-weight:650;min-height:42px}
 table{width:100%;border-collapse:collapse;white-space:nowrap;font-variant-numeric:tabular-nums;font-size:14px}
 th,td{text-align:right;padding:10px 8px;border-bottom:1px solid #51402d}
 th{font-size:13px;color:#e3c18d;background:#312416}
-td:nth-child(-n+4),th:nth-child(-n+4),td:last-child,th:last-child{text-align:left}
-td:nth-child(5){color:#ffe1a3;font-weight:650}
+td:nth-child(-n+5),th:nth-child(-n+5),td:last-child,th:last-child{text-align:left}
+td:nth-child(6){color:#ffe1a3;font-weight:650}
 tbody tr:nth-child(even){background:#e2af6109}
 tr[data-result=pass] td:last-child{color:#94dbad}
 tr[data-result=invalid] td:last-child{color:#f7a999}
@@ -90,3 +90,12 @@ tbody tr:hover{background:#e2af611a}
 
 .solo .combat-board{background:radial-gradient(ellipse,#443831,#171512 78%)}
 .solo .combat-board:not(:has(canvas)):after{content:"En modell i taget";position:absolute;inset:0;display:grid;place-items:center;color:var(--gold);font:22px Georgia,serif}
+
+.combat-map-svg [data-pixi-inlay]{opacity:0!important}
+.actions{display:flex;gap:6px;flex-wrap:wrap}
+#plain{width:100%;margin-top:8px;color:inherit;background:#211b14;border:1px solid var(--bronze);padding:8px}
+#copied{color:#94dbad}
+
+td[data-margin="God"]{color:#94dbad}
+td[data-margin="Liten"]{color:#f7d097}
+td[data-margin="Över budget"]{color:#f7a999}

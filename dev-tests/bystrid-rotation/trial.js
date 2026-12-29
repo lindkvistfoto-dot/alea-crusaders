@@ -40,6 +40,12 @@ export function mount(map,{actors},zoom){
   }
   for(const {id,x,y,side} of actors){
     const token=svg(map,'g',{class:'combat-token-group','data-token-id':id});
+    // Feed the production inlay path with the same six-corner cells as combat.
+    const tone=id==='lyra'?'turn':id==='fire'?'sapphire':side==='heroes'?'emerald':'ruby';
+    const ring=svg(token,'g',{'data-living-marker':tone,'pointer-events':'none'});
+    const corners=Array.from({length:6},(_,i)=>[x+radius*.95*Math.sin(i*Math.PI/3),y+radius*.95*Math.cos(i*Math.PI/3)].join(','));
+    svg(ring,'polygon',{points:corners.join(' '),fill:'none','stroke-width':2,
+      stroke:{turn:'#ffde87',sapphire:'#7ec9ff',ruby:'#ff795f',emerald:'#8cdda0'}[tone]});
     const body=svg(token,'g',{'data-icarus':'ground','data-size':radius,'data-x':x,'data-y':y,
       'data-preparing':id==='lyra'?1:0,'data-casting-id':id==='lyra'?'spell':''});
     const face=svg(body,'g',{'data-face':''});

@@ -61,6 +61,11 @@ function presentationLog(){
       triangles:sample.triangles,drawn:sample.drawn});
     // A shadow-only proxy is not part of the colour geometry. Track
     // skipped shadow submissions separately; never infer GPU time.
+    if(sample.adapterLabel)row.adapterLabel=sample.adapterLabel;
+    if(sample.sunSize){
+      row.sunSize=sample.sunSize;
+      row.sunReuse=(row.sunReuse||0)+(sample.sunReuse?1:0);
+    }
     if(sample.board151)row.board151=true;
     if(sample.culledShadowTriangles>0){
       row.shadowSkippedFrames=(row.shadowSkippedFrames||0)+1;

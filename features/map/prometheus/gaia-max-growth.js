@@ -264,8 +264,8 @@ export function growth(cell,soilHeight,roadDistance,isPaved,tier='max'){
 
 // The low verge needs no camera cutaway. Batch it across open cells while
 // taller plants are attached to the individual ruin that shelters them.
-export function openGrowth(cells,soilHeight,roadDistance,isPaved,tier='max'){
-  const mesh=batch(tier==='max'?290000:tier==='3d'?110000:24000,tier);
+export function openGrowth(cells,soilHeight,roadDistance,isPaved,tier='max',parts=1){
+  const mesh=batch(Math.ceil((tier==='max'?290000:tier==='3d'?110000:24000)/parts),tier);
   for(const cell of cells)if(cell.kind==='open')plant(cell,soilHeight,roadDistance,isPaved,mesh.face,true,tier);
   return mesh.build();
 }
