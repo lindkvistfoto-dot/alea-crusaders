@@ -113,7 +113,7 @@ export async function createElement(actorSkin,signal,{fireMax=false}={},conjurin
   });
   const {spec,V,indices:source}=await template;
   signal?.throwIfAborted();
-  const rig=sharedRig(spec,V,source),actor=actorSkin(rig.bones.length);
+  const rig=sharedRig(spec,V,source,true),actor=actorSkin(rig.bones.length);
   const {skin,count}=rig.spec,cut=rig.indices.findIndex(i=>i>=skin);
   const form=flameSkin(actor,rig,0,skin,rig.indices.slice(0,cut),fireMax);
   // During preparation only the emerging upper body and flowing locks

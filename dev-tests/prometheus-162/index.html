@@ -1,0 +1,21 @@
+<!doctype html><html lang="sv"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>162 · Eldelementaren</title>
+<link rel="stylesheet" href="../prometheus-158/style.css">
+<style>
+#views{display:flex;align-items:center;gap:2%;margin:1em 0}#views canvas{width:49%;height:auto}#views canvas:only-child{width:min(100%,560px)}
+form{display:flex;gap:1em;flex-wrap:wrap;align-items:end}select,button{padding:.75em}pre{max-height:22em;overflow:auto}#status{color:#facd86}#rows p{border-left:2px solid #d8b576;padding-left:1em}
+</style>
+<main><header><span>PROMETHEUS · 162 · WEBGPU</span><h1>Bildstopp vid framkallning</h1>
+<p>Bystrid · 80° · samma rörelser från förberedelse till avsked. Mät första och upprepade framkallningar utan att ändra en strid. Håll fliken synlig.</p></header>
+<form>
+<label>Scen<select id="scene"><option value="film">Film + Realism · 1888 px</option><option value="max">MAX + MAX · 1888 px</option><option value="mobile">Mobil · MAX · 1014 px · en kamera</option><option value="small">Funktionsprov · två små vyer</option></select></label>
+<label>Förberedelse<select id="prep"><option value="warm">Förbered båda vyerna</option><option value="cold">Utan förberedelse</option></select></label>
+<label>WebGPU<select id="device"><option value="compare">Jämför separat och delad</option><option value="separate">Separata enheter</option><option value="shared">Delad enhet i provet</option></select></label>
+<label>GPU-tid<select id="probe"><option value="all">Varje tillgänglig bild</option><option value="sample">Stickprov som i 161</option><option value="off">Utan GPU-tidsprov</option></select></label>
+<label>Serie<select id="rounds"><option value="2">Två framkallningar</option><option value="10">Tio framkallningar</option></select></label>
+<button id="start">Starta provet</button><button type="button" id="stop" hidden>Avbryt</button></form>
+<p id="status" role="status">Redo</p><div id="views"></div><section id="rows"></section>
+<button id="copy" hidden>Kopiera resultat</button><details><summary>Mätdata per kamera och händelse</summary><pre></pre></details>
+<p>Jämförelsen kör serien två gånger på samma scen. Den andra serien kan gynnas av drivrutinens cache. GPU-tidsprov kan själva påverka flytet. Överlappande långa uppgifter och ändrat JS-minne visar samtidighet. De bevisar ingen orsak.</p>
+<p>Bildtakten bygger på kvittenser från grafikköerna. Marginalen är 16,67 ms minus P95 från start till sista kvittens. Även väntan på saknade modeller ingår i bildintervallen. Testet mäter ingen skärmpresentation. Målet kräver minst 59,5 bilder/s per vy och tillsammans, P95 högst 11 ms, minst 5 ms marginal, inga omförsök och inga intervall eller svar över 50 ms.</p>
+<a href="../prometheus-160/">Mobilprovet 160</a></main><script type="module" src="./app.js"></script></html>

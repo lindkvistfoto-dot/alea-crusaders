@@ -9,6 +9,13 @@ export function* fireResources(view,renderer,node,offer){
     if(part.children)stack.push(...part.children);
     const g=part.geometry;
     if(!g?.dynamic||!renderer?.gpu?.device||!renderer.buffer?.getGPUBuffer)continue;
+    // Pack the detached face in this renderer's own arena. Pixi syncs
+    // pending deltas and rebinds any grown store on the next live pass.
+    // Never claim geometry already packed by a different renderer.
+    if(g._morphTargets?.length&&!g._morphStore&&renderer.mesh3d?.morphStoreBuffer?.uploadDeltas){
+      renderer.mesh3d.morphStoreBuffer.uploadDeltas(g);
+      yield;
+    }
     for(const buffer of g.buffers){
       if(seen.has(buffer)||buffer.destroyed||!buffer.data?.byteLength)continue;
       renderer.buffer.getGPUBuffer(buffer);
