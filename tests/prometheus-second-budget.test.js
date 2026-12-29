@@ -212,3 +212,21 @@ it('keeps every available board frame during slow rotations and spell release',a
   expect(scene.draw.mock.lastCall[0][0].data).toEqual(mage.data);
   camera.stop();
 });
+
+it('does not prepare a spare MAX hero on a software renderer or a congested camera',async()=>{
+  for(const software of [true,false]){
+    const {frame,scene,camera}=setup();
+    scene.software=software;
+    // Keep moving the lens until the three missed deadlines are observed.
+    for(const i of [0,4,8,12,16,20]){
+      frame(i,i<=12);
+      await Promise.resolve();
+    }
+    expect(scene.draw).toHaveBeenCalled();
+    expect(scene.warmAstrid).not.toHaveBeenCalled();
+    // Speculation may resume after stable hardware frames, never on software.
+    for(let i=21;i<58;i++){frame(i,false);await Promise.resolve();}
+    expect(scene.warmAstrid).toHaveBeenCalledTimes(software?0:1);
+    camera.stop();
+  }
+});

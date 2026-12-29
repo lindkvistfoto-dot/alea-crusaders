@@ -323,7 +323,10 @@ export function secondCamera(create=open,meter){
         pair.at=now;pair.actor=a.id;pair.round=s.fight.round_number;
         pair.focus=s.focus;pair.intent=s.cinema;
       }
-      if(!warmed&&!rotating&&!recovering&&scene.warmAstrid&&items.some(p=>p.model==='astrid'&&p.shown&&permitted(p,s))){
+      // A detached MAX rig can cost more memory than the whole map.
+      // Under pressure load only requested shots. Keep normal camera cuts
+      // independent of whether a spare was prepared.
+      if(!constrained&&!warmed&&!rotating&&!recovering&&scene.warmAstrid&&items.some(p=>p.model==='astrid'&&p.shown&&permitted(p,s))){
         warmed=true;
         scene.warmAstrid();
       }
@@ -334,7 +337,7 @@ export function secondCamera(create=open,meter){
           requested=null;
         }
       }
-      if(!motion&&!recovering&&!rotating&&!reduced&&!inspect&&!scene.software){
+      if(!motion&&!recovering&&!rotating&&!reduced&&!inspect&&!constrained){
         scene.prime?.(items.filter(p=>p.shown&&permitted(p,s)),now);
       }
       pictured=subjects.map(p=>p.id).concat(extra);

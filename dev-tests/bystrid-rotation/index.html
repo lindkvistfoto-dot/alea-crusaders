@@ -33,6 +33,8 @@
             <fieldset>
               <label class="plan">Testserie
                 <select id="plan" aria-describedby="planNote">
+                  <option value="orbit">154 · 60/60 vid tre vinklar</option>
+                  <option value="diagnose">154 · Isolera grafikkostnad</option>
                   <option value="single">Eget val</option>
                   <option value="pair">Med och utan Kamera 2</option>
                   <option value="solo" selected>En modell i taget</option>
@@ -55,7 +57,7 @@
               <label class="queue">WebGPU
                 <select id="queue"><option value="auto">Som i strid</option><option value="separate">Egna köer</option><option value="shared">Gemensam kö</option></select>
               </label>
-              <label>Lutning<select id="pitch"><option>20°</option><option>43°</option><option>80°</option></select></label>
+              <label>Lutning<select id="pitch"><option>20°</option><option>35°</option><option>43°</option><option>60°</option><option>80°</option></select></label>
               <label>Zoom<select id="zoom"><option value="4.66">466 %</option><option value="2">200 %</option><option value="1">100 %</option></select></label>
               <label>Tid per varv
                 <select id="length"><option value="6" selected>6 sekunder</option><option value="10">10 sekunder</option><option value="15">15 sekunder</option><option value="30">30 sekunder</option><option value="60">60 sekunder</option></select>
@@ -69,22 +71,26 @@
       </div>
     </section>
     <section id="results" hidden aria-labelledby="resultsTitle">
-      <div class="caption"><h2 id="resultsTitle">Resultat per varv</h2><button id="save" type="button">Spara JSON</button></div>
+      <div class="caption"><h2 id="resultsTitle">Resultat per varv</h2><div class="actions"><button id="copy" type="button">Kopiera rapport</button><button id="save" type="button">Spara JSON</button></div></div>
+      <output id="copied" role="status"></output>
+      <textarea hidden id="plain" aria-label="Kamerarapport" readonly rows="6"></textarea>
       <div id="summary"></div>
       <div class="scroll" tabindex="0" role="region" aria-label="Mätvärden för båda kamerorna">
         <table aria-label="Bildflyt per kombination">
           <thead>
             <tr>
-              <th scope="col">#</th><th scope="col">Modell / terräng</th><th scope="col">Kamera 1</th><th scope="col">Kamera 2</th>
+              <th scope="col">#</th><th scope="col">Vinkel</th><th scope="col">Modell / terräng / prov</th><th scope="col">Kamera 1</th><th scope="col">Kamera 2</th>
               <th scope="col">Bilder/s</th><th scope="col">P95</th><th scope="col">GPU (ms)</th><th scope="col">Längst</th>
-              <th scope="col">&gt;50 ms</th><th scope="col">K2 bilder/s</th><th scope="col">Test</th>
+              <th scope="col">&gt;50 ms</th><th scope="col">K2 bilder/s</th><th scope="col">K1 marginal</th><th scope="col">K2 marginal</th><th scope="col">Test</th>
             </tr>
           </thead>
           <tbody></tbody>
         </table>
       </div>
-      <p>Mätvärdena gäller Kamera 1 utom kolumnen K2 bilder/s. P95 visar tiden som 95 % av bildintervallen höll sig inom. GPU visar mediantid och Längst visar det längsta bildintervallet. Ett streck betyder att värdet saknas.</p>
-      <p>För 60 ✓ krävs minst 57 bilder/s och P95 ≤ 18,5 ms. BAS ✓ gäller vid minst 28,5 bilder/s och P95 ≤ 37 ms i BAS. Båda tillåter högst 1 % över 50 ms.</p>
+      <p>K1 är kartan och K2 är närbilden. Kolumner utan beteckning gäller kartan. P95 visar tiden som 95 % av bildintervallen höll sig inom. GPU visar mediantid och Längst visar det längsta bildintervallet. Ett streck betyder att värdet saknas.</p>
+      <p>60 ✓ kräver minst 57 bilder/s och P95 ≤ 18,5 ms i varje aktiv kamera. BAS ✓ tillåter 28,5 bilder/s och P95 ≤ 37 ms i BAS. Högst 1 % av intervallen får vara längre än 50 ms.</p>
+      <p>GPU-marginalen i ms visar hur mycket av 16,67 ms som återstår efter P95 för respektive kamera. Ett negativt värde visar hur mycket budgeten överskreds. Minst tio GPU-prov krävs. Gränserna i provet är liten marginal under 2 ms, måttlig från 2 ms och god från 4 ms. Tiderna kan överlappa och ska inte summeras.</p>
+      <p id="method" hidden>I kostnadsprovet betyder en negativ skillnad att arbetet gick snabbare än i första varvet. Sista varvet upprepar referensen för att synliggöra drift. Ljusprovet tar även bort solskuggorna men behåller figurernas egna ljus. Effektprovet tar bort efterbehandling och överlagrade effekter, med HDR-skydd kvar. Markdekor ersätts av SVG. Provet utan 3D-terräng använder platt karta.</p>
       <div id="details"></div>
     </section>
   </main>

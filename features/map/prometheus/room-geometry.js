@@ -1,3 +1,4 @@
+import {villagePlanes,villageMeshes,villageVisibility} from './gaia-frustum.js';
 import {sectionHeight,wreckage} from './gaia-wreckage.js';
 import {soilHeight} from './gaia-max-ground.js';
 import {Container3D} from '@pixi/3d';
@@ -227,6 +228,8 @@ export function roomGeometry(view,profile=false,model){
   const blades=[],reduced=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
   function rebuild(next,r,scenery){
     previous=undefined;
+    // Restore castShadow before contactShade samples any retained walls.
+    for(const part of pieces.values())if(part.chunks)villageVisibility(part.chunks);
     const resolved=typeof profile==='object'?sceneryProfile(profile,scenery):null;
     const tier=resolved?.objectTier??'max';
     const objects=profile?.camera2&&!scenery?.objects&&tier==='max'?'3d':tier;
@@ -256,6 +259,7 @@ export function roomGeometry(view,profile=false,model){
           part.lod={near,far,focus:focus??{x,z}};
           if(part.ruin)part.contact={children};
         }
+        if(terrain&&(part.ruin||base))part.chunks=villageMeshes(node,base);
       }
       part.node.position.y=y;
       keep.set(key,part);
@@ -295,7 +299,8 @@ export function roomGeometry(view,profile=false,model){
       const time=rect.gaiaTime??(reduced?.matches?0:performance.now()*.001);
       for(const m of blades)m.data.gaiaSeconds=time;
     }
-    const lens=[cx,cy,cam.cw,cam.ch,cam.ortho,cam.tx,cam.tz,cam.c,cam.s,cam.D,cam.mid,cam.k,cam.F];
+    const lens=[cx,cy,cam.cw,cam.ch,cam.ortho,cam.tx,cam.tz,cam.c,cam.s,cam.D,cam.mid,cam.k,cam.F,cam.fov,
+      rect.w,rect.h,rect.width,rect.height,rect.timeOfDay,!!rect.principals];
     const actors=eyeRays(rect,items);
     const sameActors=previous&&actors.length===previous.actors.length&&actors.every((a,i)=>{
       const b=previous.actors[i];
@@ -311,6 +316,7 @@ export function roomGeometry(view,profile=false,model){
     const ease=sameActors&&actors.length&&!cam.near&&!previous.near&&!reduced?.matches&&
       now>=previous.at&&now-previous.at<250;
     const dt=ease?Math.min(now-previous.at,32):0;
+    const planes=room.village&&villagePlanes(rect,profile);
     let settling=false;
     group.position.set(-cx/r,0,-cy/r);
     let left=Infinity,top=Infinity,right=-Infinity,bottom=-Infinity,high=0;
@@ -328,6 +334,7 @@ export function roomGeometry(view,profile=false,model){
         node.scale.y=scale;
         if(scale!==target)settling=true;
       }else node.scale.y=obscures(part,actors)?Math.min(1,.12/part.height):1;
+      if(part.chunks)villageVisibility(part.chunks,planes,(part.ruin?x:0)-cx/r,(part.ruin?z:0)-cy/r,node.scale.y);
       left=Math.min(left,x-reach);top=Math.min(top,z-reach);
       right=Math.max(right,x+reach);bottom=Math.max(bottom,z+reach);
       high=Math.max(high,node.position.y+part.height*node.scale.y);

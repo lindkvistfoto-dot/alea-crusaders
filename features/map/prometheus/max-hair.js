@@ -158,6 +158,7 @@ export function maxHair(node,mobile=false,board=false){
       morphTargets,extraBits:[ribbon],dynamic:true,interleave:false,quantizeNormals:false
     });
     indices.owners++;
+    if(board&&!kind&&!tracks.length)geometry.overviewLengths=lengths;
     if(!board&&mobile&&!kind&&!tracks.length&&!variants.has(indices)){
       const full=indices.data,overview=overviewIndices(lengths,full.constructor);
       if(overview.length<full.length)variants.set(indices,{full,overview});

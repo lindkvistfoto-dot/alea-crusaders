@@ -11,12 +11,16 @@ import {hitCaption} from './second-hit-caption.js';
 
 // Same HDR passes and sampling grid as Bystrid 05. Do not rebuild passes
 // per attack. Only the lens state changes when switching cameras.
-export function film(view,profile){
+export function film(view,profile,diagnostic){
   // PROTEUS 133 keeps the sun and emissive light, using the Realism
   // occlusion budget without a second 4096² shadow map for a held spell.
   const full=profile.shadows==='ultra'&&(!profile.board151||profile.camera2);
-  const light=lighting(view,full?'film':profile.shadows?'real':'base');
+  const light=diagnostic==='noLighting'?()=>{}:lighting(view,full?'film':profile.shadows?'real':'base',profile,diagnostic);
   if(!profile.shadows)return light;
+  if(diagnostic==='noEffects'){
+    view.passes=(profile.hdrGuard??mobileHDR())?[new HdrGuard()]:[];
+    return light;
+  }
   const ao=new SsaoEffect({radius:.195,maxDistance:.19,intensity:.94,power:1.28,bias:.012,
     samples:full?32:12,resolution:full?1:.5,blurStep:1.3});
   const mapAO=!profile.camera2&&new OrthoOcclusion(full);
@@ -27,7 +31,7 @@ export function film(view,profile){
     ...((profile.hdrGuard??mobileHDR())?[new HdrGuard()]:[]),
     new BloomEffect({threshold:.87,intensity:.385,radius:.69,levels:5}),
     new FxaaEffect({edgeThreshold:.11,edgeSharpness:6})];
-  return (now,items,rect)=>{
+  return (now,items,rect,sample)=>{
     const cam=rect.cam;
     ao.enabled=!!cam&&!cam.ortho;
     // createScene also uses an orthographic camera for an unframed board.
@@ -41,7 +45,7 @@ export function film(view,profile){
         dof.maxBlur=Math.max(2,Math.min(17,rect.h*(profile.camera2?.008:.012)));
       }
     }
-    light(now,items,rect);
+    light(now,items,rect,sample);
   };
 }
 

@@ -1,3 +1,4 @@
+import {boardDetail,lensDetail} from './actor-overview.js';
 import {cinematicFocus} from './cinematic-focus.js';
 // Loaded on demand by the DEV board. No game state, selectors or network
 // requests for campaign data belong in the renderer.
@@ -69,6 +70,7 @@ export function sceneModels(view,signal,profile,renderer,sharedModel){
   const available=new Map(),actors=new Map();
   function dispose(slot){
     slot.disposed=true;
+    slot.detail?.destroy();
     slot.actor?.destroy();
   }
   function acquire(model,width,tier=''){
@@ -83,6 +85,7 @@ export function sceneModels(view,signal,profile,renderer,sharedModel){
     load(model,slot,width,tier?tiers[tier]:profile).then(actor=>{
       if(closed||signal.aborted||slot.disposed){actor.destroy();return;}
       slot.actor=actor;
+      slot.detail=(profile.camera2?lensDetail:boardDetail)(actor.node,model,profile,signal);
     },error=>{
       if(available.get(key)===slot)available.delete(key);
       slot.error=error;
@@ -228,6 +231,7 @@ export function sceneModels(view,signal,profile,renderer,sharedModel){
         actor.pose(ground?{...pose,ground}:pose,p.marker={},rect);
       }
       if(rect.blade&&profile.camera2&&p===items[0])followBlade(rect.cam,p,actor,rect.blade);
+      entry.slot.detail?.update(rect,node.position,p);
       if(!profile.camera2){
         setOffscreen(entry.slot,node.visible&&outsideBoard(p,rect,node.position));
         if(profile.board151||profile.shadows==='high')setShadowVisibility(entry.slot,p,rect,node.position);
@@ -280,7 +284,7 @@ export function battleModels(view,signal,profile,renderer,sharedModel){
   return sceneModels(view,signal,battleProfile(profile),renderer,sharedModel);
 }
 
-export async function createScene({profile,signal,backend,lost,waitForAll=false,sharedModel,pairGPU=false,borrowedGPU}){
+export async function createScene({profile,signal,backend,lost,waitForAll=false,sharedModel,pairGPU=false,borrowedGPU,diagnostic}){
   const app=new Application();
   // An exploration renderer can live in the parent window. Construct both
   // MAX views there so Pixi recognises the typed arrays from the same realm.
@@ -293,7 +297,7 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false,
     // Keep MAX-on-MAX independent unless explicitly paired by the lab.
     const pair=pairGPU===true||pairGPU==='realism'&&!options.profile.astridMax;
     const shared=match?sharedModel:sharedModel?.lyraCommon?{lyraCommon:sharedModel.lyraCommon}:undefined;
-    return createScene({...options,sharedModel:shared,
+    return createScene({...options,diagnostic,sharedModel:shared,
       borrowedGPU:pair&&options.backend==='webgpu'?app.renderer.gpu:undefined});
   }
   let cast,gpu,timer,structure,gate,guard,seal,inlays,closed=false;
@@ -318,8 +322,10 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false,
     }
     signal.throwIfAborted();
     const context=borrowedGPU??gpu;
+    // The 3D and MAX passes already resolve edges with FXAA. Avoid a
+    // second multisampled colour/depth pair and its depth-copy pass.
     await app.init({...(context?{gpu:context}:{}),preference:[backend],width:16,height:16,backgroundAlpha:0,resolution:1,
-      autoStart:false,antialias:true,preserveDrawingBuffer:true,powerPreference:'high-performance'});
+      autoStart:false,antialias:!profile.shadows,preserveDrawingBuffer:true,powerPreference:'high-performance'});
     signal.throwIfAborted();
     const {canvas,renderer}=app,device=renderer.gpu?.device,gl=renderer.gl;
     renderer.limits.maxBatchableTextures=Math.min(16,renderer.limits.maxBatchableTextures);
@@ -335,14 +341,17 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false,
     }
     const view=new View3D({autoResize:true,cull:'off',toneMapping:'aces',
       environment:{skyColor:0xb8d4ff,groundColor:0x96705a,intensity:.54}});
-    const paintEffects=stageEffects(app.stage,view,profile);
+    if(diagnostic==='noEffects')app.stage.addChild(view);
+    const paintEffects=diagnostic==='noEffects'?()=>{}:stageEffects(app.stage,view,profile);
     const backdrop=profile.camera2&&secondStage(app.stage);
     if(profile.camera2)seal=secondCoin(view);
-    else inlays=boardInlays(view);
+    else if(diagnostic!=='noInlays')inlays=boardInlays(view);
     const software=softwareDevice(renderer);
+    const info=renderer.gpu?.adapter?.info;
+    const adapterLabel=[info?.vendor,info?.architecture].filter(Boolean).join(' ');
     if(software||!device)pairGPU=false;
     timer=gpuTimer(renderer);
-    const light=film(view,profile);
+    const light=film(view,profile,diagnostic);
     const focus=profile.camera2?cinematicFocus():null;
     cast=battleModels(view,signal,profile,renderer,sharedModel);
     canvas.style.cssText='display:block;width:100%;height:100%;pointer-events:none';
@@ -353,7 +362,7 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false,
        canvas.getContext('webgpu')?.getConfiguration)guard=mobileFrame(device,canvas);
     function draw(items,rect,sample){
       if(!gate.canDraw())return null;
-      if(sample)Object.assign(sample,{software,camera:rect.cam?.mode||'map',triangles:0,drawn:0});
+      if(sample)Object.assign(sample,{software,adapterLabel,camera:rect.cam?.mode||'map',triangles:0,drawn:0});
       if(sample&&profile.camera2)sample.extras=sample.backgroundTriangles=0;
       if(sample&&profile.board151&&!profile.camera2)sample.board151=true;
       if(hasRoom(rect.room))structure??=roomGeometry(view,profile,sharedModel);
@@ -389,7 +398,7 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false,
       focus?.(rect,ready);
       seal?.update(rect);
       inlays?.update(rect,ready,surface);
-      light(performance.now(),ready,rect);
+      light(performance.now(),ready,rect,sample);
       if(backdrop)backdrop(rect);
       paintEffects(ready,rect);
       timer.begin(sample);
@@ -401,8 +410,8 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false,
       gate.submitted();
       return ready;
     }
-    return {canvas,draw,limit,software,canDraw:gate.canDraw,pairGPU:pairGPU&&!!device,paired:!!borrowedGPU,
-      openCamera:ownsModel||pairGPU?openCamera:undefined,
+    return {canvas,draw,limit,software,adapterLabel,canDraw:gate.canDraw,pairGPU:pairGPU&&!!device,paired:!!borrowedGPU,
+      openCamera:ownsModel||pairGPU||diagnostic?openCamera:undefined,
       warmAstrid:profile.camera2&&profile.astridMax?cast.warmAstrid:undefined,
       warmModel:cast.warm,prime:cast.prime,
       empty:()=>{guard?.reset();gate.detach();cast.update([]);structure?.update({});},destroy,name:device?'WebGPU':'WebGL2'};
