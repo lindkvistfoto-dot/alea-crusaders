@@ -89,27 +89,52 @@ it('reuses a stopped principal clock, never a living K2 close-up or a moving coi
   close();
 });
 
-it('limits the K2 atlas only for subpixel projected texels with a protected path and hysteresis',()=>{
+function hold(tick,start){
+  for(let i=0;i<32;i++)tick(start+i*65);
+  return tick(start+2080);
+}
+
+it('keeps the original filter and depth atlas through rapid cuts, pauses and clock resets',()=>{
+  const {view,rect,tick,close}=scene(max);
+  rect.cam.F*=.25;
+  const filter=vi.fn();
+  const original=view.shadowFilter;
+  Object.defineProperty(view,'shadowFilter',{get:()=>original,set:filter});
+  for(let i=0;i<540;i++){
+    rect.cam.face=i%90===89;
+    expect(tick(i*1000/60).sunSize).toBe(4096);
+  }
+  rect.cam.face=false;
+  for(const time of [0,800,4000,0])expect(tick(time).sunSize).toBe(4096);
+  expect(hold(tick,20).sunSize).toBe(2048);
+  rect.cam.face=true;
+  expect(tick(2120).sunSize).toBe(4096);
+  expect(filter).not.toHaveBeenCalled();
+  close();
+});
+
+it('limits the K2 atlas only for subpixel projected kernels with a protected path and hysteresis',()=>{
   const {view,rect,actors,tick,close}=scene(max);
   const a=tick(0);
-  expect(a.sunTexelPx).toBeLessThan(.85);
-  expect(a.sunSize).toBe(2048);
-  expect(view.shadowFilter).toBe('pcf');
-  const unit=rect.cam.F/a.sunTexelPx;
+  expect(a.sunSize).toBe(4096);
+  const unit=rect.cam.F/a.sunTexelPx/2;
+  rect.cam.F=unit*.7;
+  expect(hold(tick,100).sunSize).toBe(2048);
+  expect(view.shadowFilter).toBe('pcf-high');
   rect.cam.F=unit*.91;
-  expect(tick(1).sunSize).toBe(2048);
+  expect(tick(2200).sunSize).toBe(2048);
   rect.cam.F=unit*1.01;
-  expect(tick(2).sunSize).toBe(4096);
+  expect(tick(2210).sunSize).toBe(4096);
   rect.cam.F=unit*.91;
-  expect(tick(3).sunSize).toBe(4096);
+  expect(hold(tick,2300).sunSize).toBe(4096);
   rect.cam.F=unit*.7;
   for(const [obj,key,value] of [[rect.cam,'face',true],[rect,'wound',true],[rect,'blade',{}],
     [rect,'backdrop',{inspect:true}],[actors[0],'hitZone','head'],[actors[1],'shown',false],
     [rect,'roomBounds',{left:-10,top:-10,right:10,bottom:10,high:4}]]){
     const old=obj[key];
-    expect(tick(4).sunSize).toBe(2048);
+    expect(hold(tick,0).sunSize).toBe(2048);
     obj[key]=value;
-    expect(tick(5)).toMatchObject({sunSize:4096,sunReuse:false});
+    expect(tick(2100)).toMatchObject({sunSize:4096,sunReuse:false});
     expect(view.shadowQuality).toBe('ultra');
     expect(view.shadowFilter).toBe('pcf-high');
     obj[key]=old;
@@ -121,11 +146,12 @@ it('respects native density, the K2 Realism baseline and the frozen 158 referenc
   const {rect,tick,close}=scene({...presets.real3d.pixi,camera2:true});
   rect.w*=2;rect.h*=2;
   vi.stubGlobal('devicePixelRatio',1);
-  expect(tick(0).sunSize).toBe(2048);
-  rect.cam.F*=.6;
-  expect(tick(1).sunSize).toBe(1024);
+  const unit=rect.cam.F/tick(0).sunTexelPx/2;
+  rect.cam.F=unit*.7;
+  expect(tick(10).sunSize).toBe(2048);
+  expect(hold(tick,30).sunSize).toBe(1024);
   vi.stubGlobal('devicePixelRatio',2);
-  expect(tick(2).sunSize).toBe(2048);
+  expect(tick(2200).sunSize).toBe(2048);
   close();
   const reference=scene({...max,reference159:true});
   for(const time of [0,100]){

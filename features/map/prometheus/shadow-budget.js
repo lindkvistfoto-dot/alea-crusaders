@@ -42,7 +42,7 @@ export function sunBudget(view,sun,profile,film=false){
     const large=edge>(normal===4096?1344:1536)||!Number.isFinite(edge);
     const small=mobile&&rect.w>0&&rect.h>0&&edge<=(size===1024?1152:1080);
     normal=film||large||tactical&&close?4096:small?1024:2048;
-    const next=sizeLens?sizeLens(items,rect,normal,sample):normal;
+    const next=sizeLens?sizeLens(items,rect,normal,sample,now):normal;
     if(!film&&!sizeLens&&next!==size){
       view.shadowQuality=next===4096?'ultra':next===1024?'medium':'high';
       // Pixi 3D 0.2 uses offsets of ±1 texel for pcf and ±2 for pcf-high.

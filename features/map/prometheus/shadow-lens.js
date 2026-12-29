@@ -32,21 +32,27 @@ function projectedTexel(bounds,items,rect,size){
 }
 
 export function lensSun(view,sun){
-  const filter=view.shadowFilter;
-  let compact=false;
-  return (items,rect,normal,sample)=>{
+  // Changing shadowFilter invalidates every material shader in Pixi 3D.
+  // Keep the original kernel and bound its *outer* sample by one pixel.
+  const radius=view.shadowFilter==='pcf-high'?2:1;
+  let compact=false,since,previous,qualifying=0;
+  return (items,rect,normal,sample,now)=>{
     const candidate=normal/2;
     const pitch=projectedTexel(sun.shadow.bounds,items,rect,candidate);
-    // Keep an atlas through small framing changes. Exceeding one pixel
-    // or entering a protected shot always restores the original this frame.
-    compact=pitch<=(compact?1:.85);
+    // Never allocate a smaller depth texture for a brief camera cut.
+    // Require continuous eligible frames as well as elapsed time. Restore
+    // full precision immediately, including for a new protected subject.
+    if(!(pitch*radius<=(compact?1:.85))){
+      compact=false;since=undefined;qualifying=0;
+    }else if(!compact){
+      if(since==null||now<previous||now-previous>150){since=now;qualifying=0;}
+      qualifying++;
+      compact=qualifying>=24&&now-since>=2000;
+    }
+    previous=now;
     const size=compact?candidate:normal;
     const quality=size===4096?'ultra':size===2048?'high':'medium';
     if(view.shadowQuality!==quality)view.shadowQuality=quality;
-    // Halve PCF's outer offset with the map to retain its world radius.
-    const next=compact?'pcf':filter;
-    if(view.shadowFilter!==next)view.shadowFilter=next;
-    // Estimate for the proposed smaller grid, even when it was rejected.
     if(sample)sample.sunTexelPx=pitch;
     return size;
   };
