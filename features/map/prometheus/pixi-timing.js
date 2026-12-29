@@ -289,7 +289,7 @@ export function gpuTimer(renderer){
     backend=null;
   }
   function begin(sample){
-    if(!sample||dead)return;
+    if(!sample||dead||sample.probe==='off')return;
     try{
       if(backend===undefined)backend=(renderer.gpu?.device?webGPU(renderer):webGL(renderer.gl))||null;
       if(!backend)return;
@@ -297,7 +297,7 @@ export function gpuTimer(renderer){
       if(token!==sample.token||phase!==sample.phase){
         token=sample.token;phase=sample.phase;skip=probe=0;
       }
-      if(skip){skip--;return;}
+      if(skip&&sample.probe!=='all'){skip--;return;}
       skip=probeSteps[probe++%probeSteps.length]-1;
       sample.drain=backend.drain;
       backend.begin(sample);sampling=true;

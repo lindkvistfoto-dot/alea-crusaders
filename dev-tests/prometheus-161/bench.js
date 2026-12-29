@@ -16,7 +16,7 @@ export function summary(records,retries,hardware){
       both.fps>=59.5&&!both.long&&!retries&&p95<=11&&Math.max(...latencies)<=50:null};
 }
 
-export async function run(options,signal,mount,status,save){
+export async function run(options,signal,mount,status,save,trace){
   const {createScene}=await import('../../features/map/prometheus/pixi-scene.js');
   const {profiles,pose,steps}=shot(options.scene),scenes=[],controller=new AbortController();
   const shared=profiles.length===2&&options.device==='shared';
@@ -24,7 +24,7 @@ export async function run(options,signal,mount,status,save){
   const settings={signal:controller.signal,backend:'webgpu',waitForAll:true,lost:()=>{lost=true;}};
   const cancel=()=>controller.abort();
   signal.addEventListener('abort',cancel,{once:true});
-  const result={version:161,options,series:[]};
+  const result={version:trace?162:161,options,series:[]};
   const token={};
   let stages,drains,poseTime,gpu;
   function reset(){
@@ -46,7 +46,10 @@ export async function run(options,signal,mount,status,save){
       const tick=await new Promise(resolve=>requestAnimationFrame(resolve));
       signal.throwIfAborted();
       if(lost||document.hidden||now()-start>30000)throw Error('Fliken eller grafikkön är inte tillgänglig');
-      if(tick+.8>=due&&scenes.every(s=>s.canDraw(undefined,empty?1:2)))return tick;
+      if(!empty)trace?.pulse(tick);
+      if(tick+.8<due)continue;
+      if(scenes.every(s=>s.canDraw(undefined,empty?1:2)))return tick;
+      if(!empty)trace?.blocked(scenes);
     }
   }
   async function settle(){
@@ -61,9 +64,12 @@ export async function run(options,signal,mount,status,save){
       const scene=scenes[i];
       if(rect.room&&!scene.villageReady(rect.room,rect.scenery)){ok=false;continue;}
       const samples=gpu[i];
-      const sample={receiveGPU:ms=>samples.push(ms),token,phase:'summon',mark,
+      const sample={receiveGPU:ms=>{samples.push(ms);if(record.gpu)record.gpu[i]=ms;},token,phase:'summon',mark,
+        probe:trace?.probe,
         onComplete:at=>{record.answers[i]=at;}};
+      if(record.begin)record.begin[i]=now();
       const ready=scene.draw(items,rect,sample);
+      if(record.end)record.end[i]=now();
       if(sample.drain)drains.add(sample.drain);
       if(ready?.length!==items.length)ok=false;
       result.devices[i].size=[rect.w,rect.h];
@@ -97,22 +103,26 @@ export async function run(options,signal,mount,status,save){
       status('Framkallning '+(n+1)+' av '+options.rounds);
       let retries=0,due=0;
       const records=[],start=now();
+      trace?.reset();
       for(let j=0;j<steps;){
         if(now()-start>240000)throw Error('Kamerorna blev inte klara');
         const tick=await wait(false,due);
         due=nextPair(tick,due);
         const t=9000*j/steps;
         const row={t,start:now(),answers:new Array(scenes.length)};
-        if(draw(t,row)){records.push(row);j++;}
+        trace?.begin(row,tick);
+        if(draw(t,row)){trace?.sent(row);records.push(row);j++;}
         else retries++;
       }
       await settle();
       const hardware=scenes.every(s=>!s.software&&s.adapterLabel);
       result.series.push({...summary(records,retries,hardware),stages,
         gpu:gpu.map(data=>({count:data.length,median:percentile(data,.5),p95:percentile(data)}))});
+      trace?.finish(records,result.series.at(-1));
       save(result);
     }
   }finally{
+    trace?.close();
     signal.removeEventListener('abort',cancel);
     controller.abort();
     for(const scene of scenes.reverse())scene.destroy();

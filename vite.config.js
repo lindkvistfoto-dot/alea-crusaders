@@ -173,6 +173,7 @@ export default defineConfig({
           prometheus89: resolve("dev-tests/prometheus-89/index.html"),
           prometheus109: resolve("dev-tests/prometheus-109/index.html"),
           motion149: resolve("dev-tests/prometheus-149/index.html"),
+          stalls162: resolve("dev-tests/prometheus-162/index.html"),
           summon161: resolve("dev-tests/prometheus-161/index.html"),
           mobile160: resolve("dev-tests/prometheus-160/index.html"),
           pixels158: resolve("dev-tests/prometheus-158/index.html"),

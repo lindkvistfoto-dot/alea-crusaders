@@ -1,5 +1,5 @@
 // Common driver. Coordinates in metres, Z up. Matrices row major.
-export function sharedRig(spec,V,F){
+export function sharedRig(spec,V,F,gpuOnly=false){
  const {bones:B,skin,morph}=spec,{PI,sin,cos,min,max,hypot,sqrt,exp,abs}=Math;
  const tau=PI*2,clamp=x=>max(0,min(1,x)),S=(x,a,b)=>{let u=clamp((x-a)/(b-a));return u*u*(3-2*u)},arc=(x,a,b,c,d)=>S(x,a,b)*(1-S(x,c,d)),mix=(a,b,u)=>a+(b-a)*u;
  const names=Object.fromEntries(B.map((b,i)=>[b.key,i]));
@@ -15,11 +15,15 @@ export function sharedRig(spec,V,F){
  };
  const orient=(dir,side)=>{const z=times(norm(dir),-1),y=norm(cross(z,side)),x=cross(y,z);return transpose([...x,...y,...z])};
  const mkeys=Object.keys(morph);
- const palette=new Float32Array(12*B.length),vertex=new Float32Array(V.length/17*9),face=new Float32Array(skin*3);
+ const palette=new Float32Array(12*B.length),vertex=gpuOnly?null:new Float32Array(V.length/17*9),face=gpuOnly?null:new Float32Array(skin*3);
  const idle={id:0,name:'Vila',len:5};
  const clips=[idle,{id:1,name:'Blick och hand',len:4},{id:2,name:'Förflyttning',len:4},{id:3,name:'Anfall',len:3},{id:4,name:'Försvar',len:3},{id:5,name:'Träff',len:2.5},{id:6,name:'Frammaning',len:3},{id:7,name:'Upplösning',len:3}];
- for(let i=0,j=0;i<V.length;i+=17,j+=9){vertex[j+6]=V[i+6];vertex[j+7]=V[i+7];vertex[j+8]=V[i+8]}
+ if(vertex)for(let i=0,j=0;i<V.length;i+=17,j+=9){vertex[j+6]=V[i+6];vertex[j+7]=V[i+7];vertex[j+8]=V[i+8]}
  const local=B.map(({parent,origin})=>parent<0?origin:diff(origin,B[parent].origin));
+ // The Pixi consumer copies the palette and weights synchronously. Keep
+ // scratch space per actor. Bitmap/export callers retain independent poses.
+ const scratch=gpuOnly?{world:B.map(()=>[0,0,0]),W:B.map(()=>new Array(9)),q:{}}:null;
+ if(scratch)for(const [key,i] of Object.entries(names))scratch.q[key]={v:scratch.world[i],m:scratch.W[i]};
  function pose(id,t,params={}){
     const c=clips[id],f=clamp(t/c.len),phase=tau*f,limb=params.gesture??1;
     const g=(i,a,b,h,e)=>i===id?arc(t,a,b,h,e)*limb:0;
@@ -36,11 +40,27 @@ export function sharedRig(spec,V,F){
     const drift=.016*breath+.041*scan-.098*wind+.114*strike-.115*hit+.065*guard-.13*turn;
     const fold=-.027-.023*breath-.099*reach+.181*wind-.271*strike-.103*recover-.178*shield+.221*brace+.359*hit-.231*guard+.224*arrival-.552*fall;
     const twist=.086+.058*breath-.421*reach+.437*wind-.703*strike+.144*recover+.59*turn+.237*shield-.368*hit+.274*guard+.764*arrival-.803*fall;
-    const maps=[],world=[],W=[],q={};
+    const {maps,world,W,q}=scratch??{maps:[],world:[],W:[],q:{}};
     const baseOff=[.013*breath+.052*turn-.052*hit+.031*strike,-.035*wind+.053*strike-.055*brace-.117*hit+.016*offset,-.023*(1-cos(phase))-.054*wind-.058*strike-.064*shield-.09*guard-.135*fall+.03*arrival];
     function put(key,r=I,delta,absolute=false){
        const i=names[key],parent=B[i].parent;
        let u=delta?sum(local[i],delta):local[i];
+       if(scratch){
+          const m=W[i],v=world[i];
+          if(parent<0){
+             for(let j=0;j<3;j++)v[j]=u[j];
+             for(let j=0;j<9;j++)m[j]=r[j];
+          }else{
+             const a=W[parent],b=world[parent];
+             if(absolute)r=mul(transpose(a),r);
+             for(let j=0;j<3;j++){
+                const k=3*j;
+                v[j]=b[j]+scale*(a[k]*u[0]+a[k+1]*u[1]+a[k+2]*u[2]);
+                for(let h=0;h<3;h++)m[k+h]=a[k]*r[h]+a[k+1]*r[h+3]+a[k+2]*r[h+6];
+             }
+          }
+          return;
+       }
        const v=parent<0?u:sum(world[parent],mv(W[parent],u),scale);
        if(absolute)r=mul(transpose(W[parent]),r);
        const m=parent<0?r:mul(W[parent],r);
