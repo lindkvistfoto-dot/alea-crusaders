@@ -419,10 +419,10 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false,
       gate.submitted();
       return ready;
     }
-    return {canvas,draw,villageReady:village.ready,limit,software,adapterLabel,canDraw:gate.canDraw,pairGPU:pairGPU&&!!device,paired:!!borrowedGPU,
+    return {canvas,draw,limit,software,adapterLabel,canDraw:gate.canDraw,pairGPU:pairGPU&&!!device,paired:!!borrowedGPU,
       openCamera:ownsModel||pairGPU||diagnostic?openCamera:undefined,
       warmAstrid:profile.camera2&&profile.astridMax?cast.warmAstrid:undefined,
-      warmModel:cast.warm,prime:cast.prime,
+      villageReady:village.ready,warmModel:cast.warm,prime:cast.prime,
       empty:()=>{village.reset();guard?.reset();gate.detach();cast.update([]);structure?.update({});},destroy,name:device?'WebGPU':'WebGL2'};
   }catch(error){destroy();throw error;}
 }

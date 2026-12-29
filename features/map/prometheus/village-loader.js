@@ -39,8 +39,8 @@ function request(owner,key,config){
 // source, may take ownership at a draw boundary. An old reply cannot attach
 // a door, token, or any other state from a previous scene.
 export function villageLoader(profile,owner,signal,upload){
-  let current,disabled=false;
-  function reset(){
+  let current,applied,disabled=false;
+  function retire(){
     const job=current;
     if(!job)return;
     current=null;
@@ -48,6 +48,7 @@ export function villageLoader(profile,owner,signal,upload){
     for(const {node,far} of job.parts.values()){dispose(node);dispose(far);}
     job.parts.clear();
   }
+  function reset(){applied=undefined;retire();}
   signal.addEventListener('abort',reset,{once:true});
   async function prepare(job){
     try{
@@ -83,22 +84,30 @@ export function villageLoader(profile,owner,signal,upload){
     const {terrain,objects}=villageTiers(profile,scenery);
     if(current&&current.terrain===terrain&&current.objects===objects){
       current.cells=v.cells;
-      return current.ready;
+      return current.ready||!!applied;
     }
-    reset();
-    if(!terrain)return true;
+    // A changed quality setting may take seconds to prepare. Keep rendering
+    // poses, live doors, lights and input at the installed tier until the
+    // replacement is complete. Never carry a view into an unreleased room.
+    retire();
+    if(!terrain||applied?.terrain===terrain&&applied.objects===objects)return true;
     try{
       const slot=request(owner,terrain+'/'+objects,{terrain,objects,withFar:true});
       const job=current={cells:v.cells,terrain,objects,
         request:slot,ready:false,parts:new Map()};
       prepare(job);
-      return false;
+      return !!applied;
     }catch{disabled=true;return true;}
   }
   function take(key){
-    const part=current?.parts.get(key);
-    current?.parts.delete(key);
+    if(!current?.ready)return;
+    const part=current.parts.get(key);
+    if(part){
+      current.parts.delete(key);
+      if(!current.parts.size)applied={terrain:current.terrain,objects:current.objects};
+    }
     return part;
   }
-  return {ready,take,reset};
+  return {ready,take,reset,get pendingTier(){return current&&!current.ready?applied:undefined;}};
+
 }

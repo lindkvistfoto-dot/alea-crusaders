@@ -63,6 +63,25 @@ it('transfers Film terrain, contact, vegetation, ruins and camera 2 variants byt
   batch.prepare({...rect,room:next});
   local.prepare({...rect,room:next});
   sameBuffers(a.root,b.root);
+  // The scene stays live during an upgrade. Only the terrain tier is
+  // held. Newly opened or closed doors must still follow the latest view.
+  const upgrade={terrain:'max',objects:'max'};
+  expect(loader.ready(next,upgrade)).toBe(true);
+  expect(loader.pendingTier).toEqual(scenery);
+  expect(workers).toHaveLength(2);
+  const closed={...next,doors:[{...next.doors[0],open:false}]};
+  expect(batch.prepare({...rect,room:closed,scenery:upgrade})).toBe(surface);
+  local.prepare({...rect,room:closed});
+  sameBuffers(a.root,b.root);
+  expect(loader.ready(closed,scenery)).toBe(true);
+  expect(workers[1].stopped).toBe(true);
+  expect(workers).toHaveLength(2);
+  expect(loader.pendingTier).toBeUndefined();
+  expect(loader.ready(closed,upgrade)).toBe(true);
+  expect(loader.ready({village:{floor:true,cells:[]}},upgrade)).toBe(true);
+  expect(loader.pendingTier).toBeUndefined();
+  expect(workers[2].stopped).toBe(true);
+  expect(loader.ready(room,scenery)).toBe(false);
   controller.abort();batch.destroy();local.destroy();
 },30000);
 

@@ -241,6 +241,7 @@ export function roomGeometry(view,profile=false,model,batch){
   function prepare({r,cam,room:source,disableFooting,scenery}){
     if(closed)return;
     const next=cam&&Number.isFinite(r)&&r>0?source:null;
+    if(next?.village&&batch?.pendingTier)scenery=batch.pendingTier;
     if(next!==room||radius!==r||scenery?.terrain!==terrainChoice||scenery?.objects!==objectChoice){
       rebuild(next,r,scenery);
       terrainChoice=scenery?.terrain;objectChoice=scenery?.objects;
