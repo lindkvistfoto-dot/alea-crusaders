@@ -190,7 +190,7 @@ export function fireWisps(actor,{V,spec}){
       indices[k++]=i-sides;indices[k++]=next;indices[k++]=next-sides;
     }
   }
-  const geometry=new Geometry3D({positions,uvs,joints,weights,indices,interleave:false});
+  const geometry=new Geometry3D({dynamic:true,positions,uvs,joints,weights,indices,interleave:false});
   const material=new FlatMaterial({extraBits:[wispBit],alphaMode:'blend',doubleSided:true});
   material.state.blendMode='add';
   return actor.node.addChild(new Mesh3D({geometry,material,skeleton:actor.skeleton,castShadow:false}));

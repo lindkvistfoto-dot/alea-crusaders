@@ -68,6 +68,11 @@ export async function createLyra({rig,profile,signal,sharedModel,upload,actorSki
   const pulse=profile.camera2?hitPulse(meshes,false,true):null
   await upload?.(node)
   signal.throwIfAborted()
+  function prepareFire(){
+    effect??=preparation(node,rig,profile,signal,actorSkin);
+    effect.warm();
+    return effect;
+  }
   function pose(frame,marker={},rect={}){
    const {clip,t,mirror,preparation:prep}=frame
    const rows=rig.sample(clip,t,frame)
@@ -102,6 +107,6 @@ export async function createLyra({rig,profile,signal,sharedModel,upload,actorSki
    for(const mat of mats)Object.assign(mat.data,params)
   }
   pose({clip:'idle',t:0})
-  return {node,pose,pulse,destroy,skeleton:actor.skeleton}
+  return {node,pose,pulse,destroy,prepareFire,skeleton:actor.skeleton}
  }catch(e){destroy();throw e}
 }

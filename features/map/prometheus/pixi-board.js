@@ -221,8 +221,18 @@ function projection(magic,meter){
   function changed(items,map){
     if(!layer)return false;
     if(ground!==map||layer.isConnected===false)return true;
-    if(drop&&!contains(items,drop.visual))return true;
-    for(const visual of saved.keys())if(!contains(items,visual))return true;
+    if(items.length<saved.size)return true;
+    // Keep small parties allocation-free. Index a crowded board only once
+    // when validating the existing layer against the next authorised cast.
+    if(saved.size>8){
+      const seen=new Set();
+      for(const item of items)seen.add(item.visual);
+      if(drop&&!seen.has(drop.visual))return true;
+      for(const visual of saved.keys())if(!seen.has(visual))return true;
+    }else{
+      if(drop&&!contains(items,drop.visual))return true;
+      for(const visual of saved.keys())if(!contains(items,visual))return true;
+    }
     return false;
   }
   // A full combat refresh still replaces the entire SVG. Move
@@ -498,6 +508,10 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
       const stageState=staging(s,map,now);
       const items=cast(stageState,map,kitsFor,magic,now,cue);
       const room=s.room?.();
+      if(sample){
+        if(items.some(p=>p.model==='lyra'&&p.data?.preparation?.kind==='spirit'))meter.sceneNote?.('spirit');
+        if(items.some(p=>p.model==='fire'&&p.data?.clip===6))meter.sceneNote?.('arrival');
+      }
       if(!items.length)prepareAir.reset();
       rebind(items,map,room);
       if(!items.length)closeup.clear();
@@ -574,6 +588,7 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
       }
       if(!cue&&!recovering&&s.motion&&!scene.software&&ready.some(p=>p.model==='lyra'&&p.shown)){
         scene.prime?.(ready,now);
+        scene.warmFire?.(sample?.mark);
       }
       guards.painted(guardTake,ready);
       pressure.released();

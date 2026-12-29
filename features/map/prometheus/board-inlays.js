@@ -1,6 +1,7 @@
-import {CanvasSource,Texture} from 'pixi.js';
+import {tileSource} from './tile-source.js';
+import {Texture} from 'pixi.js';
 import {FlatMaterial,Geometry3D,Mesh3D} from '@pixi/3d';
-import {sigilCanvas,sigilFrame} from '../casting-sigil.js';
+import {sigilCanvas,sigilImage,sigilFrame} from '../casting-sigil.js';
 import {coinPose,END} from './coin.js';
 import {secondCoin} from './second-coin.js';
 import {terrainInlay} from './terrain-inlay.js';
@@ -20,7 +21,7 @@ function stamp(name){
   if(name==='wheel'||name==='web')return sigilCanvas(name);
   const c=document.createElement('canvas');
   c.width=c.height=384;
-  const g=c.getContext('2d');
+  const g=c.getContext('2d',{willReadFrequently:true});
   g.translate(192,192);
   if(name==='spark'||name==='shadow'){
     const glow=g.createRadialGradient(0,0,0,0,0,192);
@@ -75,14 +76,31 @@ export function footprint(marker,x,y){
 export function boardInlays(view){
   const skins=new Map(),coins=[];
   let map,fallen=[],geometry;
-  function place(name,x,y,z,r,angle=0){
+  function materialFor(name){
     let skin=skins.get(name);
     if(!skin){
-      const source=new CanvasSource({resource:stamp(name),autoGenerateMipmaps:true});
+      const source=tileSource(stamp(name),'Inlay '+name,true);
       const texture=new Texture({source});
       const material=new FlatMaterial({baseColorTexture:texture,alphaMode:'blend',doubleSided:true});
       skin={texture,material,nodes:[],ribbons:[],count:0};skins.set(name,skin);
     }
+    return skin;
+  }
+  const pending=['wheel','web','sapphire','shadow'];
+  const svg=['wheel','web','center','light','crown','sparks'];
+  function warm(renderer){
+    if(!pending.length){
+      if(!svg.length)return false;
+      sigilImage(svg.shift());
+      return true;
+    }
+    const name=pending.shift();
+    const skin=materialFor(name);
+    if(renderer?.gpu?.device)renderer.texture.initSource(skin.texture.source);
+    return true;
+  }
+  function place(name,x,y,z,r,angle=0){
+    const skin=materialFor(name);
     geometry??=new Geometry3D({positions:new Float32Array([-1,0,-1,1,0,-1,1,0,1,-1,0,1]),
       uvs:new Float32Array([0,0,1,0,1,1,0,1]),indices:new Uint16Array([0,2,1,0,3,2])});
     const i=skin.count++;
@@ -160,5 +178,5 @@ export function boardInlays(view){
     }
     geometry?.destroy();skins.clear();coins.length=0;map=null;fallen=[];
   }
-  return {update,destroy};
+  return {update,destroy,warm};
 }

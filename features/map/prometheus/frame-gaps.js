@@ -52,6 +52,15 @@ function scriptLabel(script){
 }
 
 export const stageNames=Object.freeze({
+  fireWarm:'Förbered eld i bakgrunden',
+  mapTarget:'Karta · hämta rityta',lensTarget:'Kamera 2 · hämta rityta',
+  mapTexture:'Karta · ny textur',lensTexture:'Kamera 2 · ny textur',
+  mapMeshes:'Karta · uppdatera geometri',lensMeshes:'Kamera 2 · uppdatera geometri',
+  mapPass:'Karta · rita geometri',lensPass:'Kamera 2 · rita geometri',
+  mapPipeline:'Karta · ny grafikpipeline',lensPipeline:'Kamera 2 · ny grafikpipeline',
+  mapShader:'Karta · ny shader',lensShader:'Kamera 2 · ny shader',
+  mapBuffer:'Karta · ny GPU-buffert',lensBuffer:'Kamera 2 · ny GPU-buffert',
+  mapSubmit:'Karta · skicka GPU-kommandon',lensSubmit:'Kamera 2 · skicka GPU-kommandon',
   mapBuild:'Karta · bygg terräng',lensBuild:'Kamera 2 · bygg terräng',
   mapModels:'Karta · uppdatera modeller',lensModels:'Kamera 2 · uppdatera modeller',
   mapRender:'Karta · Pixi-rendering',lensRender:'Kamera 2 · Pixi-rendering',
@@ -76,7 +85,7 @@ export function missedFrames(dt,fps){
 }
 
 export function frameGaps(){
-  const notes={poll:0,refresh:0,db:0,queue:0,camera2Busy:0,independent:0,
+  const notes={spirit:0,arrival:0,poll:0,refresh:0,db:0,queue:0,camera2Busy:0,independent:0,
     map:0,assets:0,empty:0,resize:0,busy:0,cancel:0,restart:0};
   const keys=Object.keys(notes),peaks=[],brief=[],tasks=[];
   let priorTime,priorPhase,priorCPU,priorGPU,priorWidth,priorHeight,priorActors,origin;

@@ -139,7 +139,7 @@ const bit={
 };
 
 function mesh(node,positions,indices,extra,uvs){
-  const geometry=new Geometry3D({positions:new Float32Array(positions),indices:new Uint16Array(indices),
+  const geometry=new Geometry3D({dynamic:true,positions:new Float32Array(positions),indices:new Uint16Array(indices),
     ...(uvs?{uvs:new Float32Array(uvs)}:{}),interleave:false});
   const material=new FlatMaterial({extraBits:[extra],alphaMode:'blend',doubleSided:true});
   const m=new Mesh3D({geometry,material,castShadow:false,receiveShadow:false});

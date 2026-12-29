@@ -29,7 +29,7 @@ export function shareModules(owner,lens){
 // cache with bind:false. Prepare one pass at a time without ever attaching
 // the rig, borrowing a camera pose, drawing, or mutating the live mesh list.
 // If Pixi changes, the regular draw is always authoritative.
-export function* warmPasses(view,renderer,node){
+export function* warmPasses(view,renderer,node,offer){
   const pipe=view?._meshPipe,pipeline=renderer?.pipeline;
   if(!renderer?.gpu?.device||!pipe?.sceneBatch||!pipe.adaptor?.compilePassShader||
      !view.passByBit||!pipeline?._getModule)return;
@@ -47,6 +47,7 @@ export function* warmPasses(view,renderer,node){
         const v=program.vertex.source,f=program.fragment.source;
         pipeline._getModule(v,program.name);
         if(f!==v)pipeline._getModule(f,program.name);
+        offer?.(mesh,pass,shader);
       }
       yield;
     }

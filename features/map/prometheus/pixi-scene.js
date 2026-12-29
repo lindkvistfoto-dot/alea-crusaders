@@ -1,3 +1,5 @@
+import {fireForecast} from './summon-warmup.js';
+import {tracedRender} from './render-trace.js';
 import {shareModules,warmPasses} from './lens-warmup.js';
 import {boardDetail,lensDetail} from './actor-overview.js';
 import {cinematicFocus} from './cinematic-focus.js';
@@ -74,6 +76,7 @@ export function sceneModels(view,signal,profile,renderer,sharedModel){
   // A slot can also own an in-flight load. No battle state or IDs in it.
   const available=new Map(),actors=new Map();
   function dispose(slot){
+    if(slot.key==='lyra'||slot.key==='fire')fireReady=false;
     slot.disposed=true;
     slot.detail?.destroy();
     slot.actor?.destroy();
@@ -97,6 +100,7 @@ export function sceneModels(view,signal,profile,renderer,sharedModel){
     }
     load(model,slot,width,tier?tiers[tier]:profile).then(actor=>{
       if(closed||signal.aborted||slot.disposed){actor.destroy();return;}
+      if(key==='lyra'||key==='fire')fireReady=false;
       slot.actor=actor;
       slot.detail=(profile.camera2?lensDetail:boardDetail)(actor.node,model,profile,signal);
       if(slot.mapScale>0&&slot.detail){
@@ -148,6 +152,29 @@ export function sceneModels(view,signal,profile,renderer,sharedModel){
     }catch{/* A cold draw is safe when speculative compilation is unavailable. */}
     slot.prepared=true;
     slot.passes=null;
+  }
+  const forecast=fireForecast(view,renderer,signal);
+  let fireReady=false;
+  function forecastActors(){
+    if(closed||signal.aborted)return;
+    let mage=available.get('lyra'),element=available.get('fire');
+    for(const entry of actors.values()){
+      if(entry.model==='lyra'&&!entry.slot.tier)mage=entry.slot;
+      if(entry.model==='fire'&&!entry.slot.tier)element=entry.slot;
+    }
+    if(!element){warm('fire');element=available.get('fire');}
+    return [mage?.actor,element?.actor];
+  }
+  function warmFire(mark,immediate=false,tiles){
+    if(closed||signal.aborted)return;
+    if(fireReady)return false;
+    if(immediate){
+      const pair=forecastActors();
+      if(!pair)return false;
+      const more=forecast.advance(...pair);
+      return !pair[1]||more||!!tiles?.();
+    }
+    forecast.schedule(forecastActors,mark,(_mage,element)=>{fireReady=!!element&&!tiles?.();});
   }
   function warmAstrid(){warm('astrid');}
   async function load(model,slot,width,profile){
@@ -306,6 +333,7 @@ export function sceneModels(view,signal,profile,renderer,sharedModel){
   function destroy(){
     if(closed)return;
     closed=true;
+    forecast.destroy();
     guardLifetime?.abort();
     for(const entry of actors.values())remove(entry);
     for(const slot of available.values())dispose(slot);
@@ -313,7 +341,7 @@ export function sceneModels(view,signal,profile,renderer,sharedModel){
     for(const pending of guards.values())pending.then(factory=>factory.destroy(),()=>{});
     guards.clear();heroes.clear();
   }
-  return {update,destroy,warmAstrid,warm,prime,prepareNext,
+  return {update,destroy,render:forecast.render,warmFire,warmAstrid,warm,prime,prepareNext,
     get preparing(){
       for(const entry of actors.values())if(entry.slot.detail?.preparing)return true;
       return false;
@@ -396,7 +424,7 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false,
     const view=new View3D({autoResize:true,cull:'off',toneMapping:'aces',
       environment:{skyColor:0xb8d4ff,groundColor:0x96705a,intensity:.54}});
     if(diagnostic==='noEffects')app.stage.addChild(view);
-    const paintEffects=diagnostic==='noEffects'?()=>{}:stageEffects(app.stage,view,profile);
+    const paintEffects=diagnostic==='noEffects'?()=>{}:stageEffects(app.stage,view,profile,renderer);
     const backdrop=profile.camera2&&secondStage(app.stage);
     if(profile.camera2)seal=secondCoin(view);
     else if(diagnostic!=='noInlays')inlays=boardInlays(view);
@@ -416,6 +444,9 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false,
     gate=submissionGate(device,gl,failed,trial);
     if(device&&ownsModel&&profile.astridMax&&(trial||globalThis.matchMedia?.('(pointer: coarse)')?.matches)&&
        canvas.getContext('webgpu')?.getConfiguration)guard=mobileFrame(device,canvas);
+    const tiles=()=>inlays?.warm(renderer);
+    const drawStage=()=>app.render();
+    const render=()=>cast.render(drawStage);
     function draw(items,rect,sample){
       if(!gate.canDraw())return null;
       if(sample)Object.assign(sample,{software,adapterLabel,camera:rect.cam?.mode||'map',triangles:0,drawn:0});
@@ -464,7 +495,7 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false,
       at=mark?.();
       trial?.beforeRender(view,structure?.terrainGroup,ready);
       timer.begin(sample);
-      try{app.render();}finally{timer.end();}
+      try{tracedRender(renderer,render,mark,profile.camera2,view);}finally{timer.end();}
       mark?.(profile.camera2?'lensRender':'mapRender',at);
       if(guard){
         if(trial?.skipGuard||ready.length!==items.length)guard.reset();
@@ -476,7 +507,7 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false,
     return {canvas,draw,limit,software,adapterLabel,hasCoverage:!!guard,resetCoverage:trial&&guard?.reset,canDraw:gate.canDraw,pairGPU:pairGPU&&!!device,paired:!!borrowedGPU,
       get preparing(){return cast.preparing;},
       openCamera:ownsModel||pairGPU||diagnostic?openCamera:undefined,
-      pending158:cast.update.pending158,prepareNext:cast.prepareNext,sharedModules,
+      pending158:cast.update.pending158,warmFire:(mark,immediate)=>cast.warmFire(mark,immediate,tiles),prepareNext:cast.prepareNext,sharedModules,
       moduleCount:()=>Object.keys(renderer.pipeline?._moduleCache??{}).length,
       warmAstrid:profile.camera2&&profile.astridMax?cast.warmAstrid:undefined,
       villageReady:village.ready,warmModel:cast.warm,prime:cast.prime,

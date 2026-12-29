@@ -10,12 +10,23 @@ const glyphs=[
  'M-2 1L0-2 2 1M-2 1H2M0 0V2','M-2-1L0 1 2-1M-2 1L0-1 2 1M0-2V2',
  'M-2 2L0 0 2 2M0 0L-1.5-1 0-2 1.5-1Z','M-2-1L0-2 2-1 0 1-2-1M0 1V2'
 ];
-const sheets=new Map();
-export function sigilCanvas(name){return sheets.get(textures()[name]);}
-function texture(paint){
+const sheets=new Map(),urls=new Map();
+export function sigilCanvas(name){
+ const draw=textures();
+ if(!Object.hasOwn(draw,name))return;
+ if(!sheets.has(name))sheets.set(name,draw[name]());
+ return sheets.get(name);
+}
+export function sigilImage(name){
+ if(!urls.has(name))urls.set(name,sigilCanvas(name).toDataURL());
+ return urls.get(name);
+}
+// Paint each layer at most once. Preparing a 3D ring must not synchronously
+// generate six PNGs for the separate SVG presentation.
+const texture=paint=>()=>{
  const c=document.createElement('canvas');
  c.width=c.height=512;
- const p=c.getContext('2d');
+ const p=c.getContext('2d',{willReadFrequently:true});
  p.translate(256,256);p.scale(4,4);
  p.lineCap=p.lineJoin='round';
  function halo(x,y,r,color,intensity=1){
@@ -35,8 +46,8 @@ function texture(paint){
   p.save();for(let j=0;j<n;j++){f(j);p.rotate(tau/n)}p.restore();
  }
  paint({p,arc,path,repeat,halo});
- const url=c.toDataURL();sheets.set(url,c);return url;
-}
+ return c;
+};
 let atlas;
 function textures(){
  return atlas??={
@@ -128,11 +139,10 @@ export function sigilFrame(age,readyAge,still,releaseAge=0){
 }
 
 export function createSigil(art,fx,origin,make){
- const images=textures();
  const base=make('g',art,{transform:origin,'data-casting-rune':'','pointer-events':'none','aria-hidden':'true'});
  art.prepend(base);
  const disk=make('g',base,{});
- const stamp=(name,parent=disk)=>make('image',parent,{href:images[name],x:-64,y:-64,width:128,height:128});
+ const stamp=(name,parent=disk)=>make('image',parent,{href:sigilImage(name),x:-64,y:-64,width:128,height:128});
  const center=stamp('center');
  center.setAttribute('data-casting-center','');
  const wheel=stamp('wheel'),web=stamp('web'),crown=stamp('crown'),light=stamp('light');

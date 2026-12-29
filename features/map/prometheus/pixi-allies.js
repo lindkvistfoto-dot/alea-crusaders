@@ -222,6 +222,11 @@ export async function createAlly(key,signal,profile={},sharedModel,upload){
   }
   const hand=palmOrigin&&castingHand(node,rig.info);
   let effect;
+  function prepareFire(){
+    effect??=preparation(node,rig,profile,signal,actorSkin);
+    effect.warm();
+    return effect;
+  }
   function pose(frame,marker,rect){
     if(filmShadow&&shadowProxy){
       // Only switch the existing shadow pass at a cut. The spear keeps
@@ -245,5 +250,5 @@ export async function createAlly(key,signal,profile={},sharedModel,upload){
     hand?.(rows,frame.preparation?{angle:frame.angle}:frame,marker);
   }
   pose({clip:key==='lyra'?'idle':0,t:0,armed:false});
-  return {node,pose,shadowProxy,destroy(){effect?.destroy();destroy();},pulse:actor.mark&&bodyMeshes.length?hitPulse(bodyMeshes,false,true):null};
+  return {node,pose,prepareFire:key==='lyra'?prepareFire:undefined,shadowProxy,destroy(){effect?.destroy();destroy();},pulse:actor.mark&&bodyMeshes.length?hitPulse(bodyMeshes,false,true):null};
 }
