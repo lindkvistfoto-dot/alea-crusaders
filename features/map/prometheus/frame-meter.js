@@ -201,7 +201,22 @@ import {presentationCounts} from './combat-presentation.js';
 export function frameMeter(rehearsal){
   let counts;
   let generation=0,active=false,stats,duel,previous,raf,late=0,webglLate=0,gpu,presentation,log,events;
-  let stages,queue,coverage,slots,aux,releases;
+  let stages,queue,coverage,slots,aux,releases,joint;
+  // Match accepted, moving WebGPU submissions on this exact animation
+  // pulse. Read our own clock in both callbacks (the Pixi owner can be
+  // another window). Late answers cannot cross a measurement boundary.
+  function pairedSample(sample){
+    const tracker=joint;
+    const frame=tracker.frame={start:sample.start,now:sample.now,token:sample.token,answers:0};
+    sample.onComplete=()=>{
+      if(++frame.answers!==2||!frame.both||frame.token!==generation||!active||tracker!==joint)return;
+      const elapsed=performance.now()-frame.start;
+      tracker.cost.add(elapsed);
+      if(elapsed>50)tracker.long++;
+    };
+    frame.receive=sample.onComplete;
+    return sample;
+  }
   // Anonymous per-run slots. Drop the lookup with the session. A late
   // readback must never report a prior viewer's sample in another run.
   function recordCoverage(token,actors,seen,missing,held){
@@ -224,7 +239,7 @@ export function frameMeter(rehearsal){
   }
   let parries;
   function reset(){
-    parries=[];
+    parries=[];joint={count:0,long:0,cost:series(SCENE_LIMIT)};
     counts=presentationCounts();
     log?.stop();log=presentationLog();
     aux?.stop();aux=secondary();releases={};
@@ -244,6 +259,7 @@ export function frameMeter(rehearsal){
   function snapshot(){
     const out={camera2:aux.read(),releases:{...releases},active,late,webglLate,gpuStatus:gpu,limit:LIMIT,duel:{...presentation},queue:{...queue},stages:{},
       scene:log.read(),events:{...events},gaps:log.gaps.read(),sceneLimit:SCENE_LIMIT,warmupMs:WARMUP};
+    if(joint.count)out.pairs={submitted:joint.count,long:joint.long,cost:joint.cost.read()};
     out.combat=counts.snapshot();
     out.parries=parries.map(row=>({...row,faces:row.faces.slice()}));
     if(coverage.samples)out.coverage={...coverage,rows:coverage.rows.map(row=>({...row}))};
@@ -313,10 +329,20 @@ export function frameMeter(rehearsal){
     },
     secondBreak(){rehearsal?.secondBreak();if(active)aux.separate();},
     secondSample(now,motion,rate){
-      if(active)return {token:generation,mark,phase:'camera2',start:performance.now(),now,motion,rate};
+      if(!active)return;
+      const sample={token:generation,mark,phase:'camera2',start:performance.now(),now,motion,rate};
+      const pair=joint.frame;
+      if(rate===60&&motion&&pair?.accepted&&pair.token===generation&&pair.now===now)sample.onComplete=pair.receive;
+      return sample;
     },
     secondFrame(sample,w,h){
       if(!active||sample?.token!==generation)return;
+      const pair=joint.frame;
+      if(sample.onComplete&&sample.onComplete===pair?.receive&&!pair.both&&!sample.independent&&
+          sample.backend==='WebGPU'&&!sample.software){
+        pair.both=true;
+        joint.count++;
+      }
       aux.submit(sample,w,h);
       if(sample.independent===true)log.gaps.note('independent');
     },
@@ -349,13 +375,14 @@ export function frameMeter(rehearsal){
     sceneSample(phase,id,now,fps){
       if(!active)return;
       const token=generation;
-      return {token,mark,phase,id,now,fps,start:performance.now(),
-        coverage:(...args)=>recordCoverage(token,...args)};
+      return pairedSample({token,mark,phase,id,now,fps,start:performance.now(),
+        coverage:(...args)=>recordCoverage(token,...args)});
     },
     sceneFrame(sample,name,width,height,actors){
       if(!active||sample?.token!==generation||sample.submitted||!actors)return;
       const cpu=performance.now()-sample.start;
       sample.submitted=true;
+      if(name==='WebGPU'&&!sample.software&&sample.onComplete&&joint.frame?.receive===sample.onComplete)joint.frame.accepted=true;
       const backend='PixiJS 3D · '+name;
       log.accept(sample,backend,width,height,actors,cpu);
       if(sample.phase==='duel')pair(generation,sample.id,sample.now,sample.fps,cpu,

@@ -230,3 +230,20 @@ it('does not prepare a spare MAX hero on a software renderer or a congested came
     camera.stop();
   }
 });
+
+it('waits for calm, respects visibility and prepares the next authorised model in initiative order',async()=>{
+  const {camera,scene,state,frame}=setup();
+  state.fight.initiative={order:['l','a']};
+  scene.prepareNext=vi.fn();
+  for(let i=0;i<30;i++){frame(i);await Promise.resolve();}
+  expect(scene.prepareNext).not.toHaveBeenCalled();
+  state.cameraVisible=p=>p.id!=='a';
+  for(let i=30;i<60;i++){frame(i,false);await Promise.resolve();}
+  expect(scene.prepareNext).not.toHaveBeenCalled();
+  state.cameraVisible=()=>true;
+  for(let i=60;i<84;i++){frame(i,false);await Promise.resolve();}
+  expect(scene.prepareNext).toHaveBeenCalledWith('astrid',expect.any(Number));
+  expect(scene.warmAstrid).not.toHaveBeenCalled();
+  expect(scene.draw.mock.calls.every(([items])=>items[0].model==='lyra')).toBe(true);
+  camera.stop();
+});

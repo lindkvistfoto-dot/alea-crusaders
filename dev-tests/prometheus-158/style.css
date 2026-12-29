@@ -4,6 +4,7 @@ body{margin:0;background:radial-gradient(ellipse at 30% 0,#313026,transparent 58
 main{width:min(94%,1100px);margin:auto;padding:clamp(20px,5vw,56px) 0}
 header span,figcaption,label,summary{color:#d8b576;font-size:.81rem;font-weight:600;letter-spacing:.04em}
 header span{letter-spacing:.17em}
+header a{color:#d8b576;display:inline-block;margin-bottom:1.2em;text-underline-offset:.22em}
 h1,h2{font:normal clamp(1.95rem,5vw,3.8rem)/1.1 Georgia,serif;margin:.4em 0}
 h2{font-size:1.75rem;margin-top:1.15em}
 header p,#info,footer,#delta,#report p{color:#c6c2b6;max-width:80ch;font-size:.94rem}

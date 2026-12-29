@@ -592,11 +592,13 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
         }
         meter.sceneFrame?.(sample,scene.name,width,rect.h,ready.length);
       }
-      closeup.update(s,ready,cue||guardTake,now,recovering,
+      const pairDue=closeup.update(s,ready,cue||guardTake,now,recovering,
         scene.name==='WebGPU'&&!scene.software,room,profile.fps>=60);
       recovering=false;
       const interval=profile.shadows==='ultra'?0:1000/profile.fps;
-      due=interval&&due&&now-due<interval?due+interval:now+interval;
+      // Keep the uncapped Film/MAX board when a second active hardware
+      // view isn't attached. Input, contact and recovery reset timing.
+      due=pairDue??(interval&&due&&now-due<interval?due+interval:now+interval);
       schedule(due-now);
     }catch(error){retry(error);}
   }

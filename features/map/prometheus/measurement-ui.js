@@ -65,6 +65,7 @@ function observation(gap){
   }
   if(gap.script)marks.push('skript · '+(invokers[gap.scriptName]||gap.scriptName)+' · '+number(gap.script)+' ms');
   const context={outer:'huvudsidan',local:'stridsvyn'};
+  if(gap.input)marks.push('indata i '+context[gap.inputOwner]+' · '+gap.inputName+' · bearbetning under intervallet '+number(gap.input)+' ms');
   const taskOwner=gap.parentTask>gap.task?gap.parentTaskOwner:gap.taskOwner;
   if(taskOwner)marks.push('lång uppgift i '+context[taskOwner]);
   if(gap.scriptOwner)marks.push('skriptet kördes i '+context[gap.scriptOwner]);
@@ -158,12 +159,12 @@ function sceneTable(row){
     ['GPU · uppdatera skugga',row.gpuRefresh],['GPU · återanvänd skugga',row.gpuReuse]]);
 }
 
-function showGroup(panel,row,free){
+function showGroup(panel,row,free,paired){
   const pixi=row.backend.startsWith('PixiJS');
   const label=pixi?row.backend:'Tidigare visning · '+row.backend;
   const card=section(panel,names[row.phase]+' · '+label);
   const size=row.width?row.width+(row.height?' × '+row.height:'')+' px':'';
-  const config=[row.frames+' bilder',free&&pixi?'fri bildtakt':row.goal?'mål '+row.goal+' bilder/s':'',
+  const config=[row.frames+' bilder',free&&pixi?(paired?'60 vid samtidiga aktiva vyer · annars fri bildtakt':'fri bildtakt'):row.goal?'mål '+row.goal+' bilder/s':'',
     size?'senaste bild '+size:'',row.actors?row.actors+(row.actors===1?' figur':' figurer'):''];
   if(row.camera){
     config.unshift(cameras[row.camera]);
@@ -192,7 +193,7 @@ function showGroup(panel,row,free){
       const detail=el('details','');
       detail.append(el('summary','Efter 2 s uppvärmning','cursor:pointer;'+gold),note(result(row.steady)));
       detail.append(sceneTable(row.steady));
-      if(free)detail.append(note('Jämför Astrid MAX och Film med fri bildtakt vid samma upplösning, kameravinkel och antal figurer.'));
+      if(free)detail.append(note(paired?'Jämför samma rörelse, kameror och upplösning med båda vyerna aktiva.':'Jämför Astrid MAX och Film med fri bildtakt vid samma upplösning, kameravinkel och antal figurer.'));
       else if(row.steady.interval.count<60)detail.append(note('Färre än 60 intervall. Mät fler bilder före jämförelse med Labb 05.'));
       else if(row.phase==='stress'||row.software){
         detail.append(note('Jämförelsen med Labb 05 kräver ett fullföljt prov på fysisk GPU med samma kameravinkel, upplösning och antal figurer.'));
@@ -248,6 +249,16 @@ export function showReport(panel,report,stats){
     model:'modell eller skala',position:'position',equipment:'utrustning'};
   const changes=Object.entries(report.releases||{}).map(([k,n])=>reasons[k]+' × '+n);
   if(changes.length)panel.append(note('Släppta 3D-bilder · '+changes.join(' · ')));
+  if(report.pairs){
+    const {submitted,cost,long}=report.pairs;
+    const box=section(panel,'Karta och Kamera 2 · samtidig rörelse i WebGPU');
+    box.append(note(number(cost?.count||0,0)+' av '+number(submitted,0)+' bildpar besvarade vid mätstopp · '+long+' över 50 ms.'));
+    if(cost){
+      box.append(table([['Start till båda köernas svar',cost]]));
+      box.append(note('Marginal vid P95 · '+number(1000/60-cost.p95,2)+' ms av 16,67 ms. Målet är minst 5,67 ms kvar.'));
+    }
+    box.append(note('Samma bildpuls med mål 60/60. Tiden inkluderar CPU, kö och återanrop. Vilobilder, separata bildpulser och skärmens slutbild ingår inte.'));
+  }
   if(report.camera2){
     const c=report.camera2,box=section(panel,'Kamera 2 · separat mätning');
     for(const row of c.profiles||[]){
@@ -314,7 +325,7 @@ export function showReport(panel,report,stats){
   else if(!groups.some(row=>row.phase==='stress'))panel.append(note('Ingen duell registrerades. Mät från före hugget tills rörelsen är klar.'));
   showGaps(panel,report.gaps);
   for(const phase of Object.keys(names)){
-    for(const row of groups)if(row.phase===phase)showGroup(panel,row,free);
+    for(const row of groups)if(row.phase===phase)showGroup(panel,row,free,report.pairs);
   }
   if(report.roundTrip||report.put){
     const card=section(panel,'Tidigare duellvisning · överföring');

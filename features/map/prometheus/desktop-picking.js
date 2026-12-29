@@ -30,6 +30,13 @@ export function visibleCell(grid,point,map,gm,areas){
   return {q,r,points};
 }
 
+// The tactical overlay keeps the base hexes between turns. Pointer feedback
+// uses the immediately following sibling at the same depth and transform.
+export function feedbackLayer(parent){
+  const next=parent.nextElementSibling;
+  return next?.hasAttribute?.('data-combat-feedback')?next:parent;
+}
+
 // Paint in the original ground group so zoom, perspective and discovery
 // clipping stay identical. No duplicate DOM ids, actions or pointer targets.
 export function feedback(doc){
@@ -38,6 +45,7 @@ export function feedback(doc){
   const marks={};
   function mark(key,parent,points,color='#ffe1a0'){
     if(!parent||!points){marks[key]?.remove();return;}
+    parent=feedbackLayer(parent);
     const node=marks[key]??=doc.createElementNS('http://www.w3.org/2000/svg','polygon');
     node.setAttribute('aria-hidden','true');
     node.style.cssText='pointer-events:none;vector-effect:non-scaling-stroke;stroke-width:2;fill-opacity:.16;stroke:'+color+';fill:'+color;
@@ -59,7 +67,7 @@ export function feedback(doc){
     line=doc.createElementNS('http://www.w3.org/2000/svg','line');
     line.style.cssText='pointer-events:none;vector-effect:non-scaling-stroke;stroke-width:3;stroke:#ffda8b;stroke-dasharray:6 4';
     for(const [key,n] of Object.entries({x1:a[0],y1:a[1],x2:b[0],y2:b[1]}))line.setAttribute(key,n);
-    parent.append(line);show(e,label);
+    feedbackLayer(parent).append(line);show(e,label);
     timer=setTimeout(()=>{clearLine();if(hint.textContent===label)hint.remove();},4000);
   }
   const hide=()=>{hint.remove();mark('hover');};

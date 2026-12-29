@@ -1,3 +1,4 @@
+import {mageFrame,flameFrame} from '../../features/map/prometheus/magic-events.js';
 import {idle} from '../bystrid-rotation/solo.js';
 import {encounter,radius} from '../bystrid-rotation/trial.js';
 import {framing} from '../../features/map/prometheus/pixi-camera.js';
@@ -23,17 +24,31 @@ export function fieldActors(now){
   });
 }
 
+// The stress shot keeps 20 moving bodies and changes the principal
+// every 1.5 s. Use the same casting/elemental clips as live combat.
+export function spellActors(t){
+  const items=fieldActors(t);
+  const mage={...idle('lyra',t),shown:true,active:t<1500,id:'Lyra',x:-1.3,y:9,angle:Math.PI};
+  mage.data=t<1600?mageFrame(t,0,{start:0,clip:'fire',kind:'spirit'}):
+    mageFrame(t,0,null,{start:1600,clip:'fire',prepared:true,success:true});
+  items[9]=mage;
+  items[0]={...idle('fire',t),shown:true,active:t>=1500&&t<3000,id:'Eldsalamander',
+    x:0,y:5+.65*Math.cos(t*.002),data:flameFrame(t,0,{start:0,end:3200,clip:3})};
+  return items;
+}
+
 function viewport(w,h,size,x=0,y=0){
   return {clientWidth:w,clientHeight:h,viewBox:{baseVal:{x:x-size/2,y:y-size/2,width:size,height:size}}};
 }
 export function trial(mode,width,profiles){
-  const crowd=mode==='field',village=mode==='battle',{actors,room}=encounter();
+  const spell=mode==='spell',crowd=mode==='field'||spell,village=mode==='battle',{actors,room}=encounter();
   const map=crowd?viewport(width,width,32):viewport(width,width,village?13:5,village?7.5:0,village?7.5:0);
   const lens=width===1888?viewport(883,660,3):viewport(Math.round(width*.75),Math.round(width*.56),3);
   const options={dpr:1,scale:1};
   const common=village?{room,scenery:{terrain:'3d',objects:'3d'}}:{};
   const angle=t=>.28*Math.sin(t*.001);
   function cast(t){
+    if(spell)return spellActors(t);
     if(crowd)return fieldActors(t);
     if(!village)return [{...idle('astrid',t),active:false,shown:true,angle:angle(t)}];
     return actors.filter(p=>p.id!=='fire').map(({id,x,y},i)=>({
@@ -44,12 +59,13 @@ export function trial(mode,width,profiles){
   return time=>{
     const items=cast(time),focus=items.find(p=>p.active)||items[0];
     const lighting={...common,film:true,gaiaTime:time/1000,trialTime:time,timeOfDay:'morning'};
-    const board=framing(map,items,profiles[0],crowd?'map':'low',focus.id,null,crowd?0:angle(time),options);
+    const board=framing(map,items,profiles[0],crowd?'map':'low',focus.id,null,spell?time*Math.PI/3000:crowd?0:angle(time),
+      spell?{...options,pitch:57.5+22.5*Math.cos(time*Math.PI/3000)}:options);
     const group=[{...focus}];
     const shot=framing(lens,group,profiles[1],'portrait',focus.id,null,0,options);
     // Identical, time-addressable cuts for each pass, also on slow devices.
     secondLens().frame(shot,group,null,time,false,false);
-    secondCast(shot,items,{cameraVisible:()=>true},group);
+    secondCast(shot,items,{cameraVisible:()=>true,visibleFire:()=>true},group);
     return [{items,rect:{...board,...lighting}},{items:group,rect:{...shot,...lighting},subject:focus.id}];
   };
 }

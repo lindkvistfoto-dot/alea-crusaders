@@ -1,3 +1,4 @@
+import {shadowState} from './shadow-state.js';
 import {sunBudget} from './shadow-budget.js';
 import {lampFrame} from './room-light.js';
 import {environment} from './pixi-environment.js';
@@ -5,7 +6,7 @@ import {SpotLight,DirectionalLight, PointLight, PlaneGeometry, Box, Material3D, 
 
 // Retain each local light's attenuation in the receiver. Shadows darken the map,
 // and point lights give it a low-opacity reflection close to the projectile.
-// Only the animated characters contribute depth to the sun map.
+// Characters and visible architecture share a directional depth layer.
 function catcherBit(gpu){
  const f=gpu?'let ':'float ',v=gpu?'vec3<f32>':'vec3';
  return {
@@ -110,10 +111,9 @@ export function lighting(view,quality='ultra',profile={},diagnostic){
   return view.root.addChild(l);
  });
  if(!upgraded)return ()=>{};
- // Keep the full Film/portrait reference. Only tactical boards and
- // the standard 3D second lens use size-aware shadows.
- const budget=shadows&&!film&&(profile.evalinBoard||profile.board151||profile.camera2)
-   ?sunBudget(view,sources[0],profile):null;
+ const track=shadows&&!profile.reference159?shadowState():null;
+ const budget=shadows&&(film?track:profile.evalinBoard||profile.board151||profile.camera2)
+   ?sunBudget(view,sources[0],profile,film):null;
  const plane=new Mesh3D({
   geometry:new PlaneGeometry({width:1,height:1}),
   material:new Material3D({extraBits:[cinema?wet:catcher],alphaMode:'blend',roughness:1}),
@@ -141,8 +141,13 @@ export function lighting(view,quality='ultra',profile={},diagnostic){
        l.lookAt({x:0,y:0,z:0});
      }
    }
-   fitShadows(bounds,plane,items,rect);
-   budget?.(now,items,rect,sample);
+   const state=track?.(items,rect);
+   if(!state?.fit)fitShadows(bounds,plane,items,rect);
+   if(sample&&shadows){
+     sample.sunFitReuse=!!state?.fit;
+     if(film&&!budget){sample.sunSize=4096;sample.sunReuse=false;}
+   }
+   budget?.(now,items,rect,sample,state);
    if(rect.room?.village?.floor)plane.visible=false;
    // Broad light under a casting hand or an elemental. Reuse slots across
    // attacks. Film's second shadow map follows a real emitter.

@@ -1,3 +1,4 @@
+import {shareModules,warmPasses} from './lens-warmup.js';
 import {boardDetail,lensDetail} from './actor-overview.js';
 import {cinematicFocus} from './cinematic-focus.js';
 // Loaded on demand by the DEV board. No game state, selectors or network
@@ -55,13 +56,16 @@ function softwareDevice(renderer){
 // their skeletons and the presence/absence of a shield are per combatant.
 export function sceneModels(view,signal,profile,renderer,sharedModel){
   let closed=false,revision=0;
+  const guardLifetime=(renderer?.gpu?.device||renderer?.gl)&&!profile.reference159&&!profile.reference158
+    ?new AbortController():null;
   const guards=new Map(),readyGuards=new Map(),heroes=new Map();
   // Only auxiliary models get a lower rig tier. A promoted subject must
   // always acquire its own full rig, including when a load is in flight.
   const secondary=profile.camera2&&profile.astridMax;
+  const references={reference158:profile.reference158,reference159:profile.reference159};
   const tiers=secondary?{
-    near:battleProfile({...presets.real3d.pixi,camera2:true,reference158:profile.reference158}),
-    far:battleProfile({...presets.base3d.pixi,camera2:true})
+    near:battleProfile({...presets.real3d.pixi,camera2:true,...references}),
+    far:battleProfile({...presets.base3d.pixi,camera2:true,...references})
   }:null;
   const level=p=>secondary&&p.background&&p.model!=='grave'?(p.distant?'far':'near'):'';
   const pool=(model,tier)=>tier?model+'/'+tier:model;
@@ -80,6 +84,7 @@ export function sceneModels(view,signal,profile,renderer,sharedModel){
     if(warm){
       available.delete(key);
       warm.active=true;
+      warm.passes=null;
       return warm;
     }
     const slot={active:true,key,tier};
@@ -119,6 +124,24 @@ export function sceneModels(view,signal,profile,renderer,sharedModel){
     primed.add(model);nextPrime=now+1200;
     warm(model);
   }
+  // One spare per key as for normal warm-up. Never retain a generator
+  // after promotion, disposal or a scene change.
+  function prepareNext(model,now){
+    if(closed||signal.aborted||!profile.camera2||profile.reference159||!renderer?.gpu?.device)return;
+    if(!available.has(model)){
+      if(now<nextPrime)return;
+      warm(model);
+      if(available.has(model)){nextPrime=now+1200;primed.add(model);}
+    }
+    const slot=available.get(model);
+    if(!slot?.actor||slot.prepared)return;
+    try{
+      slot.passes??=warmPasses(view,renderer,slot.actor.node);
+      if(!slot.passes.next().done)return true;
+    }catch{/* A cold draw is safe when speculative compilation is unavailable. */}
+    slot.prepared=true;
+    slot.passes=null;
+  }
   function warmAstrid(){warm('astrid');}
   async function load(model,slot,width,profile){
     if(model==='astrid'){
@@ -134,7 +157,7 @@ export function sceneModels(view,signal,profile,renderer,sharedModel){
       return createAstrid86(bytes,profile);
     }
     if(model==='guard'){
-      if(!guards.has(slot.key))guards.set(slot.key,guardFactory(signal,profile));
+      if(!guards.has(slot.key))guards.set(slot.key,guardFactory(signal,profile,guardLifetime?.signal));
       const factory=await guards.get(slot.key);
       signal.throwIfAborted();
       if(!closed)readyGuards.set(slot.key,factory);
@@ -276,13 +299,14 @@ export function sceneModels(view,signal,profile,renderer,sharedModel){
   function destroy(){
     if(closed)return;
     closed=true;
+    guardLifetime?.abort();
     for(const entry of actors.values())remove(entry);
     for(const slot of available.values())dispose(slot);
     available.clear();readyGuards.clear();
     for(const pending of guards.values())pending.then(factory=>factory.destroy(),()=>{});
     guards.clear();heroes.clear();
   }
-  return {update,destroy,warmAstrid,warm,prime,
+  return {update,destroy,warmAstrid,warm,prime,prepareNext,
     get preparing(){
       for(const entry of actors.values())if(entry.slot.detail?.preparing)return true;
       return false;
@@ -304,7 +328,7 @@ export function battleModels(view,signal,profile,renderer,sharedModel){
   return sceneModels(view,signal,battleProfile(profile),renderer,sharedModel);
 }
 
-export async function createScene({profile,signal,backend,lost,waitForAll=false,sharedModel,pairGPU=false,borrowedGPU,diagnostic}){
+export async function createScene({profile,signal,backend,lost,waitForAll=false,sharedModel,pairGPU=false,borrowedGPU,moduleOwner,diagnostic}){
   const app=new Application();
   // An exploration renderer can live in the parent window. Construct both
   // MAX views there so Pixi recognises the typed arrays from the same realm.
@@ -315,9 +339,10 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false,
     const match=!!options.profile.astridMax===!!profile.astridMax;
     // Only the owner handles device loss and destroys the shared device.
     // Keep MAX-on-MAX independent unless explicitly paired by the lab.
-    const pair=pairGPU===true||pairGPU==='realism'&&!options.profile.astridMax;
+    const pair=pairGPU===true||pairGPU==='lab-shared'||pairGPU==='realism'&&!options.profile.astridMax;
     const shared=match?sharedModel:sharedModel?.lyraCommon?{lyraCommon:sharedModel.lyraCommon}:undefined;
     return createScene({...options,diagnostic,sharedModel:shared,
+      moduleOwner:pairGPU==='lab-shared'?app.renderer:undefined,
       borrowedGPU:pair&&options.backend==='webgpu'?app.renderer.gpu:undefined});
   }
   let cast,gpu,timer,structure,village,gate,guard,seal,inlays,closed=false;
@@ -359,6 +384,8 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false,
       if(renderer.type!==RendererType.WEBGL||!gl?.getParameter(gl.VERSION).includes('WebGL 2'))throw Error('WebGL2 setup');
       canvas.addEventListener('webglcontextlost',failed,{signal});
     }
+    if(borrowedGPU&&device!==borrowedGPU.device)throw Error('WebGPU device mismatch');
+    const sharedModules=!!moduleOwner&&shareModules(moduleOwner,renderer);
     const view=new View3D({autoResize:true,cull:'off',toneMapping:'aces',
       environment:{skyColor:0xb8d4ff,groundColor:0x96705a,intensity:.54}});
     if(diagnostic==='noEffects')app.stage.addChild(view);
@@ -369,7 +396,7 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false,
     const software=softwareDevice(renderer);
     const info=renderer.gpu?.adapter?.info;
     const adapterLabel=[info?.vendor,info?.architecture].filter(Boolean).join(' ');
-    if(software||!device)pairGPU=false;
+    if(!device||software&&pairGPU!=='lab-shared')pairGPU=false;
     timer=gpuTimer(renderer);
     const light=film(view,profile,diagnostic);
     const focus=profile.camera2?cinematicFocus():null;
@@ -435,13 +462,14 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false,
         if(ready.length!==items.length)guard.reset();
         else guard.inspect(ready,rect,sample);
       }
-      gate.submitted();
+      gate.submitted(sample?.onComplete);
       return ready;
     }
     return {canvas,draw,limit,software,adapterLabel,canDraw:gate.canDraw,pairGPU:pairGPU&&!!device,paired:!!borrowedGPU,
       get preparing(){return cast.preparing;},
       openCamera:ownsModel||pairGPU||diagnostic?openCamera:undefined,
-      pending158:cast.update.pending158,
+      pending158:cast.update.pending158,prepareNext:cast.prepareNext,sharedModules,
+      moduleCount:()=>Object.keys(renderer.pipeline?._moduleCache??{}).length,
       warmAstrid:profile.camera2&&profile.astridMax?cast.warmAstrid:undefined,
       villageReady:village.ready,warmModel:cast.warm,prime:cast.prime,
       empty:()=>{village.reset();guard?.reset();gate.detach();cast.update([]);structure?.update({});},destroy,name:device?'WebGPU':'WebGL2'};
