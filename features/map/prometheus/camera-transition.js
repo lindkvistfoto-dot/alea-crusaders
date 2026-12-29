@@ -6,7 +6,7 @@ const shortest=(a,b)=>Math.atan2(b.tx*a.tz-b.tz*a.tx,b.tz*a.tz+b.tx*a.tx);
 const height=cam=>cam.ortho?cam.ch/cam.k:cam.D*cam.ch/cam.F;
 const opening=cam=>cam.ortho?0:cam.ch/cam.F;
 
-function blend(a,b,t,arc){
+export function blend(a,b,t,arc){
   const pitch=mix(Math.atan2(a.s,a.c),Math.atan2(b.s,b.c),t);
   const yaw=Math.atan2(a.tx,a.tz)+arc*t;
   const start=height(a),end=height(b),span=start*Math.pow(end/start,t);
@@ -39,14 +39,18 @@ export function cameraTransition(){
   function reset(){
     last=goal=from=null;
   }
-  function frame(rect,now,instant=false){
+  function frame(rect,now,instant=false,glide=false){
     const lens=rect?.cam;
     if(!lens||!Number.isFinite(now)){reset();return rect;}
     const snap=instant||preference?.matches||!goal||goal.cw!==lens.cw||goal.ch!==lens.ch||
-      goal.r!==lens.r||goal.k!==lens.k||goal.viewWidth!==lens.viewWidth;
+      goal.r!==lens.r;
+    const zoom=goal&&(goal.k!==lens.k||goal.viewWidth!==lens.viewWidth);
     if(snap)from=null;
+    else if(glide&&!lens.near&&(zoom||goal.cx!==lens.cx||goal.cy!==lens.cy)){
+      begin(lens,now,1080);
+    }else if(zoom)from=null;
     else if(lens.mode!==goal.mode){
-      begin(lens,now,last.near||lens.near?380:300);
+      begin(lens,now,last.near||lens.near?1180:920);
     }else if(lens.near){
       // A living portrait follows the actor. Carry the initial turn through
       // the antipode instead of reversing by a full turn when facing changes.
@@ -57,7 +61,7 @@ export function cameraTransition(){
       // pan, pinch or a change of viewport always takes priority.
       if(goal.cx!==lens.cx||goal.cy!==lens.cy)from=null;
       else if(Math.abs(turn-Math.PI/3)<1e-6){
-        begin(lens,now,220);
+        begin(lens,now,720);
       }else if(turn>1e-6)from=null;
     }
     goal=lens;
@@ -66,6 +70,15 @@ export function cameraTransition(){
     }
     const p=(now-start)/duration;
     const cam=last=blend(from,lens,p*p*(3-2*p),arc);
+    // The SVG already owns the destination viewBox. Animate the projected
+    // scale and origin together, including the inverse ray for input.
+    if(!cam.near){
+      cam.shiftX=cam.cx-lens.cx;cam.shiftY=cam.cy-lens.cy;
+      if(cam.ortho&&from.k!==lens.k){
+        cam.groundK=lens.k;
+        cam.k=cam.F/cam.D;
+      }
+    }
     const h=height(cam)*cam.r;
     return {...rect,cam,cx:cam.cx,cy:cam.cy,width:h*cam.cw/cam.ch,height:h};
   }

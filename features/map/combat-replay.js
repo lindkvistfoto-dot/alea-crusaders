@@ -19,43 +19,54 @@ export function replayEntries(data,base){
 // A timer can run before the browser has given the landed die a single
 // paint. Only guard the local presentation; dispatch and reads never await it.
 const unpainted=new WeakSet();
-export function paintReplay(card,event,style,reduced){
+export function paintReplay(host,event,style,reduced){
   const rolling=event.data.stage==='rolling';
   try{
     const audio=window.parent?.aleaAudio||window.aleaAudio;
     audio?.play(rolling?'dice.roll':'dice.land');
   }catch{ /* Sound is optional. */ }
   if(reduced())return;
-  const entries=replayEntries(event.flight?{stage:'result',faces:event.flight.faces}:event.data,style.themeColor);
+  const data=event.flight?{stage:'result',faces:event.flight.faces}:event.data;
+  // A raw T3 face isn't in the public payload. Keep mixed pools intact.
+  if(data.faces?.some(([sides])=>sides===3))return;
+  const entries=replayEntries(data,style.themeColor);
   if(!entries.length)return;
-  const host=document.createElement('div');
-  host.style.cssText='position:absolute;left:50%;top:48%;transform:translate(-50%,-50%);width:min(90%,'+entries.length*94+'px);pointer-events:none;z-index:4';
-  host.className='combat-replay-dice';
-  // Keep the result plaque separate from the transparent board canvas.
-  card.parentElement.append(host);
+  host.style.setProperty('--die-count',entries.length);
   if(rolling&&host.animate)host.animate([
-    {transform:'translate(-50%,-50%) translate(-17vw,-9vh)'},
-    {transform:'translate(-50%,-50%) translate(-4vw,2vh)',offset:.60},
-    {transform:'translate(-50%,-50%)'}
+    {transform:'translate(-10vw,-9vh) rotate(-8deg)'},
+    {transform:'translate(-3vw,-2vh)',offset:.60},
+    {transform:'none'}
   ],{duration:event.flight?.duration||640,easing:'ease-out'});
   let stopped=false,release;
   if(event.landed)unpainted.add(event);
   import('../../src/features/dice/initiative/scene.js').then(async scene=>{
     await scene.prepareReplay();
     if(stopped||!host.isConnected||document.hidden||reduced())return;
-    release=scene.replayDice(host,entries,rolling,event.flight?.duration,event.landed);
+    release=scene.replayDice(host,entries,rolling,event.flight?.duration,!rolling);
+    if(!release||rolling)return;
+    // Freeze the already-rendered face once, before the next throw borrows
+    // this same WebGL canvas. No additional WebGL contexts, encoders or tickers.
+    const source=host.querySelector('canvas');
+    if(!source)return;
+    const still=document.createElement('canvas');
+    still.width=source.width;still.height=source.height;
+    still.className=source.className;
+    still.setAttribute('aria-hidden','true');
+    still.getContext('2d').drawImage(source,0,0);
+    release();
+    host.append(still);
   }).catch(()=>{ /* The validated result remains readable without WebGL. */ }).finally(()=>{
     if(!unpainted.has(event))return;
     if(!release||stopped||document.hidden){unpainted.delete(event);return;}
     requestAnimationFrame(()=>requestAnimationFrame(()=>unpainted.delete(event)));
   });
-  return ()=>{stopped=true;unpainted.delete(event);release?.();host.remove();};
+  return ()=>{stopped=true;unpainted.delete(event);release?.();};
 }
 
 const sameRoll=(a,b)=>a.actor===b.actor&&(a.target??null)===(b.target??null)&&
   a.data.kind===b.data.kind&&!!a.data.confirmation===!!b.data.confirmation;
 
-const flightMs=640,headStart=75,readMs=240;
+const flightMs=640,headStart=75,readMs=720;
 // A calibrated server stamp measures time already lost in transit after
 // publication. Never compare the two computers' wall clocks directly.
 export function remainingFlight(event,serverNow){

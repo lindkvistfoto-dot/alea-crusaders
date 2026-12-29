@@ -442,3 +442,25 @@ it('keeps the longest moving lens interval after rolling the percentile window a
   expect(reportText(r)).toContain('längsta 950,0 ms');
   expect(r.gaps.count).toBe(0);
 });
+
+it('separates worker replies from input stalls without exposing DOM text, ids or URLs',()=>{
+  let send;
+  vi.stubGlobal('PerformanceObserver',class{
+    static supportedEntryTypes=['long-animation-frame'];
+    constructor(fn){send=entry=>fn({getEntries:()=>[entry]});}
+    observe(){}
+    takeRecords(){return [];}
+    disconnect(){}
+  });
+  const m=frameMeter();m.start();submit(m,0);
+  for(const [i,invoker] of ['Worker.onmessage','BUTTON#private.onclick','Window.onmessage','Window.onprivate'].entries()){
+    submit(m,(i+1)*100);
+    send({entryType:'long-animation-frame',startTime:i*100,duration:90,scripts:[
+      {sourceFunctionName:'private',invokerType:'event-listener',invoker,sourceURL:'private',startTime:i*100,duration:85}
+    ]});
+  }
+  const r=m.stop();
+  expect(r.gaps.peaks.map(p=>p.scriptName).sort()).toEqual(['control','event-listener','message','workerMessage']);
+  expect(JSON.stringify(r)).not.toContain('private');
+  expect(reportText(r)).toContain('svar från bakgrundstråd');
+});

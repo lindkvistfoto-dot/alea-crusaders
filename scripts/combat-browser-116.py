@@ -76,7 +76,7 @@ CLIENT = r"""async index => {
       const canvas=host?.querySelector('canvas.arcane-initiative-dice');
       if(!canvas?.getBoundingClientRect().width)return requestAnimationFrame(inspect);
       mark.canvas=now();
-      mark.display=card.children[1].firstChild?.firstChild?.textContent;
+      mark.display=card.querySelector('.turn-value')?.textContent;
     }
     requestAnimationFrame(inspect);
   },paintReplay);
@@ -93,8 +93,11 @@ CLIENT = r"""async index => {
   const cast=castAhead(publish,display,()=>true,()=>false);
   window.client={
     reader,marks,get movement(){return movement;},
+    history(){return [...layer.querySelectorAll('.combat-turn-roll:not(.turn-rolling)')]
+      .map(row=>[row.querySelector('.turn-value')?.textContent,!!row.querySelector('canvas')]);},
     setup(n,id){
       movement=null;actor=id;round=n;from=n%2?0:3;to=3-from;
+      if(index)remote.clear();else cast.clear();
       marks.length=0;
       render(from);
     },
@@ -194,6 +197,9 @@ RUN = r"""async ({rounds,delay})=>{
       checks(n,i,'route reversed',points.every((p,k)=>!k||p.progress>=points[k-1].progress-.05));
       const marks=client.marks;
       checks(n,i,'stage count',marks.length===spec.length*2);
+      const history=client.history();
+      checks(n,i,'turn history',history.length===spec.length&&history.every(([value,die],j)=>
+        die&&value===String(spec[j][2])));
       spec.forEach(([kind,sides,value],j)=>{
         const a=marks[j*2],b=marks[j*2+1];
         checks(n,i,'incorrect stage order '+kind,a?.stage==='rolling'&&b?.stage==='result'&&a.kind===kind&&b.kind===kind);
@@ -201,6 +207,7 @@ RUN = r"""async ({rounds,delay})=>{
           b.faces[0][0]===sides&&b.faces[0][1]===value);
         checks(n,i,'die never rotated '+kind,a?.turned);
         checks(n,i,'truncated flight '+kind,b?.at-a?.at>=635);
+        if(j)checks(n,i,'short reading pause '+kind,a?.at-marks[j*2-1]?.at>=715);
       });
       return {moveStart:first?.at-start,moveEnd:end.at-start,moveFrames:points.length,
         rollStart:marks[0]?.canvas?marks[0].canvas-sent:null,

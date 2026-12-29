@@ -41,7 +41,9 @@ function result(row){
       (row.interval.count>row.interval.samples?' · längsta intervall i hela gruppen '+number(row.longest)+' ms':''):'');
 }
 
-const invokers={'event-listener':'händelsehanterare','user-callback':'återanrop','resolve-promise':'asynkront svar',
+const invokers={control:'klick, tryck eller tangent',pan:'pekarrörelse eller rullning',
+  workerMessage:'svar från bakgrundstråd',message:'meddelande',loaded:'inläsning',change:'ändring av värde eller storlek',
+  'event-listener':'händelsehanterare','user-callback':'återanrop','resolve-promise':'asynkront svar',
   'reject-promise':'asynkront fel','classic-script':'skript','module-script':'modul',unknown:'okänd funktion'};
 // Evidence from the exact interval. The longest CPU, GPU and frame times
 // in the aggregate tables can come from three different submissions.

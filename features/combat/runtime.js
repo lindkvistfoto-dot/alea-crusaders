@@ -6096,7 +6096,7 @@ function combatMapSetPreset(preset){
  combatMapView=view;
  combatMapPan=null;combatMapPointers.clear();combatMapPinch=null;
  combatMapEnsureView(g);
- combatMapApplyView()
+ combatMapApplyView(true)
 }
 function combatMapSyncPresetButtons(){
  document.querySelectorAll('#combatPage .combat-map-preset').forEach(button=>{
@@ -6131,9 +6131,12 @@ function combatMapViewBox(g=combatMapViewGeometry()){
  combatMapEnsureView(g);
  return{x:combatMapView.x,y:combatMapView.y,width:g.width/combatMapView.zoom,height:g.height/combatMapView.zoom}
 }
-function combatMapApplyView(){
+function combatMapApplyView(glide){
  const svg=document.querySelector('#combatPage .combat-map-svg'),g=combatMapViewGeometry();
  if(!svg||!g)return;
+ // The projection eases discrete camera commands. Wheel, pinch and drag
+ // remain synchronous and can interrupt before the next submission.
+ if(svg.prometheusProjection&&typeof glide==='boolean')svg.prometheusGlide=glide;
  const view=combatMapViewBox(g);
  svg.setAttribute('viewBox',view.x+' '+view.y+' '+view.width+' '+view.height);
  const label=$('combatMapZoomLabel');if(label)label.textContent=Math.round(combatMapView.zoom*100)+'%';
@@ -6174,7 +6177,7 @@ function combatMapZoomAt(clientX,clientY,nextZoom,fromX=clientX,fromY=clientY){
  combatMapView.zoom=zoom;
  combatMapPreset=null;combatMapPresetActorKey='';
  combatMapEnsureView(g);
- combatMapApplyView()
+ combatMapApplyView(clientX==null&&clientY==null)
 }
 function combatMapZoomStep(direction){
  const svg=document.querySelector('#combatPage .combat-map-svg');if(!svg)return;
@@ -6186,7 +6189,7 @@ function combatMapZoomStep(direction){
 function combatMapResetView(){
  combatMapView={zoom:1,x:0,y:0};combatMapPreset='large';combatMapPresetActorKey='';
  combatMapPan=null;combatMapPointers.clear();combatMapPinch=null;
- combatMapApplyView()
+ combatMapApplyView(true)
 }
 function combatMapCombatantCenters(g=combatMapViewGeometry()){
  if(!g)return[];
@@ -6222,7 +6225,7 @@ function combatMapFitCombatants(){
  combatMapPreset=null;combatMapPresetActorKey='';
  combatMapPan=null;combatMapPointers.clear();combatMapPinch=null;
  combatMapEnsureView(g);
- combatMapApplyView()
+ combatMapApplyView(true)
 }
 
 function combatMapWheel(event){

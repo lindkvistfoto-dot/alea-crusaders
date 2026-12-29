@@ -37,7 +37,7 @@ export function arrangeInitiative(results,visible){
     a.combatant_id.localeCompare(b.combatant_id));
 }
 
-export function roundPresentation(reduced,onReveal){
+export function roundPresentation(reduced,onReveal,opening){
   let current=null;
   // Load the art in the encounter frame, outside the Play / turn action.
   const ready=import('../../src/features/dice/initiative/scene.js').catch(()=>null);
@@ -57,6 +57,7 @@ export function roundPresentation(reduced,onReveal){
     const state=current;
     const {events,stage,frame,timer}=state;
     current=null;
+    opening?.clear();
     events.abort();
     cancelAnimationFrame(frame);
     clearTimeout(timer);
@@ -104,11 +105,32 @@ export function roundPresentation(reduced,onReveal){
     const events=new AbortController();
     const state=current={stage,events,round,actor:fight.active_actor_id,ids:entries.map(e=>e.combatant_id),summary,orderText};
     // Capture without consuming the event. The same click can select a target.
-    for(const type of ['click','keydown','pagehide','wheel','visibilitychange']){
+    for(const type of ['click','pagehide','wheel','visibilitychange']){
       window.addEventListener(type,stop,{capture:true,passive:true,signal:events.signal});
     }
+    const listen={capture:true,passive:true,signal:events.signal};
+    window.addEventListener('keydown',e=>{
+      if(opening?.active&&e.key==='Escape')opening.finish();
+      else stop();
+    },listen);
     const still=reduced();
-    state.timer=setTimeout(stop,still?2100:5000);
+    if(Number(round)===1&&!still&&opening?.begin(()=>{
+      if(current!==state||!stage.isConnected||combatDiceBusy)return stop();
+      stage.style.display='';
+      roll();
+    },stop)){
+      // Keep the reservation so redraws cannot start a second throw.
+      // No overlay, lettering or dice cover the establishing shot.
+      stage.style.display='none';
+      window.addEventListener('pointerdown',opening.interrupt,listen);
+      return true;
+    }
+    roll();
+    return true;
+    function roll(){
+      state.timer=setTimeout(stop,still?2100:5000);
+      ready.then(start).catch(textOnly);
+    }
     function textOnly(){
       if(current!==state)return;
       state.dispose?.();
@@ -116,7 +138,7 @@ export function roundPresentation(reduced,onReveal){
       stage.classList.add('text-only');
       reveal(state);
     }
-    ready.then(scene=>{
+    function start(scene){
       if(current!==state||!stage.isConnected)return;
       if(!scene)return textOnly();
       stage.append(canvas);
@@ -154,8 +176,7 @@ export function roundPresentation(reduced,onReveal){
       // glint in this microtask. The heavier WebGL work starts later.
       if(window.aleaDuelFrame&&!still)frame(start);
       else state.frame=requestAnimationFrame(frame);
-    }).catch(textOnly);
-    return true;
+    }
   }
   function suspend(){
     stop();

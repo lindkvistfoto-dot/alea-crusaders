@@ -75,7 +75,7 @@ it('shares only immutable arrays across MAX cameras, removes raised growth on pa
     expect(grass(a).material.data.gaiaSeconds).toBe(1.25);
     const hero=village.cells.find(p=>p.q===2&&p.r===6);
     lens.update(scene(true),[{x:hero.x,y:hero.z,shown:true}]);
-    expect(nodes(b).slice(1).some(n=>n.scale.y<1)).toBe(true);
+    expect(nodes(b).every(n=>n.scale.y===1)).toBe(true);
     expect(nodes(a).every(n=>n.scale.y===1)).toBe(true);
     expect(board.prepare(scene(true,false))).toBeUndefined();
     expect(lens.prepare(scene(true))).toBe(surface);

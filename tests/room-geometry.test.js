@@ -14,17 +14,17 @@ function setup(room){
 const wall={a:[140,240],b:[260,240],material:'stone'};
 const hero={x:170,y:200,shown:true};
 
-it('cuts away just the obstructing bay and restores the original wall when orbiting',()=>{
+it('keeps the original full-height wall when orbiting',()=>{
   const {show,stage,rect}=setup({walls:[wall]});
   const [a,b]=show([hero]);
-  expect(a.scale.y).toBeLessThan(.10);
+  expect(a.scale.y).toBe(1);
   expect(b.scale.y).toBe(1);
   rect.cam={...rect.cam,tz:-1};
   expect(show([hero])[0]).toBe(a);
   expect(a.scale.y).toBe(1);
   rect.cam={...rect.cam,ortho:false,D:8,tz:1,mid:.7};
   show([hero]);
-  expect(a.scale.y).toBeLessThan(.10);
+  expect(a.scale.y).toBe(1);
   show([{...hero,shown:false}]);
   expect(a.scale.y).toBe(1);
   show([{...hero,lift:3}]);
@@ -96,23 +96,25 @@ it('bounds directional shadows by visible architecture and clears bounds on exit
   stage.destroy();
 });
 
-it('reuses unchanged cutaways until a ray, camera value or authorised room changes',()=>{
+it('reuses bounds during actor motion until the lens or authorised room changes',()=>{
   const {show,stage,rect}=setup({walls:[wall]});
   const actor={...hero};
   const [first]=show([actor]);
   const bounds=rect.roomBounds;
-  expect(first.scale.y).toBeLessThan(.10);
+  expect(first.scale.y).toBe(1);
   rect.cam={...rect.cam};
   show([{...actor,t:1.343}]);
   expect(rect.roomBounds).toBe(bounds);
   actor.dx=140;
   show([actor]);
+  expect(rect.roomBounds).toBe(bounds);
   expect(first.scale.y).toBe(1);
   actor.dx=0;
   show([actor]);
-  expect(first.scale.y).toBeLessThan(.10);
+  expect(first.scale.y).toBe(1);
   rect.cam.tz=-1;
   show([actor]);
+  expect(rect.roomBounds).not.toBe(bounds);
   expect(first.scale.y).toBe(1);
   rect.room={walls:[]};
   expect(show([actor])).toHaveLength(0);

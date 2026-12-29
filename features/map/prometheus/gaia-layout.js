@@ -40,6 +40,14 @@ function layout(){
 }
 export const village=layout();
 
+// The combat iframe may supply a structured clone of the released set.
+// Only an exact match qualifies for the full terrain and its outer frame.
+const fields=['x','z','q','r','height','kind','seed','neighbors'];
+export function completeVillage(cells){
+  return cells===village.cells||cells?.length===village.cells.length&&
+    village.cells.every((cell,i)=>fields.every(k=>cell[k]===cells[i]?.[k]));
+}
+
 const paved={...village,floor:true};
 const checked=new WeakMap();
 

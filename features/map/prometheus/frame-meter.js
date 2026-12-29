@@ -268,6 +268,18 @@ export function frameMeter(rehearsal){
     }
     previous=now;
   }
+  function stage(key,start,end=performance.now()){
+    if(!active||typeof key!=='string'||!Object.hasOwn(stageNames,key)||!Number.isFinite(start)||!Number.isFinite(end)||start>end)return;
+    (stages[key]??=series(SCENE_LIMIT)).add(end-start);
+    if(!key.startsWith('dice'))log.gaps.stage(key,start,end);
+  }
+  // Read time inside the meter. A borrowed renderer can run in a parent
+  // window with a different performance.timeOrigin.
+  function mark(key,start){
+    const now=performance.now();
+    if(key)stage(key,start,now);
+    return now;
+  }
   return {
     rehearsal,
     start(){reset();active=true;generation++;},
@@ -301,7 +313,7 @@ export function frameMeter(rehearsal){
     },
     secondBreak(){rehearsal?.secondBreak();if(active)aux.separate();},
     secondSample(now,motion,rate){
-      if(active)return {token:generation,phase:'camera2',start:performance.now(),now,motion,rate};
+      if(active)return {token:generation,mark,phase:'camera2',start:performance.now(),now,motion,rate};
     },
     secondFrame(sample,w,h){
       if(!active||sample?.token!==generation)return;
@@ -321,11 +333,7 @@ export function frameMeter(rehearsal){
       }
       row.count++;row.ok+=Number(!!success);row.faces[roll-1]++;
     },
-    stage(key,start,end=performance.now()){
-      if(!active||typeof key!=='string'||!Object.hasOwn(stageNames,key)||!Number.isFinite(start)||!Number.isFinite(end)||start>end)return;
-      (stages[key]??=series(SCENE_LIMIT)).add(end-start);
-      if(!key.startsWith('dice'))log.gaps.stage(key,start,end);
-    },
+    stage,
     sceneQueue(ms,approximate=false){
       if(!active||!Number.isFinite(ms)||ms<0)return;
       queue.count++;queue.total+=ms;queue.max=Math.max(queue.max,ms);
@@ -341,7 +349,7 @@ export function frameMeter(rehearsal){
     sceneSample(phase,id,now,fps){
       if(!active)return;
       const token=generation;
-      return {token,phase,id,now,fps,start:performance.now(),
+      return {token,mark,phase,id,now,fps,start:performance.now(),
         coverage:(...args)=>recordCoverage(token,...args)};
     },
     sceneFrame(sample,name,width,height,actors){

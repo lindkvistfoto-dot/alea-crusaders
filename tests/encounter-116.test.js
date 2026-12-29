@@ -89,6 +89,6 @@ it('separates first response from queued playback and never gives the rolling di
   const view={show:e=>marks.push([e.data.stage,e.landed,e.queuedPresentation])};
   const queue=rollSequence(view,()=>rows,()=>true,Date.now,()=>640);
   for(const kind of ['attack','body','damage'])queue.show({actor:'a',data:{kind,stage:'result',faces:[[20,10]]}},rows);
-  vi.advanceTimersByTime(3000);
+  vi.advanceTimersByTime(3500);
   expect(marks).toEqual([false,true,true].flatMap(queued=>[['rolling',false,queued],['result',true,queued]]));
 });

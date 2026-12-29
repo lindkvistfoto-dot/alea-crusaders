@@ -83,7 +83,7 @@ it('keeps the village and local lighting in Camera 2 with an independent point o
   expect(settings(true).camera2).toBe(true);
 });
 
-it('cuts only foreground masonry and keeps the ground static, then restores and releases the meshes',()=>{
+it('preserves all foreground masonry and keeps the ground static until release',()=>{
   const root=new Container3D(),stage=roomGeometry({root});
   const rect={room:{village:{...village,floor:true}},cx:7.5,cy:7.5,r:1,cam:{ortho:true,tx:0,tz:1,s:.3,c:.954}};
   const hero=open.find(p=>p.q===2&&p.r===6);
@@ -92,8 +92,7 @@ it('cuts only foreground masonry and keeps the ground static, then restores and 
     const [floor,...pieces]=root.children[0].children;
     expect(floor.scale.y).toBe(1);
     expect(pieces.length).toBe(blocked.length);
-    expect(pieces.some(n=>n.scale.y<1)).toBe(true);
-    expect(pieces.some(n=>n.scale.y===1)).toBe(true);
+    expect(pieces.every(n=>n.scale.y===1)).toBe(true);
     stage.update(rect,[]);
     expect(pieces.every(n=>n.scale.y===1)).toBe(true);
     expect(root.children[0].children[0]).toBe(floor);

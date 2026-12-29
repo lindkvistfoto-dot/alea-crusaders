@@ -3,6 +3,7 @@ import {FlatMaterial,Geometry3D,Mesh3D} from '@pixi/3d';
 import {sigilCanvas,sigilFrame} from '../casting-sigil.js';
 import {coinPose,END} from './coin.js';
 import {secondCoin} from './second-coin.js';
+import {terrainInlay} from './terrain-inlay.js';
 
 const palette={
   emerald:['#035641','#25eb9a','#caffdf'],
@@ -80,17 +81,19 @@ export function boardInlays(view){
       const source=new CanvasSource({resource:stamp(name),autoGenerateMipmaps:true});
       const texture=new Texture({source});
       const material=new FlatMaterial({baseColorTexture:texture,alphaMode:'blend',doubleSided:true});
-      skin={texture,material,nodes:[],count:0};skins.set(name,skin);
+      skin={texture,material,nodes:[],ribbons:[],count:0};skins.set(name,skin);
     }
     geometry??=new Geometry3D({positions:new Float32Array([-1,0,-1,1,0,-1,1,0,1,-1,0,1]),
       uvs:new Float32Array([0,0,1,0,1,1,0,1]),indices:new Uint16Array([0,2,1,0,3,2])});
     const i=skin.count++;
     let node=skin.nodes[i];
     if(!node){
-      node=new Mesh3D({geometry,material:skin.material,castShadow:false,receiveShadow:false});
+      if(Object.hasOwn(palette,name))skin.ribbons[i]=terrainInlay();
+      node=new Mesh3D({geometry:skin.ribbons[i]?.geometry??geometry,material:skin.material,castShadow:false,receiveShadow:false});
       view.root.addChild(node);skin.nodes.push(node);
     }
     node.visible=true;node.position.set(x,y,z);node.scale.set(r,1,r);node.rotation.y=angle;
+    return skin.ribbons[i];
   }
   function update(rect,ready,surface){
     for(const skin of skins.values())skin.count=0;
@@ -111,10 +114,11 @@ export function boardInlays(view){
         if(Object.hasOwn(palette,tone)){
           const cells=footprint(marker,+visual.dataset.x,+visual.dataset.y);
           for(const [dx,dy] of cells){
-            const x=(p.x+dx-cx)/r,z=(p.y+dy-cy)/r,h=height(p.x+dx,p.y+dy)+.045;
-            place(tone,x,h,z,1.1);
+            const x=(p.x+dx-cx)/r,z=(p.y+dy-cy)/r;
+            const ribbon=place(tone,x,0,z,1.1);
+            ribbon.fit(surface,(p.x+dx)/r,(p.y+dy)/r);
             if(tone==='turn'&&!marker.hasAttribute('data-still')&&!marker.hasAttribute('data-no-glow')){
-              const [u,v]=glint(now);place('spark',x+.945*u,h+.004,z+.945*v,.135);
+              const [u,v]=glint(now);place('spark',x+.945*u,ribbon.sparkle(now)+.005,z+.945*v,.135);
             }
           }
           if(cells.length)board.markers.add(marker);
@@ -149,8 +153,9 @@ export function boardInlays(view){
   }
   function destroy(){
     for(const coin of coins)coin.destroy();
-    for(const {nodes,material,texture} of skins.values()){
+    for(const {nodes,ribbons,material,texture} of skins.values()){
       for(const node of nodes)node.destroy({geometry:false,material:false});
+      for(const ribbon of ribbons)ribbon.geometry.destroy(true);
       material.destroy();texture.destroy(true);
     }
     geometry?.destroy();skins.clear();coins.length=0;map=null;fallen=[];

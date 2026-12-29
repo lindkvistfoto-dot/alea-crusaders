@@ -4,7 +4,6 @@ import {runInNewContext} from 'node:vm';
 import {figureTravel} from '../features/map/living-hex.js';
 import {frameMeter} from '../features/map/prometheus/frame-meter.js';
 import {glint,footprint} from '../features/map/prometheus/board-inlays.js';
-import {ruinScale} from '../features/map/prometheus/room-geometry.js';
 import {advanceFlight} from '../features/combat/eld.js';
 
 it('keeps the path visible through a stalled first submission',()=>{
@@ -16,14 +15,6 @@ it('keeps the path visible through a stalled first submission',()=>{
   expect(1632-flight.start).toBe(82);
 });
 
-it('keeps nearby ruins up at 80 degrees until the ray crosses their footprint',()=>{
-  const wall={x:0,z:0,height:2};
-  const ray={x:1.55,z:0,vx:-Math.tan(Math.PI/18),vz:0,reach:Infinity,lift:0};
-  expect(ruinScale(wall,[ray],true)).toBe(1);
-  expect(ruinScale(wall,[ray],false)).toBeLessThan(1);
-  expect(ruinScale(wall,[{...ray,x:1}],true)).toBeLessThan(1);
-});
-
 it('uses one decoration per occupied cell, independent of the two SVG strokes',()=>{
   const poly=x=>({points:{numberOfItems:6,getItem:()=>({x,y:12})}});
   const marker={querySelectorAll:()=>[poly(6),poly(6),poly(18),poly(18)]};
@@ -32,7 +23,7 @@ it('uses one decoration per occupied cell, independent of the two SVG strokes',(
   expect(glint(1300)[0]).toBeCloseTo(Math.sqrt(3)/2);
 });
 
-it.each([['guard',320],['evalin',320],['lyra',320],['astrid',400],['fire',240/.595],[undefined,240]])(
+it.each([['guard',480],['evalin',480],['lyra',480],['astrid',600],['fire',600],[undefined,240]])(
   'sets the combat step without changing the route for %s',(model,time)=>{
     const points=[[0,0],[1,0],[2,1]];
     const path=figureTravel(points,80,model);
