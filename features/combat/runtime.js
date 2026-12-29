@@ -9461,12 +9461,19 @@ function renderCombat(){
  combatUpdatePrometheus('redraw');
  if(stage)stage('prometheus',synced);
  if(stage){stage('boardSync',mark);mark=performance.now();}
+ let effectStart=mark;
  globalThis.aleaEncounterFire?.(body);
+ if(stage){const end=performance.now();stage('effectFire',effectStart,end);effectStart=end;}
  globalThis.aleaJordvag?.sync(body,combatants);
+ if(stage){const end=performance.now();stage('effectEarth',effectStart,end);effectStart=end;}
  globalThis.aleaOpenSpell?.sync(body,activeCombat,combatActions,combatRuntimeGeometry());
+ if(stage){const end=performance.now();stage('effectDoor',effectStart,end);effectStart=end;}
  globalThis.aleaStoneWall?.sync(body,activeCombat.id,combatAreaEffects.filter(row=>combatAreaActive(row)),combatRuntimeGeometry());
+ if(stage){const end=performance.now();stage('effectWall',effectStart,end);effectStart=end;}
  globalThis.aleaIcarus?.sync(body,activeCombat.id,combatActiveEffects,()=>renderCombat(),globalThis.aleaAdventureTacticalReadability?.still,combatActions);
+ if(stage){const end=performance.now();stage('effectFlight',effectStart,end);effectStart=end;}
  globalThis.aleaEld?.sync(body,activeCombat,combatants,combatLogRows,gm);
+ if(stage){const end=performance.now();stage('effectSpell',effectStart,end);effectStart=end;}
  if(stage){stage('boardEffects',mark);mark=performance.now();}
  const layoutOwner=snapshot.grid?body.lastChild:body.firstElementChild;
  renderCombatGmControls();

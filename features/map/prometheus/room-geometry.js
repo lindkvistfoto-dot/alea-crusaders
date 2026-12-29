@@ -290,5 +290,5 @@ export function roomGeometry(view,profile=false,model,batch){
     if(group)dispose(group);
     pieces.clear();blades.length=0;group=room=previous=surface=null;
   }
-  return {prepare,update,destroy};
+  return {prepare,update,destroy,get terrainGroup(){return group;}};
 }

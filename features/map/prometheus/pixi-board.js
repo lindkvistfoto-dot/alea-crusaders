@@ -239,7 +239,6 @@ function projection(magic,meter){
     // the already drawn subset. Every old subject must still match.
     if(!picture||picture.items.length>items.length)return discard('roster');
     const {rect,items:shown}=picture;
-    if(rect.cam&&(map.clientWidth!==rect.cam.cw||map.clientHeight!==rect.cam.ch))return discard('size');
     const next=[],byId=new Map(items.map(item=>[item.id,item]));
     for(const old of shown){
       const p=byId.get(old.id);
@@ -250,6 +249,11 @@ function projection(magic,meter){
       next.push({...old,visual:p.visual,originX:p.originX??p.x,originY:p.originY??p.y,travel:p.travel,
         preview:p.preview,column:p.column,row:p.row,moving:p.moving||old.x!==p.x||old.y!==p.y});
     }
+    // Reject stale actors before a layout read of the replacement SVG.
+    const start=meter.token&&performance.now();
+    const wrongSize=rect.cam&&(map.clientWidth!==rect.cam.cw||map.clientHeight!==rect.cam.ch);
+    if(meter.token)meter.stage?.('bindLayout',start);
+    if(wrongSize)return discard('size');
     clear(true);
     show(next,map,rect,scene,cue,effects,true);
     return true;
@@ -418,7 +422,10 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
       if(seen.has(p.model)||s.cameraVisible&&!s.cameraVisible(p))continue;
       if(p.model==='lyra'&&profile.board151&&!rect?.w)continue;
       seen.add(p.model);
-      scene.warmModel(p.model,rect?.w);
+      // An orthographic scale is independent of the subject. Do not retain
+      // a token, camera focus or any other combat state on a spare rig.
+      const k=rect?.cam&&s.camera==='map'&&profile.board151?rect.cam.k*rect.h/rect.cam.ch:0;
+      scene.warmModel(p.model,rect?.w,k);
     }
     scene.villageReady?.(s.room?.(),s.scenery);
     closeup.warm(s,items);

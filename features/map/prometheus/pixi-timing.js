@@ -68,7 +68,7 @@ function deliver(sample,ns){
 // Keep two WebGPU submissions in flight, or one unsignalled WebGL fence.
 // The board can ask before building a camera. draw() also checks directly
 // for callers such as the isolated renderer trial. Neither check blocks.
-export function submissionGate(device,gl,failed){
+export function submissionGate(device,gl,failed,trial){
   let pending=0,fence,notify;
   function complete(){
     pending--;
@@ -79,7 +79,8 @@ export function submissionGate(device,gl,failed){
   // A nonessential close-up can wait for an empty queue. The board and
   // every regular submission still use the full two-frame WebGPU budget.
   function canDraw(onOpen,limit=2){
-    if(pending>=2||limit===1&&pending>0){
+    // Only the isolated mobile trial can set a different flight budget.
+    if(pending>=(trial?.depth??2)||limit===1&&pending>0){
       if(onOpen)notify=onOpen;
       return false;
     }

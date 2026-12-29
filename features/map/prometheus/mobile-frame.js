@@ -113,6 +113,7 @@ export function mobileFrame(device,canvas){
     const view=dest.createView();
     device.queue.writeBuffer(config,0,probe.data);
     const cmd=device.createCommandEncoder();
+    const finishClock=sample?.guardClock?.(device,cmd);
     const compute=cmd.beginComputePass();
     compute.setPipeline(detect);
     compute.setBindGroup(0,device.createBindGroup({layout:detect.getBindGroupLayout(0),entries:[
@@ -133,7 +134,10 @@ export function mobileFrame(device,canvas){
       }
       if(read)cmd.copyBufferToBuffer(state,20,read,0,12);
     }
+    const readClock=finishClock?.();
     device.queue.submit([cmd.finish()]);
+    readClock?.();
+    if(sample)sample.coverageSubmitted=true;
     if(read){
       const actors=probe.visible.map(p=>({id:p.id,model:p.model}));
       read.mapAsync(GPUMapMode.READ).then(()=>{
