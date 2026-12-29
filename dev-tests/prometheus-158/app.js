@@ -12,6 +12,7 @@ if(current){
   $('header p').textContent='Jämför 158 och 159 med samma fyra kameraklipp. Båda körs med ett gemensamt mål på 60 bildpar per sekund. Välj sedan det separata provet för delad WebGPU.';
   $('#scene').prepend(new Option('20 figurer · eld och omlopp','spell',true,true));
   $('#width').value='1888';
+  $('#width').selectedOptions[0].textContent='1 888 × 1 888 · MAX 883 × 660';
   const label=document.createElement('label');
   label.textContent='Jämförelse';
   const plan=document.createElement('select');
@@ -77,6 +78,7 @@ function summary(results,quick){
   };
   line('h2',quick?'Snabbkontroll':'Båda kamerorna');
   line('p',[results[0].backend,results[0].device,results[0].timing.pairs+' bildpar per variant'].filter(Boolean).join(' · '));
+  if(current&&results[0].cameras[0].size==='1888 × 1888')line('p','Kamera 2 · antagen panel 353 × 264 CSS-pixlar, MAX 2,5×. Skärmens pixeltäthet är '+n(results[0].pixelRatio,2)+'.');
   const table=line('table','');
   function row(values,tag='td'){
     const r=table.insertRow();

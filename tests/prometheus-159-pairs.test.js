@@ -59,7 +59,7 @@ it('prepares only the next visible combatant in the confirmed initiative without
 });
 
 it('stresses 20 unique moving rigs and four cuts including casting and an elemental at PC sizes',()=>{
-  const pose=trial('spell',1888,[presets.film3d.pixi,{...presets.max3d.pixi,camera2:true}]);
+  const pose=trial('spell',1888,[presets.film3d.pixi,{...presets.max3d.pixi,camera2:true}],true);
   const cuts=new Set();
   for(let i=0;i<360;i++){
     const [board,shot]=pose(i*1000/60);
@@ -67,7 +67,7 @@ it('stresses 20 unique moving rigs and four cuts including casting and an elemen
     expect(new Set(board.items.map(p=>p.id)).size).toBe(20);
     expect(board.items.filter(p=>p.active).map(p=>p.id)).toEqual([shot.subject]);
     expect(board.rect.w).toBe(1888);
-    expect(shot.rect).toMatchObject({w:883,h:660});
+    expect(shot.rect).toMatchObject({w:883,h:660,cam:{cw:353,ch:264}});
     if(i===90)expect(board.items[9].data.preparation.kind).toBe('spirit');
     if(i===108)expect(board.items[9].data.charge).toBeGreaterThan(.9);
     if(i===180)expect(board.rect.cam.s).toBeCloseTo(Math.sin(35*Math.PI/180));

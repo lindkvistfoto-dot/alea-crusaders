@@ -28,7 +28,7 @@ export async function compare({mode,width,length,backend,signal,status,mount,pro
     const version={reference158:before&&first,reference159:before||plan==='159'&&first};
     const profiles=[{...boardProfile('film3d'),...version},
       {...presets.max3d.pixi,camera2:true,...version}];
-    const pose=trial(mode,width,profiles),scenes=[],op=new AbortController();
+    const pose=trial(mode,width,profiles,!before),scenes=[],op=new AbortController();
     const abort=()=>op.abort();
     signal.addEventListener('abort',abort,{once:true});
     const options={signal:op.signal,backend,lost:()=>{lost=true;},waitForAll:true};
@@ -76,7 +76,7 @@ export async function compare({mode,width,length,backend,signal,status,mount,pro
       scenes.push(await (board.openCamera??createScene)({...options,profile:profiles[1]}));
       check();mount(scenes);
       if(pairGPU&&(!scenes[1].paired||!scenes[1].sharedModules))throw Error('Kamerorna kunde inte dela WebGPU-enhet och shadermoduler');
-      const result={tag,shared:scenes[1].paired,sharedModules:scenes[1].sharedModules,backend:board.name,device:board.software?'Mjukvarurendering':board.adapterLabel,
+      const result={tag,mode,pixelRatio:globalThis.devicePixelRatio,shared:scenes[1].paired,sharedModules:scenes[1].sharedModules,backend:board.name,device:board.software?'Mjukvarurendering':board.adapterLabel,
         cameras:scenes.map(()=>({gpu:[],geometry:[],shadowFits:0,shadowRequests:0,shadowSizes:{}})),checks:[]};
       for(let j=0;j<poses.length;j++){
         status(tag+' · Bildjämförelse '+(j+1)+' av '+poses.length);

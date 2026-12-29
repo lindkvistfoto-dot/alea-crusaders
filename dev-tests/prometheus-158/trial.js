@@ -40,11 +40,15 @@ export function spellActors(t){
 function viewport(w,h,size,x=0,y=0){
   return {clientWidth:w,clientHeight:h,viewBox:{baseVal:{x:x-size/2,y:y-size/2,width:size,height:size}}};
 }
-export function trial(mode,width,profiles){
+export function trial(mode,width,profiles,desktop=false){
   const spell=mode==='spell',crowd=mode==='field'||spell,village=mode==='battle',{actors,room}=encounter();
   const map=crowd?viewport(width,width,32):viewport(width,width,village?13:5,village?7.5:0,village?7.5:0);
-  const lens=width===1888?viewport(883,660,3):viewport(Math.round(width*.75),Math.round(width*.56),3);
+  // MAX automatically supersamples a desktop panel at 2.5x. The
+  // shadow footprint needs the panel's CSS size as well as output pixels.
+  const panel=desktop&&width===1888;
+  const lens=panel?viewport(353,264,3):width===1888?viewport(883,660,3):viewport(Math.round(width*.75),Math.round(width*.56),3);
   const options={dpr:1,scale:1};
+  const lensOptions=panel?{dpr:1,scale:2.5}:options;
   const common=village?{room,scenery:{terrain:'3d',objects:'3d'}}:{};
   const angle=t=>.28*Math.sin(t*.001);
   function cast(t){
@@ -62,7 +66,7 @@ export function trial(mode,width,profiles){
     const board=framing(map,items,profiles[0],crowd?'map':'low',focus.id,null,spell?time*Math.PI/3000:crowd?0:angle(time),
       spell?{...options,pitch:57.5+22.5*Math.cos(time*Math.PI/3000)}:options);
     const group=[{...focus}];
-    const shot=framing(lens,group,profiles[1],'portrait',focus.id,null,0,options);
+    const shot=framing(lens,group,profiles[1],'portrait',focus.id,null,0,lensOptions);
     // Identical, time-addressable cuts for each pass, also on slow devices.
     secondLens().frame(shot,group,null,time,false,false);
     secondCast(shot,items,{cameraVisible:()=>true,visibleFire:()=>true},group);
