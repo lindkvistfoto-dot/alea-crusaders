@@ -39,22 +39,28 @@ function surface({positions,indices,step}){
 
 // Preserve every fibre, including both ends and the last partial segment.
 // Lyra and Astrid have opposite ribbon windings.
-function ribbons({lengths,len,count,uint32,size,segments}){
-  const step=n=>Math.max(1,Math.floor((n-1)/segments));
+function ribbons({lengths,len,count,uint32,size,segments,balanced}){
+  // A fixed integer step can nearly double the requested segment count.
+  // On the mobile board distribute the remainder over the whole fibre.
+  const step=n=>balanced?Math.max(1,(n-1)/segments):Math.max(1,Math.floor((n-1)/segments));
+  const parts=n=>balanced?Math.min(n-1,segments):Math.ceil((n-1)/step(n));
   let total=0;
   for(let i=0;i<count;i++){
     const n=lengths?lengths[i]:len;
-    total+=6*Math.ceil((n-1)/step(n));
+    total+=6*parts(n);
   }
   if(!total||total>=size*.9)return null;
   const output=uint32?new Uint32Array(total):new Uint16Array(total);
   let k=0,first=0;
   for(let i=0;i<count;i++){
     const n=lengths?lengths[i]:len,last=first+2*(n-1);
-    for(let a=first;a<last;a+=step(n)*2){
-      const b=Math.min(last,a+step(n)*2);
+    const stride=step(n),pieces=parts(n);
+    let a=first;
+    for(let j=1;j<=pieces;j++){
+      const b=j===pieces?last:first+2*Math.round(j*stride);
       output[k++]=a;output[k++]=lengths?b:a+1;output[k++]=lengths?a+1:b;
       output[k++]=lengths?a+1:b;output[k++]=lengths?b:a+1;output[k++]=b+1;
+      a=b;
     }
     first=last+2;
   }

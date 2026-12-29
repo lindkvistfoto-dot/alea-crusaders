@@ -1,3 +1,4 @@
+import {mobileBoard} from './quality.js';
 // The tactical view already supersamples the scene. Size the sun map from
 // the actual render target, never from a device name or the CSS viewport.
 // Keep a dead band on resize so a one-pixel change can't rebuild the atlas.
@@ -5,6 +6,8 @@ export function sunBudget(view,sun,profile){
   let size=0,last=-Infinity,previous;
   const poses=[];
   const tactical=!profile.camera2;
+  const mobile=mobileBoard(profile);
+  const regularFilter=view.shadowFilter;
   const keys=['id','model','shown','x','y','dx','dy','angle','lift','scale','terrainY','kit','armed','held','preview'];
   function changed(items,rect){
     const c=rect.cam;
@@ -32,8 +35,14 @@ export function sunBudget(view,sun,profile){
     const edge=Math.max(rect.w,rect.h);
     const close=!!(rect.cam?.near||rect.cam?.face||rect.principals);
     const large=edge>(size===4096?1344:1536)||!Number.isFinite(edge);
-    const next=large||tactical&&close?4096:2048;
-    if(next!==size)view.shadowQuality=next===4096?'ultra':'high';
+    const small=mobile&&rect.w>0&&rect.h>0&&edge<=(size===1024?1152:1080);
+    const next=large||tactical&&close?4096:small?1024:2048;
+    if(next!==size){
+      view.shadowQuality=next===4096?'ultra':next===1024?'medium':'high';
+      // Pixi 3D 0.2 uses offsets of ±1 texel for pcf and ±2 for pcf-high.
+      // Halving both keeps the outer samples at the same world distance.
+      if(mobile)view.shadowFilter=next===1024?'pcf':regularFilter;
+    }
     // Moving cameras, terrain cuts, arrivals and gestures need fresh
     // shadows immediately. At rest let only subtle idle motion wait one
     // 60 Hz frame. Use elapsed time so a slow GPU never skips a refresh.

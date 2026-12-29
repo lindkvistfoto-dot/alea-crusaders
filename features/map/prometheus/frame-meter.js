@@ -22,6 +22,7 @@ function series(limit=LIMIT){
 // the number of long intervals always cover all accepted samples.
 function span(goal){
   const interval=series(SCENE_LIMIT),cpu=series(SCENE_LIMIT),gpu=series(SCENE_LIMIT);
+  let gpuRefresh,gpuReuse;
   let frames=0,elapsed=0,over50=0,short=0,missed=0,longest=0;
   return {
     accept(ms,dt){
@@ -34,10 +35,15 @@ function span(goal){
         if(dt>50)over50++;else if(lost)short++;
       }
     },
-    gpu:ms=>gpu.add(ms),
+    gpu(ms,reuse){
+      gpu.add(ms);
+      if(reuse===true)(gpuReuse??=series(SCENE_LIMIT)).add(ms);
+      if(reuse===false)(gpuRefresh??=series(SCENE_LIMIT)).add(ms);
+    },
     read(){
       const steps=interval.read();
       return {frames,interval:steps,cpu:cpu.read(),gpu:gpu.read(),
+        ...(gpuRefresh||gpuReuse?{gpuRefresh:gpuRefresh?.read()??null,gpuReuse:gpuReuse?.read()??null}:{}),
         fps:elapsed>0?1000*steps.count/elapsed:null,over50,missed,short,longest};
     }
   };
@@ -88,11 +94,14 @@ function presentationLog(){
     if(sample.drain){
       drains.add(sample.drain);
       row.attempts++;
+      // Attribute late readbacks to this submission's request, regardless
+      // of the current pose or any later invalidation in the renderer.
+      const reuse=sample.sunSize?sample.sunReuse:undefined;
       sample.receiveGPU=duration=>{
         if(!receiving||!(duration>0)||!Number.isFinite(duration))return;
         sample.receiveGPU=null;readback.ms=duration;
-        row.all.gpu(duration);
-        if(warm)row.steady.gpu(duration);
+        row.all.gpu(duration,reuse);
+        if(warm)row.steady.gpu(duration,reuse);
       };
     }
   }

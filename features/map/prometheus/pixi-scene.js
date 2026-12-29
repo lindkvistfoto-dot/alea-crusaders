@@ -267,7 +267,12 @@ export function sceneModels(view,signal,profile,renderer,sharedModel){
     for(const pending of guards.values())pending.then(factory=>factory.destroy(),()=>{});
     guards.clear();heroes.clear();
   }
-  return {update,destroy,warmAstrid,warm,prime};
+  return {update,destroy,warmAstrid,warm,prime,
+    get preparing(){
+      for(const entry of actors.values())if(entry.slot.detail?.preparing)return true;
+      return false;
+    }
+  };
 }
 
 // Pin the current cast at the common entry for the board and camera 2.
@@ -411,6 +416,7 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false,
       return ready;
     }
     return {canvas,draw,limit,software,adapterLabel,canDraw:gate.canDraw,pairGPU:pairGPU&&!!device,paired:!!borrowedGPU,
+      get preparing(){return cast.preparing;},
       openCamera:ownsModel||pairGPU||diagnostic?openCamera:undefined,
       warmAstrid:profile.camera2&&profile.astridMax?cast.warmAstrid:undefined,
       warmModel:cast.warm,prime:cast.prime,

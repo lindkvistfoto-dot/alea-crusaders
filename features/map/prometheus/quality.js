@@ -28,6 +28,13 @@ export function boardProfile(mode){
   return mode==='max3d'?optimizedMax:mode==='real3d'?optimizedReal:presets[validMode(mode)].pixi;
 }
 
+// The isolated camera trial can run either mobile path on the same device.
+// In play, keep the full desktop, Film and second camera policies.
+export function mobileBoard(profile){
+  if(profile.camera2||!(profile.board151||profile.evalinBoard))return false;
+  return profile.mobileBoard155??(globalThis.matchMedia?.('(pointer: coarse)')?.matches===true);
+}
+
 export function adaptiveQuality(preference){
   const mode=validMode(preference),{max,fps,idle}=presets[mode];
   let level=Math.min(max,1),hot=0,cool=0,steps=0,measured=0,total=0;

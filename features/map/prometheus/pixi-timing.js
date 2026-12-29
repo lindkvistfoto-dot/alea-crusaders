@@ -271,10 +271,12 @@ function webGL(gl){
   };
 }
 
-// Sampling is opt-in. Use the same stride as the offline benchmark. Probes
-// are bounded, non-blocking and optional even when the API advertises them.
+// A fixed stride of six can sample *only* shadow refreshes on a quiet
+// board. Move through all six offsets twice every 72 submissions, keeping
+// the cost at one probe per six frames on average. No gameplay RNG.
+const probeSteps=[7,5,8,7,5,5,4,5,5,7,7,7];
 export function gpuTimer(renderer){
-  let backend,sampling=false,dead=false,token,phase,frames=0;
+  let backend,sampling=false,dead=false,token,phase,skip=0,probe=0;
   function destroy(){
     dead=true;
     try{backend?.destroy();}catch{}
@@ -287,9 +289,10 @@ export function gpuTimer(renderer){
       if(!backend)return;
       sample.method=backend.method;
       if(token!==sample.token||phase!==sample.phase){
-        token=sample.token;phase=sample.phase;frames=0;
+        token=sample.token;phase=sample.phase;skip=probe=0;
       }
-      if(frames++%6)return;
+      if(skip){skip--;return;}
+      skip=probeSteps[probe++%probeSteps.length]-1;
       sample.drain=backend.drain;
       backend.begin(sample);sampling=true;
     }catch{destroy();}

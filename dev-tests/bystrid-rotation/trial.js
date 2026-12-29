@@ -9,13 +9,15 @@ const cast=[
 ];
 export const radius=83.6;
 export const size=15*radius;
-export function encounter(){
+export function encounter(mobile=false){
+  // Keep the entire six-actor party in frame throughout the 200% orbit.
   const actors=cast.map(([id,name_snapshot,q,r],i)=>{
+    if(mobile&&(id==='astrid'||id==='evalin'))q=3;
     const cell=village.cells.find(p=>p.q===q&&p.r===r&&p.kind==='open');
     return {id,name_snapshot,q,r,x:radius*cell.x,y:radius*cell.z,current_kp:9,status:'active',
       source_type:i<3?'character':i===3?'npc':'monster',side:i<4?'heroes':'enemies',
       visible_to_players:true,state:i===3?{summon_template_key:'eldsalamander_frammanad',effect_grade:1}:{}};
-  });
+  }).filter(({id})=>!mobile||id!=='fire'&&id!=='d');
   const fight={id:'trial',campaign_id:'isolated',active_actor_id:'lyra',round_number:4};
   const actions=[{id:'spell',combat_id:fight.id,combatant_id:'lyra',action_type:'spell',slot_key:'primary',
     player_visible:true,status:'planned',source_data:{action_key:'spell_cast',casting_spell:true,spell_name:'Eld'}}];

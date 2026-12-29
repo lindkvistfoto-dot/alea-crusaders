@@ -1,3 +1,4 @@
+import {mobileBoard} from './quality.js';
 import {Container,Sprite,Texture} from 'pixi.js';
 import {pulse,waveEnd,impactRings} from '../hex-presentation.js';
 import {IMPACT} from './coin.js';
@@ -23,19 +24,26 @@ export function film(view,profile,diagnostic){
   }
   const ao=new SsaoEffect({radius:.195,maxDistance:.19,intensity:.94,power:1.28,bias:.012,
     samples:full?32:12,resolution:full?1:.5,blurStep:1.3});
-  const mapAO=!profile.camera2&&new OrthoOcclusion(full);
+  const guard=(profile.hdrGuard??mobileHDR())&&new HdrGuard();
+  const fused=!!guard&&mobileBoard(profile);
+  const mapAO=!profile.camera2&&new OrthoOcclusion(full,fused);
   // Both close-ups use the existing light depth pass, even with MAX heroes.
   const dof=(full||profile.camera2)&&new DepthOfFieldEffect({focusDistance:7.8,focusRange:1.42,
     focusFalloff:2.6,maxBlur:9,quality:full&&!profile.camera2?'high':'low'});
   view.passes=[ao,...(dof?[dof]:[]),...(mapAO?[mapAO]:[]),
-    ...((profile.hdrGuard??mobileHDR())?[new HdrGuard()]:[]),
+    ...(guard?[guard]:[]),
     new BloomEffect({threshold:.87,intensity:.385,radius:.69,levels:5}),
     new FxaaEffect({edgeThreshold:.11,edgeSharpness:6})];
   return (now,items,rect,sample)=>{
     const cam=rect.cam;
     ao.enabled=!!cam&&!cam.ortho;
     // createScene also uses an orthographic camera for an unframed board.
-    if(mapAO)mapAO.enabled=!ao.enabled;
+    if(mapAO){
+      mapAO.enabled=!ao.enabled;
+      // The map checks HDR inside its occlusion pass. Perspective lenses
+      // still need the standalone check after SSAO and depth of field.
+      if(fused)guard.enabled=ao.enabled;
+    }
     if(dof){
       dof.enabled=!!cam?.near&&(!profile.camera2||
         !!rect.supportFocus&&(!!rect.roomBounds||items.length>rect.principals));

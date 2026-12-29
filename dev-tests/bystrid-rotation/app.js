@@ -2,20 +2,22 @@ import {models,soloList,singleModel} from './solo.js';
 import {prometheus} from '../../features/map/prometheus/controller.js';
 import {encounter,mount,radius,size,yawAt,label,passes,trialRoom} from './trial.js';
 
-import {orbitSeries,diagnostics,diagnosticNames,verdict,cameraStats,describeStats,compareReference,compactReport} from './benchmark.js';
+import {orbitSeries,mobileSeries,diagnostics,variantName,verdict,cameraStats,describeStats,compareReference,compactReport} from './benchmark.js';
 
 const $=id=>document.getElementById(id);
 const root=$('combatBody'),viewer=$('combatArtViewer'),map=root.querySelector('svg');
 const progress=root.querySelector('progress'),status=$('status'),form=$('config');
 const format=(v,suffix='',digits=1)=>Number.isFinite(v)?v.toLocaleString('sv-SE',{maximumFractionDigits:digits})+suffix:'–';
 const gaia={width:size,height:size};
-const trial=encounter();
+const standard=encounter(),phone=encounter(true);
+let trial=standard;
 let active,session,results=[];
 for(const [id,name] of Object.entries(models))$('model').add(new Option(name,id));
 const describeLevels=({terrain,quality,lens,model,pitch,variant})=>
-  (variant?diagnosticNames[variant]+' · ':'')+(pitch?pitch+'° · ':'')+(models[model]||'Terräng '+label(terrain))+' · Kamera 1 '+label(quality)+' · Kamera 2 '+label(lens);
+  (variant?variantName(variant)+' · ':'')+(pitch?pitch+'° · ':'')+(models[model]||'Terräng '+label(terrain))+' · Kamera 1 '+label(quality)+' · Kamera 2 '+label(lens);
 function selection(){
   if($('plan').value==='solo')return soloList($('model').value);
+  if($('plan').value==='mobile')return mobileSeries();
   if($('plan').value==='orbit')return orbitSeries();
   if($('plan').value==='diagnose')return diagnostics({terrain:$('terrain').value,quality:$('quality').value,lens:$('lens').value});
   return passes($('plan').value,{terrain:$('terrain').value,quality:$('quality').value,lens:$('lens').value});
@@ -23,12 +25,15 @@ function selection(){
 function controls(){
   $('resume').hidden=true;
   const plan=$('plan').value;
-  const solo=plan==='solo';
+  const solo=plan==='solo',mobile=plan==='mobile';
+  trial=mobile?phone:standard;
   $('which').style.display=solo?'grid':'none';
-  $('zoom').disabled=solo;
+  $('zoom').disabled=solo||mobile;
+  if(mobile)$('zoom').value='2';
   $('zoom').parentElement.style.display=solo?'none':'grid';
   if(!solo&&$('terrain').value==='none')$('terrain').value='2d';
-  $('pitch').disabled=plan==='orbit';
+  $('pitch').disabled=plan==='orbit'||mobile;
+  if(mobile)$('pitch').value='80°';
   if(plan==='orbit')$('pitch').value='35°';
   $('terrain').querySelector('[value="2d"]').disabled=plan==='diagnose';
   if(plan==='diagnose'&&$('terrain').value==='2d')$('terrain').value='3d';
@@ -36,13 +41,14 @@ function controls(){
     $(key).querySelector('[value="base3d"]').disabled=plan==='diagnose';
     if(plan==='diagnose'&&$(key).value==='base3d')$(key).value='real3d';
   }
-  const fixed=plan==='orbit'||solo||plan==='flat'||plan==='cross'||plan==='all';
+  const fixed=mobile||plan==='orbit'||solo||plan==='flat'||plan==='cross'||plan==='all';
   for(const key of ['terrain','quality','lens'])$(key).disabled=fixed;
   $('lens').querySelector('[value=off]').disabled=plan==='pair';
   if(plan==='pair'&&$('lens').value==='off')$('lens').value='real3d';
   const list=selection();
   if(fixed)for(const key of ['terrain','quality','lens'])$(key).value=list[0][key];
   $('planNote').textContent={
+    mobile:'Tre hjältar och tre skelettvakter i kartvyn. 200 % zoom, samma terräng och MAX i alla tre varv. Först 154, sedan 155 och sist 154 igen för att visa om prestandan ändras under provet. Kamera 2 är av.',
     orbit:'Samma by vid 35°, 60° och 80°. För varje vinkel mäts kartan ensam och med närbild i 3D respektive MAX.',
     diagnose:'Välj 3D eller MAX. Jämför samma scen med en del i taget avstängd. Sista varvet upprepar referensen.',
     solo:'En ensam modell utan karta. Varje huvudvy körs först ensam, sedan med samma modell i närbild i 3D och MAX.',
@@ -56,7 +62,10 @@ function controls(){
   $('start').textContent='Starta '+list.length+' varv · '+list.length*Number($('length').value)+' s';
   progress.max=list.length;progress.value=0;
 }
-if(new URLSearchParams(location.search).get('plan')==='154'){
+const requested=new URLSearchParams(location.search).get('plan');
+if(requested==='155'){
+  $('plan').value='mobile';
+}else if(requested==='154'){
   $('plan').value='orbit';$('zoom').value='1';
 }
 form.addEventListener('change',()=>{if(!active){controls();preview();}});
@@ -89,7 +98,7 @@ function describe(result){
   const main=report.scene[0],aux=report.camera2;
   const row=document.querySelector('tbody').insertRow();
   const badge={'Inom testgränserna':'60 ✓','Inom BAS-målet':'BAS ✓','Utanför testgränserna':'Under mål'}[assessment]||'Kontrollera';
-  for(const value of [index,result.pitch+'°',diagnosticNames[result.variant]||models[result.model]||label(result.terrain),label(result.quality),label(result.lens),format(main?.fps),
+  for(const value of [index,result.pitch+'°',variantName(result.variant)||models[result.model]||label(result.terrain),label(result.quality),label(result.lens),format(main?.fps),
     format(main?.interval?.p95,' ms'),format(main?.gpu?.median,'',2),format(main?.interval?.max,' ms'),
     format(main?.over50),format(aux?.motion?.fps),format(result.k1?.gpuMargin,'',2),format(result.k2?.gpuMargin,'',2),badge])row.insertCell().textContent=value;
   row.lastElementChild.title=assessment;
@@ -114,6 +123,7 @@ function describe(result){
   if(result.k2)note([describeStats('K2',result.k2)]);
   if(main)note([main.backend,main.width+' × '+main.height+' px','CPU, median '+format(main.cpu?.median,' ms',2),
     'i snitt '+format((main.totalCulledTriangles||0)/main.frames,'',0)+' överhoppade figurtrianglar per bild i huvudvyn']);
+  if(main?.sunSize)note(['Solskugga '+main.sunSize+' × '+main.sunSize+' px']);
   if(main?.board151)note(['Kamera 1 använder MAX optimerad']);
   if(main?.shadowSkippedFrames)note(['Solskuggor utanför bild i '+main.shadowSkippedFrames+' av '+main.frames+' bilder',
     'i snitt '+format(main.totalCulledShadowTriangles/main.frames,'',0)+' överhoppade skuggtrianglar per bild']);
@@ -212,6 +222,7 @@ function warm(run){
   }
   s.yaw=0;
   if(changeBoard){
+    run.scene=null;
     run.engine?.stop();
     if(run.solo){
       run.engine=singleModel(run,map,()=>{if(active===run)stop('WebGPU avbröts · '+models[next.model]);});
@@ -246,7 +257,7 @@ function tick(now){
   if(dual&&viewer.dataset.cameraMax!==String(run.max))return stop('Avbrutet · Kamera 2 bytte grafikprofil');
   if(run.began==null){
     if(now-run.wait>120000)return stop('Inläsningen tog för lång tid. Prova att starta om.');
-    if(!ready)run.ready=null;
+    if(!ready||run.scene?.preparing)run.ready=null;
     else if(run.ready==null){
       run.ready=now;
       run.warmFrame=scene.frames;
@@ -307,7 +318,7 @@ function begin(resume){
   const s={root,viewer:'trial',enabled:true,motion:true,fight:trial.fight,actors:trial.actors,actions:trial.actions,
     room:()=>trialRoom(trial,run.pass.terrain),roomRadius:radius,cameraVisible:()=>true,visibleFire:()=>true,
     evalinKit:()=>({armed:true,mirror:false,key:'spear'}),timeOfDay:'morning',cameraTheme:'village',
-    camera:'fight',pitch:parseInt($('pitch').value,10),yaw:0};
+    camera:list[0].camera??'fight',pitch:parseInt($('pitch').value,10),yaw:0};
   root.scrollIntoView({block:'start',behavior:'instant'});
   const run=active={s,list,solo,flat,index:results.length,dpr:devicePixelRatio,width:map.clientWidth,height:map.clientHeight,
     zoom:solo?null:Number($('zoom').value),duration:1000*Number($('length').value)};
@@ -318,7 +329,10 @@ function begin(resume){
     // Use the ordinary GAIA queue choice except in a deliberate queue comparison.
     const auto=run.queue==='auto'&&options.profile.astridMax&&options.backend==='webgpu'&&
       !matchMedia('(pointer: coarse)').matches;
-    const value=await createScene({...options,diagnostic,pairGPU:auto?'realism':run.queue==='shared'});
+    const mobile=session.plan==='mobile';
+    const profile=mobile?{...options.profile,hdrGuard:true,mobileBoard155:run.pass.variant==='mobile'}:options.profile;
+    const value=await createScene({...options,profile,diagnostic,pairGPU:auto?'realism':run.queue==='shared'});
+    if(mobile&&active===run&&!options.signal.aborted)run.scene=value;
     if(active===run&&value.adapterLabel)session.adapter=value.adapterLabel;
     return value;
   };
