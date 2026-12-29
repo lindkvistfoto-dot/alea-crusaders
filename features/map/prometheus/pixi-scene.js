@@ -1,4 +1,4 @@
-import {boardDetail} from './actor-overview.js';
+import {boardDetail,lensDetail} from './actor-overview.js';
 import {cinematicFocus} from './cinematic-focus.js';
 // Loaded on demand by the DEV board. No game state, selectors or network
 // requests for campaign data belong in the renderer.
@@ -85,7 +85,7 @@ export function sceneModels(view,signal,profile,renderer,sharedModel){
     load(model,slot,width,tier?tiers[tier]:profile).then(actor=>{
       if(closed||signal.aborted||slot.disposed){actor.destroy();return;}
       slot.actor=actor;
-      slot.detail=boardDetail(actor.node,model,profile,signal);
+      slot.detail=(profile.camera2?lensDetail:boardDetail)(actor.node,model,profile,signal);
     },error=>{
       if(available.get(key)===slot)available.delete(key);
       slot.error=error;
@@ -231,8 +231,8 @@ export function sceneModels(view,signal,profile,renderer,sharedModel){
         actor.pose(ground?{...pose,ground}:pose,p.marker={},rect);
       }
       if(rect.blade&&profile.camera2&&p===items[0])followBlade(rect.cam,p,actor,rect.blade);
+      entry.slot.detail?.update(rect,node.position,p);
       if(!profile.camera2){
-        entry.slot.detail?.update(rect,node.position);
         setOffscreen(entry.slot,node.visible&&outsideBoard(p,rect,node.position));
         if(profile.board151||profile.shadows==='high')setShadowVisibility(entry.slot,p,rect,node.position);
       }

@@ -20,8 +20,7 @@ function request(mesh,model){
   return {positions:attr.buffer.data,indices:g.indices,scale};
 }
 
-function projectedRadius({cam,h,principals},{x,y,z}){
-  if(!cam||cam.near||cam.face||principals)return Infinity;
+function projectedRadius({cam,h},{x,y,z}){
   const depth=cam.D+(cam.mid-y-1.6)*cam.s-(x*cam.tx+z*cam.tz)*cam.c;
   return (cam.ortho?cam.k:cam.F/depth)*h/cam.ch;
 }
@@ -29,20 +28,48 @@ function projectedRadius({cam,h,principals},{x,y,z}){
 // Hysteresis prevents an orbit or breathing motion from rebuilding the
 // batch on both sides of a single boundary. These are rendered pixels per
 // world unit, independent of DPR, device names and frame rate.
-function level(radius,current){
+function boardLevel(rect,position,current){
+  const {cam,principals}=rect;
+  if(!cam||cam.near||cam.face||principals)return 'full';
+  const radius=projectedRadius(rect,position);
   if(!(radius>0)||radius>(current==='full'?180:204))return 'full';
   return radius<=(current==='wide'?110:96)?'wide':'medium';
 }
 
-// Both WebGL and WebGPU cache draw counts with the geometry. Swap via
-// Mesh3D's setter. Never edit a live index buffer or copy the shared rig.
 export function boardDetail(node,model,profile,signal){
   if(profile.camera2||!(profile.board151||profile.evalinBoard)||
     !['astrid','lyra','evalin'].includes(model))return;
+  return detail(node,model,signal,boardLevel);
+}
+
+// Camera 2 marks even a full-body shot as near. Require a live principal
+// and actual room around the entire body. A small portrait window alone
+// cannot opt into this tier.
+function lensLevel(rect,position,current,p){
+  const {cam,principals,backdrop,wound,blade,shot,h}=rect;
+  if(!principals||!p||p.background||!(p.active||shot)||cam?.face!==false||
+    cam.ortho||backdrop?.inspect||wound||blade||p.hitZone||p.cameraZone)return 'full';
+  const radius=projectedRadius(rect,position);
+  const height=p.model==='evalin'?1.22:1.95;
+  return radius>0&&radius<=(current==='lens'?300:285)&&radius*height<=h*.82?'lens':'full';
+}
+
+// Never simplify a face, eye, beak, weapon, effect or unknown attachment.
+// These labels come from the production rigs. Unlabelled rigs stay full.
+const lensPart=/^(?:131\/(?:body|hood|sjal|cloak|skirt|sleeves|belt|boots|lace|hair)|body\/(?:featherBody|leather|clothTrim|feather|cloth|clothWrap))$/;
+export function lensDetail(node,model,profile,signal){
+  if(!profile.camera2||!profile.astridMax||!['lyra','evalin'].includes(model))return;
+  return detail(node,model,signal,lensLevel);
+}
+
+// Both WebGL and WebGPU cache draw counts with the geometry. Swap via
+// Mesh3D's setter. Never edit a live index buffer or copy the shared rig.
+const tiers={wide:{segments:6,step:.007},medium:{segments:11,step:.0045},lens:{segments:16,step:.0024}};
+function detail(node,model,signal,select){
   const records=[];
   let worker,active='full',cursor=0,pending;
   function collect(mesh){
-    const job=request(mesh,model);
+    const job=(select===boardLevel||lensPart.test(mesh.label))&&request(mesh,model);
     if(job)records.push({job,mesh,full:mesh.geometry});
     for(const child of mesh.children||[])collect(child);
   }
@@ -59,8 +86,9 @@ export function boardDetail(node,model,profile,signal){
     const record=records[cursor++],{job}=record;
     pending={record,tier:active};
     try{
-      if(!job.positions)return worker.postMessage({...job,segments:active==='wide'?6:11});
-      const message={step:(active==='wide' ? .007 : .0045)/job.scale};
+      const {segments,step}=tiers[active];
+      if(!job.positions)return worker.postMessage({...job,segments});
+      const message={step:step/job.scale};
       for(const key of ['positions','indices']){
         const source=job[key],dest=message[key]=new source.constructor(source.length);
         const block=1048576/source.BYTES_PER_ELEMENT;
@@ -94,8 +122,8 @@ export function boardDetail(node,model,profile,signal){
     next();
   }
   return {
-    update(rect,position){
-      const tier=level(projectedRadius(rect,position),active);
+    update(rect,position,p){
+      const tier=select(rect,position,active,p);
       if(tier===active)return;
       active=tier;
       if(!records.length)collect(node);
@@ -107,9 +135,9 @@ export function boardDetail(node,model,profile,signal){
     },
     destroy(){
       stop();
-      for(const {mesh,full,wide,medium} of records){
+      for(const {mesh,full,wide,medium,lens} of records){
         mesh.geometry=full;
-        for(const overview of [wide,medium]){
+        for(const overview of [wide,medium,lens]){
           if(!overview||overview===full)continue;
           const buffer=overview.indexBuffer;
           overview.destroy(false);

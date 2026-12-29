@@ -1,7 +1,7 @@
 import {readFileSync} from 'node:fs';
 import {afterEach,expect,it,vi} from 'vitest';
 import {Container3D,Geometry3D} from '@pixi/3d';
-import {boardProfile} from '../features/map/prometheus/quality.js';
+import {boardProfile,presets} from '../features/map/prometheus/quality.js';
 import {battleModels} from '../features/map/prometheus/pixi-scene.js';
 import {overviewMesh} from '../features/map/prometheus/actor-reduce.js';
 import {boardDetail} from '../features/map/prometheus/actor-overview.js';
@@ -139,3 +139,69 @@ it('ignores a late worker result after zoom and releases only the private index 
   expect(full.indexBuffer.destroyed).toBe(false);
   full.destroy(true);
 });
+
+it.each(['lyra','evalin'])('keeps %s MAX portraits, inspections and hit shots intact across wide Camera 2 cuts',async model=>{
+  vi.stubGlobal('fetch',async url=>new Response(readFileSync(typeof url==='string'?new URL('..'+url,import.meta.url):url)));
+  const root=new Container3D(),ctrl=new AbortController();
+  const cast=battleModels({root},ctrl.signal,{...presets.max3d.pixi,camera2:true},undefined,{});
+  const p={id:'a',model,x:0,y:0,angle:0,r:1,t:0,active:true,data:{clip:model==='lyra'?'idle':0,t:1,armed:true,mirror:false}};
+  const cam={mode:'portrait',focus:'a',face:false,near:true,ortho:false,s:.12,c:.99277,mid:.975,D:4.1,F:1060,tx:0,tz:1,ch:662};
+  function draw(delta={},actor=p){
+    const sample={drawn:0,triangles:0};
+    const rect={cx:0,cy:0,r:1,h:662,w:800,principals:1,cam,...delta};
+    return {ready:cast.update([actor],rect,sample).length,triangles:sample.triangles};
+  }
+  const portrait={cam:{...cam,face:true}};
+  const privateBuffers=new Set();
+  try{
+    await vi.waitUntil(()=>draw(portrait).ready===1,{timeout:60000});
+    const full=draw(portrait).triangles;
+    const original=new Map(root.children[0].children.filter(m=>m.geometry).map(m=>[m,m.geometry]));
+    const done=Promise.withResolvers();
+    let spawned=0;
+    vi.stubGlobal('Worker',class {
+      constructor(){spawned++;}
+      postMessage(job,transfer=[]){
+        const copy=structuredClone(job,{transfer});
+        queueMicrotask(()=>this.onmessage({data:overviewMesh(copy)}));
+      }
+      terminate(){done.resolve();}
+    });
+    const protectedShots=[
+      [portrait],[{backdrop:{inspect:true}}],[{blade:.5,cam:{...cam}}],[{wound:{}}],
+      [{cam:{...cam,F:1600}}],[{h:360,cam:{...cam,F:1950}}],
+      [{},{...p,cameraZone:'head'}],[{},{...p,hitZone:'body'}],
+      [{principals:0}],[{},{...p,active:false}]
+    ];
+    for(const args of protectedShots)expect(draw(...args).triangles).toBe(full);
+    expect(spawned).toBe(0);
+    expect(draw().triangles).toBe(full);
+    // Cut away while the worker still owns its first copy. Returning before
+    // it finishes must not spawn a second worker or lose the original rig.
+    expect(draw(portrait).triangles).toBe(full);
+    expect(draw().triangles).toBe(full);
+    await done.promise;
+    const wide=draw().triangles;
+    expect(wide).toBeLessThan(full*(model==='lyra' ? .5 : .85));
+    let strands=0;
+    for(const [mesh,g] of original){
+      if(/\/(face|eyes|glass|beak|eyelids|featherCheek|grip)$/.test(mesh.label))expect(mesh.geometry).toBe(g);
+      if(g.hairData){
+        expect(mesh.geometry.hairData).toBe(g.hairData);
+        strands+=g.hairData.count;
+      }
+      if(mesh.geometry!==g)privateBuffers.add(mesh.geometry.indexBuffer);
+    }
+    if(model==='lyra')expect(strands).toBe(42637);
+    expect(privateBuffers.size).toBeGreaterThan(0);
+    for(const args of protectedShots){
+      expect(draw(...args).triangles).toBe(full);
+      expect(draw().triangles).toBe(wide);
+    }
+    expect(spawned).toBe(1);
+  }finally{
+    ctrl.abort();
+    cast.destroy();
+  }
+  for(const buffer of privateBuffers)expect(buffer.destroyed).toBe(true);
+},90000);
