@@ -342,6 +342,10 @@ export function secondCamera(create=open,meter){
       // independent of whether a spare was prepared.
       const quiet=fast&&!constrained&&!rotating&&!recovering&&!cue&&!wound&&!shot?.motion&&!inspect&&
         !s.planning&&!requested&&!a.moving&&!b?.moving&&now>=quietUntil;
+      if(!constrained&&!recovering&&!cue&&!inspect&&!reduced&&!wound&&
+         items.some(p=>p.model==='lyra'&&p.shown&&permitted(p,s))){
+        scene.warmFire?.(sample?.mark);
+      }
       if(!quiet)settle=now+250;
       if(quiet&&now>=settle&&now>=forecastAt&&scene.prepareNext&&!globalThis.matchMedia?.('(pointer: coarse)')?.matches){
         const model=nextModel(s.fight,items,p=>permitted(p,s));

@@ -9,12 +9,13 @@ const smooth=(a,b,x)=>{
 };
 const dm=.096;
 
-// One renderer-local attachment. The figure is loaded only for a summon.
+// One renderer-local attachment. The hidden attachment can be staged before a summon.
 // An asynchronous completion never makes it visible without a fresh frame.
 export function preparation(node,rig,profile,signal,actorSkin){
   const motion=createPreparationMotion(rig);
   const root=node.addChild(new Container3D());
   root.label='MA01C';
+  root.visible=false;
   const layers=profile.shadows==='ultra'?40:profile.shadows?32:22;
   const fire=volume(root,layers);
   const motes=embers(root,profile.shadows?245:157);
@@ -65,7 +66,16 @@ export function preparation(node,rig,profile,signal,actorSkin){
       extentZ:spell===0?2.48:3.24});
     if(spell!==1)return;
     // Keep the glowing core during loading or on a failed asset request.
-    if(!request&&performance.now()>=retry){
+    warm();
+    if(!figure||appear<.01)return;
+    const scale=dm*(.75+3.62*Math.sqrt(rise))*smooth(0,.35,appear);
+    figure.node.visible=true;
+    figure.node.scale.set(scale);
+    figure.node.position.set(0,-.32*dm*rise-1.49*scale,0);
+    figure.pose({clip:0,t:phase*5,time:phase*5});
+  }
+  function warm(){
+    if(!disposed&&!signal?.aborted&&!request&&performance.now()>=retry){
       request=load().catch(()=>{
         // Throttle asset retries on a flaky connection. The combatant
         // and fire volume remain usable independently of the portrait.
@@ -73,12 +83,6 @@ export function preparation(node,rig,profile,signal,actorSkin){
         request=null;
       });
     }
-    if(!figure||appear<.01)return;
-    const scale=dm*(.75+3.62*Math.sqrt(rise))*smooth(0,.35,appear);
-    figure.node.visible=true;
-    figure.node.scale.set(scale);
-    figure.node.position.set(0,-.32*dm*rise-1.49*scale,0);
-    figure.pose({clip:0,t:phase*5,time:phase*5});
   }
   function destroy(){
     if(disposed)return;
@@ -88,5 +92,5 @@ export function preparation(node,rig,profile,signal,actorSkin){
       figure.destroy();
     }
   }
-  return {update,destroy};
+  return {update,destroy,warm,root,get figure(){return figure?.node;}};
 }

@@ -83,6 +83,8 @@ function observation(gap){
   if(gap.queueMs)marks.push('observerad kötid '+(gap.queueApproximate?'cirka ':'')+number(gap.queueMs)+' ms för kartan');
   if(gap.camera2Busy)marks.push('Kamera 2 saknade ledig plats vid '+gap.camera2Busy+' ritförsök');
   if(gap.independent)marks.push('Kamera 2 ritade '+gap.independent+(gap.independent===1?' bild':' bilder')+' medan kartkön var upptagen');
+  if(gap.spirit)marks.push('Lyra förberedde en eldelementar');
+  if(gap.arrival)marks.push('Eldelementaren framkallades');
   if(gap.assets)marks.push('modeller laddades vid '+gap.assets+' ritförsök');
   if(gap.empty)marks.push('scenen var tom');
   if(gap.busy)marks.push(gap.busy+' överhoppade ritförsök');

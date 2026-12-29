@@ -67,7 +67,13 @@ function lensLevel(rect,position,current,p){
   const radius=projectedRadius(rect,position);
   const height=p.model==='evalin'?1.22:1.95;
   if(!(radius>0&&radius*height<=h*.82))return 'full';
-  if(p.background)return overviewLevel(radius,current);
+  if(p.background){
+    const tier=overviewLevel(radius,current);
+    // Bridge the 180 px cliff for passive extras only. Use the existing
+    // high-detail lens mesh and restore the original on promotion.
+    if(tier==='full'&&radius<=(current==='lens'?260:240))return 'lens';
+    return tier;
+  }
   return radius<=(current==='lens'?300:285)?'lens':'full';
 }
 

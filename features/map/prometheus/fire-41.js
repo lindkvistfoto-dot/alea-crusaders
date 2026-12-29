@@ -1,4 +1,5 @@
-import {binary,unpack,program,surface} from './magic-data.js';
+import {decodeElement} from './element-data.js';
+import {unpack,program,surface} from './magic-data.js';
 import {sharedRig} from './element-rig.js';
 import {bitmapRenderer} from './gpu-timer.js';
 import {plumes} from './fire-plumes.js';
@@ -11,24 +12,8 @@ import postFragment from './fire-post.frag?raw';
 
 // PROMETHEUS 34.3. Keep the rig and the fire material independent.
 export function elementModel(bytes){
-  const {info,take}=binary(bytes,0x34314658),{count:n,num}=info;
-  const xyz=take(Int16Array,n*3),normal=take(Int8Array,n*3),color=take(Uint8Array,n*3);
-  const bones=take(Uint8Array,n*4),weights=take(Uint8Array,n*4);
-  const delta=take(Int16Array,num),faces=new Uint32Array(num),v=new Float32Array(n*17);
-  let index=0;
-  for(let i=0;i<num;i++)faces[i]=index=(index+delta[i])&65535;
-  for(let i=0;i<n;i++){
-    const a=17*i,b=3*i,c=4*i;
-    for(let k=0;k<3;k++){
-      if(i)xyz[b+k]+=xyz[b+k-3];
-      v[a+k]=xyz[b+k]/13500;v[a+k+3]=normal[b+k]/125;v[a+k+6]=color[b+k]/255;
-    }
-    const sum=weights[c]+weights[c+1]+weights[c+2]+weights[c+3];
-    for(let k=0;k<4;k++){
-      v[a+9+k]=bones[c+k];v[a+13+k]=weights[c+k]/sum;
-    }
-  }
-  return sharedRig(info,v,faces);
+  const {spec,V,indices}=decodeElement(bytes);
+  return sharedRig(spec,V,indices);
 }
 
 // Deterministic, seamless noise tile. Each channel has an independent spectrum.

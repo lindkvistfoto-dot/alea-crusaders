@@ -1,4 +1,5 @@
 import {mobileBoard} from './quality.js';
+import {tileSource} from './tile-source.js';
 import {Container,Sprite,Texture} from 'pixi.js';
 import {pulse,waveEnd,impactRings} from '../hex-presentation.js';
 import {IMPACT} from './coin.js';
@@ -63,10 +64,11 @@ export function film(view,profile,diagnostic){
 const gradients={};
 function gradient(stops){
   const c=document.createElement('canvas');c.width=c.height=128;
-  const g=c.getContext('2d'),v=g.createRadialGradient(64,64,0,64,64,64);
+  const g=c.getContext('2d',{willReadFrequently:true}),v=g.createRadialGradient(64,64,0,64,64,64);
   stops.forEach((a,i)=>v.addColorStop(i/(stops.length-1),'rgba(255,255,255,'+a+')'));
   g.fillStyle=v;g.fillRect(0,0,128,128);
-  return Texture.from(c);
+  if(!g.getImageData)return Texture.from(c);
+  return new Texture({source:tileSource(c,'PROMETHEUS · glow')});
 }
 
 // The floor below the close-up uses the board's pulse timing, not a
@@ -106,7 +108,7 @@ function bronze({cam,w,h,r,cx,cy,coin},floor,glow){
 // Labb 05 contact shadows below the meshes and a short spark spray in
 // front of them. Both use the live camera and the confirmed contact time.
 // Only two shared textures are needed regardless of the cast size.
-export function stageEffects(stage,view,profile={}){
+export function stageEffects(stage,view,profile={},renderer){
   const shade=new Container(),spill=new Container(),sparks=new Container();
   stage.addChild(shade,spill,view,sparks);
   const caption=profile.camera2&&hitCaption(stage);
@@ -128,6 +130,11 @@ export function stageEffects(stage,view,profile={}){
   }
   const floor=pool(shade,[1,.75,.32,.08,0],'normal');
   const flash=pool(sparks,[1,.56,.15,.035,0],'add');
+  if(renderer?.gpu?.device){
+    for(const texture of [gradients.normal,gradients.add]){
+      try{renderer.texture.initSource(texture.source);}catch{/* Deferred to Pixi on first use. */}
+    }
+  }
   const cinematic=profile.shadows==='ultra'||profile.camera2;
   const glow=cinematic?pool(spill,[1,.56,.15,.035,0],'add'):null;
   // Deterministic phase offsets in world space. A camera switch must never

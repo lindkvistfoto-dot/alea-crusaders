@@ -1,5 +1,7 @@
 import {Geometry3D,Material3D,Mesh3D,PointLight} from '@pixi/3d';
-import {elementModel,fireConfig} from './fire-41.js';
+import {decodeElement} from './element-data.js';
+import {sharedRig} from './element-rig.js';
+import {fireConfig} from './fire-41.js';
 import {fireSkin,fireZone,fireWisps} from './fire-max.js';
 import {unpack} from './magic-data.js';
 
@@ -76,28 +78,42 @@ function flameSkin(actor,rig,first,last,indices,max){
     }
     return {positions:offsets};
   }):undefined;
-  const geometry=new Geometry3D({positions,normals,uvs,colors,joints,weights,indices,morphTargets,
+  const geometry=new Geometry3D({dynamic:true,positions,normals,uvs,colors,joints,weights,indices,morphTargets,
     interleave:false,quantizeNormals:false});
   const material=new Material3D({vertexColors:true,doubleSided:true,extraBits:[max?fireSkin:flame]});
   return actor.node.addChild(new Mesh3D({geometry,material,skeleton:actor.skeleton}));
 }
 
-// Reuse the decoded immutable source for both lenses and the conjuration.
-// Each rig can rewrite its own index buffer when preparing the spell.
+// Decode once for both cameras and the hand effect. Only read-only bind
+// data crosses this boundary. Each actor has its own palette, indices
+// for the draw, skeleton, materials, lights and animation state.
 let template;
-async function elementBytes(signal){
-  if(!template)template=unpack(new URL('./element-41.bin',import.meta.url)).catch(error=>{
-    template=null;throw error;
-  });
-  const bytes=await template;
-  signal?.throwIfAborted();
-  return bytes.slice(0);
+async function decode(bytes){
+  if(typeof Worker==='function'){
+    let worker,timer;
+    try{
+      worker=new Worker(new URL('./element-worker.js',import.meta.url),{type:'module'});
+      return await new Promise((resolve,reject)=>{
+        timer=setTimeout(reject,5000);
+        worker.onmessage=({data})=>data?.V&&data.indices&&data.spec?resolve(data):reject();
+        worker.onerror=worker.onmessageerror=reject;
+        const copy=bytes.slice(0);
+        worker.postMessage(copy,[copy]);
+      });
+    }catch{/* Standalone and older browsers retain the original decoder. */}
+    finally{clearTimeout(timer);worker?.terminate();}
+  }
+  return decodeElement(bytes);
 }
 
 export async function createElement(actorSkin,signal,{fireMax=false}={},conjuring=false){
-  const bytes=await elementBytes(signal);
   signal?.throwIfAborted();
-  const rig=elementModel(bytes),actor=actorSkin(rig.bones.length);
+  template??=unpack(new URL('./element-41.bin',import.meta.url)).then(decode).catch(error=>{
+    template=null;throw error;
+  });
+  const {spec,V,indices:source}=await template;
+  signal?.throwIfAborted();
+  const rig=sharedRig(spec,V,source),actor=actorSkin(rig.bones.length);
   const {skin,count}=rig.spec,cut=rig.indices.findIndex(i=>i>=skin);
   const form=flameSkin(actor,rig,0,skin,rig.indices.slice(0,cut),fireMax);
   // During preparation only the emerging upper body and flowing locks
