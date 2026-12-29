@@ -30,9 +30,13 @@ export function diagnostics({terrain,quality,lens}){
 export function verdict(report,run){
   if(run.camera==='map'&&report.scene[0]?.camera!=='map')return 'Fel kartkamera';
   const first=assess(report,run);
-  if(run.camera==='map'&&first==='Inom testgränserna'&&report.coverage){
-    const {rows,held}=report.coverage;
-    if(held||rows.some(r=>r.empty))return 'Kontrollera figurtäckningen';
+  if(run.camera==='map'&&first==='Inom testgränserna'){
+    // The entire group stays inside this orbit. Avoid a green verdict
+    // when a device did not check every actor, even if frames arrived fast.
+    const coverage=report.coverage;
+    if(!coverage?.samples||coverage.rows.length!==run.actors||
+       coverage.rows.some(r=>r.samples!==coverage.samples))return 'Ofullständig figurkontroll';
+    if(coverage.held||coverage.rows.some(r=>r.empty))return 'Kontrollera figurtäckningen';
   }
   if(!run.dual||!['Inom testgränserna','Inom BAS-målet','Utanför testgränserna'].includes(first))return first;
   const motion=report.camera2?.motion;

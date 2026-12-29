@@ -18,8 +18,14 @@ it('keeps the same six actors within the 200% orbit and repeats the baseline',()
   expect(list.map(p=>p.variant)).toEqual(['before','mobile','after']);
   for(const p of list)expect(p).toMatchObject({pitch:80,camera:'map',lens:'off',terrain:'3d',quality:'max3d'});
   const sample={actors:6,camera:'map',interval:{count:360,p95:16.8},fps:60,over50:0,sunSize:1024};
-  const report={scene:[sample],releases:{},events:{},coverage:{samples:358,rows:[{empty:0}],held:0}};
+  const report={scene:[sample],releases:{},events:{}};
   const run={...list[1],actors:6,duration:6000,report,index:2,zoom:2};
+  expect(verdict(report,run)).toBe('Ofullständig figurkontroll');
+  report.coverage={samples:358,rows:Array.from({length:5},()=>({samples:358,empty:0})),held:0};
+  expect(verdict(report,run)).toBe('Ofullständig figurkontroll');
+  report.coverage.rows.push({samples:357,empty:0});
+  expect(verdict(report,run)).toBe('Ofullständig figurkontroll');
+  report.coverage.rows[5].samples=358;
   expect(verdict(report,run)).toBe('Inom testgränserna');
   report.coverage.held=1;
   expect(verdict(report,run)).toBe('Kontrollera figurtäckningen');

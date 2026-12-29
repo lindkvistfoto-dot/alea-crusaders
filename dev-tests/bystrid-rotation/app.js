@@ -48,7 +48,7 @@ function controls(){
   const list=selection();
   if(fixed)for(const key of ['terrain','quality','lens'])$(key).value=list[0][key];
   $('planNote').textContent={
-    mobile:'Tre hjältar och tre skelettvakter i kartvyn. 200 % zoom, samma terräng och MAX i alla tre varv. Först 154, sedan 155 och sist 154 igen för att visa om prestandan ändras under provet. Kamera 2 är av.',
+    mobile:'Tre hjältar och tre skelettvakter i kartvyn. 200 % zoom, samma terräng och MAX i alla tre varv. Först 154, sedan 155 och sist 154 igen för att visa om prestandan ändras under provet. Kamera 2 är av. För godkänt krävs även att mobilens figurkontroll täcker alla sex i varje prov.',
     orbit:'Samma by vid 35°, 60° och 80°. För varje vinkel mäts kartan ensam och med närbild i 3D respektive MAX.',
     diagnose:'Välj 3D eller MAX. Jämför samma scen med en del i taget avstängd. Sista varvet upprepar referensen.',
     solo:'En ensam modell utan karta. Varje huvudvy körs först ensam, sedan med samma modell i närbild i 3D och MAX.',
