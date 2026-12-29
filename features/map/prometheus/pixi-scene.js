@@ -462,7 +462,7 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false,
       if(backdrop)backdrop(rect);
       paintEffects(ready,rect);
       at=mark?.();
-      trial?.beforeRender(view,structure?.terrainGroup);
+      trial?.beforeRender(view,structure?.terrainGroup,ready);
       timer.begin(sample);
       try{app.render();}finally{timer.end();}
       mark?.(profile.camera2?'lensRender':'mapRender',at);
@@ -473,7 +473,7 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false,
       gate.submitted(trial?.complete??sample?.onComplete);
       return ready;
     }
-    return {canvas,draw,limit,software,adapterLabel,hasCoverage:!!guard,canDraw:gate.canDraw,pairGPU:pairGPU&&!!device,paired:!!borrowedGPU,
+    return {canvas,draw,limit,software,adapterLabel,hasCoverage:!!guard,resetCoverage:trial&&guard?.reset,canDraw:gate.canDraw,pairGPU:pairGPU&&!!device,paired:!!borrowedGPU,
       get preparing(){return cast.preparing;},
       openCamera:ownsModel||pairGPU||diagnostic?openCamera:undefined,
       pending158:cast.update.pending158,prepareNext:cast.prepareNext,sharedModules,

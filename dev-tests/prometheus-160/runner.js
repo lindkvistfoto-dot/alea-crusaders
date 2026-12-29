@@ -102,6 +102,7 @@ export async function run({group,backend,width,frames,orbit,signal,status,mount,
     const progress=(index+1)+'/'+total+' · '+names[key];
     status(progress+' · förbereder');
     trial.select(key);
+    scene.resetCoverage?.();
     const sample=await warm(empty,key==='ref');
     if(!empty&&!prepared&&['all','models'].includes(group)){
       trial.prepare();prepared=true;
@@ -153,7 +154,7 @@ export async function run({group,backend,width,frames,orbit,signal,status,mount,
       const delta=diff?100*diff.large/diff.total:null;
       record({key,backend,frames,orbit,width,guard:!trial.skipGuard&&scene.hasCoverage,probes,visibility,
         software:scene.software,adapter:scene.adapterLabel,depth:backend==='webgpu'?trial.depth:1,
-        ...stats(stamps,cpu,ends,latencies),gpu,separate,coverage:report?.coverage,delta,
+        ...stats(stamps,cpu,ends,latencies,blocked),gpu,separate,coverage:report?.coverage,delta,
         triangles:sample.triangles,sun:key==='sun'?0:sample.sunSize,...(key==='ref'?{cold}:{})});
     }finally{trial.complete=undefined;meter?.stop();}
   }
@@ -164,9 +165,9 @@ export async function run({group,backend,width,frames,orbit,signal,status,mount,
     cold.init=now()-started;
     if(backend==='webgpu'&&!scene.hasCoverage)throw Error('Figurskydd saknas');
     mount(scene.canvas);
-    const solo=['astrid','lyra','evalin'][orbit-3];
+    const solo=['astrid','lyra','evalin','evalin'][orbit-3];
     const steps=plan(group,backend).filter(k=>{
-      if(orbit>=2&&k==='terrain'||solo==='lyra'&&k==='flat')return false;
+      if(orbit>=2&&orbit!==6&&k==='terrain'||solo==='lyra'&&k==='flat')return false;
       if(!solo)return true;
       if(['astrid','lyra','evalin','combo'].includes(k))return false;
       return k!==(solo==='evalin'?'strands':'plumes');

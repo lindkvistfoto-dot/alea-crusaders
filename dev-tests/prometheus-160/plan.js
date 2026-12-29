@@ -41,10 +41,17 @@ export function review(rows){
     return 'Kontrollera figurtäckningen före jämförelse.';
   const drift=Math.abs(last.fps/base.fps-1);
   if(drift>.1)return 'Referensen varierade mer än 10 %. Kör en kortare delserie.';
+  if(last.delta>0)return 'Kontrollbilden ändrades. Bekräfta resultatet med samma stillastående vy.';
   const reference=Math.max(base.fps,last.fps);
   const candidates=rows.filter(r=>!['empty','ref','again','meter','read'].includes(r.key)&&r.fps>reference*1.05&&
     r.p95<=Math.max(base.p95,last.p95)).sort((a,b)=>b.fps-a.fps);
-  return candidates.length?'Störst uppmätt ökning mot båda referenserna · '+names[candidates[0].key]+
+  const meter=rows.find(r=>r.key==='meter');
+  const overhead=[];
+  const low=Math.min(base.fps,last.fps);
+  if(meter&&meter.fps<low*.95)overhead.push('Bildmätning gav '+Math.round(100*(1-meter.fps/low))+' % lägre bildtakt än den långsammare kontrollen.');
+  if(read&&meter&&read.fps<meter.fps*.95)overhead.push('Med figuravläsning sjönk bildtakten jämfört med enbart mätning ('+Math.round(100*(1-read.fps/meter.fps))+' %).');
+  const gain=candidates.length?'Störst uppmätt ökning mot båda referenserna · '+names[candidates[0].key]+
     ' (+'+Math.round(100*(candidates[0].fps/reference-1))+' %). Bekräfta i en ny körning.':
     'Ingen variant gav över 5 % högre bildtakt än båda referenserna med stabil P95.';
+  return [...overhead,gain].join(' ');
 }

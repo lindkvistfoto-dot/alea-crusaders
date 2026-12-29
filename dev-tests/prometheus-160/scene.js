@@ -9,7 +9,7 @@ import {config} from './plan.js';
 export function setup(width,orbit){
   const {actors,room}=encounter(true);
   const profile={...boardProfile('max3d'),mobileBoard155:true,hdrGuard:true};
-  const solo=actors.find(a=>a.id===['astrid','lyra','evalin'][orbit-3]);
+  const solo=actors.find(a=>a.id===['astrid','lyra','evalin','evalin'][orbit-3]);
   const span=7.5;
   const map={clientWidth:390,clientHeight:390,viewBox:{baseVal:{
     x:(solo??actors[0]).x/radius-span/2,y:(solo??actors[0]).y/radius-span/2,width:span,height:span}}};
@@ -21,7 +21,7 @@ export function setup(width,orbit){
     if(solo)items.splice(0,items.length,items.find(p=>p.id===solo.id));
     const rect=framing(map,items,profile,'map','lyra',null,orbit===1?t*Math.PI/3000:0,{dpr:width/390,scale:1,pitch:80});
     Object.assign(rect,{film:true,timeOfDay:'morning',cameraTheme:'village',trialTime:t,gaiaTime:t/1000});
-    if(!empty&&orbit<2)Object.assign(rect,{room,scenery});
+    if(!empty&&(orbit<2||orbit===6))Object.assign(rect,{room,scenery});
     return {items:empty?[]:items,rect};
   }
   return {pose,profile};
@@ -70,7 +70,7 @@ export function controls(){
       if(key==='flat'||mesh.material===flat)mesh.material=key==='flat'?flat:material;
     }
   }
-  function beforeRender(view,terrain){
+  function beforeRender(view,terrain,ready=[]){
     const {key}=trial;
     sun??=view.root.children.find(n=>n instanceof DirectionalLight&&n.castShadow);
     if(!sun)throw Error('Solen saknas');
@@ -85,6 +85,7 @@ export function controls(){
     }
     if(['astrid','lyra','evalin'].includes(key)){
       for(const [node,model] of rigs)if(model===key)node.visible=false;
+      for(const actor of ready)if(actor.model===key)actor.shown=false;
     }
   }
   // Only test occlusion on a paused pose. A mesh invisible in this shot

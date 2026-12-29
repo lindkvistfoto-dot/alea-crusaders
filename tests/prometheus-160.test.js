@@ -37,7 +37,7 @@ it('keeps the production two-frame budget and does not measure WebGL as a third 
 
 it('replays the same mobile 80 degree shot, including isolated identities and camera centre',()=>{
   const groups=[['lyra','astrid','evalin'],['lyra','astrid','evalin','guard','guard','guard'],
-    ['lyra','astrid','evalin'],['astrid'],['lyra'],['evalin']];
+    ['lyra','astrid','evalin'],['astrid'],['lyra'],['evalin'],['evalin']];
   groups.forEach((list,i)=>{
     const {pose}=setup(1014,i);
     const {rect,items}=pose(0);
@@ -45,7 +45,7 @@ it('replays the same mobile 80 degree shot, including isolated identities and ca
     expect(rect).toMatchObject({w:1014,h:1014,cam:{ortho:true,mode:'map'}});
     expect(rect.cam.k*rect.h/rect.cam.ch).toBeCloseTo(135.2);
     expect(rect.cam.s).toBeCloseTo(Math.sin(80*Math.PI/180));
-    expect(!!rect.room).toBe(i<2);
+    expect(!!rect.room).toBe(i<2||i===6);
     expect(pose(0,true).items).toHaveLength(0);
     expect(pose(1500).rect.cam.tx).toBeCloseTo(i===1?1:0);
   });
@@ -89,10 +89,11 @@ it('keeps the same geometry after bounded batched mobile jobs, even across a clo
 
 it('rejects missing receipts, reports the later GPU answer and refuses drifting references',()=>{
   const result=stats([1,10,19],[2,2,2],[5,20,76],[4,10,57],1);
-  expect(result).toMatchObject({p95:56,long:1,latency95:57});
+  expect(result).toMatchObject({p95:56,long:1,latency95:57,blocked:1});
   expect(()=>stats([1,10,19],[1,1,1],[5,,76],[4,10,57],1)).toThrow();
   const row={key:'ref',adapter:'test',frames:120,fps:30,p95:40};
   const sample=[row,{...row,key:'one',fps:43},{...row,key:'again'}];
+  expect(review([...sample,{...row,key:'meter',fps:23},{...row,key:'read',fps:19,coverage:{samples:120,rows:[]}}])).toContain('figuravläsning');
   expect(review(sample)).toContain(names.one);
   expect(review([...sample.slice(0,2),{...sample[2],fps:40}])).toContain('10 %');
   expect(review(sample.map(r=>({...r,software:true})))).toContain('funktionsprov');
