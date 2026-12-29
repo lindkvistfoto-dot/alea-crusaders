@@ -68,3 +68,10 @@ button.ol-launch {margin:4px 0;color:#e5c586;font:bold 14px Georgia,serif;letter
 #mapPage .adventure-mode-switch button.ol-launch::before {display:none}
 .ol-work .ol-filter :is(select,input[type=search]) {flex-basis:calc(50% - 5px)}
 .ol-work .ol-filter select {min-width:145px}
+.ol-desks{display:grid;gap:7px;margin-bottom:12px;padding:12px;border:1px solid #80663e;border-radius:8px;background:#0e1719}
+.ol-desks strong{font:18px Georgia,serif;color:var(--ol-gold)}
+.ol-desks span{text-align:center;color:#c9c4b8;font-size:13px}
+.ol-desks button:not(:last-child){padding:11px 15px;text-align:left}
+.ol-desks button:nth-last-child(2){text-align:right}
+.ol-desks button.ol-selected::before{content:'✓ ';color:var(--ol-mint)}
+.ol-desks button:last-child{font-size:13px;margin-top:5px}

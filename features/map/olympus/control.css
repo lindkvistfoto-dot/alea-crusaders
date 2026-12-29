@@ -92,3 +92,4 @@ body{margin:0;background:radial-gradient(ellipse at 62% 0,#202b32,transparent 58
 .om-line button{margin-top:2px}
 @media (max-width:570px){.oc-map .oc-bar{padding-inline:6px}.oc-map .oc-bar button{padding-inline:6px}.oc-map .oc-bar h2{font-size:15px}.oc-map .oc-mapname{width:0}.oc-views{top:43px}}
 @media (max-width:360px){.oc-map .oc-bar h2{display:none}}
+.oc-center.oc-expanded{grid-template-rows:minmax(0,1fr)}

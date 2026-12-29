@@ -28,12 +28,13 @@ export function linkedEvents(v,areas,links,events){
 
 // Reuse the same campaign cache and status command as the location panel.
 // Trigger text is a GM note. It never schedules a write or runs as code.
-export function readEvents(v){
+export function readEvents(v,location){
   if(!v.gm||v.separateBoard&&(v.encounter||v.pausedEncounter)||
      typeof activeCampaignMap==='undefined'||activeCampaignMap?.id!==v.map.id||
      activeCampaignMap.campaign_id!==v.campaign||centralCampaignId!==v.campaign||
      !adventureCanManage()||!campaignContentReady)return null;
-  return linkedEvents(v,campaignMapAreas,campaignLocationEventLinks,campaignEvents);
+  const areas=location?campaignMapAreas.filter(a=>a.location_id===location):campaignMapAreas;
+  return linkedEvents(v,areas,campaignLocationEventLinks,campaignEvents);
 }
 
 export function mountEvents(root,v,ui){

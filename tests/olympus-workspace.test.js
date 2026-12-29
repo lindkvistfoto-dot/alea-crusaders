@@ -119,3 +119,70 @@ describe('OLYMPUS workspace',()=>{
     expect(child.closed).toBe(true);
   });
 });
+
+describe('Tre skärmar med ett kontrollbord',()=>{
+  function desks(){
+    const main=browser(),book=browser(),board=browser();
+    const api={...binding('Bystrid'),control:{v:{gm:true}}};
+    main.open.mockReturnValueOnce(book).mockReturnValueOnce(board);
+    for(const child of [book,board])Object.assign(child,{focus:vi.fn(),moveTo:vi.fn(),resizeTo:vi.fn()});
+    const screens=[-1920,0,2560].map((left,i)=>({
+      left,top:i===2?-100:0,width:i===1?2560:1920,height:1080,
+      availLeft:left,availTop:i===2?-100:0,availWidth:i===1?2560:1920,availHeight:1030
+    }));
+    main.getScreenDetails=vi.fn(async()=>({screens,currentScreen:screens[1]}));
+    const ws=createWorkspace({anchor:main.document.body,user:'gm',...api});
+    api.onExit.mockImplementation(ws.destroy);
+    main.text('OLYMPUS').onclick();
+    return {main,book,board,api,ws,screens};
+  }
+  it('only opens by gesture, targets the two adjacent displays and destroys the windows on revocation',async()=>{
+    const {main,book,board,api,ws}=desks();
+    expect(main.getScreenDetails).not.toHaveBeenCalled();
+    main.text('3 skärmar').onclick();
+    await Promise.resolve();
+    expect(main.open).not.toHaveBeenCalled();
+    expect(main.text('Öppna fönster 2')).toBeUndefined();
+    const saved=main.localStorage.setItem.mock.calls.at(-1)[1];
+    expect(readLayout({getItem:()=>saved},'saved').desks).toBe(true);
+    main.text('Vänster · Äventyrsbok').onclick();
+    expect(main.open).toHaveBeenCalledTimes(1);
+    expect(book.moveTo).toHaveBeenCalledWith(-1920,0);
+    expect(book.document.title).toContain('Äventyrsbok');
+    main.text('Höger · SL-kontrollbord').onclick();
+    expect(board.moveTo).toHaveBeenCalledWith(2560,-100);
+    expect(board.resizeTo).toHaveBeenCalledWith(1920,1030);
+    expect(board.document.title).toContain('SL-kontrollbord');
+    main.text('OLYMPUS').onclick();
+    main.text('Höger · SL-kontrollbord').onclick();
+    expect(board.focus).toHaveBeenCalledOnce();
+    expect(main.open).toHaveBeenCalledTimes(2);
+    api.authorized.mockReturnValue(false);
+    ws.sync();
+    expect(book.closed&&board.closed).toBe(true);
+  });
+  it('ignores screens above and below the map and allows manual placement',async()=>{
+    const {main,book,ws,screens}=desks();
+    screens[0].top=-1080;
+    main.text('3 skärmar').onclick();
+    await Promise.resolve();
+    main.text('Vänster · Äventyrsbok').onclick();
+    expect(book.moveTo).not.toHaveBeenCalled();
+    expect(main.open.mock.calls[0][2]).not.toContain('left=');
+    main.text('En skärm').onclick();
+    expect(book.closed).toBe(true);
+    ws.destroy();
+  });
+  it('keeps the launcher on a blocked popup and ignores late permission after exit',async()=>{
+    const {main,ws}=desks();
+    main.open.mockReset().mockReturnValue(null);
+    main.text('3 skärmar').onclick();
+    main.text('Höger · SL-kontrollbord').onclick();
+    expect(main.document.body.find(el=>el.className==='ol-message').textContent).toContain('Tillåt popupfönster');
+    expect(main.document.body.find(el=>el.className==='ol-work ol-dock').hidden).toBe(false);
+    expect(main.document.body.querySelector('iframe')).toBeUndefined();
+    ws.destroy();
+    await Promise.resolve();
+    expect(main.open).toHaveBeenCalledOnce();
+  });
+});

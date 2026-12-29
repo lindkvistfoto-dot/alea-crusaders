@@ -40,3 +40,21 @@ export function readManuscript(){
   }
   return {title,sections};
 }
+
+// A room selection in the book is a private inspection on the GM map.
+// Always resolve it again against the live map, including after a handoff.
+export function roomIndex(v){
+  if(!v.gm||typeof activeCampaignMap==='undefined'||activeCampaignMap?.id!==v.map.id||
+     activeCampaignMap.campaign_id!==v.campaign||centralCampaignId!==v.campaign||
+     !adventureCanManage()||typeof campaignMapAreas==='undefined'||
+     (v.encounter||v.pausedEncounter)&&v.separateBoard)return {areas:[],selected:null};
+  const areas=campaignMapAreas.filter(a=>a.id&&(!a.map_id||a.map_id===v.map.id)&&
+    (!a.campaign_id||a.campaign_id===v.campaign));
+  const selected=areas.find(a=>a.id===mapSelectedAreaId)||null;
+  return {areas,selected};
+}
+
+export function inspectRoom(v,id){
+  if(v.encounter||!roomIndex(v).areas.some(a=>a.id===id))return;
+  return openMapLocationInfoByArea(id,false,true);
+}

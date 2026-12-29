@@ -27,13 +27,13 @@ class Element {
   }
 }
 
-function setup(){
+function setup(room){
   const url={createObjectURL:vi.fn(()=>'blob:private'),revokeObjectURL:vi.fn()};
   const popup={URL:url,setInterval:vi.fn(()=>9),clearInterval:vi.fn()};
   const doc={defaultView:popup,createElement:tag=>new Element(doc,tag),createElementNS:(_,tag)=>new Element(doc,tag)};
   const root=doc.createElement('main');
   const v={gm:true,campaign:'campaign',map:{id:'map'}};
-  const ui={css:vi.fn(),notify:vi.fn(),current:vi.fn(()=>v)};
+  const ui={room,css:vi.fn(),notify:vi.fn(),current:vi.fn(()=>v)};
   const audio={unlock:vi.fn(),play:vi.fn(()=>true),cues:()=>[
     {cue_key:'ambience.rain',title:'Regn'},{cue_key:'ambience.thunder',title:'Åska'},
     {cue_key:'magic.heal',title:'Helning',enabled:false},
@@ -111,4 +111,28 @@ describe('OLYMPUS media',()=>{
     expect(url.revokeObjectURL.mock.calls).toEqual([['blob:private']]);
     expect(popup.clearInterval).toHaveBeenCalledWith(9);
   });
+});
+
+it('only paints the selected area and cannot share stale media after a map click',async()=>{
+  let room='room';
+  const {root,media,v,button,click,gallery,item}=setup(()=>room);
+  gallery.paintPoster=vi.fn(()=>true);
+  gallery.posterRevision=1;
+  media.update(v);
+  const poster=root.find(el=>el.tag==='canvas');
+  expect(poster.hidden).toBe(false);
+  expect(poster['aria-label']).toBe(item.title);
+  media.update(v);
+  expect(gallery.paintPoster).toHaveBeenCalledOnce();
+  room='other';
+  await click('Dela');
+  expect(gallery.run).not.toHaveBeenCalled();
+  expect(poster.hidden).toBe(true);
+  expect(button('Dela').disabled).toBe(true);
+  gallery.room='other';gallery.posterRevision=2;
+  media.update(v);
+  expect(gallery.paintPoster).toHaveBeenCalledTimes(2);
+  await click('Dela');
+  expect(gallery.run).toHaveBeenCalledExactlyOnceWith('share','one');
+  media.destroy();
 });

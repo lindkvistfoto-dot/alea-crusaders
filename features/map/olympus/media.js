@@ -72,6 +72,18 @@ export function mountMedia(root,v,ui){
   const rooms=select(doc,'Rum'),items=select(doc,'Film eller bild');
   const gallery=()=>current()&&!v.encounter?window.aleaExplorerGallery?.olympus?.(campaign,v.map?.id):null;
   rooms.onchange=()=>{gallery()?.select(rooms.value);render();};
+  const poster=ui.room?node(doc,'canvas'):null;
+  let painted;
+  function showPoster(g,item){
+    if(!poster)return;
+    const key=item&&JSON.stringify([g.room,item.id,g.posterRevision]);
+    if(key&&painted===key||!key&&poster.hidden)return;
+    painted=null;poster.hidden=true;poster.width=0;
+    if(item&&g.paintPoster?.(item.id,poster)){
+      poster.setAttribute('role','img');poster.setAttribute('aria-label',item.title);
+      poster.hidden=false;painted=key;
+    }
+  }
   items.onchange=render;
   const preview=button(doc,'Granska',()=>present('preview'),'Öppna i kartfönstret för SL');
   const share=button(doc,'Dela',()=>present(share.dataset.action));
@@ -101,7 +113,8 @@ export function mountMedia(root,v,ui){
       files.setAttribute('aria-pressed',String(privateMode));
       shared.hidden=privateMode;local.hidden=!privateMode;
       channels.forEach((c,i)=>c.el.hidden=i!==tab);
-      if(!privateMode)shared.replaceChildren(...(tab===0?[rooms,items,preview,share,frame,full]:
+      showPoster();
+      if(!privateMode)shared.replaceChildren(...(tab===0?[...(poster?[poster]:[rooms]),items,preview,share,frame,full]:
         tab===1?[track,listen,play,stop]:[cue,listen,play]));
       mode=next;
     }
@@ -110,17 +123,19 @@ export function mountMedia(root,v,ui){
       channel.paint();return;
     }
     if(tab===0){
-      const g=gallery();
+      const source=gallery();
+      const g=source&&ui.room&&source.room!==ui.room()?null:source;
       options(rooms,g?.rooms||[],'Inga rum');
       if(g?.room)rooms.value=g.room;
       options(items,g?.items.map(r=>[r.id,(r.film?'Film · ':'Bild · ')+r.title])||[],
         g?.loading?'Hämtar…':'Inga bilder eller filmer');
       const item=g?.items.find(i=>i.id===items.value);
+      showPoster(g,item);
       share.textContent=item?.visible?'Sluta dela':'Dela';
       share.dataset.action=item?.visible?'revoke':'share';
       preview.disabled=share.disabled=!item||item.busy||pending;
       frame.disabled=full.disabled=share.disabled||!item?.visible;
-      status.textContent=!g?'Dela bilder och filmer under utforskning. Lokala filer kan visas privat även i strid.':g.failed?'Kunde inte läsa rumsgalleriet.':
+      status.textContent=source&&!g?'Välj rummet i äventyrsboken för att hämta dess media.':!g?'Dela bilder och filmer under utforskning. Lokala filer kan visas privat även i strid.':g.failed?'Kunde inte läsa rumsgalleriet.':
         !item?'Välj ett rum med bilder eller filmer.':!item.visible?'Endast SL · dela först för att visa.':
         item.film?'Delad · spelarna startar filmen själva.':'Delad med spelarna';
       return;
@@ -153,7 +168,7 @@ export function mountMedia(root,v,ui){
   }
   function present(action){
     const g=gallery(),id=items.value;
-    if(!g||rooms.value!==g.room||!id)return render();
+    if(!g||rooms.value!==g.room||ui.room&&ui.room()!==g.room||!id)return render();
     const msg={share:'Delad med spelarna.',revoke:'Delningen är avslutad.',frame:'Visas i spelarnas ram.',full:'Helbild skickad till spelarna.'};
     const result=run(()=>g.run(action,id),msg[action]);
     if(action==='preview')ui.showMap?.();
@@ -260,7 +275,7 @@ export function mountMedia(root,v,ui){
       for(const entry of list)urls.revokeObjectURL(entry.url);
       list.length=0;picker.value='';menu.replaceChildren();
     }
-    return {el,paint,clear,local:false};
+    return {el,paint,clear,local:false,hasFiles:()=>list.length>0};
   }
   function update(next){
     if(!next?.gm||next.campaign!==campaign)return destroy();
@@ -275,5 +290,5 @@ export function mountMedia(root,v,ui){
   // Existing playback and gallery updates can arrive between map renders.
   const timer=win.setInterval(()=>{if(current()&&!channels[tab].local)render();},1000);
   render();
-  return {update,destroy};
+  return {update,destroy,hasPrivateFiles:()=>channels.some(channel=>channel.hasFiles())};
 }
