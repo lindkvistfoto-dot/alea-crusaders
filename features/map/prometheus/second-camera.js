@@ -1,3 +1,5 @@
+import {nextModel} from './lens-warmup.js';
+import {nextPair,pairStep} from './pair-clock.js';
 import {coinPose,IMPACT,END} from './coin.js';
 import {framing} from './pixi-camera.js';
 import {presets} from './quality.js';
@@ -51,6 +53,7 @@ export function secondCamera(create=open,meter){
   let pictured,source,pressure=0,limited=false;
   let previous,quietUntil=0,period=0,lastYaw,lastPitch;
   const pair={},levels=new Map();
+  let forecastAt=0,settle=0;
   // The feed has no border or padding. Let the browser supply its size
   // after layout instead of forcing it after each map/marker write.
   let resize,width,height,intersection,offscreen=false;
@@ -92,6 +95,7 @@ export function secondCamera(create=open,meter){
       section?.resetCameraLabel?.();
       section?.cameraLoading?.(false);
     }
+    settle=forecastAt=0;
     last=null;host=null;spoken=null;due=period=0;
     pair.at=undefined;
     pictured=source=undefined;
@@ -175,7 +179,10 @@ export function secondCamera(create=open,meter){
       // The board owns the clock. A missed map frame can trim extras
       // but does not cost the close-up another frame on recovery.
       if(independent&&!canPair(s,now)){meter?.secondBusy?.();return;}
-      const late=(recovering&&!independent)||now-previous>22;
+      // At 75 Hz, alternating 13 and 27 ms pulses are a healthy 60 Hz
+      // schedule. A deliberately omitted map pulse is not GPU pressure.
+      const paced=period===pairStep&&now-previous<=2*pairStep+1&&now-due<pairStep;
+      const late=(recovering&&!independent)||!paced&&now-previous>22;
       const rotating=previous!=null&&(s.yaw!==lastYaw||s.pitch!==lastPitch);
       lastYaw=s.yaw;lastPitch=s.pitch;
       if(late)quietUntil=now+350;
@@ -233,7 +240,7 @@ export function secondCamera(create=open,meter){
       const key=subjects.length===1?String(subjects[0].id):subjects[0].id+'/'+subjects[1].id;
       if(last!==key||host!==feed||lastView!==view){
         clear(last!==key||lastView!==view,true);
-        last=key;host=feed;lastView=view;
+        last=key;host=feed;lastView=view;settle=now+250;
         observe(feed);
         const names=subjects.map(p=>s.actors.find(a=>a.id===p.id)?.name_snapshot||'Kombatant');
         caption=names.join(' · ');
@@ -261,7 +268,9 @@ export function secondCamera(create=open,meter){
       // On a 75 Hz display the next pulse can be 10 ms after a 60 Hz
       // deadline. Keep that phase unless the board stalled or we lost
       // a whole period. Never submit twice on the same board pulse.
-      due=(!contact&&!late&&interval===period&&now-due<interval?due:now)+interval;
+      const steady=!contact&&interval===period&&!recovering;
+      due=rate===60&&steady?nextPair(now,due):
+        (!contact&&!late&&interval===period&&now-due<interval?due:now)+interval;
       period=interval;
       const w=width??feed.clientWidth,h=height??feed.clientHeight;
       if(!w||!h)return sleep();
@@ -331,7 +340,14 @@ export function secondCamera(create=open,meter){
       // A detached MAX rig can cost more memory than the whole map.
       // Under pressure load only requested shots. Keep normal camera cuts
       // independent of whether a spare was prepared.
-      if(!constrained&&!warmed&&!rotating&&!recovering&&scene.warmAstrid&&items.some(p=>p.model==='astrid'&&p.shown&&permitted(p,s))){
+      const quiet=fast&&!constrained&&!rotating&&!recovering&&!cue&&!wound&&!shot?.motion&&!inspect&&
+        !s.planning&&!requested&&!a.moving&&!b?.moving&&now>=quietUntil;
+      if(!quiet)settle=now+250;
+      if(quiet&&now>=settle&&now>=forecastAt&&scene.prepareNext&&!globalThis.matchMedia?.('(pointer: coarse)')?.matches){
+        const model=nextModel(s.fight,items,p=>permitted(p,s));
+        forecastAt=now+(model&&scene.prepareNext(model,now)?30:300);
+      }
+      if(!constrained&&!warmed&&!rotating&&!recovering&&!s.fight.initiative?.order?.length&&scene.warmAstrid&&items.some(p=>p.model==='astrid'&&p.shown&&permitted(p,s))){
         warmed=true;
         scene.warmAstrid();
       }
@@ -342,7 +358,7 @@ export function secondCamera(create=open,meter){
           requested=null;
         }
       }
-      if(!motion&&!recovering&&!rotating&&!reduced&&!inspect&&!constrained){
+      if(!motion&&!recovering&&!rotating&&!reduced&&!inspect&&!constrained&&(!fast||!s.fight.initiative?.order?.length)){
         scene.prime?.(items.filter(p=>p.shown&&permitted(p,s)),now);
       }
       pictured=subjects.map(p=>p.id).concat(extra);
@@ -367,6 +383,9 @@ export function secondCamera(create=open,meter){
         spoken=note;
         if(scene.canvas.parentNode!==feed)feed.append(scene.canvas);
       }
+      // Only a successful, attached fast view may lend its deadline to
+      // the board. A busy, sleeping, independent or slower lens cannot.
+      if(rate===60&&!independent&&scene.canvas.parentNode===feed)return due;
     }catch{fail(now);}
   }
   function independent(){

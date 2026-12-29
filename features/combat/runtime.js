@@ -6138,8 +6138,10 @@ function combatMapApplyView(glide){
  // remain synchronous and can interrupt before the next submission.
  if(svg.prometheusProjection&&typeof glide==='boolean')svg.prometheusGlide=glide;
  const view=combatMapViewBox(g);
- svg.setAttribute('viewBox',view.x+' '+view.y+' '+view.width+' '+view.height);
- const label=$('combatMapZoomLabel');if(label)label.textContent=Math.round(combatMapView.zoom*100)+'%';
+ const box=view.x+' '+view.y+' '+view.width+' '+view.height;
+ if(svg.getAttribute?.('viewBox')!==box)svg.setAttribute('viewBox',box);
+ const label=$('combatMapZoomLabel'),text=Math.round(combatMapView.zoom*100)+'%';
+ if(label&&label.textContent!==text)label.textContent=text;
  svg.classList.toggle('zoomed',combatMapView.zoom>1.001);
  combatMapSyncPresetButtons()
 }
@@ -6392,14 +6394,27 @@ function combatHexLayer(body,gm){
    previous.campaign===campaign&&previous.map===map;
  return {group,previous:reusable?previous:null,viewer,battle,campaign,map};
 }
+// A local route preview changes classes on a few polygons. Replace exactly
+// those polygons from authoritative markup, even if the two server reads are
+// identical. Any structural edit still requires the complete grid.
+function combatGridMutations(state,group,records){
+ for(const change of records){
+  if(change.type!=='attributes'||change.attributeName!=='class'||change.target.parentNode!==group){
+   state.dirty=true;break;
+  }
+  state.edited.add(change.target);
+  if(state.edited.size>32){state.dirty=true;break;}
+ }
+ if(state.dirty)state.observer.disconnect();
+}
 function combatHexMarkup(layer,rows){
  layer.rows=rows;
  const {group,previous}=layer;
- if(previous&&previous.observer.takeRecords().length)previous.dirty=true;
+ if(previous&&!previous.dirty)combatGridMutations(previous,group,previous.observer.takeRecords());
  if(previous&&!previous.dirty&&previous.rows.length===rows.length&&group.childElementCount===rows.length){
   const patches=[];
   for(let i=0;i<rows.length;i++){
-   if(rows[i]===previous.rows[i])continue;
+   if(rows[i]===previous.rows[i]&&(!previous.edited.size||!previous.edited.has(group.children[i])))continue;
    // Wholesale changes such as entering movement mode use the full renderer.
    if(patches.length>=32)return '<g data-combat-grid>'+rows.join('')+'</g>';
    patches.push(i);
@@ -6449,22 +6464,24 @@ function combatReplaceShell(body,html,layer){
  // The camera dock and Olympus observe only direct child changes. Give
  // them a fresh render boundary even when the shell itself survives.
  html+='<!--combat-layout-->';
- if(!patches||!combatPatchGrid(body,html,group,patches)){
+ const stage=globalThis.aleaPrometheus?.measurement?.stage,start=stage&&performance.now();
+ const patched=patches&&combatPatchGrid(body,html,group,patches);
+ if(!patched){
   body.innerHTML=patches?html.replace('<g data-combat-grid>'+patches.map(i=>rows[i]).join('')+'</g>',
    ()=>'<g data-combat-grid>'+rows.join('')+'</g>'):html;
  }
+ if(stage)stage(patched?'gridPatch':'gridFull',start);
  if(!rows)return;
  const next=body.querySelector('.combat-map-svg [data-combat-grid]');
  if(!next)return;
- // Local path previews can modify classes between two confirmed reads.
- // If anything touched these polygons, use a fresh layer next time.
- const state={viewer,battle,campaign,map,rows,dirty:false};
- state.observer=new MutationObserver(()=>{state.dirty=true;state.observer.disconnect();});
+ const state={viewer,battle,campaign,map,rows,dirty:false,edited:new Set()};
+ state.observer=new MutationObserver(records=>combatGridMutations(state,next,records));
  state.observer.observe(next,{subtree:true,attributes:true,childList:true,characterData:true});
  combatHexLayers.set(next,state);
 }
 
 function renderCombatMap(){
+ const stage=globalThis.aleaPrometheus?.measurement?.stage,start=stage&&performance.now();
  if(typeof combatBattlefieldArtLoadState!=='undefined'&&combatBattlefieldArtLoadState==='idle'&&typeof combatLoadBattlefieldArt==='function')void combatLoadBattlefieldArt();
  const g=combatRuntimeGeometry();
  if(!g){
@@ -6569,7 +6586,10 @@ function renderCombatMap(){
    clickable?'onclick="previewCombatMovementToHex(event,'+cell.q+','+cell.r+')"':'';
   return '<polygon class="'+cls.join(' ')+'" data-q="'+cell.q+'" data-r="'+cell.r+'" data-move-cost="'+(moveCost==null?'':moveCost)+'" '+click+' points="'+shape.points+'"><title>Hex '+cell.q+','+cell.r+' · rörelse '+terrainLabel+' · sikt '+cell.sight_mode+(section?' · Stenvägg '+Number(section.parameters.hp)+' KP · ge skada':'')+reachText+(occupied?' · upptagen':'')+(combatHexTriggerPlacement?' · välj för händelseutlösare':'')+(triggerSelected?' · vald för händelseutlösare':'')+'</title></polygon>'
  });
- const hexes=typeof combatTargetSnapshot!=='undefined'&&combatTargetSnapshot?.grid?combatHexMarkup(combatTargetSnapshot.grid,polygons):polygons.join('');
+ // Keep pointer feedback in the same paint order but outside the observed
+ // base grid. Hovering a single hex must not invalidate the next redraw.
+ const hexes=typeof combatTargetSnapshot!=='undefined'&&combatTargetSnapshot?.grid?
+  combatHexMarkup(combatTargetSnapshot.grid,polygons)+'<g data-combat-feedback></g>':polygons.join('');
  const terrain=hexes+(readability?.terrainOverlay(fields,g,!!planningActor)||'');
  // Visual guide only: the exact server-validated route, never a straight shortcut.
  const roadPoints=previewRoute&&planningActor
@@ -6636,6 +6656,7 @@ function renderCombatMap(){
  const image=combatRuntimeMapUrl
   ?'<image class="combat-map-background" href="'+escAttr(combatRuntimeMapUrl)+'" x="0" y="0" width="'+g.width+'" height="'+g.height+'" preserveAspectRatio="none"/>'
   :'';
+ if(stage)stage('mapHtml',start);
  return '<svg class="combat-map-svg'+(combatMapView.zoom>1.001?' zoomed':'')+'" viewBox="'+mapView.x+' '+mapView.y+' '+mapView.width+' '+mapView.height+'" preserveAspectRatio="xMidYMid meet" aria-label="Hexkarta med bakgrund" onwheel="combatMapWheel(event)" ontouchstart="combatMapTouchGate(event)" ontouchmove="combatMapTouchGate(event)" onpointerdown="combatMapPointerDown(event)" onpointermove="combatMapPointerMove(event)" onpointerup="combatMapPointerEnd(event)" onpointercancel="combatMapPointerEnd(event)" ondblclick="combatMapDoubleClick(event)">'+combatMiniatureDefs()+image+terrain+roadLine+areasOverlay+battlefieldObjectsOverlay+tokens+movementHitTargets+'</svg>'
 }
 
@@ -9454,9 +9475,15 @@ function renderCombat(){
   // committed movement callbacks twice against the replacement board.
   if(globalThis.aleaPrometheus&&layoutOwner&&layoutOwner.parentNode!==body)return;
   const layout=stage&&performance.now();
-  combatMapApplyView();combatPositionDiceLayer();combatAnimateCommittedMovement();
+  combatMapApplyView();
+  const placed=stage&&performance.now();
+  if(stage)stage('mapView',layout,placed);
+  combatPositionDiceLayer();
+  if(stage)stage('rollLayout',placed);
+  combatAnimateCommittedMovement();
   if(stage)stage('boardLayout',layout);
  }))
+ if(stage)stage('gmPanel',mark);
  void window.aleaRoundGallery?.activate?.(activeCombat,combatActiveActor());
  window.aleaCombatArtViewer?.prepare?.(body);
  void window.aleaHitFigures?.hydrate?.(body);

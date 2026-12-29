@@ -746,3 +746,33 @@ it('keeps submitting to either available GPU without letting the lens show a rev
   expect(lens.draw).toHaveBeenCalledTimes(2);
   board.stop();
 });
+
+it.each([70,72,75,120,144])('keeps Film and an active MAX lens at 60/60 on a %i Hz clock and releases Film when hidden',async hz=>{
+  const {s,board,scene,map,frame}=fixture();
+  board.configure('film3d');
+  const feed={clientWidth:320,clientHeight:265,append(el){el.parentNode=this;}},label={};
+  const section={dataset:{view:'camera',battleId:'f',cameraMax:'true'},
+    querySelector:k=>k==='.combat-camera-feed'?feed:label};
+  s.root.querySelector=k=>k==='#combatArtViewer'?section:map;
+  s.cameraVisible=()=>true;
+  const lens={name:'WebGPU',limit:4096,canDraw:()=>true,warmModel(){},
+    canvas:{setAttribute(){},remove(){this.parentNode=null;}},
+    draw:vi.fn(items=>items),destroy(){}};
+  scene.openCamera=async()=>lens;
+  scene.warmModel=vi.fn();
+  scene.draw.mockImplementation(items=>items.map(p=>Object.assign(p,{shown:true,active:true})));
+  board.sync(s);await flush();
+  const pulse=i=>frame(i*1000/hz);
+  // Discard initial lens activation before measuring two steady seconds.
+  for(let i=0;i<hz;i++)pulse(i);
+  scene.draw.mockClear();lens.draw.mockClear();
+  for(let i=hz;i<3*hz;i++)pulse(i);
+  expect(scene.draw).toHaveBeenCalledTimes(120);
+  expect(lens.draw).toHaveBeenCalledTimes(120);
+  expect(lens.draw.mock.calls.every(([,rect])=>rect.supportFocus>0)).toBe(true);
+  section.dataset.view='portrait';
+  for(let i=3*hz;i<4*hz;i++)pulse(i);
+  expect(scene.draw.mock.calls.length).toBeGreaterThanOrEqual(120+hz-1);
+  expect(lens.draw).toHaveBeenCalledTimes(120);
+  board.stop();
+});

@@ -1,90 +1,14 @@
-import {fieldLevel,fieldRig,jointBoxes,outsideSection} from './guard-field.js';
+import {fieldLevel,fieldRig,guardLevel,jointBoxes,outsideSection} from './guard-field.js';
 import {swordDefences,swordDefence} from './sword-defence.js';
 import {Container3D,Geometry3D,Material3D,Mesh3D,Skeleton} from '@pixi/3d';
-import {unpack} from './magic-data.js';
+import {JOINTS,STRIDE,surfaces} from './guard-decode.js';
+import {guardData} from './guard-load.js';
 import {swordForm,readyForm,swordForms} from './sword-forms.js';
 import {skeletonSwordRig} from './sword-body.js';
 import {rigid} from './pixi-motion.js';
 import {hitBit,cameraHitBit,hitMask,hitPulse} from './hit-zone-pulse.js';
 import {standGuard,walkGuard,settle} from './humanoid-walk.js';
 import {finish} from './pixi-surfaces.js';
-
-const JOINTS=40,STRIDE=JOINTS*12,FRAMES=91;
-const linear=Float32Array.from({length:256},(_,i)=>(i/255)**2.2);
-// Skelettvakt 04 is grouped by surface. Both weapon and shield contain
-// iron AND cloth. Their vertex ranges exclude the hand and the vambrace.
-const surfaces=[
-  {name:'bone',roughness:.51,metallic:0,ends:[46165]},
-  {name:'iron',roughness:.36,metallic:.68,ends:[17587,23365,32025]},
-  {name:'cloth',roughness:.65,metallic:0,ends:[19020,20093,22857]}
-];
-const slots=['body','weapon','shield'];
-
-function decode(bytes,mask){
-  const length=new DataView(bytes).getUint32(0,true);
-  const [count,groups]=JSON.parse(new TextDecoder().decode(new Uint8Array(bytes,4,length)));
-  if(count!==JOINTS||groups.length!==surfaces.length)throw Error('Skelettvakt 04 rig');
-  let offset=4+length,vertex=0,triangles=0;
-  const motion=new Float32Array(bytes.slice(offset,offset+4*STRIDE*FRAMES));
-  offset+=motion.byteLength;
-  const parts=[];
-  for(const [index,surface] of surfaces.entries()){
-    const [name,n,total,len]=groups[index];
-    if(name!==surface.name||n!==surface.ends.at(-1)||!Number.isInteger(total)||total<3||
-      total>516060||total%3||!Number.isInteger(len)||len<total||len>3*total)throw Error('Skelettvakt 04 mesh');
-    const a=new Uint8Array(bytes,offset,n*20),b=new Int8Array(bytes,offset,n*20);
-    offset+=a.byteLength;
-    const positions=new Float32Array(n*3),normals=new Float32Array(n*3);
-    const colors=new Float32Array(n*4),joints=new Uint8Array(n*4),weights=new Float32Array(n*4);
-    const amount=name==='bone'?.96:.89;
-    for(let i=0,p=0,k=0;i<n;i++,p+=3,k+=4){
-      const gain=mask?1-amount*(1-mask[vertex+i]/255)+.075*amount:1;
-      for(let d=0;d<3;d++){
-        positions[p+d]=(a[i+2*d*n]+256*b[i+(2*d+1)*n])*.0001;
-        normals[p+d]=b[i+(6+d)*n]/127;
-        colors[k+d]=linear[a[i+(9+d)*n]]*gain;
-      }
-      // Every vertex in this rig is rigidly attached to one joint.
-      if(a[i+12*n]>=JOINTS||a[i+16*n]!==255)throw Error('Skelettvakt 04 skin');
-      colors[k+3]=weights[k]=1;
-      joints[k]=a[i+12*n];
-    }
-    vertex+=n;
-    const stream=new Uint8Array(bytes,offset,len),indices=new Uint32Array(total);
-    offset+=len;
-    let pos=0,base=0;
-    for(let i=0;i<total;i++){
-      let x=0,shift=0,byte;
-      do{
-        if(pos>=len||shift>14)throw Error('Skelettvakt 04 indices');
-        byte=stream[pos++];x|=(byte&127)<<shift;shift+=7;
-      }while(byte&128);
-      const value=(i%3?indices[i-1]:base)+((x>>>1)^-(x&1));
-      if(value<0||value>=n)throw Error('Skelettvakt 04 face');
-      indices[i]=value;
-      if(!(i%3))base=value;
-    }
-    if(pos!==len)throw Error('Skelettvakt 04 index length');
-    let first=0,start=0;
-    for(const [part,end] of surface.ends.entries()){
-      let stop=start;
-      while(stop<total&&indices[stop]<end){
-        if(indices[stop]<first)throw Error('Skelettvakt 04 part');
-        indices[stop++]-=first;
-      }
-      if(stop===start||stop%3)throw Error('Skelettvakt 04 equipment');
-      parts.push({surface,slot:slots[part],data:{
-        positions:positions.subarray(first*3,end*3),normals:normals.subarray(first*3,end*3),
-        colors:colors.subarray(first*4,end*4),joints:joints.subarray(first*4,end*4),
-        weights:weights.subarray(first*4,end*4),indices:indices.subarray(start,stop)
-      }});
-      first=end;start=stop;
-    }
-    triangles+=total/3;
-  }
-  if(offset!==bytes.byteLength||triangles!==172020||mask&&vertex!==mask.length)throw Error('Skelettvakt 04 data');
-  return {motion,parts,triangles};
-}
 
 const ease=(t,a,b)=>{
   const x=Math.min(1,Math.max(0,(t-a)/(b-a)));
@@ -240,30 +164,31 @@ function poseGuard(m,motion,{t=0,kind='miss',kit='right-dual',life,incoming,defe
   }
 }
 
-export async function guardFactory(signal,profile={}){
+export async function guardFactory(signal,profile={},scene){
   signal?.throwIfAborted();
-  const bytes=await unpack(new URL('./guard-04.bin',import.meta.url),signal);
-  signal?.throwIfAborted();
+  scene?.throwIfAborted();
   const enhanced=profile.fps!==30;
-  const mask=enhanced?new Uint8Array(await unpack(new URL('./guard-04-ao.bin',import.meta.url),signal)):null;
+  const offload=profile.reference159||profile.reference158?undefined:scene;
+  const {motion,parts,triangles}=await guardData(signal,enhanced,offload);
   signal?.throwIfAborted();
-  const {motion,parts,triangles}=decode(bytes,mask);
+  scene?.throwIfAborted();
   const mark=enhanced&&!!profile.shadows;
-  const materials=new Map(surfaces.map(surface=>{
+  const materials=surfaces.map(surface=>{
     const {roughness,metallic}=surface;
     const options={roughness,metallic,vertexColors:true,doubleSided:true};
     if(enhanced)options.extraBits=[finish('bones',surface,!!profile.shadows)];
     if(mark)options.extraBits.push(profile.camera2?cameraHitBit:hitBit);
     const material=new Material3D(options);
     material.state.culling=false;
-    return [surface,material];
-  }));
-  const adaptive=!profile.reference158&&!!profile.shadows;
+    return material;
+  });
+  const reference=profile.reference159===true;
+  const adaptive=!profile.reference158&&(profile.shadows||profile.camera2&&!reference);
   const shared=parts.map(({surface,slot,data})=>({
     geometry:new Geometry3D({...data,colors1:mark?hitMask('guard',data,slot):undefined,interleave:false,quantizeNormals:false}),
-    material:materials.get(surface),slot,boxes:adaptive?jointBoxes(data):null
+    material:materials[surface],slot,boxes:adaptive?jointBoxes(data):null
   }));
-  const field=adaptive?fieldRig(shared,signal):null;
+  const field=adaptive?fieldRig(shared,signal,reference):null;
   const live=new Set();
   let disposed=false;
   function create(){
@@ -287,20 +212,30 @@ export async function guardFactory(signal,profile={}){
         mesh.visible=mesh.label==='body'||kit.endsWith('dual')||kit.endsWith(mesh.label);
       }
     }
-    let small=false;
-    const clipped=new Set();
+    let level=0,applied=0;
+    const clipped=new Set(),bound={nearest:Infinity};
     function detail(rect,p){
       if(!field)return;
-      small=fieldLevel(rect,node.position,p,small);
-      if(small)field.prepare();
+      bound.nearest=Infinity;
       for(let i=0;i<meshes.length;i++){
         const part=shared[i],mesh=meshes[i];
-        const geometry=small&&part.field||part.geometry;
-        if(mesh.geometry!==geometry)mesh.geometry=geometry;
-        const skip=mesh.visible&&outsideSection(part.boxes,m,node,rect);
+        const body=!reference&&mesh.label==='body';
+        const skip=mesh.visible&&outsideSection(part.boxes,m,node,rect,body?bound:null);
         if(skip===clipped.has(mesh))continue;
         if(skip){mesh.disablePass('opaque');clipped.add(mesh);}
         else{mesh.enablePass('opaque');clipped.delete(mesh);}
+      }
+      level=reference?Number(fieldLevel(rect,node.position,p,level)):guardLevel(rect,bound.nearest,p,level);
+      if(level&&!field.ready){
+        field.prepare();
+        if(!reference)return;
+      }
+      if(!reference&&applied===level)return;
+      applied=level;
+      for(let i=0;i<meshes.length;i++){
+        const part=shared[i],mesh=meshes[i];
+        const geometry=level&&part.field?.[level-1]||part.geometry;
+        if(mesh.geometry!==geometry)mesh.geometry=geometry;
       }
     }
     function destroy(){
@@ -321,7 +256,7 @@ export async function guardFactory(signal,profile={}){
     for(const release of live)release();
     field?.destroy();
     for(const {geometry} of shared)geometry.destroy(true);
-    for(const material of materials.values())material.destroy();
+    for(const material of materials)material.destroy();
     disposed=true;
   }
   return {create,destroy};

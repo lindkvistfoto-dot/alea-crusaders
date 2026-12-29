@@ -91,10 +91,15 @@ export function submissionGate(device,gl,failed){
     }
     return true;
   }
-  function submitted(){
+  function submitted(onComplete){
     if(device){
       pending++;
-      device.queue.onSubmittedWorkDone().then(complete,failed);
+      // Only the paired benchmark needs an individual completion. Reuse
+      // this fence, capture the callback before its sample is recycled.
+      device.queue.onSubmittedWorkDone().then(onComplete?()=>{
+        complete();
+        onComplete(performance.now());
+      }:complete,failed);
     }else{
       if(gl.isContextLost())throw Error('WebGL context lost');
       fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);

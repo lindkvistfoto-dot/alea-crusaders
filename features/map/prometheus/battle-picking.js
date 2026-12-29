@@ -1,5 +1,5 @@
 import {battleChoices} from './arcane-battle.js';
-import {doublePick,feedback} from './desktop-picking.js';
+import {doublePick,feedback,feedbackLayer} from './desktop-picking.js';
 
 const tokenSelector='.combat-token-group[data-token-id]';
 const stop=e=>{e.preventDefault();e.stopImmediatePropagation();};
@@ -55,7 +55,7 @@ function dragGuide(actor){
       const points=[actor,...path].map(p=>[g.offsetX+g.xPitch*(Number(p.q)+p.r/2),g.offsetY+g.rowPitch*p.r]);
       road.setAttribute('points',points.join(' '));
       pawn.setAttribute('transform','translate('+points.at(-1)+') scale('+g.size+')');
-      last.parentNode.append(group);
+      feedbackLayer(last.parentNode).append(group);
     }
   };
 }

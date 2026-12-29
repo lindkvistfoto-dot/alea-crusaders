@@ -20,6 +20,22 @@ const functions=new Set([
 ]);
 const invokers=new Set(['event-listener','user-callback','resolve-promise','reject-promise','classic-script','module-script']);
 
+// Event Timing gives the synchronous dispatch boundaries even if the script
+// is anonymous. A click can replace its target before the observer runs.
+// Retain only the dispatch timestamp and an allowlisted action in that case.
+const actions=new Set([
+  'combatTokenClick','selectCombatTarget','combatantRowClick','combatMovementButton',
+  'previewCombatMovementToHex','commitCombatMovementPlan','combatAttackButton','rollCombatAttack',
+  'combatSubmitDefenseChoice','combatMagicButton','combatSetMagicAreaCenter','combatMapSetPreset',
+  'combatMapFitCombatants','combatMapZoomStep','combatMapResetView','chooseCombatPrimaryAction'
+]);
+const inputs=new Set(['pointerdown','pointerup','click','dblclick','keydown','keyup','touchstart','touchend','contextmenu']);
+function clickAction(target){
+  const command=target?.closest?.('[onclick]')?.getAttribute('onclick');
+  const name=command?.match(/^\s*(?:return\s+)?(?:window\.)?(\w+)\s*\(/)?.[1];
+  return actions.has(name)?name:undefined;
+}
+
 // The browser may include the target, an element id or other text. Derive
 // only a constant event category, even for anonymous and minified code.
 function scriptLabel(script){
@@ -40,6 +56,8 @@ export const stageNames=Object.freeze({
   mapModels:'Karta · uppdatera modeller',lensModels:'Kamera 2 · uppdatera modeller',
   mapRender:'Karta · Pixi-rendering',lensRender:'Kamera 2 · Pixi-rendering',
   health:'Synkstatus för SL',shell:'Bygg stridsvy',dom:'Ersätt stridsvy',live:'Synka stridsdata',prometheus:'Synka 3D',
+  gridPatch:'Ersätt vy · behåll hexlager',gridFull:'Ersätt vy · nytt hexlager',
+  mapHtml:'Bygg kartans SVG',gmPanel:'Bygg SL-kontroller',mapView:'Placera kartan',rollLayout:'Placera tärningslagret',
   magic:'Synka magi',bind:'Återanslut figurer',dbParse:'Tolka databassvar',details:'Kombatantdetaljer',
   camera2:'Kamera 2 · CPU',boardHtml:'Stridsvyns HTML',boardSync:'Synk av karta och 3D',boardEffects:'Karteffekter',
   boardArt:'Bilder och paneler',boardLayout:'Placering av karta och tärningar',target:'Målval',
@@ -110,9 +128,17 @@ export function frameGaps(){
   function stage(key,start,end){
     if(!closed&&end-start>=1&&typeof key==='string'&&Object.hasOwn(stageNames,key))record(start,end,'stage',key);
   }
-  function collect(entries,offset=0,parent=false){
+  function collect(entries,offset,parent,clicks){
     if(closed)return;
     for(const entry of entries){
+      if(entry.entryType==='event'){
+        // Exclude input delay before dispatch, GPU wait and presentation.
+        // An event can overlap a long task, but never counts as one itself.
+        if(!inputs.has(entry.name)||!(entry.processingEnd-entry.processingStart>=1))continue;
+        const action=entry.name==='click'&&(clicks.get(entry.startTime)||clickAction(entry.target));
+        record(entry.processingStart+offset,entry.processingEnd+offset,'input',action||entry.name,parent?'outer':'local');
+        continue;
+      }
       const start=entry.startTime+offset,end=start+entry.duration;
       if(!Number.isFinite(end)||entry.duration<50)continue;
       if(entry.entryType!=='long-animation-frame'){
@@ -140,12 +166,23 @@ export function frameGaps(){
     let observer;
     try{
       const Observer=win.PerformanceObserver;
-      const types=['longtask','long-animation-frame'].filter(type=>Observer?.supportedEntryTypes?.includes(type));
+      const types=['longtask','long-animation-frame','event'].filter(type=>Observer?.supportedEntryTypes?.includes(type));
       if(!types.length||!Number.isFinite(offset))return;
-      const accept=entries=>collect(entries,offset,parent);
+      const clicks=new Map();
+      const remember=event=>{
+        if(!event.isTrusted||!Number.isFinite(event.timeStamp))return;
+        clicks.set(event.timeStamp,clickAction(event.target));
+        if(clicks.size>16)clicks.delete(clicks.keys().next().value);
+      };
+      const accept=entries=>collect(entries,offset,parent,clicks);
       observer=new Observer(list=>accept(list.getEntries()));
       observer.observe({entryTypes:types});
-      observers.push({observer,accept});
+      const listener=types.includes('event')&&typeof win.addEventListener==='function';
+      if(listener)win.addEventListener('click',remember,true);
+      observers.push({observer,accept,dispose(){
+        if(listener)win.removeEventListener('click',remember,true);
+        clicks.clear();
+      }});
       observed||=types.includes('longtask');loaf||=types.includes('long-animation-frame');
     }catch{observer?.disconnect?.();}
   }
@@ -165,7 +202,7 @@ export function frameGaps(){
   function close(){
     if(closed)return;
     flush();closed=true;
-    for(const {observer} of observers)try{observer.disconnect();}catch{}
+    for(const {observer,dispose} of observers)try{observer.disconnect();dispose();}catch{}
     observers.length=tasks.length=0;
   }
   function memory(now,dt){
