@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="sv">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Två kameror · PROMETHEUS 158</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<main>
+<header><span>ALEA CRUSADERS　/　PROMETHEUS 158</span><h1>Två kameror i rörelse</h1>
+<p>Jämför originalet med 158 i samma fyra ögonblick. Mät sedan karta och närbild tillsammans utan pixelavläsning.</p></header>
+<form>
+<label>Scen<select id="scene"><option value="field">20 figurer · Diamond View</option><option value="battle">Skelettbyn · 7 figurer</option><option value="portrait">Astrid · hår och mimik</option></select></label>
+<label>Karta<select id="width"><option value="768">768 × 768</option><option value="1014">1 014 × 1 014</option><option value="1888">1 888 × 1 888</option><option value="384">384 × 384</option></select></label>
+<label>Bildpar per variant<select id="length"><option value="360">360 · ett varv</option><option value="1080">1 080 · tre varv</option><option value="0">8 · snabbkontroll</option></select></label>
+<label>Motor<select id="backend"><option value="webgpu">WebGPU</option><option value="webgl">WebGL 2</option></select></label>
+<button id="start" type="submit">Starta jämförelse</button><button type="button" id="stop" hidden>Avbryt</button>
+</form>
+<p id="info"></p>
+<div id="status" role="status">Redo</div>
+<section id="live" hidden><div></div><div></div></section>
+<div id="report"></div>
+<section id="proof" hidden>
+<h2>Bildkontroll</h2>
+<div id="controls"><label>Ögonblick<select id="frame"><option value="0">0,00 s</option><option value="1">1,80 s</option><option value="2">3,25 s</option><option value="3">4,68 s</option></select></label>
+<label>Vy<select id="view"><option value="0">Karta · Film</option><option value="1">Kamera 2 · MAX</option></select></label>
+<label><input type="checkbox" id="diff"> Visa skillnad × 6</label></div>
+<p id="delta"></p>
+<div class="pair"><figure><figcaption>Original</figcaption><canvas></canvas></figure><figure><figcaption id="caption">158</figcaption><canvas></canvas></figure></div>
+</section>
+<details hidden><summary>Mätdata</summary><pre></pre></details>
+<footer>Bildpar räknas vid inlämning till grafiken. Skärmens slutbild mäts inte. GPU-tider visas separat. Snabbkontrollen är ett funktionstest.</footer>
+</main><script type="module" src="./app.js"></script>
+</body></html>

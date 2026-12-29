@@ -58,10 +58,13 @@ function batch(capacity,indexCapacity){
   for(const u of points)vertex(u[0],u[1],u[2],x/length,y/length,z/length,color,u[3]);
   for(let j=2;j<points.length;j++)tri(start,start+j-1,start+j);
  }
- function mount(root,label,surface){
+ function mount(root,label,surface,compact){
   if(!ni)return;
-  const geometry=new Geometry3D({dynamic:true,positions:pos.subarray(0,nv*3),normals:norm.subarray(0,nv*3),
-   colors:tint.subarray(0,nv*4),indices:nv>65535?indices.subarray(0,ni):new Uint16Array(indices.subarray(0,ni)),
+  // Dense patches can outgrow their estimate. Avoid retaining unused
+  // capacity for both cameras or transferring it in a worker packet.
+  const used=(a,n)=>compact&&n<a.length?a.slice(0,n):a.subarray(0,n);
+  const geometry=new Geometry3D({dynamic:true,positions:used(pos,nv*3),normals:used(norm,nv*3),
+   colors:used(tint,nv*4),indices:nv>65535?used(indices,ni):new Uint16Array(indices.subarray(0,ni)),
    interleave:false,quantizeNormals:false});
   const material=new Material3D({roughness:.89,vertexColors:true,extraBits:[surface]});
   const mesh=new Mesh3D({geometry,material,castShadow:true,receiveShadow:true});
@@ -262,21 +265,36 @@ const detail={
  '3d':{rings:12,capacity:4250,minRadius:.011,soil:mediumSoil,paving:mediumPaving},
  max:{rings:16,capacity:6400,minRadius:.005,soil:maxSoil,paving:maxPaving}
 };
-export function maxGround(cells,tier='max'){
- const root=new Container3D(),n=cells.length;
+export const floorPatch=cell=>Math.floor(cell.x/5)+3*Math.floor(cell.z/5);
+export function maxGround(cells,tier='max',tiled=false){
+ const root=new Container3D();
  const level=detail[tier],{rings,capacity}=level;
- const soil=batch(n*(1+3*rings*(rings+1)),n*18*rings*rings),stone=batch(n*capacity,n*(capacity+400));
- const samples=new Map(),blocks=new Map();
+ const blocks=new Map(),patches=new Map();
+ // Keep complete cells together. Adjacent patches sample identical seam
+ // vertices in world space. Paving, chips and roots are already clipped
+ // per cell, so partitioning does not cut or move any face.
  for(const cell of cells){
-  earth(cell,soil,samples,rings);
-  nearby(cell.x,cell.z,1,block=>{
-   if(!blocks.has(block))blocks.set(block,slab(block,tier));
-   lay(cell,blocks.get(block),stone.face);
-  });
-  scatter(cell,stone.face,level.minRadius);
-  roots(cell,stone.face);
+  const key=tiled?floorPatch(cell):0;
+  if(!patches.has(key))patches.set(key,[]);
+  patches.get(key).push(cell);
  }
- soil.mount(root,'GAIA MAX · soil',level.soil);
- stone.mount(root,'GAIA MAX · paving',level.paving);
+ for(const patch of patches.values()){
+  const n=patch.length,samples=new Map();
+  const soil=batch(n*(1+3*rings*(rings+1)),n*18*rings*rings);
+  for(const cell of patch)earth(cell,soil,samples,rings);
+  soil.mount(root,'GAIA MAX · soil',level.soil,tiled);
+ }
+ for(const patch of patches.values()){
+  const stone=batch(patch.length*capacity,patch.length*(capacity+400));
+  for(const cell of patch){
+   nearby(cell.x,cell.z,1,block=>{
+    if(!blocks.has(block))blocks.set(block,slab(block,tier));
+    lay(cell,blocks.get(block),stone.face);
+   });
+   scatter(cell,stone.face,level.minRadius);
+   roots(cell,stone.face);
+  }
+  stone.mount(root,'GAIA MAX · paving',level.paving,tiled);
+ }
  return root;
 }

@@ -97,7 +97,7 @@ function span(edge,r){
 
 // The source already removed secret, unexplored and hidden features and cut
 // wall segments at authorised door openings. Never consult the campaign here.
-function assemble(room,r,add,terrain,objects,model){
+function assemble(room,r,add,terrain,objects,model,reference158){
   let surface;
   if(room.village){
     const {cells,floor}=room.village;
@@ -128,7 +128,8 @@ function assemble(room,r,add,terrain,objects,model){
     if(floor){
       const base=add(prefix+'ground',7.5,7.5,0,15,.03,15,()=>{
         const center=new Container3D();
-        const mesh=terrain?sharedTerrain(model,cells,()=>maxSurface(cells,sections,terrain),prefix):ground(cells);
+        const build=()=>maxSurface(cells,sections,terrain,reference158);
+        const mesh=terrain?sharedTerrain(model,cells,build,reference158?prefix+'reference':prefix):ground(cells);
         mesh.addChild(bedrock(cells));
         mesh.position.set(-7.5,0,-7.5);
         center.addChild(mesh);
@@ -259,13 +260,13 @@ export function roomGeometry(view,profile=false,model){
           part.lod={near,far,focus:focus??{x,z}};
           if(part.ruin)part.contact={children};
         }
-        if(terrain&&(part.ruin||base))part.chunks=villageMeshes(node,base);
+        if(terrain&&(part.ruin||base))part.chunks=villageMeshes(node,base,profile);
       }
       part.node.position.y=y;
       keep.set(key,part);
       return part;
     }
-    surface=next?assemble(next,r,add,terrain,objects,model):undefined;
+    surface=next?assemble(next,r,add,terrain,objects,model,profile?.reference158):undefined;
     for(const [key,part] of pieces)if(!keep.has(key))dispose(part.node);
     pieces=keep;room=next;radius=r;
     blades.length=0;

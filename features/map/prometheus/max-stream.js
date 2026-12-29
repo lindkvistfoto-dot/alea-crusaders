@@ -18,7 +18,7 @@ async function stream(names,signal,read,model='astrid'){
 // Decode only one chunk at a time. Transfer the resulting attributes and
 // keep all Pixi ownership on the rendering thread. A blocked module worker
 // falls back locally, rereading only the transferred chunk if necessary.
-function decoder(signal,read,model='astrid'){
+function decoder(signal,read,model='astrid',curveLens=false){
   let worker;
   const layouts=new Set();
   function stop(){
@@ -39,7 +39,7 @@ function decoder(signal,read,model='astrid'){
           signal.addEventListener('abort',abort,{once:true});
           worker.onmessage=({data})=>resolve(data);
           worker.onmessageerror=worker.onerror=()=>resolve(null);
-          try{worker.postMessage({bytes,hair,model},[bytes]);}catch{resolve(null);}
+          try{worker.postMessage({bytes,hair,model,curveLens},[bytes]);}catch{resolve(null);}
         });
         if(result?.error)throw Error(result.error);
         if(result)return result.part;

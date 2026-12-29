@@ -31,35 +31,54 @@ function projectedRadius({cam,h},{x,y,z}){
 function boardLevel(rect,position,current){
   const {cam,principals}=rect;
   if(!cam||cam.near||cam.face||principals)return 'full';
-  const radius=projectedRadius(rect,position);
+  return overviewLevel(projectedRadius(rect,position),current);
+}
+function overviewLevel(radius,current){
   if(!(radius>0)||radius>(current==='full'?180:204))return 'full';
   return radius<=(current==='wide'?110:96)?'wide':'medium';
 }
 
+export function filmBoard(profile){
+  return !profile.camera2&&!profile.reference158&&profile.battleLyraMax&&profile.shadows==='ultra'&&
+    !profile.astridMax&&!profile.board151&&!profile.evalinBoard;
+}
+
+// Keep Film's shadow caster and colour mesh on the same hysteresis.
+export function filmLevel(rect,position,current){
+  if(!rect||rect.backdrop?.inspect||rect.wound||rect.blade||rect.shot)return 'full';
+  return boardLevel(rect,position,current);
+}
+
 export function boardDetail(node,model,profile,signal){
+  if(filmBoard(profile)&&['lyra','evalin'].includes(model))return detail(node,model,signal,filmLevel);
   if(profile.camera2||!(profile.board151||profile.evalinBoard)||
     !['astrid','lyra','evalin'].includes(model))return;
   return detail(node,model,signal,boardLevel);
 }
 
-// Camera 2 marks even a full-body shot as near. Require a live principal
-// and actual room around the entire body. A small portrait window alone
-// cannot opt into this tier.
+// Camera 2 marks even a full-body shot as near. Check the actual room
+// around each body, including extras at their own depth behind the duel.
 function lensLevel(rect,position,current,p){
   const {cam,principals,backdrop,wound,blade,shot,h}=rect;
-  if(!principals||!p||p.background||!(p.active||shot)||cam?.face!==false||
+  if(!principals||!p||(!p.background&&!(p.active||shot))||cam?.face!==false||
     cam.ortho||backdrop?.inspect||wound||blade||p.hitZone||p.cameraZone)return 'full';
+  if(p.background&&(p.active||p.incoming||p.target||p.cue||p.id===cam.focus))return 'full';
   const radius=projectedRadius(rect,position);
   const height=p.model==='evalin'?1.22:1.95;
-  return radius>0&&radius<=(current==='lens'?300:285)&&radius*height<=h*.82?'lens':'full';
+  if(!(radius>0&&radius*height<=h*.82))return 'full';
+  if(p.background)return overviewLevel(radius,current);
+  return radius<=(current==='lens'?300:285)?'lens':'full';
 }
 
 // Never simplify a face, eye, beak, weapon, effect or unknown attachment.
 // These labels come from the production rigs. Unlabelled rigs stay full.
 const lensPart=/^(?:131\/(?:body|hood|sjal|cloak|skirt|sleeves|belt|boots|lace|hair)|body\/(?:featherBody|leather|clothTrim|feather|cloth|clothWrap))$/;
 export function lensDetail(node,model,profile,signal){
-  if(!profile.camera2||!profile.astridMax||!['lyra','evalin'].includes(model))return;
-  return detail(node,model,signal,lensLevel);
+  if(!profile.camera2||!['lyra','evalin'].includes(model)||(!profile.astridMax&&profile.reference158))return;
+  return detail(node,model,signal,(rect,position,current,p)=>{
+    if(p?.background ? profile.reference158 : !profile.astridMax)return 'full';
+    return lensLevel(rect,position,current,p);
+  });
 }
 
 // Both WebGL and WebGPU cache draw counts with the geometry. Swap via
@@ -69,7 +88,8 @@ function detail(node,model,signal,select){
   const records=[];
   let worker,active='full',cursor=0,pending;
   function collect(mesh){
-    const job=(select===boardLevel||lensPart.test(mesh.label))&&request(mesh,model);
+    const filmCloth=select===filmLevel&&(mesh.label==='131/cap'||mesh.label==='body/featherCoverts');
+    const job=(select===boardLevel||filmCloth||lensPart.test(mesh.label))&&request(mesh,model);
     if(job)records.push({job,mesh,full:mesh.geometry});
     for(const child of mesh.children||[])collect(child);
   }
@@ -133,6 +153,7 @@ function detail(node,model,signal,select){
       cursor=0;
       if(!worker&&tier!=='full')start();
     },
+    get pending158(){return !!worker;},
     destroy(){
       stop();
       for(const {mesh,full,wide,medium,lens} of records){
