@@ -1,5 +1,5 @@
 import {Container3D,Geometry3D,Material3D,Mesh3D} from '@pixi/3d';
-import {maxGround,soilHeight,roadDistance,isPaved} from './gaia-max-ground.js';
+import {maxGround,soilHeight,roadDistance,isPaved,floorPatch} from './gaia-max-ground.js';
 import {maxRuins} from './gaia-max-ruins.js';
 import {growth,openGrowth} from './gaia-max-growth.js';
 import {contactShade} from './gaia-max-contact.js';
@@ -22,14 +22,14 @@ export function maxSection(cell,floor=true,terrain='max',objects='max'){
   return debris?combine(wall,debris):wall;
 }
 
-export function maxSurface(cells,sections,terrain='max'){
-  const floor=maxGround(cells,terrain);
+export function maxSurface(cells,sections,terrain='max',reference158=false){
+  const floor=maxGround(cells,terrain,terrain!=='base'&&!reference158);
   // The village is 15 radii across. Keep the low tier together, but let
   // a close-up skip entire patches of dense grass, including their shadows.
   // Each plant has a per-cell seed, so partitioning does not move a blade.
   const patches=new Map(),verge=new Container3D();
   for(const cell of cells)if(cell.kind==='open'){
-    const key=terrain==='base'?0:Math.floor(cell.x/5)+3*Math.floor(cell.z/5);
+    const key=terrain==='base'?0:floorPatch(cell);
     if(!patches.has(key))patches.set(key,[]);
     patches.get(key).push(cell);
   }

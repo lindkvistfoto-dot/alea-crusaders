@@ -46,8 +46,14 @@ export async function createMax(profile,signal,read=fetch,upload,sharedModel){
   const warm=sharedModel?.data;
   const motion=warm?.motion??unpackMaxMotion(await stream(manifest.motion,signal,read));
   signal.throwIfAborted();
-  const {decode,stop}=decoder(signal,read);
-  let actor;
+  // The board may decode first. Only the worker prepares alternate
+  // indices for its second lens. A blocked worker keeps the full source.
+  // A coarse-pointer board often has no second lens. Keep its existing
+  // overview and avoid retaining two extra index sets on the phone.
+  const coarse=globalThis.matchMedia?.('(pointer: coarse)')?.matches===true;
+  const prepareLens=!coarse&&!profile.reference158&&!!(profile.camera2||sharedModel);
+  const {decode,stop}=decoder(signal,read,'astrid',prepareLens);
+  let actor,hair;
   try{
     const groups=warm?.groups??[],strips=warm?.strips??[];
     if(!warm)await sequence(manifest.batches,signal,read,decode,false,part=>groups.push(...part));
@@ -59,12 +65,15 @@ export async function createMax(profile,signal,read=fetch,upload,sharedModel){
       return weights;
     });
     await upload?.(actor.node);
-    const hair=maxHair(actor.node,globalThis.matchMedia?.('(pointer: coarse)')?.matches===true,
-      profile.board151&&!profile.camera2);
+    hair=maxHair(actor.node,coarse&&!profile.camera2,
+      profile.board151&&!profile.camera2,prepareLens&&profile.camera2);
     async function append(part){
       signal.throwIfAborted();
       const mesh=hair.append(part);
-      if(mesh)await upload?.(mesh);
+      if(mesh&&upload){
+        await upload(mesh);
+        await hair.warm(mesh,upload);
+      }
     }
     if(warm){
       for(const part of strips){
@@ -81,8 +90,13 @@ export async function createMax(profile,signal,read=fetch,upload,sharedModel){
     const sync=()=>hair.pose(actor.palette,weights,source);
     sync();
     if(sharedModel&&!warm)sharedModel.data={motion,groups,strips};
-    return {...actor,detail:hair.detail,pose(frame){actor.pose(frame);sync();},react(p){actor.react(p);sync();}};
+    return {...actor,detail:hair.detail,
+      pose(frame){actor.pose(frame);sync();},
+      react(p){actor.react(p);sync();},
+      destroy(){hair.destroy();actor.destroy();}
+    };
   }catch(error){
+    hair?.destroy();
     actor?.destroy();
     throw error;
   }finally{stop();}

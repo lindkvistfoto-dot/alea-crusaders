@@ -34,7 +34,7 @@ function meshTriangles(node,sample,slot){
   let total=node.geometry?.originalTriangles??(node.geometry?.indices?.length||0)/3;
   if(slot.omittedShadows?.has(node))sample.culledShadowTriangles=(sample.culledShadowTriangles||0)+total;
   if(node===slot.actor.shadowProxy)return 0;
-  if(slot.omitted?.has(node))sample.culledTriangles=(sample.culledTriangles||0)+total;
+  if(slot.omitted?.has(node)||slot.actor.clipped?.has(node))sample.culledTriangles=(sample.culledTriangles||0)+total;
   for(const child of node.children||[])total+=meshTriangles(child,sample,slot);
   return total;
 }
@@ -54,12 +54,12 @@ function softwareDevice(renderer){
 // their skeletons and the presence/absence of a shield are per combatant.
 export function sceneModels(view,signal,profile,renderer,sharedModel){
   let closed=false,revision=0;
-  const guards=new Map(),heroes=new Map();
+  const guards=new Map(),readyGuards=new Map(),heroes=new Map();
   // Only auxiliary models get a lower rig tier. A promoted subject must
   // always acquire its own full rig, including when a load is in flight.
   const secondary=profile.camera2&&profile.astridMax;
   const tiers=secondary?{
-    near:battleProfile({...presets.real3d.pixi,camera2:true}),
+    near:battleProfile({...presets.real3d.pixi,camera2:true,reference158:profile.reference158}),
     far:battleProfile({...presets.base3d.pixi,camera2:true})
   }:null;
   const level=p=>secondary&&p.background&&p.model!=='grave'?(p.distant?'far':'near'):'';
@@ -82,6 +82,13 @@ export function sceneModels(view,signal,profile,renderer,sharedModel){
       return warm;
     }
     const slot={active:true,key,tier};
+    // When the cast rotates, bind another pose to resident shared buffers
+    // this frame. Awaiting a resolved factory would drop a ready extra for
+    // one tick, e.g. when two actors enter the same tier simultaneously.
+    if(model==='guard'&&!profile.reference158&&readyGuards.has(key)){
+      slot.actor=readyGuards.get(key).create();
+      return slot;
+    }
     load(model,slot,width,tier?tiers[tier]:profile).then(actor=>{
       if(closed||signal.aborted||slot.disposed){actor.destroy();return;}
       slot.actor=actor;
@@ -129,6 +136,7 @@ export function sceneModels(view,signal,profile,renderer,sharedModel){
       if(!guards.has(slot.key))guards.set(slot.key,guardFactory(signal,profile));
       const factory=await guards.get(slot.key);
       signal.throwIfAborted();
+      if(!closed)readyGuards.set(slot.key,factory);
       return factory.create();
     }
     if(model==='grave')return (await import('./pixi-grave.js')).createGrave(signal);
@@ -230,6 +238,7 @@ export function sceneModels(view,signal,profile,renderer,sharedModel){
         const pose=p.data||p;
         actor.pose(ground?{...pose,ground}:pose,p.marker={},rect);
       }
+      if(model==='guard')actor.detail(rect,p);
       if(rect.blade&&profile.camera2&&p===items[0])followBlade(rect.cam,p,actor,rect.blade);
       entry.slot.detail?.update(rect,node.position,p);
       if(!profile.camera2){
@@ -240,6 +249,7 @@ export function sceneModels(view,signal,profile,renderer,sharedModel){
       p.contact=hitContact(p,actor);
       actor.pulse?.update(p);
       if(sample){
+        sample.inspectActor?.(actor,p,rect);
         const triangles=meshTriangles(node,sample,entry.slot);
         sample.triangles+=triangles;
         if(p.background&&node.visible){
@@ -258,12 +268,16 @@ export function sceneModels(view,signal,profile,renderer,sharedModel){
     }
     return ready;
   }
+  update.pending158=()=>{
+    for(const {slot} of actors.values())if(slot.detail?.pending158||slot.actor?.pending158)return true;
+    return false;
+  };
   function destroy(){
     if(closed)return;
     closed=true;
     for(const entry of actors.values())remove(entry);
     for(const slot of available.values())dispose(slot);
-    available.clear();
+    available.clear();readyGuards.clear();
     for(const pending of guards.values())pending.then(factory=>factory.destroy(),()=>{});
     guards.clear();heroes.clear();
   }
@@ -398,7 +412,7 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false,
       focus?.(rect,ready);
       seal?.update(rect);
       inlays?.update(rect,ready,surface);
-      light(performance.now(),ready,rect,sample);
+      light(rect.trialTime??performance.now(),ready,rect,sample);
       if(backdrop)backdrop(rect);
       paintEffects(ready,rect);
       timer.begin(sample);
@@ -412,6 +426,7 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false,
     }
     return {canvas,draw,limit,software,adapterLabel,canDraw:gate.canDraw,pairGPU:pairGPU&&!!device,paired:!!borrowedGPU,
       openCamera:ownsModel||pairGPU||diagnostic?openCamera:undefined,
+      pending158:cast.update.pending158,
       warmAstrid:profile.camera2&&profile.astridMax?cast.warmAstrid:undefined,
       warmModel:cast.warm,prime:cast.prime,
       empty:()=>{guard?.reset();gate.detach();cast.update([]);structure?.update({});},destroy,name:device?'WebGPU':'WebGL2'};

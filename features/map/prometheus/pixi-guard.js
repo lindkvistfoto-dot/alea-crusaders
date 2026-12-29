@@ -1,3 +1,4 @@
+import {fieldLevel,fieldRig,jointBoxes,outsideSection} from './guard-field.js';
 import {swordDefences,swordDefence} from './sword-defence.js';
 import {Container3D,Geometry3D,Material3D,Mesh3D,Skeleton} from '@pixi/3d';
 import {unpack} from './magic-data.js';
@@ -257,10 +258,12 @@ export async function guardFactory(signal,profile={}){
     material.state.culling=false;
     return [surface,material];
   }));
+  const adaptive=!profile.reference158&&!!profile.shadows;
   const shared=parts.map(({surface,slot,data})=>({
     geometry:new Geometry3D({...data,colors1:mark?hitMask('guard',data,slot):undefined,interleave:false,quantizeNormals:false}),
-    material:materials.get(surface),slot
+    material:materials.get(surface),slot,boxes:adaptive?jointBoxes(data):null
   }));
+  const field=adaptive?fieldRig(shared,signal):null;
   const live=new Set();
   let disposed=false;
   function create(){
@@ -284,6 +287,22 @@ export async function guardFactory(signal,profile={}){
         mesh.visible=mesh.label==='body'||kit.endsWith('dual')||kit.endsWith(mesh.label);
       }
     }
+    let small=false;
+    const clipped=new Set();
+    function detail(rect,p){
+      if(!field)return;
+      small=fieldLevel(rect,node.position,p,small);
+      if(small)field.prepare();
+      for(let i=0;i<meshes.length;i++){
+        const part=shared[i],mesh=meshes[i];
+        const geometry=small&&part.field||part.geometry;
+        if(mesh.geometry!==geometry)mesh.geometry=geometry;
+        const skip=mesh.visible&&outsideSection(part.boxes,m,node,rect);
+        if(skip===clipped.has(mesh))continue;
+        if(skip){mesh.disablePass('opaque');clipped.add(mesh);}
+        else{mesh.enablePass('opaque');clipped.delete(mesh);}
+      }
+    }
     function destroy(){
       if(!live.delete(destroy))return;
       pulse?.destroy();
@@ -292,13 +311,15 @@ export async function guardFactory(signal,profile={}){
     }
     live.add(destroy);
     pose({});
-    return {node,pose,destroy,pulse,skeleton,triangles,get visibleTriangles(){
+    return {node,pose,destroy,pulse,skeleton,triangles,detail,clipped,
+      get pending158(){return !!field?.pending;},get visibleTriangles(){
       return meshes.reduce((sum,mesh)=>sum+(mesh.visible?mesh.geometry.indices.length/3:0),0);
     }};
   }
   function destroy(){
     if(disposed)return;
     for(const release of live)release();
+    field?.destroy();
     for(const {geometry} of shared)geometry.destroy(true);
     for(const material of materials.values())material.destroy();
     disposed=true;

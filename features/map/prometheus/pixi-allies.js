@@ -6,6 +6,7 @@ import {preparation} from './ma01c.js';
 import {lyraModel} from './lyra-40.js';
 import {evalinModel} from './evalin-42.js';
 import {buildSurfaces} from './ally-surface.js';
+import {filmBoard,filmLevel} from './actor-overview.js';
 
 const linear=Float32Array.from({length:256},(_,i)=>(i/255)**2.2);
 const light={fire:0xff570f,air:0xaddfff,water:0x148aff,earth:0xccb83d};
@@ -192,7 +193,8 @@ export async function createAlly(key,signal,profile={},sharedModel,upload){
   actor.mark=!!profile.camera2;actor.max=max;
   actor.evalin136=revision;
   actor.evalin134=revision||(key==='evalin'&&!!profile.evalin134);
-  let grip,shadowProxy;
+  const filmShadow=revision&&filmBoard(profile);
+  let grip,shadowProxy,shadowLevel='full';
   if(surfaces){
     for(const surface of surfaces){
       const mesh=addSurface(actor,surface);
@@ -203,11 +205,12 @@ export async function createAlly(key,signal,profile={},sharedModel,upload){
     // Keep the 136 MAX body in the colour pass. The original 42 bind
     // mesh is already in RAM and uses this exact skeleton and mirror pose.
     // Cast the spear separately so dropping it still removes its shadow.
-    if(revision&&(tactical||tier==='max'&&profile.board151)&&!profile.camera2&&body>0){
+    if(revision&&(filmShadow||tactical||tier==='max'&&profile.board151)&&!profile.camera2&&body>0){
       shadowProxy=part(actor,rig,0,body);
       shadowProxy.label='shadow/evalin';
       shadowProxy.disablePass('opaque');
-      for(const mesh of bodyMeshes)mesh.castShadow=false;
+      if(filmShadow)shadowProxy.castShadow=false;
+      else for(const mesh of bodyMeshes)mesh.castShadow=false;
     }
   }else{
     part(actor,rig,0,body??num);
@@ -219,7 +222,17 @@ export async function createAlly(key,signal,profile={},sharedModel,upload){
   }
   const hand=palmOrigin&&castingHand(node,rig.info);
   let effect;
-  function pose(frame,marker){
+  function pose(frame,marker,rect){
+    if(filmShadow&&shadowProxy){
+      // Only switch the existing shadow pass at a cut. The spear keeps
+      // its own caster, so releasing it still changes both passes.
+      const next=filmLevel(rect,node.position,shadowLevel);
+      if(next!==shadowLevel){
+        shadowLevel=next;
+        shadowProxy.castShadow=next!=='full';
+        for(const mesh of bodyMeshes)mesh.castShadow=next==='full';
+      }
+    }
     const rows=rig.sample(frame.clip,frame.t,revision?{...frame,evalin134:true,evalin136:true}:frame);
     if(key==='lyra'&&frame.preparation)effect??=preparation(node,rig,profile,signal,actorSkin);
     effect?.update(frame,rows,marker);

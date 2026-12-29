@@ -1,7 +1,7 @@
 // Run only in the geometry worker. Keep the rigged vertex data intact and
 // collapse only edges internal to a small cell. Unconnected parts, UV seams
 // and open boundaries must not be welded across a cell.
-function surface({positions,indices,step}){
+function surface({positions,indices,step,rigidJoints}){
   const n=positions.length/3,cell=new Int32Array(positions.length);
   const boundary=new Int32Array(n),parent=new Uint32Array(n);
   for(let i=0;i<cell.length;i++)cell[i]=Math.round(positions[i]/step);
@@ -17,6 +17,9 @@ function surface({positions,indices,step}){
   }
   function join(a,b){
     if(boundary[a]||boundary[b])return;
+    // Rigid actors must not weld adjacent bones. Keep skull and jaw exact.
+    if(rigidJoints&&(rigidJoints[4*a]!==rigidJoints[4*b]||
+      rigidJoints[4*a]===6||rigidJoints[4*a]===7))return;
     const i=3*a,j=3*b;
     if(cell[i]===cell[j]&&cell[i+1]===cell[j+1]&&cell[i+2]===cell[j+2]){
       parent[root(b)]=root(a);

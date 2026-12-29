@@ -3,6 +3,7 @@
 // plane in each pass so a strand never turns edge-on during an orbit.
 import {Box,Container3D,Geometry3D,Material3D,Matrix4,Mesh3D,Quaternion,Vector3} from '@pixi/3d';
 import {Buffer as PixiBuffer,BufferUsage} from 'pixi.js';
+import {hairLevel} from './max-hair-curves.js';
 import {finish} from './pixi-surfaces.js';
 import {checked,decodeStrip,decodeMaxPart} from './max-decode.js';
 
@@ -119,12 +120,22 @@ export function overviewIndices(lengths,Type){
   return indices;
 }
 
-export function maxHair(node,mobile=false,board=false){
+export function maxHair(node,mobile=false,board=false,lens=false){
   const root=node.addChild(new Container3D()),matrix=new Matrix4(),rotation=new Quaternion();
   const deform=[],motions=[],layouts=new Map();
   const variants=new Map();
-  let pending,compact=false;
+  const curves=new Map();
+  let pending,compact=false,quality='full';
   function detail(rect){
+    if(curves.size){
+      const next=hairLevel(rect,node.position,quality);
+      if(next===quality)return;
+      quality=next;
+      // The same mesh casts its original light-facing ribbon shadow.
+      // Switch existing geometry without rebuilding any vertex data.
+      for(const [mesh,levels] of curves)mesh.geometry=levels[next]??levels.full;
+      return;
+    }
     if(!variants.size)return;
     const c=rect.cam;
     const next=!!c?.ortho&&c.mode==='map'&&c.k*rect.h/c.ch<=(compact?112:96);
@@ -159,7 +170,7 @@ export function maxHair(node,mobile=false,board=false){
     });
     indices.owners++;
     if(board&&!kind&&!tracks.length)geometry.overviewLengths=lengths;
-    if(!board&&mobile&&!kind&&!tracks.length&&!variants.has(indices)){
+    if(!lens&&!board&&mobile&&!kind&&!tracks.length&&!variants.has(indices)){
       const full=indices.data,overview=overviewIndices(lengths,full.constructor);
       if(overview.length<full.length)variants.set(indices,{full,overview});
     }
@@ -170,6 +181,15 @@ export function maxHair(node,mobile=false,board=false){
     material.state.culling=false;
     if(sway)motions.push(displacement(material,sway));
     const mesh=root.addChild(new Mesh3D({geometry,material,castShadow:!board,receiveShadow:true}));
+    if(lens&&!board&&!kind&&!tracks.length&&strip.curveLevels){
+      const levels={full:geometry};
+      curves.set(mesh,levels);
+      for(const name of ['portrait','wide']){
+        const data=strip.curveLevels[name];
+        if(data)levels[name]=new Geometry3D({attributes:geometry.attributes,indices:data,
+          bounds3D,dynamic:true,extraBits:geometry.extraBits});
+      }
+    }
     if(tracks.length)deform.push({mesh,tracks});
     return mesh;
   }
@@ -184,5 +204,22 @@ export function maxHair(node,mobile=false,board=false){
     }
   }
   const add=bytes=>append(decodeMaxPart(bytes,true,new Set(layouts.keys())));
-  return {append,add,pose,detail};
+  async function warm(mesh,upload){
+    const levels=curves.get(mesh);
+    if(!levels)return;
+    for(const geometry of [levels.portrait,levels.wide])if(geometry)await upload({geometry});
+  }
+  function destroy(){
+    for(const [mesh,{full,portrait,wide}] of curves){
+      mesh.geometry=full;
+      for(const geometry of [portrait,wide]){
+        if(!geometry)continue;
+        const buffer=geometry.indexBuffer;
+        geometry.destroy(false);
+        buffer.destroy();
+      }
+    }
+    curves.clear();
+  }
+  return {append,add,pose,detail,warm,destroy};
 }
