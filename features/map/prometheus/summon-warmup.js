@@ -42,13 +42,16 @@ export function fireForecast(view,renderer,signal){
   }
   // The attachment starts with the two MA01C meshes. The spirit is
   // attached asynchronously, so give it a separate pass even on slow I/O.
-  function advance(mage,element){
+  function advance(mage,element,casterSlot){
     if(closed||signal.aborted||globalThis.document?.hidden)return;
     const prep=mage?.prepareFire?.();
     if(step(element?.node))return true;
     if(prep&&(step(prep.root.children[0])||step(prep.root.children[1])))return true;
     if(prep&&step(prep.figure))return true;
     if(prep&&!prep.figure)return true;
+    // The slot leaves the spare pool when promoted, disposed or failed.
+    // The next idle tick will then stop working on it.
+    if(casterSlot&&(!casterSlot.actor||step(casterSlot.actor.node)))return true;
     return false;
   }
   function schedule(getActors,mark,done){

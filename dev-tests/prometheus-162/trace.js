@@ -6,10 +6,10 @@ export function phase(t){
 
 // Keep clocks distinct. Queue callbacks can run late on the main thread.
 // A GPU timestamp covers Pixi only. Unsupported probes remain null.
-export function describe(r,prev,events){
+export function describe(r,prev,events,label=phase){
   const to=end(r),from=prev?end(prev):r.start;
   const overlap=events.filter(e=>e.startTime<to&&e.startTime+e.duration>from);
-  return {at:r.t,phase:phase(r.t),gap:prev?to-from:null,latency:to-r.start,
+  return {at:r.t,phase:label(r.t),gap:prev?to-from:null,latency:to-r.start,
     maxPulseGap:r.pulseGap??null,mainReturn:r.returned==null?null:r.returned-r.end.at(-1),
     startGap:prev?r.start-prev.start:null,rafLag:r.start-r.tick,pose:r.begin[0]-r.start,
     heapDeltaMiB:prev?.heap!=null&&r.heap!=null?(r.heap-prev.heap)/1048576:null,
@@ -22,7 +22,7 @@ export function describe(r,prev,events){
       blocking:e.blockingDuration??null,scriptMax:e.scripts?.reduce((m,s)=>Math.max(m,s.duration),0)??null}))};
 }
 
-export function recorder(probe){
+export function recorder(probe,label=phase){
   const events=[],observers=[],types=[];
   let blocked=[0,0],lastTick,pulseGap,channel,seq=0;
   // A queued task independent of the two GPU callbacks. Fast delivery
@@ -75,14 +75,14 @@ export function recorder(probe){
         const r=records[i],prev=records[i-1],latency=end(r)-r.start;
         const gap=prev?end(r)-end(prev):0;
         const score=Math.max(gap,latency,...r.answers.map((v,k)=>prev?v-prev.answers[k]:0));
-        const key=phase(r.t);
+        const key=label(r.t);
         peaks[key]=Math.max(peaks[key]??0,score);
         for(let j=0;j<counts.length;j++)counts[j]+=r.blocked[j];
         worst.push({i,score});
       }
       worst.sort((a,b)=>b.score-a.score);
       summary.trace={types:[...types],heap:records[0].heap!=null,blocked:counts,peaks,
-        slowest:worst.slice(0,8).map(({i})=>describe(records[i],records[i-1],events))};
+        slowest:worst.slice(0,8).map(({i})=>describe(records[i],records[i-1],events,label))};
       summary.goal=summary.goal==null?null:summary.goal&&summary.reserve>=5;
     },
     close(){

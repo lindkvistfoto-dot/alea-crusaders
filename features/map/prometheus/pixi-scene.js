@@ -116,12 +116,13 @@ export function sceneModels(view,signal,profile,renderer,sharedModel){
   }
   // Fill the existing spare slot while another combatant has the camera.
   // The rig stays detached until a visible pose is actually submitted.
-  function warm(model,width,mapScale){
-    if(closed||signal.aborted||available.has(model))return;
-    for(const entry of actors.values())if(entry.slot.key===model)return;
-    const slot=acquire(model,width);
+  function warm(model,width,mapScale,tier=''){
+    const key=pool(model,tier);
+    if(closed||signal.aborted||available.has(key))return;
+    for(const entry of actors.values())if(entry.slot.key===key)return;
+    const slot=acquire(model,width,tier);
     if(mapScale>0&&mobileBoard(profile))slot.mapScale=mapScale;
-    available.set(model,slot);
+    available.set(key,slot);
   }
   // Spare rigs have no actor ID or pose. Start at most one per quiet interval.
   const primed=new Set();
@@ -154,7 +155,7 @@ export function sceneModels(view,signal,profile,renderer,sharedModel){
     slot.passes=null;
   }
   const forecast=fireForecast(view,renderer,signal);
-  let fireReady=false;
+  let fireReady=false,casting=false,stageCaster=false;
   function forecastActors(){
     if(closed||signal.aborted)return;
     let mage=available.get('lyra'),element=available.get('fire');
@@ -163,7 +164,14 @@ export function sceneModels(view,signal,profile,renderer,sharedModel){
       if(entry.model==='fire'&&!entry.slot.tier)element=entry.slot;
     }
     if(!element){warm('fire');element=available.get('fire');}
-    return [mage?.actor,element?.actor];
+    // When the lens cuts to the spirit, the caster can reappear behind
+    // it at the near tier. Prepare that slot once, during the visible
+    // spell. Never attach it or reuse the principal's pose for an extra.
+    if(stageCaster){
+      stageCaster=false;
+      warm('lyra',undefined,undefined,'near');
+    }
+    return [mage?.actor,element?.actor,casting?available.get('lyra/near'):undefined];
   }
   function warmFire(mark,immediate=false,tiles){
     if(closed||signal.aborted)return;
@@ -191,7 +199,7 @@ export function sceneModels(view,signal,profile,renderer,sharedModel){
       return createAstrid86(bytes,profile);
     }
     if(model==='guard'){
-      if(!guards.has(slot.key))guards.set(slot.key,guardFactory(signal,profile,guardLifetime?.signal));
+      if(!guards.has(slot.key))guards.set(slot.key,guardFactory(signal,profile,guardLifetime?.signal,sharedModel));
       const factory=await guards.get(slot.key);
       signal.throwIfAborted();
       if(!closed)readyGuards.set(slot.key,factory);
@@ -237,7 +245,7 @@ export function sceneModels(view,signal,profile,renderer,sharedModel){
     }
     for(const entry of actors.values())if(entry.seen!==revision)remove(entry);
     const ready=[];
-    let loadingExtra=false;
+    let loadingExtra=false,summoning=false;
     for(const p of items){
       if(p.background&&ready.length<rect.principals)break;
       const {id,model}=p;
@@ -280,6 +288,7 @@ export function sceneModels(view,signal,profile,renderer,sharedModel){
         }
       }
       node.visible=(!rect.cam?.face||rect.cam.focus===id)&&!(p.target&&p.kind==='down'&&p.t>=IMPACT);
+      if(secondary&&model==='lyra'&&!p.background&&node.visible&&p.data?.preparation?.kind==='spirit')summoning=true;
       const ground=groundPose(surface,p,rect.r);
       // Copy the scalar for screen-space effects only. A lens must never
       // inherit another lens's sampler or add an offset to ICARUS.
@@ -318,6 +327,10 @@ export function sceneModels(view,signal,profile,renderer,sharedModel){
         if(node.visible)sample.drawn++;
       }
       ready.push(p);
+    }
+    if(summoning!==casting){
+      casting=stageCaster=summoning;
+      if(casting)fireReady=false;
     }
     // Never hold a spare MAX if another copy is still visible.
     if(profile.astridMax&&available.has('astrid')&&items.some(p=>p.model==='astrid'&&!p.background)){

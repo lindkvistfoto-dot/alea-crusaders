@@ -3,6 +3,7 @@ import {swordDefences,swordDefence} from './sword-defence.js';
 import {Container3D,Geometry3D,Material3D,Mesh3D,Skeleton} from '@pixi/3d';
 import {JOINTS,STRIDE,surfaces} from './guard-decode.js';
 import {guardData} from './guard-load.js';
+import {guardFinish} from './guard-max-finish.js';
 import {swordForm,readyForm,swordForms} from './sword-forms.js';
 import {skeletonSwordRig} from './sword-body.js';
 import {rigid} from './pixi-motion.js';
@@ -164,12 +165,13 @@ function poseGuard(m,motion,{t=0,kind='miss',kit='right-dual',life,incoming,defe
   }
 }
 
-export async function guardFactory(signal,profile={},scene){
+export async function guardFactory(signal,profile={},scene,sharedModel){
   signal?.throwIfAborted();
   scene?.throwIfAborted();
   const enhanced=profile.fps!==30;
   const offload=profile.reference159||profile.reference158?undefined:scene;
-  const {motion,parts,triangles}=await guardData(signal,enhanced,offload);
+  const max=enhanced&&profile.guardMax===true;
+  const {motion,parts,triangles}=await guardData(signal,enhanced,offload,sharedModel,max);
   signal?.throwIfAborted();
   scene?.throwIfAborted();
   const mark=enhanced&&!!profile.shadows;
@@ -177,6 +179,7 @@ export async function guardFactory(signal,profile={},scene){
     const {roughness,metallic}=surface;
     const options={roughness,metallic,vertexColors:true,doubleSided:true};
     if(enhanced)options.extraBits=[finish('bones',surface,!!profile.shadows)];
+    if(max)options.extraBits.push(guardFinish[surface.name]);
     if(mark)options.extraBits.push(profile.camera2?cameraHitBit:hitBit);
     const material=new Material3D(options);
     material.state.culling=false;

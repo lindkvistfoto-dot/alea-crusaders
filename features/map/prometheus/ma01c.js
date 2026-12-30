@@ -24,7 +24,7 @@ export function preparation(node,rig,profile,signal,actorSkin){
   async function load(){
     const {createElement}=await import('./pixi-fire.js');
     if(disposed||signal?.aborted)return;
-    const model=await createElement(actorSkin,signal,{fireMax:true},true);
+    const model=await createElement(actorSkin,signal,{fireMax:true,elementMax:profile.elementMax},true);
     if(disposed||signal?.aborted)return model.destroy();
     model.node.visible=false;
     model.node.label='MA01C/eldsalamander';

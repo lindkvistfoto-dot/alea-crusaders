@@ -87,7 +87,11 @@ it('retains the full MAX model across pending and completed room handoffs in the
       const sample={drawn:0,triangles:0};
       cast.update(items(ms),rect,sample);
       expect(sample.drawn).toBe(8);
-      const base=10957810-160759+lyra.total-201417+evalin.total+42336;
+      // This trial uses full-detail MAX, including four guards, the solid
+      // mantle and all 126 wisps in the close-up topology.
+      const guards=4*(172850-172020);
+      const fire=6144+126*17*8*2;
+      const base=10957810-160759+lyra.total-201417+evalin.total+guards+fire;
       expect([base,base+300]).toContain(sample.triangles);
     }
     const before=[...root.children];
