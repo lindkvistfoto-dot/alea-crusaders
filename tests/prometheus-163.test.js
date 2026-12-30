@@ -1,6 +1,8 @@
 import {readFileSync} from 'node:fs';
 import {afterEach,expect,it,vi} from 'vitest';
 import {presets,boardProfile} from '../features/map/prometheus/quality.js';
+import {Container3D} from '@pixi/3d';
+import {battleModels} from '../features/map/prometheus/pixi-scene.js';
 import {guardFactory} from '../features/map/prometheus/pixi-guard.js';
 import {sequence163,profiles163,phase163,portrait163} from '../dev-tests/prometheus-163/sequence.js';
 import {track163,verdict} from '../dev-tests/prometheus-163/measure.js';
@@ -125,3 +127,31 @@ it('separates timings, identifies stalls during the attack and never labels mobi
   expect(row.goal).toBe(false);
   trace.close();
 });
+
+it('has the near Lyra available on the very first frame of the cut to the spirit',async()=>{
+  const read=url=>readFileSync(typeof url==='string'?new URL('..'+url,import.meta.url):url);
+  vi.stubGlobal('fetch',vi.fn(url=>new Response(read(url))));
+  const root=new Container3D(),ctrl=new AbortController();
+  const {pose,profiles}=sequence163({scene:'max',variant:'163'});
+  const lens=battleModels({root},ctrl.signal,profiles[1],undefined,{});
+  function draw(t){
+    const {items,rect}=pose(t)[1];
+    return lens.update(items,rect);
+  }
+  const wait={timeout:45000,interval:10};
+  try{
+    await vi.waitUntil(()=>draw(3510).length===3,wait);
+    const before=[...root.children];
+    await vi.waitUntil(()=>!lens.warmFire(null,true),wait);
+    expect(root.children).toHaveLength(3);
+    expect(before.every((node,i)=>root.children[i]===node)).toBe(true);
+    const requests=fetch.mock.calls.length;
+    expect(draw(5500).map(p=>p.model)).toEqual(['fire','guard','lyra']);
+    expect(root.children.includes(before[0])).toBe(false);
+    expect(draw(8500)).toHaveLength(3);
+    expect(draw(3510)).toHaveLength(3);
+    expect(root.children.includes(before[0])).toBe(true);
+    expect(fetch).toHaveBeenCalledTimes(requests);
+  }finally{ctrl.abort();lens.destroy();}
+  expect(root.children).toHaveLength(0);
+},100000);

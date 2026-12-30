@@ -31,6 +31,14 @@ Talen gäller trianglar före eventuella urval för avstånd, utrustning och syn
 För vakten minskade de statiska buffertarna för geometri och träffmasker från
 8 531 248 till 6 421 336 byte. Övriga resurser och processens totala minne ingår inte i dessa tal.
 
+## Kameraklippet vid 5,5 sekunder
+
+När elementaren tar över bilden behöver Kamera 2 Lyra på nära håll i bakgrunden.
+MAX-porträttet och den enklare bakgrundsmodellen har egna poser. Kameran börjar
+förbereda den senare under den synliga framkallningen och lägger till den i scenen
+först när siktkontrollen släpper igenom henne. Testet kontrollerar att första
+bilden efter klippet har med alla tre figurer utan en ny hämtning.
+
 ## Så läser du mätningen
 
 Referens 162 använder de äldre modellerna i samma renderare som 163.
