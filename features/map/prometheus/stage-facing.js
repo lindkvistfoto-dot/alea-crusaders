@@ -1,3 +1,4 @@
+import {impactOf} from './strike-reaction.js';
 import {present,sessionKey} from './magic-events.js';
 import {failedParryItem,matchesParry} from './events.js';
 import {routePose} from './combat-route.js';
@@ -56,6 +57,7 @@ function guardResponse(attacker,guard,s,now){
   else if(r.success){
     if(equipped){guard.attemptedParry=true;guard.parryItem=item;}
     if(r.damage.net_damage===0)guard.defense='armor';
+    guard.impact=impactOf(row);
     guard.hitZone=r.hit_location?.key;
   }
   guard.kind=parry?'parry':r.success?'hit':'miss';

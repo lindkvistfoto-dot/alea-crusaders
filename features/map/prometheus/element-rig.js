@@ -37,7 +37,7 @@ export function sharedRig(spec,V,F,gpuOnly=false){
     const shield=attempt?arc(t,0,.45,.54,.82):
       id===0&&params.brace>0?.47*params.brace:g(4,.25,.814,1.64,2.773);
     const brace=g(4,.756,.947,1.043,1.56);
-    const impact=params.armoredHit?.43:1;
+    const impact=params.breach?0:params.armoredHit?.43:1;
     const hit=impact*g(5,.472,.714,.778,1.771),pain=impact*g(5,.468,.559,.731,1.29),guard=g(5,.781,1.105,1.285,2.294);
     const arrival=g(6,.42,1.67,1.819,2.93),fall=g(7,.138,.793,.895,2.72);
     const presence=id===6?S(t,.053,2.28):id===7?1-S(t,.756,2.896):1;

@@ -250,5 +250,5 @@ export async function createAlly(key,signal,profile={},sharedModel,upload){
     hand?.(rows,frame.preparation?{angle:frame.angle}:frame,marker);
   }
   pose({clip:key==='lyra'?'idle':0,t:0,armed:false});
-  return {node,pose,get spearVisible(){return !!spear[0]?.visible;},prepareFire:key==='lyra'?prepareFire:undefined,shadowProxy,destroy(){effect?.destroy();destroy();},pulse:actor.mark&&bodyMeshes.length?hitPulse(bodyMeshes,false,true):null};
+  return {node,pose,skeleton:actor.skeleton,get spearVisible(){return !!spear[0]?.visible;},prepareFire:key==='lyra'?prepareFire:undefined,shadowProxy,destroy(){effect?.destroy();destroy();},pulse:actor.mark&&bodyMeshes.length?hitPulse(bodyMeshes,false,true):null};
 }

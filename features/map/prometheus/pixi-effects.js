@@ -1,3 +1,4 @@
+import {burst} from './fire-impact.js';
 import {mobileBoard} from './quality.js';
 import {tileSource} from './tile-source.js';
 import {Container,Sprite,Texture} from 'pixi.js';
@@ -129,6 +130,9 @@ export function stageEffects(stage,view,profile={},renderer){
     return {put,finish};
   }
   const floor=pool(shade,[1,.75,.32,.08,0],'normal');
+  const fragments=new Container();
+  stage.addChild(fragments);
+  const chips=pool(fragments,[1,.75,.32,.08,0],'normal');
   const flash=pool(sparks,[1,.56,.15,.035,0],'add');
   if(renderer?.gpu?.device){
     for(const texture of [gradients.normal,gradients.add]){
@@ -194,7 +198,19 @@ export function stageEffects(stage,view,profile={},renderer){
           if(i%3===0)flash.put(sx,sy,.11*unit*k,.11*unit*k,color,.34*power);
         }
       }
+      if(p.impact&&p.target&&!p.background&&p.model==='fire'){
+        burst(p,screen,size,flash);
+        continue;
+      }
       const t=p.t-p.beat;
+      if(p.model==='guard'&&p.contact&&p.target&&!p.background&&p.impact?.power>.2&&t>=0&&t<.41){
+        const {x,y,z}=p.contact;
+        for(let i=0;i<7;i++){
+          const a=i*2.4,r=t*p.impact.power;
+          const [sx,sy]=screen(x+r*Math.sin(a),y+t*(.9+.7*Math.sin(3*a)-3.4*t),z+r*Math.cos(a));
+          chips.put(sx,sy,.074*unit,.029*unit,i%2?0x997857:0xffedc4,1-(t/.41)**2,a+t*18);
+        }
+      }
       if(!p.target||p.background||p.kind==='miss'||!(t>=0&&t<.41))continue;
       const contact=p.contact;
       const [u,v]=contact?screen(contact.x,contact.y,contact.z):
@@ -241,7 +257,7 @@ export function stageEffects(stage,view,profile={},renderer){
       }
     }
     if(caption)caption(rect);
-    floor.finish();glow?.finish();flash.finish();
+    chips.finish();floor.finish();glow?.finish();flash.finish();
   }
   return paint;
 }

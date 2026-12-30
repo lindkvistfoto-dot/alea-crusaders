@@ -52,6 +52,13 @@ export function secondLens(){
       horizon-=.095*fall;
       const width=distance+Math.max(1.7,top*.75);
       span=Math.max(top*(1.46-.14*push),width*ch/cw);
+      // Open the frame for the plume, returning to the same framing
+      // before a defeated companion hands off to the token.
+      if(target?.model==='fire'&&target.impact&&!reduced&&!inspect&&t>=0){
+        const end=target.impact.lethal?.48:.86;
+        const flare=smooth(t/.17)*smooth((end-t)/(end-.19));
+        span*=1+.105*target.impact.power*flare;
+      }
       wide=1;
     }else{
       const moving=a.travel||a.cue?.travel||a.data?.walk||a.moving&&a.visual?.dataset?.icarus!=='air';
