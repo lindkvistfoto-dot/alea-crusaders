@@ -174,8 +174,9 @@ export async function createElement(actorSkin,signal,{fireMax=false,elementMax=f
   const meshes=wisps?[form,plume,wisps]:[form,plume];
   if(conjuring)for(const mesh of meshes)mesh.castShadow=false;
   const lamp=actor.node.addChild(new PointLight({color:0xff7c28,range:1.55,radius:.35}));
-  function pose({clip,t,time=t},marker){
-    const p=rig.pose(clip,t),style=fireConfig(p,time);
+  function pose(frame,marker){
+    const {clip,t,time=t}=frame;
+    const p=rig.pose(clip,t,frame),style=fireConfig(p,time);
     // Board movement already follows the token. Cancel the rig's glide.
     const glide=p.world[0][0];
     actor.update(rig.paletteAt(p),true,1,glide);

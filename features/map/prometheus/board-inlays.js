@@ -155,7 +155,8 @@ export function boardInlays(view){
         if(!id||!visual.isConnected||!visual.querySelector('image[data-arcane-coin]')||!visible({id,visual,x:+visual.dataset.x,y:+visual.dataset.y}))continue;
         const x=+visual.dataset.x,y=+visual.dataset.y;
         if(!Number.isFinite(x+y))continue;
-        const victim=ready.find(p=>p.id===id&&p.kind==='down'&&p.target);
+        const victim=ready.find(p=>p.id===id&&(p.fallingCompanion||p.kind==='down'&&p.target));
+        if(victim?.fallingCompanion)continue;
         const pose=coinPose(victim?victim.t:END);
         board.markers.add(visual);
         if(!pose)continue;

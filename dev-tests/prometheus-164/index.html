@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="sv">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>164 · Pareringar i båda kamerorna</title>
+  <link rel="stylesheet" href="../prometheus-163/style.css">
+</head>
+<body>
+<main>
+  <header><span>PROMETHEUS &nbsp; / &nbsp; 164</span><span>BYSTRID &nbsp; · &nbsp; MAX</span></header>
+  <h1>Pareringar i båda kamerorna</h1>
+  <p>Astrid, skelettvakten, Lyra, Evalin och eldelementaren försvarar sig i tur och ordning. Varje figur parerar första hugget och blir träffad av det andra.</p>
+  <form class="bar">
+    <label>Vy<select id="scene">
+      <option value="max">MAX · båda kamerorna</option>
+      <option value="mobile">Mobil · en kamera</option>
+      <option value="small">Funktionsprov · två små vyer</option>
+    </select></label>
+    <label>Start<select id="prep">
+      <option value="warm">Förbered alla par</option>
+      <option value="first">Förbered första paret</option>
+    </select></label>
+    <label>Omgångar<select id="rounds"><option>1</option><option>2</option><option>5</option></select></label>
+    <button id="start" type="submit">Mät med WebGPU</button>
+    <button id="stop" type="button" hidden>Avbryt</button>
+  </form>
+  <p id="status" role="status">Håll fliken synlig under mätningen.</p>
+  <div id="views"></div>
+  <div id="rows"></div>
+  <div id="report" hidden><button id="copy">Kopiera resultat</button><details><summary>Alla mätvärden</summary><pre></pre></details></div>
+  <details><summary>Vad krävs för 60/60?</summary>
+    <p>MAX mäter 1 800 bildpar över 30 sekunders speltid. Kartan är 1 888 × 1 888 px och närbilden 883 × 660 px. Båda kamerorna ska ha rätt försvarspose före, vid och efter samtliga tio kontakter.</p>
+    <p>Vi kräver minst 59,5 bilder/s per kamera och tillsammans, inga omförsök och inga intervall eller svar över 50 ms. Svarstidens P95 ska vara högst 11 ms. Marginalen är 16,67 ms minus den svarstiden. GPU-tid mäts med stickprov där det stöds.</p>
+    <p>Provet väntar in båda grafikköerna och kontrollerar figurernas poser vid inlämning. Vi mäter köernas svar, inte skärmens slutbild. Provet körs utanför kampanjen utan nätverkssynk och spelgränssnitt.</p>
+    <p>Mobilen mäts separat i 1 014 × 1 014 px. Små vyer och mjukvarurendering ger enbart funktionsprov. Då visar resultatet om poserna kom med.</p>
+  </details>
+  <footer><a href="../prometheus-163/">163 · Ben och eld</a></footer>
+</main>
+<script type="module" src="./app.js"></script>
+</body></html>

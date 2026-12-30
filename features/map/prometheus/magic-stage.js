@@ -1,6 +1,7 @@
 import {eldSpell} from '../../combat/eld-path.js';
 import {bodyAttack,atContact} from './impact-clock.js';
 import {guardTarget} from './guard-take.js';
+import {failedParryItem,matchesParry} from './events.js';
 import {bearing,present,magicObserver,sessionKey,modelOf,element,firePreparation,mageFrame,flameFrame,castingDetail} from './magic-events.js';
 import {evalinFrame,evalinObserver,evalinSpan,travelPose} from './evalin-events.js';
 import {fireGrade} from '../salamander.js';
@@ -20,7 +21,10 @@ function validCue(s,cue){
   if(!cue?.rowId)return true;
   return s.fight.active_actor_id===cue.source&&s.fight.round_number===cue.round&&
     s.actions.some(r=>r.id===cue.rowId&&r.player_visible===true&&r.combatant_id===cue.source&&
-      (!cue.resolution||cue.resolution===r.result?.resolution_id))&&
+      (!cue.resolution||cue.resolution===r.result?.resolution_id)&&
+      (!cue.defending||r.action_type==='attack'&&r.status==='resolved'&&r.combat_id===s.fight.id&&
+        r.round_number===cue.round&&r.target_combatant_id===cue.target&&r.result.hit_resolved===true&&
+        r.result.awaiting_parry===false&&r.result.parry_decision===cue.decision&&matchesParry(r,s.actions)))&&
     [cue.source,cue.target].every(id=>!id||s.actors.some(c=>c.id===id&&c.visible_to_players===true&&
       !c.state?.in_reserve&&['active','dead'].includes(c.status)));
 }
@@ -68,6 +72,10 @@ function expire(p,s,now){
 function poseAt(p,now){
   const pose=p.model==='evalin'?evalinFrame(now,p.phase,p.cue,p.kit):
     p.model==='fire'?flameFrame(now,p.phase,p.cue):mageFrame(now,p.phase,p.cast,p.cue);
+  if(p.cue?.defending){
+    pose.attemptedParry=p.cue.attemptedParry;
+    pose.armoredHit=p.cue.armoredHit;
+  }
   if(p.model==='fire'&&p.cue?.travel){
     const leg=travelPose(p.cue,now);pose.angle=leg.angle;pose.t=leg.progress*4;
   }
@@ -339,9 +347,18 @@ export function magicStage({view,mode,clock,meter,onLevel,onFallback,duel,worker
       }
       const attacking=event?.row.action_type==='attack'&&event.row.combatant_id===c.id;
       if(event?.actor.id===c.id&&event.id!==p.spellId&&(!attacking||!clock||clock.allows(event.row))){
-        const duration=model==='evalin'?(typeof event.clip==='number'?1560:970):
-          model==='fire'?(event.clip===5?1240:1480):2350;
-        p.cue={...reference(s,event.row),clip:event.clip,angle:event.angle,success:event.success,
+        // A fallback defender must not play an independent block after
+        // the shared strike has lost its public reaction. The observers'
+        // legacy light-reaction codes also include armour taking a blow.
+        const defending=event.row.action_type==='attack'&&event.row.target_combatant_id===c.id;
+        const r=event.row.result;
+        const armoredHit=defending&&r.damage?.net_damage===0;
+        const clip=armoredHit?(model==='evalin'?'hit':5):event.clip;
+        const duration=model==='evalin'?(typeof clip==='number'?1560:970):
+          model==='fire'?(clip===5?1240:1480):2350;
+        p.cue={...reference(s,event.row),clip,angle:event.angle,success:event.success,
+          defending,armoredHit,decision:r.parry_decision,
+          attemptedParry:defending&&r.attack_mode==='melee'&&!!failedParryItem(r),
           contact:attacking?clock?.begin(s,event.row):null,
           prepared:p.previous?.id===event.id&&now-p.previous.start>1500,start:now,end:now+duration};
         p.due=0;

@@ -1,4 +1,5 @@
 import {present,sessionKey} from './magic-events.js';
+import {failedParryItem,matchesParry} from './events.js';
 import {routePose} from './combat-route.js';
 
 const facing=(a,b)=>Math.atan2(b.x-a.x,b.y-a.y);
@@ -26,27 +27,37 @@ function guardResponse(attacker,guard,s,now){
     a.combatant_id===attacker.id&&a.target_combatant_id===guard.id&&
     a.player_visible===true&&a.status==='resolved'&&a.result?.resolution_id===cue.resolution);
   const r=row?.result;
-  if(!r||!r.hit_resolved||r.awaiting_parry!==false||r.attack_mode!=='melee'||
-     typeof r.success!=='boolean'||r.outcome==='fumble'||r.damage?.defeated)return;
+  if(!r||r.hit_resolved!==true||r.awaiting_parry!==false||r.attack_mode!=='melee'||
+     typeof r.success!=='boolean'||r.outcome==='fumble'||!matchesParry(row,s.actions))return;
   const contact=cue.clip!==42&&guardContact(attacker);
   if(!(contact>0))return;
   const parry=r.success&&r.parry_decision==='parried'&&r.parry?.success===true;
+  const item=parry?r.parry.item_kind:failedParryItem(r);
+  const equipped=(item==='shield'||item==='weapon')&&
+    (guard.kit?.endsWith('dual')||guard.kit?.endsWith(item));
+  if(r.damage?.defeated||guard.kind==='down'){
+    // A companion's fatal blow already drives the solo fall clock.
+    // Decorate that pose only, never restart it or replace its hit zone.
+    if(!parry&&equipped&&guard.target&&guard.kind==='down'&&
+       r.damage?.defeated===true&&r.damage.kp_after===0&&r.damage.net_damage>0){
+      guard.attemptedParry=true;guard.parryItem=item;
+    }
+    return;
+  }
   if(parry){
-    const type=r.parry.item_kind;
-    if(!['weapon','shield'].includes(type)||!guard.kit.endsWith('dual')&&!guard.kit.endsWith(type))return;
-    if(r.parry_action_id&&!s.actions.some(a=>a.id===r.parry_action_id&&a.combat_id===row.combat_id&&
-      a.round_number===row.round_number&&a.combatant_id===guard.id&&a.target_combatant_id===attacker.id&&
-      a.player_visible===true&&a.action_type==='parry'&&a.status==='resolved'&&
-      a.result?.reaction_to_action_id===row.id&&a.result.success===true&&a.result.item_kind===type))return;
-    guard.defense=type;
+    if(r.damage||!equipped)return;
   }else if(r.success){
     if(r.parry_decision==='parried'||r.parry?.success||!(r.damage?.net_damage>=0))return;
-    if(r.damage.net_damage===0)guard.defense='armor';
-    guard.hitZone=r.hit_location?.key;
   }else if(r.damage||r.parry||r.outcome!=='fail')return;
   const elapsed=now-cue.start,beat=parry?1.30:1.343;
   const recovery=Math.min(1450,cue.end-cue.start)-contact;
   if(recovery<=0||elapsed>contact+recovery)return;
+  if(parry)guard.defense=item;
+  else if(r.success){
+    if(equipped){guard.attemptedParry=true;guard.parryItem=item;}
+    if(r.damage.net_damage===0)guard.defense='armor';
+    guard.hitZone=r.hit_location?.key;
+  }
   guard.kind=parry?'parry':r.success?'hit':'miss';
   guard.beat=beat;
   guard.t=elapsed<contact?beat*elapsed/contact:beat+(3.14-beat)*(elapsed-contact)/recovery;
@@ -92,6 +103,9 @@ export function stageFacing(){
     if(!opponents(a,b))b=live.get(s.focus);
     if(!opponents(a,b)||s.planning)a=b=null;
     for(const p of items){
+      if(duel?.solo&&p.id===duel.victim&&active&&active.id===duel.source){
+        guardResponse(active,p,s,now);
+      }
       if(duel?.solo&&p.id===duel.source){
         p.partnerId=duel.victim;
         p.angle=duel.bearing+Math.PI;

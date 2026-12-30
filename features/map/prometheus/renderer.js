@@ -65,7 +65,7 @@ export function rig(bytes,ceiling=SIZE){
  draw.attachSkin=fn=>{skin=fn;};
  draw.backend='CPU';
  return draw;
- function draw(k,raw,angle,kit='right-shield',width=ceiling,pass='both',motion=true,life=null,incoming=false,defense=null,grave=null){
+ function draw(k,raw,angle,kit='right-shield',width=ceiling,pass='both',motion=true,life=null,incoming=false,defense=null,grave=null,attempt){
    span=grave?GRAVE_SPAN:5;
    const solo=grave?.distance===0,kind=k;
    if(solo)k='miss';
@@ -99,7 +99,7 @@ export function rig(bytes,ceiling=SIZE){
        mat[j+1]=y*co+z*si;mat[j+2]=-y*si+z*co;
      }
    }
-   if(!armed&&block){
+   if(!armed&&block&&!attempt){
      // Turn the full chain around the shoulder, then pivot the disc about
      // the hand. Both segment lengths and the palm offset stay fixed.
      const reach=ease((t-.85)/.43)*(1-ease((t-1.355)/(k==='down' ? .12 : .49)));
@@ -132,7 +132,8 @@ export function rig(bytes,ceiling=SIZE){
      if(!incoming&&motion)duelRig.animate(mat,raw,contact);
    }
    if(!grave&&!incoming&&k==='parry'&&defense)duelRig.guardParry(mat,raw,defense,dual,side,guardSide);
-   const [x,y]=incoming?duelRig.guardAttack(mat,raw,k,defense,dual,side,guardSide):
+   if(!grave&&!incoming&&attempt)duelRig.guardParry(mat,raw,attempt,dual,side,guardSide,contact);
+   const [x,y]=incoming?duelRig.guardAttack(mat,raw,k,defense,dual,side,guardSide,attempt):
      block?[side*.346,.524]:[side*.126,.529];
    let shift=0,spirit;
    if(grave){

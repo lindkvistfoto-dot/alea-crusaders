@@ -140,6 +140,24 @@ export function outcome(row,target,incoming=false,monster=false){
   return d.defeated===false&&alive?'hit':null;
 }
 
+// An attempted block is a movement on the way to a hit or a fall.
+// It never replaces the actual outcome or the armour response.
+export function failedParryItem(r){
+  if(r.success===true&&r.parry_decision==='failed'&&r.parry?.success===false&&
+     (r.parry.item_kind==='shield'||r.parry.item_kind==='weapon'))return r.parry.item_kind;
+}
+
+export function matchesParry(row,actions){
+  const r=row.result;
+  return !r.parry_action_id||typeof r.parry?.success==='boolean'&&actions.some(p=>
+    p.id===r.parry_action_id&&p.combat_id===row.combat_id&&p.round_number===row.round_number&&
+    p.action_type==='parry'&&p.status==='resolved'&&p.player_visible===true&&
+    p.combatant_id===row.target_combatant_id&&p.target_combatant_id===row.combatant_id&&
+    p.result?.reaction_to_action_id===row.id&&p.result.success===r.parry.success&&
+    p.result.item_kind===r.parry.item_kind&&
+    (!p.result.item_key||!r.parry.item_key||p.result.item_key===r.parry.item_key));
+}
+
 // Require agreement with the visible reaction when one is referenced.
 // Reuse this check while playing, including after an SVG redraw.
 export function resolvedPair(row,actors,actions){
@@ -149,14 +167,13 @@ export function resolvedPair(row,actors,actions){
   const {a,b,incoming}=pair,angle=direction(a,b),r=row.result;
   const kind=outcome(row,target,incoming,grave(b));
   if(!kind||angle===null)return null;
-  if(r.parry_action_id&&!actions.some(p=>p.id===r.parry_action_id&&p.combat_id===row.combat_id&&
-    p.round_number===row.round_number&&p.action_type==='parry'&&p.status==='resolved'&&
-    p.combatant_id===target.id&&p.target_combatant_id===actor.id&&p.player_visible===true&&
-    p.result?.reaction_to_action_id===row.id&&p.result.success===r.parry?.success&&
-    p.result.item_kind===r.parry?.item_kind&&
-    (!p.result.item_key||!r.parry?.item_key||p.result.item_key===r.parry.item_key)))return null;
+  if(!matchesParry(row,actions))return null;
   const defense=kind==='parry'?r.parry.item_kind:kind==='hit'&&r.damage.net_damage===0?'armor':null;
-  return {...pair,kind,defense,angle,cells:cells(a,b),victim:target.id};
+  // A Gravgast uses its claws, never the guard's defensive equipment.
+  const cue={...pair,kind,defense,angle,cells:cells(a,b),victim:target.id};
+  const item=(incoming||guard(b))&&failedParryItem(r);
+  if(item){cue.attemptedParry=true;cue.parryItem=item;}
+  return cue;
 }
 
 export const cells=(a,b)=>[a.id,a.q,a.r,b.id,b.q,b.r].join('/')+

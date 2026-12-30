@@ -1,12 +1,13 @@
-import {guard,shortSword} from './events.js';
+import {failedParryItem,guard,matchesParry,shortSword} from './events.js';
 import {modelOf} from './magic-events.js';
+import {groundVisual} from './layer.js';
 
 const speed=.00165;
-export function guardTarget(s,a,b,name,mode){
+export function guardTarget(s,a,b,name,mode,fallen=false){
   if(mode!=='melee'||!shortSword(name)||!guard(a)||a.status!=='active'||
      a.id!==s.fight.active_actor_id||!b||a.id===b.id)return;
   const model=modelOf(b,s.fight.round_number);
-  if(model==='fire'&&!s.visibleFire?.(b.id))return;
+  if(model==='fire'&&!(fallen?s.visibleFallenFire?.(b.id)===true:s.visibleFire?.(b.id)))return;
   return model;
 }
 
@@ -15,18 +16,30 @@ function outcome(r){
   if(r.success===false&&['fail','fumble'].includes(r.outcome)&&!r.parry)return 'miss';
   if(r.success!==true)return;
   if(r.parry_decision==='parried')return r.parry?.success===true&&!r.damage?'parry':undefined;
-  if(!r.parry?.success&&r.damage?.defeated===false&&r.damage.net_damage>=0)return 'hit';
+  if(r.parry_decision==='failed'&&r.parry?.success!==false)return;
+  if(r.parry?.success)return;
+  const d=r.damage;
+  if(d?.defeated===false&&d.net_damage>=0)return 'hit';
+  if(d?.defeated===true&&d.kp_after===0&&Number.isFinite(d.kp_before)&&d.kp_before>0&&
+     Number.isFinite(d.net_damage)&&d.net_damage>=d.kp_before&&!d.spell_damage)return 'hit';
 }
 
-// A reaction reference can arrive before the corresponding public row.
-// Validate the pairing again after redraw, including failed parries.
-function agrees(row,response){
-  const parry=row.result.parry,r=response?.result;
-  return response?.combat_id===row.combat_id&&response.round_number===row.round_number&&
-    response.player_visible===true&&response.action_type==='parry'&&response.status==='resolved'&&
-    response.combatant_id===row.target_combatant_id&&response.target_combatant_id===row.combatant_id&&
-    r?.reaction_to_action_id===row.id&&typeof parry?.success==='boolean'&&r.success===parry.success&&
-    r.item_kind===parry.item_kind&&(!r.item_key||!parry.item_key||r.item_key===parry.item_key);
+// A lethal attack replaces the live token immediately. A short-lived
+// presentation copy may finish the interception only if both participants
+// were drawn together on this turn, at these cells. Never resurrect a rig
+// on a cold view, a hidden target, an expired summon or a replay.
+function targetModel(s,a,b,r){
+  const fallen=r.damage?.defeated===true&&r.success===true;
+  if(fallen){
+    if(b?.status!=='dead'||b.current_kp!==0)return;
+    b={...b,status:'active',current_kp:r.damage.kp_before};
+  }
+  return guardTarget(s,a,b,r.weapon_name,r.attack_mode,fallen);
+}
+function confirmedAttack(s,take){
+  return s.actions.find(r=>r.id===take.row.id&&r.action_type==='attack'&&r.status==='resolved'&&r.player_visible===true&&
+    r.combat_id===s.fight.id&&r.round_number===s.fight.round_number&&r.combatant_id===take.source&&
+    r.target_combatant_id===take.victim&&r.result?.resolution_id===take.resolution);
 }
 
 // Use the very same strike clock on both rigs. Evalin braces at u=.36,
@@ -36,13 +49,20 @@ function defend(b,take){
   if(!b.data)return;
   b.data={...b.data,angle:b.angle};
   if(take.kind==='miss')return;
-  const block=take.kind==='parry'||b.defense==='armor';
+  const block=take.kind==='parry',armor=b.defense==='armor';
   const dt=(take.t-take.beat)/speed;
-  if(b.model==='evalin'){
+  const failed=b.attemptedParry;
+  if(b.model==='lyra'){
+    // Keep breathing and cloak motion on the original clock. This overlay
+    // moves the staff and its entire hand chain in both combat and MAX.
+    b.data.staffDefence={dt,block,failed,armor};
+  }else if(b.model==='evalin'){
+    b.data.attemptedParry=failed;b.data.armoredHit=armor;
     const u=.36+dt/970;
     b.data.clip=u>=0&&u<1?(block?'block':'hit'):0;
     b.data.u=b.data.clip?u:0;
   }else if(b.model==='fire'){
+    b.data.attemptedParry=failed;b.data.armoredHit=armor;
     const t=block ? .90+dt*3/1480 : .78+dt*2.5/1240;
     b.data.clip=t>=0&&t<(block?3:2.5)?(block?4:5):0;
     b.data.t=b.data.clip?t:(b.data.time??0)%5;
@@ -52,9 +72,9 @@ function defend(b,take){
 // Guard -> companion is neither an Astrid duel nor an outgoing companion
 // clip. Keep one public resolution per strike, never infer a hit from KP.
 export function guardTakes(clock){
-  let epoch,current;
-  const seen=new Set(),pending=[];
-  function reset(){epoch=current=null;seen.clear();pending.length=0;}
+  let epoch,current,submitted,turn;
+  const seen=new Set(),pending=[],lit=new Map();
+  function reset(){epoch=current=submitted=turn=null;seen.clear();lit.clear();pending.length=0;}
   function observe(s){
     const key=JSON.stringify([s.fight.id,s.viewer,s.fight.round_number]);
     const seed=epoch!==key;
@@ -67,10 +87,50 @@ export function guardTakes(clock){
       seen.add(r.resolution_id);
       if(seed||row.player_visible!==true||!s.enabled||!s.motion||s.planning)continue;
       const a=s.actors.find(p=>p.id===row.combatant_id),b=s.actors.find(p=>p.id===row.target_combatant_id);
-      const model=guardTarget(s,a,b,r.weapon_name,r.attack_mode),kind=outcome(r);
-      if(model&&kind)pending.push({row,kind,model,victim:b.id,beat:1.30,source:a.id,viewer:s.viewer,
+      const model=targetModel(s,a,b,r),kind=outcome(r);
+      if(!model||!kind)continue;
+      let fallen,summon;
+      if(b.status==='dead'){
+        const shown=(c,key)=>submitted?.find(p=>p.id===c.id&&p.model===key&&p.shown&&
+          p.column===c.q&&p.row===c.r&&!p.moving&&!p.fallingCompanion);
+        const prior=shown(b,model);
+        if(turn!==a.id||!shown(a,'guard')||!prior?.data||prior.cue||
+           prior.data.clip!==(model==='lyra'?'idle':0))continue;
+        if(model==='fire'){
+          summon=b.state?.summoning_action_id;
+          if(!summon||lit.get(b.id)?.summon!==summon)continue;
+        }
+        fallen={id:b.id,model,scale:prior.scale,data:{...prior.data},fallingCompanion:true};
+      }
+      pending.push({row,kind,model,victim:b.id,beat:1.30,source:a.id,viewer:s.viewer,fallen,summon,
         cells:[a.q,a.r,b.q,b.r],resolution:r.resolution_id});
     }
+  }
+  function companion(s,map,now){
+    const take=current||pending[0];
+    if(!take?.fallen)return;
+    take.waitingAt=undefined;
+    if(!s.enabled||!s.motion||s.planning||s.viewer!==take.viewer)return;
+    // Hand back to the standard defeated token while still in recoil.
+    take.expires??=now+4000;
+    if(now>=take.expires||take.t>=take.beat+.48)return;
+    const row=confirmedAttack(s,take),r=row?.result;
+    const a=s.actors.find(p=>p.id===take.source),b=s.actors.find(p=>p.id===take.victim);
+    if(!r?.damage?.defeated||outcome(r)!=='hit'||targetModel(s,a,b,r)!==take.model||
+       (take.summon&&take.summon!==b.state?.summoning_action_id)||clock?.allows?.(row)===false||
+       [a.q,a.r,b.q,b.r].some((v,i)=>v!==take.cells[i]))return;
+    const from=groundVisual(map,a.id),visual=groundVisual(map,b.id,false,true);
+    const visible=(id,node)=>node?.isConnected&&(!s.cameraVisible||
+      s.cameraVisible({id,visual:node,x:+node.dataset.x,y:+node.dataset.y}));
+    if(!visible(a.id,from)||!visible(b.id,visual))return;
+    if(!matchesParry(row,s.actions)){
+      // A split read may deliver the reaction later. Never put the rig
+      // back on screen until both public rows agree. A revoked or wrong
+      // reaction, or one lost after playback starts, cancels the take.
+      if(take.t===undefined&&!s.actions.some(p=>p.id===r.parry_action_id))take.waitingAt=now;
+      return;
+    }
+    return {...take.fallen,visual,data:{...take.fallen.data}};
   }
   function frame(s,items,now,busy,lensOnly=false){
     if(lensOnly&&current?.t==null)return;
@@ -78,9 +138,8 @@ export function guardTakes(clock){
     current??=pending.shift();
     if(!current)return;
     const take=current;
-    const confirmed=s.actions.find(r=>r.id===take.row.id&&r.action_type==='attack'&&r.status==='resolved'&&r.player_visible===true&&
-      r.combat_id===s.fight.id&&r.round_number===s.fight.round_number&&r.combatant_id===take.source&&
-      r.target_combatant_id===take.victim&&r.result?.resolution_id===take.resolution);
+    if(take.fallen&&take.waitingAt===now)return;
+    const confirmed=confirmedAttack(s,take);
     // A public miss may still carry hit fields from a previous roll. Keep
     // those out of the KP gate, contact clock and lens without editing the log.
     const result=confirmed?.result;
@@ -89,7 +148,7 @@ export function guardTakes(clock){
     const a=items.find(p=>p.id===take.source),b=items.find(p=>p.id===take.victim);
     const source=s.actors.find(p=>p.id===take.source),victim=s.actors.find(p=>p.id===take.victim);
     if(!row||s.viewer!==take.viewer||outcome(row.result)!==take.kind||
-      guardTarget(s,source,victim,row.result.weapon_name,row.result.attack_mode)!==take.model||
+      targetModel(s,source,victim,row.result)!==take.model||!!take.fallen!==!!b?.fallingCompanion||
       a?.model!=='guard'||b?.model!==take.model||
       s.cameraVisible&&(!s.cameraVisible(a)||!s.cameraVisible(b))||
       [a.column,a.row,b.column,b.row].some((v,i)=>v!==take.cells[i])){
@@ -111,7 +170,7 @@ export function guardTakes(clock){
       if(take.t!==undefined||now>=take.until)current=null;
       return;
     }
-    if((response&&!agrees(row,response))||(take.until!=null&&now>=take.until)){current=null;return;}
+    if((response&&!matchesParry(row,s.actions))||(take.until!=null&&now>=take.until)){current=null;return;}
     take.until=undefined;
     if(busy||a.moving||b.moving||b.cue){take.last=now;return;}
     take.row=row;
@@ -132,7 +191,10 @@ export function guardTakes(clock){
     if(take.t>=3.14){current=null;return;}
     const angle=Math.atan2(b.x-a.x,b.y-a.y);
     Object.assign(a,{incoming:true,t:take.t,angle,kind:take.kind,beat:take.beat,active:true});
-    Object.assign(b,{target:true,t:take.t,angle:angle+Math.PI,kind:take.kind,beat:take.beat,
+    // Meet the raised spear at its shaft. A missed guard leaves the
+    // shorter defender's torso open a little further down the arc.
+    if(b.model==='evalin')a.lowCut=take.kind==='parry'?.26:.36;
+    Object.assign(b,{attemptedParry:take.kind==='hit'&&!!failedParryItem(r),target:true,t:take.t,angle:angle+Math.PI,kind:take.kind,beat:take.beat,
       hitZone:take.kind==='hit'?row.result.hit_location?.key:undefined,
       defense:take.kind==='hit'&&!row.result.damage.net_damage?'armor':null});
     defend(b,take);
@@ -140,11 +202,29 @@ export function guardTakes(clock){
     a.dx=lean*Math.sin(angle);a.dy=lean*Math.cos(angle);
     return take;
   }
-  function painted(take,ready){
+  function painted(take,ready,s){
+    submitted=ready;
+    if(turn!==s?.fight.active_actor_id)lit.clear();
+    turn=s?.fight.active_actor_id;
+    // The summon loses its light when it dies. Record only a live flame
+    // actually submitted while visible. Cache discovery for this stationary
+    // token and turn. The current defeated token is checked on every draw.
+    if(turn)for(const p of ready){
+      if(p.model!=='fire')continue;
+      if(!p.shown||p.moving||p.fallingCompanion||!s.visibleFire?.(p.id)){
+        lit.delete(p.id);continue;
+      }
+      const last=lit.get(p.id);
+      if(last&&last.visual===p.visual&&last.x===p.x&&last.y===p.y)continue;
+      const actor=s.actors.find(c=>c.id===p.id),summon=actor?.state?.summoning_action_id;
+      if(summon&&modelOf(actor,s.fight.round_number)==='fire'&&s.cameraVisible?.(p))
+        lit.set(p.id,{visual:p.visual,x:p.x,y:p.y,summon});
+      else lit.delete(p.id);
+    }
     if(!take?.contact||take!==current||take.t<take.beat||
        !ready.some(p=>p.id===take.source&&p.shown)||!ready.some(p=>p.id===take.victim&&p.shown))return;
     clock.contact(take.contact);
     take.contact=null;
   }
-  return {observe,frame,painted,reset};
+  return {observe,frame,painted,companion,reset};
 }
