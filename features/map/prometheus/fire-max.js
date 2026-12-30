@@ -18,10 +18,19 @@ float fireNoise(vec3 p){
 }
 `;
 
+// Only skip an octave once its antialias weight has fully dropped to
+// zero. Derivatives stay outside this branch for both WebGPU and WebGL.
+const band=`
+float fireBand(vec3 p,float weight){
+  if(weight<=0.0){return 0.0;}
+  return fireNoise(p)*weight;
+}
+`;
+
 // UV.x identifies the original surface. UV.y runs from root to tip of
 // each lock. Low-contrast facial currents leave the brows and
 // animated expressions legible next to the much hotter crown.
-const skin=`{
+const skin=(max=false)=>`{
   vec3 p=vFireBind;
   float zone=vUV.x;
   float face=(1.0-smoothstep(0.07,0.12,abs(p.x)))*smoothstep(1.58,1.67,p.z)*(1.0-step(0.5,zone));
@@ -46,8 +55,10 @@ const skin=`{
   vec3 path=q+vec3(draft,eddy,0.37*eddy)*0.064;
   float current=fireNoise(path*vec3(21.0,19.0,6.3));
   float curl=fireNoise(path*vec3(42.0,36.0,14.0)+vec3(eddy,current,-t*1.41));
-  float fine=fireNoise(path*vec3(89.0,78.0,35.0)+vec3(curl,current,draft))*detail;
-  float ash=fireNoise(path*vec3(212.0,174.0,90.0)+vec3(fine,curl,eddy))*micro;
+  ${max?`float fine=fireBand(path*vec3(89.0,78.0,35.0)+vec3(curl,current,draft),detail);
+  float ash=fireBand(path*vec3(212.0,174.0,90.0)+vec3(fine,curl,eddy),micro);`:
+  `float fine=fireNoise(path*vec3(89.0,78.0,35.0)+vec3(curl,current,draft))*detail;
+  float ash=fireNoise(path*vec3(212.0,174.0,90.0)+vec3(fine,curl,eddy))*micro;`}
   float stream=current+0.39*curl+0.15*fine+0.07*ash+0.27*eddy;
   float tongue=1.0-smoothstep(0.01,0.077+1.6*pixel,abs(stream-0.085));
   float thread=1.0-smoothstep(0.001,0.041,abs(curl+0.4*fine+0.18*ash));
@@ -68,14 +79,57 @@ const skin=`{
   vec3 gold=red+vec3(0.88,0.46,0.028)*smoothstep(0.61,0.95,heat);
   vec3 core=gold+vec3(1.25,1.07,0.41)*smoothstep(0.91,1.37,heat);
   emissive=mix(core*(1.0-0.94*mouth),vec3(4.7,2.4,0.86)*(0.85+shade),eye)*(0.44+0.56*power);
+  ${max?portraitFire:''}
   albedo*=vec3(0.085,0.015,0.004);
   fresnelF0*=0.17;
+}`;
+
+// White-gold seams split as the mantle twists. The iris is evaluated
+// on each eye's own bind surface, so it travels with the gaze and the
+// existing morphs continue to close the eyelids over it.
+const portraitFire=`
+  if(zone>6.5){
+    float seam=sin(12.0*vUV.y-5.3*t+5.0*current);
+    float tongueHeat=0.11+0.75*shade+0.65*convection+0.063*seam-0.23*vUV.y;
+    vec3 coal=vec3(0.32,0.008,0.001);
+    vec3 lava=mix(coal,vec3(1.75,0.15,0.005),smoothstep(0.19,0.59,tongueHeat));
+    vec3 bright=vec3(2.0,1.21,0.28)*smoothstep(0.48,1.02,tongueHeat);
+    emissive=mix(emissive,(lava+bright)*power,smoothstep(0.04,0.45,vUV.y));
+  }
+  if(eye>0.5){
+    vec2 iris=vec2(abs(p.x)-0.034,p.z-1.759);
+    float ring=length(iris);
+    float slit=length(iris*vec2(1.85,0.8));
+    float pupil=(1.0-smoothstep(0.002,0.0038,slit))*detail;
+    vec3 amber=mix(vec3(4.5,2.1,0.28),vec3(1.02,0.106,0.006),smoothstep(0.006,0.010,ring));
+    emissive=mix(emissive,amber*(1.0-0.966*pupil)*power,detail);
+  }
+  if(face>0.0&&p.y>0.04){
+    float xx=abs(p.x);
+    float facet=abs(xx+abs(p.z-1.799)*0.46-0.0068);
+    float rune=1.0-smoothstep(0.0007,0.0017+pixel,facet);
+    float flare=abs(xx-(0.046+0.008*sin((p.z-1.728)*68.0)));
+    float taper=smoothstep(1.7,1.735,p.z)*(1.0-smoothstep(1.746,1.753,p.z));
+    float streak=(1.0-smoothstep(0.0004,0.003+pixel,flare))*taper;
+    emissive+=vec3(2.1,0.62,0.08)*detail*(rune+streak)*(0.94+0.24*stream)*power;
+  }
+`;
+
+// World-up flicker after skinning, anchored to the rail roots. Multiply
+// the whole displacement by the summon envelope, including the last tip.
+const flutter=`{
+  if(uv.x>6.5){
+    float tip=uv.y*uv.y*material.flameLife;
+    float phase=uv.y*8.0-6.1*material.flameTime+dot(aPosition.xyz,vec3(17.0,9.0,7.0));
+    position+=vec4(0.022*sin(phase),0.018*cos(phase*0.71),0.013*cos(phase),0.0)*tip;
+  }
 }`;
 
 // Both renderers use the same immutable expressions and unconditional
 // derivatives. This is the restricted GLSL subset used by pixi-surfaces.
 function wgsl(code){
   return code.replace('float fireNoise(vec3 p)','fn fireNoise(p:vec3f) -> f32')
+    .replace('float fireBand(vec3 p,float weight)','fn fireBand(p:vec3f,weight:f32) -> f32')
     .replace(/\b(?:vec[234]|float) (\w+)=/g,'let $1=')
     .replace(/\bvec([234])\(/g,'vec$1f(')
     .replace(/dFdx/g,'dpdx').replace(/dFdy/g,'dpdy')
@@ -87,8 +141,16 @@ export const fireSkin={
   name:'prometheusFire126',
   interStage:{vFireBind:'vec3<f32>'},
   bindings:{material:{flameTime:'f32',flamePower:'f32'}},
-  gl:{header:noise,vertex:{end:'vFireBind=aPosition.xyz;'},fragment:{material:skin}},
-  gpu:{header:wgsl(noise),vertex:{end:'output.vFireBind=input.aPosition.xyz;'},fragment:{material:wgsl(skin)}}
+  gl:{header:noise,vertex:{end:'vFireBind=aPosition.xyz;'},fragment:{material:skin()}},
+  gpu:{header:wgsl(noise),vertex:{end:'output.vFireBind=input.aPosition.xyz;'},fragment:{material:wgsl(skin())}}
+};
+
+export const elementSkin={
+  name:'prometheusElement163',
+  interStage:fireSkin.interStage,
+  bindings:{material:{...fireSkin.bindings.material,flameLife:'f32'}},
+  gl:{header:noise+band,vertex:{...fireSkin.gl.vertex,beforeTransform:flutter},fragment:{material:skin(true)}},
+  gpu:{header:wgsl(noise+band),vertex:{...fireSkin.gpu.vertex,beforeTransform:wgsl(flutter)},fragment:{material:wgsl(skin(true))}}
 };
 
 export function fireZone(name,eye){
@@ -139,10 +201,13 @@ const wispBit={
   gpu:{vertex:{beforeTransform:wgsl(rise)},fragment:{material:wgsl(glow)}}
 };
 
-export function fireWisps(actor,{V,spec}){
+// Both cameras, the casting pose and subsequent summons reuse the same
+// immutable bind data. Search the arm surfaces only on the first load.
+const anchors=new WeakMap();
+function findAnchors(V,spec){
   // Use the outermost vertex on selected rings of each authored arc and
   // the top edge of each lock, never the deforming facial surface.
-  const roots=[];
+  const roots=[],upper=[];
   for(const [name,start,count] of spec.ranges){
     const arc=name.startsWith('Arc.'),lock=name.startsWith('lock');
     if(name==='Form'){
@@ -155,7 +220,7 @@ export function fireWisps(actor,{V,spec}){
             const score=side*V[j]-8*Math.abs(V[j+2]-z);
             if(score>best){best=score;vertex=j;}
           }
-          if(vertex>=0)roots.push(vertex);
+          if(vertex>=0){roots.push(vertex);upper.push(vertex);}
         }
       }
     }
@@ -169,9 +234,21 @@ export function fireWisps(actor,{V,spec}){
         if(score>best){best=score;vertex=i;}
       }
       roots.push(17*vertex);
+      if(lock)upper.push(17*vertex);
     }
   }
-  const rings=22,sides=8,n=rings*sides*roots.length;
+  const result={roots,upper};
+  anchors.set(V,result);
+  return result;
+}
+
+export function fireWisps(actor,{V,spec},{elementMax,conjuring,board}={}){
+  const found=anchors.get(V)??findAnchors(V,spec);
+  const roots=elementMax&&conjuring?found.upper:found.roots;
+  // The wisps are translucent accents around the solid flame silhouettes.
+  // Keep their entire length, with fewer subdivisions in the map view.
+  const rings=!elementMax?22:board?14:18,sides=elementMax&&board?6:8;
+  const n=rings*sides*roots.length;
   const positions=new Float32Array(n*3),uvs=new Float32Array(n*2);
   const joints=new Uint8Array(n*4),weights=new Float32Array(n*4);
   const indices=new Uint16Array((rings-1)*sides*6*roots.length);

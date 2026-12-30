@@ -191,7 +191,7 @@ export function sceneModels(view,signal,profile,renderer,sharedModel){
       return createAstrid86(bytes,profile);
     }
     if(model==='guard'){
-      if(!guards.has(slot.key))guards.set(slot.key,guardFactory(signal,profile,guardLifetime?.signal));
+      if(!guards.has(slot.key))guards.set(slot.key,guardFactory(signal,profile,guardLifetime?.signal,sharedModel));
       const factory=await guards.get(slot.key);
       signal.throwIfAborted();
       if(!closed)readyGuards.set(slot.key,factory);

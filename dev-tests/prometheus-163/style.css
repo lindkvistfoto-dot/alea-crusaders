@@ -1,0 +1,24 @@
+:root{color-scheme:dark;font:16px/1.5 system-ui,sans-serif;background:#101315;color:#e5ded2;--edge:#504639;--gold:#e4bd7d}
+body{margin:0;background:radial-gradient(ellipse at 42% 0,#232927,transparent 58rem)}
+main{max-width:1130px;margin:auto;padding:28px clamp(14px,4vw,48px)}
+header,.bar,div[role=group],#views,#plates{display:flex;align-items:center;gap:12px}
+header{justify-content:space-between;font-size:.78rem;letter-spacing:.18em;color:var(--gold);padding-bottom:18px;border-bottom:1px solid var(--edge)}
+h1,h2,h3{font:normal clamp(38px,5vw,65px)/1.07 Georgia,serif;color:#f6e8ca;margin:24px 0}
+h2{font-size:35px}h3{font-size:24px}
+.bar{gap:16px;flex-wrap:wrap}
+div[role=group]{gap:3px}
+#picks label{margin-left:auto}
+select,button{cursor:pointer;background:#171e20;border:1px solid #625748;color:inherit;padding:10px 14px;font:inherit;border-radius:4px;max-width:100%}
+button[aria-pressed=true],#start{color:#211709;background:var(--gold);border-color:#f6d69d}
+button:hover,select:hover{border-color:var(--gold)}:focus-visible{outline:2px solid #9deee7;outline-offset:3px}
+:disabled{opacity:.55;cursor:progress}label{min-width:0}select{margin-left:8px}
+#plates,#views{margin:20px auto 0;align-items:stretch}
+figure{margin:0;position:relative;flex:1;min-width:0;background:radial-gradient(#30383c,#161e24);border:1px solid var(--edge)}
+canvas{display:block;width:100%;height:auto}figcaption{position:absolute;background:#131719ec;color:#ffdea0;padding:6px 12px;font-size:.86rem;border-right:1px solid var(--edge);border-bottom:1px solid var(--edge)}
+section+section,footer{margin-top:24px;border-top:1px solid var(--edge)}
+p{max-width:82ch;color:#c2c7c5}#status,#proof,a{color:var(--gold)}
+#views{align-items:center;justify-content:center}#views canvas{width:48%!important;height:auto!important;max-width:540px}
+#rows{overflow:auto}table{width:100%;text-align:right;border-collapse:collapse;white-space:nowrap;margin-bottom:12px}
+td,th{padding:9px 12px;border-bottom:1px solid #4f4841}th:first-child{text-align:left}th{color:var(--gold);font-weight:500}
+details,footer{padding-top:16px}summary{cursor:pointer}pre{max-height:24em;overflow:auto}
+@media(max-width:720px){#picks label{margin-left:0}body{font-size:14px}#plates{flex-direction:column}header{font-size:10px;letter-spacing:.1em}select,button{padding:9px}figcaption{font-size:12px}}

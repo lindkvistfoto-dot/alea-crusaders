@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="sv">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>163 · Skelettvakten och eldelementaren</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<main>
+  <header><span>PROMETHEUS &nbsp; / &nbsp; 163</span><span>BYSTRID &nbsp; · &nbsp; MAX</span></header>
+  <h1>Ben och eld</h1>
+  <section aria-label="Modelljämförelse">
+    <div class="bar" id="picks">
+      <div role="group" aria-label="Figur">
+        <button data-model="guard" aria-pressed="true">Skelettvakt</button>
+        <button data-model="fire" aria-pressed="false">Eldelementar</button>
+      </div>
+      <div role="group" aria-label="Utsnitt">
+        <button data-view="portrait" aria-pressed="true">Porträtt</button>
+        <button data-view="full" aria-pressed="false">Helbild</button>
+      </div>
+      <label>Vinkel <select id="angle"><option value="0.29">Trekvart</option><option value="0">Framifrån</option><option value="-1.12">Från sidan</option><option value="2.85">Bakifrån</option></select></label>
+    </div>
+    <div id="plates">
+      <figure><figcaption>Referens · 162</figcaption><canvas width="960" height="840"></canvas></figure>
+      <figure><figcaption>MAX · 163</figcaption><canvas width="960" height="840"></canvas></figure>
+    </div>
+    <p id="proof" role="status">Förbereder jämförelsen …</p>
+  </section>
+  <section aria-labelledby="heading">
+    <h2 id="heading">Bildflyt i strid</h2>
+    <p>Fyra skelettvakter, Lyra och en eldelementar. Följ hugget, framkallningen och upplösningen i samma tidsföljd. Provet är fristående från kampanjen.</p>
+    <form class="bar">
+      <label>Vy<select id="scene">
+        <option value="max">Båda kamerorna · 1888 + 883 px</option>
+        <option value="mobile">Mobil · 1014 px · en kamera</option>
+        <option value="small">Funktionsprov · två små vyer</option>
+      </select></label>
+      <label>Modeller<select id="variant">
+        <option value="163">MAX · 163</option><option value="both">Jämför 162 → 163</option>
+        <option value="reverse">Jämför 163 → 162</option><option value="162">Referens · 162</option>
+      </select></label>
+      <label>Omgångar<select id="rounds"><option>1</option><option>2</option><option>5</option></select></label>
+      <button id="start" type="submit">Mät med WebGPU</button>
+      <button type="button" id="stop" hidden>Avbryt</button>
+    </form>
+    <p role="status" id="status">Håll fliken synlig under mätningen.</p>
+    <div id="views"></div>
+    <div id="rows"></div>
+    <div id="report" hidden><button id="copy">Kopiera resultat</button><details><summary>Alla mätvärden</summary><pre></pre></details></div>
+    <details><summary>Hur räknas 60/60?</summary>
+      <p>720 bildpar med separat grafikkö per kamera. För 60/60 krävs minst 59,5 bilder/s per kamera och tillsammans, inga omförsök och inga intervall eller svar över 50 ms. P95 för svarstiden ska vara högst 11 ms. Marginalen är 16,67 ms minus den svarstiden.</p>
+      <p>Vi mäter när köerna svarar. Skärmens slutbild mäts inte. GPU-tid tas som stickprov när grafikkortet stöder det. Förberedelsetiden redovisas separat. Ordningen kan påverka resultatet genom uppvärmning och cachning.</p>
+      <p>Referensen använder de tidigare modellerna med samma renderare och scen som 163. Mobilen mäts separat mot 60 bilder/s. Små vyer och mjukvarurendering kan bara visa att provet fungerar.</p>
+    </details>
+  </section>
+  <footer><a href="../prometheus-162/">162 · Framkallning och bildstopp</a></footer>
+</main>
+<script type="module" src="./app.js"></script>
+</body></html>

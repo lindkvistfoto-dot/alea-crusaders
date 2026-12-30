@@ -16,15 +16,15 @@ export function summary(records,retries,hardware){
       both.fps>=59.5&&!both.long&&!retries&&p95<=11&&Math.max(...latencies)<=50:null};
 }
 
-export async function run(options,signal,mount,status,save,trace){
+export async function run(options,signal,mount,status,save,trace,sequence=shot(options.scene)){
   const {createScene}=await import('../../features/map/prometheus/pixi-scene.js');
-  const {profiles,pose,steps}=shot(options.scene),scenes=[],controller=new AbortController();
+  const {profiles,pose,steps,duration=9000,prepare=[0]}=sequence,scenes=[],controller=new AbortController();
   const shared=profiles.length===2&&options.device==='shared';
   let lost=false;
   const settings={signal:controller.signal,backend:'webgpu',waitForAll:true,lost:()=>{lost=true;}};
   const cancel=()=>controller.abort();
   signal.addEventListener('abort',cancel,{once:true});
-  const result={version:trace?162:161,options,series:[]};
+  const result={version:sequence.version??(trace?162:161),options,series:[]};
   const token={};
   let stages,drains,poseTime,gpu;
   function reset(){
@@ -70,6 +70,7 @@ export async function run(options,signal,mount,status,save,trace){
       if(record.begin)record.begin[i]=now();
       const ready=scene.draw(items,rect,sample);
       if(record.end)record.end[i]=now();
+      if(record.triangles)record.triangles[i]=sample.triangles;
       if(sample.drain)drains.add(sample.drain);
       if(ready?.length!==items.length)ok=false;
       result.devices[i].size=[rect.w,rect.h];
@@ -86,14 +87,23 @@ export async function run(options,signal,mount,status,save,trace){
     result.devices=scenes.map(s=>({adapter:s.adapterLabel,software:s.software,paired:s.paired,sharedModules:s.sharedModules}));
     mount(scenes);
     reset();
-    status('Laddar Lyra och förbereder vyerna');
-    let ready=false;
-    while(!ready){
-      if(now()-start>180000)throw Error('Förberedelsen tog för lång tid');
-      await wait(true);
-      ready=draw(0,{answers:[]})&&!scenes.some(s=>s.pending158());
-      if(ready&&options.prep==='warm'){
-        for(const s of scenes)if(s.warmFire(mark,true))ready=false;
+    status(sequence.label??'Laddar Lyra och förbereder vyerna');
+    for(const frame of prepare){
+      let ready=false;
+      while(!ready){
+        if(now()-start>180000)throw Error('Förberedelsen tog för lång tid');
+        await wait(true);
+        ready=draw(frame,{answers:[]})&&!scenes.some(s=>s.pending158());
+        if(ready&&options.prep==='warm'){
+          if(sequence.quickPrep){
+            // The functional check can upload several resources between
+            // draws. Timed hardware tests keep the normal preparation.
+            for(const s of scenes)while(s.warmFire(mark,true)){
+              if(now()-start>180000)throw Error('Förberedelsen tog för lång tid');
+              await wait(true);
+            }
+          }else for(const s of scenes)if(s.warmFire(mark,true))ready=false;
+        }
       }
     }
     await settle();
@@ -108,7 +118,7 @@ export async function run(options,signal,mount,status,save,trace){
         if(now()-start>240000)throw Error('Kamerorna blev inte klara');
         const tick=await wait(false,due);
         due=nextPair(tick,due);
-        const t=9000*j/steps;
+        const t=duration*j/steps;
         const row={t,start:now(),answers:new Array(scenes.length)};
         trace?.begin(row,tick);
         if(draw(t,row)){trace?.sent(row);records.push(row);j++;}
