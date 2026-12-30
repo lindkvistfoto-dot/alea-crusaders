@@ -6,6 +6,7 @@ import {guardData} from './guard-load.js';
 import {guardFinish} from './guard-max-finish.js';
 import {swordForm,readyForm,swordForms} from './sword-forms.js';
 import {skeletonSwordRig} from './sword-body.js';
+import {failedReach} from './parry-motion.js';
 import {rigid} from './pixi-motion.js';
 import {hitBit,cameraHitBit,hitMask,hitPulse} from './hit-zone-pulse.js';
 import {standGuard,walkGuard,settle} from './humanoid-walk.js';
@@ -77,7 +78,7 @@ function fall(m,t){
   }
 }
 
-function poseGuard(m,motion,{t=0,kind='miss',kit='right-dual',life,incoming,defense,windup,brace:ready,gait,ground,motion:form,motionTime,bound},camera2){
+function poseGuard(m,motion,{t=0,kind='miss',kit='right-dual',life,incoming,lowCut,defense,attemptedParry,parryItem,windup,brace:ready,gait,ground,motion:form,motionTime,bound},camera2){
   // A real combat cue always takes priority over a rehearsal clip.
   const defence=form&&swordDefences.find(c=>c.id===form);
   const sample=form&&!incoming&&!t&&!windup&&!ready&&!gait?.weight&&kind==='miss'&&
@@ -128,6 +129,10 @@ function poseGuard(m,motion,{t=0,kind='miss',kit='right-dual',life,incoming,defe
   rigid(m,14*16,.213,1.131,0);
   if(sample&&defence)swordDefence(m,defence,motionTime,skeletonSwordRig);
   else if(sample)swordForm(m,form,motionTime,skeletonSwordRig,bound);
+  if(incoming&&lowCut){
+    const lower=ease(t,.83,impact)-ease(t,impact+.08,2.1);
+    turn(m,22,25,-.213,1.469,0,1,2,lowCut*lower);
+  }
   // Match Astrid's blade at 1.30 on both sides of the contact line.
   // Reaching across the body also requires moving the other hand clear.
   if(blade){
@@ -139,6 +144,21 @@ function poseGuard(m,motion,{t=0,kind='miss',kit='right-dual',life,incoming,defe
     turn(m,13,16,.213,1.469,0,2,0,(same?-.0528:-1.1511)*brace);
     turn(m,13,16,.213,1.469,0,1,2,(same?.163:.2142)*brace);
     turn(m,22,25,-.213,1.469,0,2,0,-.32*brace);
+  }
+  if(attemptedParry&&!incoming&&(down||kind==='hit')){
+    // Start from the ordinary damage pose, not the successful block clip.
+    // Rotate the forearm, then shoulder. Bracers, grip and weapon travel
+    // together, leaving the body exposed on the actual contact frame.
+    const lift=failedReach(t,impact);
+    if(parryItem==='weapon'){
+      turn(m,23,25,-.213,1.131,0,1,2,-.34*lift);
+      turn(m,22,25,-.213,1.469,0,2,0,(same?.48:.29)*lift);
+      turn(m,13,16,.213,1.469,0,2,0,.24*lift);
+    }else if(parryItem==='shield'){
+      turn(m,14,16,.213,1.131,0,2,0,-.35*lift);
+      turn(m,13,16,.213,1.469,0,1,2,-.48*lift);
+      turn(m,13,16,.213,1.469,0,2,0,-.34*lift);
+    }
   }
   if(!incoming&&kind==='miss'){
     const evade=ease(t,.75,impact)-ease(t,impact,2.13);

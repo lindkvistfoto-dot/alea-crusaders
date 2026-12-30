@@ -290,6 +290,17 @@ export function showReport(panel,report,stats){
     const {map,camera,wounds,rolls}=report.combat;
     const box=section(panel,'Strid på den här datorn');
     box.append(note('3D-attacker på kartan '+map+' · i Kamera 2 '+camera+' · träffbilder '+wounds));
+    for(const row of report.combat.parries||[]){
+      const title=row.failed?'Misslyckade pareringsförsök':'Lyckade pareringar';
+      for(const view of ['map','camera']){
+        if(view==='camera'&&!camera&&!report.camera2?.frames)continue;
+        const seen=row[view];
+        box.append(note(title+' · '+(view==='map'?'Karta':'Kamera 2')+' · gard '+seen.raised+
+          ' · kontakt '+seen.contact+' · båda momenten '+seen.complete+' av '+row.total+
+          (seen.recovered?' · återhämtade efter väntan '+seen.recovered:'')));
+      }
+    }
+    if(report.combat.parries?.length)box.append(note('Underlaget är unika försvar i minst en vy. En stängd eller dold kamera kan sakna bilder.'));
     const labels={attack:'Attack',defence:'Försvar',body:'Träffområde',damage:'Skada',magic:'Magi'};
     for(const row of rolls)box.append(note(labels[row.phase]+' · '+row.frames+' av '+row.results+' resultat kvar i bild efter två bildpulser'));
     box.append(note('Lokalt under mätningen. Räknar unika attacker som lämnats till grafiken och synliga resultatfält. Skärmens slutliga bild mäts inte.'));

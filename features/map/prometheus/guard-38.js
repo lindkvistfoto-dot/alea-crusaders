@@ -1,6 +1,7 @@
 // The pair is always modelled with Astrid at -Y, facing +Y. Incoming
 // attacks drive the *other* skeleton, without reversing time or the camera.
 import {turn} from './life.js';
+import {failedReach} from './parry-motion.js';
 import {IMPACT} from './coin.js';
 const {sqrt,min,max,sin,cos,PI,hypot}=Math;
 const clamp=t=>max(0,min(1,t));
@@ -107,7 +108,7 @@ function legs(m,drop){
 
 // Distinct wind-up and recovery for a sword with/without an off-hand shield.
 // Only a resolved parry targets the disc or blade. A miss clears the body.
-export function guardAttack(m,t,kind,defense,dual,side,guardSide){
+export function guardAttack(m,t,kind,defense,dual,side,guardSide,attempt){
   const parry=kind==='parry',disc=parry&&defense==='shield';
   const dead=kind==='down',miss=kind==='miss',armor=defense==='armor';
   const sign=dual?-1:1;
@@ -177,6 +178,13 @@ export function guardAttack(m,t,kind,defense,dual,side,guardSide){
     heroArm(m,false,[.621,-.952,.985],[.81,.42,.18],tuck);
     heroArm(m,true,[-.587,-1.066,.963],[-.88,.18,.34],tuck);
   }
+  // Blend a partial defence over the normal tuck, so the attacker,
+  // damage recoil and seal keep their original tracks.
+  if(attempt){
+    const lift=.75*failedReach(t,1.30);
+    if(attempt==='shield')heroArm(m,true,[-.27,-.54,1.38],[.13,.91,.39],lift);
+    if(attempt==='weapon')heroArm(m,false,[.42,-.57,1.22],[-.59,.43,.68],lift);
+  }
   if(fall){
     heroArm(m,false,[.511,-1.055,.142+bump],[.35,.93,.01],fall);
     heroArm(m,true,[-.55,-1.136,.146+bump],[-.17,.085,.982],fall);
@@ -186,8 +194,8 @@ export function guardAttack(m,t,kind,defense,dual,side,guardSide){
 
 // Astrid is attacking. Keep the off-hand shield visible and out of the
 // blade path on a weapon parry. Work in each rig's own handed space.
-export function guardParry(m,t,defense,dual,side,guardSide){
-  const reach=band(t,.77,1.28,1.48,2.24);
+export function guardParry(m,t,defense,dual,side,guardSide,failedBeat){
+  const reach=failedBeat ? .72*failedReach(t,failedBeat) : band(t,.77,1.28,1.48,2.24);
   if(!reach)return;
   const focus=add(pos(m,28),axis(m,28),.79);
   const target=reflect(focus,side*guardSide);
@@ -197,7 +205,7 @@ export function guardParry(m,t,defense,dual,side,guardSide){
     const hand=guardArm(m,dual?55:49,goal,reach,45,sign);
     aim(m,45,arc(axis(m,45),sub(target,hand),reach));
     if(dual)guardArm(m,49,[.605,.638,1.097],reach,44,1);
-  }else if(defense==='shield'&&dual&&side===guardSide){
+  }else if(defense==='shield'&&(failedBeat||dual&&side===guardSide)){
     const hand=guardArm(m,49,add(target,[0,.15,-.04]),reach,44,1);
     aim(m,44,arc(axis(m,44),[.14,-.96,.28],reach));
     place(m,44,blend(pos(m,44),add(hand,axis(m,44),.103),reach));

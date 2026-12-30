@@ -324,7 +324,8 @@ export function prometheus({view:readView,rehearsal,canRefresh,kitsFor,loadout=(
       r.result?.resolution_id===playing.resolution&&r.result.weapon_key===playing.weapon);
     const current=row&&resolvedPair(row,state.actors,state.actions);
     return current?.cells===playing.cells&&current.kind===playing.kind&&
-      current.defense===playing.defense&&current.incoming===playing.incoming&&visibleDefeat(state,current)&&
+      current.defense===playing.defense&&current.parryItem===playing.parryItem&&
+      current.incoming===playing.incoming&&visibleDefeat(state,current)&&
       playing.layer?.map.isConnected&&playing.layer.from.isConnected&&playing.layer.to.isConnected;
   }
   function rebind(){
@@ -393,7 +394,9 @@ export function prometheus({view:readView,rehearsal,canRefresh,kitsFor,loadout=(
       p.measure=meter.token;
       p.sent=performance.now();inFlight=true;
       const life=!p.previous&&at<RETURN?null:{time:p.time+at/SPEED,after:p.after==null?null:p.after+at/SPEED};
-      worker.postMessage({kind:p.kind,incoming:p.incoming,defense:p.defense,t:at,life,width:quality.width,angle:p.angle,kit:p.kit,distance:p.distance,weak:p.weak,id:p.id,buffer},buffer?[buffer]:[]);
+      worker.postMessage({kind:p.kind,incoming:p.incoming,defense:p.defense,t:at,life,width:quality.width,
+        parryItem:p.attemptedParry?p.parryItem:undefined,angle:p.angle,kit:p.kit,distance:p.distance,
+        weak:p.weak,id:p.id,buffer},buffer?[buffer]:[]);
       buffer=null;
     }
     request=requestAnimationFrame(tick);
@@ -446,8 +449,14 @@ export function prometheus({view:readView,rehearsal,canRefresh,kitsFor,loadout=(
     if(!cue||!ready&&!board.active)return rebind();
     cancel();
     if(!clock.allows(cue.row)){idle.stop();return rebind();}
-    const parry=cue.kind==='parry'?cue.row.result.parry:null;
-    const kit=loadout(cue.a,cue.b,cue.row.result.weapon_key,null,parry,cue.incoming);
+    const parry=cue.kind==='parry'||cue.attemptedParry?cue.row.result.parry:null;
+    let kit=loadout(cue.a,cue.b,cue.row.result.weapon_key,null,parry,cue.incoming);
+    // An unsupported defending item must not erase the hit or conjure
+    // missing equipment. Keep the ordinary reaction in that case.
+    if(!kit&&cue.attemptedParry){
+      cue.attemptedParry=false;
+      kit=loadout(cue.a,cue.b,cue.row.result.weapon_key,null,null,cue.incoming);
+    }
     if(!kit||!board.active&&!rest?.[kit]){idle.stop();return rebind();}
     if(board.active){
       if(!board.attack(s,cue,kit))return rebind();

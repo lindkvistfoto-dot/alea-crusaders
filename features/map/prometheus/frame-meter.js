@@ -312,7 +312,7 @@ export function frameMeter(rehearsal){
     },
     snapshot,
     roll(phase,node){if(active)counts.roll(phase,node);},
-    drawn(view,cue,items,wound){if(active)counts.draw(view,cue,items,wound);},
+    drawn(view,cue,items,wound,recovered){if(active)counts.draw(view,cue,items,wound,recovered);},
     get token(){return active?generation:0;},
     interrupt(reason){rehearsal?.interrupt();previous=raf=undefined;aux.separate();log.interrupt(reason);if(active){slots.clear();generation++;}},
     tick(id,now){

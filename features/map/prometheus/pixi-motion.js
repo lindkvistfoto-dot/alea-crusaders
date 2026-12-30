@@ -1,6 +1,7 @@
 // The local animation clock drives a real rig. It never advances combat state.
 import {Container3D, FlatMaterial, Geometry3D, Material3D, Mesh3D, Skeleton} from '@pixi/3d';
 import {hitBit,cameraHitBit,hitMask,hitPulse} from './hit-zone-pulse.js';
+import {failedReach} from './parry-motion.js';
 import {turn} from './rig-turn.js';
 import {astridTorso as torso} from './astrid-torso.js';
 import {standAstrid,walkAstrid,settle} from './humanoid-walk.js';
@@ -81,20 +82,26 @@ function fall(m,t){
   turn(m,body,[0,0,0],[-Math.PI/2,0,0],drop,.161*Math.sin(drop*Math.PI/2),.69*drop);
 }
 
-function defend(m,t,kind,defense){
+function defend(m,t,kind,defense,attempt){
   // The opposing sword arrives at 1.30. Raise the appropriate arm into
   // its path, absorb contact through the waist, then return to guard.
   const brace=phase(t,.38,1.22)-phase(t,1.39,2.34);
   const recoil=phase(t,1.28,1.49)-phase(t,1.51,2.42);
-  if(kind==='parry'){
-    if(defense==='shield'){
-      turn(m,leftForearm,leftElbow,[-.0612,.2659,-1.3583],brace);
-      turn(m,leftArm,leftShoulder,[-1.1482,-.4661,-.223],brace);
+  const item=kind==='parry'?defense:(kind==='hit'||kind==='down')&&attempt;
+  if(kind==='parry'||item){
+    // A failed guard never reaches the interception point. The attacking
+    // sword keeps its normal trajectory while the defending arm yields.
+    const lift=kind==='parry'?brace:.74*failedReach(t,1.30);
+    if(item==='shield'){
+      turn(m,leftForearm,leftElbow,[-.0612,.2659,-1.3583],lift);
+      turn(m,leftArm,leftShoulder,[-1.1482,-.4661,-.223],lift);
     }else{
-      turn(m,rightForearm,rightElbow,[.2476,-.8176,-1.4246],brace);
-      turn(m,rightArm,rightShoulder,[.1012,.3769,.5686],brace);
-      turn(m,[73,74],rightShoulder,[.1012,.3769,.5686],brace*.52);
+      turn(m,rightForearm,rightElbow,[.2476,-.8176,-1.4246],lift);
+      turn(m,rightArm,rightShoulder,[.1012,.3769,.5686],lift);
+      turn(m,[73,74],rightShoulder,[.1012,.3769,.5686],lift*.52);
     }
+  }
+  if(kind==='parry'){
     turn(m,torso,waist,[-.13,-.08,.04],recoil);
   }else if(kind==='miss'){
     turn(m,torso,waist,[-.19,.25,.23],brace);
@@ -231,7 +238,7 @@ export function astridRig({motion,groups},profile,expression){
     skeleton.destroy();
   }
   let air,stowed=false;
-  function react({t=0,life,kind,defense,incoming,windup,brace,kit,gait,ground,motion,motionTime,source_type,bound}){
+  function react({t=0,life,kind,defense,attemptedParry,parryItem,incoming,windup,brace,kit,gait,ground,motion,motionTime,source_type,bound}){
     const clip=motion&&!incoming&&!t&&!brace&&!windup&&!gait?.weight&&clipAt(motion,motionTime,source_type);
     if(stowed){shield.visible=true;stowed=false;}
     if(clip){
@@ -269,7 +276,7 @@ export function astridRig({motion,groups},profile,expression){
       turn(palette,leftArm,leftShoulder,[-.68,-.18,.03],brace);
       turn(palette,torso,waist,[.06,-.12,-.04],brace);
     }
-    if(incoming&&t>0)defend(palette,t,kind,defense);
+    if(incoming&&t>0)defend(palette,t,kind,defense,attemptedParry&&parryItem);
     if(ground?.pitch)settle(palette,ground.pitch);
   }
   pose(1);

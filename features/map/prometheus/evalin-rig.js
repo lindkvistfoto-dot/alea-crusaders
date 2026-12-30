@@ -315,15 +315,21 @@ export function evalinRig(bones){
   if(spin)config.trace.palms=palms;
  }
 
- function reaction(u,hit){
-   const brace=arc(u,0,.26,.41,.83),check=arc(u,.25,.36,.41,.88)*(hit?1:.28);
-   const late=arc(u,.32,.6,.67,1),heel=hit?arc(u,.34,.52,.65,1):0;
+ function reaction(u,hit,failed=false,armor=false){
+   // A late interception lifts the shaft before contact, slips to one
+   // side, then yields to the regular hit (or the lighter armour jolt).
+   const brace=failed?arc(u,0,.20,.25,.39):hit?0:arc(u,0,.26,.41,.83);
+   const slip=failed?arc(u,.22,.37,.43,.81):0;
+   const check=arc(u,.25,.36,.41,.88)*(armor?.43:hit?1:.28);
+   const late=arc(u,.32,.6,.67,1),heel=hit&&!armor?arc(u,.34,.52,.65,1):0;
    return {weight:1,guard:brace,check,ease:late*.46,side:-check*.6,sway:0,brace,
-     body:.39*brace-.41*check,hip:.17*brace,transfer:-.3*check,head:-.19*brace,
+     body:.39*brace-.41*check+.42*slip,hip:.17*brace,transfer:-.3*check,head:-.19*brace-.15*slip,
      pitch:.19*check-.08*late,late,feet:[[0,-.139*heel,.052*sin(P*heel),0,0],[0,0,0,0,0]]};
  }
- function sample(clip,t,{u=0,walk,gait,armed=true,mirror=false,evalin134=false,evalin136=false,ground,motion,motionTime,source_type}={}){
-   const watch=clip==='hit'||clip==='block'?reaction(u,clip==='hit'):null;
+ function sample(clip,t,{u=0,walk,gait,armed=true,mirror=false,evalin134=false,evalin136=false,ground,motion,motionTime,source_type,attemptedParry,armoredHit,brace}={}){
+   const waiting=clip===0&&brace>0&&!walk&&!gait&&!motion;
+   const watch=clip==='hit'||clip==='block'?reaction(u,clip==='hit',attemptedParry,armoredHit):waiting?reaction(.23,false):null;
+   if(waiting)watch.weight=.58*brace;
    const move={id:typeof clip==='number'?clip:0,u,armed,walk,watch,mirror,evalin134,evalin136,ground,gait:clip===0?gait:null};
    if(clip===0&&armed&&!walk&&!gait&&motion==='spear-flourish'&&canUseMotion(motion,source_type)){
      move.flourish=spearFlourish(motionTime??t);

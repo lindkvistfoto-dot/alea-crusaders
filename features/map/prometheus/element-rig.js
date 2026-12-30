@@ -31,8 +31,14 @@ export function sharedRig(spec,V,F,gpuOnly=false){
     const turn=g(2,.13,.86,1.67,2.27)-g(2,2.26,2.71,3.37,3.98);
     const glide=g(2,.39,1.88,2.26,3.94);
     const wind=g(3,.09,.72,.93,1.329),strike=g(3,.948,1.354,1.526,2.691),snap=g(3,1.115,1.36,1.4,1.638),recover=g(3,1.47,1.92,2.01,2.946);
-    const shield=g(4,.25,.814,1.64,2.773),brace=g(4,.756,.947,1.043,1.56);
-    const hit=g(5,.472,.714,.778,1.771),pain=g(5,.468,.559,.731,1.29),guard=g(5,.781,1.105,1.285,2.294);
+    // The palms start to cross, but open just before the blade arrives.
+    // The existing impact then drives the face, spine and trailing sparks.
+    const attempt=params.attemptedParry&&id===5;
+    const shield=attempt?arc(t,0,.45,.54,.82):
+      id===0&&params.brace>0?.47*params.brace:g(4,.25,.814,1.64,2.773);
+    const brace=g(4,.756,.947,1.043,1.56);
+    const impact=params.armoredHit?.43:1;
+    const hit=impact*g(5,.472,.714,.778,1.771),pain=impact*g(5,.468,.559,.731,1.29),guard=g(5,.781,1.105,1.285,2.294);
     const arrival=g(6,.42,1.67,1.819,2.93),fall=g(7,.138,.793,.895,2.72);
     const presence=id===6?S(t,.053,2.28):id===7?1-S(t,.756,2.896):1;
     const breath=sin(phase),wave=sin(phase*2),offset=cos(phase)-1;

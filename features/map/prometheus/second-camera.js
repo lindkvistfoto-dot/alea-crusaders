@@ -4,6 +4,7 @@ import {coinPose,IMPACT,END} from './coin.js';
 import {framing} from './pixi-camera.js';
 import {presets} from './quality.js';
 import {secondLens} from './second-lens.js';
+import {secondImpact} from './second-impact.js';
 import {secondDirection} from './second-direction.js';
 import {secondPoses} from './second-poses.js';
 import {injuryReel,injuryLens} from './second-injury.js';
@@ -17,7 +18,8 @@ const realism={...presets.real3d.pixi,limit:768,camera2:true};
 const max={...presets.max3d.pixi,camera2:true};
 const selectedProfile=(s,section)=>s.camera2Mode==='base3d'?base:section.dataset.cameraMax==='true'?max:realism;
 const open=options=>import('./pixi-scene.js').then(m=>m.createScene(options));
-const permitted=(p,s)=>s.cameraVisible(p)&&(p.model!=='fire'||!s.visibleFire||s.visibleFire(p.id));
+const permitted=(p,s)=>s.cameraVisible(p)&&(p.model!=='fire'||
+  (p.fallingCompanion?s.visibleFallenFire?.(p.id):!s.visibleFire||s.visibleFire(p.id)));
 
 // Only the confirmed victim becomes a seal. The rig stops being drawn at
 // contact, while the map still owns its token and its discovery permissions.
@@ -47,7 +49,7 @@ export function secondCamera(create=open,meter){
   let profile=realism,maxFailed=false,warmed=false;
   let pending,scene,retryAt=0,due=0,last,host,lastView,action,caption;
   const lens=secondLens(),preference=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
-  const direction=secondDirection(),poses=secondPoses(),injury=injuryReel();
+  const direction=secondDirection(),poses=secondPoses(),injury=injuryReel(),impact=secondImpact();
   let spoken;
   let waiting,waitingRound,waitingFight;
   let pictured,source,pressure=0,limited=false;
@@ -77,6 +79,7 @@ export function secondCamera(create=open,meter){
   // the renderer and all its decoded rigs. Detach the old picture so it
   // can never flash on resume before a newly authorised frame is ready.
   function sleep(){
+    impact.reset();
     if(pictured){
       scene?.canvas.remove();
       pictured=source=undefined;
@@ -86,6 +89,8 @@ export function secondCamera(create=open,meter){
     pair.at=undefined;
   }
   function clear(separate=true,keepTake=false){
+    // Rebuilding the HTML feed alone does not end this authorised strike.
+    if(separate)impact.reset();
     if(!keepTake){direction.reset();poses.reset();injury.reset();waiting=null;}
     resize?.disconnect();width=height=undefined;
     intersection?.disconnect?.();offscreen=false;
@@ -178,7 +183,7 @@ export function secondCamera(create=open,meter){
     try{
       // The board owns the clock. A missed map frame can trim extras
       // but does not cost the close-up another frame on recovery.
-      if(independent&&!canPair(s,now)){meter?.secondBusy?.();return;}
+      if(independent&&!cue&&!items.some(p=>p.target)&&!canPair(s,now)){meter?.secondBusy?.();return;}
       // At 75 Hz, alternating 13 and 27 ms pulses are a healthy 60 Hz
       // schedule. A deliberately omitted map pulse is not GPU pressure.
       const paced=period===pairStep&&now-previous<=2*pairStep+1&&now-due<pairStep;
@@ -246,6 +251,7 @@ export function secondCamera(create=open,meter){
         caption=names.join(' · ');
       }
       if(offscreen||feed.hidden||width===0||height===0)return sleep();
+      const point=impact.frame(s,subjects,cue,room,now,!!inspect||reduced||s.planning);
       const shot=direction.read(s,subjects,intent,cue,now,!!inspect||reduced);
       const wound=injury.frame(s,subjects,cue,now,tail,skipHit);
       waiting=shot?.wait?intent:null;
@@ -262,7 +268,7 @@ export function secondCamera(create=open,meter){
       if(rate!==60)pair.at=undefined;
       const interval=1000/rate;
       // A new motion must not inherit the rest pose's remaining delay.
-      const contact=shot?.phase==='strike'&&subjects[1]?.t===subjects[1]?.beat;
+      const contact=!!point||shot?.phase==='strike'&&subjects[1]?.t===subjects[1]?.beat;
       if(!contact&&interval>=period&&now+1<due)return;
       if(!contact&&recovering&&!fast&&scene?.canvas.parentNode===feed){meter?.secondYield?.();return;}
       // On a 75 Hz display the next pulse can be 10 ms after a 60 Hz
@@ -333,6 +339,11 @@ export function secondCamera(create=open,meter){
         if(profile===max&&!pictured)section.cameraLoading?.(true);
         return;
       }
+      // A loaded background model cannot stand in for either principal.
+      if(point){
+        if(!ready[0]?.shown||!ready[1]?.shown||ready[0].id!==a.id||ready[1].id!==b.id)return;
+        point.sent=true;
+      }
       if(rate===60&&!inspect&&!cue&&!wound&&a.id===s.fight.active_actor_id){
         pair.at=now;pair.actor=a.id;pair.round=s.fight.round_number;
         pair.focus=s.focus;pair.intent=s.cinema;
@@ -376,7 +387,8 @@ export function secondCamera(create=open,meter){
         meter.stage('camera2',sample.start);
       }
       meter?.rehearsal?.camera(now,motion,subjects.length===2?cue:null,inspect?null:subjects,wound);
-      if(sample&&!inspect)meter.drawn?.('camera',subjects.length===2?cue:null,subjects,wound);
+      if(sample&&!inspect)meter.drawn?.('camera',subjects.length===2?cue:null,
+        ready.length===subjects.length?ready:ready.slice(0,subjects.length),wound,!!point&&point.at<now);
       const note=wound?.id;
       if(scene.canvas.parentNode!==feed||spoken!==note){
         section.cameraLoading?.(false);

@@ -1,10 +1,18 @@
 // ARCANE CINEMA • 107. A take is a view of the current event, never a queue.
 // Waiting uses local seconds. A resolved clip uses only the board's rig time.
+import {strikeId} from './second-impact.js';
 import {DROP,IMPACT} from './coin.js';
 
 const ease=t=>t<=0?0:t>=1?1:t*t*(3-2*t);
 const mix=(a,b,t)=>a+(b-a)*t;
 const principal=p=>p?.model==='astrid'||p?.model==='guard';
+const ally=p=>p?.model==='lyra'||p?.model==='evalin'||p?.model==='fire';
+export function stagedPair(a,b){
+  if(!b)return principal(a);
+  if(a?.model==='guard')return b.model==='astrid'||ally(b);
+  if(a?.model==='grave')return b.model==='astrid';
+  return b.model==='guard'&&(a?.model==='astrid'||ally(a));
+}
 const waits=new Set(['select','target','attack','parry','defence','damage']);
 
 export function secondDirection(){
@@ -17,20 +25,25 @@ export function secondDirection(){
   reset();
   function read(s,[a,b],intent,cue,now,disabled){
     const f=s.fight;
-    if(disabled||!principal(a)||a.id!==f.active_actor_id||!Number.isInteger(f.round_number)||
-        b&&(!principal(b)&&!(cue&&a.model==='guard'&&['evalin','lyra'].includes(b.model))||a.model===b.model)||a.cue||a.preview||s.planning)return reset();
+    if(disabled||!stagedPair(a,b)||a.id!==f.active_actor_id||!Number.isInteger(f.round_number)||
+       a.preview||s.planning)return reset();
+    // Companion melee lives on the weapon clip, not on the Astrid clock.
+    // Leave ranged shots, spell trajectories and manual portraits alone.
+    const clip=a.cue&&a.cue.clip!==42&&strikeId(a,b,null);
+    if(a.cue&&!clip||!cue&&!clip&&!intent&&(!principal(a)||b&&!principal(b)))return reset();
     if(fight!==f.id||turn!==a.id||round!==f.round_number||now<started){
       first=fight!==f.id;
       reset();
       fight=f.id;turn=a.id;round=f.round_number;
     }
     let next;
-    if(cue){
-      if(!cue.row||!b?.target||!Number.isFinite(b.t)||!(b.beat>0))return reset();
+    if(cue||clip){
+      const id=cue?.row?.id||clip;
+      if(!id||!b?.target||!Number.isFinite(b.t)||!(b.beat>0))return reset();
       // A server refresh may replace both objects in mid-swing.
-      if(action!==cue.row.id){
+      if(action!==id){
         sequence++;
-        action=cue.row.id;
+        action=id;
       }
       won=b.kind==='down'&&b.t>=IMPACT;
       next='strike';
@@ -96,6 +109,9 @@ export function directLens(shot,cam,[a,b],base){
   const dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy)/r;
   // Ranged casts and the legacy solo fall keep their wide, fitted lens.
   if(!(d>0&&d<=2.1))return;
+  // A large summon or a grave spirit needs the two-body fit. Keep the
+  // director's timing and poses without applying a human eye height.
+  if(a.model==='fire'||b.model==='fire'||a.model==='grave')return;
   let angle,span,weight,mid,horizon,dist;
   const arc=ease(u/2),hold=ease((u-2)/3);
   if(phase==='strike'){
@@ -109,7 +125,9 @@ export function directLens(shot,cam,[a,b],base){
     // Travel with the weapon until contact. No hit-specific framing or
     // body part appears while the outcome is still being decided.
     angle=mix(.59+.22*v,-.13+.14*v,wind)-.21*fall;
-    weight=mix(.34,miss?.5:parry?.52:.64,follow)+.10*fall;
+    // Let the eye catch a failing guard before following the actual hit.
+    const attempt=b.attemptedParry?ease((delta+.56)/.31)*(1-ease((delta+.12)/.28)):0;
+    weight=mix(.34,miss?.5:parry?.52:.64,follow)+.10*fall+.07*attempt;
     weight=mix(weight,.5,release*(1-fall));
     mid=1.28-.16*wind;
     const zone=b.cameraZone;
@@ -120,7 +138,7 @@ export function directLens(shot,cam,[a,b],base){
     span=mix(span,2.88,release);
     dist=5.6-.88*wind+1.24*release;
     horizon=mix(.56,.38,wind)-.17*fall;
-    if(!miss)base.blade=ease((t-.35)/.48)*(1-ease((delta+.12)/.26));
+    if(!miss&&principal(a))base.blade=ease((t-.35)/.48)*(1-ease((delta+.12)/.26));
   }else if(phase==='pair'){
     angle=.19+drift;weight=.5;mid=1.04;span=2.84;dist=6.9;horizon=.33;
   }else if(u>=5){
@@ -151,6 +169,13 @@ export function directLens(shot,cam,[a,b],base){
     weight=defence?.68-.15*arc:.42+.11*arc;
     mid=1.19+.085*sweep;span=defence?1.91+.18*arc:2.38-.26*arc;
     dist=6.6-1.42*sweep;horizon=.56-.19*sweep;
+  }
+  // Evalin's raised spear sits well below the guard's face. Lower the
+  // aim with her share of the shot, keeping the other head in frame.
+  if(a.model==='evalin'||b.model==='evalin'){
+    const share=a.model==='evalin'?1-weight:weight;
+    mid-=.51*share;
+    span=Math.max(span,1.92);
   }
   cam.cx=a.x+dx*weight;cam.cy=a.y+dy*weight;cam.mid=mid;
   cam.D=dist;

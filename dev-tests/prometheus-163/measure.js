@@ -2,8 +2,8 @@ import {recorder} from '../prometheus-162/trace.js';
 import {percentile} from '../prometheus-158/metrics.js';
 import {phase163} from './sequence.js';
 
-export function track163(){
-  const trace=recorder('sample',phase163);
+export function track163(phase=phase163){
+  const trace=recorder('sample',phase);
   return {...trace,
     begin(row,tick){
       trace.begin(row,tick);

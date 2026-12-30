@@ -13,7 +13,7 @@ import {presets} from './prometheus/quality.js';
 import {prometheus} from './prometheus/controller.js';
 import {battleOpening} from './prometheus/battle-opening.js';
 import {presentRoll} from './prometheus/combat-presentation.js';
-import {cameraAccess} from './prometheus/encounter-visibility.js';
+import {cameraAccess,fallenFireVisible} from './prometheus/encounter-visibility.js';
 import {cinemaFeed} from './prometheus/cinema-feed.js';
 import {coinArt} from './prometheus/coin.js';
 import {visualHand} from '../combat/weapon-motion-dev.js';
@@ -712,6 +712,7 @@ export async function enterEmbeddedEncounter(){
           },
           evalinKit:c=>evalinKit(combatAttackProfile(c),combatAvailableWeapons(c),combatWeaponKey),
           visibleFire:id=>fire.some(light=>light.id==='summon:'+id),
+          visibleFallenFire:id=>context.active&&activeCombat?.id===context.id&&fallenFireVisible(activeCombat,combatants,id),
           defeatedArt:typeof combatDefeatedArtUrl==='string'?combatDefeatedArtUrl:null,
           defeatedImage:typeof combatDefeatedImage!=='undefined'?combatDefeatedImage:null,
           glow:context.glow,root:document.getElementById('combatBody'),motion:context.motion!==0&&!reduced(),

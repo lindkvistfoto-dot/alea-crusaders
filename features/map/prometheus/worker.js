@@ -125,7 +125,7 @@ self.onmessage=async({data})=>{
     draw.attachGPU(!scene&&(data.idle||started.useGPU)?gpu:null);
     const pass=data.endPose?(data.incoming?'guard':'hero'):'both';
     const result=draw(data.kind,data.t,data.angle,data.kit,data.width,pass,
-      data.secondary!==false,data.life,data.incoming,data.defense,scene);
+      data.secondary!==false,data.life,data.incoming,data.defense,scene,data.parryItem);
     const buffer=transferable(result,data.buffer);
     transfers.push(buffer);
     const render=performance.now()-start,backend=draw.backend;

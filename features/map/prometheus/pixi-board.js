@@ -1,4 +1,5 @@
 import {airPreparation,airToken} from './air-cue.js';
+import {duelPose} from './duel-pose.js';
 import {secondCamera} from './second-camera.js';
 import {strikeTime,tacticalLens} from './duel-camera.js';
 import {cameraTransition} from './camera-transition.js';
@@ -115,7 +116,7 @@ function permitted(s,cue){
     r.result.weapon_key===old.result.weapon_key);
   const current=row&&resolvedPair(row,s.actors,s.actions);
   return current?.incoming===cue.incoming&&current.cells===cue.cells&&current.kind===cue.kind&&
-    current.defense===cue.defense&&visibleDefeat(s,current);
+    current.defense===cue.defense&&current.parryItem===cue.parryItem&&visibleDefeat(s,current);
 }
 
 // When Astrid is out of sight the enemy can still be rendered from its
@@ -130,7 +131,7 @@ function enemyKit(b){
   if(shield||sword)return (same?'right-same-':'right-')+(shield&&sword?'dual':shield?'shield':'weapon');
 }
 
-function cast(s,map,kitsFor,magic,now,cue){
+function cast(s,map,kitsFor,magic,now,cue,guards){
   const result=[],life={time:now/1000},duel=cue?.row&&cue;
   const hero=s.actors.find(c=>duel?c.id===duel.a.id&&heroine(c):astrid(c));
   const pair=cue&&tokens(s.root,cue.a,cue.b,map);
@@ -157,24 +158,27 @@ function cast(s,map,kitsFor,magic,now,cue){
       t:active?cue.t:0,defense:active?cue.defense:null,weak:weak(enemy),
       incoming:active&&cue.incoming,target:active&&!!(duel||cue.solo)&&!cue.incoming,beat:cue?.beat};
     if(active&&cue.solo)pose.hitZone=cue.hitZone;
-    if(active&&duel&&!cue.incoming&&b.model==='guard'){
-      const lean=.12*Math.sin(Math.PI*Math.min(1,cue.t/2.7))**2*b.r;
-      pose.dx=lean*Math.sin(pose.angle);pose.dy=lean*Math.cos(pose.angle);
-    }
-    result.push(Object.assign(b,pose));
+    Object.assign(b,pose);
+    result.push(active&&duel?duelPose(b,duel):b);
     if(a&&(heroKit||active&&duel)&&(active||!nearest||nearest.id!==duel?.b.id&&distance(a,b)<distance(a,nearest)))nearest=b;
   }
   if(a){
     const kit=duel?.kit||resolve()||nearest?.kit||(a.airId?'right-cast':null);
-    if(kit)result.push({...a,source_type:hero.source_type,kit,t:duel?.t||0,life,angle:nearest?facing(a,nearest):0,
-      incoming:!!duel?.incoming,target:!!duel?.incoming,kind:duel?.kind||'miss',defense:duel?.defense,beat:duel?.beat});
+    if(kit){
+      const pose={...a,source_type:hero.source_type,kit,t:0,life,angle:nearest?facing(a,nearest):0,
+        incoming:false,target:false,kind:'miss'};
+      result.push(duel?duelPose(pose,duel):pose);
+    }
   }
   for(const p of magic.idleActors(s,now)){
     const pos=spot(map,p.owner||p,p.model,p.visual);
     if(pos)result.push({...pos,...p});
   }
-  if(duel&&(duel.kind==='hit'||duel.kind==='down')){
-    for(const action of result)if(action.target)action.hitZone=duel.row.result?.hit_location?.key;
+  const fallen=!cue&&guards?.companion(s,map,now);
+  if(fallen&&!result.some(p=>p.id===fallen.id)){
+    const actor=s.actors.find(c=>c.id===fallen.id);
+    const pos=actor&&spot(map,actor,fallen.model,fallen.visual);
+    if(pos)result.push({...pos,...fallen});
   }
   if(s.planning){
     const preview=result.find(p=>p.id===s.fight.active_actor_id);
@@ -506,7 +510,7 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
       const sample=meter.sceneSample?.(cue?'duel':'idle',cue?.id,now,profile.fps);
       s.travelFrame?.(now,scene.canDraw);
       const stageState=staging(s,map,now);
-      const items=cast(stageState,map,kitsFor,magic,now,cue);
+      const items=cast(stageState,map,kitsFor,magic,now,cue,guards);
       const room=s.room?.();
       if(sample){
         if(items.some(p=>p.model==='lyra'&&p.data?.preparation?.kind==='spirit'))meter.sceneNote?.('spirit');
@@ -590,7 +594,7 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
         scene.prime?.(ready,now);
         scene.warmFire?.(sample?.mark);
       }
-      guards.painted(guardTake,ready);
+      guards.painted(guardTake,ready,s);
       pressure.released();
       if(ready.length<items.length)meter.sceneNote?.('assets');
       loaded.clear();
@@ -651,7 +655,7 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
     if(scene){
       if(cue&&!permitted(s,cue))cue=null;
       const now=performance.now();
-      const items=cast(staging(s,map,now),map,kitsFor,magic,now,cue);
+      const items=cast(staging(s,map,now),map,kitsFor,magic,now,cue,guards);
       rebind(items,map,room);
       closeup.recheck(s,items,room);
       due=0;schedule();

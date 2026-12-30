@@ -71,6 +71,7 @@ export async function run(options,signal,mount,status,save,trace,sequence=shot(o
       const ready=scene.draw(items,rect,sample);
       if(record.end)record.end[i]=now();
       if(record.triangles)record.triangles[i]=sample.triangles;
+      if(record.begin)trace?.drawn?.(record,i,ready);
       if(sample.drain)drains.add(sample.drain);
       if(ready?.length!==items.length)ok=false;
       result.devices[i].size=[rect.w,rect.h];
@@ -110,7 +111,7 @@ export async function run(options,signal,mount,status,save,trace,sequence=shot(o
     result.preparation={ms:now()-start,stages};
     for(let n=0;n<+options.rounds;n++){
       reset();
-      status('Framkallning '+(n+1)+' av '+options.rounds);
+      status((sequence.title??'Framkallning')+' '+(n+1)+' av '+options.rounds);
       let retries=0,due=0;
       const records=[],start=now();
       trace?.reset();
@@ -118,7 +119,7 @@ export async function run(options,signal,mount,status,save,trace,sequence=shot(o
         if(now()-start>240000)throw Error('Kamerorna blev inte klara');
         const tick=await wait(false,due);
         due=nextPair(tick,due);
-        const t=duration*j/steps;
+        const t=sequence.timeAt?.(j)??duration*j/steps;
         const row={t,start:now(),answers:new Array(scenes.length)};
         trace?.begin(row,tick);
         if(draw(t,row)){trace?.sent(row);records.push(row);j++;}
