@@ -49,7 +49,7 @@ function result(rows, sizes, reason) {
     reason: reason || (goal ? '60/60 uppnått' : '60/60 återstår')};
 }
 
-export async function measurePair({contexts: supplied, draw, signal, onProgress, frames = 720}) {
+export async function measurePair({contexts: supplied, draw, signal, onProgress, frames = 720, calibrate = false}) {
   // Keep the original fence owners even if the caller tears down the view list.
   const contexts = Array.from(supplied ?? []);
   if (contexts.length !== 2 || contexts[0] === contexts[1] ||
@@ -70,6 +70,7 @@ export async function measurePair({contexts: supplied, draw, signal, onProgress,
   const rows = [], fences = [null, null];
   const started = now();
   let lastPair = started, due = 0, origin, interrupt, fault;
+  let frameId, wake, timer, baseline;
 
   function invalidate(error) {
     fault ??= error;
@@ -88,16 +89,26 @@ export async function measurePair({contexts: supplied, draw, signal, onProgress,
           sizes[i].height !== gl.drawingBufferHeight) throw Error('Bildytans storlek ändrades');
     });
   }
-  // Abort even if the browser suspends rAF. Never synchronously drain a queue.
+  // Keep the frame request alive while we wait for the GPU. Asking only after
+  // the last receipt risks missing the compositor deadline on every frame.
+  function pulse(tick) {
+    frameId = requestAnimationFrame(pulse);
+    wake?.(tick);
+  }
+  // A pulse can also wake a pending timer poll. If both fences have completed,
+  // use this same pulse for the next pair. Never queue stale frame timestamps.
   function pause(frame) {
     check();
     return new Promise((resolve, reject) => {
-      const done = tick => { interrupt = null; resolve(tick); };
-      const id = frame ? requestAnimationFrame(done) : setTimeout(done, 1);
+      wake = tick => {
+        clearTimeout(timer);
+        wake = interrupt = null;
+        resolve(tick);
+      };
+      if (!frame) timer = setTimeout(wake, 1);
       interrupt = error => {
-        interrupt = null;
-        if (frame) cancelAnimationFrame(id);
-        else clearTimeout(id);
+        clearTimeout(timer);
+        wake = interrupt = null;
         reject(error);
       };
     });
@@ -119,10 +130,21 @@ export async function measurePair({contexts: supplied, draw, signal, onProgress,
   }, 1000);
   try {
     verify();
+    frameId = requestAnimationFrame(pulse);
+    if (calibrate) {
+      // Same room and effects, with the medal stationary. This measures the
+      // browser's animation cadence, not the physical refresh rate of a panel.
+      for (let i=0; i<5; i++) await pause(true);
+      const idle = [];
+      for (let i=0; i<=42; i++) idle.push(await pause(true));
+      const dt = idle.at(-1)-idle[0];
+      if (dt > 0) baseline = (idle.length-1)*1000/dt;
+      lastPair = now();
+    }
     onProgress?.(0, total);
+    let tick;
     for (let n = -warmup; n < total; n++) {
-      let tick;
-      do { tick = await pause(true); } while (tick + .8 < due);
+      while (tick == null || tick + .8 < due) tick = await pause(true);
       check();
       // Same phase as the board's pair clock, including on 75/120/144 Hz.
       due = due && Math.abs(tick - due) < step ? due + step : tick + step;
@@ -142,7 +164,7 @@ export async function measurePair({contexts: supplied, draw, signal, onProgress,
       }
       do {
         // Poll both independently in the same event-loop turn, after yielding.
-        await pause(false);
+        tick = await pause(false);
         check();
         for (const [i, gl] of contexts.entries()) {
           if (!fences[i]) continue;
@@ -164,8 +186,10 @@ export async function measurePair({contexts: supplied, draw, signal, onProgress,
       }
     }
     verify();
-    return result(rows, sizes, reason);
+    return {...result(rows, sizes, reason), baseline};
   } finally {
+    cancelAnimationFrame(frameId);
+    clearTimeout(timer);
     clearInterval(watchdog);
     document.removeEventListener('visibilitychange', hidden);
     signal?.removeEventListener('abort', abort);

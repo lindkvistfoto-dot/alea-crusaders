@@ -6,6 +6,7 @@ import vertexShader from './lit.vert?raw';
 import fragmentShader from './lit.frag?raw';
 import {createPedestal} from './podium.js';
 import {engrave} from './inscription.js';
+import {prepareRelief} from './cull.js';
 
 function disposeObject(scene) {
   const resources=new Set();
@@ -66,11 +67,13 @@ export async function makeStage(signal) {
   inscription.anisotropy=4;
   const shared={inscription:{value:inscription},time:{value:0},glow:{value:0},sweep:{value:0},mood:{value:0}};
   const replacements=new Map();
+  const reliefs=[];
   try{
     medal.traverse(o=>{
       if(!o.isMesh)return;
       if(!replacements.has(o.material))replacements.set(o.material,medalMaterial(o.material,shared));
       o.material=replacements.get(o.material);
+      if(o.material.defines.FIRES || o.material.defines.REVERSE)reliefs.push(prepareRelief(o));
     });
     for(const old of replacements.keys())old.dispose();
     if(![...replacements.values()].some(m=>m.defines.REVERSE))throw Error('Gravyr saknas');
@@ -109,6 +112,8 @@ export async function makeStage(signal) {
           camera.position.set(0,target+distance*(detail ? .033:.195),distance);
           camera.lookAt(0,target,0);
           pedestal.visible=!detail;
+          medal.updateMatrixWorld(true);
+          for(const update of reliefs)update(camera);
           renderer.render(scene,camera);
           return renderer.info.render.triangles;
         },

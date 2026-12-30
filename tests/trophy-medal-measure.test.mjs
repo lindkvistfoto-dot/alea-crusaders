@@ -160,3 +160,22 @@ it('bounds a stalled animation frame even without an external signal', async () 
   await assertion;
   expect(vi.getTimerCount()).toBe(0);
 });
+
+it('separates the idle room cadence from completed pairs and skips busy ticks',async()=>{
+  refresh(60);
+  const a=context(1), b=context(24);
+  const measured=await run([a,b],{calibrate:true,frames:40});
+  expect(measured.baseline).toBeCloseTo(60,1);
+  expect(measured.fps).toBeCloseTo(30,0);
+  expect(b.deleted).toBe(44);
+});
+
+it('cancels the frame request during baseline sampling before submitting any work',async()=>{
+  const controller=new AbortController(),a=context(2),b=context(1);
+  const wait=measurePair({contexts:[a,b],draw:()=>{},signal:controller.signal,calibrate:true});
+  await vi.advanceTimersByTimeAsync(200);
+  controller.abort();
+  await expect(wait).rejects.toMatchObject({name:'AbortError'});
+  expect(a.issued+b.issued).toBe(0);
+  expect(vi.getTimerCount()).toBe(0);
+});

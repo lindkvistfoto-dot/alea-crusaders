@@ -8,6 +8,7 @@ const format=number=>number.toLocaleString('sv-SE',{maximumFractionDigits:1,mini
 function describe(result) {
   const view=(name,v)=>name+' '+format(v.fps)+' fps · P95 '+format(v.latency95)+' ms';
   const lines=result.cameras.map((camera,i)=>view(i?'Närbild':'Podium',camera)+' · '+camera.width+' × '+camera.height);
+  if(result.baseline)lines.unshift('Rum med stilla medalj · '+format(result.baseline)+' Hz');
   lines.push(view('Bildpar',result)+' · '+result.frames+' par');
   lines.push((result.goal==null?'Funktionsprov · ':'')+result.reason);
   return lines.join('\n');
@@ -150,10 +151,14 @@ export async function present({panel,picker,signal,close,story,trigger}){
     button('probe').textContent='Avbryt';
     const views=[first];
     try{
+      tell('Mäter webbläsarens bildtakt med stilla medalj…');
       first.resize();
       extra=stage.createView(second);
       views.push(extra);
+      first.draw(clock,turn,pitch,false,false);
+      extra.draw(clock,turn+pi,pitch,true,false);
       const result=await measurePair({
+        calibrate:true,
         contexts:views.map(v=>v.gl),signal:probe.signal,
         draw:(i,seconds)=>views[i].draw(seconds,seconds*pi/6+(i?pi:0),.035,i===1,true),
         onProgress:(done,total)=>tell('Podium + närbild · '+done+' / '+total+' bildpar')
