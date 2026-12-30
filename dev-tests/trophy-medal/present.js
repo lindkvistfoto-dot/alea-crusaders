@@ -31,7 +31,8 @@ export async function present({panel,picker,signal,close,story,trigger}){
     <output class="chapel-output" aria-live="polite">Laddar medaljen…</output>
   `;
   const el=sel=>panel.querySelector(sel);
-  const primary=el('.chapel-first'),second=el('.chapel-second'),output=el('output');
+  const primary=el('.chapel-first'),output=el('output');
+  let second=el('.chapel-second');
   const button=act=>el('[data-do="'+act+'"]');
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   function listen(node,type,callback){node.addEventListener(type,callback,{signal});}
@@ -46,12 +47,15 @@ export async function present({panel,picker,signal,close,story,trigger}){
   const stage=await makeStage(signal);
   if(signal.aborted){stage.destroy();return;}
   let frame=0,last=0,clock=0,turn=-.22,desired=turn,pitch=0,spin=!reduced.matches,detail=false;
-  let probe=null,drag=null,visibility=true,first,extra;
+  let probe=null,drag=null,visibility=true,first,extra,disposed=false;
   const stop=()=>{cancelAnimationFrame(frame);frame=0;last=0;};
-  const dispose=()=>{stop();probe?.abort();stage.destroy();};
+  const dispose=()=>{
+    if(disposed)return;
+    disposed=true;stop();probe?.abort();stage.destroy();
+  };
   signal.addEventListener('abort',dispose,{once:true});
   first=stage.createView(primary);
-  function active(){return !signal.aborted&&!document.hidden&&visibility&&panel.isConnected;}
+  function active(){return !disposed&&!document.hidden&&visibility&&panel.isConnected;}
   function request(){if(!frame&&!probe&&active()) frame=requestAnimationFrame(tick);}
   function tick(now){
     frame=0;
@@ -71,6 +75,7 @@ export async function present({panel,picker,signal,close,story,trigger}){
     request();
   }
   function updateName(){
+    if(disposed)return;
     label();
     stage.updateName(recipient(picker),true);
     request();
@@ -81,10 +86,11 @@ export async function present({panel,picker,signal,close,story,trigger}){
     pitch=Math.max(-.62,Math.min(.62,pitch+tilt));
     request();
   }
-  function lost(e){
-    e.preventDefault();
-    if(signal.aborted)return;
+  function lost(){
+    if(disposed)return;
+    resize.disconnect();onScreen.disconnect();
     dispose();
+    panel.classList.remove('chapel-testing');
     panel.classList.add('chapel-failed');
     tell('Grafiken avbröts. Stäng och öppna medaljen igen.');
   }
@@ -123,6 +129,7 @@ export async function present({panel,picker,signal,close,story,trigger}){
     request();
   });
   const resize=new ResizeObserver(()=>{
+    if(disposed)return;
     if(first.resize()||extra?.resize())probe?.abort();
     request();
   });
@@ -135,6 +142,7 @@ export async function present({panel,picker,signal,close,story,trigger}){
   onScreen.observe(panel);
   signal.addEventListener('abort',()=>{resize.disconnect();onScreen.disconnect();},{once:true});
   async function benchmark(){
+    if(disposed)return;
     if(probe){probe.abort();return;}
     stop();
     probe=new AbortController();
@@ -152,11 +160,16 @@ export async function present({panel,picker,signal,close,story,trigger}){
       });
       tell(describe(result));
     }catch(error){
-      tell(probe.signal.aborted?'Mätningen avbröts.':error.message);
+      if(!disposed)tell(probe.signal.aborted?'Mätningen avbröts.':error.message);
     }finally{
       extra?.destroy();extra=null;
       probe=null;
-      if(!signal.aborted){
+      if(!disposed){
+        // The previous renderer explicitly lost its context on teardown.
+        // A new canvas is needed for the next measurement.
+        const fresh=second.cloneNode(false);
+        second.replaceWith(fresh);
+        second=fresh;
         panel.classList.remove('chapel-testing');
         button('probe').textContent='Mät 60/60';
         first.resize();
@@ -167,7 +180,7 @@ export async function present({panel,picker,signal,close,story,trigger}){
   listen(button('probe'),'click',benchmark);
   for(const node of panel.querySelectorAll('.chapel-controls button'))node.disabled=false;
   await font;
-  if(signal.aborted)return;
+  if(disposed)return;
   updateName();
   rotation(spin);
   tell('');

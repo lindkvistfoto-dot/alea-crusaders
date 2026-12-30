@@ -34,6 +34,7 @@ if(new URLSearchParams(location.search).get('medalj')==='1'){
     picker.add(new Option(name,name));
   }
   host.prepend(picker);
+  zoom.textContent='Zooma rummet';
   document.title=page.querySelector('h1').textContent='Skelettbyns hemlighet';
   page.querySelector('.kicker').textContent='ALEA CRUSADERS · TROFÉRUMMET';
   page.querySelector('footer').firstChild.textContent='Prova olika gravyrer med rollpersonsväljaren. Mät 60/60 kör podiet och närbilden samtidigt. P95 är tiden tills 95 procent av bilderna fått svar från grafikkön. ';
