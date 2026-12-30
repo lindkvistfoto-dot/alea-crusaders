@@ -6701,7 +6701,7 @@ function combatMapTokenHtml({c,isPlanning,cell,footprint,points},g,gm,indicator,
   const castingAttrs=preparing?' data-casting-id="'+escAttr(cast.id)+'" data-casting-ready="'+
    Number(Number(activeCombat.round_number)>=Number(cast.source_data.ready_round||1))+'"':'';
   visual='<g data-icarus="'+(airborne?'air':'ground')+'" data-preparing="'+Number(preparing)+'"'+castingAttrs+' data-x="'+cell.x+'" data-y="'+cell.y+'" data-size="'+g.size+'">'+visual+'</g>';
-  return '<g class="combat-token-group'+(turn?' active-turn':'')+planningClass+(defeated?' defeated':'')+'" data-token-id="'+escAttr(c.id)+'" onclick="combatTokenClick(event,\''+c.id+'\')" '+(isPlanning&&!defeated?'onpointerdown="combatMovementDragStart(event,\''+c.id+'\')"':'')+'>'+footprintVisual+focusHex+turnHalo+visual+turnBadge+status+'<title>'+escAttr(c.name_snapshot)+(airborne?' · Luftburen':'')+(preparing?' · Förbereder magi':'')+(turn?' · på tur':'')+' · '+footprint.length+' hex'+targetTitle+(defeated?' · nedkämpad':'')+(isPlanning?' · dra för att planera förflyttning':'')+'</title></g>'
+  return '<g class="combat-token-group'+(turn?' active-turn':'')+planningClass+(defeated?' defeated':'')+'" data-token-id="'+escAttr(c.id)+'" onclick="combatTokenClick(event,\''+c.id+'\')" '+(isPlanning&&!defeated?'onpointerdown="combatMovementDragStart(event,\''+c.id+'\')"':'')+'>'+focusHex+footprintVisual+turnHalo+visual+turnBadge+status+'<title>'+escAttr(c.name_snapshot)+(airborne?' · Luftburen':'')+(preparing?' · Förbereder magi':'')+(turn?' · på tur':'')+' · '+footprint.length+' hex'+targetTitle+(defeated?' · nedkämpad':'')+(isPlanning?' · dra för att planera förflyttning':'')+'</title></g>'
 }
 
 /* Presentation only. Saved damage and turn receipts are authoritative; do not
