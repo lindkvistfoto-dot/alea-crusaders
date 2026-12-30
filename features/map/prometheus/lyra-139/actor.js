@@ -82,9 +82,10 @@ export async function createLyra({rig,profile,signal,sharedModel,upload,actorSki
     effect??=preparation(node,rig,profile,signal,actorSkin)
    }
    for(const mesh of staffMeshes)mesh.visible=!prep
-   effect?.update(frame,rows,marker,hands)
+   if(frame.failure)effect??=preparation(node,rig,profile,signal,actorSkin)
    actor.update(rows,mirror)
    hand?.(rows,prep?{angle:frame.angle}:frame,marker)
+   effect?.update(frame,rows,marker,hands)
    const source=marker.preparation||marker.hand||[0,0,0]
    const side=mirror?-1:1,cy=Math.cos(node.rotation.y),sy=Math.sin(node.rotation.y)
    const age=prep?.age??t,phase=age%6/6,angle=phase*Math.PI*2
@@ -97,7 +98,7 @@ export async function createLyra({rig,profile,signal,sharedModel,upload,actorSki
    // used for cast shadows. Match 131 at 24 degrees in morning light.
    const key=(dusk?54:24)*Math.PI/180*(timeOfDay==='evening'||timeOfDay==='afternoon'?-1:1)
    const x=(cam?.tx??0)*(cam?.c??.17365),z=(cam?.tz??1)*(cam?.c??.17365)
-   const params={angle,follow:1,radiusScale:scale,side139:side,cy,sy,
+   const params={angle,follow:1+3*(frame.failure?.flash||0),radiusScale:scale,side139:side,cy,sy,
     ex:(x*cy-z*sy)*side,ey:cam?.s??.98481,ez:x*sy+z*cy,
     lx:source[0]*side/dm,ly:source[1]/dm+floor,lz:source[2]/dm,flame:fire,
     sky:dark?.33:dusk?.64:1,keyGain:dark?.29:dusk?.84:1.55,

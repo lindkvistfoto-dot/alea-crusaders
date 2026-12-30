@@ -51,3 +51,17 @@ export function lyraDefence(m,staff,brace){
   turn(m,upper,27,0,0,.92,.07*lift-.21*jolt);
   turn(m,head,8,-.0164,-.0132,1.49,.12*flinch-.055*lift);
 }
+
+// A second reach, a glance at the free palm, then the shoulders settle.
+// A fumble throws the upper body away from the ignition point.
+export function lyraFalter(m,{t,tremor,flash,fumble}){
+  const catchIt=arc(t,.03,.19,.24,.49);
+  const flinch=fumble?arc(t,0,.112,.18,.61):0;
+  const sag=arc(t,.22,.59,.78,1.19);
+  const glance=arc(t,.075,.36,.67,1.09);
+  turn(m,free,32,-.2882,.0158,1.0593,.058*tremor-.29*catchIt+.39*flinch);
+  turn(m,arm,52,.1284,.0218,1.3305,.035*tremor+.11*sag-.16*flash);
+  turn(m,upper,27,0,0,.92,.106*sag-.26*flinch);
+  turn(m,head,8,-.0164,-.0132,1.49,.22*glance-.19*flinch);
+  turn(m,head,8,-.0164,-.0132,1.49,.11*glance+.06*sag*Math.sin(17*t),true);
+}

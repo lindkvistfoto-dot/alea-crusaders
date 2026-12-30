@@ -1,8 +1,9 @@
+import {castSpeed,preparedClock,releaseClock,tail} from './fire-cast.js';
 import {eldSpell} from '../../combat/eld-path.js';
 import {bodyAttack,atContact} from './impact-clock.js';
 import {guardTarget} from './guard-take.js';
 import {failedParryItem,matchesParry} from './events.js';
-import {bearing,present,magicObserver,sessionKey,modelOf,element,firePreparation,mageFrame,flameFrame,castingDetail} from './magic-events.js';
+import {bearing,present,magicObserver,sessionKey,modelOf,element,fireResult,firePreparation,mageFrame,flameFrame,castingDetail} from './magic-events.js';
 import {evalinFrame,evalinObserver,evalinSpan,travelPose} from './evalin-events.js';
 import {fireGrade} from '../salamander.js';
 import {presets,validMode} from './quality.js';
@@ -17,10 +18,15 @@ function locate(map,c,planning=false){
   const face=visual.querySelector('[data-face]');
   return {token,visual,face};
 }
+function sameFire(row,fire){
+  const current=fireResult(row);
+  return current?.kind===fire.kind&&current.outcome===fire.outcome;
+}
 function validCue(s,cue){
   if(!cue?.rowId)return true;
   return s.fight.active_actor_id===cue.source&&s.fight.round_number===cue.round&&
     s.actions.some(r=>r.id===cue.rowId&&r.player_visible===true&&r.combatant_id===cue.source&&
+      (!cue.fire||r.combat_id===s.fight.id&&(r.result?.cast_round??r.round_number)===cue.round&&sameFire(r,cue.fire))&&
       (!cue.resolution||cue.resolution===r.result?.resolution_id)&&
       (!cue.defending||r.action_type==='attack'&&r.status==='resolved'&&r.combat_id===s.fight.id&&
         r.round_number===cue.round&&r.target_combatant_id===cue.target&&r.result.hit_resolved===true&&
@@ -56,8 +62,9 @@ function expire(p,s,now){
   }
   if(p.cue?.flight&&Number.isFinite(p.cue.flight.start)){
     const c=p.cue;
-    c.start=c.flight.start+1000*(c.flight.path.release-(2.88-2.45)/2.06);
-    c.end=c.flight.start+Math.max(1300,c.flight.path.impact*1000+330);
+    c.start=c.flight.start+1000*(c.flight.path.release-(releaseClock-preparedClock)/castSpeed);
+    c.end=c.fire&&!c.success?c.flight.start+1000*(c.flight.path.release+tail):
+      c.flight.start+Math.max(1300,c.flight.path.impact*1000+330);
   }
   if(p.cue&&(now>=p.cue.end||!validCue(s,p.cue)))p.cue=null;
   if(p.cast){
@@ -353,14 +360,17 @@ export function magicStage({view,mode,clock,meter,onLevel,onFallback,duel,worker
         const defending=event.row.action_type==='attack'&&event.row.target_combatant_id===c.id;
         const r=event.row.result;
         const armoredHit=defending&&r.damage?.net_damage===0;
-        const clip=armoredHit?(model==='evalin'?'hit':5):event.clip;
+        const fire=model==='lyra'?fireResult(event.row):undefined;
+        const prepared=p.previous?.id===event.id&&now-p.previous.start>1500;
+        const clip=fire?'fire':armoredHit?(model==='evalin'?'hit':5):event.clip;
         const duration=model==='evalin'?(typeof clip==='number'?1560:970):
-          model==='fire'?(clip===5?1240:1480):2350;
+          model==='fire'?(clip===5?1240:1480):fire&&!event.success?
+          1000*((releaseClock-(prepared?preparedClock:0))/castSpeed+tail):2350;
         p.cue={...reference(s,event.row),clip,angle:event.angle,success:event.success,
           defending,armoredHit,decision:r.parry_decision,
           attemptedParry:defending&&r.attack_mode==='melee'&&!!failedParryItem(r),
           contact:attacking?clock?.begin(s,event.row):null,
-          prepared:p.previous?.id===event.id&&now-p.previous.start>1500,start:now,end:now+duration};
+          prepared,fire,start:now,end:now+duration};
         p.due=0;
       }
       if(confirmed)p.previous=null;
@@ -385,9 +395,12 @@ export function magicStage({view,mode,clock,meter,onLevel,onFallback,duel,worker
        (r.result?.cast_round??r.round_number)===s.fight.round_number));
     if(rows.length!==1||p.spellId===rows[0].id)return;
     const row=rows[0];
+    const fire=fireResult(row);
+    if(kind==='fail'&&(!fire||fire.outcome==='perfect'))return;
+    if(fire&&kind!=='fail'&&fire.outcome!=='perfect')return;
     p.spellId=row.id;p.cast=null;
-    p.cue={...reference(s,row,target),clip:'fire',flight,prepared:true,success:kind!=='fail',angle:bearing(a,b),
-      start:now+1000*(release-(2.88-2.45)/2.06),end:now+1300};
+    p.cue={...reference(s,row,target),clip:'fire',fire,flight,prepared:true,success:kind!=='fail',angle:bearing(a,b),
+      start:now+1000*(release-(releaseClock-preparedClock)/castSpeed),end:now+1300};
     p.due=0;start();schedule();
   });
   const flame=safe((id,clip,startAt,duration,angle=0)=>{

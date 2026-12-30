@@ -239,8 +239,9 @@ export async function createAlly(key,signal,profile={},sharedModel,upload){
       }
     }
     const rows=rig.sample(frame.clip,frame.t,revision?{...frame,evalin134:true,evalin136:true}:frame);
-    if(key==='lyra'&&frame.preparation)effect??=preparation(node,rig,profile,signal,actorSkin);
-    effect?.update(frame,rows,marker);
+    if(key==='lyra'&&(frame.preparation||frame.failure))effect??=preparation(node,rig,profile,signal,actorSkin);
+    // Preparation writes its stance into rows. Failure uses the sampled palm.
+    if(!frame.failure)effect?.update(frame,rows,marker);
     actor.update(rows,frame.mirror);
     if(grip)grip.weights[0]=rig.trace.gripWeight;
     if(spear.length){
@@ -248,6 +249,7 @@ export async function createAlly(key,signal,profile={},sharedModel,upload){
       for(const mesh of spear)mesh.visible=show;
     }
     hand?.(rows,frame.preparation?{angle:frame.angle}:frame,marker);
+    if(frame.failure)effect?.update(frame,rows,marker);
   }
   pose({clip:key==='lyra'?'idle':0,t:0,armed:false});
   return {node,pose,skeleton:actor.skeleton,get spearVisible(){return !!spear[0]?.visible;},prepareFire:key==='lyra'?prepareFire:undefined,shadowProxy,destroy(){effect?.destroy();destroy();},pulse:actor.mark&&bodyMeshes.length?hitPulse(bodyMeshes,false,true):null};

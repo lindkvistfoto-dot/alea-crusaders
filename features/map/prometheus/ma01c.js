@@ -31,14 +31,56 @@ export function preparation(node,rig,profile,signal,actorSkin){
     root.addChild(model.node);
     figure=model;
   }
+  // The failed form is renderer-local, never a token, blocker or summon.
+  // Keep the pivot of the folding wall on the floor in front of the caster.
+  function collapse(f,marker){
+    const {kind,t,strength,rise,sink,drain,flash,tremor}=f;
+    const wall=kind==='wall',orb=kind==='orb';
+    const phase=(t+1.5)/6,spell=orb?0:wall?2:1;
+    const [hx,hy,hz]=marker.hand;
+    const x=wall?0:orb?hx:hx*.35;
+    const y=wall?.02:orb?hy+.045-.16*drain:0;
+    const z=wall?.96:orb?hz:Math.max(.7,hz+.22);
+    marker.failure=[x,y,z];
+    const gate=rise*(1-sink),reach=wall?gate:1;
+    const fold=wall?1.39*sink:0;
+    const size=.06+gate*2.85;
+    const offset=wall?.17*size:orb?0:.91*gate;
+    root.position.set(x,y+offset*Math.cos(fold),z+offset*Math.sin(fold));
+    root.rotation.x=fold;
+    if(wall)root.scale.set(.32+2.55*gate,size,1.48);
+    else if(orb)root.scale.set(1.33-1.26*drain,1.14+1.75*drain,1.33-1.26*drain);
+    else root.scale.set(.18+1.45*gate,.14+2.3*gate,.18+1.45*gate);
+    root.visible=strength>.003;
+    lamp.intensity=.54*strength+1.6*flash;
+    Object.assign(motes.material.data,{phase,strength:strength*.4,width:.09});
+    Object.assign(fire.material.data,{phase,opened:1,reach,appear:gate,rise:gate,spell,
+      energy:strength*(orb?8.2:wall?24:4.3)/layers,tilt:tremor*.17,
+      curlDown:wall?sink:0,extentX:wall?4.37:2.13,extentY:wall?2.17:1.93,extentZ:orb?2.48:3.24});
+    if(spell!==1||!root.visible)return;
+    warm();
+    if(!figure||gate<.025)return;
+    figure.node.visible=true;
+    figure.node.scale.set(.48,.33*(1-.66*sink),.48);
+    figure.node.rotation.x=.83*sink;
+    figure.node.position.set(0,-.41,0);
+    figure.pose({clip:0,t:phase*5,time:phase*5,nod:-.55*sink});
+  }
   function update(frame,rows,marker,hands){
     const prep=frame.preparation;
     root.visible=!!prep;
     if(figure)figure.node.visible=false;
+    if(marker)delete marker.failure;
+    if(frame.failure&&marker?.hand){
+      delete marker.preparation;
+      return collapse(frame.failure,marker);
+    }
     if(!prep){
       if(marker)delete marker.preparation;
       return;
     }
+    root.scale.set(1);root.rotation.x=0;
+    if(figure)figure.node.rotation.x=0;
     const {age,kind}=prep;
     const {a,b}=hands??motion(age,rows);
     if(frame.ground&&!hands){
@@ -60,7 +102,7 @@ export function preparation(node,rig,profile,signal,actorSkin){
     lamp.intensity=.47*strength;
     Object.assign(motes.material.data,{phase,strength,width:spell===2?.073+.107*reach:.096});
     const d=fire.material.data;
-    Object.assign(d,{phase,opened,reach,appear,rise,spell,energy:strength*(hands?(spell===1?4.3:8.2):11.4)/layers,
+    Object.assign(d,{curlDown:0,phase,opened,reach,appear,rise,spell,energy:strength*(hands?(spell===1?4.3:8.2):11.4)/layers,
       tilt:Math.max(-.21,Math.min(.21,(b[1]-a[1])*.045/dm)),
       extentX:spell===2?2.45+1.92*reach:2.13,extentY:spell===2?2.17:1.93,
       extentZ:spell===0?2.48:3.24});

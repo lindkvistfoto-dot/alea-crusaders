@@ -1,3 +1,4 @@
+import {castParticles} from './fire-cast.js';
 import {burst} from './fire-impact.js';
 import {mobileBoard} from './quality.js';
 import {tileSource} from './tile-source.js';
@@ -132,7 +133,7 @@ export function stageEffects(stage,view,profile={},renderer){
   const floor=pool(shade,[1,.75,.32,.08,0],'normal');
   const fragments=new Container();
   stage.addChild(fragments);
-  const chips=pool(fragments,[1,.75,.32,.08,0],'normal');
+  const debris=pool(fragments,[1,.75,.32,.08,0],'normal');
   const flash=pool(sparks,[1,.56,.15,.035,0],'add');
   if(renderer?.gpu?.device){
     for(const texture of [gradients.normal,gradients.add]){
@@ -175,6 +176,9 @@ export function stageEffects(stage,view,profile={},renderer){
         floor.put(...at(0,p.terrainY||0,0),size*1.75,size*flat*1.17,0x110e11,grounded*.84);
         floor.put(...at(0,p.terrainY||0,0),size*.88,size*flat*.68,0x05050a,grounded*.82);
       }else floor.put(...at(0,p.terrainY||0,0),size*1.73,size*(cam?.s||.985)*1.18,0x03050a,alpha);
+      if(p.data?.failure&&!p.background){
+        castParticles(p,screen,unit,flash,debris,x,cam?z:z/.984807753);
+      }
       const source=cinematic&&emission(p,rect);
       if(source){
         const hot=!!p.marker.fire,k=p.scale||1,time=(hot?p.marker.fire.time:p.data.t)||0;
@@ -184,7 +188,7 @@ export function stageEffects(stage,view,profile={},renderer){
         const span=unit*k*(hot?2.45:1.34);
         glow.put(u,v,span,span*(cam?.s||.985),source.color,strength*(hot?.41:.21));
         // Rising embers and converging magic motes, sourced from this pose.
-        const embers=p.marker.preparation?0:profile.camera2?(rect.cameraStill?0:hot?18:10):hot?89:48;
+        const embers=p.marker.preparation||p.data?.failure?0:profile.camera2?(rect.cameraStill?0:hot?18:10):hot?89:48;
         for(let i=0;i<embers;i++){
           const age=(time*(2+i%4)/3+noise[i])%1;
           const spin=noise[i+90]*6.283185+age*2.9;
@@ -208,7 +212,7 @@ export function stageEffects(stage,view,profile={},renderer){
         for(let i=0;i<7;i++){
           const a=i*2.4,r=t*p.impact.power;
           const [sx,sy]=screen(x+r*Math.sin(a),y+t*(.9+.7*Math.sin(3*a)-3.4*t),z+r*Math.cos(a));
-          chips.put(sx,sy,.074*unit,.029*unit,i%2?0x997857:0xffedc4,1-(t/.41)**2,a+t*18);
+          debris.put(sx,sy,.074*unit,.029*unit,i%2?0x997857:0xffedc4,1-(t/.41)**2,a+t*18);
         }
       }
       if(!p.target||p.background||p.kind==='miss'||!(t>=0&&t<.41))continue;
@@ -257,7 +261,7 @@ export function stageEffects(stage,view,profile={},renderer){
       }
     }
     if(caption)caption(rect);
-    chips.finish();floor.finish();glow?.finish();flash.finish();
+    debris.finish();floor.finish();glow?.finish();flash.finish();
   }
   return paint;
 }

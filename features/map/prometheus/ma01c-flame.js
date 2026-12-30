@@ -73,7 +73,8 @@ const wall=`
   float top=0.93+0.13*gate-z-0.45*u*u+0.46*gate*exp(-0.54*xx*xx)+0.94*flow;
   float rim=exp(-abs(arch-0.11)*4.1)*gate;
   float lobe=exp(-11.0*(xx/width-0.72)*(xx/width-0.72));
-  float sheet=(p.y-bend+0.18*wind-0.11*curl)/(0.42+0.18*lobe+0.085*rim);
+  float fold=material.curlDown*smoothstep(-1.25,1.22,z);
+  float sheet=(p.y-bend+fold*fold*1.1+0.18*wind-0.11*curl)/(0.42+0.18*lobe+0.085*rim);
   float body=smoothstep(-0.05,0.18,arch)*smoothstep(-0.18,0.34,foot)
     *smoothstep(-0.17,0.39,width-xx+0.22*flow)*smoothstep(-0.26,0.37,top);
   float blaze=exp(-abs(flow-0.22)*6.8)+0.51*exp(-abs(curl-0.12)*9.0);
@@ -132,7 +133,7 @@ function wgsl(src){
 const bit={
   name:'ma01cVolume',
   bindings:{material:{phase:'f32',opened:'f32',reach:'f32',tilt:'f32',rise:'f32',appear:'f32',
-    spell:'f32',energy:'f32',extentX:'f32',extentY:'f32',extentZ:'f32'}},
+    curlDown:'f32',spell:'f32',energy:'f32',extentX:'f32',extentY:'f32',extentZ:'f32'}},
   interStage:{vField:'vec3<f32>'},
   gl:{header:noise,vertex:{beforeTransform:vertex},fragment:{material:sample}},
   gpu:{header:wgsl(noise),vertex:{beforeTransform:wgsl(vertex)},fragment:{material:wgsl(sample)}}
