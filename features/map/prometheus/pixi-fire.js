@@ -1,3 +1,4 @@
+import {breachBit,openFlame} from './fire-impact.js';
 import {Geometry3D,Material3D,Mesh3D,PointLight} from '@pixi/3d';
 import {decodeElement} from './element-data.js';
 import {sharedRig} from './element-rig.js';
@@ -91,7 +92,7 @@ function flameSkin(actor,rig,first,last,indices,shader,mantle){
   }):undefined;
   const geometry=new Geometry3D({dynamic:true,positions,normals,uvs,colors,joints,weights,indices,morphTargets,
     interleave:false,quantizeNormals:false});
-  const material=new Material3D({vertexColors:true,doubleSided:true,extraBits:[shader]});
+  const material=new Material3D({vertexColors:true,doubleSided:true,extraBits:[shader,breachBit]});
   return actor.node.addChild(new Mesh3D({geometry,material,skeleton:actor.skeleton}));
 }
 
@@ -180,20 +181,21 @@ export async function createElement(actorSkin,signal,{fireMax=false,elementMax=f
     // Board movement already follows the token. Cancel the rig's glide.
     const glide=p.world[0][0];
     actor.update(rig.paletteAt(p),true,1,glide);
+    const life=openFlame(form,plume,actor.skeleton.inverseBindMatrices,frame.breach);
     form.weights.set(p.expression);
     const power=style[1]+.28*style[4]+.16*style[5]+.23*style[7];
     for(const mesh of meshes){
-      if(elementMax||mesh===wisps)mesh.material.data.flameLife=p.scale;
+      if(elementMax||mesh===wisps)mesh.material.data.flameLife=p.scale*life;
       mesh.material.data.flameTime=time;
       mesh.material.data.flamePower=power;
     }
     const [x,y,z]=p.q.t9.v;
     lamp.position.set(glide-x,z,y);
     lamp.visible=!conjuring;
-    lamp.intensity=p.scale*.42*power;
+    lamp.intensity=life*p.scale*.42*power;
     // The wider lighting pass and airborne embers follow the animated source.
-    if(marker)marker.fire={x:glide-x,y:z,z:y,strength:p.scale*power,time};
+    if(marker)marker.fire={x:glide-x,y:z,z:y,strength:life*p.scale*power,time};
   }
   pose({clip:0,t:0});
-  return {node:actor.node,pose,destroy:actor.destroy};
+  return {node:actor.node,skeleton:actor.skeleton,pose,destroy:actor.destroy};
 }

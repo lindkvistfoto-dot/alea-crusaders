@@ -1,3 +1,4 @@
+import {impactOf} from './strike-reaction.js';
 // Canonical board roles are always Astrid and her opponent, independent
 // of who is attacking. Keep the failed guard on the defending rig only.
 export function duelPose(p,duel){
@@ -9,6 +10,7 @@ export function duelPose(p,duel){
   p.beat=duel.beat;
   p.defense=duel.defense;
   if(p.target&&(p.kind==='hit'||p.kind==='down')){
+    p.impact=impactOf(duel.row);
     p.hitZone=duel.row.result?.hit_location?.key;
     if(duel.attemptedParry){
       p.attemptedParry=true;

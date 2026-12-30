@@ -1,3 +1,4 @@
+import {impactOf} from './strike-reaction.js';
 import {figurePicking} from './figure-picking.js';
 import {airPreparation,airToken} from './air-cue.js';
 import {duelPose} from './duel-pose.js';
@@ -158,7 +159,7 @@ function cast(s,map,kitsFor,magic,now,cue,guards){
     const pose={kit,life,angle:active&&cue.solo?cue.bearing:a?facing(b,a):0,kind:active?cue.kind:'miss',
       t:active?cue.t:0,defense:active?cue.defense:null,weak:weak(enemy),
       incoming:active&&cue.incoming,target:active&&!!(duel||cue.solo)&&!cue.incoming,beat:cue?.beat};
-    if(active&&cue.solo)pose.hitZone=cue.hitZone;
+    if(active&&cue.solo){pose.hitZone=cue.hitZone;pose.impact=cue.impact;}
     Object.assign(b,pose);
     result.push(active&&duel?duelPose(b,duel):b);
     if(a&&(heroKit||active&&duel)&&(active||!nearest||nearest.id!==duel?.b.id&&distance(a,b)<distance(a,nearest)))nearest=b;
@@ -720,7 +721,7 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
     const from=source?.visual.dataset,to=groundVisual(mapOf(s),b.id,false,true).dataset;
     cue={solo:true,a:b,b,victim:b.id,kind:'down',id:'scene-'+(++number),kit,
       source:source?.id,bearing:from?Math.atan2(from.x-to.x,from.y-to.y):0,
-      hitZone:action?.result?.hit_location?.key,
+      impact:impactOf(action),hitZone:action?.result?.hit_location?.key,
       turn:s.fight.active_actor_id,round:s.fight.round_number,q:b.q,r:b.r,
       beat,t:0,start:hit-beat*1000/SPEED};
     paused=false;due=0;schedule();

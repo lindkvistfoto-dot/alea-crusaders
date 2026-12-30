@@ -1,3 +1,4 @@
+import {react,aim,age} from './strike-reaction.js';
 import {fireForecast} from './summon-warmup.js';
 import {tracedRender} from './render-trace.js';
 import {shareModules,warmPasses} from './lens-warmup.js';
@@ -302,9 +303,13 @@ export function sceneModels(view,signal,profile,renderer,sharedModel){
         actor.react(ground?{...p,ground}:p);
       }else{
         if(model==='fire')node.scale.set(p.scale,p.scale,p.scale);
-        const pose=p.data||p;
+        let pose=p.data||p;
+        if(model==='fire'&&p.impact&&p.target&&!p.background){
+          pose={...pose,breach:{...p.impact,t:age(p),zone:p.hitZone}};
+        }
         actor.pose(ground?{...pose,ground}:pose,p.marker={},rect);
       }
+      if(node.visible&&p.impact)react(p,actor);
       if(model==='guard')actor.detail(rect,p);
       if(rect.blade&&profile.camera2&&p===items[0])followBlade(rect.cam,p,actor,rect.blade);
       entry.slot.detail?.update(rect,node.position,p);
@@ -327,6 +332,11 @@ export function sceneModels(view,signal,profile,renderer,sharedModel){
         if(node.visible)sample.drawn++;
       }
       ready.push(p);
+    }
+    for(const b of ready){
+      if(!b.impact||!b.shown||!b.target||b.background)continue;
+      const a=ready.find(p=>p.id===b.impact.source&&p.shown&&!p.background);
+      if(a)aim(a,b,actors.get(a.id).slot.actor,actors.get(b.id).slot.actor);
     }
     if(summoning!==casting){
       casting=stageCaster=summoning;

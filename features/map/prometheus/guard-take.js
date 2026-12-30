@@ -1,3 +1,4 @@
+import {impactOf} from './strike-reaction.js';
 import {failedParryItem,guard,matchesParry,shortSword} from './events.js';
 import {modelOf} from './magic-events.js';
 import {groundVisual} from './layer.js';
@@ -197,6 +198,7 @@ export function guardTakes(clock){
     Object.assign(b,{attemptedParry:take.kind==='hit'&&!!failedParryItem(r),target:true,t:take.t,angle:angle+Math.PI,kind:take.kind,beat:take.beat,
       hitZone:take.kind==='hit'?row.result.hit_location?.key:undefined,
       defense:take.kind==='hit'&&!row.result.damage.net_damage?'armor':null});
+    if(take.kind==='hit')b.impact=impactOf(row);
     defend(b,take);
     const lean=Math.sin(Math.PI*Math.min(1,take.t/2.6))*.17*a.r;
     a.dx=lean*Math.sin(angle);a.dy=lean*Math.cos(angle);

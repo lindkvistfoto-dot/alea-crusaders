@@ -198,7 +198,8 @@ export function lighting(view,quality='ultra',profile={},diagnostic){
    while(n<fixtures.length)fixtures[n++].visible=false;
    const hit=items.find(p=>p.shown&&p.target&&!p.background&&p.kind!=='miss');
    hitLight.visible=false;
-   if(!cinema||!hit)return;
+   const flame=hit?.model==='fire'&&hit.impact;
+   if(!hit||!cinema&&!flame)return;
    const dt=hit.t-hit.beat;
    if(!(dt>=0&&dt<=.35))return;
    const a=hit.contact;
@@ -206,6 +207,8 @@ export function lighting(view,quality='ultra',profile={},diagnostic){
    else hitLight.position.set((hit.x-rect.cx)/rect.r+.38*Math.sin(hit.angle),1.2,
      (hit.y-rect.cy)/rect.r+.38*Math.cos(hit.angle));
    hitLight.visible=true;
-   hitLight.intensity=7.6*Math.exp(-dt*17);
+   hitLight.range=flame?2.45:1.48;
+   hitLight.intensity=flame?flame.power*(5*Math.exp(-dt*32)+
+     (flame.lethal?23:14)*Math.exp(-(((dt-(flame.lethal?.235:.15))/.085)**2))):7.6*Math.exp(-dt*17);
  };
 }

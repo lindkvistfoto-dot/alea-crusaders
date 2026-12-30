@@ -106,7 +106,21 @@ export async function createLyra({rig,profile,signal,sharedModel,upload,actorSki
     exposure0:1,hairGain:1,faceGain:1,weaveGain:1,eyeGain:1}
    for(const mat of mats)Object.assign(mat.data,params)
   }
+  // Convert the corrected combat palette back to the portrait rig's
+  // Z-up rows. Never overwrite cached animation samples.
+  let adjusted
+  function syncImpact(mirror,lag=0){
+   const m=actor.skeleton.inverseBindMatrices
+   adjusted??=new Float32Array(rig.info.n*12)
+   for(let j=0,i=0;j<m.length;j+=16,i+=12)for(let k=0;k<4;k++){
+    adjusted[i+k]=m[j+4*k]*(mirror?-1:1)
+    adjusted[i+k+4]=-m[j+4*k+2]
+    adjusted[i+k+8]=m[j+4*k+1]
+   }
+   motion.pose(adjusted,null,mirror)
+   if(lag)for(const mat of mats)mat.data.follow=1+2.6*lag
+  }
   pose({clip:'idle',t:0})
-  return {node,pose,pulse,destroy,prepareFire,skeleton:actor.skeleton,get staffVisible(){return !!staffMeshes[0]?.visible;}}
+  return {node,pose,syncImpact,pulse,destroy,prepareFire,skeleton:actor.skeleton,get staffVisible(){return !!staffMeshes[0]?.visible;}}
  }catch(e){destroy();throw e}
 }
