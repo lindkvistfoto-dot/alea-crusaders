@@ -31,6 +31,7 @@ export function cameraSubjects(items,s,cue,intent=s.cinema){
   const find=id=>items.find(p=>p.id===id&&(p.shown||
     cue?.kind==='down'&&cue.victim===id&&landed(p,s))&&permitted(p,s));
   const a=find(actor);
+  if(a?.data?.failure)return [a];
   if(!a)return cue?.solo?[find(cue.victim)].filter(Boolean):[];
   // An old selection should not leave the walking subject on one side
   // of a wide shot. Confirmed attacks still take priority.

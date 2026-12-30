@@ -75,6 +75,18 @@ export function secondLens(){
       cam.mid=mix(mid,top*.5+lift,full);
       span=mix(portrait,Math.max(top*1.31,2.4*ch/cw),full);
       heading=(a.angle||0)+(inspect ? .19 : .29+.37*full);
+      if(a.data?.failure&&!inspect&&!reduced){
+        // Keep the hand, floor and falling embers in the same take.
+        const {t,kind}=a.data.failure;
+        const focus=smooth((t+.26)/.29)*smooth((1.24-t)/.41);
+        const room=kind==='orb'?2.78:3.04;
+        span=mix(span,Math.max(room,room*ch/cw),focus);
+        const ahead=focus*(kind==='wall'?.39:kind==='spirit'?.3:.12)*r;
+        cam.cx+=ahead*Math.sin(a.angle||0);cam.cy+=ahead*Math.cos(a.angle||0);
+        cam.mid=mix(cam.mid,.98+lift,focus);
+        heading+=focus*(kind==='wall'?-.31:.27);
+        cam.face=false;
+      }
       if(reduced&&!cut&&moving)heading=yaw;
     }
     // Smooth only within one shot, never across a change of subjects.

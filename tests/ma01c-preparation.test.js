@@ -103,3 +103,39 @@ describe('MA01C · Pixi 3D preparation',()=>{
     expect(pose(now+2600).clip).toBe('idle');
   });
 });
+
+describe('167 · confirmed fire outcomes',()=>{
+  beforeEach(()=>vi.stubGlobal('CSS',{escape:String}));
+  afterEach(()=>vi.unstubAllGlobals());
+
+  it.each([['Eld','orb'],['Eldväg','wall'],['Framkalla eldelementar','spirit']])(
+    'plays %s once on both views and stops immediately if hidden',(name,kind)=>{
+      const {action,pose,stage}=board(name);
+      Object.assign(action,{status:'resolved',result:{cast_round:1,success:false,outcome:'fail'}});
+      stage.sync(true);
+      const now=performance.now(),at=now+1510;
+      const frame=pose(at);
+      expect(frame.failure).toMatchObject({kind,fumble:false});
+      stage.sync(true);
+      expect(pose(at)).toEqual(frame);
+      action.player_visible=false;
+      expect(pose(at+20).failure).toBeUndefined();
+      action.player_visible=true;
+      stage.sync(true);
+      expect(pose(at+40).failure).toBeUndefined();
+    });
+
+  it('aligns the fumble with the held projectile clock and never sends it towards another actor',()=>{
+    const {action,pose,stage}=board();
+    Object.assign(action,{status:'resolved',result:{cast_round:1,success:false,outcome:'fumble'}});
+    stage.sync(true);
+    const start=performance.now(),flight={start,path:{release:.245,impact:.55}};
+    stage.eld('lyra','lyra','cast','fail',start,.245,flight);
+    expect(pose(start+245).failure.t).toBeCloseTo(0);
+    flight.start+=80;
+    const frame=pose(start+375);
+    expect(frame.failure.flash).toBe(1);
+    expect(frame.failure.t).toBeCloseTo(.05);
+    expect(pose(start+1600).clip).toBe('idle');
+  });
+});

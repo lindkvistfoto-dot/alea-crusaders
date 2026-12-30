@@ -1,3 +1,4 @@
+import {failureFrame,castSpeed,preparedClock,releaseClock,tail} from './fire-cast.js';
 import {sigilFrame} from '../casting-sigil.js';
 
 export const present=c=>!!c?.id&&c.visible_to_players===true&&!c.state?.in_reserve&&
@@ -29,12 +30,28 @@ export function firePreparation(row){
   const data=row?.source_data;
   if(row?.action_type!=='spell'||row.slot_key!=='primary'||data?.action_key!=='spell_cast'||
      data.casting_spell!==true||data.magic_casting?.quick===true)return;
+  return fireKind(data);
+}
+function fireKind(data){
   const name=String(data.spell_name||'').normalize('NFC').trim().replace(/\s*\(f\)$/iu,'');
   if(/^eld$/iu.test(name)||!name&&data.spell_key==='eld')return 'orb';
   if(/^eldväg$/iu.test(name)||!name&&data.spell_key==='eldvag')return 'wall';
   if(/^frammana\/skicka bort elementar(?:\s*[-–—]\s*eld)?$/iu.test(name)||
      /^(?:framkalla|frammana) eldelementar$/iu.test(name)||
      !name&&data.spell_key==='frammana-skicka-bort-elementar-eld')return 'spirit';
+}
+// A real failure belongs to the roll. Blocks, interruptions and
+// unfinished antimagic have their own presentation.
+export function fireResult(row){
+  const r=row?.result,d=row?.source_data;
+  if(row?.action_type!=='spell'||row.slot_key!=='primary'||row.status!=='resolved'||
+     row.player_visible!==true||d?.action_key!=='spell_cast'||!r||r.interrupted||
+     r.awaiting_antimagic||r.blocked_by_beskyddare||r.reflected)return;
+  const kind=fireKind({...d,spell_name:d.spell_name||r.spell_name});
+  if(!kind)return;
+  if(r.success===true&&r.outcome==='perfect')return {kind,outcome:'perfect'};
+  if(r.success===false&&(!r.outcome||r.outcome==='fail'||r.outcome==='fumble'))
+    return {kind,outcome:r.outcome||'fail'};
 }
 // A final blow can arrive on the same board as the ordinary defeated marker.
 export const attackTarget=(b,r)=>present(b)||b?.status==='dead'&&b.current_kp===0&&
@@ -104,12 +121,20 @@ export function mageFrame(now,phase,cast,cue){
     const t=(now-cue.start)*.001;
     if(cue.clip==='strike'&&t<1.46)return {clip:'strike',t:t*2.52/1.46,charge:0};
     if(cue.clip!=='strike'){
-      const u=(cue.prepared?2.45:0)+t*2.06;
+      const u=(cue.prepared?preparedClock:0)+t*castSpeed;
+      const since=(u-releaseClock)/castSpeed;
+      if(cue.fire&&!cue.success&&since>=-.31&&since<tail){
+        const frame=failureFrame(cue.fire.kind,since,cue.fire.outcome==='fumble');
+        const hold=cue.prepared?Math.max(0,Math.min(1,1-t/.21)):0;
+        frame.t=Math.min(frame.t,u)-.26*hold;
+        frame.gaze=.94*hold;
+        return frame;
+      }
       // A failed spell relaxes from the gathered pose. No release flash.
       const clock=cue.success?u:u<2.58?u:2.58-(u-2.58)*1.32;
       if(u<=4.76&&clock>=0){
         const hold=cue.prepared?Math.min(1,Math.max(0,1-t/.21)):0;
-        return {clip:cue.clip,t:Math.max(0,clock-.26*hold),gaze:.94*hold,charge:Math.exp(-((clock-2.88)**2)/.39)};
+        return {clip:cue.clip,t:Math.max(0,clock-.26*hold),gaze:.94*hold,charge:(cue.fire?.outcome==='perfect'?1.48:1)*Math.exp(-((clock-2.88)**2)/.39)};
       }
     }
   }
