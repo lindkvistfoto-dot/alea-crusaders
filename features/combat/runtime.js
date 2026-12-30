@@ -6646,7 +6646,8 @@ function renderCombatMap(){
   return{c,isPlanning,cell:centroid,footprint,points}
  }).sort((a,b)=>a.cell.y-b.cell.y);
  globalThis.aleaEncounterLights?.(tokenRows,g.xPitch);
- const tokens=tokenRows.map(row=>combatMapTokenHtml(row,g,gm,indicator,readability,attackTargets)).join('');
+ const focusShape=globalThis.aleaPrometheus?combatHexPoints:null;
+ const tokens=tokenRows.map(row=>combatMapTokenHtml(row,g,gm,indicator,readability,attackTargets,focusShape)).join('');
  // Cues are rendered once, not repeated by map-layout or portrait refreshes.
  indicator?.floats.clear();
  // Invisible click layer ABOVE miniatures; ensures the preview cannot swallow
@@ -6660,7 +6661,7 @@ function renderCombatMap(){
  return '<svg class="combat-map-svg'+(combatMapView.zoom>1.001?' zoomed':'')+'" viewBox="'+mapView.x+' '+mapView.y+' '+mapView.width+' '+mapView.height+'" preserveAspectRatio="xMidYMid meet" aria-label="Hexkarta med bakgrund" onwheel="combatMapWheel(event)" ontouchstart="combatMapTouchGate(event)" ontouchmove="combatMapTouchGate(event)" onpointerdown="combatMapPointerDown(event)" onpointermove="combatMapPointerMove(event)" onpointerup="combatMapPointerEnd(event)" onpointercancel="combatMapPointerEnd(event)" ondblclick="combatMapDoubleClick(event)">'+combatMiniatureDefs()+image+terrain+roadLine+areasOverlay+battlefieldObjectsOverlay+tokens+movementHitTargets+'</svg>'
 }
 
-function combatMapTokenHtml({c,isPlanning,cell,footprint,points},g,gm,indicator,readability,attackTargets){
+function combatMapTokenHtml({c,isPlanning,cell,footprint,points},g,gm,indicator,readability,attackTargets,focusShape){
   const side=c.side==='enemies'?'enemy':c.source_type==='npc'?'neutral':c.side==='heroes'?'hero':'neutral',selected=combatSelectedTargetId===c.id?' selected':'',turn=combatIsActiveTurn(c)?' active-turn':'';
   const attack=attackTargets.get(String(c.id)),targetClass=attack?' attack-target':'',planningClass=isPlanning?' movement-planning':'',defeated=c.status==='dead';
   const targetTitle=attack?' · möjligt mål · '+attack.distance+' hex':'';
@@ -6680,6 +6681,8 @@ function combatMapTokenHtml({c,isPlanning,cell,footprint,points},g,gm,indicator,
   if(readability&&c.state?.summon_template_key==='eldsalamander_frammanad'){
    visual=points.map(p=>'<polygon fill="transparent" points="'+combatHexPoints(p.x,p.y,g.size*.96)+'"/>').join('')+visual;
   }
+  const focusHex=!defeated&&focusShape?points.map(p=>
+   '<polygon data-figure-hex="" fill="none" pointer-events="none" points="'+focusShape(p.x,p.y,g.size*.96)+'"/>').join(''):'';
   const footprintVisual=readability?readability.outline(c,points.map(p=>combatHexPoints(p.x,p.y,g.size*.97)),Boolean(turn)):footprint.length>1?points.map(p=>'<polygon class="combat-footprint-hex" points="'+combatHexPoints(p.x,p.y,g.size*.94)+'" fill="'+(side==='hero'?'#4fa86d':side==='enemy'?'#cb5e52':'#739ec0')+'" fill-opacity="'+(isPlanning?'.4':'.24')+'" stroke="'+(attack?'#f5cb69':side==='hero'?'#79d9a0':side==='enemy'?'#ff9a86':'#9bc9e3')+'" stroke-width="'+(selected||turn?'3':'1.8')+'"/>').join(''):'';
   // DEV follows every occupied cell. Only artwork, badge and status
   // stay at the centroid. Other boards keep the original turn halo.
@@ -6698,7 +6701,7 @@ function combatMapTokenHtml({c,isPlanning,cell,footprint,points},g,gm,indicator,
   const castingAttrs=preparing?' data-casting-id="'+escAttr(cast.id)+'" data-casting-ready="'+
    Number(Number(activeCombat.round_number)>=Number(cast.source_data.ready_round||1))+'"':'';
   visual='<g data-icarus="'+(airborne?'air':'ground')+'" data-preparing="'+Number(preparing)+'"'+castingAttrs+' data-x="'+cell.x+'" data-y="'+cell.y+'" data-size="'+g.size+'">'+visual+'</g>';
-  return '<g class="combat-token-group'+(turn?' active-turn':'')+planningClass+(defeated?' defeated':'')+'" data-token-id="'+escAttr(c.id)+'" onclick="combatTokenClick(event,\''+c.id+'\')" '+(isPlanning&&!defeated?'onpointerdown="combatMovementDragStart(event,\''+c.id+'\')"':'')+'>'+footprintVisual+turnHalo+visual+turnBadge+status+'<title>'+escAttr(c.name_snapshot)+(airborne?' · Luftburen':'')+(preparing?' · Förbereder magi':'')+(turn?' · på tur':'')+' · '+footprint.length+' hex'+targetTitle+(defeated?' · nedkämpad':'')+(isPlanning?' · dra för att planera förflyttning':'')+'</title></g>'
+  return '<g class="combat-token-group'+(turn?' active-turn':'')+planningClass+(defeated?' defeated':'')+'" data-token-id="'+escAttr(c.id)+'" onclick="combatTokenClick(event,\''+c.id+'\')" '+(isPlanning&&!defeated?'onpointerdown="combatMovementDragStart(event,\''+c.id+'\')"':'')+'>'+focusHex+footprintVisual+turnHalo+visual+turnBadge+status+'<title>'+escAttr(c.name_snapshot)+(airborne?' · Luftburen':'')+(preparing?' · Förbereder magi':'')+(turn?' · på tur':'')+' · '+footprint.length+' hex'+targetTitle+(defeated?' · nedkämpad':'')+(isPlanning?' · dra för att planera förflyttning':'')+'</title></g>'
 }
 
 /* Presentation only. Saved damage and turn receipts are authoritative; do not

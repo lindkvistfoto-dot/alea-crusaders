@@ -1,3 +1,4 @@
+import {figurePicking} from './figure-picking.js';
 import {airPreparation,airToken} from './air-cue.js';
 import {duelPose} from './duel-pose.js';
 import {secondCamera} from './second-camera.js';
@@ -191,7 +192,7 @@ function cast(s,map,kitsFor,magic,now,cue,guards){
 // token groups, pointer targets, hex state, fog and team indicators intact.
 function projection(magic,meter){
   let layer,plane,ground,drop,ungrade,phase,picture;
-  const markers=cameraMarkers();
+  const markers=cameraMarkers(),picking=figurePicking();
   let decorated=new Set();
   const saved=new Map();
   function release(visual){
@@ -210,7 +211,7 @@ function projection(magic,meter){
   function clear(keepGround=false){
     picture=null;
     ungrade?.();ungrade=phase=undefined;
-    markers.clear();
+    picking.clear();markers.clear();
     for(const node of decorated)node.removeAttribute('data-pixi-inlay');
     decorated.clear();
     endDrop();
@@ -242,7 +243,7 @@ function projection(magic,meter){
   // A full combat refresh still replaces the entire SVG. Move
   // the last submitted canvas to matching, authorised tokens synchronously.
   // Never reuse a picture across a change of room, actor, kit or unlinked cell.
-  function rebind(items,map,scene,room,cue,effects){
+  function rebind(items,map,scene,room,cue,effects,s){
     function discard(reason){meter.release?.(reason);clear();return false;}
     if(picture&&picture.rect.room!==room)return discard('room');
     // Transfer the last submitted fall, never a later unsent pose. A new
@@ -269,10 +270,10 @@ function projection(magic,meter){
     if(meter.token)meter.stage?.('bindLayout',start);
     if(wrongSize)return discard('size');
     clear(true);
-    show(next,map,rect,scene,cue,effects,true);
+    show(next,map,rect,scene,cue,effects,s,true);
     return true;
   }
-  function show(items,map,rect,scene,cue,effects,reused=false){
+  function show(items,map,rect,scene,cue,effects,s,reused=false){
     if(!items.length&&!hasRoom(rect.room))return clear();
     if(changed(items,map)||layer&&!!plane!==!!rect.cam)clear();
     ground=map;
@@ -331,6 +332,7 @@ function projection(magic,meter){
       drop.effect.disc.style.display=drop.effect.shadow.style.display=display;
     }
     markers.show(map,rect,items,drop);
+    picking.show(plane?.holder,map,scene,rect.cam,items,s);
     if(picture){picture.items=items;picture.rect=rect;}else picture={items,rect};
   }
   return {clear,show,rebind,count:()=>saved.size+Number(!!drop),submitted:()=>picture?.items};
@@ -517,7 +519,7 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
         if(items.some(p=>p.model==='fire'&&p.data?.clip===6))meter.sceneNote?.('arrival');
       }
       if(!items.length)prepareAir.reset();
-      rebind(items,map,room);
+      rebind(items,map,room,s);
       if(!items.length)closeup.clear();
       if(!items.length&&(!hasRoom(room)||!s.roomRadius)){
         meter.sceneNote?.('empty');
@@ -599,7 +601,7 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
       if(ready.length<items.length)meter.sceneNote?.('assets');
       loaded.clear();
       for(const p of ready)loaded.set(p.id,p.model);
-      layer.show(ready,map,rect,scene,cue,effects);
+      layer.show(ready,map,rect,scene,cue,effects,s);
       if(strike&&loaded.has(cue.a.id)&&loaded.has(cue.b.id)){
         cue.struck=true;clock.contact(cue.contact);
       }
@@ -628,8 +630,8 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
       schedule(due-now);
     }catch(error){retry(error);}
   }
-  function rebind(items,map,room){
-    const kept=layer.rebind(items,map,scene,room,cue,effects);
+  function rebind(items,map,room,s){
+    const kept=layer.rebind(items,map,scene,room,cue,effects,s);
     if(kept!==undefined)meter.sceneEvent?.(kept?'rebind':'flat');
   }
   function travel(id,token,start,points,duration,times,quick,visualClock){
@@ -656,7 +658,7 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
       if(cue&&!permitted(s,cue))cue=null;
       const now=performance.now();
       const items=cast(staging(s,map,now),map,kitsFor,magic,now,cue,guards);
-      rebind(items,map,room);
+      rebind(items,map,room,s);
       closeup.recheck(s,items,room);
       due=0;schedule();
     }

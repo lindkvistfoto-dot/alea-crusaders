@@ -354,7 +354,7 @@ export function sceneModels(view,signal,profile,renderer,sharedModel){
     for(const pending of guards.values())pending.then(factory=>factory.destroy(),()=>{});
     guards.clear();heroes.clear();
   }
-  return {update,destroy,render:forecast.render,warmFire,warmAstrid,warm,prime,prepareNext,
+  return {update,destroy,figureActor:id=>actors.get(id)?.slot.actor,render:forecast.render,warmFire,warmAstrid,warm,prime,prepareNext,
     get preparing(){
       for(const entry of actors.values())if(entry.slot.detail?.preparing)return true;
       return false;
@@ -460,6 +460,7 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false,
     const tiles=()=>inlays?.warm(renderer);
     const drawStage=()=>app.render();
     const render=()=>cast.render(drawStage);
+    let figureCamera;
     function draw(items,rect,sample){
       if(!gate.canDraw())return null;
       if(sample)Object.assign(sample,{software,adapterLabel,camera:rect.cam?.mode||'map',triangles:0,drawn:0});
@@ -514,10 +515,11 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false,
         if(trial?.skipGuard||ready.length!==items.length)guard.reset();
         else guard.inspect(ready,rect,sample);
       }
+      figureCamera=rect.cam;
       gate.submitted(trial?.complete??sample?.onComplete);
       return ready;
     }
-    return {canvas,draw,limit,software,adapterLabel,hasCoverage:!!guard,resetCoverage:trial&&guard?.reset,canDraw:gate.canDraw,pairGPU:pairGPU&&!!device,paired:!!borrowedGPU,
+    return {canvas,draw,figureActor:cast.figureActor,get figureCamera(){return figureCamera;},limit,software,adapterLabel,hasCoverage:!!guard,resetCoverage:trial&&guard?.reset,canDraw:gate.canDraw,pairGPU:pairGPU&&!!device,paired:!!borrowedGPU,
       get preparing(){return cast.preparing;},
       openCamera:ownsModel||pairGPU||diagnostic?openCamera:undefined,
       pending158:cast.update.pending158,warmFire:(mark,immediate)=>cast.warmFire(mark,immediate,tiles),prepareNext:cast.prepareNext,sharedModules,

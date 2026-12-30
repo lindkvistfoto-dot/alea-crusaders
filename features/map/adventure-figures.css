@@ -293,7 +293,7 @@ html.adventure-tactical-overlay {overflow:hidden;color-scheme:normal}
 
 @media (hover:hover) and (pointer:fine) {
   .adventure-figure-layer [data-figure-id]:hover > polygon[aria-hidden="true"][fill="transparent"],
-  .combat-map-svg .combat-token-group:hover > [data-prometheus-body] {
+  .combat-map-svg:not([data-figure-hover]) .combat-token-group:hover > [data-prometheus-body] {
     stroke:#fff0bd;stroke-opacity:.72;stroke-width:1.6;vector-effect:non-scaling-stroke;
   }
 }
@@ -414,4 +414,10 @@ dialog.alea-arcane-wheel {
   .combat-turn-dice{--turn-size:44px;gap:3px 5px;max-height:41%}
   .combat-turn-roll .combat-roll-plaque{max-width:112px;font-size:11px;padding:5px 10px 6px 14px}
   .combat-turn-roll .turn-roller{font-size:10px}
+}
+
+[data-figure-hover], .combat-map-svg[data-figure-hover] .combat-hex {cursor:pointer}
+.combat-map-svg [data-figure-focus] > [data-figure-hex] {
+  stroke:#ffd477;stroke-width:2.4;vector-effect:non-scaling-stroke;
+  fill:#ffd477;fill-opacity:.12;
 }

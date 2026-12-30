@@ -706,6 +706,15 @@ export async function enterEmbeddedEncounter(){
             const environment=context.separateBattle?separateLighting?.roomConfig?.()?.environment:context.mapEnvironment;
             return placeTheme(context.map,environment,context.gm,context.separateBattle);
           },
+          figureInput(){
+            if(!context.active||!context.presented||document.hidden||activeCombat?.id!==context.id||
+               activeCombat?.status!=='active'||combatMovementPlan||combatMovementDrag||combatMovementCommitting||
+               combatHexTriggerPlacement||combatAreaPlacementActive||combatGmPlacementId||
+               globalThis.aleaCombatFeedback?.locked||globalThis.aleaPlayerTurns?.deciding||
+               combatBattlefieldBrushKey||combatBattlefieldObjectPlacementKey)return false;
+            const action=combatChosenAction(combatActiveActor());
+            return !(action?.status==='planned'&&action.source_data?.magic_binding?.kind==='area');
+          },
           // A separate canvas cannot inherit the tactical SVG's discovery clip.
           cameraVisible(p){
             return cameraAccess(context,activeCombat,combatants,p);
