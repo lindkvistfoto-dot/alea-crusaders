@@ -1,3 +1,4 @@
+import {figurePicking} from './figure-picking.js';
 import {nextModel} from './lens-warmup.js';
 import {nextPair,pairStep} from './pair-clock.js';
 import {coinPose,IMPACT,END} from './coin.js';
@@ -41,6 +42,7 @@ export function cameraSubjects(items,s,cue,intent=s.cinema){
 }
 
 export function secondCamera(create=open,meter){
+  const picking=figurePicking();
   let requested;
   function requestFocus(id,at){
     requested={id,at,token:meter?.token};
@@ -79,6 +81,7 @@ export function secondCamera(create=open,meter){
   // the renderer and all its decoded rigs. Detach the old picture so it
   // can never flash on resume before a newly authorised frame is ready.
   function sleep(){
+    picking.clear();
     impact.reset();
     if(pictured){
       scene?.canvas.remove();
@@ -89,6 +92,7 @@ export function secondCamera(create=open,meter){
     pair.at=undefined;
   }
   function clear(separate=true,keepTake=false){
+    picking.clear();
     // Rebuilding the HTML feed alone does not end this authorised strike.
     if(separate)impact.reset();
     if(!keepTake){direction.reset();poses.reset();injury.reset();waiting=null;}
@@ -336,6 +340,7 @@ export function secondCamera(create=open,meter){
       pair.at=undefined;
       const ready=scene.draw(actors,rect,sample);
       if(!ready||ready.length<subjects.length){
+        if(ready)picking.clear();
         if(profile===max&&!pictured)section.cameraLoading?.(true);
         return;
       }
@@ -399,6 +404,8 @@ export function secondCamera(create=open,meter){
         spoken=note;
         if(scene.canvas.parentNode!==feed)feed.append(scene.canvas);
       }
+      if(inspect)picking.clear();
+      else picking.show(feed,feed,scene,rect.cam,ready,s);
       // Only a successful, attached fast view may lend its deadline to
       // the board. A busy, sleeping, independent or slower lens cannot.
       if(rate===60&&!independent&&scene.canvas.parentNode===feed)return due;

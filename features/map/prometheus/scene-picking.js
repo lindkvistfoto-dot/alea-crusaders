@@ -115,7 +115,7 @@ export function touchTargets(map){
   }
   map.addEventListener('pointerdown',event=>{
     tap=null;
-    if(event.pointerType!=='touch'||!event.isPrimary||map.querySelector('.movement-planning'))return;
+    if(event.prometheusBody||event.pointerType!=='touch'||!event.isPrimary||map.querySelector('.movement-planning'))return;
     const body=under(event.clientX,event.clientY);
     const token=body?.closest('.combat-token-group');
     if(!token||!event.target.closest('.combat-token-group'))return;

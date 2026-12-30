@@ -66,6 +66,7 @@ export function battlePicking(host,context,surface,inspect,focus,center){
   let alt,drag,guide,over=false;
   const live=()=>context.active&&context.presented&&!document.hidden&&
     !document.documentElement.classList.contains('adventure-encounter-report');
+  const figure=e=>surface()?.figureAt?.(e)||e.target.closest(tokenSelector);
   const inside=e=>live()&&surface()?.contains(e.target);
   const under=e=>groundHit(surface(),document.elementsFromPoint(e.clientX,e.clientY));
   const on=(el,type,fn)=>el.addEventListener(type,fn,options);
@@ -101,7 +102,7 @@ export function battlePicking(host,context,surface,inspect,focus,center){
       alt={x:e.clientX,y:e.clientY,id:e.pointerId};
       return;
     }
-    const token=e.target.closest(tokenSelector);
+    const token=figure(e);
     if(token)ui.mark('selected');
     if(token?.classList.contains('movement-planning')&&!e.target.closest('[role="button"]')){
       // Use the native drag's origin and pointer capture. The illustration
@@ -128,7 +129,7 @@ export function battlePicking(host,context,surface,inspect,focus,center){
       return;
     }
     if(!inside(e)||e.buttons)return ui.hide();
-    const token=!e.altKey&&e.target.closest(tokenSelector);
+    const token=!e.altKey&&figure(e);
     if(token){
       ui.mark('hover');
       ui.show(e,token.querySelector(':scope > title')?.textContent);
@@ -165,7 +166,7 @@ export function battlePicking(host,context,surface,inspect,focus,center){
       }else paint(e,hit,true);
       return;
     }
-    const token=e.target.closest(tokenSelector);
+    const token=figure(e);
     const id=token?.dataset.tokenId;
     if(!combatMovementPlanningActor()&&!e.target.closest('[role="button"]')&&pair(id,e)){
       stop(e);inspect(id);return;
@@ -173,7 +174,7 @@ export function battlePicking(host,context,surface,inspect,focus,center){
     if(!id&&!e.target.closest('[onclick]'))paint(e,under(e),true);
   });
   on(host,'dblclick',e=>{
-    if(combatMapLastPointerType==='mouse'&&inside(e)&&(e.altKey||e.target.closest(tokenSelector)))stop(e);
+    if(combatMapLastPointerType==='mouse'&&inside(e)&&(e.altKey||figure(e)))stop(e);
   });
   on(window,'keydown',e=>{
     if(!['Enter','Escape'].includes(e.key)||e.repeat||e.defaultPrevented||e.isComposing||
@@ -201,7 +202,7 @@ export function battlePicking(host,context,surface,inspect,focus,center){
   return e=>{
     if(!inside(e)||e.target.closest('[role="button"]'))return;
     ui.hide();pair(null);
-    const map=surface(),id=!e.altKey&&e.target.closest(tokenSelector)?.dataset.tokenId;
+    const map=surface(),id=!e.altKey&&figure(e)?.dataset.tokenId;
     const hit=under(e),point=combatSvgPoint(e,map);
     return ()=>battleChoices({host,context,map,id,hit,point,ui,focus,center,e});
   };

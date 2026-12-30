@@ -107,6 +107,6 @@ export async function createLyra({rig,profile,signal,sharedModel,upload,actorSki
    for(const mat of mats)Object.assign(mat.data,params)
   }
   pose({clip:'idle',t:0})
-  return {node,pose,pulse,destroy,prepareFire,skeleton:actor.skeleton}
+  return {node,pose,pulse,destroy,prepareFire,skeleton:actor.skeleton,get staffVisible(){return !!staffMeshes[0]?.visible;}}
  }catch(e){destroy();throw e}
 }
