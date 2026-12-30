@@ -113,3 +113,13 @@ it.each([false,true])('reserving a clone leaves the entire placed figure and its
   expect(profileOf(plan,original)).toEqual(old);
   roster.destroy();
 });
+
+it('limits the book to events linked to the selected location even when two rooms share a name',()=>{
+  const {v,areas,events,links}=fixture();
+  areas[2].name='Porten';
+  events.push({id:'secret',name:'Dold passage',campaign_id:'a',read_aloud:'Stegen ekar.'});
+  links.push({event_id:'secret',location_id:'tower'});
+  expect(readEvents(v,'gate').map(e=>e.id)).toEqual(['bell']);
+  expect(readEvents(v,'tower').map(e=>e.id)).toEqual(['bell','secret']);
+  expect(readEvents(v,'other')).toEqual([]);
+});

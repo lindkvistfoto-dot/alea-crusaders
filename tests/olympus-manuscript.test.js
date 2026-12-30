@@ -1,5 +1,5 @@
 import {afterEach,expect,it,vi} from 'vitest';
-import {readManuscript} from '../features/map/olympus/manuscript.js';
+import {readManuscript,roomIndex,inspectRoom} from '../features/map/olympus/manuscript.js';
 
 afterEach(()=>vi.unstubAllGlobals());
 
@@ -66,4 +66,23 @@ it.each([
   state.panel.querySelector=vi.fn();
   expect(readManuscript()).toBeNull();
   expect(state.panel.querySelector).not.toHaveBeenCalled();
+});
+
+it('inspects only a current GM area and synchronizes the room gallery with the map selection',()=>{
+  const {area,map}=fixture();
+  const v={gm:true,campaign:'c',map};
+  const open=vi.fn();
+  vi.stubGlobal('openMapLocationInfoByArea',open);
+  vi.stubGlobal('campaignMapAreas',[area,{id:'wrong',campaign_id:'other'},{id:'foreign',map_id:'other'}]);
+  expect(roomIndex(v)).toEqual({selected:area,areas:[area]});
+  inspectRoom(v,'a');
+  expect(open).toHaveBeenCalledExactlyOnceWith('a',false,true);
+  inspectRoom(v,'wrong');
+  inspectRoom(v,'foreign');
+  inspectRoom({...v,gm:false},'a');
+  inspectRoom({...v,encounter:'battle'},'a');
+  inspectRoom({...v,pausedEncounter:'pause',separateBoard:{}},'a');
+  vi.stubGlobal('adventureCanManage',()=>false);
+  inspectRoom(v,'a');
+  expect(open).toHaveBeenCalledOnce();
 });

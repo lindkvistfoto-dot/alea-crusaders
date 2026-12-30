@@ -1,7 +1,10 @@
+import {place,popupFeatures} from './screens.js';
+
 // The opener owns the game. Keep one board document, even across a direct
 // map handoff, but revoke its controllers before binding a different map.
-export function createControlHost({doc,allowed,source,announce,sync,onClose}){
+export function createControlHost({doc,allowed,source,announce,sync,onClose,book=false,onReady}){
   const host=doc.defaultView;
+  const title=book?'OLYMPUS · Vänster · Äventyrsbok':'OLYMPUS · SL-kontrollbord';
   let entry,api,generation=0,queued=false,watch;
   function connected(){
     try{return !!entry&&!entry.win.closed&&entry.win.document===entry.doc&&entry.root.isConnected&&
@@ -33,32 +36,42 @@ export function createControlHost({doc,allowed,source,announce,sync,onClose}){
     const live=()=>generation===token&&connected()&&allowed();
     el.textContent='Öppnar OLYMPUS …';
     try{
-      const {mountControl}=await import('./control.js');
+      const mount=book?(await import('./book.js')).mountBook:(await import('./control.js')).mountControl;
       if(!live())return;
       el.replaceChildren();
-      api=mountControl(el,{...source(),live,sync,
+      api=mount(el,{...source(),live,sync,
         returnToMap(){if(live()){if(entry.frame)close();host.focus();}},close:()=>{if(live())close();}});
+      onReady?.();
     }catch(error){
       if(!live())return;
       console.error('OLYMPUS',error);
-      el.textContent='Kontrollbordet kunde inte öppnas. ';
+      el.textContent=title+' kunde inte öppnas. ';
       const exit=el.ownerDocument.createElement('button');
-      exit.textContent='Tillbaka till kartan';exit.onclick=close;el.append(exit);
+      exit.textContent='Tillbaka till kartan';exit.onclick=()=>{if(live())close();};el.append(exit);
     }
   }
-  function open(inline){
-    if(connected()&&!!entry.frame===inline){entry.win.focus();return true;}
+  function position(screen){
+    if(connected()&&!entry.frame)place(entry.win,screen);
+  }
+  function open(inline,side=false,screen){
+    if(connected()&&!!entry.frame===inline){position(screen);entry.win.focus();return true;}
     let win,frame;
-    if(!inline)win=host.open('','_blank','popup,width=1550,height=920,resizable=yes,scrollbars=yes');
+    if(!inline){
+      try{win=host.open('','_blank',popupFeatures(screen,book));}catch{}
+      if(!win&&side){
+        announce('Tillåt popupfönster för webbplatsen och försök igen. Du kan också använda kontrollbordet på kartskärmen.');
+        return false;
+      }
+    }
     if(!win){
-      frame=doc.createElement('iframe');frame.title='OLYMPUS · SL-kontrollbord';
+      frame=doc.createElement('iframe');frame.title=title;
       frame.style.cssText='position:fixed;inset:0;width:100%;height:100%;background:#101718;z-index:10100;border:0';
       doc.body.append(frame);win=frame.contentWindow;
     }
     if(!win){frame?.remove();announce('Kunde inte öppna SL-kontrollbordet.');return false;}
     destroy();
     const d=win.document,root=d.createElement('main');
-    d.documentElement.lang='sv';d.title='OLYMPUS · SL-kontrollbord';
+    d.documentElement.lang='sv';d.title=side&&!book?'OLYMPUS · Höger · SL-kontrollbord':title;
     d.body.append(root);
     const current=entry={root,frame,win,doc:d};
     win.addEventListener('pagehide',()=>queueMicrotask(()=>{if(entry===current)close();}),{once:true});
@@ -67,6 +80,7 @@ export function createControlHost({doc,allowed,source,announce,sync,onClose}){
       if(!connected())close();
       else api?.check();
     },700);
+    position(screen);
     void resume();
     return true;
   }
@@ -75,5 +89,5 @@ export function createControlHost({doc,allowed,source,announce,sync,onClose}){
     queued=true;
     queueMicrotask(()=>{queued=false;if(connected()&&allowed())api?.update();});
   }
-  return {open,detach,resume,destroy,sync:refresh};
+  return {open,detach,resume,destroy,sync:refresh,position,popup:()=>connected()&&!entry.frame,ready:()=>!!api&&connected()};
 }

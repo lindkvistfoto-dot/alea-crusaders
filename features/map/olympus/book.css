@@ -1,0 +1,38 @@
+:root{color-scheme:dark;--ol-gold:#efc788;--ol-edge:#534633;background:#0b1114;color:#eee5d3;font:15px/1.45 system-ui,sans-serif}
+body{margin:0}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+.ob{display:grid;grid-template-columns:clamp(195px,16vw,330px) minmax(0,1fr) clamp(340px,30vw,680px);grid-template-rows:auto minmax(0,1fr);height:100dvh;gap:14px;padding:0 16px 16px;background:radial-gradient(ellipse at 32% 0,#22312f,transparent 70%)}
+.ob header{grid-column:1/-1;display:flex;align-items:center;gap:14px;padding:14px 0;border-bottom:1px solid #735b3d}
+.ob header strong{font:21px Georgia,serif;color:var(--ol-gold);letter-spacing:3px}
+.ob header span:last-of-type{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ob .ob-label,.ob article>small{font-size:11px;text-transform:uppercase;letter-spacing:1.75px;color:#c4b799}
+.ob button,.ob input{border:1px solid #594d3b;border-radius:6px;color:inherit;background:#182325;padding:9px 12px;font:inherit;cursor:pointer}
+.ob button:hover:enabled,.ob button[aria-current=true]{color:#ffda9d;background:#403322;border-color:#967344}
+.ob :focus-visible{outline:2px solid #9de2c7;outline-offset:2px}
+.ob :where(nav,article,aside){min-width:0;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:clamp(12px,1.3vw,26px);border:1px solid var(--ol-edge);border-radius:8px;background:linear-gradient(145deg,#19242a,#10181e);overflow-wrap:anywhere}
+.ob nav{display:flex;flex-direction:column;gap:12px;padding:14px}
+.ob nav input{background:#10181a;width:100%;cursor:text}
+.ob-rooms{overflow:auto;scrollbar-width:thin;padding:3px}
+.ob nav button{width:100%;margin-bottom:4px;text-align:left;background:transparent;border-color:transparent}
+.ob h2{color:var(--ol-gold);font:normal 21px/1.28 Georgia,serif;margin:0}
+.ob article{background:linear-gradient(140deg,#242623,#151c1d 56%);padding:clamp(20px,3vw,62px)}
+.ob article>*{max-width:800px;margin-inline:auto;display:block}
+.ob h1{font:normal clamp(30px,2.4vw,48px)/1.14 Georgia,serif;margin-block:9px 22px;color:#ffdfa8}
+.ob section{padding:21px 0;border-top:1px solid #645339}
+.ob section p{white-space:pre-wrap;line-height:1.65;margin:10px 0 0;font-size:clamp(16px,1.1vw,21px)}
+.ob .ob-description p{font:normal clamp(20px,1.4vw,27px)/1.6 Georgia,serif}
+.ob aside>p{margin:6px 0 18px;color:#d4c6b0}
+.ob .olm-deck .olm-row select{flex-basis:100%}
+.ob .olm-deck canvas{width:100%;max-height:42vh;object-fit:contain;background:#0c1215;border-radius:6px}
+.ob output{position:fixed;bottom:22px;left:50%;translate:-50% 0;background:#302618;padding:12px 18px;border:1px solid var(--ol-gold);border-radius:6px}
+@media(min-width:1900px){.ob article{padding-inline:clamp(55px,6vw,180px)}.ob article>*{max-width:860px}}
+@media(max-width:1030px){.ob{grid-template-columns:minmax(0,1fr) minmax(320px,40%);grid-template-rows:auto auto minmax(0,1fr)}
+.ob nav{grid-column:1/-1;display:grid;align-items:center;grid-template-columns:auto minmax(120px,24%) 1fr;padding-block:6px}
+.ob-rooms{display:flex;gap:5px}.ob nav button{width:auto;white-space:nowrap;margin:0}.ob .ob-label{display:none}}
+@media(max-width:700px){.ob{display:flex;flex-direction:column;height:auto;padding:0 8px 8px}.ob nav,.ob header{flex-wrap:wrap;display:flex}.ob nav input{flex:1}.ob-rooms{width:100%}.ob-book{max-height:65vh}.ob header span:last-of-type{display:none}}
+
+.ob details{margin-top:10px;border-left:2px solid #82704a;padding-left:13px}
+.ob details summary{color:#f5e1bf;cursor:pointer}
+.ob details h3{margin:12px 0 0;font:600 13px/1.5 system-ui,sans-serif;color:var(--ol-gold)}
+.ob details p{margin:4px 0 14px}

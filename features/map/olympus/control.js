@@ -11,7 +11,7 @@ export function mountControl(root,ctx){
   const doc=root.ownerDocument,win=doc.defaultView;
   const {live,control,actions,read,sync}=ctx;
   const {v,placement}=control;
-  let board,objects,roster,marker,timeout,check,session=v.session;
+  let board,objects,roster,player,marker,timeout,check,session=v.session;
   const sheets=[],modules=[];
   const box=(name,tag='section')=>node(doc,tag,null,'oc-'+name);
   const css=text=>{const el=node(doc,'style',text);sheets.push(el);doc.head.append(el);};
@@ -84,7 +84,15 @@ export function mountControl(root,ctx){
     if(!live())return;
     if(v.session!==session){session=v.session;marker=null;}
     const data=read('monster');
-    check();updateViews(data);updateBook(data);
+    check();updateViews(data);
+    const separate=!!ctx.bookOpen?.();
+    if(separate&&!notes.hidden)tab(false);
+    notes.hidden=separate;
+    if(!separate)updateBook(data);
+    // Keep an existing private playlist accessible even if a GM opens
+    // the book in mid-session. The tactical map uses the remaining space.
+    media.hidden=separate&&!player.hasPrivateFiles();
+    center.classList.toggle('oc-expanded',media.hidden);
     for(const module of modules)module.update(v);
     board.update(data);
   }
@@ -106,7 +114,7 @@ export function mountControl(root,ctx){
     doc.addEventListener('pointerdown',outside);doc.addEventListener('focusin',outside);
     modules.push(roster=mountRoster(left,v,ui));
     modules.push(objects=mountObjects(items,v,ui));
-    modules.push(mountMedia(media,v,ui));
+    modules.push(player=mountMedia(media,v,ui));
     win.addEventListener('keydown',key);
     update();
     return {update,check,destroy};

@@ -1,4 +1,4 @@
-import {createControlHost} from './control-host.js';
+import {createDesks} from './desks.js';
 import {panels,node,button,choose} from './panels.js';
 import styles from './workspace.css?inline';
 
@@ -13,6 +13,7 @@ export function readLayout(storage,key){
   const layout=layoutFor(1);
   try{
     const saved=JSON.parse(storage.getItem(key));
+    if(saved?.desks===true)return {...layoutFor(3),desks:true};
     for(const id of ids)if(windows.includes(saved?.[id]))layout[id]=saved[id];
   }catch{}
   return layout;
@@ -46,7 +47,7 @@ export function createWorkspace({anchor,user,authorized,read,actions,onExit,cont
   const settings=node(doc,'details',null,'ol-settings');
   const summary=node(doc,'summary','Anpassa arbetsytan');
   const presets=node(doc,'div',null,'ol-row');
-  for(const n of [1,2,3])presets.append(button(doc,n===1?'En skärm':n+' skärmar',()=>setLayout(layoutFor(n))));
+  for(const n of (control?[1,2]:[1,2,3]))presets.append(button(doc,n===1?'En skärm':n+' skärmar',()=>setLayout(layoutFor(n))));
   const selectors=ids.map(id=>{
     const row=node(doc,'label',labels[id]);
     row.append(choose(doc,locations,layout[id],n=>setLayout({...layout,[id]:Number(n)}),'Placering för '+labels[id]));
@@ -54,15 +55,12 @@ export function createWorkspace({anchor,user,authorized,read,actions,onExit,cont
   });
   const targets=node(doc,'div',null,'ol-row');
   settings.append(summary,presets,...selectors,node(doc,'p','Öppna varje fönster och flytta det till valfri skärm. Fördelningen sparas i den här webbläsaren.'));
-  const board=control&&createControlHost({doc,allowed,announce,sync,
-    source:()=>({control,read,actions}),onClose:()=>{if(main.root.hidden&&!destroyed)toggle();}});
-  if(board){
-    const bar=node(doc,'div',null,'ol-row');
-    const launch=inline=>{if(allowed()&&board.open(inline)&&!main.root.hidden)toggle();};
-    bar.append(button(doc,'SL-kontrollbord',()=>launch(false),'Öppna i eget fönster'),
-      button(doc,'Här på skärmen',()=>launch(true),'Visa kontrollbordet över kartan'));
-    main.grid.before(bar);
-  }
+  const board=control&&createDesks({doc,allowed,announce,sync,
+    source:()=>({control,read,actions}),
+    select:()=>{settings.open=false;setLayout({...layoutFor(3),desks:true});},
+    show:()=>{if(main.root.hidden&&!destroyed)toggle();},
+    hide:()=>{if(!main.root.hidden&&!destroyed)toggle();}});
+  if(board)main.grid.before(board.tray,board.bar);
   main.grid.before(settings,targets);
   const defaults={category:'monster',hidden:true,repeat:false,search:''},prefs={...defaults};
   win.addEventListener('pagehide',exit);
@@ -78,7 +76,7 @@ export function createWorkspace({anchor,user,authorized,read,actions,onExit,cont
     if(!allowed())return;
     main.root.hidden=!main.root.hidden;
     launcher.setAttribute('aria-expanded',String(!main.root.hidden));
-    if(!main.root.hidden)sync();
+    if(!main.root.hidden){void board?.restore();sync();}
   }
   function announce(message){
     for(const surface of [main,...children.values()])surface.message.textContent=message;
@@ -166,13 +164,18 @@ export function createWorkspace({anchor,user,authorized,read,actions,onExit,cont
     modules.set(id,{section,update:panels[id](d,body,api)});
   }
   function arrange(){
-    const used=windows.filter(n=>Object.values(layout).includes(n));
+    const three=!!(board&&layout.desks);
+    board?.mode(three);
+    for(const row of selectors)row.hidden=three;
+    main.grid.hidden=three;
+    if(three)main.context.textContent='';
+    const used=three?[]:windows.filter(n=>Object.values(layout).includes(n));
     for(const n of children.keys())if(!used.includes(n))forget(n);
     selectors.forEach((row,i)=>row.querySelector('select').value=layout[ids[i]]);
     targets.replaceChildren(...used.map(n=>button(doc,(children.has(n)?'Visa':'Öppna')+' fönster '+n,()=>open(n))));
     for(const surface of [main,...children.values()]){
       for(const id of ids){
-        const owner=children.get(layout[id])||main;
+        const owner=three?null:children.get(layout[id])||main;
         const old=surface.modules.get(id);
         if(owner===surface){if(!old)mount(surface,id);}
         else if(old){old.section.remove();surface.modules.delete(id);}
@@ -183,7 +186,7 @@ export function createWorkspace({anchor,user,authorized,read,actions,onExit,cont
   function sync(){
     if(!allowed())return;
     board?.sync();
-    if(pending||main.root.hidden&&!children.size)return;
+    if(pending||!children.size&&(main.root.hidden||main.grid.hidden))return;
     pending=true;
     queueMicrotask(()=>{
       pending=false;

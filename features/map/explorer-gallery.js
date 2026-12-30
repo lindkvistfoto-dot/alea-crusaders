@@ -93,7 +93,7 @@ let scope='',roomKey='',roomRows=[],selected='',shown='',pendingRoom=false;
 let menuKey='',thumbKey='',busyRoom=false,artLoading=false,artReady=false,artRetry=0;
 const media=new Map();
 let galleryAreaId='', mapAreaId='', mapKey='', roomMenuKey='', roomRequest=0;
-let galleryFailed=false;
+let galleryFailed=false,posterRevision=0;
 let presented=null, requestedWindow='', windowValid=null, returnFocus=null, previewRequest=0;
 let fullscreenThumb=null;
 const pending=new Map();
@@ -202,7 +202,7 @@ function paintPhotos(){
   fullscreenThumb=null;if(dialog.open)dialog.close();
  }
  const key=JSON.stringify(roomRows.map(r=>[r.id,r.version,r.title,manage()]));
- if(thumbKey!==key){thumbKey=key;strip.replaceChildren(...roomRows.map(r=>thumbnail(r,manage())));}
+ if(thumbKey!==key){posterRevision++;thumbKey=key;strip.replaceChildren(...roomRows.map(r=>thumbnail(r,manage())));}
  const msg=$('.eg-no-room');msg.hidden=roomRows.length>0;
  msg.textContent=galleryFailed?'Kunde inte läsa rummets bilder.':pendingRoom?'Hämtar bilder …':area()?(manage()?'Det finns inga bilder i rummet.':'Inga delade bilder i rummet.'):'Det finns inga rum med tillgängliga bilder.';
  paintSelected();
@@ -364,7 +364,22 @@ function olympus(campaign,map){
  return {
   room:galleryAreaId,rooms:rooms().map(({id,name})=>[id,name||'Rum']),
   loading:pendingRoom,failed:galleryFailed,
-  items:roomRows.map(({id,title,source,visible})=>({id,title,film:source==='clip',visible,busy:pending.has(id)})),
+  posterRevision,items:roomRows.map(({id,title,source,visible})=>({id,title,film:source==='clip',visible,busy:pending.has(id)})),
+  // Reuse the decoded GM thumbnail. Neither the source URL nor a new
+  // request is needed for the book on the left monitor.
+  paintPoster(id,canvas){
+   if(!valid()||!roomRows.some(row=>row.id===id))return false;
+   const tile=Array.from(strip.children).find(el=>el.dataset.photo===id);
+   const img=tile?.querySelector('img');
+   if(!img?.complete||!img.naturalWidth||!img.naturalHeight)return false;
+   const scale=Math.min(1,1000/img.naturalWidth,800/img.naturalHeight);
+   canvas.width=Math.max(1,Math.round(img.naturalWidth*scale));
+   canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));
+   const ctx=canvas.getContext('2d');
+   if(!ctx)return false;
+   ctx.drawImage(img,0,0,canvas.width,canvas.height);
+   return true;
+  },
   select(id){
    if(!valid()||!rooms().some(room=>room.id===id))return;
    chooseRoom(id);sync();
