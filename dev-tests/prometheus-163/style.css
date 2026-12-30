@@ -12,6 +12,7 @@ select,button{cursor:pointer;background:#171e20;border:1px solid #625748;color:i
 button[aria-pressed=true],#start{color:#211709;background:var(--gold);border-color:#f6d69d}
 button:hover,select:hover{border-color:var(--gold)}:focus-visible{outline:2px solid #9deee7;outline-offset:3px}
 :disabled{opacity:.55;cursor:progress}label{min-width:0}select{margin-left:8px}
+#plates[hidden]{display:none}
 #plates,#views{margin:20px auto 0;align-items:stretch}
 figure{margin:0;position:relative;flex:1;min-width:0;background:radial-gradient(#30383c,#161e24);border:1px solid var(--edge)}
 canvas{display:block;width:100%;height:auto}figcaption{position:absolute;background:#131719ec;color:#ffdea0;padding:6px 12px;font-size:.86rem;border-right:1px solid var(--edge);border-bottom:1px solid var(--edge)}

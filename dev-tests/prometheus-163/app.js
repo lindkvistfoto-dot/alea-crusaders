@@ -28,10 +28,14 @@ async function inspect(){
   $('#proof').textContent='Ritar båda modellerna …';
   try{
     const {counts,name}=await proof(model,full,+$('#angle').value,plates,operation.signal);
+    $('#plates').hidden=false;
     for(const c of plates)c.style.visibility='visible';
     $('#proof').textContent=name+' · Kamera 2 · '+counts.map(fmt).join(' → ')+' figurtrianglar vid samma pose.';
   }catch(error){
-    $('#proof').textContent='Kunde inte visa båda bilderna. Välj motiv för att försöka igen.';
+    $('#plates').hidden=true;
+    $('#proof').textContent=/No available renderer|WebGL2 setup/.test(error.message)
+      ? '3D saknas i den här webbläsaren. Bildjämförelsen kräver WebGPU eller WebGL 2 med grafikacceleration.'
+      : 'Kunde inte visa båda bilderna. Välj motiv för att försöka igen.';
     console.error(error);
   }finally{lock(false);operation=null;}
 }
@@ -90,7 +94,10 @@ $('form').onsubmit=async e=>{
     }
     $('#status').textContent='Mätningen är klar.';
   }catch(error){
-    $('#status').textContent=operation.signal.aborted?'Avbrutet':error.message;
+    $('#status').textContent=operation.signal.aborted?'Avbrutet':
+      /WebGPU unavailable|WebGPU setup|No available renderer/.test(error.message)
+        ? 'Mätningen kräver en webbläsare med WebGPU och stöd för indirect-first-instance.'
+        : error.message;
     if(!operation.signal.aborted)console.error(error);
   }finally{
     operation=null;lock(false);$('#stop').hidden=true;$('#views').replaceChildren();

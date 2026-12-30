@@ -48,6 +48,7 @@ it('keeps three meshes and preserves every pose, eye expression and light cue wi
   const [map,lens]=await Promise.all([boardProfile('max3d'),{...presets.max3d.pixi,camera2:true}].map(p=>createAlly('fire',signal,p)));
   try{
     expect(fetch).toHaveBeenCalledOnce();
+    expect([triangles(map),triangles(lens),triangles(old)]).toEqual([138512,153128,155048]);
     expect(triangles(map)).toBeLessThan(triangles(lens));
     expect(triangles(lens)).toBeLessThanOrEqual(triangles(old));
     for(const actor of [map,lens]){
