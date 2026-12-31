@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="sv">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ALEA · Levande stridsposer</title>
+<link rel="stylesheet" href="./study.css">
+</head>
+<body>
+<main>
+<header><p class="eyebrow">ALEA CRUSADERS · STRIDSLABB</p>
+<h1>Levande stridsposer</h1>
+<p>Samma figur och hex, men tydligare kroppsspråk från beredd till handling.</p>
+</header>
+<section class="toolbar" aria-label="Välj stridsögonblick">
+ <div role="group" aria-label="Pose och handling" id="actions">
+  <button type="button" data-action="ready" aria-pressed="true">1 · Beredd</button>
+  <button type="button" data-action="selected" aria-pressed="false">2 · På tur</button>
+  <button type="button" data-action="attack" aria-pressed="false">3 · Attack</button>
+  <button type="button" data-action="parry" aria-pressed="false">4 · Parad</button>
+  <button type="button" data-action="spell" aria-pressed="false">5 · Förbered magi</button>
+ </div>
+ <div class="utility"><label><input id="motion" type="checkbox" checked> Rörelse</label><button type="button" id="play">Spela sekvens</button></div>
+</section>
+<div class="comparison">
+ <section class="pane" aria-labelledby="staticTitle"><h2 id="staticTitle">01 · Stilla</h2><p>Fast figur, oavsett handling.</p><div class="board reference" data-board="static"></div></section>
+ <section class="pane live" aria-labelledby="liveTitle"><h2 id="liveTitle">02 · Levande</h2><p>Handlingen syns, spelplanen ligger kvar.</p><div class="board" data-board="motion"></div></section>
+</div>
+<aside aria-label="Aktuellt läge"><span class="chip" id="state">Beredd</span><p id="readout" role="status" aria-live="polite">Välj ett stridsögonblick.</p></aside>
+<div class="facts"><section><h2>Vad bilden klarar</h2><p>Figurerna är befintliga DEV-cutouts på ALEAs högvinklade hexbas. Parad och magi använder den befintliga bilden med en visuell signal. Ingen ny parerande eller kastande kroppsställning påstås.</p><p id="assetStatus" class="asset-status">Läser figurer…</p></section>
+<section><h2>Nästa bildserie</h2><p>Jag skulle börja med tre riktiga bilder för samma figur och grepp: avvaktande gard, slagets ytterläge och sköld upp. Sedan en separat serie för magikern med stav: beredd, samla kraft, släpp besvärjelse.</p></section></div>
+<footer>Isolerat DEV-prov. Inga ändringar i stridsregler, träffytor eller kampanjdata.</footer>
+</main>
+<script src="../../features/ui/arcane-paper-doll-pose-resolver.js"></script>
+<script src="../../features/combat/paper-doll-resolver.js"></script>
+<script src="./study.js"></script>
+</body></html>
