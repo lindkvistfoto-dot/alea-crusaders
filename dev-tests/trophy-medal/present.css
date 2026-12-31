@@ -1,0 +1,121 @@
+@font-face {
+  font-family:"Trophy Cormorant";font-weight:700;font-display:swap;
+  src:url("../../features/combat/fonts/cormorant-garamond-bold.woff") format("woff");
+}
+.chapel-podium {
+  container:medal / size; isolation:isolate; overflow:hidden;cursor:default;
+  font:500 15px/1.3 Georgia,serif;
+  background:radial-gradient(ellipse at 50% 49%,#130b07a6,#100a09a1 48%,#080506c9 93%);
+}
+.chapel-podium [hidden]{display:none!important}
+.chapel-views{position:absolute;inset:0;display:flex;justify-content:center;align-items:stretch}
+.chapel-views canvas{display:block;width:min(61%,94cqh);height:100%;touch-action:none;cursor:grab;}
+.chapel-views canvas:active{cursor:grabbing}
+.chapel-views .chapel-second{display:none}
+.chapel-views:before{
+  content:"";position:absolute;z-index:-1;inset:0;
+  background:radial-gradient(ellipse 29% 7% at 50% 95%,#000e,transparent 97%),
+    radial-gradient(ellipse 26% 52% at 50% 50%,#f6ae4b22,transparent 90%);
+}
+.chapel-title,.chapel-controls,.chapel-output{position:absolute;display:flex;flex-direction:column;align-items:center;}
+.chapel-title{top:31%;left:1.75%;width:24%;text-align:center;text-shadow:0 2px 6px #000;pointer-events:none}
+.chapel-title strong{font:700 clamp(20px,3.55cqw,54px)/.98 'Trophy Cormorant',Georgia,serif;letter-spacing:-.02em;color:#fff4db}
+.chapel-title small{font:500 clamp(9px,.87cqw,14px)/1.3 system-ui;text-transform:uppercase;letter-spacing:.14em;color:#e3ba77;margin-bottom:1.1em}
+.chapel-title span{color:#f3cc8b;margin-top:1.5em;font:700 clamp(15px,1.9cqw,32px)/1.12 'Trophy Cormorant',Georgia,serif;overflow-wrap:anywhere;max-width:100%}
+.chapel-title span:before{content:'✦';display:block;font:16px/1.6 Georgia;color:#b99254}
+.chapel-controls{right:4.7%;top:50%;transform:translateY(-50%);gap:clamp(4px,1.45cqh,14px);width:15%}
+.chapel-podium button{
+  margin:0;padding:0 8px;min-width:0;width:100%;height:clamp(36px,6.6cqh,52px);
+  display:inline-flex;align-items:center;justify-content:center;white-space:nowrap;cursor:pointer;
+  background:linear-gradient(#39251de8,#1a100ee8);border:1px solid #ad8755;border-radius:4px;
+  color:#f8e6bf;box-shadow:0 2px 6px #10070377,inset 0 0 0 2px #170e0a7d;
+  font:600 clamp(13px,1.25cqw,18px)/1 Georgia,serif;
+}
+.chapel-podium button:focus-visible,.chapel-podium canvas:focus-visible{outline:2px solid #fff3ae;outline-offset:-3px}
+.chapel-podium button:hover{border-color:#ffe8b1;color:#ffefb6;background:#553822}
+.chapel-podium .chapel-close{position:absolute;top:3%;right:2%;width:42px;height:42px;border-radius:50%;font:26px Georgia,serif}
+.chapel-output{
+  display:block;pointer-events:none;bottom:4%;left:2%;max-width:28%;margin:0;white-space:pre-line;
+  padding:.65em 1em;text-align:left;background:#130b09d9;border:1px solid #956637;color:#ffdfa8;
+  font:500 clamp(10px,1.03cqw,15px)/1.55 system-ui; font-variant-numeric:tabular-nums;
+}
+.chapel-testing .chapel-title,.chapel-testing .chapel-controls button:not([data-do=probe]),.chapel-failed .chapel-controls button:not([data-do=story]),
+.chapel-podium:not(.chapel-ready) .chapel-controls button:not([data-do=story]){display:none}
+.chapel-testing .chapel-views canvas{display:block;width:50%;height:100%;pointer-events:none}
+.chapel-testing .chapel-controls{top:auto;bottom:4%;transform:none}
+.chapel-testing .chapel-output{max-width:65%}
+@container medal (width < 800px){
+ .chapel-title{left:1%;width:23%;top:22%}
+ .chapel-title small{font-size:9px;letter-spacing:.05em}
+ .chapel-title strong{font-size:3.7cqw}
+ .chapel-title span{margin-top:.6em}
+ .chapel-controls{width:19%;right:2%;gap:4px}
+ .chapel-podium button{height:clamp(28px,11cqh,38px);font-size:clamp(11px,2.1cqw,14px)}
+ .chapel-podium .chapel-close{width:34px;height:34px;top:2%;font-size:21px}
+ .chapel-output{font-size:10px;padding:4px;max-width:43%;line-height:1.25}
+ .chapel-title:has(~.chapel-output:not([hidden])){display:none}
+}
+@media(max-width:620px) and (orientation:portrait){
+ #trophyRoomViewport:has(.chapel-podium),#viewport:has(.chapel-podium){aspect-ratio:auto;height:min(75svh,155vw)}
+ .chapel-podium{background:radial-gradient(ellipse at center,#1d130aca,#0a0706ee)}
+ .chapel-views{inset:7% 0 15%}
+ .chapel-views canvas{width:100%}
+ .chapel-title{top:2%;left:4%;width:80%;align-items:start}
+ .chapel-title small{font-size:10px;margin-bottom:0}
+ .chapel-title strong,.chapel-title span{display:none}
+ .chapel-controls,.chapel-testing .chapel-controls{top:auto;bottom:2%;left:1%;right:1%;width:auto;flex-direction:row;flex-wrap:wrap;justify-content:center;transform:none}
+ .chapel-podium button{width:auto;height:38px;padding:0 9px;font-size:12px}
+ .chapel-output{left:4%;max-width:92%;bottom:16%;font-size:12px;padding:6px 10px}
+ .chapel-testing .chapel-views{flex-direction:column;inset:3% 0 17%}
+ .chapel-testing .chapel-views canvas{width:100%;height:50%}
+ .chapel-testing .chapel-output{bottom:11%;max-width:93%;font-size:11px}
+}
+
+/* Only the two actual buttons intercept a drag over the medal. */
+.medal-arrows{
+  position:absolute;inset:0;z-index:3;pointer-events:none;
+  display:flex;align-items:center;justify-content:space-between;
+  padding-inline:3%;box-sizing:border-box;
+}
+.medal-arrows button[data-step]{
+  pointer-events:auto;cursor:pointer;touch-action:manipulation;
+  display:grid;place-items:center;box-sizing:border-box;
+  width:44px;height:44px;padding:0;margin:0;
+  border-radius:50%;border:1px solid #b98f54;color:#f8da9c;
+  box-shadow:inset 0 0 0 3px #20130e,0 2px 6px #10070377;
+  background:linear-gradient(#4b301fee,#1b0f0bf2);
+}
+.medal-arrows button::before{
+  content:"";width:10px;height:10px;
+  border-top:2px solid currentColor;border-right:2px solid currentColor;
+  transform:translateX(-2px) rotate(45deg);
+}
+.medal-arrows [data-step="-1"]::before{transform:translateX(2px) rotate(-135deg)}
+.medal-arrows button[data-step]:hover{border-color:#ffe8b1;color:#ffefb6;background:#553822}
+.medal-arrows button[data-step]:focus-visible{outline:2px solid #fff3ae;outline-offset:2px}
+.chapel-podium .medal-arrows{padding-inline:calc(22.8% - 22px)}
+.chapel-podium:has(.medal-arrows) .chapel-title{left:1%;width:19%;overflow-wrap:anywhere}
+.chapel-podium:has(.medal-arrows) .chapel-controls{right:2.5%}
+.chapel-testing .medal-arrows{display:none}
+@container medal (width < 800px){
+ .chapel-podium:has(.medal-arrows) .chapel-title strong{font-size:3.3cqw}
+ .chapel-podium:has(.medal-arrows) .chapel-controls{right:1%;width:18%}
+ .chapel-podium .medal-arrows{padding-inline:20%}
+}
+@media(max-width:620px) and (orientation:portrait){
+ .chapel-podium:has(.medal-arrows) .chapel-title{left:4%;width:80%}
+ .chapel-podium:has(.medal-arrows) .chapel-controls{right:1%;width:auto}
+ .chapel-podium .medal-arrows{padding-inline:2%}
+ /* In close-up the outer rim fills the width. Use the space beside the clasp. */
+ .chapel-detail .medal-arrows{height:clamp(158px,32%,232px)}
+ .chapel-podium .chapel-views{inset:7% 0 max(15%,100px)}
+ .chapel-podium.chapel-testing .chapel-views{inset:3% 0 17%}
+ .chapel-podium:not(.chapel-testing) .chapel-controls{gap:5px}
+ .chapel-controls button{min-width:44px;height:40px;padding-inline:8px}
+ .chapel-controls:not(:has([data-do=story]:not([hidden]))) button{padding-inline:6px}
+ .chapel-podium:not(.chapel-testing) .chapel-output{bottom:max(16%,103px)}
+}
+@media(min-width:621px),(orientation:landscape){
+ .chapel-podium:has(.medal-arrows) .chapel-title strong{font-size:min(3.24cqw,50px)}
+ .chapel-podium:has(.medal-arrows) .chapel-title span{font-size:min(1.87cqw,30px)}
+}

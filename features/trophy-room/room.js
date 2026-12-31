@@ -449,7 +449,7 @@ function ensureMedalDialog(){
  close.addEventListener('click',()=>dialog.close());
  dialog.append(close,frame);
  dialog.addEventListener('click',e=>{if(e.target===dialog)dialog.close()});
- dialog.addEventListener('close',()=>{medalDialogReturnFocus?.focus?.();medalDialogReturnFocus=null});
+ dialog.addEventListener('close',()=>{if(dialog.open)return;medalDialogReturnFocus?.focus?.();medalDialogReturnFocus=null});
  document.body.append(dialog);medalDialog=dialog;return dialog;
 }
 async function showMedalDetail(medal,trigger){
@@ -460,6 +460,11 @@ async function showMedalDetail(medal,trigger){
  const reason=dialog.querySelector('.arcane-medal-display-reason');reason.textContent=medal.reason?'Tilldelningsgrund: '+medal.reason:'';reason.hidden=!medal.reason;
  dialog.querySelector('.arcane-medal-display-date').textContent='Tilldelad: '+formatGrantDate(medal.grantedAt);
  if(!dialog.open)dialog.showModal();
+ // A neighbouring medal may use a different viewer. Let its own trigger
+ // receive focus instead of restoring the previous one after the switch.
+ trigger.dispatchEvent(new CustomEvent('alea:trophy-medal-display',{bubbles:true,detail:{
+  dialog,closeForSwitch(){medalDialogReturnFocus=null;dialog.close()}
+ }}));
  const frame=dialog.querySelector('.arcane-medal-display');
  frame.style.removeProperty('--medal-frame-image');
  frame.style.removeProperty('--medal-frame-ratio');
@@ -483,6 +488,7 @@ async function showMedalDetail(medal,trigger){
 async function renderMedals(){
  const wall=byId('trophyRoomMedalWall'),picker=byId('trophyRoomCharacter');
  if(!wall||!picker)return;
+ if(medalDialog?.open)medalDialog.close();
  const seq=++medalSequence;wall.replaceChildren();wall.hidden=true;
  const character=availableCharacters().find(c=>String(c.id)===picker.value);
  const dbId=character?._dbId||character?.dbId||character?.data?.id||character?.id;

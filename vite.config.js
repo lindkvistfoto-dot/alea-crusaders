@@ -101,6 +101,16 @@ export default defineConfig({
     copyStaticTree("alea-copy-preview", "preview", "preview"),
     ...(includeDevelopmentTests
       ? [trialIsolation,
+         {
+           name: "alea-trophy-medal-dev",
+           transformIndexHtml: {
+             order: "pre",
+             handler(html, context) {
+               if (context.path !== "/index.html" && context.path !== "/") return html;
+               return html.replace("</body>", '<script type="module" src="./dev-tests/trophy-medal/install.js"></script></body>');
+             },
+           },
+         },
          copyStaticTree("alea-copy-party-panel-preview", "dev-tests/party-panel", "preview/party-panel"),
          copyStaticTree("alea-copy-honours-preview", "dev-tests/honours", "preview/honours")]
       : []),
