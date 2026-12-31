@@ -25,7 +25,9 @@ zoom.addEventListener('click',()=>{
 
 // Reuse the published room and its effects. This isolated trial has no account or grants.
 if(new URLSearchParams(location.search).get('medalj')==='1'){
-  const {install}=await import('../trophy-medal/install.js');
+  const [{install},{previewCollection}]=await Promise.all([
+    import('../trophy-medal/install.js'),import('./collection.js')
+  ]);
   const host=page.querySelector('.controls');
   const picker=document.createElement('select');
   picker.setAttribute('aria-label','Provgravyr');
@@ -37,7 +39,7 @@ if(new URLSearchParams(location.search).get('medalj')==='1'){
   zoom.textContent='Zooma rummet';
   document.title=page.querySelector('h1').textContent='Skelettbyns hemlighet';
   page.querySelector('.kicker').textContent='ALEA CRUSADERS · TROFÉRUMMET';
-  page.querySelector('footer').firstChild.textContent='Prova olika gravyrer med rollpersonsväljaren. Mät 60/60 kör podiet och närbilden samtidigt. P95 är tiden tills 95 procent av bilderna fått svar från grafikkön. ';
-  const trial=install({page,viewport,picker,host,lab:true});
+  page.querySelector('footer').firstChild.textContent='Byt medalj med sidopilarna. Skelettbyns hemlighet visas i 3D med vald rollpersons namn på baksidan. Svavelvinter visas som originalbild. ';
+  const trial=install({page,viewport,picker,host,lab:true,onPreview:previewCollection});
   trial.show();
 }

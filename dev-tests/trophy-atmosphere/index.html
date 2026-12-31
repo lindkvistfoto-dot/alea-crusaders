@@ -19,6 +19,14 @@ button{color:#ebd5ae;background:#302219;border:1px solid #89653e;border-radius:4
 button:focus-visible{outline:2px solid #f0d7a4;outline-offset:3px}
 footer{padding-top:14px;color:#bea988}
 #status{margin-top:7px;min-height:1em}
+
+#viewport .sample-art{position:absolute;inset:5% 0;margin:auto;width:48%;height:90%;object-fit:contain;filter:drop-shadow(0 12px 12px #100905aa)}
+#viewport .sample-flat :is(.chapel-views,.chapel-title,.chapel-controls,.chapel-output){visibility:hidden}
+#viewport .sample-flat .chapel-close{z-index:4}
+#viewport .chapel-podium:not(.chapel-ready) .medal-arrows{display:none}
+@media(max-width:620px) and (orientation:portrait){
+  #viewport .sample-art{width:72%}
+}
 </style>
 </head>
 <body><main id="showcase">

@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {MeshoptDecoder} from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import {prepareRelief} from '../dev-tests/trophy-medal/cull.js';
+import {shapeRelief} from '../dev-tests/trophy-medal/relief.js';
 
 it('retains the original draw range on small or two-sided meshes', () => {
   for (const mesh of [new THREE.Mesh(new THREE.PlaneGeometry()),
@@ -15,7 +16,7 @@ it('retains the original draw range on small or two-sided meshes', () => {
   }
 });
 
-it('omits exclusively back-facing triangles on both real reliefs and restores full range', async () => {
+it('omits exclusively back-facing triangles on both sculpted reliefs and restores full range', async () => {
   const data = readFileSync(new URL('../dev-tests/trophy-medal/skelettbyn-max.glb', import.meta.url));
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   loader.register(() => ({name:'nodeImage', loadTexture:() => Promise.resolve(new THREE.Texture())}));
@@ -26,6 +27,7 @@ it('omits exclusively back-facing triangles on both real reliefs and restores fu
   const reliefs = scene.children.filter(o => o.material.name.startsWith('Gravkapellet') || o.material.name.startsWith('Krönika'));
   expect(reliefs).toHaveLength(4);
   for (const mesh of reliefs) {
+    shapeRelief(mesh);
     const update = prepareRelief(mesh);
     const {index, attributes, drawRange} = mesh.geometry;
     const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();

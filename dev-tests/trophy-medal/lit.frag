@@ -49,15 +49,67 @@ void main(){
       vec3 nm=texture2D(normaltex,vUV).xyz*2.-1.;
       N=normalize(mat3(T,B,N)*vec3(nm.xy*NSCALE,nm.z));
     #endif
+
+    #ifdef RIBBON
+      // Texture atlas includes the gilt fittings. Split burgundy velvet,
+      // couched gold threads and the metal star before computing reflection.
+      float cloth=1.-smoothstep(241.,254.,abs(vL.x));
+      float gilt=smoothstep(.41,.64,c.g/max(.14,c.r))*smoothstep(.21,.51,c.g);
+      float clothBody=cloth*(1.-gilt);
+      vec2 yarn=vUV*vec2(1024.,1536.);
+      yarn.x+=5.*sin(yarn.y*.028)+.14*vL.z;
+      // Suppress subpixel weave rather than sparkling at podium distance.
+      vec2 band=1.-smoothstep(vec2(.26),vec2(.56),fwidth(yarn)*vec2(.26,.39));
+      vec2 thread=sin(yarn*vec2(1.634,2.45))*band;
+      float weave=.67*thread.x*thread.y+.33*thread.y;
+      N=normalize(mix(N,normalize(N+.094*(thread.x*T+thread.y*B)),clothBody));
+      vec3 pile=mix(vec3(.114,.012,.024),vec3(.68,.115,.167),smoothstep(.07,.82,c.r));
+      c=mix(c,pile*(1.+.134*weave),clothBody);
+      m=mix(m,.015,clothBody);
+      r=mix(r,.91,clothBody);
+    #endif
     #ifdef REVERSE
-      vec2 plaque=(vUV*vec2(1024.,1536.)-vec2(312.5,999.5))/vec2(400.,68.);
+      vec2 at=vUV*vec2(1024.,1536.);
+      vec2 dial=at-vec2(512.,928.);
+      float radius=length(dial);
+      float enamel=smoothstep(.035,.15,c.g-c.r);
+      float garnet=smoothstep(.11,.29,c.r-c.g)*(1.-smoothstep(.11,.31,c.g));
+      float gilt=smoothstep(.55,.88,c.r)*smoothstep(.28,.61,c.g);
+      float raised=smoothstep(.35,.91,gilt);
+      float silver=smoothstep(.62,.85,c.b);
+      float recess=1.-max(max(gilt,silver),max(garnet,enamel));
+
+      // Distinct finishes. Darken the bronze in the recesses. The cool
+      // enamel ring catches a broad window, the gilded edges a narrow one.
+      c=mix(c,c*vec3(.66,.65,.67),recess*.94);
+      c=mix(c,vec3(.99,.756,.405)*(.58+.42*c.r),gilt);
+      c=mix(c,vec3(.018,.203,.238),enamel*.73);
+      c=mix(c,vec3(.365,.019,.043),garnet*.74);
+      m=mix(.75,.95,raised);
+      m=mix(m,.12,max(enamel,garnet));
+      r=mix(.54,.278,raised);
+      r=mix(r,.21,max(enamel,garnet));
+      float plaqueShadow=max(abs(dial.y-108.)-46.,abs(dial.x-3.)-249.+.54*abs(dial.y-108.));
+      float ring=max(272.-radius,radius-329.);
+      float lip=exp1((ring+2.)/6.)*enamel;
+      float shadow=smoothstep(-3.,2.,plaqueShadow)*(1.-smoothstep(2.,16.,plaqueShadow));
+      ao*=1.-.6*shadow-.38*lip;
+      // The cartouche sits over the circular moulding, with an uninterrupted
+      // wine-red surface behind the lettering.
+      float plate=1.-smoothstep(-10.,-5.,plaqueShadow);
+      N=normalize(mix(N,normalize(vN),plate*garnet));
+      r=mix(r,.43,plate*garnet);
+      float lake=smoothstep(264.,269.,radius)*(1.-smoothstep(332.,339.,radius));
+      vec2 radial=dial/max(radius,1.);
+      N=normalize(N+lake*enamel*.16*radial.x*T+lake*enamel*.16*radial.y*B);
+      vec2 plaque=(at-vec2(312.5,999.5))/vec2(400.,68.);
       if(all(greaterThan(plaque,vec2(.01)))&&all(lessThan(plaque,vec2(.99)))){
          vec3 ink=texture2D(inscription,plaque).rgb;
          vec2 slope=(ink.rg-vec2(.502))*2.;
          float border=length(slope);
          N=normalize(N+.71*(T*slope.x+B*slope.y));
-         c=mix(c*(1.-.49*border),vec3(.99,.78,.434),ink.b);
-         m=mix(m,.86,ink.b);
+         c=mix(c*(1.-.49*border),vec3(1.,.882,.61),ink.b);
+         m=mix(m,.68,ink.b);
          r=mix(r,.29,ink.b);
       }
     #endif
@@ -99,7 +151,27 @@ void main(){
     light+=f*(.051+.108*m)*(.7*env+hot);
     light*=ao;
     #ifdef REVERSE
-      light*=1.085;
+      // A soft travelling reflection across the enamel, away from the
+      // lettering. The central recess is darker than the outer chapter ring.
+      float streak=exp1((R.x+.37*R.y+.28-sweep*.6)/.235);
+      light+=enamel*(.13*lake+.065)*vec3(.15,.71,.84)*streak;
+      light*=1.-.23*gilt*(1.-ndl);
+      light+=hot*.12*gilt*color;
+      vec2 ruby=(at-vec2(512.,785.))/17.;
+      float cabochon=1.-smoothstep(.83,1.,length(ruby));
+      light+=cabochon*vec3(.41,.013,.002)*spot(ruby+vec2(.13,-.45),.65);
+      light+=cabochon*warm*.92*spot(ruby-vec2(-.29,.34)-.28*N.xy,.2);
+    #endif
+    #ifdef RIBBON
+      // Velvet has a wide fibre sheen at grazing angles. Keep the woven
+      // thread highlights warm, with much less gloss than solid metal.
+      vec3 nap=vec3(.33,.062,.072)*ferr*ferr*(.51+.65*ndl+.32*ndf);
+      vec3 diffuse=color*(.33+.87*ndl*warm+.29*ndf*blue);
+      light=mix(light,ao*(diffuse+nap),clothBody);
+      light+=cloth*gilt*vec3(.065,.04,.019)*ndl;
+    #endif
+    #ifdef SELVEDGE
+      light=vec3(.089,.004,.008)*lam+.12*f*vec3(.8,.19,.21);
     #endif
     #ifdef FIRES
       vec3 e=texture2D(lighttex,vUV).rgb;

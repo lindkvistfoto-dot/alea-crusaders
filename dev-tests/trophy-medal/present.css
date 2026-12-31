@@ -70,3 +70,53 @@
  .chapel-testing .chapel-views canvas{width:100%;height:50%}
  .chapel-testing .chapel-output{bottom:11%;max-width:93%;font-size:11px}
 }
+
+/* Only the two actual buttons intercept a drag over the medal. */
+.medal-arrows{
+  position:absolute;inset:0;z-index:3;pointer-events:none;
+  display:flex;align-items:center;justify-content:space-between;
+  padding-inline:3%;box-sizing:border-box;
+}
+.medal-arrows button[data-step]{
+  pointer-events:auto;cursor:pointer;touch-action:manipulation;
+  display:grid;place-items:center;box-sizing:border-box;
+  width:44px;height:44px;padding:0;margin:0;
+  border-radius:50%;border:1px solid #b98f54;color:#f8da9c;
+  box-shadow:inset 0 0 0 3px #20130e,0 2px 6px #10070377;
+  background:linear-gradient(#4b301fee,#1b0f0bf2);
+}
+.medal-arrows button::before{
+  content:"";width:10px;height:10px;
+  border-top:2px solid currentColor;border-right:2px solid currentColor;
+  transform:translateX(-2px) rotate(45deg);
+}
+.medal-arrows [data-step="-1"]::before{transform:translateX(2px) rotate(-135deg)}
+.medal-arrows button[data-step]:hover{border-color:#ffe8b1;color:#ffefb6;background:#553822}
+.medal-arrows button[data-step]:focus-visible{outline:2px solid #fff3ae;outline-offset:2px}
+.chapel-podium .medal-arrows{padding-inline:calc(22.8% - 22px)}
+.chapel-podium:has(.medal-arrows) .chapel-title{left:1%;width:19%;overflow-wrap:anywhere}
+.chapel-podium:has(.medal-arrows) .chapel-controls{right:2.5%}
+.chapel-testing .medal-arrows{display:none}
+@container medal (width < 800px){
+ .chapel-podium:has(.medal-arrows) .chapel-title strong{font-size:3.3cqw}
+ .chapel-podium:has(.medal-arrows) .chapel-controls{right:1%;width:18%}
+ .chapel-podium .medal-arrows{padding-inline:20%}
+}
+@media(max-width:620px) and (orientation:portrait){
+ .chapel-podium:has(.medal-arrows) .chapel-title{left:4%;width:80%}
+ .chapel-podium:has(.medal-arrows) .chapel-controls{right:1%;width:auto}
+ .chapel-podium .medal-arrows{padding-inline:2%}
+}
+/* Keep the zoom and ribbon views clear of the mobile toolbar. */
+@media(max-width:620px) and (orientation:portrait){
+ .chapel-podium .chapel-views{inset:7% 0 max(15%,100px)}
+ .chapel-podium.chapel-testing .chapel-views{inset:3% 0 17%}
+ .chapel-podium:not(.chapel-testing) .chapel-controls{gap:5px}
+ .chapel-controls button{min-width:44px;height:40px;padding-inline:8px}
+ .chapel-controls:not(:has([data-do=story]:not([hidden]))) button{padding-inline:6px}
+ .chapel-podium:not(.chapel-testing) .chapel-output{bottom:max(16%,103px)}
+}
+@media(min-width:621px),(orientation:landscape){
+ .chapel-podium:has(.medal-arrows) .chapel-title strong{font-size:min(3.24cqw,50px)}
+ .chapel-podium:has(.medal-arrows) .chapel-title span{font-size:min(1.87cqw,30px)}
+}

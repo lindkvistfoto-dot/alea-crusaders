@@ -1,7 +1,6 @@
 import {makeStage} from './stage.js';
 import {recipient} from './inscription.js';
 import {measurePair} from './measure.js';
-import './present.css';
 
 const pi=Math.PI;
 const format=number=>number.toLocaleString('sv-SE',{maximumFractionDigits:1,minimumFractionDigits:1});
@@ -14,7 +13,7 @@ function describe(result) {
   return lines.join('\n');
 }
 
-export async function present({panel,picker,signal,close,story,trigger}){
+export async function present({panel,picker,signal,close,story,trigger,navigate}){
   panel.innerHTML=`
     <div class="chapel-views">
       <canvas class="chapel-first" tabindex="0" aria-label="Medalj. Dra för att rotera eller använd piltangenterna"></canvas>
@@ -26,6 +25,7 @@ export async function present({panel,picker,signal,close,story,trigger}){
       <button type="button" data-do="flip">Vänd</button>
       <button type="button" data-do="spin">Pausa</button>
       <button type="button" data-do="zoom">Närbild</button>
+      <button type="button" data-do="ribbon">Band</button>
       <button type="button" data-do="story">Krönika</button>
       <button type="button" data-do="probe">Mät 60/60</button>
     </div>
@@ -48,7 +48,7 @@ export async function present({panel,picker,signal,close,story,trigger}){
   const stage=await makeStage(signal);
   if(signal.aborted){stage.destroy();return;}
   let frame=0,last=0,clock=0,turn=-.22,desired=turn,pitch=0,spin=!reduced.matches,detail=false;
-  let probe=null,drag=null,visibility=true,first,extra,disposed=false;
+  let probe=null,drag=null,visibility=true,covered=false,first,extra,disposed=false;
   const stop=()=>{cancelAnimationFrame(frame);frame=0;last=0;};
   const dispose=()=>{
     if(disposed)return;
@@ -56,7 +56,7 @@ export async function present({panel,picker,signal,close,story,trigger}){
   };
   signal.addEventListener('abort',dispose,{once:true});
   first=stage.createView(primary);
-  function active(){return !disposed&&!document.hidden&&visibility&&panel.isConnected;}
+  function active(){return !disposed&&!covered&&!document.hidden&&visibility&&panel.isConnected;}
   function request(){if(!frame&&!probe&&active()) frame=requestAnimationFrame(tick);}
   function tick(now){
     frame=0;
@@ -124,11 +124,14 @@ export async function present({panel,picker,signal,close,story,trigger}){
     desired=(Math.round(turn/pi)+1)*pi;
     request();
   });
-  listen(button('zoom'),'click',()=>{
-    detail=!detail;
-    button('zoom').textContent=detail?'Podium':'Närbild';
+  function frameDetail(mode){
+    detail=detail===mode?false:mode;
+    button('zoom').textContent=detail===true?'Podium':'Närbild';
+    button('ribbon').textContent=detail==='ribbon'?'Podium':'Band';
     request();
-  });
+  }
+  listen(button('zoom'),'click',()=>frameDetail(true));
+  listen(button('ribbon'),'click',()=>frameDetail('ribbon'));
   const resize=new ResizeObserver(()=>{
     if(disposed)return;
     if(first.resize()||extra?.resize())probe?.abort();
@@ -190,6 +193,11 @@ export async function present({panel,picker,signal,close,story,trigger}){
   rotation(spin);
   tell('');
   panel.classList.add('chapel-ready');
+  navigate?.(value=>{
+    covered=value;
+    if(covered)stop();
+    else request();
+  });
   if(!reduced.matches){
     const from=trigger?.getBoundingClientRect(),to=primary.getBoundingClientRect();
     const dx=from?from.left+from.width/2-to.left-to.width/2:0;

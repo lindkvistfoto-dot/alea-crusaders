@@ -6,6 +6,7 @@ import vertexShader from './lit.vert?raw';
 import fragmentShader from './lit.frag?raw';
 import {createPedestal} from './podium.js';
 import {engrave} from './inscription.js';
+import {shapeRelief} from './relief.js';
 import {prepareRelief} from './cull.js';
 
 function disposeObject(scene) {
@@ -23,7 +24,7 @@ function disposeObject(scene) {
   }
 }
 
-function medalMaterial(old, shared) {
+function medalMaterial(old, shared, ribbon) {
   const defines={};
   if(old.map) defines.MAP=1;
   if(old.metalnessMap) defines.SURFACE=1;
@@ -31,8 +32,13 @@ function medalMaterial(old, shared) {
     defines.NORMAL=1;
     defines.NSCALE=old.normalScale.x.toFixed(3);
   }
-  if(old.name.startsWith('Gravkapellet'))defines.FIRES=1;
-  if(old.name.startsWith('Krönika'))defines.REVERSE=1;
+  if(ribbon) {
+    if(old.normalMap && old.metalnessMap)defines.RIBBON=1;
+    else if(old.name.startsWith('Band'))defines.SELVEDGE=1;
+  } else {
+    if(old.name.startsWith('Gravkapellet'))defines.FIRES=1;
+    if(old.name.startsWith('Krönika'))defines.REVERSE=1;
+  }
   if(old.name.startsWith('Bärnsten'))defines.CRYSTAL=1;
   if(old.name.startsWith('Bergkristall'))defines.QUARTZ=1;
   // The material shader decodes the original pigment before lighting.
@@ -71,12 +77,19 @@ export async function makeStage(signal) {
   try{
     medal.traverse(o=>{
       if(!o.isMesh)return;
-      if(!replacements.has(o.material))replacements.set(o.material,medalMaterial(o.material,shared));
-      o.material=replacements.get(o.material);
-      if(o.material.defines.FIRES || o.material.defines.REVERSE)reliefs.push(prepareRelief(o));
+      // The band and chapel share texture atlases but need different finishes.
+      const ribbon=o.name.startsWith('Ordensband');
+      shapeRelief(o);
+      const old=o.material;
+      if(!replacements.has(old))replacements.set(old,new Map());
+      const finishes=replacements.get(old);
+      if(!finishes.has(ribbon))finishes.set(ribbon,medalMaterial(old,shared,ribbon));
+      o.material=finishes.get(ribbon);
+      const d=o.material.defines;
+      if(d.FIRES || d.REVERSE || d.RIBBON)reliefs.push(prepareRelief(o));
     });
     for(const old of replacements.keys())old.dispose();
-    if(![...replacements.values()].some(m=>m.defines.REVERSE))throw Error('Gravyr saknas');
+    if(!reliefs.length || !medal.children.some(o=>o.material?.defines?.REVERSE))throw Error('Gravyr saknas');
     medal.scale.setScalar(7.4);
     const pedestal=createPedestal(THREE);
     scene.add(pedestal);
@@ -106,8 +119,10 @@ export async function makeStage(signal) {
           shared.time.value=t;
           shared.sweep.value=.7*Math.sin(t*.57);
           shared.glow.value=.64*Math.sin(t*5.7)+.29*Math.sin(t*11.37)+.19*Math.sin(t*19);
-          const target=detail ? .564:.465;
-          const span=detail?Math.max(.79,.731/camera.aspect):Math.max(1.80,.99/camera.aspect);
+          const ribbon=detail==='ribbon';
+          const target=ribbon ? medal.position.y+.419*Math.cos(tilt) : detail ? .564:.465;
+          const span=ribbon ? Math.max(.41,.70/camera.aspect)
+            : detail ? Math.max(.79,.731/camera.aspect) : Math.max(1.80,.99/camera.aspect);
           const distance=span/(2*Math.tan(Math.PI/15));
           camera.position.set(0,target+distance*(detail ? .033:.195),distance);
           camera.lookAt(0,target,0);

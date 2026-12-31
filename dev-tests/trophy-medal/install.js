@@ -1,8 +1,10 @@
 import {isChapelMedal} from './inscription.js';
+import {wallArrows} from './navigation.js';
+import './present.css';
 
 // Only included in the DEV build. A real grant retains its own HERMES image
 // and chronicle. The separate preview never inserts an unearned wall slot.
-export function install({page,viewport,picker,host,wall,focus,lab=false}) {
+export function install({page,viewport,picker,host,wall,focus,lab=false,onPreview}) {
   if(!page||!viewport||!picker||!host)return;
   const launch=document.createElement('button');
   launch.type='button';
@@ -56,9 +58,14 @@ export function install({page,viewport,picker,host,wall,focus,lab=false}) {
       if(event.key==='Escape'){event.preventDefault();close();}
     });
     if(!trigger&&!viewport.classList.contains('trophy-room-medals-active'))focus?.();
+    function navigate(setCovered){
+      const leave=()=>{if(!signal.aborted)close(false);};
+      if(trigger)wallArrows(panel,wall,trigger,leave);
+      else if(lab)onPreview?.({panel,signal,setCovered});
+    }
     try{
       const {present}=await import('./present.js');
-      if(!signal.aborted)await present({panel,picker,signal,close:()=>close(),story:trigger?story:null,trigger});
+      if(!signal.aborted)await present({panel,picker,signal,close:()=>close(),story:trigger?story:null,trigger,navigate});
     }catch(error){
       if(signal.aborted)return;
       console.warn('ARCANE medal',error);
@@ -81,6 +88,20 @@ export function install({page,viewport,picker,host,wall,focus,lab=false}) {
     event.stopPropagation();
     void show(trigger);
   },true);
+  wall?.addEventListener('alea:trophy-medal-display',event=>{
+    const {dialog,closeForSwitch}=event.detail;
+    const cushion=dialog.querySelector('.arcane-medal-display-cushion');
+    cushion.querySelector('.medal-arrows')?.remove();
+    // The browser queues the close event. A subsequent medal can already
+    // have reopened this dialog when that earlier event arrives.
+    function detach(){
+      if(dialog.open)return;
+      dialog.removeEventListener('close',detach);
+      arrows.remove();
+    }
+    const arrows=wallArrows(cushion,wall,event.target,()=>{closeForSwitch();detach();});
+    if(arrows)dialog.addEventListener('close',detach);
+  });
   return {show,close};
 }
 
