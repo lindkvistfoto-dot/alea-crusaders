@@ -107,7 +107,7 @@ export default defineConfig({
              order: "pre",
              handler(html, context) {
                if (context.path !== "/index.html" && context.path !== "/") return html;
-               return html.replace("</body>", '<script type="module" src="./dev-tests/trophy-medal/install.js"></script></body>');
+               return html.replace("</body>", '<script type="module" src="./dev-tests/trophy-medal/install.js"></script><script type="module" src="./dev-tests/place-3d/install.js"></script></body>');
              },
            },
          },
