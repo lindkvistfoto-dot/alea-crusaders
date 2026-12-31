@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="sv"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="dark"><title>ARCANE NEWS · Rörelseprov</title><link rel="stylesheet" href="motion.css"></head>
+<body><main>
+<header class="masthead">
+  <div class="brand"><span class="emblem" aria-hidden="true">✦</span><div><p>ALEA CRUSADERS</p><h1>Arcane News</h1></div></div>
+  <div class="mastnote">MOTIONSTUDIE <span>·</span> FÖRHANDSVISNING</div>
+</header>
+<section class="toolbar" aria-label="Jämför effekter">
+  <nav aria-label="Välj teknik"><a href="?fx=hover" id="hoverMode">Motivlyft</a><a href="?fx=css" id="cssMode">CSS-puls</a><a href="?fx=pixi" id="pixiMode">PixiJS</a></nav>
+  <div class="hint" id="hint">Hovra över korten eller spela upp effekten.</div>
+  <button type="button" class="replay" id="replay">Spela upp Antimagi</button>
+</section>
+<p id="status" role="status" class="visually-hidden"></p>
+<section class="edition" aria-label="Dagens Arcane News">
+  <button type="button" class="story lead" data-story="spell">
+    <img alt="" class="template" src="https://wkiuyklzzroavclnsxna.supabase.co/storage/v1/object/public/alea-hermes-public/hermes/system-asset/arcane-news-square-drakar/588aa9a86e643250da5b6e212fe44663b7ffc67e9843f4c0e7d35e9759904211.webp" fetchpriority="high">
+    <span class="lead-inner" aria-hidden="true"></span><span class="lead-veil" aria-hidden="true"></span>
+    <img alt="" class="spell-art" src="https://wkiuyklzzroavclnsxna.supabase.co/storage/v1/object/public/alea-hermes-public/hermes/spell/antimagi/4f106315f37cd7f96d7e2c327f8a983a8c598b9c1feffe2aec6d0fe7b3ca9e74.webp">
+    <span class="motion" aria-hidden="true"><span class="incoming"></span><span class="impact"></span><span class="ring"></span><span class="spark"></span></span>
+    <span class="lead-copy"><span>Besvärjelser</span><strong>Antimagi</strong><small>Antimagi upphäver annan magi.</small></span>
+  </button>
+  <div class="rail">
+    <button class="story small person" data-story="person" type="button"><img class="template" alt="" src="https://wkiuyklzzroavclnsxna.supabase.co/storage/v1/object/public/alea-hermes-public/hermes/system-asset/arcane-news-personer/10b5a6212dde4df77b1ce63866431aa3ea4151ec6e4ecb9f461ff15d0828a189.webp"><img class="subject" alt="" src="https://wkiuyklzzroavclnsxna.supabase.co/storage/v1/object/public/alea-hermes-public/hermes/system-asset/arcane-hero-class-evalin/fa8bb32263fddc582e0eb9ba52ccd807aa9543f255bb4aee6050f38fa1b33e59.webp"><span class="small-fx" aria-hidden="true"></span><span class="copy"><strong>Evalin Hugger från Caddo</strong><small>En anka bland hjältarna.</small></span></button>
+    <button class="story small tracking" data-story="tracking" type="button"><img class="template" alt="" src="https://wkiuyklzzroavclnsxna.supabase.co/storage/v1/object/public/alea-hermes-public/hermes/system-asset/arcane-news-fardigheter/e3d3642a32d7be7670e24d4a8edac08d108a9e3acc98b5a064fb0f5a9403c47b.webp"><img class="subject" alt="" src="https://wkiuyklzzroavclnsxna.supabase.co/storage/v1/object/public/alea-hermes-public/hermes/skill/spara/434616aa37212e71b25e0d9e9fca00fa69c567f23887fd1445142f4afc0cd246.webp"><span class="small-fx" aria-hidden="true"></span><span class="copy"><strong>Spåra</strong><small>Avtrycket gav svaret.</small></span></button>
+    <button class="story small medal" data-story="medal" type="button"><img class="template" alt="" src="https://wkiuyklzzroavclnsxna.supabase.co/storage/v1/object/public/alea-hermes-public/hermes/system-asset/arcane-news-utmarkelser/ffed914c5614c10ea45fa326a84828c57d979db69559cbb3035a67f6340a793a.webp"><img class="subject" alt="" src="https://wkiuyklzzroavclnsxna.supabase.co/storage/v1/object/public/alea-hermes-public/hermes/system-asset/arcane-adventure-medal-svavelvinter-v1/b07aea431d5002822fe1812bc5df659f02198362fd46eb051fa9cf347ab40a31.webp"><span class="small-fx" aria-hidden="true"></span><span class="copy"><strong>Svavelvinter</strong><small>Ett äventyr i medaljform.</small></span></button>
+    <button class="story small weapon" data-story="weapon" type="button"><img class="template" alt="" src="https://wkiuyklzzroavclnsxna.supabase.co/storage/v1/object/public/alea-hermes-public/hermes/system-asset/arcane-news-vapen/cee33c0b2a77199e3603be20369f9e5e39901177e9d04a4eb205a2b8b74b3322.webp"><span class="subject-window"><img class="subject" alt="" src="https://wkiuyklzzroavclnsxna.supabase.co/storage/v1/object/public/alea-equipment-art/weapon/75aabc82-a7e0-4de3-ac4d-200ce9365946/374d2306-a2b7-44c4-8496-c6680a1fea6e.webp"></span><span class="small-fx" aria-hidden="true"></span><span class="copy"><strong>Handyxa</strong><small>Från vedbacken till äventyret.</small></span></button>
+  </div>
+</section>
+<footer><span id="budget"></span><span>Samma motiv och typografi i alla lägen.</span></footer>
+</main>
+<dialog id="article"><form method="dialog"><button autofocus aria-label="Stäng artikel">Stäng</button></form><p id="article-kind"></p><h2 id="article-title"></h2><p id="article-text"></p></dialog>
+<script type="module" src="motion.js"></script>
+</body></html>
