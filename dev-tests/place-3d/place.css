@@ -1,0 +1,20 @@
+#adminSiteDetail .place-model-launch { background:linear-gradient(#493322,#26180e);color:#ffe4ad;border:1px solid #bd9857;min-height:40px; }
+#adminSiteDetail .admin-site-detail-head:has(.place-model-launch) { display:flex;flex-wrap:wrap }
+dialog.place-model-dialog[open] {
+  display:flex;flex-direction:column;position:fixed;inset:0;
+  margin:auto;width:100vw;height:100dvh;max-width:100%;max-height:100%;
+  border:none;padding:0;background:#100e0d;color:#f5e1ba;
+}
+.place-model-dialog::backdrop {background:#0b0907}
+.place-model-dialog header {
+  display:flex;align-items:center;gap:12px;flex-shrink:0;
+  padding:max(5px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) 5px max(12px,env(safe-area-inset-left));
+  border-bottom:1px solid #6c5735;background:#1f1810;
+}
+.place-model-dialog header strong {font:600 clamp(17px,2vw,24px) Georgia,serif}
+.place-model-dialog header small {color:#d8b67a;font-size:12px}
+.place-model-dialog header button {margin-left:auto;min-height:40px;padding:6px 12px;color:#f5e1ba;background:#38271b;border:1px solid #aa8550;border-radius:5px;cursor:pointer}
+.place-model-dialog iframe {border:none;width:100%;flex:1;min-height:0}
+.place-model-dialog p {margin:auto;padding:20px;max-width:32em;text-align:center}
+@media (max-width:430px) {.place-model-dialog header small {display:none}}
+#adminSiteDetail .admin-site-detail-head:has(.place-model-launch)>div {flex:1 1 190px}
