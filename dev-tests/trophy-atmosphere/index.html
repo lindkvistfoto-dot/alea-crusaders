@@ -26,6 +26,24 @@ footer{padding-top:14px;color:#bea988}
 #viewport .chapel-podium:not(.chapel-ready) .medal-arrows{display:none}
 @media(max-width:620px) and (orientation:portrait){
   #viewport .sample-art{width:72%}
+  #showcase:has(.chapel-podium) .controls{display:grid;grid-template-columns:1fr auto;width:100%}
+  #showcase .controls select{min-width:0}
+}
+@media(orientation:landscape) and (max-height:520px){
+  #showcase:has(.chapel-podium){padding:6px 10px}
+  #showcase:has(.chapel-podium) header{gap:4px;margin-bottom:6px;flex-wrap:nowrap}
+  #showcase:has(.chapel-podium) .kicker,#showcase .controls button:disabled{display:none}
+  #showcase h1{font-size:clamp(15px,2.4vw,23px);margin:0}
+  #showcase .controls{gap:4px;flex-wrap:nowrap;font-size:13px}
+  #showcase .controls select{min-width:0;width:min(28vw,200px)}
+  #showcase .controls button{white-space:nowrap;padding-inline:7px}
+  #viewport:has(.chapel-podium){height:clamp(258px,100svh - 62px,56vw);aspect-ratio:auto}
+  #viewport:has(.chapel-podium) .scene{top:50%;bottom:auto;aspect-ratio:16/9;translate:0 -50%}
+  #viewport .chapel-controls button{min-height:36px}
+}
+@media(orientation:landscape) and (max-height:520px) and (max-width:560px){
+  #showcase:has(.chapel-podium) header>div:first-child{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  #showcase .controls{margin:auto}
 }
 </style>
 </head>

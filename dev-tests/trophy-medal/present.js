@@ -126,6 +126,7 @@ export async function present({panel,picker,signal,close,story,trigger,navigate}
   });
   function frameDetail(mode){
     detail=detail===mode?false:mode;
+    panel.classList.toggle('chapel-detail',Boolean(detail));
     button('zoom').textContent=detail===true?'Podium':'Närbild';
     button('ribbon').textContent=detail==='ribbon'?'Podium':'Band';
     request();

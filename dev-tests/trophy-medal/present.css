@@ -106,9 +106,8 @@
  .chapel-podium:has(.medal-arrows) .chapel-title{left:4%;width:80%}
  .chapel-podium:has(.medal-arrows) .chapel-controls{right:1%;width:auto}
  .chapel-podium .medal-arrows{padding-inline:2%}
-}
-/* Keep the zoom and ribbon views clear of the mobile toolbar. */
-@media(max-width:620px) and (orientation:portrait){
+ /* In close-up the outer rim fills the width. Use the space beside the clasp. */
+ .chapel-detail .medal-arrows{height:clamp(158px,32%,232px)}
  .chapel-podium .chapel-views{inset:7% 0 max(15%,100px)}
  .chapel-podium.chapel-testing .chapel-views{inset:3% 0 17%}
  .chapel-podium:not(.chapel-testing) .chapel-controls{gap:5px}
