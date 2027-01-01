@@ -6909,11 +6909,25 @@ function combatDefeatedMarker(cell,size,selected){
 // Stridsdeltagare bär sitt porträtts lagringssökväg i state. Den är
 // läsbar för synliga kombatanter även när fiendens masterregister är SL-dolt.
 const combatNpcPortraitRequests=new Map();
+function combatNpcPortraitSrc(path){
+ const key=String(path||'').trim();
+ if(!key||typeof npcPortraitCachedUrl!=='function')return '';
+ const cached=npcPortraitCachedUrl(key);
+ if(cached)return cached;
+ if(typeof getNpcPortraitUrl==='function')
+  combatQueueImage(combatNpcPortraitRequests,key,getNpcPortraitUrl,'Kunde inte läsa SLP-/fiendeporträtt i strid');
+ return '';
+}
+
+// Existing combat instances can lack actor image paths even after adding a
+// portrait in the SLP register. Cache only the two required public paths.
+const combatActorImageSources=new Map();
 let combatImageRefresh;
 function combatImageScope(){
- if(typeof activeCombat==='undefined'||!activeCombat?.id)return;
- return JSON.stringify([activeCombat.id,activeCombat.status,activeCombat.map_id,
-  typeof centralCampaignId==='undefined'?activeCombat.campaign_id:centralCampaignId,
+ // A roster can be inspected before the campaign has an active battle.
+ const fight=typeof activeCombat==='undefined'?null:activeCombat;
+ return JSON.stringify([fight?.id,fight?.status,fight?.map_id,
+  typeof centralCampaignId==='undefined'?fight?.campaign_id:centralCampaignId,
   typeof combatBoardViewer==='function'?combatBoardViewer():null,
   typeof combatCanManage==='function'&&combatCanManage()]);
 }
@@ -6921,6 +6935,7 @@ function combatImageScope(){
 // paint. Always rebuild from the currently authorised roster and cache.
 // Never insert an asynchronous URL into a node from a previous turn.
 function combatQueueImage(requests,key,load,message){
+ if(typeof activeCombat==='undefined'||!activeCombat?.id)return;
  const scope=combatImageScope();
  if(!scope||requests.get(key)===scope)return;
  requests.set(key,scope);
@@ -6937,19 +6952,6 @@ function combatQueueImage(requests,key,load,message){
  }).catch(error=>console.warn(message,error))
    .finally(()=>{if(requests.get(key)===scope)requests.delete(key)});
 }
-function combatNpcPortraitSrc(path){
- const key=String(path||'').trim();
- if(!key||typeof npcPortraitCachedUrl!=='function')return '';
- const cached=npcPortraitCachedUrl(key);
- if(cached)return cached;
- if(typeof getNpcPortraitUrl==='function')
-  combatQueueImage(combatNpcPortraitRequests,key,getNpcPortraitUrl,'Kunde inte läsa SLP-/fiendeporträtt i strid');
- return '';
-}
-
-// Existing combat instances can lack actor image paths even after adding a
-// portrait in the SLP register. Cache only the two required public paths.
-const combatActorImageSources=new Map();
 function combatActorImageKey(type,id){return combatImageScope()+':'+String(type||'')+':'+String(id||'')}
 async function combatLoadActorImageSources(){
  if(!centralCampaignId)return;
