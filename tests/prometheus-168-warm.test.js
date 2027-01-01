@@ -115,6 +115,16 @@ it('yields between uploads, stops on cancellation and skips hidden, touch and un
   }finally{actor.destroy();}
 });
 
+it('prepares the flat backdrop without accessing the removed Pixi 2D material alias',async()=>{
+  const material=vi.fn(),source=new BufferImageSource({resource:new Uint8Array(4),width:1,height:1});
+  const r={gpu:{device:{}},texture:{initSource:vi.fn()},buffer:{getGPUBuffer:vi.fn()}};
+  const flat=Object.defineProperty({texture:{source}},'material',{get:material});
+  await maxUpload(r,new AbortController().signal,()=>true,{lens:true})(flat);
+  expect(r.texture.initSource).toHaveBeenCalledExactlyOnceWith(source);
+  expect(material).not.toHaveBeenCalled();
+  source.destroy();
+});
+
 it('times real material and image uploads on the active meter clock only, including after a yield',async()=>{
   let now=100;
   vi.spyOn(performance,'now').mockImplementation(()=>now);

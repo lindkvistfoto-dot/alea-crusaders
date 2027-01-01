@@ -38,8 +38,11 @@ export function* modelResources(renderer,root,materials){
     if(node.children?.length)stack.push(...node.children);
     if(materials){
       // Sprites and the two landscape meshes are regular Pixi 2D textures.
-      if(node.texture?.source)yield node.texture.source;
-      const material=node.material;
+      const source=node.texture?.source;
+      if(source)yield source;
+      // Pixi 2D exposes a deprecated material getter. Only a 3D part
+      // needs the material store and its extra texture slots.
+      const material=source?null:node.material;
       if(material&&!material.destroyed){
         // @pixi/3d 0.2 registers a row at first use. Register only an
         // unowned row: register() would steal it from another renderer.
