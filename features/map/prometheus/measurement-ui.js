@@ -1,3 +1,4 @@
+import {battleVerdict} from './battle-cadence.js';
 import {cameras} from './pixi-camera.js';
 import {presets} from './quality.js';
 import {stageNames} from './frame-gaps.js';
@@ -36,6 +37,7 @@ function section(panel,name){
 function result(row){
   if(!row.interval)return 'För få bilder i följd för att mäta bildtakt.';
   return number(row.fps)+' bilder/s · P95 '+number(row.interval.p95)+' ms · '+
+    (row.interval.p99!=null?'P99 '+number(row.interval.p99)+' ms · ':'')+
     row.over50+' av '+row.interval.count+' intervall över 50 ms'+
     (row.missed!=null?' · korta hack '+row.short+' · uppskattat bortfall '+row.missed+' bilder'+
       (row.interval.count>row.interval.samples?' · längsta intervall i hela gruppen '+number(row.longest)+' ms':''):'');
@@ -233,6 +235,7 @@ export function showReport(panel,report,stats){
   }
   if(events?.queue||report.camera2)panel.append(note('Kamera 1 · kartkön upptagen vid '+(events?.queue||0)+' ritförsök.'));
   const queue=report.queue;
+  if(queue?.recovered)panel.append(note('Kartan hann lämna in '+queue.recovered+' försenade bilder före nästa bildpuls.'))
   if(queue?.count)panel.append(note('Observerad kötid för kartan · '+queue.count+' avslutade väntetider · totalt '+
     number(queue.total)+' ms · som längst '+number(queue.max)+' ms.'+
     (queue.approximate?' '+queue.approximate+' uppskattades vid nästa kontroll.':'')+
@@ -251,6 +254,35 @@ export function showReport(panel,report,stats){
     model:'modell eller skala',position:'position',equipment:'utrustning'};
   const changes=Object.entries(report.releases||{}).map(([k,n])=>reasons[k]+' × '+n);
   if(changes.length)panel.append(note('Släppta 3D-bilder · '+changes.join(' · ')));
+  if(report.delivery){
+    const d=report.delivery,box=section(panel,'PROMETHEUS 169 · rörelse i båda vyer');
+    const verdict={within:'Inlämning och köer inom tidsmålen. Bildkvalitet granskas separat.',
+      miss:'Ett tidsmål eller visningskrav missades. Kontrollera även fond, begränsningar, kamerabyten och pareringar.',
+      pending:'Köbesked saknas vid mätstopp.',
+      insufficient:'För ett jämförbart prov behövs minst 60 s rörelse, fysisk WebGPU och oförändrade vyer med mål 60.'};
+    box.append(note(verdict[battleVerdict(report)]));
+    box.append(note(number(d.duration/1000,1)+' s · '+d.both+' av '+d.planned+' planerade bildpar'+
+      (d.fps!=null?' · '+number(d.fps,2)+' par/s':'')+' · enbart karta '+(d.board-d.both)+
+      ' · enbart Kamera 2 '+(d.lens-d.both)+' · ingen '+d.neither+'.'));
+    box.append(note('Omförsök '+d.retried+' · självständiga närbilder '+d.independent+
+      ' · uppskattade tillfällen under köstopp '+d.inferred+' · ändrad konfiguration '+d.changes+'.'));
+    if(d.config){
+      const [,w,h,terrain,objects,retry]=d.config.split('/');
+      box.append(note('Karta '+w+' × '+h+' · terräng '+terrain+' · objekt '+objects+
+        ' · omförsök '+(retry==='true'?'på':'av')+'.'));
+    }
+    if(d.intervals)box.append(note('P99 mellan bildpar '+number(d.intervals.p99,2)+' ms · längsta intervall '+
+      number(d.peak,2)+' ms · över 50 ms '+d.slow+'.'));
+    if(d.intervals||d.raf||d.latency)box.append(table([['Webbläsarens puls',d.raf],
+      ['Mellan inlämnade par',d.intervals],['Puls till båda köernas svar',d.latency]]));
+    box.append(note('Kamera 2'+(d.cssWidth?' · fönster '+d.cssWidth+' × '+d.cssHeight+' CSS-px':'')+
+      ' · lins i rörelse '+d.settling+' · begränsade bilder '+d.limited+
+      ' · fond under arbete '+d.placeholder+' · reservfond '+d.fallback+' · frånkopplad rityta '+d.missingSurface+'.'));
+    const names={active:'60 i rörelse',idle:'15 i vila',hardware:'hårdvara',profile:'profil',board:'kartans rytm',backend:'renderare',reduced:'minskad rörelse'};
+    const rates=Object.entries(d.reasons).map(([k,v])=>names[k]+' × '+v);
+    if(rates.length)box.append(note('Vald takt och skäl till lägre takt · '+rates.join(' · ')));
+    box.append(note('Avser schemalagda pulser vid rörelse i Kamera 2. Vid tidigt köstopp används föregående rörelsebeslut. Helt uteblivna webbläsarpulser syns i intervallen. Skärmens slutbild mäts inte.'));
+  }
   if(report.pairs){
     const {submitted,cost,long}=report.pairs;
     const box=section(panel,'Karta och Kamera 2 · samtidig rörelse i WebGPU');
@@ -259,7 +291,7 @@ export function showReport(panel,report,stats){
       box.append(table([['Start till båda köernas svar',cost]]));
       box.append(note('Marginal vid P95 · '+number(1000/60-cost.p95,2)+' ms av 16,67 ms. Målet är minst 5,67 ms kvar.'));
     }
-    box.append(note('Samma bildpuls med mål 60/60. Tiden inkluderar CPU, kö och återanrop. Vilobilder, separata bildpulser och skärmens slutbild ingår inte.'));
+    box.append(note('Samma bildpuls med mål 60/60. Tiden inkluderar CPU, kö och återanrop. Närbilder med ett lyckat kartomförsök på samma puls ingår. Vilobilder, separata bildpulser och skärmens slutbild ingår inte.'));
   }
   if(report.camera2){
     const c=report.camera2,box=section(panel,'Kamera 2 · separat mätning');
@@ -282,7 +314,8 @@ export function showReport(panel,report,stats){
     if(c.motion)box.append(note('Under rörelse · '+number(c.motion.fps)+' bilder/s · '+
       c.motion.fast+' bilder med mål 60 bilder/s. Vila har mål 15 bilder/s.'));
     if(c.motion?.longest)box.append(note('Under hela rörelsemätningen · '+c.motion.over50+' av '+
-      number(c.motion.interval.count,0)+' intervall över 50 ms · längsta '+number(c.motion.longest)+' ms.'));
+      number(c.motion.interval.count,0)+' intervall över 50 ms · längsta '+number(c.motion.longest)+' ms.'+
+      (c.motion.interval.p99!=null?' P99 '+number(c.motion.interval.p99,2)+' ms.':'')));
     if(c.frames)box.append(table([['Bildintervall i rörelse',c.motion?.interval],['CPU-arbete',c.cpu],['GPU-tid',c.gpu]]));
     if(c.frames&&!c.gpu)box.append(note('GPU-prov för Kamera 2 saknas.'));
   }
@@ -296,11 +329,17 @@ export function showReport(panel,report,stats){
         if(view==='camera'&&!camera&&!report.camera2?.frames)continue;
         const seen=row[view];
         box.append(note(title+' · '+(view==='map'?'Karta':'Kamera 2')+' · gard '+seen.raised+
-          ' · kontakt '+seen.contact+' · båda momenten '+seen.complete+' av '+row.total+
+          ' · kontakt '+seen.contact+' · båda momenten i ordning '+seen.complete+' av '+row.total+
           (seen.recovered?' · återhämtade efter väntan '+seen.recovered:'')));
       }
     }
-    if(report.combat.parries?.length)box.append(note('Underlaget är unika försvar i minst en vy. En stängd eller dold kamera kan sakna bilder.'));
+    const audit=report.combat.audit;
+    if(audit){
+      box.append(note('Gard före kontakt i båda vyerna '+audit.both+' · utan återställning '+audit.natural+
+        ' · även återgång '+audit.follow+' · kontakt utan föregående gard '+audit.reverse+'.'));
+      box.append(note('Bekräftade synliga försvar i stridsloggen '+audit.expected+' · varken gard eller kontakt i någon vy '+audit.unseen+
+        '. Även pågående försvar som först ses vid ritning ingår. En stängd eller dold kamera kan sakna bilder.'));
+    }
     const labels={attack:'Attack',defence:'Försvar',body:'Träffområde',damage:'Skada',magic:'Magi'};
     for(const row of rolls)box.append(note(labels[row.phase]+' · '+row.frames+' av '+row.results+' resultat kvar i bild efter två bildpulser'));
     box.append(note('Lokalt under mätningen. Räknar unika attacker som lämnats till grafiken och synliga resultatfält. Skärmens slutliga bild mäts inte.'));
@@ -316,6 +355,15 @@ export function showReport(panel,report,stats){
   const rowsFor=dice=>Object.entries(report.stages||{}).filter(([key])=>!visuals.includes(key)&&key.startsWith('dice')===dice)
     .map(([key,v])=>[stageNames[key],v]);
   const stages=rowsFor(false),rolls=rowsFor(true);
+  if(report.textures?.length){
+    const box=section(panel,'Långsammaste texturstarterna i WebGPU');
+    for(const t of report.textures)box.append(note((t.lens?'Kamera 2':'Karta')+' · T'+t.id+
+      ' · '+t.kind+' · '+t.width+'×'+t.height+' · '+t.format+
+      (t.samples>1?' · MSAA ×'+t.samples:'')+(t.mips>1?' · '+t.mips+' mipnivåer':'')+
+      (t.part?' · '+({mist:'dis',vignette:'vinjett',sky:'himmel',floor:'golv'})[t.part]:'')+
+      (t.resize?' · fondbyte':t.warm?' · förberedelse':' · ritning')+(t.pulse?' · puls '+t.pulse:'')+' · efter '+number(t.at/1000,3)+' s · '+number(t.ms,2)+' ms'));
+    box.append(note('Upp till åtta starter från 1 ms. Tiden räknas från mätstart. Samma T-nummer avser samma källa under mätningen. Tiden på huvudtråden kan inkludera väntan på drivrutinen.'));
+  }
   if(rolls.length){
     const detail=el('details');
     detail.append(el('summary','Tärningar · lokal tid','cursor:pointer;'+gold),table(rolls),

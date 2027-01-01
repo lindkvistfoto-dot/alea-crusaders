@@ -553,7 +553,7 @@ export function prometheus({view:readView,rehearsal,canRefresh,kitsFor,loadout=(
     });
   }
   return {prepare:safe(()=>board.warm(view())),beginRefresh,impact:safe(clock.impact),loss:safe(clock.loss),travel:safe(travel),eld:magic.eld,flame:magic.flame,configure:safe(configure),stats:()=>({...quality.snapshot(),scene:board.stats(),backend,renderWidth,gpuReady,gpuReason,...idle.stats(),magic:magic.stats()}),
-    measurement:{parry:meter.parry,roll:meter.roll,start:meter.start,stop:meter.stop,finish:meter.finish,snapshot:meter.snapshot,
+    measurement:{parry:meter.parry,roll:meter.roll,start(){meter.start();meter.observeBattle(view());},stop:meter.stop,finish:meter.finish,snapshot:meter.snapshot,
       get note(){return meter.token?meter.sceneNote:null;},
       get stage(){return meter.token?meter.stage:null;},
       get board(){return meter.token?meter.board:null;}},

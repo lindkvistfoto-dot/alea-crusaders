@@ -73,6 +73,7 @@ export async function createLyra({rig,profile,signal,sharedModel,upload,actorSki
     effect.warm();
     return effect;
   }
+  let receiver,heat
   function pose(frame,marker={},rect={}){
    const {clip,t,mirror,preparation:prep}=frame
    const rows=rig.sample(clip,t,frame)
@@ -106,6 +107,26 @@ export async function createLyra({rig,profile,signal,sharedModel,upload,actorSki
     sunX:Math.sin(key)*side,sunZ:Math.cos(key),
     exposure0:1,hairGain:1,faceGain:1,weaveGain:1,eyeGain:1}
    for(const mat of mats)Object.assign(mat.data,params)
+   receiver=prep||frame.failure||frame.charge?null:params
+   heat=0
+  }
+  // The battle shader has one calibrated fire lobe in studio coordinates.
+  // Borrow it for the strongest visible elemental when the hand is free.
+  // pose() resets all uniforms before each draw, including on slot reuse.
+  function reflectFire(source,scale){
+   if(!receiver)return
+   const x=source.x-node.position.x,y=source.y-node.position.y,z=source.z-node.position.z
+   const reach=3.45*scale
+   const falloff=1-(x*x+(y-1.25)**2+z*z)/(reach*reach)
+   if(!(falloff>0))return
+   const power=Math.min(12,source.power*scale*scale*3)*falloff*falloff
+   if(!(power>heat))return
+   heat=power
+   const {cy,sy,side139}=receiver
+   const lx=(x*cy-z*sy)*side139/dm,ly=y/dm+floor,lz=(x*sy+z*cy)/dm
+   for(const {data} of mats){
+    data.lx=lx;data.ly=ly;data.lz=lz;data.flame=power
+   }
   }
   // Convert the corrected combat palette back to the portrait rig's
   // Z-up rows. Never overwrite cached animation samples.
@@ -122,6 +143,6 @@ export async function createLyra({rig,profile,signal,sharedModel,upload,actorSki
    if(lag)for(const mat of mats)mat.data.follow=1+2.6*lag
   }
   pose({clip:'idle',t:0})
-  return {node,pose,syncImpact,pulse,destroy,prepareFire,skeleton:actor.skeleton,get staffVisible(){return !!staffMeshes[0]?.visible;}}
+  return {node,pose,reflectFire,syncImpact,pulse,destroy,prepareFire,skeleton:actor.skeleton,get staffVisible(){return !!staffMeshes[0]?.visible;}}
  }catch(e){destroy();throw e}
 }

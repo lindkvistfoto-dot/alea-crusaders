@@ -1,5 +1,7 @@
 import {Container,ImageSource,Mesh,MeshGeometry,Sprite,Texture} from 'pixi.js';
 import {environment} from './pixi-environment.js';
+import {tileSource} from './tile-source.js';
+import {stageTexture} from './texture-trace.js';
 import {underpaint} from './second-landscape.js';
 
 const cols=24,rows=30;
@@ -38,12 +40,12 @@ export function floorRays(geometry,cam){
   geometry.getBuffer('aUV').update();
 }
 
-function material(mesh,resource,tile=false){
+function material(mesh,resource,tile,getMark){
   if(mesh.texture===Texture.WHITE){
     const source=new ImageSource({resource,autoGenerateMipmaps:tile});
     source.style.addressModeU='repeat';
     if(tile){source.style.addressModeV='repeat';source.mipmapFilter='linear';}
-    mesh.texture=new Texture({source});
+    mesh.texture=new Texture({source:stageTexture(source,tile?'floor':'sky')});
     return;
   }
   // Pixi caches a bind group by texture UID. Replace the resource without
@@ -51,8 +53,14 @@ function material(mesh,resource,tile=false){
   const {source}=mesh.texture;
   const prior=source.resource;
   source.resource=resource;
-  source.update();
-  prior.close?.();
+  // A worker response runs outside render(). A resize can synchronously
+  // recreate the GPU source and its mipmaps using the old Pixi binding.
+  const mark=getMark?.(),start=mark?.();
+  try{source.update();}
+  finally{
+    prior.close?.();
+    if(mark?.texture)mark.texture(source,start,mark(),true,false,false,true);
+  }
 }
 function release(tex){
   if(tex===Texture.WHITE)return;
@@ -69,12 +77,15 @@ function release(tex){
 function veil(invert){
   const tile=document.createElement('canvas');
   tile.width=tile.height=128;
-  const g=tile.getContext('2d'),v=g.createRadialGradient(64,64,0,64,64,64);
+  const g=tile.getContext('2d',{willReadFrequently:true}),v=g.createRadialGradient(64,64,0,64,64,64);
   v.addColorStop(0,invert?'#100c1900':'#fff');
   v.addColorStop(.59,invert?'#100c1910':'#ffffff41');
   v.addColorStop(1,invert?'#09070dcc':'#ffffff00');
   g.fillStyle=v;g.fillRect(0,0,128,128);
-  return Texture.from(tile,true);
+  // Never send a live HTML canvas through copyExternalImageToTexture
+  // for these immutable 128px gradients. Preserve premultiplied alpha.
+  const source=tileSource(tile,'PROMETHEUS · air');
+  return new Texture({source:stageTexture(source,invert?'vignette':'mist')});
 }
 const shared={};
 function atmosphere(layer){
@@ -115,20 +126,20 @@ function atmosphere(layer){
 
 // A single, separate layer below Pixi's shadow catcher. It shares the
 // existing renderer, frame clock and GPU queue. No timer or second readback.
-export function secondStage(stage){
+export function secondStage(stage,getMark){
   const layer=stage.addChildAt(new Container(),0);
   const grid=floorMesh(),strip=new MeshGeometry();
   strip.batchMode='no-batch';
   const floor=layer.addChild(new Mesh({geometry:grid,texture:Texture.WHITE}));
   const sky=layer.addChild(new Mesh({geometry:strip,texture:Texture.WHITE}));
   const paintAir=atmosphere(layer);
-  let worker,theme,last,closed=false,travel=0;
+  let worker,theme,last,closed=false,travel=0,state='empty';
   layer.visible=false;
   function setImages(top,bottom){
-    material(sky,top);material(floor,bottom,true);
+    material(sky,top,false,getMark);material(floor,bottom,true,getMark);
   }
   function change(next){
-    theme=next;
+    theme=next;state='fallback';
     const paint=underpaint(theme);
     setImages(paint.sky,paint.floor);
     worker?.terminate();worker=null;
@@ -136,14 +147,15 @@ export function secondStage(stage){
     try{
       const task=worker=new Worker(new URL('./second-landscape-worker.js',import.meta.url),{type:'module',name:'PROMETHEUS • miljö'});
       const done=()=>{task.terminate();if(worker===task)worker=null;};
-      task.onerror=done;
+      state='pending';
+      task.onerror=()=>{if(task===worker)state='fallback';done();};
       task.onmessage=({data})=>{
-        if(!closed&&task===worker)setImages(...data);
+        if(!closed&&task===worker){setImages(...data);state='ready';}
         else data.forEach(i=>i.close());
         done();
       };
       task.postMessage(theme);
-    }catch{worker?.terminate();worker=null;}
+    }catch{state='fallback';worker?.terminate();worker=null;}
   }
   layer.on('destroyed',()=>{
     closed=true;worker?.terminate();
@@ -189,6 +201,7 @@ export function secondStage(stage){
   }
   // Build art while the principal rigs load. Only the small public theme
   // token is sent to the worker, never map coordinates or a signed URL.
+  draw.status=()=>state;
   draw.prepare=rect=>{
     if(!closed&&rect.backdrop&&theme!==rect.backdrop.theme)change(rect.backdrop.theme);
     return !worker;

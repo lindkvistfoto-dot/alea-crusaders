@@ -85,7 +85,7 @@ export function lensDetail(node,model,profile,signal){
   return detail(node,model,signal,(rect,position,current,p)=>{
     if(p?.background ? profile.reference158 : !profile.astridMax)return 'full';
     return lensLevel(rect,position,current,p);
-  });
+  },false,!profile.astridMax);
 }
 
 // Both WebGL and WebGPU cache draw counts with the geometry. Swap via
@@ -97,11 +97,14 @@ const tiers={wide:{segments:6,step:.007},medium:{segments:11,step:.0045},lens:{s
 // morphs, is restored synchronously on a close cut.
 const mobileTiers={wide:{segments:4,step:.009},medium:{segments:6,step:.0065}};
 const portraitPart=/^(?:131\/(?:face|eyes|glass)|body\/(?:eyes|eyelids|beak))$/;
-function detail(node,model,signal,select,mobile=false){
+function detail(node,model,signal,select,mobile=false,extrasOnly=false){
   const records=[];
   let worker,active='full',cursor=0,pending;
   function collect(mesh){
-    const filmCloth=select===filmLevel&&(mesh.label==='131/cap'||mesh.label==='body/featherCoverts');
+    // The non-MAX lens only selects overview tiers for background actors.
+    // Reuse Film's two dense surfaces there. Portraits and promotion to
+    // a principal restore the original even during an in-flight job.
+    const filmCloth=(select===filmLevel||extrasOnly)&&(mesh.label==='131/cap'||mesh.label==='body/featherCoverts');
     const job=(select===boardLevel||filmCloth||lensPart.test(mesh.label))&&request(mesh,model);
     if(job)records.push({job,mesh,full:mesh.geometry});
     for(const child of mesh.children||[])collect(child);
@@ -109,6 +112,12 @@ function detail(node,model,signal,select,mobile=false){
   function stop(){
     worker?.terminate();
     worker=pending=null;
+    // A worker failure while zooming in must never strand a low-detail
+    // extra on a tighter shot. A normal completion already has every tier
+    // requested for this shot.
+    if(extrasOnly&&!signal.aborted)for(const record of records){
+      if(!record[active])record.mesh.geometry=record.full;
+    }
   }
   // A single dense body surface can exceed 15 MiB. Bound synchronous
   // copies, then transfer just the requested views. The full rig can be
@@ -181,9 +190,12 @@ function detail(node,model,signal,select,mobile=false){
       if(tier===active)return;
       active=tier;
       if(!records.length)collect(node);
-      // A cold change between board levels keeps the last ready mesh.
-      // Zooming to a portrait restores full detail synchronously.
-      for(const record of records)if(record[tier])record.mesh.geometry=record[tier];
+      // Keep the last ready tier while an extra changes distance. A
+      // portrait, promotion or attack selects the always resident full
+      // mesh synchronously, including while a worker is still running.
+      for(const record of records){
+        if(record[tier])record.mesh.geometry=record[tier];
+      }
       cursor=0;
       if(!worker&&tier!=='full')start();
     },

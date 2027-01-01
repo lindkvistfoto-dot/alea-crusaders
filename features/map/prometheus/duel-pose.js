@@ -1,4 +1,14 @@
 import {impactOf} from './strike-reaction.js';
+import {SPEED} from './life.js';
+
+// Keep the first submitted interception even after a stalled board pulse.
+// The duel's original time still owns recoil, the fall and the coin.
+export function duelTime(cue,t,strike){
+  if(!strike)return t;
+  const parry=cue.attemptedParry||cue.kind==='parry';
+  return t<1.78||parry&&t-cue.beat<=.85*SPEED?cue.beat:t;
+}
+
 // Canonical board roles are always Astrid and her opponent, independent
 // of who is attacking. Keep the failed guard on the defending rig only.
 export function duelPose(p,duel){

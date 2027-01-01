@@ -737,6 +737,34 @@ export async function enterEmbeddedEncounter(){
     // Per encounter and viewer. Keep manual comparisons through UI redraws.
     window.aleaPrometheus.cameraQuality={
       max:context.cameraMaxDefault===true,
+      // Compare only local, viewer-authorised scene state. Never give the
+      // gallery access to the room, roster, session or discovery geometry.
+      guard(){
+        const scope=()=>{
+          const viewer=supabaseSession?.user?.id,fight=activeCombat,map=context.map;
+          if(!viewer||!this.enabled||!context.active||!context.presented||document.hidden||
+             window.ALEA_SUPABASE_CONFIG?.name!=='development'||!map?.id||!centralCampaignId||
+             fight?.status!=='active'||fight.id!==context.id||fight.campaign_id!==centralCampaignId||
+             fight.map_id!==map.id||!fight.active_actor_id||!!context.gm!==!!combatCanManage()||
+             combatMovementPlan||!desktop.matches)return;
+          // Discovery-clipped boards must obtain a fresh camera picture.
+          if(!context.gm&&(!context.separateBattle||!cameraAccess(context,fight,combatants,{id:fight.active_actor_id})))return;
+          const room=architecture();
+          if(!room)return;
+          const state=[viewer,!!context.gm,centralCampaignId,fight.id,map.id,context.separateBattle,room,
+            context.figureMode,context.timeOfDay,fight.round_number,fight.active_actor_id,
+            fight.active_responder_id,combatSelectedTargetId,map.player_visible,map.fully_revealed];
+          for(const row of combatants)state.push(row.id,row.source_type,row.source_id,row.name_snapshot,
+            row.visible_to_players,row.status,row.state?.in_reserve,row.q,row.r,row.state?.summon_dismissed,
+            row.state?.portrait_image_path,row.state?.combat_icon_path);
+          return state;
+        };
+        const before=scope();
+        if(before)return ()=>{
+          const after=scope();
+          return after?.length===before.length&&after.every((value,i)=>value===before[i]);
+        };
+      },
       get enabled(){return !cameraBlocked&&!!presets[context.figureMode]?.pixi&&context.motion!==0&&!reduced();}
     };
     let playing,lastRound;

@@ -37,7 +37,7 @@ export function film(view,profile,diagnostic){
     ...(guard?[guard]:[]),
     new BloomEffect({threshold:.87,intensity:.385,radius:.69,levels:5}),
     new FxaaEffect({edgeThreshold:.11,edgeSharpness:6})];
-  return (now,items,rect,sample)=>{
+  return (now,items,rect,sample,surface,figureActor)=>{
     const cam=rect.cam;
     ao.enabled=!!cam&&!cam.ortho;
     // createScene also uses an orthographic camera for an unframed board.
@@ -56,7 +56,7 @@ export function film(view,profile,diagnostic){
         dof.maxBlur=Math.max(2,Math.min(17,rect.h*(profile.camera2?.008:.012)));
       }
     }
-    light(now,items,rect,sample);
+    light(now,items,rect,sample,surface,figureActor);
   };
 }
 

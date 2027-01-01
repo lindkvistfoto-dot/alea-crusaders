@@ -678,12 +678,13 @@ it('uses the queued frame for orbit input and still checks visibility before pai
   board.stop();
 });
 
-it('opts only a standalone desktop GAIA MAX board into sharing with a Realism close-up',async()=>{
+it('shares a desktop GAIA Film or MAX queue with a Realism close-up on a standalone board',async()=>{
   const {s,board,open}=fixture();
   const load=async mode=>{board.configure(mode);board.sync(s);await flush();return open.mock.lastCall[0];};
   expect((await load('max3d')).pairGPU).toBeUndefined();
   s.root.gaia={width:1254,height:1254};
   expect((await load('real3d')).pairGPU).toBeUndefined();
+  expect((await load('film3d')).pairGPU).toBe('realism');
   const owner=await load('max3d');
   expect(owner.pairGPU).toBe('realism');
   owner.lost();
@@ -691,10 +692,48 @@ it('opts only a standalone desktop GAIA MAX board into sharing with a Realism cl
   expect(open.mock.lastCall[0].backend).toBe('webgl');
   expect(open.mock.lastCall[0].pairGPU).toBeUndefined();
   s.acquireRoom=open;
+  expect((await load('film3d')).pairGPU).toBeUndefined();
   expect((await load('max3d')).pairGPU).toBeUndefined();
   delete s.acquireRoom;
   vi.stubGlobal('matchMedia',()=>({matches:true}));
+  expect((await load('film3d')).pairGPU).toBeUndefined();
   expect((await load('max3d')).pairGPU).toBeUndefined();
+  board.stop();
+});
+
+it('recovers a short hardware wait once within the same pulse and keeps the normal rAF',async()=>{
+  const {s,scene,board,frame,meter}=fixture();
+  const advanced=vi.fn();
+  s.travelFrame=vi.fn((now,gate)=>{if(gate())advanced(now);});
+  meter.scenePulse=vi.fn();meter.recovered=vi.fn();
+  let busy=true,wake;
+  scene.canDraw=fn=>{if(busy&&fn)wake=fn;return !busy;};
+  board.sync(s);await flush();
+  frame();
+  expect(scene.draw).not.toHaveBeenCalled();
+  vi.advanceTimersByTime(3);busy=false;wake();wake();
+  expect(scene.draw).toHaveBeenCalledOnce();
+  expect(advanced).toHaveBeenCalledOnce();
+  expect(advanced).toHaveBeenCalledWith(meter.scenePulse.mock.calls[0][0]);
+  expect(meter.scenePulse).toHaveBeenCalledOnce();
+  expect(meter.recovered).toHaveBeenCalledOnce();
+  vi.advanceTimersByTime(14);frame();
+  expect(scene.draw).toHaveBeenCalledTimes(2);
+  board.stop();
+});
+
+it.each(['late','sync','stop','hidden','revoked'])('never recovers a stale GPU slot after %s',async reason=>{
+  const {s,scene,board,frame}=fixture();
+  let wake,busy=true;
+  scene.canDraw=fn=>{if(busy)wake=fn;return !busy;};
+  board.sync(s);await flush();frame();
+  if(reason==='late')vi.advanceTimersByTime(7);
+  if(reason==='sync')board.sync(s);
+  if(reason==='stop')board.stop();
+  if(reason==='hidden')document.hidden=true;
+  if(reason==='revoked')s.enabled=false;
+  busy=false;wake();
+  expect(scene.draw).not.toHaveBeenCalled();
   board.stop();
 });
 
@@ -774,5 +813,36 @@ it.each([70,72,75,120,144])('keeps Film and an active MAX lens at 60/60 on a %i 
   for(let i=3*hz;i<4*hz;i++)pulse(i);
   expect(scene.draw.mock.calls.length).toBeGreaterThanOrEqual(120+hz-1);
   expect(lens.draw).toHaveBeenCalledTimes(120);
+  board.stop();
+});
+
+it('rechecks discovery on an early map recovery without drawing the independent lens twice',async()=>{
+  const {s,board,scene,map,frame}=fixture();
+  const feed={clientWidth:320,clientHeight:265,append(el){el.parentNode=this;}},label={};
+  const section={dataset:{view:'camera',battleId:'f'},
+    querySelector:k=>k==='.combat-camera-feed'?feed:label};
+  s.root.querySelector=k=>k==='#combatArtViewer'?section:map;
+  s.cameraVisible=()=>true;
+  const lens={name:'WebGPU',limit:4096,canDraw:()=>true,warmModel(){},
+    canvas:{setAttribute(){},remove(){this.parentNode=null;}},
+    draw:vi.fn(items=>items),destroy(){}};
+  let busy=false,wake;
+  scene.openCamera=async()=>lens;
+  scene.canDraw=fn=>{if(busy&&fn)wake=fn;return !busy;};
+  scene.warmModel=vi.fn();
+  scene.draw.mockImplementation(items=>items.map(p=>Object.assign(p,{shown:true,active:true})));
+  board.sync(s);await flush();frame();
+  for(const revoked of [false,true]){
+    vi.advanceTimersByTime(85);
+    busy=true;frame();
+    expect(lens.canvas.parentNode).toBe(feed);
+    const calls=lens.draw.mock.calls.length;
+    expect(calls).toBe(scene.draw.mock.calls.length+1);
+    if(revoked)s.cameraVisible=()=>false;
+    vi.advanceTimersByTime(2);busy=false;wake();
+    expect(scene.draw).toHaveBeenCalledTimes(calls);
+    expect(lens.draw).toHaveBeenCalledTimes(calls);
+    expect(lens.canvas.parentNode).toBe(revoked?null:feed);
+  }
   board.stop();
 });

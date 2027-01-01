@@ -12,6 +12,11 @@ export function outputSize(width,height,profile,{dpr=globalThis.devicePixelRatio
     // budget. The user can also choose any explicit native multiplier.
     const reference=profile.astridMax?2.5:Math.min(2.5,3840/longest,Math.sqrt(8294400/(width*height)));
     density=Number.isFinite(scale)&&scale>0?native*scale:Math.max(native,reference);
+  }else if(profile.viewportPixels){
+    // Retain 2× supersampling up to the area budget. Beyond it prefer
+    // native pixels up to Realism's normal density and device limits.
+    const native=Number.isFinite(dpr)&&dpr>0?dpr:1;
+    density=Math.min(2,profile.limit/longest,Math.max(native,Math.sqrt(profile.viewportPixels/(width*height))));
   }else{
     density=Math.min(profile.limit/longest,profile.shadows?2:profile.fps===30?1:1.5);
   }

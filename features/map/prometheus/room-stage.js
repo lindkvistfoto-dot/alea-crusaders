@@ -13,7 +13,7 @@ export function roomStage(open=create){
     slot.controller.abort();
     slot.scene?.destroy();
   }
-  async function acquire({backend,profile,signal,lost}){
+  async function acquire({backend,profile,signal,lost,getTextureMark}){
     signal.throwIfAborted();
     const settings=JSON.stringify(profile);
     // A previous WebGPU attempt may already have selected the GL renderer.
@@ -30,7 +30,10 @@ export function roomStage(open=create){
         retire();
         notify?.(error);
       };
-      slot.ready=Promise.resolve().then(()=>open({backend,profile,signal:controller.signal,lost:fail})).then(scene=>{
+      // Borrowed renderers outlive their combat frame. Resolve the current
+      // owner's clock at upload time, without retaining its old meter.
+      slot.ready=Promise.resolve().then(()=>open({backend,profile,signal:controller.signal,lost:fail,
+        getTextureMark:()=>slot.getTextureMark?.()})).then(scene=>{
         if(slot!==current){scene.destroy();throw new DOMException('Room changed','AbortError');}
         slot.scene=scene;
         return scene;
@@ -41,11 +44,11 @@ export function roomStage(open=create){
     function release(){
       if(slot.release!==release)return;
       signal.removeEventListener('abort',release);
-      slot.release=slot.lost=null;
+      slot.release=slot.lost=slot.getTextureMark=null;
       slot.scene?.canvas.remove();
       slot.scene?.empty();
     }
-    slot.lost=lost;slot.release=release;
+    slot.lost=lost;slot.release=release;slot.getTextureMark=getTextureMark;
     signal.addEventListener('abort',release,{once:true});
     const scene=await slot.ready;
     if(slot.release!==release)throw new DOMException('Owner changed','AbortError');

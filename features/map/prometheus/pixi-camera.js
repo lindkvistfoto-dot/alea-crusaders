@@ -214,5 +214,5 @@ export function perspectiveLayer(map,canvas,projectGround){
     holder.remove();
     for(const undo of restore.reverse())undo();
   }
-  return {holder,place,remove};
+  return {holder,place,remove,fullBoard:!!fillsBoard};
 }
