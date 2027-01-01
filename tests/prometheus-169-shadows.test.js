@@ -47,7 +47,8 @@ it('restores exactly the current Evalin shadow and spear through both offscreen 
     expect(draw(from,0)).toEqual([]);
     expect(draw(to,0)).toEqual([]);
     // Reuse a still suppressed rig after the actor leaves the view.
-    cast.update([],frame(p,to));
+    expect(cast.update([])).toEqual([]);
+    expect(cast.figureActor(p.id)).toBeUndefined();
     const active=draw(to,9);
     expect(active).toEqual(to===140?[...spear,proxy]:full);
     expect(draw(to,9)).toEqual(active);

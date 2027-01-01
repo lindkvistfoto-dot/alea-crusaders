@@ -37,6 +37,7 @@ function section(panel,name){
 function result(row){
   if(!row.interval)return 'För få bilder i följd för att mäta bildtakt.';
   return number(row.fps)+' bilder/s · P95 '+number(row.interval.p95)+' ms · '+
+    (row.interval.p99!=null?'P99 '+number(row.interval.p99)+' ms · ':'')+
     row.over50+' av '+row.interval.count+' intervall över 50 ms'+
     (row.missed!=null?' · korta hack '+row.short+' · uppskattat bortfall '+row.missed+' bilder'+
       (row.interval.count>row.interval.samples?' · längsta intervall i hela gruppen '+number(row.longest)+' ms':''):'');
@@ -256,7 +257,7 @@ export function showReport(panel,report,stats){
   if(report.delivery){
     const d=report.delivery,box=section(panel,'PROMETHEUS 169 · rörelse i båda vyer');
     const verdict={within:'Inlämning och köer inom tidsmålen. Bildkvalitet granskas separat.',
-      miss:'Ett tidsmål eller visningskrav missades. Kontrollera även fond, begränsningar och kamerabyten.',
+      miss:'Ett tidsmål eller visningskrav missades. Kontrollera även fond, begränsningar, kamerabyten och pareringar.',
       pending:'Köbesked saknas vid mätstopp.',
       insufficient:'För ett jämförbart prov behövs minst 60 s rörelse, fysisk WebGPU och oförändrade vyer med mål 60.'};
     box.append(note(verdict[battleVerdict(report)]));
@@ -313,7 +314,8 @@ export function showReport(panel,report,stats){
     if(c.motion)box.append(note('Under rörelse · '+number(c.motion.fps)+' bilder/s · '+
       c.motion.fast+' bilder med mål 60 bilder/s. Vila har mål 15 bilder/s.'));
     if(c.motion?.longest)box.append(note('Under hela rörelsemätningen · '+c.motion.over50+' av '+
-      number(c.motion.interval.count,0)+' intervall över 50 ms · längsta '+number(c.motion.longest)+' ms.'));
+      number(c.motion.interval.count,0)+' intervall över 50 ms · längsta '+number(c.motion.longest)+' ms.'+
+      (c.motion.interval.p99!=null?' P99 '+number(c.motion.interval.p99,2)+' ms.':'')));
     if(c.frames)box.append(table([['Bildintervall i rörelse',c.motion?.interval],['CPU-arbete',c.cpu],['GPU-tid',c.gpu]]));
     if(c.frames&&!c.gpu)box.append(note('GPU-prov för Kamera 2 saknas.'));
   }

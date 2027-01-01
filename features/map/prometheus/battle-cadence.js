@@ -97,17 +97,21 @@ export function battleCadence(series){
 // visual equivalence. Do not give an incomplete or software run a pass.
 export function battleVerdict(report){
   const d=report.delivery,c=report.camera2,p=report.pairs;
-  if(!d||d.duration<60000||d.unsupported||d.changes||!d.intervals||!c?.motion||
+  if(!d||d.duration<60000||d.unsupported||d.changes||!d.intervals||!c?.motion?.interval||
     !p?.cost||p.cost.count<360||!c.profiles?.length||
     c.profiles.some(x=>x.backend!=='WebGPU'||x.software))return 'insufficient';
   if(d.both!==d.planned||d.peak>50||d.missingSurface||d.placeholder||d.fallback||d.limited||
     d.fps<59.5||d.intervals.p95>18.5||d.intervals.p99>25||p.long||p.submitted!==d.both||
     c.motion.fps<59.5||c.motion.longest>50||c.motion.interval.p95>18.5||
     c.motion.interval.p99>25||report.events?.fallback||
-    (report.scene||[]).some(r=>r.longest>50||r.software||r.goal!==60||r.interval?.count>=60&&(r.fps<59.5||r.interval.p95>18.5)))return 'miss';
+    (report.scene||[]).some(r=>r.longest>50||r.software||r.goal!==60||r.interval?.count>=60&&(r.fps<59.5||r.interval.p95>18.5||r.interval.p99>25)))return 'miss';
   if(p.cost.count!==p.submitted)return 'pending';
-  if(p.cost.p95>11||d.latency?.p95>1000/60)return 'miss';
+  if(d.latency?.count!==p.cost.count)return 'insufficient';
+  if(p.cost.p95>11||d.latency.p95>1000/60)return 'miss';
   const combat=report.combat;
-  if(combat?.audit&&combat.audit.both!==combat.parries.reduce((n,r)=>n+r.total,0))return 'miss';
+  if(combat?.audit){
+    const total=combat.parries.reduce((n,r)=>n+r.total,0);
+    if(combat.audit.both!==total||combat.audit.follow!==total)return 'miss';
+  }
   return 'within';
 }

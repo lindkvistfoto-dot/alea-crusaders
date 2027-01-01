@@ -82,6 +82,24 @@ it('runs 60 seconds of deterministic moving frames and rejects stalls, soft GPU 
   expect(battleVerdict(delayed)).toBe('miss');
 });
 
+it('requires per-view P99, pulse timestamps and both follow-throughs for a passing run',()=>{
+  const {m,frame}=rehearsal();
+  for(let i=0;i<=3600;i++)frame(100+i*1000/60);
+  const r=m.stop();
+  expect(r.scene[0].interval.p99).toBeCloseTo(1000/60);
+  expect(battleVerdict({...r,delivery:{...r.delivery,latency:null}})).toBe('insufficient');
+  const combat={parries:[{total:1}],audit:{both:1,follow:0}};
+  expect(battleVerdict({...r,combat})).toBe('miss');
+  combat.audit.follow=1;
+  expect(battleVerdict({...r,combat})).toBe('within');
+  for(const view of [r.scene[0],r.camera2.motion]){
+    const before=view.interval.p99;
+    view.interval.p99=28;
+    expect(battleVerdict(r)).toBe('miss');
+    view.interval.p99=before;
+  }
+});
+
 it('shares two slots, waits for a complete pair and cancels an obsolete blocked callback',async()=>{
   const completions=[],budget=pairBudget();
   const device={queue:{onSubmittedWorkDone:()=>new Promise(r=>completions.push(r))}};

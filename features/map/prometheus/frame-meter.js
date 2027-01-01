@@ -23,7 +23,7 @@ function series(limit=LIMIT,tail=false){
 // A 60-second run at 60 fps fits in the local percentile window. FPS and
 // the number of long intervals always cover all accepted samples.
 function span(goal){
-  const interval=series(SCENE_LIMIT),cpu=series(SCENE_LIMIT),gpu=series(SCENE_LIMIT);
+  const interval=series(SCENE_LIMIT,true),cpu=series(SCENE_LIMIT),gpu=series(SCENE_LIMIT);
   let gpuRefresh,gpuReuse;
   let frames=0,elapsed=0,over50=0,short=0,missed=0,longest=0;
   return {
@@ -222,7 +222,8 @@ export function frameMeter(rehearsal){
       tracker.cost.add(elapsed);
       if(frame.now<=frame.start)delivery.answered(performance.now()-frame.now);
       if(elapsed>50)tracker.long++;
-      if(tracker.count===++tracker.costCount)tracker.drained?.();
+      tracker.costCount++;
+      if(tracker.count===tracker.costCount)tracker.drained?.();
     };
     sample.onComplete=frame.receive=()=>answer(1);
     frame.lens=()=>answer(2);

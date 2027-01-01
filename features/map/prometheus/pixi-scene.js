@@ -253,7 +253,8 @@ export function sceneModels(view,signal,profile,renderer,sharedModel,getTextureM
     // Pose markers are populated later in this loop. Include every
     // potential source of a Film spot, regardless of actor order.
     const filmMap=filmBoard(profile);
-    const localShadow=filmMap&&!rect.principals&&items.some(p=>p.model==='fire'||p.data?.charge>.005);
+    // A released room calls update([]) without a camera rectangle.
+    const localShadow=filmMap&&items.length>0&&!rect.principals&&items.some(p=>p.model==='fire'||p.data?.charge>.005);
     let loadingExtra=false,summoning=false;
     for(const p of items){
       if(p.background&&ready.length<rect.principals)break;
