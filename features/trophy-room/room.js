@@ -527,7 +527,39 @@ async function renderMedals(){
 }
 function syncCharacters(){const target=byId('trophyRoomCharacter');if(!target)return;const previous=target.value;let list=[];try{if(typeof root.shopEligibleBuyers==='function')list=root.shopEligibleBuyers();else if(typeof shopEligibleBuyers==='function')list=shopEligibleBuyers()}catch(e){console.warn('Trophy room character list unavailable',e)}target.replaceChildren(new Option('Välj rollperson',''));if(Array.isArray(list)&&list.length){for(const c of list){if(c?.id!=null)target.add(new Option(c.identity?.namn||c.name||'Namnlös',String(c.id)))}}else{const source=byId('academyCharacter');if(source)for(const option of source.options){if(option.value&&!option.disabled)target.add(new Option(option.textContent,option.value))}}const options=[...target.options];if(previous&&options.some(o=>o.value===previous)){target.value=previous;return}const astrid=options.find(o=>o.value&&/\bastrid\b/i.test(o.textContent||''));if(astrid)target.value=astrid.value}
 function ensureScene(){const v=viewport(),background=image(),wall=byId('trophyRoomMedalWall');if(!v||!background||!wall)return;let scene=byId('trophyRoomScene');if(!scene){scene=document.createElement('div');scene.id='trophyRoomScene';scene.className='trophy-room-scene';background.before(scene)}if(background.parentElement!==scene)scene.append(background);if(wall.parentElement!==v)v.append(wall);const badgeWall=byId('trophyRoomBadgeWall');if(badgeWall&&badgeWall.parentElement!==v)v.append(badgeWall)}
-function open(){const p=page();if(!p)return;ensureScene();void loadTrophyRoomImage();const admin=root.activeUser?.();const calibrate=byId('trophyBadgeCalibrate');if(calibrate)calibrate.hidden=!(admin?.admin||admin?.is_admin);document.querySelectorAll('main > section[id]').forEach(s=>s.classList.toggle('hidden',s!==p));root.aleaJournalClose?.(false);document.body.classList.remove('shop-open','inn-open','academy-open');draw();try{syncCharacters();renderCharacter()}catch(error){console.error('Trophy character loading failed',error)}void renderMedals();void renderBadges();void renderAwards()}function close(){cancelCamera();document.querySelectorAll('main > section[id]').forEach(s=>s.classList.toggle('hidden',s.id!=='landing'))}ensureScene();const v=viewport();if(v){
+function classicRoom(){
+ const p=page();if(!p)return;
+ p.removeAttribute('data-gallery');
+ ensureScene();void loadTrophyRoomImage();
+ draw();renderCharacter();void renderMedals();void renderBadges();void renderAwards();
+}
+function open(classic=false){
+ const p=page();if(!p)return;
+ const admin=root.activeUser?.(),calibrate=byId('trophyBadgeCalibrate');
+ if(calibrate)calibrate.hidden=!(admin?.admin||admin?.is_admin);
+ document.querySelectorAll('main > section[id]').forEach(s=>s.classList.toggle('hidden',s!==p));
+ root.aleaJournalClose?.(false);
+ document.body.classList.remove('shop-open','inn-open','academy-open');
+ try{syncCharacters()}catch(error){console.error('Trophy character loading failed',error)}
+ if(classic===true||!root.aleaOpenTrophyGallery){
+  root.aleaStopTrophyGallery?.();
+  classicRoom();return;
+ }
+ cancelCamera();
+ const picker=byId('trophyRoomCharacter');
+ root.aleaOpenTrophyGallery({
+  characters:availableCharacters(),selected:picker?.value,onExit:close,onClassic:classicRoom,
+  onSelect(c){
+   if(picker)picker.value=String(c?.id??'');
+   root.dispatchEvent(new CustomEvent('alea:trophy-character-change',{detail:{characterId:picker?.value}}));
+  }
+ });
+}
+function close(){
+ root.aleaStopTrophyGallery?.();cancelCamera();
+ document.querySelectorAll('main > section[id]').forEach(s=>s.classList.toggle('hidden',s.id!=='landing'));
+}
+ensureScene();const v=viewport();if(v){
  v.setAttribute('role','group');v.setAttribute('aria-label','Troférum. Tryck på vänster, mitten eller höger vägg för att åka dit. Välj en medalj för att läsa krönikan. Centrera återgår till helbild.');
  v.addEventListener('click',e=>{if(e.target.closest('button,select,.trophy-room-honor-preview'))return;if(cameraMotion||scale>=1.5)return;const rect=v.getBoundingClientRect(),px=(e.clientX-rect.left)/rect.width;focusWall(px<.36?'left':px>.64?'right':'center')});
  v.addEventListener('keydown',e=>{if(e.key==='Escape'&&scale>1.5){e.preventDefault();reset()}else if(e.key==='Escape')close();else if(e.key==='Enter'&&scale<1.5)focusWall();else if(e.key==='ArrowLeft'&&scale<1.5){e.preventDefault();focusWall('left')}else if(e.key==='ArrowRight'&&scale<1.5){e.preventDefault();focusWall('right')}else if(e.key==='0')reset()});
@@ -568,7 +600,7 @@ void loadTrophyRoomImage();
 const picker=byId('trophyRoomCharacter');if(picker)picker.addEventListener('change',()=>{renderCharacter();void renderMedals();void renderBadges();void renderAwards();root.dispatchEvent(new CustomEvent('alea:trophy-character-change',{detail:{characterId:picker.value}}))});function showHonorPreview(detail){
  const actor=root.activeUser?.();
  if(!(actor?.admin||actor?.gm||actor?.isGM||actor?.role==='gm'))return;
- open();
+ open(true);
  const v=viewport();if(!v)return;
  let layer=byId('trophyRoomHonorPreview');
  if(!layer){layer=document.createElement('aside');layer.id='trophyRoomHonorPreview';layer.className='trophy-room-honor-preview';layer.setAttribute('aria-label','Honors-förhandsvisning');v.append(layer)}
@@ -589,6 +621,6 @@ const picker=byId('trophyRoomCharacter');if(picker)picker.addEventListener('chan
  const closeButton=document.createElement('button');closeButton.type='button';closeButton.className='trophy-room-honor-preview-close';closeButton.textContent='Tillbaka till ARCANE HONORS';
  closeButton.addEventListener('click',()=>{layer.hidden=true;root.openArcaneHonorsAdmin?.()});layer.append(closeButton);layer.hidden=false;
 }
-root.addEventListener('hermes-alea:image-change',()=>{void renderMedals();void renderBadges();void renderAwards()});
+root.addEventListener('hermes-alea:image-change',()=>{if(byId('trophyRoomPage')?.dataset.gallery)return;void renderMedals();void renderBadges();void renderAwards()});
 root.addEventListener('arcane-honors:preview',event=>showHonorPreview(event.detail||{}));
 root.openTrophyRoom=open;root.closeTrophyRoom=close;root.trophyRoomZoom=zoom;root.trophyRoomReset=reset;root.trophyBadgeCalibrate=enableBadgeCalibration;root.trophyBadgeExport=exportBadgeCorners;root.trophyRoomFocusWall=focusWall;root.arcaneTrophyRoom=Object.freeze({key:KEY,open,close,zoom,reset});/* Deep links are handled after authentication and route restoration in enterApp. */})(window);

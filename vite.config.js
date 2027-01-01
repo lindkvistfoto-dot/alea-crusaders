@@ -192,6 +192,7 @@ export default defineConfig({
           bystridRotation: resolve("dev-tests/bystrid-rotation/index.html"),
           gaia140: resolve("dev-tests/gaia-140/index.html"),
           lyra139: resolve("dev-tests/lyra-139/index.html"),
+          trophyMax: resolve("dev-tests/trophy-max/index.html"),
           trophyAtmosphere: resolve("dev-tests/trophy-atmosphere/index.html"),
           adventureBattleSetup: resolve("dev-tests/adventure-battle-setup/index.html") } } }
       : {}),
