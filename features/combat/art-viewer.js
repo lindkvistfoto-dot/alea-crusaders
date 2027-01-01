@@ -24,6 +24,39 @@
    '<strong class="combat-art-viewer-title">Ingen bild vald</strong></div>'+
   '</section>';
  }
+ // The live shell is replaced synchronously. Keep the actual feed, canvas,
+ // selected tab and observers only if the new shell grants the same view.
+ // The renderer independently rechecks every pictured actor on redraw.
+ const retained=new WeakMap();
+ function retain(body){
+  const section=body.querySelector('#combatArtViewer');
+  if(!section||!retained.has(section))return;
+  const restore=retained.get(section);
+  const hidden=section.closest('[hidden],[inert],.hidden')||body.prometheusMask;
+  return ()=>{
+   try{
+    const next=body.querySelector('#combatArtViewer');
+    if(!hidden&&next&&next!==section&&next.dataset.battleId===section.dataset.battleId&&
+       !next.closest('[hidden],[inert],.hidden')&&!body.prometheusMask&&
+       !body.querySelector('#encounter-discovery')&&restore()){
+      next.replaceWith(section);
+      return;
+    }
+   }catch{/* An unavailable scope always uses the new, empty viewer. */}
+   current=null;++revision;
+  };
+ }
+ function fallbackImage(body){
+  const fallback=body.querySelector('.combat-left-column .combat-turn-portrait img');
+  if(fallback){
+   const image=fallback.cloneNode(false);
+   image.alt=fallback.parentElement.getAttribute('aria-label')||'På tur';
+   return image;
+  }
+  const waiting=document.createElement('span');
+  waiting.textContent='Väntar på aktiv kombatant';
+  return waiting;
+ }
  // Only mirror the result the combat panel has already disclosed to this
  // viewer. Keep the legacy illustration confined to the action panel.
  function prepare(body){
@@ -35,15 +68,7 @@
   const head=section.querySelector('.combat-art-viewer-head');
   const feed=document.createElement('div');
   feed.className='combat-camera-feed';
-  const fallback=body.querySelector('.combat-left-column .combat-turn-portrait img');
-  if(fallback){
-   const image=fallback.cloneNode(false);
-   image.alt=fallback.parentElement.getAttribute('aria-label')||'På tur';
-   feed.append(image);
-  }else{
-   const waiting=document.createElement('span');
-   waiting.textContent='Väntar på aktiv kombatant';feed.append(waiting);
-  }
+  feed.append(fallbackImage(body));
   picture.append(feed);
   const source=body.querySelector('#combatActionPanel .combat-attack-hit-camera');
   const hit=source?.closest('[data-camera-victim]')?.dataset;
@@ -123,12 +148,30 @@
   section.resetCameraLabel=()=>{if(section.dataset.view==='camera')label.textContent=activeName;};
   section.selectView=select;
   select('camera');
+  if(quality?.guard){
+   let guard;
+   try{guard=quality.guard();}catch{/* A fresh frame remains valid. */}
+   retained.set(section,()=>{
+    if(!guard||feed.hidden||quality!==window.aleaPrometheus?.cameraQuality||
+       section.dataset.cameraMax!==String(quality.max)||!guard())return false;
+    const updated=body.querySelector('#combatActionPanel .combat-attack-hit-camera');
+    const target=updated?.closest('[data-camera-victim]')?.dataset;
+    if(target?.cameraVictim!==section.dataset.victim||target?.cameraZone!==section.dataset.zone||
+       (body.querySelector('.combat-left-column .combat-turn-identity b')?.textContent||'På tur')!==activeName)return false;
+    // A portrait may have arrived while the lens was already rendering.
+    // Replace just its fallback, leaving the live WebGPU canvas alone.
+    const fallback=fallbackImage(body);
+    if(!feed.firstElementChild.isEqualNode(fallback))feed.firstElementChild.replaceWith(fallback);
+    return true;
+   });
+  }
  }
  function render(){
   const section=frame();
   if(!section)return;
-  const seq=++hydration;
   const img=section.querySelector('.combat-art-viewer-image');
+  if(current&&retained.has(section)&&img.galleryRevision===revision&&!img.hidden)return;
+  const seq=++hydration;
   const empty=section.querySelector('.combat-art-viewer-empty');
   const title=section.querySelector('.combat-art-viewer-title');
   const type=section.querySelector('.combat-art-viewer-type');
@@ -163,7 +206,7 @@
    if(!url||rev!==revision||seq!==hydration||!img.isConnected)return;
    img.onload=()=>{
     if(rev!==revision||seq!==hydration||!img.isConnected)return;
-    img.hidden=false;empty.hidden=true;
+    img.galleryRevision=revision;img.hidden=false;empty.hidden=true;
    };
    img.onerror=()=>{
     if(rev!==revision||seq!==hydration||!img.isConnected)return;
@@ -283,5 +326,5 @@
   });
  }
 
- window.aleaCombatArtViewer={html,prepare,render,show,clear,bind,get current(){return current?{...current}:null}};
+ window.aleaCombatArtViewer={html,prepare,render,show,clear,bind,retain,get current(){return current?{...current}:null}};
 })();

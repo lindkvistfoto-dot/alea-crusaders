@@ -345,7 +345,17 @@ function projection(magic,meter){
 }
 
 export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&loadout(actor,target),magic,clock,meter,onFallback,resume,land,effects,createScene=loadScene}){
-  let profile=boardProfile(mode);
+  let profile=boardProfile(mode),profileName=mode;
+  // Opt-in comparison per DEV tab. The normal GAIA/hardware rules
+  // still apply. The test can disable sharing but cannot force it on.
+  let separate=false,retryEnabled=true;
+  try{
+    if(globalThis.ALEA_SUPABASE_CONFIG?.name==='development'){
+      const variant=globalThis.sessionStorage?.getItem('alea.dev.prometheus.169.queue');
+      separate=variant==='separate'||variant==='separate-no-retry';
+      retryEnabled=variant!=='separate-no-retry'&&variant!=='shared-no-retry';
+    }
+  }catch{/* sessionStorage is optional */}
   const layer=projection(magic,meter),orient=stageFacing(),transition=cameraTransition();
   let retry,paused=false,pending,scene,scope,request,timer,failed=false,cue,number=0,frames=0;
   let due=0,width=0,measuredMap;
@@ -433,7 +443,7 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
     try{old?.destroy();}catch{}
   }
   function configure(mode){
-    stop();profile=boardProfile(mode);failed=false;
+    stop();profile=boardProfile(mode);profileName=mode;failed=false;
   }
   function fail(){
     meter.sceneEvent?.('fallback');
@@ -487,7 +497,7 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
     // borrowed exploration sessions keep their own device lifetimes.
     const options={profile,backend,signal:operation.signal,lost,getTextureMark:()=>meter.activeTextureMark};
     const film=profile===boardProfile('film3d');
-    if(!s.acquireRoom&&s.root?.gaia&&(profile.astridMax||film)&&backend==='webgpu'&&
+    if(!separate&&!s.acquireRoom&&s.root?.gaia&&(profile.astridMax||film)&&backend==='webgpu'&&
         !globalThis.matchMedia?.('(pointer: coarse)')?.matches)options.pairGPU='realism';
     (s.acquireRoom||createScene)(options).then(next=>{
       if(operation!==pending){next.destroy();return;}
@@ -530,7 +540,7 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
           cue.t=duelTime(cue,t,strike);
         }
       }
-      const sample=meter.sceneSample?.(cue?'duel':'idle',cue?.id,now,profile.fps);
+      const sample=meter.sceneSample?.(cue?'duel':'idle',cue?.id,now,profile.fps,replay?.sample);
       // The visual clock rejects the busy slot and advances once for
       // this timestamp when the gate actually opens.
       s.travelFrame?.(now,scene.canDraw);
@@ -565,7 +575,7 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
         recovering=true;
         closeup.recheck(s,items,room);
         mark('cast',sample?.start);
-        if(!replay&&scene.name==='WebGPU'&&!scene.software&&profile.fps===60)missed={scene,cue,now};
+        if(retryEnabled&&!replay&&scene.name==='WebGPU'&&!scene.software&&profile.fps===60)missed={scene,cue,now,sample};
         if(!replay&&scene.name==='WebGPU'&&!scene.software&&closeup.independent()&&
            !items.some(p=>p.travel?.visualClock)){
           const visible=lensFrame(items,layer.submitted());
@@ -588,6 +598,10 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
       if(sample){
         if(!cue&&items.some(p=>p.active||p.moving))sample.phase='action';
         sample.round=s.fight.round_number;
+        sample.boardProfile=profileName;
+        sample.retryEnabled=retryEnabled;
+        sample.terrainTier=s.scenery?.terrain;
+        sample.objectTier=s.scenery?.objects;
         const moving=items.find(p=>p.travel)||items.find(p=>p.moving&&p.id===s.fight.active_actor_id&&p.visual.dataset.icarus!=='air');
         if(moving)sample.movement=moving.model;
       }
@@ -645,7 +659,7 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
         if(sample||meter.rehearsal){
           const take=cue&&loaded.has(cue.a.id)&&loaded.has(cue.b.id)?cue:
             guardTake&&loaded.has(guardTake.source)&&loaded.has(guardTake.victim)?guardTake:null;
-          if(sample)meter.drawn?.('map',take,ready);
+          if(sample)meter.drawn?.('map',take,ready,null,point?.crossed);
           meter.rehearsal?.map(now,take,ready);
         }
         meter.sceneFrame?.(sample,scene.name,width,rect.h,ready.length);
@@ -684,6 +698,7 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
     const map=mapOf(s);
     if(!map?.isConnected){stop();return false;}
     paused=false;
+    if(meter.token)meter.observeBattle?.(s,c=>visibleToken(s,c,map));
     guards.observe(s);
     if(!pending)start(s);
     if(scene){

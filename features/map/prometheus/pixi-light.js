@@ -123,7 +123,7 @@ export function lighting(view,quality='ultra',profile={},diagnostic){
  const hitLight=view.root.addChild(new PointLight({color:0xffaf55,range:1.48,radius:.21,intensity:0}));
  const pool=[],fixtures=[];
  let phase,theme;
- return (now,items,rect,sample)=>{
+ return (now,items,rect,sample,surface,figureActor)=>{
    const next=environment(rect.timeOfDay);
    if(phase!==next||theme!==rect.cameraTheme){
      phase=next;theme=rect.cameraTheme;
@@ -151,6 +151,14 @@ export function lighting(view,quality='ultra',profile={},diagnostic){
    if(rect.room?.village?.floor)plane.visible=false;
    // Broad light under a casting hand or an elemental. Reuse slots across
    // attacks. Film's second shadow map follows a real emitter.
+   // Only lamps already admitted by the current view reach the custom
+   // skin. The studio portrait and close inspection keep their own light.
+   function reflectFire(p,source,k){
+     if(!figureActor||p.model!=='fire'||!p.marker?.fire||rect.cam?.face||rect.backdrop?.inspect)return;
+     for(const actor of items)if(actor.shown&&actor.model==='lyra'){
+       figureActor(actor.id)?.reflectFire?.(source,k);
+     }
+   }
    let slot=0;
    for(const p of items){
      const source=cinema&&!rect.principals&&emission(p,rect);
@@ -164,36 +172,39 @@ export function lighting(view,quality='ultra',profile={},diagnostic){
      lamp.rotation.x=-Math.PI/2;
      lamp.color=source.color;lamp.intensity=source.power*k*k;
      lamp.range=k*3.45;lamp.radius=k*.55;
+     reflectFire(p,source,k);
      slot++;
    }
    while(slot<pool.length)pool[slot++].visible=false;
    let n=0;
+   function point(local,power,range,radius,height=0){
+     const spot=fixtures[n++]??=view.root.addChild(new PointLight());
+     spot.position.set(local.x,local.y+height,local.z);
+     spot.color=local.color;spot.range=range;spot.intensity=power;
+     spot.radius=radius;spot.visible=true;
+   }
+   // Room lamp heights are measured above the floor. Use each lens's
+   // own authorised GAIA surface, just as groundPose does for the cast.
+   function fixture(local){
+     const y=surface?.(local.x+rect.cx/rect.r,local.z+rect.cy/rect.r);
+     point(local,local.power,local.range,.26,Number.isFinite(y)?y:0);
+   }
    if(rect.principals){
-     // The close-up receives already clipped room lamps in lens-local
-     // coordinates. An elemental or charged hand can also be just out of
-     // shot. Use point lights so their glow reaches the neighbouring armour.
-     const point=(local,power,range,radius)=>{
-       const spot=fixtures[n++]??=view.root.addChild(new PointLight());
-       spot.position.set(local.x,local.y,local.z);
-       spot.color=local.color;spot.range=range;spot.intensity=power;
-       spot.radius=radius;spot.visible=true;
-     };
+     // An elemental or charged hand can be just out of shot. Its position
+     // already includes the actor's terrain height and flight, exactly once.
      const spill=p=>{
        if(n>=2)return;
        const source=emission(p,rect);
        if(!source)return;
        const k=p.scale||1;
        point(source,source.power*k*k*1.6,k*4.8,k*.43);
+       reflectFire(p,source,k);
      };
      for(const p of items)spill(p);
      for(const p of rect.emitters)spill(p);
-     for(const lamp of rect.localLights)point(lamp,lamp.power,lamp.range,.26);
+     for(const lamp of rect.localLights)fixture(lamp);
    }else if(cinema)for(const lamp of rect.room?.lamps||[]){
-     const local=lampFrame(lamp,rect,now);
-     const spot=fixtures[n++]??=view.root.addChild(new PointLight({radius:.26}));
-     spot.position.set(local.x,local.y,local.z);
-     spot.color=local.color;spot.range=local.range;spot.intensity=local.power;
-     spot.visible=true;
+     fixture(lampFrame(lamp,rect,now));
    }
    while(n<fixtures.length)fixtures[n++].visible=false;
    const hit=items.find(p=>p.shown&&p.target&&!p.background&&p.kind!=='miss');

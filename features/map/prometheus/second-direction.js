@@ -86,7 +86,10 @@ export function directLens(shot,cam,[a,b],base){
   const {age:u,phase,variant}=shot;
   const v=variant-1;
   const {ch,cw,r}=cam;
-  const drift=Math.sin(u*.49+v)*.044+Math.sin(u*.31)*.023;
+  // Hold the final authored eyeline once the direction enters rest.
+  // Continuous drift here would otherwise animate at the idle rate.
+  const at=Math.min(u,shot.wait?10:3.2);
+  const drift=Math.sin(at*.49+v)*.044+Math.sin(at*.31)*.023;
   if(!b){
     const open=phase==='opening',win=phase==='victory',select=phase==='select';
     const dolly=ease(u/(select?1.4:3.2));

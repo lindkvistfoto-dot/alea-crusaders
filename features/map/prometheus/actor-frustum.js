@@ -85,10 +85,10 @@ function restoreShadows(slot){
   slot.omittedShadows=undefined;
 }
 
-// Only for the board with a single directional shadow map. Re-evaluate
-// even while offscreen: sun, camera and the actor's rest pose can change.
-export function setShadowVisibility(slot,p,rect,position){
-  if(!slot.omitted||!outsideBoard(p,rect,position,environment(rect.timeOfDay).dir)){
+// The pass mask controls every light. A Film spot can throw an offscreen
+// actor's shadow back into the shot, independently of the directional sun.
+export function setShadowVisibility(slot,p,rect,position,localShadow=false){
+  if(!slot.omitted||localShadow||!outsideBoard(p,rect,position,environment(rect.timeOfDay).dir)){
     restoreShadows(slot);
   }else if(!slot.omittedShadows){
     slot.omittedShadows=new Set();

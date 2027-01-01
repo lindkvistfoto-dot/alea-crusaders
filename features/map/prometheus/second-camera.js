@@ -16,6 +16,9 @@ import {secondPlace} from './second-place.js';
 // subscription, action replay or animation loop. The lens has its own rig.
 const base={...presets.base3d.pixi,limit:768,camera2:true};
 const realism={...presets.real3d.pixi,limit:768,camera2:true};
+// Preserve the compact target as a safe fallback. The hardware lens
+// sizes large feeds by pixel area, independently of board quality.
+const largeRealism={...presets.real3d.pixi,camera2:true,viewportPixels:1024*1024};
 const max={...presets.max3d.pixi,camera2:true};
 const selectedProfile=(s,section)=>s.camera2Mode==='base3d'?base:section.dataset.cameraMax==='true'?max:realism;
 const open=options=>import('./pixi-scene.js').then(m=>m.createScene(options));
@@ -58,7 +61,7 @@ export function secondCamera(create=open,meter){
   let pictured,source,pressure=0,limited=false;
   let previous,quietUntil=0,period=0,lastYaw,lastPitch;
   const pair={},levels=new Map();
-  let forecastAt=0,settle=0;
+  let forecastAt=0,settle=0,directed=false;
   // The feed has no border or padding. Let the browser supply its size
   // after layout instead of forcing it after each map/marker write.
   let resize,width,height,intersection,offscreen=false;
@@ -109,7 +112,7 @@ export function secondCamera(create=open,meter){
     last=null;host=null;spoken=null;due=period=0;
     pair.at=undefined;
     pictured=source=undefined;
-    if(separate){levels.clear();meter?.secondBreak?.();lens.reset();pressure=0;limited=false;}
+    if(separate){directed=false;levels.clear();meter?.secondBreak?.();lens.reset();pressure=0;limited=false;}
   }
   function release(){
     const op=pending;pending=null;
@@ -262,7 +265,12 @@ export function secondCamera(create=open,meter){
       const wound=injury.frame(s,subjects,cue,now,tail,skipHit);
       waiting=shot?.wait?intent:null;
       waitingRound=s.fight.round_number;waitingFight=s.fight.id;
-      const motion=!!(wound||shot?.motion||inspect||cue||subjects.some(p=>p.moving||p.active||p.cue));
+      const actionMotion=!!(wound||shot?.motion||inspect||cue||
+        subjects.some(p=>p.moving||p.active||p.cue||p.travel||p.data?.walk||p.data?.failure));
+      // Include the last directed pose and every interpolated lens frame
+      // in both cadence and timing. A stopped body need not mean a cut.
+      const lensMoving=!actionMotion&&!reduced&&((directed&&!!shot)||lens.settling(subjects));
+      const motion=actionMotion||lensMoving;
       // Avoid popping supporting figures in and out on individual misses.
       // Trim on sustained contention, then keep the cast stable until a cut.
       if(late)pressure++;
@@ -286,7 +294,9 @@ export function secondCamera(create=open,meter){
       period=interval;
       const w=width??feed.clientWidth,h=height??feed.clientHeight;
       if(!w||!h)return sleep();
-      if(!pending)start('webgpu');
+      meter?.secondDue?.(now,motion,rate,independent);
+      if(meter?.token&&pictured&&scene?.canvas.parentNode!==feed)meter.secondDetached?.();
+      if(!pending)start('webgpu',new Set(subjects.map(p=>p.model)),s);
       if(!scene)return;
       if(scene.villageReady?.(room,s.scenery)===false){
         if(!pictured)section.cameraLoading?.(true);
@@ -324,7 +334,8 @@ export function secondCamera(create=open,meter){
         }
       }
       const viewport={clientWidth:w,clientHeight:h,viewBox:{baseVal:{x:0,y:0,width:w,height:h}}};
-      const rect=framing(viewport,actors,profile,b?'duel':'portrait',a.id,b?.id,0,{limit:scene.limit,fullBody:!!inspect});
+      const output=profile===realism&&scene.name==='WebGPU'&&!scene.software?largeRealism:profile;
+      const rect=framing(viewport,actors,output,b?'duel':'portrait',a.id,b?.id,0,{limit:scene.limit,fullBody:!!inspect});
       rect.timeOfDay=s.timeOfDay;
       const constrained=!!scene.software||limited;
       if(!inspect&&!reduced&&cue?.kind==='down'&&s.defeatedImage){
@@ -351,6 +362,7 @@ export function secondCamera(create=open,meter){
         if(!ready[0]?.shown||!ready[1]?.shown||ready[0].id!==a.id||ready[1].id!==b.id)return;
         point.sent=true;
       }
+      directed=!!shot?.motion;
       if(rate===60&&!inspect&&!cue&&!wound&&a.id===s.fight.active_actor_id){
         pair.at=now;pair.actor=a.id;pair.round=s.fight.round_number;
         pair.focus=s.focus;pair.intent=s.cinema;
@@ -358,7 +370,7 @@ export function secondCamera(create=open,meter){
       // A detached MAX rig can cost more memory than the whole map.
       // Under pressure load only requested shots. Keep normal camera cuts
       // independent of whether a spare was prepared.
-      const quiet=fast&&!constrained&&!rotating&&!recovering&&!cue&&!wound&&!shot?.motion&&!inspect&&
+      const quiet=fast&&!constrained&&!lensMoving&&!rotating&&!recovering&&!cue&&!wound&&!shot?.motion&&!inspect&&
         !s.planning&&!requested&&!a.moving&&!b?.moving&&now>=quietUntil;
       if(!constrained&&!recovering&&!cue&&!inspect&&!reduced&&!wound&&
          items.some(p=>p.model==='lyra'&&p.shown&&permitted(p,s))){
@@ -386,6 +398,11 @@ export function secondCamera(create=open,meter){
       pictured=subjects.map(p=>p.id).concat(extra);
       source=room;
       if(sample){
+        sample.constrained=constrained;
+        sample.lensMoving=lensMoving;
+        sample.cssWidth=w;sample.cssHeight=h;
+        sample.rateReason=!motion?'idle':fast?'active':reduced?'reduced':profile.fps<60?'profile':
+          !map60?'board':scene.name!=='WebGPU'?'backend':'hardware';
         sample.cameraMax=profile===max;
         if(profile===base)sample.cameraBase=true;
         if(scene.paired)sample.paired=true;
@@ -395,7 +412,7 @@ export function secondCamera(create=open,meter){
       }
       meter?.rehearsal?.camera(now,motion,subjects.length===2?cue:null,inspect?null:subjects,wound);
       if(sample&&!inspect)meter.drawn?.('camera',subjects.length===2?cue:null,
-        ready.length===subjects.length?ready:ready.slice(0,subjects.length),wound,!!point&&point.at<now);
+        ready.length===subjects.length?ready:ready.slice(0,subjects.length),wound,!!point&&(point.at<now||point.crossed===true));
       const note=wound?.id;
       if(scene.canvas.parentNode!==feed||spoken!==note){
         section.cameraLoading?.(false);

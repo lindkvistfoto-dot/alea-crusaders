@@ -68,7 +68,10 @@ export function maxUpload(renderer,signal,active,preload){
           await (globalThis.scheduler?.yield?.()??delay(0));
           bytes=0;start=performance.now();
         }
-        if(!allowed()||root.destroyed||asset.destroyed)return;
+        if(!allowed()||root.destroyed)return;
+        // A draw or new backdrop may have filled/replaced this binding
+        // during the yield. Initialising it twice leaks the first texture.
+        if(asset.destroyed||asset._gpuData?.[renderer.uid]?.[texture?'gpuTexture':'gpuBuffer'])continue;
         if(texture)warmSource(renderer,asset,preload);
         else renderer.buffer.getGPUBuffer(asset);
         uploaded.add(asset);
@@ -89,7 +92,33 @@ function deliver(sample,ns){
 // Keep two WebGPU submissions in flight, or one unsignalled WebGL fence.
 // The board can ask before building a camera. draw() also checks directly
 // for callers such as the isolated renderer trial. Neither check blocks.
-export function submissionGate(device,gl,failed,trial){
+// The board schedules both views. Reserve a shared queue for one
+// moving pair OR two solo board frames. Waiting for the lens fence keeps
+// a late board from taking its partner's place on every pulse.
+export function pairBudget(){
+  let pending=0,lenses=0,waiting,reserve=false;
+  const blocked=lens=>pending>=2||!lens&&(lenses>0||reserve&&pending>0);
+  return {
+    enter(lens,callback){
+      if(!blocked(lens))return true;
+      // A late solo frame can leave only one slot at each board tick.
+      // Let that backlog drain once so the next pair can start together.
+      if(lens)reserve=true;
+      else if(callback)waiting=callback;
+      return false;
+    },
+    submit(lens){pending++;if(lens)lenses++;},
+    finish(lens){
+      pending--;if(lens)lenses--;
+      if(!pending)reserve=false;
+      if(waiting&&!blocked(false)){
+        const notify=waiting;waiting=undefined;notify();
+      }
+    },
+    detach(){waiting=undefined;reserve=false;}
+  };
+}
+export function submissionGate(device,gl,failed,trial,budget,lens=false){
   let pending=0,fence,notify;
   function complete(onComplete){
     pending--;
@@ -98,12 +127,14 @@ export function submissionGate(device,gl,failed,trial){
     // Stamp the finished submission before a newly available slot can
     // synchronously start preparing the next frame.
     if(onComplete)onComplete(performance.now());
+    budget?.finish(lens);
     callback?.();
   }
   // A nonessential close-up can wait for an empty queue. The board and
   // every regular submission still use the full two-frame WebGPU budget.
   function canDraw(onOpen,limit=2){
     // Only the isolated mobile trial can set a different flight budget.
+    if(budget&&!budget.enter(lens,onOpen))return false;
     if(pending>=(trial?.depth??2)||limit===1&&pending>0){
       if(onOpen)notify=onOpen;
       return false;
@@ -119,7 +150,7 @@ export function submissionGate(device,gl,failed,trial){
   const finish=()=>complete();
   function submitted(onComplete){
     if(device){
-      pending++;
+      pending++;budget?.submit(lens);
       // Only the paired benchmark needs an individual completion. Reuse
       // this fence, capture the callback before its sample is recycled.
       device.queue.onSubmittedWorkDone().then(onComplete?()=>complete(onComplete):finish,failed);
@@ -130,10 +161,10 @@ export function submissionGate(device,gl,failed,trial){
     }
   }
   function destroy(){
-    notify=null;
+    notify=null;if(!lens)budget?.detach();
     if(fence){gl.deleteSync(fence);fence=null;}
   }
-  return {canDraw,submitted,destroy,detach(){notify=null;}};
+  return {canDraw,submitted,destroy,detach(){notify=null;if(!lens)budget?.detach();}};
 }
 
 // Count attempts separately from contiguous waits. A completion callback

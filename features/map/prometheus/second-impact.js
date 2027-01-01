@@ -76,6 +76,7 @@ export function companionImpact(){
     take=current(take,s,a,b,cue,room,now);
     if(!take||take.sent)return;
     const data=crossing(take,a,b,now);
+    take.crossed=!!data;
     if(data){
       // The independent lens may already have shown this impact. Let it
       // continue on the live clip instead of rewinding the sparks twice.
@@ -113,7 +114,7 @@ export function secondImpact(){
     if(!take.attempt&&(b.attemptedParry||b.kind==='parry')&&dt>=-.205&&dt<-.045)
       take.attempt={at:now,a:sample(a),b:sample(b)};
     if(!take.contact&&dt>=0&&dt<=.10)
-      take.contact={at:now,a:sample(a),b:sample(b)};
+      take.contact={at:now,crossed:!!a[livePose],a:sample(a),b:sample(b)};
     // An independent close-up may cross while the map queue is busy.
     if(!take.contact&&!cue?.row){
       const data=crossing(take,a,b,now);

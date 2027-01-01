@@ -11,6 +11,14 @@ import {filmBoard,filmLevel} from './actor-overview.js';
 const linear=Float32Array.from({length:256},(_,i)=>(i/255)**2.2);
 const light={fire:0xff570f,air:0xaddfff,water:0x148aff,earth:0xccb83d};
 
+// An offscreen slot owns a saved shadow mask. A cut must change that
+// mask instead of enabling a new caster alongside the suppressed ones.
+function setCaster(mesh,enabled,omitted){
+  if(!omitted)mesh.castShadow=enabled;
+  else if(enabled)omitted.add(mesh);
+  else omitted.delete(mesh);
+}
+
 // The samplers already include inverse bind and hierarchy. Give Pixi one
 // identity joint per matrix and update only the palette, never the vertices.
 function actorSkin(count){
@@ -227,15 +235,15 @@ export async function createAlly(key,signal,profile={},sharedModel,upload){
     effect.warm();
     return effect;
   }
-  function pose(frame,marker,rect){
+  function pose(frame,marker,rect,omittedShadows){
     if(filmShadow&&shadowProxy){
       // Only switch the existing shadow pass at a cut. The spear keeps
       // its own caster, so releasing it still changes both passes.
       const next=filmLevel(rect,node.position,shadowLevel);
       if(next!==shadowLevel){
         shadowLevel=next;
-        shadowProxy.castShadow=next!=='full';
-        for(const mesh of bodyMeshes)mesh.castShadow=next==='full';
+        setCaster(shadowProxy,next!=='full',omittedShadows);
+        for(const mesh of bodyMeshes)setCaster(mesh,next==='full',omittedShadows);
       }
     }
     const rows=rig.sample(frame.clip,frame.t,revision?{...frame,evalin134:true,evalin136:true}:frame);

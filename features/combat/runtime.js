@@ -6909,27 +6909,51 @@ function combatDefeatedMarker(cell,size,selected){
 // Stridsdeltagare bär sitt porträtts lagringssökväg i state. Den är
 // läsbar för synliga kombatanter även när fiendens masterregister är SL-dolt.
 const combatNpcPortraitRequests=new Map();
+let combatImageRefresh;
+function combatImageScope(){
+ if(typeof activeCombat==='undefined'||!activeCombat?.id)return;
+ return JSON.stringify([activeCombat.id,activeCombat.status,activeCombat.map_id,
+  typeof centralCampaignId==='undefined'?activeCombat.campaign_id:centralCampaignId,
+  typeof combatBoardViewer==='function'?combatBoardViewer():null,
+  typeof combatCanManage==='function'&&combatCanManage()]);
+}
+// One render for all new icons and portraits resolved before the next
+// paint. Always rebuild from the currently authorised roster and cache.
+// Never insert an asynchronous URL into a node from a previous turn.
+function combatQueueImage(requests,key,load,message){
+ const scope=combatImageScope();
+ if(!scope||requests.get(key)===scope)return;
+ requests.set(key,scope);
+ Promise.resolve().then(()=>scope===combatImageScope()&&load(key)).then(url=>{
+  if(!url||scope!==combatImageScope()||combatImageRefresh===scope)return;
+  combatImageRefresh=scope;
+  const refresh=()=>{
+   if(combatImageRefresh!==scope)return;
+   combatImageRefresh=undefined;
+   if(scope===combatImageScope()&&typeof renderCombat==='function')renderCombat();
+  };
+  if(typeof requestAnimationFrame==='function')requestAnimationFrame(refresh);
+  else Promise.resolve().then(refresh);
+ }).catch(error=>console.warn(message,error))
+   .finally(()=>{if(requests.get(key)===scope)requests.delete(key)});
+}
 function combatNpcPortraitSrc(path){
  const key=String(path||'').trim();
  if(!key||typeof npcPortraitCachedUrl!=='function')return '';
  const cached=npcPortraitCachedUrl(key);
  if(cached)return cached;
- if(!combatNpcPortraitRequests.has(key)&&typeof getNpcPortraitUrl==='function'){
-  const pending=Promise.resolve().then(()=>getNpcPortraitUrl(key)).then(url=>{
-   if(url&&activeCombat&&typeof renderCombat==='function')renderCombat();
-  }).catch(error=>console.warn('Kunde inte läsa SLP-/fiendeporträtt i strid',error))
-   .finally(()=>combatNpcPortraitRequests.delete(key));
-  combatNpcPortraitRequests.set(key,pending);
- }
+ if(typeof getNpcPortraitUrl==='function')
+  combatQueueImage(combatNpcPortraitRequests,key,getNpcPortraitUrl,'Kunde inte läsa SLP-/fiendeporträtt i strid');
  return '';
 }
 
 // Existing combat instances can lack actor image paths even after adding a
 // portrait in the SLP register. Cache only the two required public paths.
 const combatActorImageSources=new Map();
-function combatActorImageKey(type,id){return String(type||'')+':'+String(id||'')}
+function combatActorImageKey(type,id){return combatImageScope()+':'+String(type||'')+':'+String(id||'')}
 async function combatLoadActorImageSources(){
  if(!centralCampaignId)return;
+ const scope=combatImageScope();
  await Promise.all(['npc','monster'].map(async type=>{
   const ids=[...new Set((combatants||[]).filter(row=>row.source_type===type&&row.source_id)
    .map(row=>String(row.source_id)))].filter(id=>!combatActorImageSources.has(combatActorImageKey(type,id)));
@@ -6938,6 +6962,7 @@ async function combatLoadActorImageSources(){
   try{
    const rows=await dbJson(table+'?campaign_id=eq.'+encodeURIComponent(centralCampaignId)+
     '&id=in.('+ids.map(encodeURIComponent).join(',')+')&select=id,image_path,combat_icon_path');
+   if(!scope||scope!==combatImageScope())return;
    ids.forEach(id=>combatActorImageSources.set(combatActorImageKey(type,id),{}));
    (Array.isArray(rows)?rows:[]).forEach(row=>
     combatActorImageSources.set(combatActorImageKey(type,row.id),row));
@@ -6968,13 +6993,8 @@ function combatNpcIconSrc(path){
  if(!key||typeof combatIconCachedUrl!=='function')return '';
  const cached=combatIconCachedUrl(key);
  if(cached)return cached;
- if(!combatNpcIconRequests.has(key)&&typeof getCombatIconUrl==='function'){
-  const pending=Promise.resolve().then(()=>getCombatIconUrl(key)).then(url=>{
-   if(url&&activeCombat&&typeof renderCombat==='function')renderCombat();
-  }).catch(error=>console.warn('Kunde inte läsa stridens hexikon',error))
-   .finally(()=>combatNpcIconRequests.delete(key));
-  combatNpcIconRequests.set(key,pending);
- }
+ if(typeof getCombatIconUrl==='function')
+  combatQueueImage(combatNpcIconRequests,key,getCombatIconUrl,'Kunde inte läsa stridens hexikon');
  return '';
 }
 function combatMiniatureVisual(combatant){
@@ -9454,8 +9474,10 @@ function renderCombat(){
  const html=combatWithTargetSnapshot(()=>combatLiveShellHtml(gm),snapshot);
  const built=stage&&performance.now();
  if(stage)stage('shell',started,built);
+ const restoreViewer=window.aleaCombatArtViewer?.retain?.(body);
  if(snapshot.grid)combatReplaceShell(body,html,snapshot.grid);
  else body.innerHTML=html;
+ restoreViewer?.();
  if(stage)stage('dom',built);
  combatRememberBoard(body,gm,snapshot.road);
  if(recordBoard)try{recordBoard(performance.now()-started)}catch{}

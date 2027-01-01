@@ -8,11 +8,21 @@ const height=p=>(subjectHeights[p.model]||1.95)*(p.scale||1);
 const smooth=t=>t<=0?0:t>=1?1:t*t*(3-2*t);
 const mix=(a,b,t)=>a+(b-a)*t;
 const shortest=a=>Math.atan2(Math.sin(a),Math.cos(a));
+const portraitYaw=a=>(a.angle||0)+.29;
+// The asymptotic turn ends within a hundredth of a degree. Snap the
+// remaining fraction so an idle frame never finishes a visible rotation.
+const aligned=.0001;
 
 export function secondLens(){
   let subject,partner,last,yaw,wide;
   function reset(){
     subject=partner=last=yaw=wide=undefined;
+  }
+  // Read before scheduling. Only the single-subject lens interpolates
+  // after a walk. A change of cast is a cut, never a delayed transition.
+  function settling([a,b]){
+    return !b&&subject===a.id&&partner==null&&last!=null&&
+      (wide>0||Math.abs(shortest(portraitYaw(a)-yaw))>aligned);
   }
   function frame(rect,actors,cue,now,inspect,reduced,shot){
     const [a,b]=actors;
@@ -70,11 +80,19 @@ export function secondLens(){
       const full=smooth(wide),top=height(a);
       cam.face=full===0;
       const lift=a.lift||0;
-      const mid=a.model==='fire'?top*.56+lift:cam.mid;
-      const portrait=a.model==='fire'?top*.71:ch*cam.D/cam.F*1.17;
+      let mid=a.model==='fire'?top*.56+lift:cam.mid;
+      let portrait=a.model==='fire'?top*.71:ch*cam.D/cam.F*1.17;
+      // A closer companion portrait. Lyra has room above her head,
+      // Evalin below the beak. Preserve the staff grip, feather crest
+      // and the narrow-window width fit. Leave action framing alone.
+      if((a.model==='lyra'||a.model==='evalin')&&!inspect&&!a.data?.failure){
+        const tight=Math.min(portrait,Math.max(ch*cam.D/cam.F*1.10,1.22*ch/cw));
+        mid+=(portrait-tight)*(a.model==='lyra'?-.4:.5);
+        portrait=tight;
+      }
       cam.mid=mix(mid,top*.5+lift,full);
       span=mix(portrait,Math.max(top*1.31,2.4*ch/cw),full);
-      heading=(a.angle||0)+(inspect ? .19 : .29+.37*full);
+      heading=inspect?(a.angle||0)+.19:portraitYaw(a)+.37*full;
       if(a.data?.failure&&!inspect&&!reduced){
         // Keep the hand, floor and falling embers in the same take.
         const {t,kind}=a.data.failure;
@@ -95,6 +113,7 @@ export function secondLens(){
       const turn=shortest(heading-yaw)*(1-Math.exp(-elapsed/82));
       const limit=.0045*elapsed;
       yaw+=Math.max(-limit,Math.min(limit,turn));
+      if(Math.abs(shortest(heading-yaw))<=aligned)yaw=heading;
     }
     let pitch=Math.atan((.5-horizon)*span/cam.D);
     let shotYaw=yaw;
@@ -133,5 +152,5 @@ export function secondLens(){
     rect.height=r*span;rect.width=rect.height*cw/ch;
     return rect;
   }
-  return {frame,reset};
+  return {frame,settling,reset};
 }

@@ -112,6 +112,12 @@ function detail(node,model,signal,select,mobile=false,extrasOnly=false){
   function stop(){
     worker?.terminate();
     worker=pending=null;
+    // A worker failure while zooming in must never strand a low-detail
+    // extra on a tighter shot. A normal completion already has every tier
+    // requested for this shot.
+    if(extrasOnly&&!signal.aborted)for(const record of records){
+      if(!record[active])record.mesh.geometry=record.full;
+    }
   }
   // A single dense body surface can exceed 15 MiB. Bound synchronous
   // copies, then transfer just the requested views. The full rig can be
@@ -184,11 +190,11 @@ function detail(node,model,signal,select,mobile=false,extrasOnly=false){
       if(tier===active)return;
       active=tier;
       if(!records.length)collect(node);
-      // A cold change between board levels keeps the last ready mesh.
-      // Zooming to a portrait restores full detail synchronously.
+      // Keep the last ready tier while an extra changes distance. A
+      // portrait, promotion or attack selects the always resident full
+      // mesh synchronously, including while a worker is still running.
       for(const record of records){
         if(record[tier])record.mesh.geometry=record[tier];
-        else if(extrasOnly)record.mesh.geometry=record.full;
       }
       cursor=0;
       if(!worker&&tier!=='full')start();

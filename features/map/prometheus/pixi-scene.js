@@ -28,7 +28,7 @@ import {createAlly} from './pixi-allies.js';
 
 import {film,stageEffects} from './pixi-effects.js';
 import {IMPACT} from './coin.js';
-import {gpuTimer,submissionGate,timedDevice,maxUpload} from './pixi-timing.js';
+import {gpuTimer,pairBudget,submissionGate,timedDevice,maxUpload} from './pixi-timing.js';
 
 const pitch=80*Math.PI/180,sin=Math.sin(pitch),cos=Math.cos(pitch);
 
@@ -250,6 +250,10 @@ export function sceneModels(view,signal,profile,renderer,sharedModel,getTextureM
     }
     for(const entry of actors.values())if(entry.seen!==revision)remove(entry);
     const ready=[];
+    // Pose markers are populated later in this loop. Include every
+    // potential source of a Film spot, regardless of actor order.
+    const filmMap=filmBoard(profile);
+    const localShadow=filmMap&&!rect.principals&&items.some(p=>p.model==='fire'||p.data?.charge>.005);
     let loadingExtra=false,summoning=false;
     for(const p of items){
       if(p.background&&ready.length<rect.principals)break;
@@ -311,7 +315,7 @@ export function sceneModels(view,signal,profile,renderer,sharedModel,getTextureM
         if(model==='fire'&&p.impact&&p.target&&!p.background){
           pose={...pose,breach:{...p.impact,t:age(p),zone:p.hitZone}};
         }
-        actor.pose(ground?{...pose,ground}:pose,p.marker={},rect);
+        actor.pose(ground?{...pose,ground}:pose,p.marker={},rect,entry.slot.omittedShadows);
       }
       if(node.visible&&p.impact)react(p,actor);
       if(model==='guard')actor.detail(rect,p);
@@ -319,7 +323,7 @@ export function sceneModels(view,signal,profile,renderer,sharedModel,getTextureM
       entry.slot.detail?.update(rect,node.position,p);
       if(!profile.camera2){
         setOffscreen(entry.slot,node.visible&&outsideBoard(p,rect,node.position));
-        if(profile.board151||profile.shadows==='high'||filmBoard(profile))setShadowVisibility(entry.slot,p,rect,node.position);
+        if(profile.board151||profile.shadows==='high'||filmMap)setShadowVisibility(entry.slot,p,rect,node.position,localShadow);
       }
       p.shown=node.visible;
       p.contact=hitContact(p,actor);
@@ -390,7 +394,7 @@ export function battleModels(view,signal,profile,renderer,sharedModel,getTexture
   return sceneModels(view,signal,battleProfile(profile),renderer,sharedModel,getTextureMark);
 }
 
-export async function createScene({profile,signal,backend,lost,waitForAll=false,sharedModel,pairGPU=false,borrowedGPU,moduleOwner,diagnostic,trial,getTextureMark}){
+export async function createScene({profile,signal,backend,lost,waitForAll=false,sharedModel,pairGPU=false,borrowedGPU,sharedBudget,moduleOwner,diagnostic,trial,getTextureMark}){
   const app=new Application();
   // An exploration renderer can live in the parent window. Construct both
   // MAX views there so Pixi recognises the typed arrays from the same realm.
@@ -405,6 +409,7 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false,
     const shared=match?sharedModel:sharedModel?.lyraCommon?{lyraCommon:sharedModel.lyraCommon}:undefined;
     return createScene({...options,diagnostic,sharedModel:shared,
       moduleOwner:pairGPU==='lab-shared'?app.renderer:undefined,
+      sharedBudget:pair&&options.backend==='webgpu'?sharedBudget:undefined,
       borrowedGPU:pair&&options.backend==='webgpu'?app.renderer.gpu:undefined});
   }
   let cast,gpu,timer,structure,village,gate,guard,seal,inlays,closed=false;
@@ -452,16 +457,15 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false,
       environment:{skyColor:0xb8d4ff,groundColor:0x96705a,intensity:.54}});
     if(diagnostic==='noEffects')app.stage.addChild(view);
     const paintEffects=diagnostic==='noEffects'?()=>{}:stageEffects(app.stage,view,profile,renderer);
-    const backdrop=profile.camera2&&secondStage(app.stage);
+    const backdrop=profile.camera2&&secondStage(app.stage,getTextureMark);
     function warmBackdrop(theme){
       if(!backdrop||closed||signal.aborted||globalThis.document?.hidden)return;
       const upload=maxUpload(renderer,signal,()=>!closed,{lens:true,getTextureMark});
-      if(!upload)return;
       // Start the existing skyline worker during detached camera startup.
       // Only the authorised theme is needed. The worker's final images
       // replace the same sources through Pixi's normal update/resize path.
       backdrop.prepare({backdrop:{theme}});
-      void upload(app.stage);
+      void upload?.(app.stage);
     }
     if(profile.camera2)seal=secondCoin(view);
     else if(diagnostic!=='noInlays')inlays=boardInlays(view);
@@ -478,7 +482,8 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false,
     canvas.style.cssText='display:block;width:100%;height:100%;pointer-events:none';
     const limit=device?.limits.maxTextureDimension2D||
       Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE),gl.getParameter(gl.MAX_RENDERBUFFER_SIZE),...gl.getParameter(gl.MAX_VIEWPORT_DIMS));
-    gate=submissionGate(device,gl,failed,trial);
+    if(device&&pairGPU==='realism'&&!trial)sharedBudget=pairBudget();
+    gate=submissionGate(device,gl,failed,trial,device?sharedBudget:undefined,!!profile.camera2);
     if(device&&ownsModel&&profile.astridMax&&(trial||globalThis.matchMedia?.('(pointer: coarse)')?.matches)&&
        canvas.getContext('webgpu')?.getConfiguration)guard=mobileFrame(device,canvas);
     const tiles=()=>inlays?.warm(renderer);
@@ -503,6 +508,7 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false,
       // A single-frame proof cannot pick up the finished skyline on the
       // next animation tick. Live cameras still show the underpaint at once.
       if(backdrop&&!backdrop.prepare(rect)&&rect.backdrop?.waitForSky)return [];
+      if(backdrop&&sample&&rect.backdrop)sample.backdrop=backdrop.status();
       if(waitForAll&&(ready.length<(rect.principals??items.length)||trial?.preload&&cast.update.pending158()))return [];
       if(!trial&&!ready.length&&!hasRoom(rect.room)){guard?.reset();structure?.update({});return ready;}
       // A passer-by behind a wall must not cut a hole in the scenery.
@@ -527,7 +533,7 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false,
       focus?.(rect,ready);
       seal?.update(rect);
       inlays?.update(rect,ready,surface);
-      light(rect.trialTime??performance.now(),ready,rect,sample);
+      light(rect.trialTime??performance.now(),ready,rect,sample,surface,cast.figureActor);
       if(backdrop)backdrop(rect);
       paintEffects(ready,rect);
       at=mark?.();
