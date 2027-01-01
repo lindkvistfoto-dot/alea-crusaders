@@ -1,3 +1,4 @@
+import {walkingClock,planWalk,advanceWalk} from './prometheus/combat-pace.js';
 import {turnDice} from './turn-dice.js';
 import {directChannel,cueGate} from './adventure-direct.js';
 import {createMapRealtime} from './realtime.js';
@@ -27,10 +28,12 @@ export function liveTravel({now=()=>performance.now(),reduced=()=>false,motion,a
     track.token=base.token;track.drawn=track.cells.length;
     // The opted-in step starts on receipt of the authorised cue, including
     // when it arrives between paints. Never backdate it to the input event.
-    if(track.clock){
-      // Decelerate only on the last leg. Keep the route and rig on the same transform.
+    if(track.clock&&!track.clock.walk){
+      // A flying actor or flame still uses native easing. Keep the curve
+      // on any former final leg that had already started when extended.
+      for(const index of track.eased||[])frames[index].easing='cubic-bezier(.33,.33,.72,1)';
       frames.at(-2).easing='cubic-bezier(.33,.33,.72,1)';
-    }else if(track.quickStart)frames[0].easing='ease-out';
+    }else if(!track.clock&&track.quickStart)frames[0].easing='ease-out';
     const animation=base.token.animate(frames,{duration:track.duration,easing:'linear',fill:settled?'none':'forwards'});
     track.animation=animation;
     // Sample the correct point even if the 3D layer reads the token's
@@ -84,7 +87,7 @@ export function liveTravel({now=()=>performance.now(),reduced=()=>false,motion,a
       }
     }
   }
-  function frame(stamp,canDraw,active){
+  function frame(stamp,canDraw,active,fps=60){
     if(!tracks.size)return;
     let ready;
     for(const [id,t] of tracks){
@@ -94,8 +97,16 @@ export function liveTravel({now=()=>performance.now(),reduced=()=>false,motion,a
       // One display clock for SVG, gait, flame and portrait. A missed
       // second of wall time must not consume four unseen hexes.
       ready??=!canDraw||canDraw();
-      if(!ready||stamp<=clock.last)continue;
-      clock.elapsed=Math.min(t.duration,clock.elapsed+Math.min(50,stamp-clock.last));
+      if(stamp<=clock.last)continue;
+      if(!ready){if(clock.walk)clock.blocked=stamp;continue;}
+      if(clock.walk){
+        // A queue miss is not a request to skip three poses on recovery.
+        // A same-pulse retry is still eligible for its original interval.
+        const period=1000/fps;
+        const max=clock.blocked<stamp?period:Math.min(50,2*period);
+        advanceWalk(clock,Math.min(max,stamp-clock.last));
+        clock.blocked=undefined;
+      }else clock.elapsed=Math.min(t.duration,clock.elapsed+Math.min(50,stamp-clock.last));
       clock.last=stamp;
       if(clock.elapsed===t.duration)t.animation.finish();
       else t.animation.currentTime=clock.elapsed;
@@ -129,14 +140,22 @@ export function liveTravel({now=()=>performance.now(),reduced=()=>false,motion,a
       if(t)drop(id);
       t={start:late&&!arrival.hold?arrival.at:now(),duration:0,cells:[cells[0]],times:[0],quickStart:alignToCue&&cells.length<=3};
       t.model=onTravel&&visualModel?.(id);
-      if(t.model)t.clock={elapsed:0,last:t.start};
+      if(t.model){
+        const level=base.token.querySelector?.('[data-icarus]')?.dataset?.icarus;
+        t.clock={elapsed:0,last:t.start};
+        if(!level||level==='ground')t.clock.walk=walkingClock(t.model,motion());
+      }
       tracks.set(id,t);
     }
     // Long walks use the same pace per hex as short walks in DEV.
-    const {step}=figureTravel(steady?cells.slice(0,2):cells,motion(),t.model);
+    const {step}=t.clock?.walk??figureTravel(steady?cells.slice(0,2):cells,motion(),t.model);
+    if(t.clock&&!t.clock.walk&&t.cells.length>1&&t.clock.elapsed>t.times.at(-2)){
+      (t.eased??=[]).push(t.cells.length-2);
+    }
     for(const cell of cells.slice(1)){
       t.cells.push(cell);t.duration+=step;t.times.push(t.duration);
     }
+    if(t.clock?.walk)planWalk(t);
     paint(id);onStart?.();return true;
   }
   return {

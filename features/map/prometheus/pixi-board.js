@@ -8,7 +8,7 @@ import {strikeTime,tacticalLens} from './duel-camera.js';
 import {cameraTransition} from './camera-transition.js';
 import {hasRoom} from './room-stage.js';
 import {guardContact,stageFacing} from './stage-facing.js';
-import {combatRoute} from './combat-route.js';
+import {combatRoute,positionWalker} from './combat-route.js';
 import {filmGround} from './pixi-environment.js';
 import {astrid,heroine,foe,grave,guard,cells,weak,shortSword,resolvedPair} from './events.js';
 import {sessionKey,modelOf} from './magic-events.js';
@@ -45,13 +45,17 @@ function spot(map,actor,model,visual){
   if(actor[heldToken])pos.held=true;
   const token=visual.closest('[data-prometheus-moving],.combat-token-group.movement-planning[transform]');
   if(token||visual.dataset.icarus&&visual.dataset.icarus!=='ground'){
+    const travel=token?.dataset?.prometheusMoving?paths.get(token):undefined;
+    if(travel&&visual.dataset.icarus==='ground'&&visual.parentNode===token&&token.parentNode===map&&
+       !token.hasAttribute('transform')&&!visual.hasAttribute('transform')&&
+       !token.style.transform&&!visual.style.transform&&positionWalker(pos,travel))return pos;
     const base=map.getCTM?.(),world=visual.getCTM?.();
     if(!base||!world)return;
     const point=new DOMPoint(+x,+y).matrixTransform(base.inverse().multiply(world));
     if(!Number.isFinite(point.x+point.y))return;
     pos.originX=pos.x;pos.originY=pos.y;
     pos.x=point.x;pos.y=point.y;pos.moving=true;
-    if(token?.dataset?.prometheusMoving)pos.travel=paths.get(token);
+    if(travel)pos.travel=travel;
   }
   return pos;
 }
@@ -543,7 +547,7 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
       const sample=meter.sceneSample?.(cue?'duel':'idle',cue?.id,now,profile.fps,replay?.sample);
       // The visual clock rejects the busy slot and advances once for
       // this timestamp when the gate actually opens.
-      s.travelFrame?.(now,scene.canDraw);
+      s.travelFrame?.(now,scene.canDraw,profile.fps);
       const stageState=staging(s,map,now);
       const items=cast(stageState,map,kitsFor,magic,now,cue,guards);
       const room=s.room?.();
@@ -662,6 +666,7 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
           if(sample)meter.drawn?.('map',take,ready,null,point?.crossed);
           meter.rehearsal?.map(now,take,ready);
         }
+        if(sample)meter.walk?.(sample,ready);
         meter.sceneFrame?.(sample,scene.name,width,rect.h,ready.length);
       }
       if(replay?.lens)closeup.recheck(s,ready,room);

@@ -67,7 +67,14 @@ export function evalinRig(bones){
   const through=wide?f(-.036,.234,.39,1.066):0;
   const dip=low?f(-.803,-.203,.107,.923):0;
   const fade=gait?.weight??(walk?.[1]||0);
-  const dist=gait?gait.phase+(move.mirror?.5:0):walk?.[0]||0,phase=T*dist;
+  // The feet need to plant before the much longer spear finishes lowering.
+  // Use one absolute blend for both arms, the torso lean and the shaft.
+  // A walk with its own carry track must not also swing the old running arms.
+  const carry=gait?.carry??fade,runSwing=gait?.carry==null?fade:0;
+  // The clocked walk starts from Evalin's actual staggered guard. Mirroring
+  // the whole rig already reflects which foot is behind the other.
+  const clocked=gait?.approach!=null;
+  const dist=gait?gait.phase+(move.mirror&&!clocked ? .5 : 0):walk?.[0]||0,phase=T*dist;
   const brisk=gait?fade:0;
   const breath=sin(t*2.85+.22*sin(t*1.38)),weight=sin(1.532*t+.3),floating=1-ready-.72*brisk;
   const guard=sin(t*1.9-.83)*.035+cos(t*3.22)*.012;
@@ -78,7 +85,7 @@ export function evalinRig(bones){
   const heading=(spin?.hip??0)+W('hip')+.102+.121*wind-.357*push-.3*through+.095*check+fade*(gait ? .11*cos(phase) : .117*sin(phase-.85));
   const hip=basis(heading-.121*slip+.097*recoil,-.013-.038*push,roll*.48);
   const twist=(spin?.twist??0)+W('body')-.209*leanG+.151+.642*wind-.74*extend-.358*through+.263*shock+.171*check+.055*weight*floating+(gait?-.083:.164)*fade*cos(phase);
-  const fold=(spin?.fold??0)+.092*readyG-.12*shockG+.057*W('brace')+.094+.068*load+.28*push+.275*dip-.13*check+.101*through+.116*fade;
+  const fold=(spin?.fold??0)+.092*readyG-.12*shockG+.057*W('brace')+.094+.068*load+.28*push+.275*dip-.13*check+.101*through+.116*carry;
   const torso=basis(twist-.237*slip+.18*recoil,-fold+.022*breath+.153*recoil-.106*slip,roll+.19*slip-.124*recoil);
   const core=basis(.48*twist+.52*heading,-fold*.419,roll*.763);
   // Keep the eyes level as weight moves over the planted foot. The combat
@@ -111,11 +118,38 @@ export function evalinRig(bones){
      const s=i?-1:1,lead=i===1;
      const foot=[s*(.148-.014*relaxed+.034*plant),lead?.105+.294*plant:-.144+.013*push,.063+(lead?.102*land+.072*back:.038*push)];
      const j=dist+(i?.5:0);
-     let ankle,pitch;
+     let ankle,pitch,turn=fade;
      if(gait){
        const step=gait.contacts?.[i]??combatStep(j,gait.stride);
-       ankle=mix(foot,[s*.126,.022+step.z,.063+(step.rise??.049*step.lift)],fade);
-       pitch=-step.roll*fade;
+       const {stride,approach,settleRemaining,finish}=gait;
+       if(clocked&&approach<(i+1)*stride){
+         // Lift the rear foot first. The other foot stays at its original
+         // world position until its own swing to the regular walking track.
+         const u=clamp(approach/stride-i),lift=sin(P*u)**2;
+         turn=ease(u);
+         const landing=(i+1)*stride;
+         ankle=mix(foot,[s*.126,landing+.022+.54*stride,.063],turn);
+         ankle[1]-=approach;
+         ankle[2]+=.049*lift;
+         pitch=-lift*(.41-.72*u);
+       }else{
+         turn=clocked?1:fade;
+         ankle=mix(foot,[s*.126,.022+step.z,.063+(step.rise??.049*step.lift)],turn);
+         pitch=-step.roll*turn;
+         if(clocked&&finish>0&&settleRemaining!=null){
+           // Set down the swinging foot before the other takes a short
+           // closing step. Keep the same landing point on a late extension.
+           const swing=i!==Math.round((approach+settleRemaining)/stride)%2;
+           const land=swing?ease(finish/(lead ? .58 : .32)):ease((finish-.58)/.42);
+           turn=1-land;
+           ankle=mix(ankle,[foot[0],foot[1]+max(-.085,settleRemaining),foot[2]],land);
+           // On a continuation let the regular swing take over during
+           // double support. Keep just 4 mm of clearance for the web.
+           const lift=swing ? .018 : lead ? .036 : .012;
+           ankle[2]+=lerp(lift,.004,ease(-settleRemaining/(.08*stride)))*4*land*turn;
+           pitch*=turn;
+         }
+       }
      }else{
        const k=j-Math.floor(j+.198);
        const flight=clamp((k-.198)/.604);
@@ -127,7 +161,7 @@ export function evalinRig(bones){
      }
      if(move.evalin136&&!action)ankle[2]+=.177*max(0,-sin(pitch))+.042*max(0,sin(pitch));
      else ankle[2]+=.137*max(0,-sin(pitch))*(lead?1:1-.915*push);
-     let r=basis((-s*.153+(!lead?-.233*push:.122*push))*(1-fade)-s*.074*fade,pitch);
+     let r=basis((-s*.153+(!lead?-.233*push:.122*push))*(1-turn)-s*.074*turn,pitch);
      if(!lead&&(wide||bind)){
        const plantSide=wide?f(.107,.383,.63,1.111):f(.082,.308,.494,1.003);
        ankle[0]+=(wide?-.094:.077)*plantSide;ankle[1]+=(wide?.172:-.127)*plantSide;
@@ -205,9 +239,9 @@ export function evalinRig(bones){
     let relative;
     if(i){
        // The weapon arm draws back outside the ribs, then unfurls from elbow to wrist.
-       relative=[-.124+guard*.51-.112*wind-.093*check+.011*fade*sin(phase),
-                 .207+.012*breath-.291*wind-.078*check+.041*fade*cos(phase-.4),
-                 -.15+.017*weight+(low?-.093:wide?.334:.147)*wind+.252*bind*ready-.061*dip+.085*shock+.028*fade*sin(2*phase-.51)];
+       relative=[-.124+guard*.51-.112*wind-.093*check+.011*runSwing*sin(phase),
+                 .207+.012*breath-.291*wind-.078*check+.041*runSwing*cos(phase-.4),
+                 -.15+.017*weight+(low?-.093:wide?.334:.147)*wind+.252*bind*ready-.061*dip+.085*shock+.028*runSwing*sin(2*phase-.51)];
        const target=bind?[.045,.326,.168]:low?[.109,.333,-.084]:wide?[-.147,.276,.106]:[.18,.304,.073];
        if(throwing){
          // Cock the wrist outside the cheek. The plant leads the shoulder,
@@ -220,7 +254,7 @@ export function evalinRig(bones){
        relative=add(relative,[-.14,-.125,.105],shock);
        relative=add(relative,[-.116,-.024,-.186],through);
     }else{
-       relative=[.105+.071*weight+.043*wind+.106*push,.22+.041*breath+.073*wind-.395*push-.09*through-.178*fade*cos(phase-.49),-.174+.151*wind+.086*load-.061*push+.197*check+.031*fade*sin(phase)];
+       relative=[.105+.071*weight+.043*wind+.106*push,.22+.041*breath+.073*wind-.395*push-.09*through-.178*runSwing*cos(phase-.49),-.174+.151*wind+.086*load-.061*push+.197*check+.031*runSwing*sin(phase)];
     }
     if(!i){
        relative=add(relative,[.126,-.09,.176],slip);
@@ -232,9 +266,9 @@ export function evalinRig(bones){
     // free hand, without swinging the spear like an ordinary walking arm.
     if(gait)relative=mix(relative,i&&move.armed?
       [-.095,.272+.021*cos(phase),-.037+.009*sin(2*phase)]:
-      [s*.065,.246-s*.042*cos(phase),-.056+.012*sin(phase)],fade);
+      [s*.065,.246-s*.042*cos(phase),-.056+.012*sin(phase)],carry);
     // Let an empty hand settle after the last javelin leaves the grip.
-    const empty=detail*!move.armed*(throwing?ease((u-.35)/.78):1)*(1-ready*.35)*(1-aw)*(1-fade);
+    const empty=detail*!move.armed*(throwing?ease((u-.35)/.78):1)*(1-ready*.35)*(1-aw)*(1-carry);
     if(i&&empty)relative=mix(relative,[-.108,.133+.014*breath,-.291+.018*weight],empty);
     let palm=[.003*s,.009,-.039],target=add(sh,relative),alignment;
     const hand=spin?.hands[i];
@@ -262,7 +296,13 @@ export function evalinRig(bones){
     if(hand)palms.push({grip,close,at:hand.at});
     if(i){
       let D=unit([-.172+.049*weight,.473+.052*sin(t*2.43),.862+.067*breath]);
-      D=unit(mix(D,gait?[.045,.984,.171+.01*cos(phase)]:[.061,.912,.433],fade));
+      const forward=gait?[.045,.984,.171+.01*cos(phase)]:[.061,.912,.433];
+      if(gait?.carry>0&&carry<1){
+        // Interpolate the angle so the tip does not accelerate midway
+        // through a long arc. Normalization cancels the shared sine divisor.
+        const to=unit(forward),angle=Math.acos(max(-1,min(1,dot(D,to))));
+        if(angle>1e-6)D=unit(add(mul(D,sin((1-carry)*angle)),to,sin(carry*angle)));
+      }else D=unit(mix(D,forward,carry));
       const side=low?[-.72,.462,-.338]:bind?[-.409,.69,.693]:wide?[-.013,.716,.724]:[-.313,.884,.365];
       D=unit(mix(D,side,wind));
       let goal=bind?[.191,1.01,1.348]:low?[.174,1.659,.456]:wide?[-.174,1.699,1.069]:[.341,1.681,1.099];

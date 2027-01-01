@@ -94,20 +94,20 @@ function robe(m,left,right,sway,drop){
 
 export function lyraWalk(m,gait,mirror){
   if(mirror)gait={...gait,phase:gait.phase+.5};
-  const {phase,weight:w,look=0}=gait,t=phase*2*Math.PI;
+  const {phase,weight:w,look=0,carry=w}=gait,t=phase*2*Math.PI;
   const sway=w*.024*Math.sin(t),drop=-w*(.056+.009*Math.cos(2*t));
   const left=leg(m,true,gait,sway,drop),right=leg(m,false,gait,sway,drop);
   robe(m,left,right,sway,drop);
 
   // Raise the casting palm, supporting the staff with the opposite arm.
-  const guard=-w*(.95+.11*Math.cos(t)),staff=-w*(.065-.055*Math.cos(t));
+  const guard=-carry*(.95+.11*Math.cos(t)),staff=-carry*(.065-.055*Math.cos(t));
   // Joint 36 is a vertex of the right skirt, adjacent to joints 73/88.
   hinge(m,33,35,.01,1.05,guard);
   hinge(m,37,51,.01,1.05,guard);
   hinge(m,142,157,.01,1.05,guard);
-  hinge(m,32,35,0,1.35,-.22*w);
-  hinge(m,37,51,0,1.35,-.22*w);
-  hinge(m,142,157,0,1.35,-.22*w);
+  hinge(m,32,35,0,1.35,-.22*carry);
+  hinge(m,37,51,0,1.35,-.22*carry);
+  hinge(m,142,157,0,1.35,-.22*carry);
   hinge(m,53,71,.03,1.09,staff);
   hinge(m,123,138,.03,1.09,staff);
   hinge(m,159,159,.03,1.09,staff);
