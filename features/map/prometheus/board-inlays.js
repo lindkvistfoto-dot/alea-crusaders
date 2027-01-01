@@ -5,6 +5,7 @@ import {sigilCanvas,sigilImage,sigilFrame} from '../casting-sigil.js';
 import {coinPose,END} from './coin.js';
 import {secondCoin} from './second-coin.js';
 import {terrainInlay} from './terrain-inlay.js';
+import {figureToken} from './figure-picking.js';
 
 const palette={
   emerald:['#035641','#25eb9a','#caffdf'],
@@ -17,7 +18,7 @@ export function glint(t){
   const u=(t%7800)*6/7800,i=Math.floor(u),a=point(i),b=point(i+1);
   return a.map((v,j)=>v+(b[j]-v)*(u-i));
 }
-function stamp(name){
+function stamp(name,focused){
   if(name==='wheel'||name==='web')return sigilCanvas(name);
   const c=document.createElement('canvas');
   c.width=c.height=384;
@@ -44,7 +45,9 @@ function stamp(name){
   stroke(hex(165),gem,4);
   g.shadowBlur=0;
   stroke(hex(165),edge,1.35);
-  stroke(hex(156),gem,name==='turn'?2:1.2);
+  // Keep the team colour on the outer edge. Bake selection into the same
+  // terrain ribbon so a sword or a boot can occlude it like the turn ring.
+  stroke(hex(156),focused?'#ffd477':gem,focused?5:name==='turn'?2:1.2);
   for(let i=0;i<6;i++){
     const d=name==='turn'?14:9;
     stroke([[-23,-151],[0,-164],[23,-151]],edge,2);
@@ -60,10 +63,16 @@ function stamp(name){
 // Cache the occupied-cell offsets on the SVG marker, never on a combatant.
 // A new SVG (or direct turn marker) gets a fresh footprint.
 const offsets=new WeakMap();
-export function footprint(marker,x,y){
+// Focus polygons are created with the token and replaced with its SVG.
+const focusCells=new WeakMap();
+function focusPolygons(token){
+  if(!focusCells.has(token))focusCells.set(token,token.querySelectorAll(':scope > [data-figure-hex]'));
+  return focusCells.get(token);
+}
+export function footprint(marker,x,y,polygons){
   if(offsets.has(marker))return offsets.get(marker);
   const points=[];
-  for(const polygon of marker.querySelectorAll('polygon')){
+  for(const polygon of polygons??marker.querySelectorAll('polygon')){
     const list=polygon.points;
     if(list?.numberOfItems!==6)continue;
     let a=0,b=0;
@@ -76,13 +85,14 @@ export function footprint(marker,x,y){
 export function boardInlays(view){
   const skins=new Map(),coins=[];
   let map,fallen=[],geometry;
-  function materialFor(name){
-    let skin=skins.get(name);
+  function materialFor(name,focused=false){
+    const key=focused?name+'-focus':name;
+    let skin=skins.get(key);
     if(!skin){
-      const source=tileSource(stamp(name),'Inlay '+name,true);
+      const source=tileSource(stamp(name,focused),'Inlay '+key,true);
       const texture=new Texture({source});
       const material=new FlatMaterial({baseColorTexture:texture,alphaMode:'blend',doubleSided:true});
-      skin={texture,material,nodes:[],ribbons:[],count:0};skins.set(name,skin);
+      skin={texture,material,nodes:[],ribbons:[],count:0};skins.set(key,skin);
     }
     return skin;
   }
@@ -99,8 +109,8 @@ export function boardInlays(view){
     if(renderer?.gpu?.device)renderer.texture.initSource(skin.texture.source);
     return true;
   }
-  function place(name,x,y,z,r,angle=0){
-    const skin=materialFor(name);
+  function place(name,x,y,z,r,angle=0,focused=false){
+    const skin=materialFor(name,focused);
     geometry??=new Geometry3D({positions:new Float32Array([-1,0,-1,1,0,-1,1,0,1,-1,0,1]),
       uvs:new Float32Array([0,0,1,0,1,1,0,1]),indices:new Uint16Array([0,2,1,0,3,2])});
     const i=skin.count++;
@@ -128,18 +138,24 @@ export function boardInlays(view){
         const visual=p.visual,token=visual?.closest?.('.combat-token-group');
         if(!token||!p.shown||!visible(p)||p.kind==='down'&&p.target)continue;
         const marker=token.querySelector('[data-living-marker="turn"]')||token.querySelector('[data-living-marker]');
-        const tone=marker?.dataset.livingMarker;
+        // The SVG focus polygon is a fallback, not a second highlight on
+        // top of the model. It also supplies the footprint with teams off.
+        const focus=board.focus&&board.focus===p.id&&figureToken(p,svg)===token?focusPolygons(token):null;
+        const tone=marker?.dataset.livingMarker??(focus?.length?'turn':null);
         if(Object.hasOwn(palette,tone)){
-          const cells=footprint(marker,+visual.dataset.x,+visual.dataset.y);
+          const cells=footprint(marker??token,+visual.dataset.x,+visual.dataset.y,marker?null:focus);
           for(const [dx,dy] of cells){
             const x=(p.x+dx-cx)/r,z=(p.y+dy-cy)/r;
-            const ribbon=place(tone,x,0,z,1.1);
+            const ribbon=place(tone,x,0,z,1.1,0,tone!=='turn'&&!!focus?.length);
             ribbon.fit(surface,(p.x+dx)/r,(p.y+dy)/r);
-            if(tone==='turn'&&!marker.hasAttribute('data-still')&&!marker.hasAttribute('data-no-glow')){
+            if(marker&&tone==='turn'&&!marker.hasAttribute('data-still')&&!marker.hasAttribute('data-no-glow')){
               const [u,v]=glint(now);place('spark',x+.945*u,ribbon.sparkle(now)+.005,z+.945*v,.135);
             }
           }
-          if(cells.length)board.markers.add(marker);
+          if(cells.length){
+            if(marker)board.markers.add(marker);
+            if(focus)for(const polygon of focus)board.markers.add(polygon);
+          }
         }
         const rune=visual.dataset.preparing==='1'&&visual.querySelector('[data-casting-rune]');
         if(rune){

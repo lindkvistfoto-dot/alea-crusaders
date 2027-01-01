@@ -581,7 +581,8 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
       const shot=s.opening?.frame(frame,items,now,s.cameraVisible,!!cue||s.planning,loaded);
       const rect=tactical.frame(shot??frame,items,cue,now,s.cameraVisible);
       rect.room=room;
-      if(rect.cam&&s.cameraVisible)rect.board={svg:map,now,image:s.defeatedImage,visible:s.cameraVisible,markers:new Set()};
+      if(rect.cam&&s.cameraVisible)rect.board={svg:map,now,image:s.defeatedImage,visible:s.cameraVisible,
+        focus:s.figureInput&&!s.planning?s.focus:null,markers:new Set()};
       rect.scenery=s.scenery;
       rect.projectGround=s.root?.prometheusGround;
       rect.film=profile.shadows==='ultra'&&!rect.projectGround;
