@@ -1,0 +1,80 @@
+name: ALEA BACKUP
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/alea-backup.yml', 'scripts/alea_backup/config.json']
+  schedule:
+    - cron: '0 4 * * *'
+      timezone: Europe/Stockholm
+    - cron: '17 6,12,19 * * *'
+      timezone: Europe/Stockholm
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Kontroll, extra säkerhetskopia eller prov av fellarm
+        type: choice
+        options: [check, extra, test-alert]
+        default: check
+
+permissions:
+  contents: read
+
+concurrency:
+  group: alea-live-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    if: github.repository == 'lindkvistfoto-dot/alea-crusaders' && github.ref == 'refs/heads/main' && (github.event_name != 'workflow_dispatch' || github.actor == 'lindkvistfoto-dot')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+          filter: blob:none
+          sparse-checkout: |
+            scripts
+            supabase/functions
+            docs/backup
+      - name: Select operation
+        id: plan
+        env:
+          HAS_PASSWORD: ${{ secrets.ALEA_BACKUP_PASSPHRASE != '' }}
+          PUBLIC_RECIPIENT: ${{ vars.ALEA_BACKUP_RECIPIENT }}
+          REQUEST: ${{ inputs.operation || github.event_name }}
+        run: python3 scripts/alea_backup/backup.py plan
+      - name: Install pinned age library and PostgreSQL 17 client
+        if: steps.plan.outputs.mode != 'off'
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 https://github.com/FiloSottile/age/releases/download/v1.4.0/age-v1.4.0-linux-amd64.tar.gz -o "$RUNNER_TEMP/age.tgz"
+          echo "63d2f666efd5456eff86c956449ecb322f2b6eb6c5a5af4714ebb318650867cd  $RUNNER_TEMP/age.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/age.tgz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/age" >> "$GITHUB_PATH"
+          python3 -m venv "$RUNNER_TEMP/backup-env"
+          "$RUNNER_TEMP/backup-env/bin/pip" install --only-binary=:all: --require-hashes --no-deps -r scripts/alea_backup/requirements.txt
+          echo "$RUNNER_TEMP/backup-env/bin" >> "$GITHUB_PATH"
+          if ! test -x /usr/lib/postgresql/17/bin/pg_dump; then
+            sudo apt-get update -qq
+            sudo apt-get install -y postgresql-client-17
+          fi
+          echo /usr/lib/postgresql/17/bin >> "$GITHUB_PATH"
+      - name: Test encryption, retention and offline recovery with synthetic data
+        if: steps.plan.outputs.mode != 'off'
+        run: python3 scripts/alea_backup/test_backup.py
+      - name: Verify access or save encrypted recovery point
+        if: steps.plan.outputs.mode != 'off'
+        env:
+          PASSPHRASE: ${{ secrets.ALEA_BACKUP_PASSPHRASE }}
+          PUBLIC_RECIPIENT: ${{ vars.ALEA_BACKUP_RECIPIENT }}
+          DATABASE_URL: ${{ secrets.ALEA_PRODUCTION_DATABASE_URL }}
+          STORAGE_KEY: ${{ secrets.HERMES_SUPABASE_SERVICE_ROLE_KEY }}
+          CLIENT_ID: ${{ secrets.HERMES_OAUTH_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.HERMES_OAUTH_CLIENT_SECRET }}
+          REFRESH_TOKEN: ${{ secrets.HERMES_OAUTH_REFRESH_TOKEN }}
+          FOLDER_ID: ${{ vars.ALEA_BACKUP_FOLDER_ID }}
+        run: python3 scripts/alea_backup/backup.py "${{ steps.plan.outputs.mode }}"
+      - name: Verified recovery point
+        if: success() && (steps.plan.outputs.mode == 'night' || steps.plan.outputs.mode == 'extra')
+        run: echo 'Recovery point confirmed in Drive.'

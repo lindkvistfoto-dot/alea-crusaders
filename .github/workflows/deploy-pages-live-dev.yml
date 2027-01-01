@@ -6,6 +6,10 @@ on:
       - main
     # GitHub Pages deploys only the main/LIVE artifact; DEV is built by the Cloudflare development branch.
     paths-ignore:
+      # Infrastructure-only backups must never redeploy the game.
+      - '.github/workflows/alea-backup.yml'
+      - 'scripts/alea_backup/**'
+      - 'docs/backup/**'
       - 'hermes/core/queue/dev/**'
       - '.github/workflows/deploy-pages-live-dev.yml'
       - '.github/workflows/hermes-alea.yml'
