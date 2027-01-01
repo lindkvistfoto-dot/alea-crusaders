@@ -1,8 +1,9 @@
-import {Application,RendererType} from 'pixi.js';
+import {Application,Container,RendererType} from 'pixi.js';
 import {View3D} from '@pixi/3d';
+import {CameraPrint,profiles,selectProfile,sizePicture,columnsFor} from './profiles.js';
 import {sunlight} from './light.js';
 import {broadcast} from './broadcast.js';
-import {meter} from './performance.js';
+import {meter,profileTrial} from './performance.js';
 import {buildField} from './field.js';
 import {addPark} from './park.js';
 import {play,clock,events,createPlay,situation} from './game.js';
@@ -12,6 +13,19 @@ import {createEcho,caption} from './echo.js';
 const $=id=>document.getElementById(id);
 let canvas=$('field');
 const echo=createEcho();
+const query=new URLSearchParams(location.search);
+let profile=selectProfile(query.get('profile')),grade,scoreLayer;
+function profileView(name) {
+  profile=selectProfile(name);
+  document.querySelector('main').dataset.profile=profile;
+  for(const btn of $('profiles').children) pressed(btn,btn.dataset.profile===profile);
+  scoreLayer.visible=profile!=='compare';
+  canvas.dataset.profile=profile;
+  // A new sample must never mix costs from two profiles.
+  if(!playing) stats.reset();
+  last=null;
+  resize();
+}
 const icons={
   play:'<path fill="currentColor" stroke="none" d="M6 3.8 20 12 6 20.2Z"/>',
   pause:'<path stroke-width="4" d="M8 5v14M16 5v14"/>',
@@ -143,6 +157,10 @@ function controls(){
     $('cameras').append(btn);
   }
   cameraView('auto');
+  for(const b of $('profiles').children){
+    b.onclick=()=>{setPanel('');profileView(b.dataset.profile)};
+  }
+  profileView(profile);
   for(const b of document.querySelectorAll('nav button')) b.onclick=()=>setPanel(panel===b.dataset.panel?'':b.dataset.panel);
   $('close').onclick=()=>setPanel('');
   for(const [at] of events.slice(2)){
@@ -172,11 +190,11 @@ const match={
   home:runs(play.home),away:runs(play.away),inning:play.inning,
   pitcher:play.pitcher.name,batter:play.batter.name,
 };
-let previousLabel,previousCue,lastCamera;
+let previousLabel,previousCue,lastCamera,finishTrial;
 function graphics() {
   const {outs,occupied,count}=situation(t);
   const label=t>=clock.first?'DUBBELSPEL  ·  6–4–3':t>=clock.second?'BRÄND PÅ TVÅAN':t>=clock.hit?'BOLLEN I SPEL':'';
-  updateBroadcast({
+  if(scoreLayer.visible) updateBroadcast({
     ...match,outs,occupied,count,label,width:view.width,height:view.height,
     resolution:app.renderer.resolution,fullscreen:Boolean(document.fullscreenElement),
   });
@@ -213,11 +231,13 @@ function render(){
   // A small screen-space floor keeps the ball legible in the high camera.
   const metres=game.ball.position.distanceTo(camera.position)*Math.tan(camera.fov*Math.PI/360);
   game.ball.scale.set(Math.max(1,metres*4/(view.height*.037)));
+  grade.frame(view,profile,lastCamera,t,speed,game.ball,angle==='auto');
   graphics();
   app.render();
 }
 function draw(now){
   frame=0;
+  let ended=false;
   if(playing){
     if(last!==null){
       const dt=now-last;
@@ -225,22 +245,24 @@ function draw(now){
       stats.sample(dt,now,t>=clock.end,lastCamera);
     }
     last=now;
-    if(t>=clock.end) setPlaying(false);
+    if(t>=clock.end){ended=true;setPlaying(false)}
   }
   render();
   overlay();
   echo.update(t,playing,speed);
   $('boot').hidden=true;
+  if(ended) finishTrial?.();
   if(playing) invalidate();
 }
 function resize(){
   const w=canvas.clientWidth,h=canvas.clientHeight;
   if(w<1||h<1)return;
   const ratio=Math.min(devicePixelRatio||1,2);
+  const before=canvas.width+'x'+canvas.height;
   app.renderer.resize(w,h,ratio);
-  view.setSize(w,h);
-  if(playing) stats.reset();
-  else stats?.show();
+  sizePicture(view,w,h,profile);
+  if(playing || before!==canvas.width+'x'+canvas.height) stats.reset();
+  else stats.show();
   invalidate();
 }
 async function start(backend) {
@@ -257,7 +279,8 @@ async function start(backend) {
   if(!gpu && !renderer.gl.getParameter(renderer.gl.VERSION).includes('WebGL 2')){
     throw new Error('WebGL 2 required');
   }
-  view=new View3D({width:16,height:9,shadowQuality:'high',toneMapping:'none',cull:'cpu'});
+  grade=new CameraPrint();
+  view=new View3D({passes:[grade],width:16,height:9,shadowQuality:'high',toneMapping:'none',cull:'cpu'});
   app.stage.addChild(view);
   sky=sunlight(view);
   field=buildField(view.root,clock.hit);
@@ -268,15 +291,17 @@ async function start(backend) {
   // delivery, while the canvas is only 16 × 9. Don't advance the replay clock.
   game.update(clock.pitch+.25);
   positionCamera('home',0);
+  grade.frame(view,'broadcast','home',0,1,game.ball,false);
   sky.position.copyFrom(view.camera.position);
   app.render();
-  updateBroadcast=broadcast(app.stage);
-  resize();
+  scoreLayer=new Container({eventMode:'none'});
+  app.stage.addChild(scoreLayer);
+  updateBroadcast=broadcast(scoreLayer);
   canvas.dataset.backend=backend;
   stats=meter(canvas,$('fps'),$('stats'),gpu?'WebGPU':'WebGL 2',new Map(cameras));
-  new ResizeObserver(([entry])=>{
-    if(entry.contentRect.width!==view.width || entry.contentRect.height!==view.height) resize();
-  }).observe($('stage'));
+  new ResizeObserver(()=>{
+    if(canvas.clientWidth!==Math.round(view.width*columnsFor(profile)) || canvas.clientHeight!==view.height) resize();
+  }).observe($('picture'));
   if(gpu){
     renderer.gpu.device.lost.then(()=>{
       unavailable=true;
@@ -285,7 +310,7 @@ async function start(backend) {
       $('boot').hidden=false;
       $('boot').textContent='Grafikanslutningen bröts. ';
       const retry=document.createElement('a');
-      retry.href='?renderer=webgl';
+      retry.href='?renderer=webgl&profile='+profile;
       retry.textContent='Starta om med WebGL 2';
       $('boot').append(retry);
     });
@@ -300,9 +325,16 @@ async function start(backend) {
   });
   canvas.addEventListener('webglcontextrestored',()=>{unavailable=false;resize()});
   controls();
+  if(query.get('test')==='profiles' && !document.hidden){
+    finishTrial=profileTrial({
+      names:profiles,canvas,backend:gpu?'WebGPU':'WebGL 2',
+      play(name){profileView(name);t=0;setPlaying(true)},
+      read:stats.read,
+    });
+  }
 }
 async function boot(){
-  const preferred=new URLSearchParams(location.search).get('renderer');
+  const preferred=query.get('renderer');
   if(preferred!=='webgl' && navigator.gpu){
     try {await start('webgpu');return}
     catch (error){

@@ -22,18 +22,34 @@
       <path fill="currentColor" d="M0 4 14 9l2-5 2 5h3l2-5 2 5L38 4l-3 8-2 9c-5-4-8-1-9 2l-5 6-5-6c-3-4-5-5-10-2l-1-9Z"/>
     </symbol>
   </svg>
-  <main>
+  <main data-profile="broadcast">
     <header>
       <h1><svg><use href="#brand"/></svg>Diamond<span>View</span></h1>
+      <div class="status"><i></i> SIMULERING</div>
       <nav aria-label="Matchvyer">
         <button data-panel="" aria-pressed="true">Sändning</button>
-        <button data-panel="events">Matchlogg</button>
-        <button data-panel="box">Box score</button>
+        <button data-panel="events" aria-pressed="false">Matchlogg</button>
+        <button data-panel="box" aria-pressed="false">Box score</button>
       </nav>
-      <div class="status"><i></i> SIMULERING</div>
+      <div id="profiles" role="group" aria-label="Kameraprofil">
+        <button data-profile="broadcast" aria-pressed="true" title="Broadcast · Matchbild">Broadcast</button>
+        <button data-profile="cinematic" aria-pressed="false" title="Cinematic · Filmisk bild">Cinematic</button>
+        <button data-profile="replay" aria-pressed="false" title="Replay · Reprisbild">Replay</button>
+        <button data-profile="compare" aria-pressed="false" title="Jämför samma spel med alla tre profilerna">
+          <svg aria-hidden="true" viewBox="0 0 20 16" fill="none" stroke="currentColor" stroke-width="1.5">
+            <rect x="1" y="1" width="18" height="14" rx="2"/><path d="M7 1v14m6-14v14"/>
+          </svg>Jämför
+        </button>
+      </div>
     </header>
     <section id="stage" aria-label="Virtuell basebollmatch">
-      <canvas id="field" aria-label="3D-plan i Karlskoga"></canvas>
+      <div id="picture">
+        <canvas id="field" aria-label="3D-plan i Karlskoga"></canvas>
+        <div id="profile-labels">
+          <span>Broadcast</span><span>Cinematic</span><span>Replay</span>
+        </div>
+        <div id="rotate-hint">Vrid mobilen för en större jämförelse</div>
+      </div>
       <div id="score" role="status" class="sr-only"></div>
       <output id="stats" hidden></output>
       <div id="hint" role="status" hidden></div>

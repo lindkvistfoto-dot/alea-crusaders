@@ -28,6 +28,7 @@ export function meter(canvas,button,output,backend,cameras) {
       breakdown.push(cameras.get(key)+'   '+values.fps.toFixed(1)+' fps');
     }
     output.textContent=[
+      canvas.dataset?.profile?.toUpperCase(),
       backend+'  ·  '+canvas.width+' × '+canvas.height,
       report ? fps+'  ·  P95 '+report.p95.toFixed(1)+' ms' : 'Spela för att mäta bildflödet',
       report ? 'Över 25 ms  '+report.long+' / '+report.frames : '',
@@ -50,6 +51,50 @@ export function meter(canvas,button,output,backend,cameras) {
       }
       if(final || now-refreshed>=500){show();refreshed=now}
     },
+    read:()=>frameReport(intervals),
     show,
+  };
+}
+
+// Optional ?test=profiles. Keep progress out of the picture and avoid
+// measuring camera or profile changes as part of the next 15-second run.
+export function profileTrial({names,canvas,backend,play,read}) {
+  const panel=document.createElement('output');
+  panel.id='trial';
+  panel.setAttribute('role','status');
+  canvas.closest('#stage').append(panel);
+  const completed=[];
+  const listeners=new AbortController();
+  const options={signal:listeners.signal,capture:true};
+  let index=0;
+  function show(){
+    const next=names[index];
+    panel.textContent=[
+      'Kameraprov  ·  '+backend+'  ·  '+(next?(index+1)+'/'+names.length:'Klart'),
+      ...completed,
+      next?nameOf(next)+'  ·  mäter …':'',
+      next?'Tryck för att avbryta provet':'Tryck för att stänga',
+    ].filter(Boolean).join('\n');
+  }
+  function nameOf(key){
+    return key==='compare'?'Jämför':key[0].toUpperCase()+key.slice(1);
+  }
+  function close(){
+    listeners.abort();
+    panel.remove();
+  }
+  for(const key of ['pointerdown','keydown','resize','visibilitychange']){
+    window.addEventListener(key,close,options);
+  }
+  canvas.addEventListener('webglcontextlost',close,options);
+  const run=()=>{play(names[index]);show()};
+  run();
+  return ()=>{
+    if(listeners.signal.aborted || index>=names.length) return;
+    const result=read();
+    const values=result?result.fps.toFixed(1)+' fps · P95 '+result.p95.toFixed(1)+' ms':'För få bilder';
+    completed.push(nameOf(names[index])+' · '+canvas.width+'×'+canvas.height+' · '+values);
+    if(++index<names.length) run();
+    else show();
   };
 }
