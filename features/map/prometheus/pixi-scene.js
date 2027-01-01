@@ -2,7 +2,7 @@ import {react,aim,age} from './strike-reaction.js';
 import {fireForecast} from './summon-warmup.js';
 import {tracedRender} from './render-trace.js';
 import {shareModules,warmPasses} from './lens-warmup.js';
-import {boardDetail,lensDetail} from './actor-overview.js';
+import {boardDetail,filmBoard,lensDetail} from './actor-overview.js';
 import {cinematicFocus} from './cinematic-focus.js';
 // Loaded on demand by the DEV board. No game state, selectors or network
 // requests for campaign data belong in the renderer.
@@ -57,8 +57,9 @@ function softwareDevice(renderer){
 
 // Do not build an actor per frame. Guards share immutable geometry, while
 // their skeletons and the presence/absence of a shield are per combatant.
-export function sceneModels(view,signal,profile,renderer,sharedModel){
+export function sceneModels(view,signal,profile,renderer,sharedModel,getTextureMark){
   let closed=false,revision=0;
+  const warmAssets=maxUpload(renderer,signal,()=>!closed,{lens:profile.camera2,getTextureMark});
   const guardLifetime=(renderer?.gpu?.device||renderer?.gl)&&!profile.reference159&&!profile.reference158
     ?new AbortController():null;
   const guards=new Map(),readyGuards=new Map(),heroes=new Map();
@@ -103,6 +104,9 @@ export function sceneModels(view,signal,profile,renderer,sharedModel){
       if(closed||signal.aborted||slot.disposed){actor.destroy();return;}
       if(key==='lyra'||key==='fire')fireReady=false;
       slot.actor=actor;
+      // Realism also uses dynamic geometry and material maps. Spare and
+      // initial slots share this path, without gating a cut or first pose.
+      void warmAssets?.(actor.node);
       slot.detail=(profile.camera2?lensDetail:boardDetail)(actor.node,model,profile,signal);
       if(slot.mapScale>0&&slot.detail){
         const k=slot.mapScale;
@@ -315,7 +319,7 @@ export function sceneModels(view,signal,profile,renderer,sharedModel){
       entry.slot.detail?.update(rect,node.position,p);
       if(!profile.camera2){
         setOffscreen(entry.slot,node.visible&&outsideBoard(p,rect,node.position));
-        if(profile.board151||profile.shadows==='high')setShadowVisibility(entry.slot,p,rect,node.position);
+        if(profile.board151||profile.shadows==='high'||filmBoard(profile))setShadowVisibility(entry.slot,p,rect,node.position);
       }
       p.shown=node.visible;
       p.contact=hitContact(p,actor);
@@ -382,11 +386,11 @@ export function battleProfile(profile){
     ...(tier?{lyraTier:tier}:{})};
 }
 
-export function battleModels(view,signal,profile,renderer,sharedModel){
-  return sceneModels(view,signal,battleProfile(profile),renderer,sharedModel);
+export function battleModels(view,signal,profile,renderer,sharedModel,getTextureMark){
+  return sceneModels(view,signal,battleProfile(profile),renderer,sharedModel,getTextureMark);
 }
 
-export async function createScene({profile,signal,backend,lost,waitForAll=false,sharedModel,pairGPU=false,borrowedGPU,moduleOwner,diagnostic,trial}){
+export async function createScene({profile,signal,backend,lost,waitForAll=false,sharedModel,pairGPU=false,borrowedGPU,moduleOwner,diagnostic,trial,getTextureMark}){
   const app=new Application();
   // An exploration renderer can live in the parent window. Construct both
   // MAX views there so Pixi recognises the typed arrays from the same realm.
@@ -449,6 +453,16 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false,
     if(diagnostic==='noEffects')app.stage.addChild(view);
     const paintEffects=diagnostic==='noEffects'?()=>{}:stageEffects(app.stage,view,profile,renderer);
     const backdrop=profile.camera2&&secondStage(app.stage);
+    function warmBackdrop(theme){
+      if(!backdrop||closed||signal.aborted||globalThis.document?.hidden)return;
+      const upload=maxUpload(renderer,signal,()=>!closed,{lens:true,getTextureMark});
+      if(!upload)return;
+      // Start the existing skyline worker during detached camera startup.
+      // Only the authorised theme is needed. The worker's final images
+      // replace the same sources through Pixi's normal update/resize path.
+      backdrop.prepare({backdrop:{theme}});
+      void upload(app.stage);
+    }
     if(profile.camera2)seal=secondCoin(view);
     else if(diagnostic!=='noInlays')inlays=boardInlays(view);
     const software=softwareDevice(renderer);
@@ -458,7 +472,7 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false,
     timer=gpuTimer(renderer);
     const light=film(view,profile,diagnostic);
     const focus=profile.camera2?cinematicFocus():null;
-    cast=battleModels(view,signal,profile,renderer,sharedModel);
+    cast=battleModels(view,signal,profile,renderer,sharedModel,getTextureMark);
     village=villageLoader(profile,sharedModel?.lyraCommon??sharedModel??{},signal,
       maxUpload(renderer,signal,()=>!closed));
     canvas.style.cssText='display:block;width:100%;height:100%;pointer-events:none';
@@ -535,7 +549,7 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false,
       pending158:cast.update.pending158,warmFire:(mark,immediate)=>cast.warmFire(mark,immediate,tiles),prepareNext:cast.prepareNext,sharedModules,
       moduleCount:()=>Object.keys(renderer.pipeline?._moduleCache??{}).length,
       warmAstrid:profile.camera2&&profile.astridMax?cast.warmAstrid:undefined,
-      villageReady:village.ready,warmModel:cast.warm,prime:cast.prime,
+      villageReady:village.ready,warmModel:cast.warm,warmBackdrop,prime:cast.prime,
       empty:()=>{village.reset();guard?.reset();gate.detach();cast.update([]);structure?.update({});},destroy,name:device?'WebGPU':'WebGL2'};
   }catch(error){destroy();throw error;}
 }

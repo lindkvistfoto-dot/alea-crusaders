@@ -1,4 +1,5 @@
 import {frameGaps,missedFrames,stageNames} from './frame-gaps.js';
+import {textureTrace} from './texture-trace.js';
 
 // One local, opt-in measurement. No actor, row, session or campaign data.
 const LIMIT=300,SCENE_LIMIT=7200,WARMUP=2000;
@@ -237,8 +238,9 @@ export function frameMeter(rehearsal){
       if(missing&(1<<i))row.loss++;
     }
   }
-  let parries;
+  let parries,textures;
   function reset(){
+    textures=textureTrace(performance.now());
     parries=[];joint={count:0,long:0,cost:series(SCENE_LIMIT)};
     counts=presentationCounts();
     log?.stop();log=presentationLog();
@@ -261,6 +263,8 @@ export function frameMeter(rehearsal){
       scene:log.read(),events:{...events},gaps:log.gaps.read(),sceneLimit:SCENE_LIMIT,warmupMs:WARMUP};
     if(joint.count)out.pairs={submitted:joint.count,long:joint.long,cost:joint.cost.read()};
     out.combat=counts.snapshot();
+    const slow=textures.read();
+    if(slow.length)out.textures=slow;
     out.parries=parries.map(row=>({...row,faces:row.faces.slice()}));
     if(coverage.samples)out.coverage={...coverage,rows:coverage.rows.map(row=>({...row}))};
     for(const key in stats)out[key]=stats[key].read();
@@ -296,6 +300,7 @@ export function frameMeter(rehearsal){
     if(key)stage(key,start,now);
     return now;
   }
+  mark.texture=(...args)=>{if(active)textures.record(...args);};
   return {
     rehearsal,
     start(){reset();active=true;generation++;},
@@ -314,6 +319,7 @@ export function frameMeter(rehearsal){
     roll(phase,node){if(active)counts.roll(phase,node);},
     drawn(view,cue,items,wound,recovered){if(active)counts.draw(view,cue,items,wound,recovered);},
     get token(){return active?generation:0;},
+    get activeTextureMark(){return active?mark:undefined;},
     interrupt(reason){rehearsal?.interrupt();previous=raf=undefined;aux.separate();log.interrupt(reason);if(active){slots.clear();generation++;}},
     tick(id,now){
       if(!active)return;
@@ -360,6 +366,7 @@ export function frameMeter(rehearsal){
       row.count++;row.ok+=Number(!!success);row.faces[roll-1]++;
     },
     stage,
+    recovered(){if(active)queue.recovered=(queue.recovered||0)+1;},
     sceneQueue(ms,approximate=false){
       if(!active||!Number.isFinite(ms)||ms<0)return;
       queue.count++;queue.total+=ms;queue.max=Math.max(queue.max,ms);

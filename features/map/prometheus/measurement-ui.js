@@ -233,6 +233,7 @@ export function showReport(panel,report,stats){
   }
   if(events?.queue||report.camera2)panel.append(note('Kamera 1 · kartkön upptagen vid '+(events?.queue||0)+' ritförsök.'));
   const queue=report.queue;
+  if(queue?.recovered)panel.append(note('Kartan hann lämna in '+queue.recovered+' försenade bilder före nästa bildpuls.'))
   if(queue?.count)panel.append(note('Observerad kötid för kartan · '+queue.count+' avslutade väntetider · totalt '+
     number(queue.total)+' ms · som längst '+number(queue.max)+' ms.'+
     (queue.approximate?' '+queue.approximate+' uppskattades vid nästa kontroll.':'')+
@@ -316,6 +317,14 @@ export function showReport(panel,report,stats){
   const rowsFor=dice=>Object.entries(report.stages||{}).filter(([key])=>!visuals.includes(key)&&key.startsWith('dice')===dice)
     .map(([key,v])=>[stageNames[key],v]);
   const stages=rowsFor(false),rolls=rowsFor(true);
+  if(report.textures?.length){
+    const box=section(panel,'Långsammaste texturstarterna i WebGPU');
+    for(const t of report.textures)box.append(note((t.lens?'Kamera 2':'Karta')+' · T'+t.id+
+      ' · '+t.kind+' · '+t.width+'×'+t.height+' · '+t.format+
+      (t.samples>1?' · MSAA ×'+t.samples:'')+(t.mips>1?' · '+t.mips+' mipnivåer':'')+
+      (t.warm?' · förberedelse':' · ritning')+' · efter '+number(t.at/1000,3)+' s · '+number(t.ms,2)+' ms'));
+    box.append(note('Upp till åtta starter från 1 ms. Tiden räknas från mätstart. Samma T-nummer avser samma källa under mätningen. Tiden på huvudtråden kan inkludera väntan på drivrutinen.'));
+  }
   if(rolls.length){
     const detail=el('details');
     detail.append(el('summary','Tärningar · lokal tid','cursor:pointer;'+gold),table(rolls),

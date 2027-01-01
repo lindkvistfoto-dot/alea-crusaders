@@ -134,12 +134,13 @@ export function secondCamera(create=open,meter){
       if(backend==='webgpu'){stop();start('webgl');}
       else fail(performance.now());
     }
-    create({profile,backend,signal:op.signal,waitForAll:true,lost}).then(value=>{
+    create({profile,backend,signal:op.signal,waitForAll:true,lost,getTextureMark:()=>meter?.activeTextureMark}).then(value=>{
       if(pending!==op){value.destroy();return;}
       scene=value;
       scene.canvas.setAttribute('role','img');
       if(initial)scene.villageReady?.(initial.room?.(),initial.scenery);
       if(models&&scene.warmModel)for(const model of models)scene.warmModel(model);
+      if(initial)try{scene.warmBackdrop?.(initial.cameraTheme||'field');}catch{/* The live shot prepares it too. */}
     }).catch(lost);
   }
   // The opening warm-up is detached. Only the active actor and a

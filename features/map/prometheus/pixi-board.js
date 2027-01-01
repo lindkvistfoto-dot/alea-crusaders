@@ -1,7 +1,8 @@
 import {impactOf} from './strike-reaction.js';
 import {figurePicking} from './figure-picking.js';
 import {airPreparation,airToken} from './air-cue.js';
-import {duelPose} from './duel-pose.js';
+import {duelPose,duelTime} from './duel-pose.js';
+import {companionImpact} from './second-impact.js';
 import {secondCamera} from './second-camera.js';
 import {strikeTime,tacticalLens} from './duel-camera.js';
 import {cameraTransition} from './camera-transition.js';
@@ -12,6 +13,7 @@ import {filmGround} from './pixi-environment.js';
 import {astrid,heroine,foe,grave,guard,cells,weak,shortSword,resolvedPair} from './events.js';
 import {sessionKey,modelOf} from './magic-events.js';
 import {boardProfile} from './quality.js';
+import {boardSize} from './board-size.js';
 import {lensFrame} from './paired-clock.js';
 import {guardTakes} from './guard-take.js';
 import {SPEED} from './life.js';
@@ -193,6 +195,7 @@ function cast(s,map,kitsFor,magic,now,cue,guards){
 // token groups, pointer targets, hex state, fog and team indicators intact.
 function projection(magic,meter){
   let layer,plane,ground,drop,ungrade,phase,picture;
+  const size=boardSize(()=>{meter.release?.('size');clear();});
   const markers=cameraMarkers(),picking=figurePicking();
   let decorated=new Set();
   const saved=new Map();
@@ -210,6 +213,7 @@ function projection(magic,meter){
     drop=null;
   }
   function clear(keepGround=false){
+    if(!keepGround)size.clear();
     picture=null;
     ungrade?.();ungrade=phase=undefined;
     picking.clear();markers.clear();
@@ -267,7 +271,7 @@ function projection(magic,meter){
     }
     // Reject stale actors before a layout read of the replacement SVG.
     const start=meter.token&&performance.now();
-    const wrongSize=rect.cam&&(map.clientWidth!==rect.cam.cw||map.clientHeight!==rect.cam.ch);
+    const wrongSize=!size.accepts(map,rect.cam);
     if(meter.token)meter.stage?.('bindLayout',start);
     if(wrongSize)return discard('size');
     clear(true);
@@ -334,6 +338,7 @@ function projection(magic,meter){
     }
     markers.show(map,rect,items,drop);
     picking.show(plane?.holder,map,scene,rect.cam,items,s);
+    if(!reused)size.submitted(map,plane?.fullBoard);
     if(picture){picture.items=items;picture.rect=rect;}else picture={items,rect};
   }
   return {clear,show,rebind,count:()=>saved.size+Number(!!drop),submitted:()=>picture?.items};
@@ -344,7 +349,19 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
   const layer=projection(magic,meter),orient=stageFacing(),transition=cameraTransition();
   let retry,paused=false,pending,scene,scope,request,timer,failed=false,cue,number=0,frames=0;
   let due=0,width=0,measuredMap;
-  const pressure=queuePressure(meter),guards=guardTakes(clock),prepareAir=airPreparation();
+  const pressure=queuePressure(meter,resubmit),guards=guardTakes(clock),prepareAir=airPreparation();
+  let missed;
+  // The next rAF stays scheduled. If a hardware slot opens early enough
+  // on this pulse, recover its map submission at the original timestamp.
+  // Re-read permissions and the cast, never present an old draw list.
+  function resubmit(){
+    const frame=missed;
+    missed=null;
+    if(!frame||paused||request==null||scene!==frame.scene||cue!==frame.cue||document.hidden)return;
+    const delay=performance.now()-frame.now;
+    if(delay>=0&&delay<6)tick(frame.now,frame);
+  }
+  const companion=companionImpact();
   // Share decoded meshes for matching tiers. A temporary MAX close-up
   // on a lighter board must release its heavier meshes when it closes.
   const closeup=secondCamera(options=>scene?.openCamera?
@@ -389,6 +406,7 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
     return actors?{...s,actors}:s;
   }
   function cancel(){
+    missed=null;
     cancelAnimationFrame(request);clearTimeout(timer);request=timer=null;
   }
   function suspend(s){
@@ -397,13 +415,13 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
     // Keep ownership, canvas and GPU assets, but no offscreen callbacks,
     // delayed contacts or watchdog time carried over from a background tab.
     if(!paused)meter.sceneEvent?.('suspend');
-    paused=true;cancel();cue=null;due=0;pressure.reset();
+    paused=true;cancel();cue=null;due=0;pressure.reset();companion.reset();
     if(measuredMap!==mapOf(s))layer.clear();
     return true;
   }
   function hide(){
     closeup.stop();tactical.reset();recovering=false;
-    paused=true;transition.reset();cancel();cue=null;due=0;pressure.reset();layer.clear();
+    paused=true;transition.reset();cancel();cue=null;due=0;pressure.reset();companion.reset();layer.clear();
   }
   function stop(){
     if(measuredMap)meter.interrupt?.(document.hidden?'hidden':'scene');
@@ -465,10 +483,11 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
     };
     retry=lost;
     // On the separate desktop GAIA board, submit the Realism close-up
-    // behind its matching MAX frame on the same queue. Other boards and
+    // behind its matching Film or MAX frame on the same queue. Other boards and
     // borrowed exploration sessions keep their own device lifetimes.
-    const options={profile,backend,signal:operation.signal,lost};
-    if(!s.acquireRoom&&s.root?.gaia&&profile.astridMax&&backend==='webgpu'&&
+    const options={profile,backend,signal:operation.signal,lost,getTextureMark:()=>meter.activeTextureMark};
+    const film=profile===boardProfile('film3d');
+    if(!s.acquireRoom&&s.root?.gaia&&(profile.astridMax||film)&&backend==='webgpu'&&
         !globalThis.matchMedia?.('(pointer: coarse)')?.matches)options.pairGPU='realism';
     (s.acquireRoom||createScene)(options).then(next=>{
       if(operation!==pending){next.destroy();return;}
@@ -484,17 +503,18 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
     if(delay>18)timer=setTimeout(()=>{timer=null;request=requestAnimationFrame(tick);},delay-12);
     else request=requestAnimationFrame(tick);
   }
-  function tick(now){
-    request=null;
+  function tick(now,replay){
+    missed=null;
+    if(!replay)request=null;
     try{
-      meter.scenePulse?.(now);
+      if(!replay)meter.scenePulse?.(now);
       const s=view(),map=mapOf(s);
       if(suspend(s))return;
       if(!scene||!available(s)||scope!==sessionKey(s)||!map?.isConnected)return stop();
       if(measuredMap&&map!==measuredMap)meter.sceneNote?.('map');
       measuredMap=map;
       if(cue&&!permitted(s,cue))cue=null;
-      if(cue&&meter.token)meter.tick(cue.id,now);
+      if(!replay&&cue&&meter.token)meter.tick(cue.id,now);
       if(now+1<due)return schedule(due-now);
       let strike=false;
       if(cue){
@@ -507,10 +527,12 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
         if(t>=(cue.kind==='down'?END:3.14))cue=null;
         else{
           strike=!!cue.row&&!cue.struck&&t>=cue.beat;
-          cue.t=strike&&t<1.78?cue.beat:t;
+          cue.t=duelTime(cue,t,strike);
         }
       }
       const sample=meter.sceneSample?.(cue?'duel':'idle',cue?.id,now,profile.fps);
+      // The visual clock rejects the busy slot and advances once for
+      // this timestamp when the gate actually opens.
       s.travelFrame?.(now,scene.canDraw);
       const stageState=staging(s,map,now);
       const items=cast(stageState,map,kitsFor,magic,now,cue,guards);
@@ -524,7 +546,7 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
       if(!items.length)closeup.clear();
       if(!items.length&&(!hasRoom(room)||!s.roomRadius)){
         meter.sceneNote?.('empty');
-        pressure.reset();layer.clear();loaded.clear();orient.reset();cue=null;scene.empty?.();
+        pressure.reset();layer.clear();loaded.clear();orient.reset();companion.reset();cue=null;scene.empty?.();
         return schedule(240);
       }
       if(cue&&(!items.some(p=>p.id===cue.a.id)||!items.some(p=>p.id===cue.b.id))){
@@ -543,7 +565,9 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
         recovering=true;
         closeup.recheck(s,items,room);
         mark('cast',sample?.start);
-        if(scene.name==='WebGPU'&&!scene.software&&closeup.independent()){
+        if(!replay&&scene.name==='WebGPU'&&!scene.software&&profile.fps===60)missed={scene,cue,now};
+        if(!replay&&scene.name==='WebGPU'&&!scene.software&&closeup.independent()&&
+           !items.some(p=>p.travel?.visualClock)){
           const visible=lensFrame(items,layer.submitted());
           if(!visible.length)closeup.clear();
           else{
@@ -551,6 +575,7 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
             prepareAir(stageState,visible,now,cue);
             const guard=guards.frame(s,visible,now,!!cue,true);
             closeup.update(s,visible,cue||guard,now,true,true,room,profile.fps>=60,true);
+            if(missed)missed.lens=true;
           }
         }
         return schedule();
@@ -558,6 +583,7 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
       orient(items,stageState,cue,now);
       prepareAir(stageState,items,now,cue);
       const guardTake=guards.frame(s,items,now,!!cue);
+      const point=companion.frame(s,items,cue||guardTake,room,now);
       let stage=mark('cast',sample?.start);
       if(sample){
         if(!cue&&items.some(p=>p.active||p.moving))sample.phase='action';
@@ -599,12 +625,14 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
         scene.warmFire?.(sample?.mark);
       }
       guards.painted(guardTake,ready,s);
+      companion.painted(point,ready);
       pressure.released();
+      if(replay)meter.recovered?.();
       if(ready.length<items.length)meter.sceneNote?.('assets');
       loaded.clear();
       for(const p of ready)loaded.set(p.id,p.model);
       layer.show(ready,map,rect,scene,cue,effects,s);
-      if(strike&&loaded.has(cue.a.id)&&loaded.has(cue.b.id)){
+      if(strike&&ready.some(p=>p.id===cue.a.id&&p.shown!==false)&&ready.some(p=>p.id===cue.b.id&&p.shown!==false)){
         cue.struck=true;clock.contact(cue.contact);
       }
       width=rect.w;
@@ -622,7 +650,8 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
         }
         meter.sceneFrame?.(sample,scene.name,width,rect.h,ready.length);
       }
-      const pairDue=closeup.update(s,ready,cue||guardTake,now,recovering,
+      if(replay?.lens)closeup.recheck(s,ready,room);
+      const pairDue=replay?.lens?undefined:closeup.update(s,ready,cue||guardTake,now,recovering,
         scene.name==='WebGPU'&&!scene.software,room,profile.fps>=60);
       recovering=false;
       const interval=profile.shadows==='ultra'?0:1000/profile.fps;
@@ -642,6 +671,7 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
     else paths.delete(token);
   }
   function sync(s){
+    missed=null;
     if(!profile||failed)return false;
     if(suspend(s))return true;
     if(!available(s)){stop();return false;}

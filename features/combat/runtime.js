@@ -6385,14 +6385,21 @@ const combatHexLayers=new WeakMap();
 function combatHexLayer(body,gm){
  if(!gm||body.prometheusMask||activeCombat.status!=='active'||!globalThis.aleaPrometheus||globalThis.ALEA_SUPABASE_CONFIG?.name!=='development'||
     !globalThis.matchMedia?.('(min-width:1024px)').matches||
-    !body.ownerDocument?.documentElement.classList.contains('adventure-tactical-overlay')||
     typeof MutationObserver==='undefined')return;
+ // Separate Bystrid boards have their own viewBox outside the room overlay.
+ // Only the prepared DEV maps receive a GAIA foundation.
+ const root=body.ownerDocument?.documentElement.classList;
+ const overlay=root?.contains('adventure-tactical-overlay');
+ const foundation=overlay?null:body.gaia;
+ if(!overlay&&(!foundation||!root?.contains('adventure-encounter-document')||
+    activeCombat.settings?.position_scope!=='battle'||combatMovementDrag||combatMapPointers.size))return;
  const viewer=combatBoardViewer(),battle=activeCombat.id,campaign=centralCampaignId,map=activeCombat.map_id;
+ if(!overlay&&(!viewer||!battle||!map||!campaign||activeCombat.campaign_id!==campaign))return;
  const group=body.querySelector('.combat-map-svg [data-combat-grid]');
  const previous=group&&combatHexLayers.get(group);
  const reusable=previous&&previous.viewer===viewer&&previous.battle===battle&&
-   previous.campaign===campaign&&previous.map===map;
- return {group,previous:reusable?previous:null,viewer,battle,campaign,map};
+   previous.campaign===campaign&&previous.map===map&&previous.foundation===foundation;
+ return {group,previous:reusable?previous:null,viewer,battle,campaign,map,foundation};
 }
 // A local route preview changes classes on a few polygons. Replace exactly
 // those polygons from authoritative markup, even if the two server reads are
@@ -6474,7 +6481,7 @@ function combatReplaceShell(body,html,layer){
  if(!rows)return;
  const next=body.querySelector('.combat-map-svg [data-combat-grid]');
  if(!next)return;
- const state={viewer,battle,campaign,map,rows,dirty:false,edited:new Set()};
+ const state={viewer,battle,campaign,map,foundation:layer.foundation,rows,dirty:false,edited:new Set()};
  state.observer=new MutationObserver(records=>combatGridMutations(state,next,records));
  state.observer.observe(next,{subtree:true,attributes:true,childList:true,characterData:true});
  combatHexLayers.set(next,state);

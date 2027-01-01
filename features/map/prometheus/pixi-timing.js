@@ -1,3 +1,5 @@
+import {modelResources} from './lens-warmup.js';
+
 // Device features and limits used by PixiJS 8.24 plus the optional timer.
 // With no timestamps let Pixi create its usual device. A supplied device is
 // owned by the scene and must also be destroyed if app.init fails.
@@ -18,45 +20,64 @@ export async function timedDevice(adapter){
 
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 
-// MAX uses dynamic, individually owned geometry. Give Pixi the original
-// buffers while decoding instead of making it upload every strand on the
-// first visible draw. Static meshes use Pixi's atlas and must stay out.
-// getGPUBuffer is the renderer's own cache, including destruction/GC.
-export function maxUpload(renderer,signal,active){
-  if(!renderer?.gpu?.device||typeof renderer.buffer?.getGPUBuffer!=='function'||
+function warmSource(renderer,source,preload){
+  // Consult the current meter only for the synchronous upload. It can start
+  // or stop while an actor decodes, or between two budgeted chunks.
+  let mark,start;
+  try{mark=preload.getTextureMark?.();start=mark?.();}catch{/* Optional meter. */}
+  try{renderer.texture.initSource(source);}
+  finally{
+    if(mark?.texture)try{
+      mark.texture(source,start,mark(),preload.lens,true,source===renderer.material3d?.materialStoreBuffer?.texture?.source);
+    }catch{/* Diagnostics cannot affect normal preparation. */}
+  }
+}
+
+// MAX streams buffers during decode. A non-blocking second pass also
+// covers material textures and non-MAX dynamic meshes (notably Evalin 136).
+// Use the original resources and Pixi's normal cache, GC and destruction.
+export function maxUpload(renderer,signal,active,preload){
+  const device=renderer?.gpu?.device;
+  if(!device||typeof renderer.buffer?.getGPUBuffer!=='function'||
      globalThis.matchMedia?.('(pointer: coarse)')?.matches)return;
+  const textures=preload&&typeof renderer.texture?.initSource==='function';
   const uploaded=new WeakSet();
   let disabled=false;
-  const allowed=()=>!disabled&&!signal.aborted&&!globalThis.document?.hidden&&active();
+  const allowed=()=>!disabled&&!signal.aborted&&!globalThis.document?.hidden&&renderer.gpu?.device===device&&active();
   return async root=>{
-    if(!root||!allowed())return;
-    // A mapped Pixi buffer is indivisible. Yield between buffers by both
+    if(!root||root.destroyed||!allowed())return;
+    // Each Pixi upload is indivisible. Yield between uploads by both
     // volume and time, including on slower adapters and high refresh rates.
-    const nodes=[root];
-    let bytes=0,start=performance.now();
-    while(nodes.length){
-      const node=nodes.pop();
-      if(node.children?.length)nodes.push(...node.children);
-      const geometry=node.geometry;
-      if(!geometry?.dynamic)continue;
-      for(const buffer of geometry.buffers){
-        if(uploaded.has(buffer)||buffer.destroyed||!buffer.data?.byteLength)continue;
-        const size=buffer.data.byteLength;
+    try{
+      if(preload){
+        // Let the slot become available first. A visible draw that gets
+        // here ahead of us populates the same renderer-local cache.
+        await (globalThis.scheduler?.yield?.()??delay(0));
+        if(!allowed()||root.destroyed)return;
+      }
+      let bytes=0,start=performance.now();
+      for(const asset of modelResources(renderer,root,textures)){
+        if(uploaded.has(asset)||asset.destroyed)continue;
+        const texture=asset.uploadMethodId!==undefined;
+        // Never initialise video, render targets, or an incomplete image.
+        if(texture&&(asset.uploadMethodId!=='image'&&asset.uploadMethodId!=='buffer'||
+           !asset.resource||asset.resource.complete===false))continue;
+        const size=texture?(asset.resource.byteLength??4*asset.pixelWidth*asset.pixelHeight):asset.data?.byteLength;
+        if(!size||asset._gpuData?.[renderer.uid]?.[texture?'gpuTexture':'gpuBuffer'])continue;
         if(bytes&&(bytes+size>8*1024*1024||performance.now()-start>=2)){
           await (globalThis.scheduler?.yield?.()??delay(0));
           bytes=0;start=performance.now();
         }
-        if(!allowed()||buffer.destroyed)return;
-        try{renderer.buffer.getGPUBuffer(buffer);}
-        catch{
-          // Preloading is optional. Leave the normal draw and device-loss
-          // path in charge of recovery, without retrying each chunk.
-          disabled=true;
-          return;
-        }
-        uploaded.add(buffer);
+        if(!allowed()||root.destroyed||asset.destroyed)return;
+        if(texture)warmSource(renderer,asset,preload);
+        else renderer.buffer.getGPUBuffer(asset);
+        uploaded.add(asset);
         bytes+=size;
       }
+    }catch{
+      // Preloading is optional. Leave the normal draw and device-loss
+      // path in charge of recovery, without retrying each chunk.
+      disabled=true;
     }
   };
 }
@@ -70,10 +91,13 @@ function deliver(sample,ns){
 // for callers such as the isolated renderer trial. Neither check blocks.
 export function submissionGate(device,gl,failed,trial){
   let pending=0,fence,notify;
-  function complete(){
+  function complete(onComplete){
     pending--;
     const callback=notify;
     notify=null;
+    // Stamp the finished submission before a newly available slot can
+    // synchronously start preparing the next frame.
+    if(onComplete)onComplete(performance.now());
     callback?.();
   }
   // A nonessential close-up can wait for an empty queue. The board and
@@ -92,15 +116,13 @@ export function submissionGate(device,gl,failed,trial){
     }
     return true;
   }
+  const finish=()=>complete();
   function submitted(onComplete){
     if(device){
       pending++;
       // Only the paired benchmark needs an individual completion. Reuse
       // this fence, capture the callback before its sample is recycled.
-      device.queue.onSubmittedWorkDone().then(onComplete?()=>{
-        complete();
-        onComplete(performance.now());
-      }:complete,failed);
+      device.queue.onSubmittedWorkDone().then(onComplete?()=>complete(onComplete):finish,failed);
     }else{
       if(gl.isContextLost())throw Error('WebGL context lost');
       fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
@@ -117,9 +139,9 @@ export function submissionGate(device,gl,failed,trial){
 // Count attempts separately from contiguous waits. A completion callback
 // may itself have waited on the main thread. A GL poll is an upper bound.
 // Use the observer's own clock even when borrowing the parent room's GPU.
-export function queuePressure(meter){
-  let stalled,token,start;
-  function reset(){stalled=null;token=0;}
+export function queuePressure(meter,onOpen){
+  let stalled,token,start,watch;
+  function reset(){stalled=null;token=0;watch=null;}
   function blocked(now){
     meter.sceneNote?.('queue');
     if(meter.token&&token!==meter.token){
@@ -133,9 +155,15 @@ export function queuePressure(meter){
     if(token&&token===meter.token)meter.sceneQueue?.(performance.now()-start,approximate);
     reset();
   }
-  const completed=()=>released(false);
   function ready(scene,now){
     if(!scene.canDraw)return true;
+    // One callback per contiguous wait. A lost or returned device must
+    // never release a newer wait or resubmit on its replacement.
+    const completed=watch??=()=>{
+      if(watch!==completed||stalled==null)return;
+      released(false);
+      onOpen?.();
+    };
     if(scene.canDraw(completed)){
       if(stalled!=null)released();
       return true;
