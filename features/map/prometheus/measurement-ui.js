@@ -43,6 +43,31 @@ function result(row){
       (row.interval.count>row.interval.samples?' · längsta intervall i hela gruppen '+number(row.longest)+' ms':''):'');
 }
 
+function showWalks(panel,rows){
+  if(!rows?.length)return;
+  const box=section(panel,'Förflyttning per figurmodell');
+  const views={map:'Karta',camera:'Kamera 2',pair:'Bildpar'};
+  for(const model of new Set(rows.map(row=>row.model))){
+    const group=el('details');
+    group.open=true;
+    group.append(el('summary',models[model],'cursor:pointer;'+gold));
+    for(const row of rows){
+      if(row.model!==model)continue;
+      const {view,goal,interval,fps,short,over50,longest}=row;
+      const name=views[view]+' · mål '+goal+' · ';
+      const line=note(name+(interval?
+        number(fps,2)+(view==='pair'?' par/s':' bilder/s')+' · '+interval.count+' intervall · P95 '+
+        number(interval.p95,2)+' ms · P99 '+number(interval.p99,2)+' ms · max '+number(longest,2)+
+        ' ms · korta hack '+short+' · över 50 ms '+over50:
+        'För få bilder i följd på samma sträcka.'));
+      if(short||over50)line.style.color='#ffca83';
+      group.append(line);
+    }
+    box.append(group);
+  }
+  box.append(note('Bara inlämnade bilder under samma förflyttning jämförs. Bildpar kräver samma figur och bildpuls i båda vyerna med fysisk WebGPU och mål 60/60. Mätningen visar bildtakt. Fotfäste och rörelsens utseende granskas separat.'));
+}
+
 const invokers={control:'klick, tryck eller tangent',pan:'pekarrörelse eller rullning',
   workerMessage:'svar från bakgrundstråd',message:'meddelande',loaded:'inläsning',change:'ändring av värde eller storlek',
   'event-listener':'händelsehanterare','user-callback':'återanrop','resolve-promise':'asynkront svar',
@@ -291,6 +316,7 @@ export function showReport(panel,report,stats){
     if(rates.length)box.append(note('Vald takt och skäl till lägre takt · '+rates.join(' · ')));
     box.append(note('Avser schemalagda pulser vid rörelse i Kamera 2. Vid tidigt köstopp används föregående rörelsebeslut. Helt uteblivna webbläsarpulser syns i intervallen. Skärmens slutbild mäts inte.'));
   }
+  showWalks(panel,report.walks);
   if(report.pairs){
     const {submitted,cost,long}=report.pairs;
     const box=section(panel,'Karta och Kamera 2 · samtidig rörelse i WebGPU');

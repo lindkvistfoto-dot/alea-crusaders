@@ -696,7 +696,7 @@ export async function enterEmbeddedEncounter(){
         return {room:architecture,roomRadius:combatRuntimeGeometry()?.size,acquireRoom:context.acquireRoom,
           scenery:context.desktopMenu?.scenery,
           opening:opening.active?opening:null,
-          travelFrame(now,ready){travel.frame(now,ready,this.fight.active_actor_id);},
+          travelFrame(now,ready,fps){travel.frame(now,ready,this.fight.active_actor_id,fps);},
           finishTravel:travel.finish,
           camera:context.figureCamera,yaw:context.figureYaw,pitch:context.figurePitch,filmScale:context.filmScale,timeOfDay:context.timeOfDay,focus:combatSelectedTargetId,fight:activeCombat,actors:combatants,actions:combatActions,viewer:user+'/'+Boolean(context.gm),
           get cinema(){

@@ -50,6 +50,8 @@ function fixture(visual=false){
         const {promise,resolve}=Promise.withResolvers();
         return token.animation={frames,options,finished:promise,finish:resolve,pause:vi.fn(),cancel(){}};
       };
+      visual.parentNode=token;
+      token.hasAttribute=visual.hasAttribute=()=>false;
       visual.dataset={size:50,x:(q+r/2)*100,y:r*80,icarus:'ground',preparing:'0'};
       visual.getCTM=()=>{
         const anim=token.animation;
@@ -70,6 +72,7 @@ function fixture(visual=false){
         if(!t||t.planning&&sel.includes(':not(.movement-planning)'))return;
         return sel.includes('[data-icarus')?t.visual:t;
       }};
+    for(const token of Object.values(tokens))token.parentNode=map;
     travel.render(actors.map(({id,q,r})=>({id,cell:[q,r],token:tokens[id]})),grid);
   }
   async function frame(ms=16){
@@ -88,27 +91,34 @@ it('keeps the marker, Evalin gait and pose together through two long gaps and a 
   const {s,scene,engine,frame,travel,replace,token}=fixture(true);
   await frame();
   travel.move('e',[[1,0],[2,0],[3,0]]);
+  token('e').visual.getCTM=vi.fn(()=>{throw Error('forced layout');});
   const first=(await frame(183)).actor;
-  expect(token('e').animation.currentTime).toBe(50);
-  expect(first.x).toBeCloseTo(100+200*50/960);
+  expect(token('e').visual.getCTM).not.toHaveBeenCalled();
+  // 171 ramps speed over 260 ms, capped to two poses on the first
+  // submission and one on recovery. The SVG clock now measures distance.
+  const cursor=t=>t*t/(2*260),step=1562.5;
+  const firstTime=cursor(1000/30);
+  expect(token('e').animation.currentTime).toBeCloseTo(firstTime,8);
+  expect(first.x).toBeCloseTo(100+100*firstTime/step,8);
   scene.canDraw=()=>false;
   const submitted=scene.draw.mock.calls.length;
   await frame(1167);
   expect(scene.draw).toHaveBeenCalledTimes(submitted);
-  expect(token('e').animation.currentTime).toBe(50);
+  expect(token('e').animation.currentTime).toBeCloseTo(firstTime,8);
   s.actors[1].q=3;
   replace();
-  expect(token('e').animation.currentTime).toBe(50);
+  expect(token('e').animation.currentTime).toBeCloseTo(firstTime,8);
   scene.canDraw=()=>true;
   const next=(await frame()).actor;
-  expect(next.x).toBeCloseTo(100+200*100/960);
-  expect(next.gait.phase-first.gait.phase).toBeCloseTo(50*.0013);
+  const nextTime=cursor(50);
+  expect(next.x).toBeCloseTo(100+100*nextTime/step,8);
+  expect((next.gait.phase-first.gait.phase)*2*next.gait.stride).toBeCloseTo((next.x-first.x)/50,8);
   expect(next.data.gait).toBe(next.gait);
-  expect(next.data.walk[0]).toBeCloseTo(2*1.42*100/960);
-  expect(token('e').animation.currentTime).toBe(100);
-  for(let i=0;i<17;i++)await frame(50);
+  expect(next.data.walk[0]).toBeCloseTo(1.42*nextTime/step);
+  expect(token('e').animation.currentTime).toBeCloseTo(nextTime,8);
+  for(let i=0;i<208;i++)await frame(16);
   expect(token('e').dataset.prometheusMoving).toBeTruthy();
-  await frame(10);
+  await frame(8);
   expect(token('e').dataset.prometheusMoving).toBeUndefined();
   expect((await frame()).actor.x).toBe(300);
   engine.stop();
@@ -121,14 +131,14 @@ it('ends visual travel immediately for a new turn on an already confirmed destin
   replace();
   travel.replay('e',[[1,0],[2,0]]);
   await frame();
-  expect(token('e').animation.currentTime).toBe(16);
+  expect(token('e').animation.currentTime).toBeCloseTo(16*16/520);
   s.fight.active_actor_id='a';
   await frame();
   expect(token('e').dataset.prometheusMoving).toBeUndefined();
   engine.stop();
 });
 
-it.each([['a',600],['l',480],['e',480],['fire',600]])(
+it.each([['a',1125],['l',4*60000/168],['e',1562.5],['fire',600]])(
   'uses the visual pace for %s without changing the saved route',async(id,duration)=>{
     const {s,engine,frame,travel,token,replace}=fixture(true);
     if(id==='fire'){
@@ -262,5 +272,47 @@ it('allows a verified local replay on the destination SVG and drops an outdated 
   expect(token('e').dataset.prometheusMoving).toBeUndefined();
   expect(covered()).toBe(false);
   expect((await frame()).actor).toBeUndefined();
+  engine.stop();
+});
+
+it('submits the same live Evalin stride in both views on 120 successive 60 Hz pulses',async()=>{
+  const {s,scene,engine,frame,travel,replace}=fixture(true);
+  const feed={clientWidth:353,clientHeight:264,append(el){el.parentNode=this;}};
+  const section={dataset:{view:'camera',battleId:'f',cameraMax:'true'},
+    querySelector:k=>k==='.combat-camera-feed'?feed:{}};
+  const select=s.root.querySelector;
+  s.root.querySelector=k=>k==='#combatArtViewer'?section:select(k);
+  s.cameraVisible=()=>true;
+  const lens={name:'WebGPU',limit:8192,canvas:{setAttribute(){},remove(){}},
+    draw:vi.fn(items=>items),destroy(){}};
+  scene.openCamera=async()=>lens;
+  scene.draw.mockImplementation(items=>items.map(p=>Object.assign(p,{shown:true})));
+  await frame();
+  travel.move('e',[[1,0],[2,0],[2,1],[2,2]]);
+  for(let i=0;i<15;i++)await frame(1000/60);
+  scene.draw.mockClear();lens.draw.mockClear();
+  engine.measurement.start();
+  for(let i=0;i<120;i++){
+    if(i===46){
+      s.actors[1].q=2;s.actors[1].r=2;
+      replace();engine.redraw();
+    }
+    await frame(1000/60);
+  }
+  expect(scene.draw).toHaveBeenCalledTimes(120);
+  expect(lens.draw).toHaveBeenCalledTimes(120);
+  for(let i=0;i<120;i++){
+    const actor=scene.draw.mock.calls[i][0].find(p=>p.id==='e');
+    const subject=lens.draw.mock.calls[i][0][0];
+    expect(subject.data.gait).toBe(actor.gait);
+    expect([subject.x,subject.y,subject.angle]).toEqual([actor.x,actor.y,actor.angle]);
+    expect(subject.data.gait.phase).toBeGreaterThan(0);
+  }
+  const walks=engine.measurement.stop().walks;
+  expect(walks.map(row=>row.view)).toEqual(['map','camera','pair']);
+  for(const row of walks){
+    expect(row).toMatchObject({model:'evalin',frames:120,missed:0,over50:0});
+    expect(row.fps).toBeCloseTo(60,0);
+  }
   engine.stop();
 });

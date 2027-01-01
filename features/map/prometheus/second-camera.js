@@ -407,6 +407,7 @@ export function secondCamera(create=open,meter){
         if(profile===base)sample.cameraBase=true;
         if(scene.paired)sample.paired=true;
         sample.backend=scene.name;
+        if(!inspect)meter.walk?.(sample,ready);
         meter.secondFrame(sample,rect.w,rect.h);
         meter.stage('camera2',sample.start);
       }

@@ -4,6 +4,7 @@ import {textureTrace} from './texture-trace.js';
 
 // One local, opt-in measurement. No actor, row, session or campaign data.
 const LIMIT=300,SCENE_LIMIT=7200,WARMUP=2000;
+const modelsInBattle=['astrid','lyra','evalin','grave','guard','fire'];
 
 // Never combine per-model maxima from different frames or retain actor
 // metadata. Repeated guards, for example, contribute to a single bucket.
@@ -13,7 +14,7 @@ function modelPeak(sample){
   const rows=[];
   let total=0;
   for(const key of ['main','background']){
-    for(const model of ['astrid','lyra','evalin','grave','guard','fire']){
+    for(const model of modelsInBattle){
       const triangles=models[key]?.[model];
       if(!Number.isSafeInteger(triangles)||triangles<=0)continue;
       total+=triangles;
@@ -40,13 +41,12 @@ function series(limit=LIMIT,tail=false){
 
 // A 60-second run at 60 fps fits in the local percentile window. FPS and
 // the number of long intervals always cover all accepted samples.
-function span(goal){
-  const interval=series(SCENE_LIMIT,true),cpu=series(SCENE_LIMIT),gpu=series(SCENE_LIMIT);
-  let gpuRefresh,gpuReuse;
+function intervals(goal){
+  const interval=series(SCENE_LIMIT,true);
   let frames=0,elapsed=0,over50=0,short=0,missed=0,longest=0;
   return {
-    accept(ms,dt){
-      frames++;cpu.add(ms);
+    add(dt){
+      frames++;
       if(dt>0){
         interval.add(dt);elapsed+=dt;
         const lost=missedFrames(dt,goal);
@@ -55,18 +55,81 @@ function span(goal){
         if(dt>50)over50++;else if(lost)short++;
       }
     },
+    read(){
+      const steps=interval.read();
+      return {frames,interval:steps,fps:elapsed>0?1000*steps.count/elapsed:null,over50,missed,short,longest};
+    }
+  };
+}
+
+function span(goal){
+  const times=intervals(goal),cpu=series(SCENE_LIMIT),gpu=series(SCENE_LIMIT);
+  let gpuRefresh,gpuReuse;
+  return {
+    accept(ms,dt){times.add(dt);cpu.add(ms);},
     gpu(ms,reuse){
       gpu.add(ms);
       if(reuse===true)(gpuReuse??=series(SCENE_LIMIT)).add(ms);
       if(reuse===false)(gpuRefresh??=series(SCENE_LIMIT)).add(ms);
     },
     read(){
-      const steps=interval.read();
-      return {frames,interval:steps,cpu:cpu.read(),gpu:gpu.read(),
-        ...(gpuRefresh||gpuReuse?{gpuRefresh:gpuRefresh?.read()??null,gpuReuse:gpuReuse?.read()??null}:{}),
-        fps:elapsed>0?1000*steps.count/elapsed:null,over50,missed,short,longest};
+      return {...times.read(),cpu:cpu.read(),gpu:gpu.read(),
+        ...(gpuRefresh||gpuReuse?{gpuRefresh:gpuRefresh?.read()??null,gpuReuse:gpuReuse?.read()??null}:{})};
     }
   };
+}
+
+// The same visual clock survives an SVG replacement and a route extension.
+// Match that clock across views without holding it, a token or an actor ID.
+// Different guards can contribute to one row, never to the same interval.
+function walkLog(){
+  const routes=new WeakMap(),tags=new WeakMap(),rows=new Map(),last={};
+  function tag(sample,ready){
+    let subject;
+    for(const {travel,model,background,shown} of ready){
+      if(!shown||background||!travel?.legs?.length||!modelsInBattle.includes(model))continue;
+      const elapsed=travel.visualClock?.elapsed??(sample.now-travel.start);
+      if(!(elapsed>=0&&elapsed<travel.duration))continue;
+      // Avoid guessing which walker the other camera follows.
+      if(subject)return;
+      const clock=travel.visualClock??travel;
+      let route=routes.get(clock);
+      if(route?.model!==model){route={model};routes.set(clock,route);}
+      subject=route;
+    }
+    if(subject)tags.set(sample,subject);
+  }
+  function add(view,route,goal,now,hardware){
+    const previous=last[view];
+    if(previous&&now<=previous.now)return;
+    const key=view+'/'+route.model+'/'+goal;
+    let row=rows.get(key);
+    if(!row){
+      row={model:route.model,view,goal,times:intervals(goal)};
+      rows.set(key,row);
+    }
+    const same=previous?.route===route&&previous.goal===goal&&previous.hardware===hardware;
+    row.times.add(same?now-previous.now:0);
+    last[view]={route,goal,now,hardware};
+  }
+  function separate(view){
+    last.pair=undefined;
+    if(view)last[view]=undefined;
+    else last.map=last.camera=undefined;
+  }
+  function submit(view,sample,hardware,paired){
+    const now=sample.now,walk=tags.get(sample),lens=view==='camera',goal=lens?sample.rate:sample.fps;
+    if(!walk||!Number.isFinite(now)||lens&&!sample.motion||goal!==30&&goal!==60)return separate(view);
+    add(view,walk,goal,now,hardware);
+    if(last.pair?.route!==walk||goal!==60||!hardware)last.pair=undefined;
+    const other=last[lens?'map':'camera'];
+    // A missing submission on either side keeps the next interval long.
+    // Reuse the existing WebGPU receipt match, including same-pulse retries.
+    if(paired&&hardware&&goal===60&&other?.route===walk&&other.now===now&&other.goal===60&&other.hardware){
+      add('pair',walk,60,now,true);
+    }
+  }
+  return {tag,submit,separate,read:()=>Array.from(rows.values(),({times,...key})=>({...key,...times.read()}))};
 }
 
 // A renderer change, a paused animation or a different clip starts a new
@@ -228,7 +291,7 @@ import {presentationCounts} from './combat-presentation.js';
 export function frameMeter(rehearsal){
   let counts;
   let generation=0,active=false,stats,duel,previous,raf,late=0,webglLate=0,gpu,presentation,log,events;
-  let stages,queue,coverage,slots,aux,releases,joint;
+  let stages,queue,coverage,slots,aux,releases,joint,walks;
   // Match accepted, moving WebGPU submissions on this exact animation
   // pulse. Read our own clock in both callbacks (the Pixi owner can be
   // another window). Late answers cannot cross a measurement boundary.
@@ -262,7 +325,7 @@ export function frameMeter(rehearsal){
     if(held)coverage.held++;
     for(let i=0;i<actors.length;i++){
       const {id,model}=actors[i];
-      if(!['astrid','evalin','lyra','guard','grave','fire'].includes(model))continue;
+      if(!modelsInBattle.includes(model))continue;
       let row=slots.get(id);
       if(!row||row.model!==model){
         if(coverage.rows.length>=64)continue;
@@ -280,7 +343,7 @@ export function frameMeter(rehearsal){
     textures=textureTrace(performance.now());
     parries=[];joint={count:0,costCount:0,long:0,cost:series(SCENE_LIMIT)};
     counts=presentationCounts();
-    log?.stop();log=presentationLog();
+    log?.stop();log=presentationLog();walks=undefined;
     aux?.stop();aux=secondary();releases={};
     events={start:0,stop:0,suspend:0,rebind:0,flat:0,retry:0,fallback:0,duel:0,queue:0};
     slots=new Map();coverage={samples:0,held:0,rows:[]};
@@ -300,6 +363,8 @@ export function frameMeter(rehearsal){
       scene:log.read(),events:{...events},gaps:log.gaps.read(),sceneLimit:SCENE_LIMIT,warmupMs:WARMUP};
     const actual=delivery.read();
     if(actual.planned||actual.lens||actual.config)out.delivery=actual;
+    const movement=walks?.read();
+    if(movement?.length)out.walks=movement;
     if(joint.count)out.pairs={submitted:joint.count,long:joint.long,cost:joint.cost.read()};
     out.combat=counts.snapshot();
     const slow=textures.read();
@@ -372,7 +437,8 @@ export function frameMeter(rehearsal){
     drawn(view,cue,items,wound,recovered){if(active)counts.draw(view,cue,items,wound,recovered);},
     get token(){return active?generation:0;},
     get activeTextureMark(){return active?mark:undefined;},
-    interrupt(reason){delivery.end();lastTick=undefined;rehearsal?.interrupt();previous=raf=undefined;aux.separate();log.interrupt(reason);if(active){slots.clear();generation++;}},
+    walk(sample,ready){if(active&&sample?.token===generation)(walks??=walkLog()).tag(sample,ready);},
+    interrupt(reason){delivery.end();lastTick=undefined;rehearsal?.interrupt();previous=raf=undefined;aux.separate();walks?.separate();log.interrupt(reason);if(active){slots.clear();generation++;}},
     tick(id,now){
       if(!active)return;
       separate(id);
@@ -385,7 +451,7 @@ export function frameMeter(rehearsal){
       if(active&&['room','drop','roster','size','model','position','equipment'].includes(reason))
         releases[reason]=(releases[reason]||0)+1;
     },
-    secondBreak(){rehearsal?.secondBreak();if(active)aux.separate();},
+    secondBreak(){rehearsal?.secondBreak();if(active){aux.separate();walks?.separate('camera');}},
     secondDue(now,motion,rate){if(active)delivery.due(now,motion,rate);},
     secondDetached(){if(active)delivery.gap();},
     secondSample(now,motion,rate){
@@ -403,6 +469,7 @@ export function frameMeter(rehearsal){
         else if(sample.independent&&!pair.accepted)pair.independent=true;
       }
       delivery.lens(sample,w,h);aux.submit(sample,w,h);
+      walks?.submit('camera',sample,sample.backend==='WebGPU'&&!sample.software,pair?.both&&pair.now===sample.now);
       if(sample.independent===true)log.gaps.note('independent');
     },
     secondBusy(){if(active){aux.busy();log.gaps.note('camera2Busy');}},
@@ -453,6 +520,7 @@ export function frameMeter(rehearsal){
         if(joint.frame.independent&&!joint.frame.both){joint.frame.both=true;joint.count++;}
       }
       const backend='PixiJS 3D · '+name;
+      walks?.submit('map',sample,name==='WebGPU'&&!sample.software,joint.frame?.both&&joint.frame.now===sample.now);
       log.accept(sample,backend,width,height,actors,cpu);
       if(sample.phase==='duel')pair(generation,sample.id,sample.now,sample.fps,cpu,
         undefined,undefined,backend,width,sample);

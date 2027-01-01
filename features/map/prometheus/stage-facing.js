@@ -76,6 +76,8 @@ export function stageFacing(){
     let state=previous.get(p.id);
     if(!state){state={};previous.set(p.id,state);}
     state.angle=p.angle;state.look=p.gait?.look;state.partner=p.partnerId;state.time=now;
+    state.walk=p.travel?.visualClock?.walk;
+    state.walkTime=state.walk?.time;
   }
   function opponents(a,b){
     return !!a&&!!b&&a!==b&&sides.get(a.id)!==sides.get(b.id);
@@ -145,7 +147,12 @@ export function stageFacing(){
       p.partnerId=partner?.id;
       if(step||!p.cue||p.cue.rowId&&partner&&p.cue.source===a?.id){
         const goal=step?step.heading:partner?facing(p,partner):last?.angle??0;
-        const max=last?Math.max(0,now-last.time)*(step ? .022 : .013):0;
+        // The lens and board see the same capped step after a busy frame.
+        // Never rotate a whole wall-clock gap while the feet were paused.
+        const walk=step&&p.travel.visualClock?.walk;
+        const dt=walk?Math.max(0,walk.time-(last?.walk===walk?last.walkTime:0)):
+          last?Math.max(0,now-last.time):0;
+        const max=dt*(walk ? .009 : step ? .022 : .013);
         const delta=last?turnDelta(last.angle,goal):0;
         // An actual weapon or cast has to meet its anchor, even after
         // a missed visual frame. Ease idle turns around the shorter arc.
@@ -157,7 +164,7 @@ export function stageFacing(){
             // Avoid snapping the head across its full range when a rival
             // passes behind the walker or another threat becomes closer.
             const look=Math.max(-.42,Math.min(.42,turnDelta(p.angle,facing(p,partner))));
-            const rate=last?.look==null?1:1-Math.exp(-Math.max(0,now-last.time)/65);
+            const rate=last?.look==null?1:1-Math.exp(-dt/65);
             p.gait.look=look*rate+(last?.look??0)*(1-rate);
           }
           if(p.data)p.data={...p.data,angle:p.angle,gait:p.gait};

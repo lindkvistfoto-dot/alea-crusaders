@@ -137,7 +137,7 @@ function support(m,rig,ground,blend,cycle=0,stride=0,w=0){
   plant(m,right,w,dy);
 }
 
-function walk(m,rig,{phase,weight:w,stride,look=0},mirrored,ground){
+function walk(m,rig,{phase,weight:w,stride,look=0,carry=w},mirrored,ground){
   // The mesh may be reflected for a left-handed kit. The leading foot
   // and the opponent's world direction must stay on the intended side.
   const cycle=phase-Math.floor(phase)+(mirrored?.5:0),angle=cycle*2*Math.PI;
@@ -147,15 +147,15 @@ function walk(m,rig,{phase,weight:w,stride,look=0},mirrored,ground){
   const {head,neck,waist,chest,pelvis}=rig;
   if(rig===astrid){
     // Present the shield, tuck in the sword elbow, keep the point up.
-    turn(m,shieldForearm,[.29,1.081,-.026],[-.56,.203,-1.423],w);
-    turn(m,shieldArm,[.178,1.329,.032],[-.834+.055*lead,-.36,.473],w);
-    turn(m,swordForearm,[-.425,1.278,.128],[.15,-.08,-.37],w);
-    turn(m,swordArm,[-.168,1.339,.041],[.16-.07*lead,.13,.42],w);
+    turn(m,shieldForearm,[.29,1.081,-.026],[-.56,.203,-1.423],carry);
+    turn(m,shieldArm,[.178,1.329,.032],[-.834+.055*lead,-.36,.473],carry);
+    turn(m,swordForearm,[-.425,1.278,.128],[.15,-.08,-.37],carry);
+    turn(m,swordArm,[-.168,1.339,.041],[.16-.07*lead,.13,.42],carry);
     turn(m,[65],[0,.84,.12],[-.26,0,.09*load],w);
     turn(m,[66],[0,.84,-.16],[.14,0,.06*load],w);
   }else{
-    turn(m,[23,24,25],[-.368,1.122,.161],[-.54-.055*lead,0,0],w);
-    turn(m,[13,14,15,16],[.212,1.378,.112],[-.24+.05*lead,.025,0],w);
+    turn(m,[23,24,25],[-.368,1.122,.161],[-.54-.055*lead,0,0],carry);
+    turn(m,[13,14,15,16],[.212,1.378,.112],[-.24+.05*lead,.025,0],carry);
     // The hanging plates ride over the advancing thigh.
     turn(m,[27,28,29],[.1,.88,.18],[-.19-.17*lead,0,0],w);
     turn(m,[30,31,32],[-.1,.88,.18],[-.19+.17*lead,0,0],w);
