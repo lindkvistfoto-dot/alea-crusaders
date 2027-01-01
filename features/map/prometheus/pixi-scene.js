@@ -19,10 +19,9 @@ import {groundPose} from './gaia-footing.js';
 import {hasRoom} from './room-stage.js';
 import {Application,RendererType} from 'pixi.js';
 import {View3D} from '@pixi/3d';
-import {unpack} from './magic-data.js';
 import {hitContact} from './hit-zones.js';
 import {followBlade} from './second-direction.js';
-import {createAstrid86} from './pixi-motion.js';
+import {loadAstrid86} from './pixi-motion.js';
 import {guardFactory} from './pixi-guard.js';
 import {createAlly} from './pixi-allies.js';
 
@@ -60,9 +59,10 @@ function softwareDevice(renderer){
 export function sceneModels(view,signal,profile,renderer,sharedModel,getTextureMark){
   let closed=false,revision=0;
   const warmAssets=maxUpload(renderer,signal,()=>!closed,{lens:profile.camera2,getTextureMark});
+  const lifetime=new AbortController();
   const guardLifetime=(renderer?.gpu?.device||renderer?.gl)&&!profile.reference159&&!profile.reference158
-    ?new AbortController():null;
-  const guards=new Map(),readyGuards=new Map(),heroes=new Map();
+    ?lifetime:null;
+  const guards=new Map(),readyGuards=new Map();
   // Only auxiliary models get a lower rig tier. A promoted subject must
   // always acquire its own full rig, including when a load is in flight.
   const secondary=profile.camera2&&profile.astridMax;
@@ -107,7 +107,7 @@ export function sceneModels(view,signal,profile,renderer,sharedModel,getTextureM
       // Realism also uses dynamic geometry and material maps. Spare and
       // initial slots share this path, without gating a cut or first pose.
       void warmAssets?.(actor.node);
-      slot.detail=(profile.camera2?lensDetail:boardDetail)(actor.node,model,profile,signal);
+      slot.detail=(profile.camera2?lensDetail:boardDetail)(actor.node,model,tier?tiers[tier]:profile,signal);
       if(slot.mapScale>0&&slot.detail){
         const k=slot.mapScale;
         slot.mapScale=0;
@@ -126,7 +126,7 @@ export function sceneModels(view,signal,profile,renderer,sharedModel,getTextureM
     if(closed||signal.aborted||available.has(key))return;
     for(const entry of actors.values())if(entry.slot.key===key)return;
     const slot=acquire(model,width,tier);
-    if(mapScale>0&&mobileBoard(profile))slot.mapScale=mapScale;
+    if(mapScale>0&&(mobileBoard(profile)||filmBoard(profile)))slot.mapScale=mapScale;
     available.set(key,slot);
   }
   // Spare rigs have no actor ID or pose. Start at most one per quiet interval.
@@ -197,11 +197,7 @@ export function sceneModels(view,signal,profile,renderer,sharedModel,getTextureM
         signal.throwIfAborted();
         return createMax(profile,signal,undefined,maxUpload(renderer,signal,()=>!closed&&slot.active),sharedModel);
       }
-      if(!heroes.has(slot.key))heroes.set(slot.key,unpack(profile.shadows?
-        new URL('./astrid-86-film.bin',import.meta.url):new URL('./astrid-86.bin',import.meta.url),signal));
-      const bytes=await heroes.get(slot.key);
-      signal.throwIfAborted();
-      return createAstrid86(bytes,profile);
+      return loadAstrid86(profile,signal,sharedModel,lifetime.signal);
     }
     if(model==='guard'){
       if(!guards.has(slot.key))guards.set(slot.key,guardFactory(signal,profile,guardLifetime?.signal,sharedModel));
@@ -210,7 +206,7 @@ export function sceneModels(view,signal,profile,renderer,sharedModel,getTextureM
       if(!closed)readyGuards.set(slot.key,factory);
       return factory.create();
     }
-    if(model==='grave')return (await import('./pixi-grave.js')).createGrave(signal);
+    if(model==='grave')return (await import('./pixi-grave.js')).createGrave(signal,sharedModel,lifetime.signal);
     // Choose once on first use, never reload a rig during a resize/orbit.
     const actorProfile=model==='lyra'&&profile.board151?{...profile,boardWidth151:width}:profile;
     return createAlly(model,signal,actorProfile,sharedModel,
@@ -241,6 +237,9 @@ export function sceneModels(view,signal,profile,renderer,sharedModel,getTextureM
     // Mark retained models in place. Never allocate a second map and one
     // key/value array per actor on every frame of a stable board.
     // Preserve the two-field inventory for callers with no omissions.
+    // Opt-in measurement only. Group the existing count by rig, never by
+    // combatant, and count only the geometry selected on this submission.
+    if(sample?.measureModels)sample.models={main:Object.create(null),background:Object.create(null)};
     if(sample?.culledActors!=null){sample.culledActors=0;sample.culledTriangles=0;}
     if(sample?.culledShadowTriangles!=null)sample.culledShadowTriangles=0;
     revision++;
@@ -333,6 +332,10 @@ export function sceneModels(view,signal,profile,renderer,sharedModel,getTextureM
         sample.inspectActor?.(actor,p,rect);
         const triangles=meshTriangles(node,sample,entry.slot);
         sample.triangles+=triangles;
+        if(sample.measureModels&&triangles){
+          const group=p.background?sample.models.background:sample.models.main;
+          group[model]=(group[model]||0)+triangles;
+        }
         if(p.background&&node.visible){
           sample.extras=(sample.extras||0)+1;
           sample.backgroundTriangles=(sample.backgroundTriangles||0)+triangles;
@@ -366,12 +369,12 @@ export function sceneModels(view,signal,profile,renderer,sharedModel,getTextureM
     if(closed)return;
     closed=true;
     forecast.destroy();
-    guardLifetime?.abort();
+    lifetime.abort();
     for(const entry of actors.values())remove(entry);
     for(const slot of available.values())dispose(slot);
     available.clear();readyGuards.clear();
     for(const pending of guards.values())pending.then(factory=>factory.destroy(),()=>{});
-    guards.clear();heroes.clear();
+    guards.clear();
   }
   return {update,destroy,figureActor:id=>actors.get(id)?.slot.actor,render:forecast.render,warmFire,warmAstrid,warm,prime,prepareNext,
     get preparing(){

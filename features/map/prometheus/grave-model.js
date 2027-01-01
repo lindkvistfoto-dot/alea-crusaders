@@ -16,7 +16,7 @@ export async function loadGrave(ceiling){
   return graveModel(await new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(),ceiling);
 }
 
-export function graveModel(bytes,ceiling=560){
+function readModel(bytes,ceiling,gpu){
   const data=new DataView(bytes);
   let cursor=0;
   function word(){const n=data.getUint32(cursor,true);cursor+=4;return n;}
@@ -24,12 +24,12 @@ export function graveModel(bytes,ceiling=560){
   const length=word(),spec=JSON.parse(new TextDecoder().decode(new Uint8Array(bytes,cursor,length)));
   cursor+=length;
   if(spec.bones.length!==144||spec.chains.length!==4)throw Error('Gravgast joints');
-  const rig=graveRig(spec),models=[];
+  const models=[];
   for(const width of widths){
     const count=word(),total=word();
     if(count>65535||!count||total%3||cursor+15*count+2*total>bytes.byteLength)throw Error('Gravgast geometry');
-    if(width>ceiling){cursor+=15*count+2*total;continue;}
-    const v=new Float32Array(count*12),faces=new Uint16Array(total),points=new Float32Array(count*6);
+    if(width>ceiling||gpu&&width!==ceiling){cursor+=15*count+2*total;continue;}
+    const v=new Float32Array(count*12),faces=new Uint16Array(total),points=gpu?null:new Float32Array(count*6);
     for(let d=0;d<12;d++)for(let i=0;i<count;i++){
       let x;
       if(d<3){x=data.getInt16(cursor,true)/12000;cursor+=2;}
@@ -46,6 +46,32 @@ export function graveModel(bytes,ceiling=560){
     models.push({v,faces,points});
   }
   if(cursor!==bytes.byteLength)throw Error('Gravgast size');
+  return {spec,models};
+}
+
+// The board and lens both use the same full mesh. Do not construct the
+// smaller software meshes or any projection scratch buffers in this path.
+export function gravePacket(bytes){
+  const {spec,models}=readModel(bytes,560,true);
+  const {v,faces}=models.at(-1),n=v.length/12;
+  const positions=new Float32Array(3*n),normals=new Float32Array(3*n);
+  const colors=new Float32Array(4*n),joints=new Uint8Array(4*n),weights=new Float32Array(4*n);
+  for(let i=0,k=0;i<n;i++,k+=12){
+    const tag=v[k+6],shade=v[k+7]*(.81+v[k+8]*.32);
+    for(let d=0;d<3;d++){
+      positions[3*i+d]=v[k+d];normals[3*i+d]=v[k+3+d];
+      colors[4*i+d]=(palette[tag][d]/255)**2.2*(tag===3?4.7:shade);
+    }
+    colors[4*i+3]=1;
+    joints[4*i]=v[k+9];joints[4*i+1]=v[k+10];
+    weights[4*i]=v[k+11];weights[4*i+1]=1-v[k+11];
+  }
+  return {spec,geometry:{positions,normals,colors,joints,weights,indices:faces}};
+}
+
+export function graveModel(bytes,ceiling=560){
+  const {spec,models}=readModel(bytes,ceiling,false);
+  const rig=graveRig(spec);
   const transforms=new Float32Array(144*12);
   function project(model,p,sign,y,ca,sa,n,span,shade,cover,D,flash){
     const {v,points:pt}=model,scale=n/span,T=transforms;

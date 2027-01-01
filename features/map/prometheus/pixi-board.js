@@ -469,7 +469,7 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
       seen.add(p.model);
       // An orthographic scale is independent of the subject. Do not retain
       // a token, camera focus or any other combat state on a spare rig.
-      const k=rect?.cam&&s.camera==='map'&&profile.board151?rect.cam.k*rect.h/rect.cam.ch:0;
+      const k=rect?.cam&&s.camera==='map'?rect.cam.k*rect.h/rect.cam.ch:0;
       scene.warmModel(p.model,rect?.w,k);
     }
     scene.villageReady?.(s.room?.(),s.scenery);

@@ -4,6 +4,24 @@ import {textureTrace} from './texture-trace.js';
 
 // One local, opt-in measurement. No actor, row, session or campaign data.
 const LIMIT=300,SCENE_LIMIT=7200,WARMUP=2000;
+
+// Never combine per-model maxima from different frames or retain actor
+// metadata. Repeated guards, for example, contribute to a single bucket.
+function modelPeak(sample){
+  const models=sample.models;
+  if(!models||!(sample.triangles>0))return;
+  const rows=[];
+  let total=0;
+  for(const key of ['main','background']){
+    for(const model of ['astrid','lyra','evalin','grave','guard','fire']){
+      const triangles=models[key]?.[model];
+      if(!Number.isSafeInteger(triangles)||triangles<=0)continue;
+      total+=triangles;
+      rows.push({model,triangles,background:key==='background'});
+    }
+  }
+  if(total===sample.triangles)return rows.sort((a,b)=>b.triangles-a.triangles);
+}
 function series(limit=LIMIT,tail=false){
   const values=new Float64Array(limit);
   let count=0;
@@ -65,6 +83,10 @@ function presentationLog(){
     });
     const row=groups.get(key);
     Object.assign(row,{width,height,actors});
+    if(sample.models&&sample.triangles>(row.peakTriangles??0)){
+      row.peakTriangles=sample.triangles;
+      row.modelsAtPeak=modelPeak(sample);
+    }
     if(sample.camera)Object.assign(row,{camera:sample.camera,software:sample.software,
       triangles:sample.triangles,drawn:sample.drawn});
     // A shadow-only proxy is not part of the colour geometry. Track
@@ -153,6 +175,9 @@ function secondary(){
     if(sample.independent===true)independent++;
     if(Number.isSafeInteger(sample.triangles)&&sample.triangles>(row.peakTriangles??-1)){
       row.peakTriangles=sample.triangles;
+      const models=modelPeak(sample);
+      if(models)row.modelsAtPeak=models;
+      else delete row.modelsAtPeak;
       row.drawnAtPeak=Number.isSafeInteger(sample.drawn)&&sample.drawn>=0?sample.drawn:null;
       // Use the same frame for totals and extras. Do not retain extras
       // from an earlier peak if the new renderer did not report them.
@@ -365,7 +390,7 @@ export function frameMeter(rehearsal){
     secondDetached(){if(active)delivery.gap();},
     secondSample(now,motion,rate){
       if(!active)return;
-      const sample={token:generation,mark,phase:'camera2',start:performance.now(),now,motion,rate};
+      const sample={token:generation,mark,measureModels:true,phase:'camera2',start:performance.now(),now,motion,rate};
       const pair=joint.frame;
       if(rate===60&&motion&&pair?.token===generation&&pair.now===now)sample.onComplete=pair.lens;
       return sample;
@@ -416,7 +441,7 @@ export function frameMeter(rehearsal){
       const token=generation;
       const same=retry?.token===token&&retry.now===now;
       pulse=delivery.pulse(now,same);
-      return pairedSample({token,mark,phase,id,now,fps,pulse,start:performance.now(),originalStart:same?retry.start:undefined,
+      return pairedSample({token,mark,measureModels:true,phase,id,now,fps,pulse,start:performance.now(),originalStart:same?retry.start:undefined,
         coverage:(...args)=>recordCoverage(token,...args)});
     },
     sceneFrame(sample,name,width,height,actors){

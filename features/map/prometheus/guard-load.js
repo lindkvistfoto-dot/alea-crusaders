@@ -41,7 +41,7 @@ async function load(live,enhanced,offload,max){
   const mask=ao?new Uint8Array(ao):null;
   const rig=offload?await prepare(bytes,mask,live,max):null;
   live?.throwIfAborted();
-  return rig??decodeGuard(bytes,mask);
+  return rig??decodeGuard(bytes,mask,true);
 }
 
 // A principal and a near extra can request the same shaded rig at once.

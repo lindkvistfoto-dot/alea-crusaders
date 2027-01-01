@@ -1,10 +1,12 @@
 import {Geometry3D,Box,FlatMaterial} from '@pixi/3d'
 import {Buffer,BufferUsage,Texture,BufferImageSource} from 'pixi.js'
+import {width,limit} from './decode.js'
+export {decodeHair} from './decode.js'
+
 
 // A hair station has two ribbon sides. Share its original 32 bytes between
 // the sides. Eight nearest-fetched RGBA8 texels transfer bytes, not colour.
 // No resampling, no alpha conversion, and no new quantisation.
-const width=2048, row=width/8, limit=65535
 export function hairContext(stride=1){
  return {patterns:new Map(),addresses:null,stride}
 }
@@ -39,70 +41,25 @@ function pattern(length,strands,big,step){
  return new Buffer({data:indices,usage:indexUsage})
 }
 
-// Decode the full samples once. The two cameras own separate GPU resources
-// and choose their own indices into this immutable set of samples.
-export function decodeHair(part,a){
- const n=part.vertices,b=12*n,c=b+2*n,d=c+12*n
- const height=Math.ceil(n/row)
- const raw=new Uint8Array(width*height*4)
- const words=new Uint32Array(raw.buffer),p=new Float32Array(raw.buffer),axis=new Int16Array(raw.buffer)
- const read=k=>a[k]|(a[k+n]<<8)|(a[k+2*n]<<16)|(a[k+3*n]<<24)
- let x=0,y=0,z=0,minX=Infinity,minY=Infinity,minZ=Infinity,maxX=-Infinity,maxY=-Infinity,maxZ=-Infinity
- for(let i=0;i<n;i++){
-  const k=8*i
-  words[k]=x^=read(i);words[k+1]=y^=read(i+4*n);words[k+2]=z^=read(i+8*n)
-  axis[i*16+9]=a[b+i]|(a[b+n+i]<<8)
-  words[k+5]=read(c+i);words[k+6]=read(c+4*n+i);words[k+7]=read(c+8*n+i)
-  minX=Math.min(minX,p[k]);maxX=Math.max(maxX,p[k])
-  minY=Math.min(minY,p[k+1]);maxY=Math.max(maxY,p[k+1])
-  minZ=Math.min(minZ,p[k+2]);maxZ=Math.max(maxZ,p[k+2])
- }
- const center={x:(minX+maxX)/2,y:(minY+maxY)/2,z:(minZ+maxZ)/2}
- const size={x:maxX-minX+.01,y:maxY-minY+.01,z:maxZ-minZ+.01}
- const runs=[]
- let j=0
- for(let strand=0;strand<part.strands;strand++){
-  const len=a[d+strand*2]|(a[d+strand*2+1]<<8)
-  if(len<2||j+len>n)throw Error('Skadad hårkurva')
-  // Only consecutive equal-length strands may reuse a pattern. This keeps
-  // the source order, including both triangles at every junction.
-  let run=runs.at(-1)
-  if(!run||run.len!==len||run.points+len>limit){
-   run={start:j,len,count:0,points:0}
-   runs.push(run)
-  }
-  run.count++;run.points+=len
-  for(let k=0;k<len;k++,j++){
-   const l=8*(k?j-1:j),u=8*(k===len-1?j:j+1)
-   const X=p[u]-p[l],Y=p[u+1]-p[l+1],Z=p[u+2]-p[l+2],f=32767/(Math.sqrt(X*X+Y*Y+Z*Z)||1)
-   axis[16*j+6]=Math.round(X*f)
-   axis[16*j+7]=Math.round(Y*f)
-   axis[16*j+8]=Math.round(Z*f)
-  }
- }
- if(j!==n||2*(j-part.strands)!==part.triangles)throw Error('Ofullständig hårmodell')
- return {height,raw,center,size,runs}
-}
-
 export function ribbons({height,raw,center,size,runs},context){
  const bounds3D=Box.fromCenterSize(center,size)
  const source=new BufferImageSource({resource:raw,width,height,format:'rgba8unorm',
   alphaMode:'no-premultiply-alpha',scaleMode:'nearest',autoGenerateMipmaps:false})
  const texture=new Texture({source})
  context.addresses??=addresses(limit)
- return runs.map(({start,len,count,points})=>{
+ return runs.map(({start,len,count,points,layout,indices})=>{
   const step=len>=32?context.stride:1
   const big=points>32767,key=len*2+Number(big)
-  let buffer=context.patterns.get(key)
+  let buffer=indices?new Buffer({data:indices,usage:indexUsage}):context.patterns.get(key)
   if(!buffer){
    buffer=pattern(len,Math.floor((big?limit:32767)/len),big,step)
    context.patterns.set(key,buffer)
   }
-  const triangles=Math.ceil((len-1)/step)*count*2
+  const triangles=indices?indices.length/3:Math.ceil((len-1)/step)*count*2
   const geo=new Geometry3D({indices:buffer,indexCount:triangles*3,bounds3D,dynamic:true,
    attributes:{aPosition:{buffer:context.addresses,format:'unorm8x4',stride:4,offset:0}}})
   geo.originalTriangles=triangles
-  geo.hairData={texture,start,len,count,points}
+  geo.hairData={texture,start,len,count,points,layout}
   return geo
  })
 }

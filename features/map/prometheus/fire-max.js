@@ -242,9 +242,11 @@ function findAnchors(V,spec){
   return result;
 }
 
-export function fireWisps(actor,{V,spec},{elementMax,conjuring,board}={}){
+function wispData({V,spec},{elementMax,conjuring,board}){
   const found=anchors.get(V)??findAnchors(V,spec);
-  const roots=elementMax&&conjuring?found.upper:found.roots;
+  // Ground-arc accents have no supporting body in the hand. Keep every
+  // upper anchor and all its rings, including throughout a failed spell.
+  const roots=conjuring?found.upper:found.roots;
   // The wisps are translucent accents around the solid flame silhouettes.
   // Keep their entire length, with fewer subdivisions in the map view.
   const rings=!elementMax?22:board?14:18,sides=elementMax&&board?6:8;
@@ -267,7 +269,13 @@ export function fireWisps(actor,{V,spec},{elementMax,conjuring,board}={}){
       indices[k++]=i-sides;indices[k++]=next;indices[k++]=next-sides;
     }
   }
-  const geometry=new Geometry3D({dynamic:true,positions,uvs,joints,weights,indices,interleave:false});
+  return {positions,uvs,joints,weights,indices};
+}
+
+export function fireWisps(actor,rig,options={},packet={}){
+  const variant=options.elementMax&&options.board?'boardWisps':'wisps';
+  const data=packet[variant]??=wispData(rig,options);
+  const geometry=new Geometry3D({...data,dynamic:true,interleave:false});
   const material=new FlatMaterial({extraBits:[wispBit],alphaMode:'blend',doubleSided:true});
   material.state.blendMode='add';
   return actor.node.addChild(new Mesh3D({geometry,material,skeleton:actor.skeleton,castShadow:false}));

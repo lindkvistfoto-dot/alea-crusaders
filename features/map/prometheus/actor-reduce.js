@@ -1,7 +1,9 @@
+import {hairIndices} from './lyra-139/indices.js';
+
 // Run only in the geometry worker. Keep the rigged vertex data intact and
 // collapse only edges internal to a small cell. Unconnected parts, UV seams
 // and open boundaries must not be welded across a cell.
-function surface({positions,indices,step,rigidJoints}){
+function surface({positions,indices,step,rigidJoints,plumage}){
   const n=positions.length/3,cell=new Int32Array(positions.length);
   const boundary=openEdges(indices,n),parent=new Uint32Array(n);
   for(let i=0;i<cell.length;i++)cell[i]=Math.round(positions[i]/step);
@@ -32,7 +34,7 @@ function surface({positions,indices,step,rigidJoints}){
     if(a===b||a===c||b===c)continue;
     indices[k++]=a;indices[k++]=b;indices[k++]=c;
   }
-  return k&&k<indices.length*.9?indices.slice(0,k):null;
+  return k&&k<indices.length*(plumage ? .99 : .9)?indices.slice(0,k):null;
 }
 
 function openEdges(indices,n){
@@ -90,7 +92,11 @@ function guardSurfaces({positions:p,indices,rigidJoints:j,normals,limits}){
 
 // Preserve every fibre, including both ends and the last partial segment.
 // Lyra and Astrid have opposite ribbon windings.
-function ribbons({lengths,len,count,uint32,size,segments,balanced}){
+function ribbons({lengths,len,count,uint32,size,segments,balanced,layout}){
+  if(layout){
+    const indices=hairIndices(layout,segments,balanced);
+    return indices.length<size?indices:null;
+  }
   // A fixed integer step can nearly double the requested segment count.
   // On the mobile board distribute the remainder over the whole fibre.
   const step=n=>balanced?Math.max(1,(n-1)/segments):Math.max(1,Math.floor((n-1)/segments));
