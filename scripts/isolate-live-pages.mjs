@@ -6,9 +6,9 @@ const root = resolve(process.argv[2] || '');
 const indexPath = join(root, 'index.html');
 if (!existsSync(indexPath)) throw new Error(`LIVE Pages root is missing ${indexPath}`);
 
-// OLYMPIA is available under /dev after the DEV tree is copied there. Remove
-// every top-level LIVE copy and its navigation/iframe entry points.
-for (const path of ['olympia', 'olympia-v2', 'olympia-mini']) {
+// GitHub Pages stages both the source checkout and the LIVE build.
+// Remove development tools from both trees, even if a stale build was staged.
+for (const path of ['olympia', 'olympia-v2', 'olympia-mini', 'apps/diamondview', 'diamondview']) {
   rmSync(join(root, path), { recursive: true, force: true });
 }
 

@@ -1,6 +1,6 @@
 import { cp, readdir, mkdir, copyFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { defineConfig } from "vite";
+import { build, defineConfig } from "vite";
 
 function copyStaticTree(name, from, to) {
   return {
@@ -17,6 +17,23 @@ const isDevelopmentBuild = process.env.CF_PAGES === "1"
   ? process.env.CF_PAGES_BRANCH === "development"
   : process.env.ALEA_BUILD_ENV === "development";
 const includeDevelopmentTests = isDevelopmentBuild || Boolean(cloudflareBranch && cloudflareBranch !== "main");
+// DiamondView builds with its own root. Never share game startup chunks or
+// copy its source into the Vite artifact. Limit review builds to its own branch.
+const diamondView = (isDevelopmentBuild || cloudflareBranch === "feat/diamondview-pixi")
+  ? [{
+      name: "alea-build-diamondview",
+      apply: "build",
+      async closeBundle() {
+        await build({
+          root: resolve("apps/diamondview"),
+          configFile: false,
+          publicDir: false,
+          base: "./",
+          build: { outDir: resolve("dist/diamondview"), emptyOutDir: true }
+        });
+      }
+    }]
+  : [];
 // Check the emitted dependency graph. A page that works when built alone
 // can still import the game's startup code when the renderer is shared.
 const trialIsolation = {
@@ -128,6 +145,7 @@ export default defineConfig({
       },
     ] : []),
     ...developmentOnlyBuildPlugins,
+    ...diamondView,
     ...cloudflareDeploymentManifestPlugins,
     ...liveBuildIsolationPlugins,
     copyStaticTree("alea-copy-navigation-assets", "assets/navigation", "assets/navigation"),
