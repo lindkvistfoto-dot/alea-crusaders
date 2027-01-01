@@ -10,7 +10,8 @@ import {outsideBoard,setOffscreen,setShadowVisibility} from './actor-frustum.js'
 import {mobileBoard,presets} from './quality.js';
 import {actorTier} from './actor-quality.js';
 import {boardInlays} from './board-inlays.js';
-import {secondCoin} from './second-coin.js';
+import {secondCoin,coinPrimer} from './second-coin.js';
+import {actorTextures} from './texture-trace.js';
 import {secondStage} from './second-stage.js';
 import {mobileFrame} from './mobile-frame.js';
 import {villageLoader} from './village-loader.js';
@@ -57,7 +58,7 @@ function softwareDevice(renderer){
 // Do not build an actor per frame. Guards share immutable geometry, while
 // their skeletons and the presence/absence of a shield are per combatant.
 export function sceneModels(view,signal,profile,renderer,sharedModel,getTextureMark){
-  let closed=false,revision=0;
+  let closed=false,revision=0,busy=false;
   const warmAssets=maxUpload(renderer,signal,()=>!closed,{lens:profile.camera2,getTextureMark});
   const lifetime=new AbortController();
   const guardLifetime=(renderer?.gpu?.device||renderer?.gl)&&!profile.reference159&&!profile.reference158
@@ -76,9 +77,25 @@ export function sceneModels(view,signal,profile,renderer,sharedModel,getTextureM
   // The secondary view often alternates between a close-up and a pair.
   // Keep at most one spare per rig and tier, never per actor.
   // A slot can also own an in-flight load. No battle state or IDs in it.
-  const available=new Map(),actors=new Map();
+  const available=new Map(),actors=new Map(),deferred=new Set();
+  // Never await speculative uploads on the path to a first visible pose.
+  // A reserved rig can finish decoding in motion, then resume warming on
+  // a quiet frame. A live draw always has access to the original resources.
+  const spareBusy=slot=>busy&&available.get(slot.key)===slot;
+  function warmSlot(slot){
+    if(!warmAssets)return;
+    const pause=()=>{
+      if(slot.disposed||closed||signal.aborted)return true;
+      if(!spareBusy(slot))return false;
+      deferred.add(slot);
+      return true;
+    };
+    if(!pause())void warmAssets(slot.actor.node,pause);
+  }
+  const stream=slot=>maxUpload(renderer,signal,()=>!closed&&slot.active&&!spareBusy(slot));
   function dispose(slot){
     if(slot.key==='lyra'||slot.key==='fire')fireReady=false;
+    deferred.delete(slot);
     slot.disposed=true;
     slot.detail?.destroy();
     slot.actor?.destroy();
@@ -90,6 +107,7 @@ export function sceneModels(view,signal,profile,renderer,sharedModel,getTextureM
       available.delete(key);
       warm.active=true;
       warm.passes=null;
+      deferred.delete(warm);
       return warm;
     }
     const slot={active:true,key,tier};
@@ -106,7 +124,8 @@ export function sceneModels(view,signal,profile,renderer,sharedModel,getTextureM
       slot.actor=actor;
       // Realism also uses dynamic geometry and material maps. Spare and
       // initial slots share this path, without gating a cut or first pose.
-      void warmAssets?.(actor.node);
+      actorTextures(actor.node,model);
+      warmSlot(slot);
       slot.detail=(profile.camera2?lensDetail:boardDetail)(actor.node,model,tier?tiers[tier]:profile,signal);
       if(slot.mapScale>0&&slot.detail){
         const k=slot.mapScale;
@@ -133,7 +152,7 @@ export function sceneModels(view,signal,profile,renderer,sharedModel,getTextureM
   const primed=new Set();
   let nextPrime=0;
   function prime(items,now){
-    if(now<nextPrime||closed||signal.aborted)return;
+    if(busy||now<nextPrime||closed||signal.aborted)return;
     const queue=profile.camera2?items.map(p=>p.model):[];
     if(items.some(p=>p.model==='lyra'))queue.push('fire');
     const model=queue.find(m=>m&&!primed.has(m));
@@ -144,7 +163,7 @@ export function sceneModels(view,signal,profile,renderer,sharedModel,getTextureM
   // One spare per key as for normal warm-up. Never retain a generator
   // after promotion, disposal or a scene change.
   function prepareNext(model,now){
-    if(closed||signal.aborted||!profile.camera2||profile.reference159||!renderer?.gpu?.device)return;
+    if(busy||closed||signal.aborted||!profile.camera2||profile.reference159||!renderer?.gpu?.device)return;
     if(!available.has(model)){
       if(now<nextPrime)return;
       warm(model);
@@ -195,7 +214,7 @@ export function sceneModels(view,signal,profile,renderer,sharedModel,getTextureM
       if(profile.astridMax){
         const {createMax}=await import('./astrid-max.js');
         signal.throwIfAborted();
-        return createMax(profile,signal,undefined,maxUpload(renderer,signal,()=>!closed&&slot.active),sharedModel);
+        return createMax(profile,signal,undefined,stream(slot),sharedModel);
       }
       return loadAstrid86(profile,signal,sharedModel,lifetime.signal);
     }
@@ -211,7 +230,7 @@ export function sceneModels(view,signal,profile,renderer,sharedModel,getTextureM
     const actorProfile=model==='lyra'&&profile.board151?{...profile,boardWidth151:width}:profile;
     return createAlly(model,signal,actorProfile,sharedModel,
       (model==='lyra'&&profile.lyraMax||model==='evalin'&&profile.evalinMax)
-        ?maxUpload(renderer,signal,()=>!closed&&slot.active):undefined);
+        ?stream(slot):undefined);
   }
   function remove(entry){
     const {slot}=entry;
@@ -234,6 +253,12 @@ export function sceneModels(view,signal,profile,renderer,sharedModel,getTextureM
   }
   function update(items,rect,sample,surface){
     if(closed||signal.aborted)return [];
+    busy=!!rect?.actionMotion||items.some(p=>p.moving||p.travel||p.gait||p.active||p.target||p.cue);
+    if(!busy&&items.length&&deferred.size){
+      const slot=deferred.values().next().value;
+      deferred.delete(slot);
+      warmSlot(slot);
+    }
     // Mark retained models in place. Never allocate a second map and one
     // key/value array per actor on every frame of a stable board.
     // Preserve the two-field inventory for callers with no omissions.
@@ -324,6 +349,7 @@ export function sceneModels(view,signal,profile,renderer,sharedModel,getTextureM
       if(!profile.camera2){
         setOffscreen(entry.slot,node.visible&&outsideBoard(p,rect,node.position));
         if(profile.board151||profile.shadows==='high'||filmMap)setShadowVisibility(entry.slot,p,rect,node.position,localShadow);
+        p.shadowOmitted=!!entry.slot.omittedShadows;
       }
       p.shown=node.visible;
       p.contact=hitContact(p,actor);
@@ -376,7 +402,7 @@ export function sceneModels(view,signal,profile,renderer,sharedModel,getTextureM
     for(const pending of guards.values())pending.then(factory=>factory.destroy(),()=>{});
     guards.clear();
   }
-  return {update,destroy,figureActor:id=>actors.get(id)?.slot.actor,render:forecast.render,warmFire,warmAstrid,warm,prime,prepareNext,
+  return {update,destroy,get busy(){return busy;},figureActor:id=>actors.get(id)?.slot.actor,render:forecast.render,warmFire,warmAstrid,warm,prime,prepareNext,
     get preparing(){
       for(const entry of actors.values())if(entry.slot.detail?.preparing)return true;
       return false;
@@ -398,7 +424,7 @@ export function battleModels(view,signal,profile,renderer,sharedModel,getTexture
   return sceneModels(view,signal,battleProfile(profile),renderer,sharedModel,getTextureMark);
 }
 
-export async function createScene({profile,signal,backend,lost,waitForAll=false,sharedModel,pairGPU=false,borrowedGPU,sharedBudget,moduleOwner,diagnostic,trial,getTextureMark}){
+export async function createScene({profile,signal,backend,lost,waitForAll=false,sharedModel,pairGPU=false,queueMode,borrowedGPU,sharedBudget,moduleOwner,diagnostic,trial,getTextureMark}){
   const app=new Application();
   // An exploration renderer can live in the parent window. Construct both
   // MAX views there so Pixi recognises the typed arrays from the same realm.
@@ -410,18 +436,19 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false,
     // Only the owner handles device loss and destroys the shared device.
     // Keep MAX-on-MAX independent unless explicitly paired by the lab.
     const pair=pairGPU===true||pairGPU==='lab-shared'||pairGPU==='realism'&&!options.profile.astridMax;
+    const compare=pair&&queueMode==='split';
     const shared=match?sharedModel:sharedModel?.lyraCommon?{lyraCommon:sharedModel.lyraCommon}:undefined;
     return createScene({...options,diagnostic,sharedModel:shared,
       moduleOwner:pairGPU==='lab-shared'?app.renderer:undefined,
       sharedBudget:pair&&options.backend==='webgpu'?sharedBudget:undefined,
-      borrowedGPU:pair&&options.backend==='webgpu'?app.renderer.gpu:undefined});
+      borrowedGPU:pair&&!compare&&options.backend==='webgpu'?app.renderer.gpu:undefined});
   }
-  let cast,gpu,timer,structure,village,gate,guard,seal,inlays,closed=false;
+  let cast,gpu,timer,structure,village,gate,guard,seal,inlays,primer,closed=false;
   function destroy(){
     if(closed)return;
     closed=true;
     if(ownsModel){sharedModel.data=null;sharedModel.lyra=null;sharedModel.evalin=null;sharedModel.gaia=null;}
-    try{village?.reset();guard?.destroy();gate?.destroy();timer?.destroy();structure?.destroy();seal?.destroy();inlays?.destroy();cast?.destroy();}
+    try{primer?.cancel();village?.reset();guard?.destroy();gate?.destroy();timer?.destroy();structure?.destroy();seal?.destroy();inlays?.destroy();cast?.destroy();}
     finally{
       // The map's lighting application shares Pixi's batch pool. Boolean
       // true would release global resources used by its next camera frame.
@@ -478,6 +505,7 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false,
     const adapterLabel=[info?.vendor,info?.architecture].filter(Boolean).join(' ');
     if(!device||software&&pairGPU!=='lab-shared')pairGPU=false;
     timer=gpuTimer(renderer);
+    if(!trial)primer=coinPrimer(seal??inlays?.coins,renderer,signal,{lens:profile.camera2,getTextureMark});
     const light=film(view,profile,diagnostic);
     const focus=profile.camera2?cinematicFocus():null;
     cast=battleModels(view,signal,profile,renderer,sharedModel,getTextureMark);
@@ -486,7 +514,7 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false,
     canvas.style.cssText='display:block;width:100%;height:100%;pointer-events:none';
     const limit=device?.limits.maxTextureDimension2D||
       Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE),gl.getParameter(gl.MAX_RENDERBUFFER_SIZE),...gl.getParameter(gl.MAX_VIEWPORT_DIMS));
-    if(device&&pairGPU==='realism'&&!trial)sharedBudget=pairBudget();
+    if(device&&pairGPU==='realism'&&!trial)sharedBudget=pairBudget(queueMode!=='serial');
     gate=submissionGate(device,gl,failed,trial,device?sharedBudget:undefined,!!profile.camera2);
     if(device&&ownsModel&&profile.astridMax&&(trial||globalThis.matchMedia?.('(pointer: coarse)')?.matches)&&
        canvas.getContext('webgpu')?.getConfiguration)guard=mobileFrame(device,canvas);
@@ -505,6 +533,7 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false,
       const surface=structure?.prepare(rect);
       at=mark?.(profile.camera2?'lensBuild':'mapBuild',at);
       const ready=cast.update(items,rect,sample,surface);
+      primer?.plan(rect.board?.image??rect.defeatedImage,cast.busy);
       mark?.(profile.camera2?'lensModels':'mapModels',at);
       if(profile.camera2&&rect.principals===1&&ready[0]?.terrainY&&rect.cam&&!rect.shot){
         rect={...rect,cam:{...rect.cam,mid:rect.cam.mid+ready[0].terrainY}};
@@ -542,24 +571,25 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false,
       paintEffects(ready,rect);
       at=mark?.();
       trial?.beforeRender(view,structure?.terrainGroup,ready);
-      timer.begin(sample);
-      try{tracedRender(renderer,render,mark,profile.camera2,view);}finally{timer.end();}
+      const stampShadow=timer.begin(sample);
+      try{tracedRender(renderer,render,mark,profile.camera2,view,stampShadow);}finally{timer.end();}
       mark?.(profile.camera2?'lensRender':'mapRender',at);
       if(guard){
         if(trial?.skipGuard||ready.length!==items.length)guard.reset();
         else guard.inspect(ready,rect,sample);
       }
       figureCamera=rect.cam;
+      if(mark)sample.submittedAt=mark();
       gate.submitted(trial?.complete??sample?.onComplete);
       return ready;
     }
-    return {canvas,draw,figureActor:cast.figureActor,get figureCamera(){return figureCamera;},limit,software,adapterLabel,hasCoverage:!!guard,resetCoverage:trial&&guard?.reset,canDraw:gate.canDraw,pairGPU:pairGPU&&!!device,paired:!!borrowedGPU,
+    return {canvas,draw,figureActor:cast.figureActor,get figureCamera(){return figureCamera;},limit,software,adapterLabel,hasCoverage:!!guard,resetCoverage:trial&&guard?.reset,canDraw:gate.canDraw,queueState:gate.state,pairedSlots:!!sharedBudget,pairGPU:pairGPU&&!!device,paired:!!borrowedGPU,
       get preparing(){return cast.preparing;},
       openCamera:ownsModel||pairGPU||diagnostic?openCamera:undefined,
       pending158:cast.update.pending158,warmFire:(mark,immediate)=>cast.warmFire(mark,immediate,tiles),prepareNext:cast.prepareNext,sharedModules,
       moduleCount:()=>Object.keys(renderer.pipeline?._moduleCache??{}).length,
       warmAstrid:profile.camera2&&profile.astridMax?cast.warmAstrid:undefined,
       villageReady:village.ready,warmModel:cast.warm,warmBackdrop,prime:cast.prime,
-      empty:()=>{village.reset();guard?.reset();gate.detach();cast.update([]);structure?.update({});},destroy,name:device?'WebGPU':'WebGL2'};
+      empty:()=>{primer?.cancel();village.reset();guard?.reset();gate.detach();cast.update([]);structure?.update({});},destroy,name:device?'WebGPU':'WebGL2'};
   }catch(error){destroy();throw error;}
 }

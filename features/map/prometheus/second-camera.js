@@ -58,7 +58,7 @@ export function secondCamera(create=open,meter){
   const direction=secondDirection(),poses=secondPoses(),injury=injuryReel(),impact=secondImpact();
   let spoken;
   let waiting,waitingRound,waitingFight;
-  let pictured,source,pressure=0,limited=false;
+  let pictured,source,pressure=0,limited=false,restoreAt=0;
   let previous,quietUntil=0,period=0,lastYaw,lastPitch;
   const pair={},levels=new Map();
   let forecastAt=0,settle=0,directed=false;
@@ -112,7 +112,7 @@ export function secondCamera(create=open,meter){
     last=null;host=null;spoken=null;due=period=0;
     pair.at=undefined;
     pictured=source=undefined;
-    if(separate){directed=false;levels.clear();meter?.secondBreak?.();lens.reset();pressure=0;limited=false;}
+    if(separate){directed=false;levels.clear();meter?.secondBreak?.();lens.reset();pressure=0;limited=false;restoreAt=0;}
   }
   function release(){
     const op=pending;pending=null;
@@ -187,6 +187,10 @@ export function secondCamera(create=open,meter){
          selectedProfile(s,section)!==profile||section.querySelector('.combat-camera-feed')!==host)return true;
       return scene.canDraw();
     }catch{return true;}
+  }
+  function blockedSlot(now){
+    pressure=Math.min(6,pressure+1);
+    if(pressure>=3){limited=true;restoreAt=now+250;}
   }
   function update(s,items,cue,now,recovering=false,hardware=false,room,map60=true,independent=false){
     try{
@@ -271,12 +275,11 @@ export function secondCamera(create=open,meter){
       // in both cadence and timing. A stopped body need not mean a cut.
       const lensMoving=!actionMotion&&!reduced&&((directed&&!!shot)||lens.settling(subjects));
       const motion=actionMotion||lensMoving;
-      // Avoid popping supporting figures in and out on individual misses.
-      // Trim on sustained contention, then keep the cast stable until a cut.
-      if(late)pressure++;
-      else if(now>=quietUntil)pressure=0;
-      if(pressure>=3)limited=true;
-      else if(!pressure)limited=false;
+      // A late browser pulse alone says nothing about the cost of the
+      // visible cast. Require repeated unavailable slots. Decay on clean
+      // draws, not on idle polls that never submitted a picture.
+      if(recovering&&!independent)blockedSlot(now);
+      else if(!pressure&&now>=restoreAt)limited=false;
       const fast=hardware&&map60&&profile.fps>=60&&!reduced&&scene?.name==='WebGPU'&&!scene.software;
       const rate=!motion?15:fast?60:30;
       if(rate!==60)pair.at=undefined;
@@ -288,7 +291,7 @@ export function secondCamera(create=open,meter){
       // On a 75 Hz display the next pulse can be 10 ms after a 60 Hz
       // deadline. Keep that phase unless the board stalled or we lost
       // a whole period. Never submit twice on the same board pulse.
-      const steady=!contact&&interval===period&&!recovering;
+      const steady=!contact&&interval===period;
       due=rate===60&&steady?nextPair(now,due):
         (!contact&&!late&&interval===period&&now-due<interval?due:now)+interval;
       period=interval;
@@ -305,7 +308,7 @@ export function secondCamera(create=open,meter){
       // Both WebGPU slots are available to all actions, including a held
       // spell. Do not extrapolate secondary queue load from the map's gap.
       if(scene.canDraw&&!scene.canDraw()){
-        pressure++;quietUntil=now+250;meter?.secondBusy?.();return;
+        blockedSlot(now);quietUntil=now+250;meter?.secondBusy?.();return;
       }
       const sample=meter?.secondSample?.(now,motion,rate);
       if(independent&&sample)sample.independent=true;
@@ -351,6 +354,8 @@ export function secondCamera(create=open,meter){
       rect.backdrop={theme:place.theme,now:reduced?0:now,reduced,constrained,inspect:!!(inspect||wound)};
       const extra=secondCast(rect,items,s,actors,{inspect:!!inspect,constrained,reduced,now,levels,theme:place.theme,lights:place.lights});
       pair.at=undefined;
+      rect.defeatedImage=s.defeatedImage;
+      rect.actionMotion=motion||recovering||rotating;
       const ready=scene.draw(actors,rect,sample);
       if(!ready||ready.length<subjects.length){
         if(ready)picking.clear();
@@ -362,6 +367,7 @@ export function secondCamera(create=open,meter){
         if(!ready[0]?.shown||!ready[1]?.shown||ready[0].id!==a.id||ready[1].id!==b.id)return;
         point.sent=true;
       }
+      if(!recovering&&pressure>0)pressure--;
       directed=!!shot?.motion;
       if(rate===60&&!inspect&&!cue&&!wound&&a.id===s.fight.active_actor_id){
         pair.at=now;pair.actor=a.id;pair.round=s.fight.round_number;
@@ -381,7 +387,10 @@ export function secondCamera(create=open,meter){
         const model=nextModel(s.fight,items,p=>permitted(p,s));
         forecastAt=now+(model&&scene.prepareNext(model,now)?30:300);
       }
-      if(!constrained&&!warmed&&!rotating&&!recovering&&!s.fight.initiative?.order?.length&&scene.warmAstrid&&items.some(p=>p.model==='astrid'&&p.shown&&permitted(p,s))){
+      // Rest shots deliberately arrive slowly. Only motion needs a
+      // stable browser rhythm before preparing a detached MAX rig.
+      if((!motion||now>=quietUntil)&&!constrained&&!warmed&&!rotating&&!recovering&&
+         !s.fight.initiative?.order?.length&&scene.warmAstrid&&items.some(p=>p.model==='astrid'&&p.shown&&permitted(p,s))){
         warmed=true;
         scene.warmAstrid();
       }
@@ -432,7 +441,8 @@ export function secondCamera(create=open,meter){
     }catch{fail(now);}
   }
   function independent(){
-    return !!(pictured&&host&&scene?.name==='WebGPU'&&!scene.paired&&!scene.software);
+    return !!(pictured&&host&&scene?.name==='WebGPU'&&!scene.paired&&!scene.pairedSlots&&!scene.software);
   }
-  return {requestFocus,warm,update,clear,recheck,canPair,independent,stop};
+  return {requestFocus,warm,update,clear,recheck,canPair,independent,stop,
+    get pairedSlots(){return scene?.pairedSlots;}};
 }

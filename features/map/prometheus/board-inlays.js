@@ -83,7 +83,7 @@ export function footprint(marker,x,y,polygons){
   return points;
 }
 export function boardInlays(view){
-  const skins=new Map(),coins=[];
+  const skins=new Map(),coins=secondCoin(view);
   let map,fallen=[],geometry;
   function materialFor(name,focused=false){
     const key=focused?name+'-focus':name;
@@ -178,22 +178,21 @@ export function boardInlays(view){
         if(!pose)continue;
         const ground=height(x,y);
         place('shadow',(x-cx)/r,ground+.026,(y-cy)/r,1.04*pose.spread);
-        const coin=coins[used]??=secondCoin(view);
-        used++;
-        coin.update({cam,cx,cy,r,coin:{image,x,y,pose:{...pose,height:pose.height+ground+.028}}});
+        coins.update({cam,cx,cy,r,coin:{image,x,y,pose:{...pose,height:pose.height+ground+.028}}},used++);
       }
     }
-    for(let i=used;i<coins.length;i++)coins[i].update({});
+    coins.trim(used);
+    if(board)board.coinCount=used;
     for(const skin of skins.values())for(let i=skin.count;i<skin.nodes.length;i++)skin.nodes[i].visible=false;
   }
   function destroy(){
-    for(const coin of coins)coin.destroy();
+    coins.destroy();
     for(const {nodes,ribbons,material,texture} of skins.values()){
       for(const node of nodes)node.destroy({geometry:false,material:false});
       for(const ribbon of ribbons)ribbon.geometry.destroy(true);
       material.destroy();texture.destroy(true);
     }
-    geometry?.destroy();skins.clear();coins.length=0;map=null;fallen=[];
+    geometry?.destroy();skins.clear();map=null;fallen=[];
   }
-  return {update,destroy,warm};
+  return {update,destroy,warm,coins};
 }

@@ -1,7 +1,21 @@
+import {RenderPassBit} from '@pixi/3d';
+
+// Pixi 3D 0.2 binds each shadow atlas layer in a separate depth pass.
+// Check the actual target and assigned light. An atlas resize, a manual
+// refresh or a missing light can otherwise look like a different pass.
+function depthPass(view,[target,,,,layer],result,stamp){
+  if(!target||target!==view?.passByBit?.[RenderPassBit.SHADOW]?._renderTarget)return;
+  const d=result?.descriptor;
+  if(!d?.depthStencilAttachment||d.colorAttachments?.length!==0||d.timestampWrites)return;
+  const light=view.lights.find(l=>l._worldVisible&&l.castShadow&&l._shadowDataIndex===layer);
+  if(light?.type==='directional'&&light.shadow.cascades==null)stamp(d,0);
+  else if(light?.type==='spot')stamp(d,1);
+}
+
 // Trace only while the local DEV meter is active. Patch the Pixi instance
 // for the synchronous draw, never the GPU device or a shared prototype.
 // Stages may nest. A slow submit can include driver backpressure.
-export function tracedRender(renderer,draw,mark,lens,view){
+export function tracedRender(renderer,draw,mark,lens,view,stampShadow){
   if(!mark||!renderer.gpu?.device)return draw();
   const restore=[],prefix=lens?'lens':'map';
   function watch(owner,key,stage){
@@ -10,8 +24,13 @@ export function tracedRender(renderer,draw,mark,lens,view){
     const own=Object.hasOwn(owner,key);
     function measured(...args){
       const start=mark();
-      try{return original.apply(this,args);}
-      finally{
+      try{
+        const result=original.apply(this,args);
+        if(stage==='Target'&&stampShadow){
+          try{depthPass(view,args,result,stampShadow);}catch{/* Unknown Pixi descriptor. */}
+        }
+        return result;
+      }finally{
         const end=mark(prefix+stage,start);
         if(stage==='Texture'&&mark.texture){
           try{
