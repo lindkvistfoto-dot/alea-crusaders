@@ -7,7 +7,8 @@ function request(mesh,model){
   if(!g?.dynamic||g.morphTargetCount)return;
   const size=g.indexCount||g.indices.length,uint32=g.indices instanceof Uint32Array;
   if(g.hairData){
-    const {len,count}=g.hairData;
+    const {len,count,layout}=g.hairData;
+    if(layout)return {size,uint32,layout,count};
     if(len>=15&&size>=1500)return {size,uint32,len,count};
     return;
   }
@@ -63,7 +64,8 @@ function lensLevel(rect,position,current,p){
   const {cam,principals,backdrop,wound,blade,shot,h}=rect;
   if(!principals||!p||(!p.background&&!(p.active||shot))||cam?.face!==false||
     cam.ortho||backdrop?.inspect||wound||blade||p.hitZone||p.cameraZone)return 'full';
-  if(p.background&&(p.active||p.incoming||p.target||p.cue||p.id===cam.focus))return 'full';
+  if(p.background&&(p.active||p.incoming||p.target||p.cue||p.windup||p.brace||
+    p.data?.preparation||p.data?.failure||p.id===cam.focus))return 'full';
   const radius=projectedRadius(rect,position);
   const height=p.model==='evalin'?1.22:1.95;
   if(!(radius>0&&radius*height<=h*.82))return 'full';
@@ -101,12 +103,15 @@ function detail(node,model,signal,select,mobile=false,extrasOnly=false){
   const records=[];
   let worker,active='full',cursor=0,pending;
   function collect(mesh){
-    // The non-MAX lens only selects overview tiers for background actors.
+    // The Realism rig can be a background slot of either lens profile.
     // Reuse Film's two dense surfaces there. Portraits and promotion to
     // a principal restore the original even during an in-flight job.
     const filmCloth=(select===filmLevel||extrasOnly)&&(mesh.label==='131/cap'||mesh.label==='body/featherCoverts');
-    const job=(select===boardLevel||filmCloth||lensPart.test(mesh.label))&&request(mesh,model);
-    if(job)records.push({job,mesh,full:mesh.geometry});
+    // Camera 2 extras have their own reduced tiers. Keep head feathers,
+    // the bill, hands and all facial features on the original mesh.
+    const plumage=extrasOnly&&model==='evalin'&&/^body\/feather(?:Neck|Throat|Body)?$/.test(mesh.label);
+    const job=(select===boardLevel||filmCloth||plumage||lensPart.test(mesh.label))&&request(mesh,model);
+    if(job)records.push({job,mesh,full:mesh.geometry,plumage});
     for(const child of mesh.children||[])collect(child);
   }
   function stop(){
@@ -130,21 +135,26 @@ function detail(node,model,signal,select,mobile=false,extrasOnly=false){
     try{
       const {segments,step}=mobile&&!portraitPart.test(record.mesh.label)?mobileTiers[active]:tiers[active];
       if(!job.positions){
-        // Keep the exact same indices. Bound both transfer size and the
-        // number of meshes published together on a mobile animation tick.
+        // Keep all fibres and both tips. Bound the number of transfers
+        // and balance the segment spacing only for extras and mobile.
         const {list}=pending;
         let budget=job.count*segments;
-        if(mobile)while(cursor<records.length&&list.length<12){
+        const balanced=mobile||extrasOnly&&model==='lyra';
+        if(balanced)while(cursor<records.length&&list.length<12){
           const following=records[cursor];
           if(following.job.positions||following[active]||
             budget+following.job.count*segments>32768)break;
           budget+=following.job.count*segments;
           list.push(following);cursor++;
         }
-        const jobs=list.map(r=>({...r.job,segments,balanced:mobile}));
+        const jobs=list.map(r=>({...r.job,segments,balanced}));
         return worker.postMessage(jobs.length===1?jobs[0]:{ribbons:jobs});
       }
-      const message={step:step/job.scale};
+      // Isolated barbs have many open edges. Never weld those edges,
+      // even on distant extras. Cap the cell at 1.1 rendered pixels per
+      // axis at the upper zoom cutoffs. Skip tiny savings on a tight shot.
+      const feather=record.plumage&&active!=='lens';
+      const message=feather?{step:active==='wide' ? .010 : .0053,plumage:true}:{step:step/job.scale};
       for(const key of ['positions','indices']){
         const source=job[key],dest=message[key]=new source.constructor(source.length);
         const block=1048576/source.BYTES_PER_ELEMENT;

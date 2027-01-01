@@ -9,7 +9,7 @@ export const surfaces=[
 ];
 const slots=['body','weapon','shield'];
 
-export function decodeGuard(bytes,mask){
+export function decodeGuard(bytes,mask,compact=false){
   const length=new DataView(bytes).getUint32(0,true);
   const [count,groups]=JSON.parse(new TextDecoder().decode(new Uint8Array(bytes,4,length)));
   if(count!==JOINTS||groups.length!==surfaces.length)throw Error('Skelettvakt 04 rig');
@@ -24,7 +24,10 @@ export function decodeGuard(bytes,mask){
     const a=new Uint8Array(bytes,offset,n*20),b=new Int8Array(bytes,offset,n*20);
     offset+=a.byteLength;
     const positions=new Float32Array(n*3),normals=new Float32Array(n*3);
-    const colors=new Float32Array(n*4),joints=new Uint8Array(n*4),weights=new Float32Array(n*4);
+    const colors=new Float32Array(n*4),joints=new Uint8Array(n*4);
+    // 04 has one full-strength joint per vertex. unorm8x4 represents it
+    // exactly, including in the real-time rig before a MAX promotion.
+    const weights=compact?new Uint8Array(n*4):new Float32Array(n*4);
     const amount=name==='bone'?.96:.89;
     for(let i=0,p=0,k=0;i<n;i++,p+=3,k+=4){
       const gain=mask?1-amount*(1-mask[vertex+i]/255)+.075*amount:1;
@@ -35,11 +38,14 @@ export function decodeGuard(bytes,mask){
       }
       // Every vertex in this rig is rigidly attached to one joint.
       if(a[i+12*n]>=JOINTS||a[i+16*n]!==255)throw Error('Skelettvakt 04 skin');
-      colors[k+3]=weights[k]=1;
+      colors[k+3]=1;weights[k]=compact?255:1;
       joints[k]=a[i+12*n];
     }
     vertex+=n;
-    const stream=new Uint8Array(bytes,offset,len),indices=new Uint32Array(total);
+    // Keep every original triangle. The bone and cloth groups have odd
+    // counts and need 32-bit indices for 4-byte aligned WebGPU uploads.
+    const Index=compact&&n<=65535&&total%2===0?Uint16Array:Uint32Array;
+    const stream=new Uint8Array(bytes,offset,len),indices=new Index(total);
     offset+=len;
     let pos=0,base=0;
     for(let i=0;i<total;i++){
@@ -62,10 +68,12 @@ export function decodeGuard(bytes,mask){
         indices[stop++]-=first;
       }
       if(stop===start||stop%3)throw Error('Skelettvakt 04 equipment');
+      const faces=indices.subarray(start,stop);
       parts.push({surface:index,slot:slots[part],data:{
         positions:positions.subarray(first*3,end*3),normals:normals.subarray(first*3,end*3),
         colors:colors.subarray(first*4,end*4),joints:joints.subarray(first*4,end*4),
-        weights:weights.subarray(first*4,end*4),indices:indices.subarray(start,stop)
+        weights:weights.subarray(first*4,end*4),
+        indices:faces.byteLength%4||faces.byteOffset%4?new Uint32Array(faces):faces
       }});
       first=end;start=stop;
     }

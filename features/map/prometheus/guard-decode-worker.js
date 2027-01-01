@@ -3,7 +3,7 @@ import {decodeGuard} from './guard-decode.js';
 
 self.onmessage=({data:{bytes,mask,max}})=>{
   try{
-    const rig=decodeGuard(bytes,mask);
+    const rig=decodeGuard(bytes,mask,true);
     if(max)rig.max=guardMax(rig);
     // Each surface has several views for body, weapon and shield. Transfer
     // each backing store once and keep their original offsets intact.

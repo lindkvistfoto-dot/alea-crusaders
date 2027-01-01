@@ -1,6 +1,12 @@
 // PROMETHEUS 36.2 / Den bundne. The original 144-joint movement and chain solver.
 // Common driver. Coordinates in metres, Z up. Matrices row major.
-export function graveRig(spec){
+const durations=[5,4,4,3.2,3.5,2.4,8.8,3.5,2.2,2.3,2.7,2.6,2.2,2.8,3.6,7.8]
+export const chainFrames=id=>Math.round(durations[id]*60)+1
+export const chainStride=spec=>spec.chains.reduce((n,[,,ids])=>n+3*ids.length,0)
+
+// The motion tracks depend only on this rig revision. Release poses, current
+// time and actor-specific adjustments always stay local to the consumer.
+export function graveRig(spec,tracks=[]){
  const {bones:B,tips}=spec,{PI,sin,cos,min,max,hypot,sqrt,exp,abs}=Math;
  const tau=PI*2,clamp=x=>max(0,min(1,x)),S=(x,a,b)=>{let u=clamp((x-a)/(b-a));return u*u*(3-2*u)},arc=(x,a,b,c,d)=>S(x,a,b)*(1-S(x,c,d)),mix=(a,b,u)=>a+(b-a)*u;
  const names=Object.fromEntries(B.map((b,i)=>[b.key,i]));
@@ -15,7 +21,7 @@ export function graveRig(spec){
     return [a*e-b*d*f,-b*c,a*f+b*d*e,b*e+a*d*f,a*c,b*f-a*d*e,-c*f,d,c*e]
  };
  const orient=(dir,side)=>{const z=times(norm(dir),-1),y=norm(cross(z,side)),x=cross(y,z);return transpose([...x,...y,...z])};
- const clips=['Väntan','Vittring','Förföljelse','Kloslag','Vrål','Träff','Ur graven','Fördrivning','Högerklo','Vänstersvep','Dubbelattack','Miss','Lätt skada','Svår skada','Nära döden','Nedkämpad'].map((name,id)=>({name,id,len:[5,4,4,3.2,3.5,2.4,8.8,3.5,2.2,2.3,2.7,2.6,2.2,2.8,3.6,7.8][id]}))
+ const clips=['Väntan','Vittring','Förföljelse','Kloslag','Vrål','Träff','Ur graven','Fördrivning','Högerklo','Vänstersvep','Dubbelattack','Miss','Lätt skada','Svår skada','Nära döden','Nedkämpad'].map((name,id)=>({name,id,len:durations[id]}))
  const restHeight=2.4506056437686103
  // Approved scale in metres, measured on the first frame of Väntan.
  const height=3.25,factor=height/restHeight
@@ -236,13 +242,16 @@ export function graveRig(spec){
  }
  function anchor(p,a,v){return sum(p.world[a],mv(p.axes[a],diff(v,B[a].origin)),p.scale)}
  // Verlet chains, fixed step and iterative link length constraints. Warm up a full loop.
- const cache={}
+ const stride=chainStride(spec)
  function sim(id){
-  const fps=60,total=Math.round(clips[id].len*fps),steps=[],chains=spec.chains
+  const fps=60,total=chainFrames(id)-1,chains=spec.chains
+  // Preserve JS double precision and transfer a single buffer per clip.
+  const steps=new Float64Array((total+1)*stride)
+  let offset=0
   const tip=(p,i)=>anchor(p,chains[i][0],chains[i][1])
   let last=chains.map(()=>[]),now=chains.map(()=>[])
   for(let f=id<6?-total:-36;f<=total;f++){
-   let p=body(id,(f<0?(id<6?total+f:0):f)/fps,{},true),out=[]
+   let p=body(id,(f<0?(id<6?total+f:0):f)/fps,{},true)
    chains.forEach(([j,v,ids,length],c)=>{
     let a=tip(p,c),pts=now[c],old=last[c],d=length*p.scale
     if(!pts.length)for(let k=0;k<=ids.length;k++){pts.push(sum(a,[.07,.05,-1],k*d));old.push([...pts[k]])}
@@ -259,19 +268,29 @@ export function graveRig(spec){
       v[2]=max(id===6?min(.011,a[2]-.064):.012*p.scale,v[2])
      }
     }
-    if(f>=0)out.push(pts.slice(1).map((v,k)=>norm(diff(v,pts[k]))))
+    if(f>=0)for(let k=1;k<pts.length;k++){
+     steps.set(norm(diff(pts[k],pts[k-1])),offset)
+     offset+=3
+    }
    })
-   if(f>=0)steps.push(out)
   }
-  return cache[id]=steps
+  return steps
  }
+ function prepare(id){return tracks[id]??=sim(id)}
  function sourcePose(id,t,params={}){
-  let p=body(id,t,params),data=cache[id]||sim(id),tm=min(t*60,data.length-1),f=Math.floor(tm),ff=min(data.length-1,f+1)
-  spec.chains.forEach(([j,v,ids,len],k)=>{
+  const p=body(id,t,params),data=prepare(id),last=chainFrames(id)-1
+  const tm=min(t*60,last),f=Math.floor(tm),ff=min(last,f+1)
+  let offset=0
+  spec.chains.forEach(([j,v,ids,len])=>{
     let a=anchor(p,j,v)
-    ids.forEach((i,l)=>{
-     let u=data[f][k][l],v=data[ff][k][l],d=norm(sum(u,diff(v,u),tm-f))
-     if(id<6&&tm>data.length-21)d=norm(sum(d,diff(data[0][k][l],d),S(tm,data.length-21,data.length-1)))
+    ids.forEach(i=>{
+     const lo=f*stride+offset,hi=ff*stride+offset
+     let d=norm([mix(data[lo],data[hi],tm-f),mix(data[lo+1],data[hi+1],tm-f),mix(data[lo+2],data[hi+2],tm-f)])
+     if(id<6&&tm>last-20){
+      const start=[data[offset],data[offset+1],data[offset+2]]
+      d=norm(sum(d,diff(start,d),S(tm,last-20,last)))
+     }
+     offset+=3
      if(params.arms!==undefined)d=norm(sum(d,[0,0,-.8*params.arms]))
      let z=times(d,-1),h=1/(1+max(-.99999,z[2])),[x,y]=z
      let r=[1-x*x*h,-x*y*h,x,-x*y*h,1-y*y*h,y,-x,-y,z[2]]
@@ -316,5 +335,5 @@ export function graveRig(spec){
    }
    return p
  }
- return {pose,height,bones:B,clips,names};
+ return {pose,height,bones:B,clips,names,prepare};
 }

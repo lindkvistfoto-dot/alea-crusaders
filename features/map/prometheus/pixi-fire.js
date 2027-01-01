@@ -29,13 +29,14 @@ const flame={
   gpu:{fragment:{material:currents('let','input.vUV','vec3f')}}
 };
 
-function flameSkin(actor,rig,first,last,indices,shader,mantle){
-  const {V,spec}=rig,sourceCount=last-first,count=sourceCount+(mantle?.count??0);
+function bindData(rig,first,last,indices,shader,mantle,skip){
+  const omitted=skip?skip.end-skip.start:0;
+  const {V,spec}=rig,sourceCount=last-first-omitted,count=sourceCount+(mantle?.count??0);
   const positions=new Float32Array(count*3),normals=new Float32Array(count*3);
   const colors=new Float32Array(count*4),uvs=new Float32Array(count*2);
   const joints=new Uint8Array(count*4),weights=new Float32Array(count*4);
   for(let i=0;i<sourceCount;i++){
-    const a=17*(i+first);
+    const a=17*(i+first+(skip&&i+first>=skip.start?omitted:0));
     for(let k=0;k<3;k++){
       positions[i*3+k]=V[a+k];
       normals[i*3+k]=V[a+3+k];
@@ -48,12 +49,13 @@ function flameSkin(actor,rig,first,last,indices,shader,mantle){
     }
   }
   for(const [name,start,length,material] of spec.ranges){
-    if(start<first||start>=last)continue;
+    if(start<first||start>=last||skip&&start>=skip.start&&start<skip.end)continue;
+    const origin=first+(skip&&start>=skip.end?omitted:0);
     const eye=material===1||name.startsWith('Eye.');
     if(shader!==flame){
       const zone=fireZone(name,eye);
       for(let j=start;j<start+length;j++){
-        const i=j-first;
+        const i=j-origin;
         for(let k=0;k<3;k++)colors[i*4+k]=V[17*j+6+k];
         colors[i*4+3]=1;
         uvs[i*2]=zone;
@@ -66,7 +68,7 @@ function flameSkin(actor,rig,first,last,indices,shader,mantle){
     const tint=eye?[4,2.7,.76]:hot?[2.1,.62,.06]:[1.16,.19,.021];
     for(let j=start;j<start+length;j++){
       const shade=(V[17*j+6]+V[17*j+7]+V[17*j+8])*.63;
-      const k=4*(j-first);
+      const k=4*(j-origin);
       for(let d=0;d<3;d++)colors[k+d]=shade*tint[d];
       colors[k+3]=1;
     }
@@ -81,24 +83,64 @@ function flameSkin(actor,rig,first,last,indices,shader,mantle){
     const start=indices.length-mantle.indices.length;
     for(let i=0;i<mantle.indices.length;i++)indices[start+i]=sourceCount+mantle.indices[i];
   }
-  // Only the Form range needs the ten facial targets. Retain the source
-  // precision without allocating empty morph data for the rest of the mesh.
-  const morphTargets=first===0?rig.mkeys.map(key=>{
-    const [ids,deltas]=spec.morph[key],offsets=new Float32Array(positions.length);
+  return {positions,normals,uvs,colors,joints,weights,indices};
+}
+
+// Only the face needs the ten expression targets. Share them even between
+// the miniature and the full form, but let Pixi release the CPU copy once
+// every renderer has packed it into its own morph store.
+function expressionData(model,rig){
+  const existing=model.expressions?.deref();
+  if(existing)return existing;
+  const {spec,mkeys}=rig;
+  const targets=mkeys.map(key=>{
+    const [ids,deltas]=spec.morph[key],offsets=new Float32Array(spec.skin*3);
     for(let j=0;j<ids.length;j++){
       for(let k=0;k<3;k++)offsets[3*ids[j]+k]=deltas[j][k]*1e-6;
     }
     return {positions:offsets};
-  }):undefined;
-  const geometry=new Geometry3D({dynamic:true,positions,normals,uvs,colors,joints,weights,indices,morphTargets,
-    interleave:false,quantizeNormals:false});
+  });
+  if(typeof WeakRef==='function')model.expressions=new WeakRef(targets);
+  return targets;
+}
+
+function flameSkin(actor,data,shader,morphTargets){
+  const geometry=new Geometry3D({...data,morphTargets,dynamic:true,interleave:false,quantizeNormals:false});
   const material=new Material3D({vertexColors:true,doubleSided:true,extraBits:[shader,breachBit]});
   return actor.node.addChild(new Mesh3D({geometry,material,skeleton:actor.skeleton}));
 }
 
-// Decode once for both cameras and the hand effect. Only read-only bind
-// data crosses this boundary. Each actor has its own palette, indices
-// for the draw, skeleton, materials, lights and animation state.
+// Uploads require complete 4-byte words, including when a model evolves.
+const indexType=(count,length)=>count<=65535&&length%2===0?Uint16Array:Uint32Array;
+
+function bindPacket(rig,shader,mantle,conjuring){
+  const {skin,count,ranges}=rig.spec,cut=rig.indices.findIndex(i=>i>=skin);
+  const FaceIndex=indexType(skin,cut);
+  const form=bindData(rig,0,skin,new FaceIndex(rig.indices.subarray(0,cut)),shader);
+  // 41 stores the head, lower body and locks in contiguous ranges. The
+  // hand never draws the middle range. Omit both its indices and vertices.
+  const source=rig.indices.subarray(cut);
+  let skip,from=source.length,to=source.length;
+  if(conjuring){
+    const start=ranges.find(([name])=>name==='Column')[1];
+    const end=ranges.find(([name])=>name.startsWith('lock'))[1];
+    skip={start,end};
+    from=source.findIndex(i=>i>=start);
+    to=source.findIndex(i=>i>=end);
+    if(from<0||to<from||from%3||to%3)throw Error('Eldsalamander 41 hand');
+  }
+  const length=source.length-(to-from)+(mantle?.indices.length??0);
+  const vertices=count-skin-(skip?skip.end-skip.start:0)+(mantle?.count??0);
+  const PlumeIndex=indexType(vertices,length),indices=new PlumeIndex(length);
+  for(let i=0;i<from;i++)indices[i]=source[i]-skin;
+  if(skip)for(let i=to;i<source.length;i++)indices[i-to+from]=source[i]-skin-(skip.end-skip.start);
+  const plume=bindData(rig,skin,count,indices,shader,mantle,skip);
+  return {form,plume,users:0};
+}
+
+// Decode once for both cameras and the hand effect. Reuse read-only
+// arrays while a variant is live. Pixi buffer wrappers, morph stores,
+// materials, expression weights and palettes stay renderer-local.
 let template;
 // If the first request was a lighter preset, a later upgrade only needs
 // the joint list. Keep the downloaded file and its decode single-flight.
@@ -141,32 +183,13 @@ export async function createElement(actorSkin,signal,{fireMax=false,elementMax=f
     signal?.throwIfAborted();
   }
   const rig=sharedRig(spec,V,source,true),actor=actorSkin(rig.bones.length);
-  const {skin,count}=rig.spec,cut=rig.indices.findIndex(i=>i>=skin);
   const shader=elementMax?elementSkin:fireMax?fireSkin:flame;
-  // Both skin and augmented plume fit in 16 bits. Keep the rig and
-  // source index buffer intact for other actors and legacy profiles.
-  const Index=elementMax&&Math.max(skin,count-skin+mantle.count)<=65536?Uint16Array:Uint32Array;
-  const form=flameSkin(actor,rig,0,skin,new Index(rig.indices.subarray(0,cut)),shader);
-  // During preparation only the emerging upper body and flowing locks
-  // are visible. Leave the base and ground arcs to the actual summon.
-  let indices=rig.indices.subarray(cut);
-  if(conjuring){
-    const ranges=rig.spec.ranges;
-    const column=ranges.find(([name])=>name==='Column')[1];
-    const locks=ranges.find(([name])=>name.startsWith('lock'))[1];
-    indices=indices.slice();
-    let end=0;
-    for(let i=0;i<indices.length;i+=3){
-      const id=indices[i];
-      if(id>=column&&id<locks)continue;
-      indices[end++]=id;indices[end++]=indices[i+1];indices[end++]=indices[i+2];
-    }
-    indices=indices.subarray(0,end);
-  }
-  const plumeIndices=new Index(indices.length+(mantle?.indices.length??0));
-  for(let i=0;i<indices.length;i++)plumeIndices[i]=indices[i]-skin;
-  const plume=flameSkin(actor,rig,skin,count,plumeIndices,shader,mantle);
-  const wisps=shader!==flame&&fireWisps(actor,rig,{elementMax,conjuring,board:board151&&!camera2});
+  const key=(conjuring?'hand/':'actor/')+shader.name;
+  const packets=model.packets??=new Map();
+  const packet=packets.get(key)??bindPacket(rig,shader,mantle,conjuring);
+  const form=flameSkin(actor,packet.form,shader,expressionData(model,rig));
+  const plume=flameSkin(actor,packet.plume,shader);
+  const wisps=shader!==flame&&fireWisps(actor,rig,{elementMax,conjuring,board:board151&&!camera2},packet);
   if(elementMax){
     form.label='Element163/form';
     plume.label='Element163/mantle';
@@ -197,5 +220,15 @@ export async function createElement(actorSkin,signal,{fireMax=false,elementMax=f
     if(marker)marker.fire={x:glide-x,y:z,z:y,strength:life*p.scale*power,time};
   }
   pose({clip:0,t:0});
-  return {node:actor.node,skeleton:actor.skeleton,pose,destroy:actor.destroy};
+  packets.set(key,packet);
+  packet.users++;
+  let disposed=false;
+  function destroy(){
+    if(disposed)return;
+    disposed=true;
+    packet.users--;
+    if(!packet.users)packets.delete(key);
+    actor.destroy();
+  }
+  return {node:actor.node,skeleton:actor.skeleton,pose,destroy};
 }

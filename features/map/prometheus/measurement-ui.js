@@ -163,6 +163,13 @@ function sceneTable(row){
     ['GPU · uppdatera skugga',row.gpuRefresh],['GPU · återanvänd skugga',row.gpuReuse]]);
 }
 
+function showModelPeak(card,row){
+  if(!row.modelsAtPeak?.length)return;
+  const parts=row.modelsAtPeak.map(({model,triangles,background})=>
+    models[model]+(background?' i bakgrunden':'')+' '+number(triangles,0));
+  card.append(note('Bilden med flest figurtrianglar ('+number(row.peakTriangles,0)+') · '+parts.join(' · ')));
+}
+
 function showGroup(panel,row,free,paired){
   const pixi=row.backend.startsWith('PixiJS');
   const label=pixi?row.backend:'Tidigare visning · '+row.backend;
@@ -179,6 +186,7 @@ function showGroup(panel,row,free,paired){
   }
   if(row.software)card.append(note('Mjukvarurendering upptäckt. Detta prov mäter inte ett fysiskt grafikkort.'));
   card.append(note(config.filter(Boolean).join(' · ')));
+  showModelPeak(card,row);
   if(row.sunSize)card.append(note('Solskugga · senast '+row.sunSize+' × '+row.sunSize+
     ' px · återanvändning begärd för '+row.sunReuse+' av '+row.frames+' bilder.'));
   if(row.culledFrames)card.append(note('Utanför bild · '+row.culledFrames+' av '+row.frames+
@@ -306,6 +314,7 @@ export function showReport(panel,report,stats){
       if(row.backend==='WebGPU')details.push(row.paired?'samma WebGPU-enhet som kartan':'separat WebGPU-enhet');
       if(row.backend==='WebGL2')details.push('egen WebGL2-kontext');
       box.append(note(details.filter(Boolean).join(' · ')));
+      showModelPeak(box,row);
     }
     if(c.profiles?.length>1)box.append(note('Totalt '+number(c.frames,0)+' bilder. Tider och bildtakt nedan gäller alla lägen tillsammans.'));
     box.append(note((c.width?'Senaste bild '+c.width+' × '+c.height+' px · ':'')+
