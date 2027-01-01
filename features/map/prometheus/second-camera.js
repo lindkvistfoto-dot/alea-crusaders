@@ -387,7 +387,10 @@ export function secondCamera(create=open,meter){
         const model=nextModel(s.fight,items,p=>permitted(p,s));
         forecastAt=now+(model&&scene.prepareNext(model,now)?30:300);
       }
-      if(!constrained&&!warmed&&!rotating&&!recovering&&!s.fight.initiative?.order?.length&&scene.warmAstrid&&items.some(p=>p.model==='astrid'&&p.shown&&permitted(p,s))){
+      // Rest shots deliberately arrive slowly. Only motion needs a
+      // stable browser rhythm before preparing a detached MAX rig.
+      if((!motion||now>=quietUntil)&&!constrained&&!warmed&&!rotating&&!recovering&&
+         !s.fight.initiative?.order?.length&&scene.warmAstrid&&items.some(p=>p.model==='astrid'&&p.shown&&permitted(p,s))){
         warmed=true;
         scene.warmAstrid();
       }
