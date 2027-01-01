@@ -82,6 +82,11 @@ export function mountEvents(root,v,ui){
         if(value)info.append(node(doc,'small',name),node(doc,'p',value));
       }
       if(!row.trigger&&!row.summary&&!row.readAloud)info.append(node(doc,'p','Ingen beskrivning.'));
+      if(window.aleaTreasures)info.append(button(doc,'Skatter',()=>{
+        if(!valid()||!readEvents(v)?.some(e=>e.id===row.id))return;
+        window.focus();
+        window.aleaTreasures.event(row.id);
+      },'Visa händelsens skatter i kartfönstret'));
       line.append(info);
       if(nextStatus(row)){
         const active=row.status==='active',label=active?'Avsluta':'Aktivera';

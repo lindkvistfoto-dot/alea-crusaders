@@ -1873,6 +1873,7 @@ async function selectSpecialImageTab(key='roundImages'){
  else await window.aleaHitFigures?.renderAdmin?.();
 }
 async function openAdminSection(key='overview'){
+ if(key==='treasures')return window.aleaTreasures.admin();
  if(key!=='places'&&!$('mapAreaEditor').classList.contains('hidden')&&!await leaveMapAreaEditor())return;
  if(key==='roundImages'||key==='hitFigures'){
   activeSpecialImageTab=key;key='specialImages';
@@ -2932,6 +2933,7 @@ function characterEquipmentStacks(items){
  return groups
 }
 function renderEquipment(){
+ globalThis.aleaGifts?.render();
  $('magicCreateBtn')?.classList?.toggle('hidden',!editing||!(typeof canEditCharacter==='function'&&canEditCharacter(current)));
  current.equipment=current.equipment||[];
  current.artifacts=current.artifacts||[];
@@ -2951,7 +2953,9 @@ function renderEquipment(){
     '<div><input aria-label="BEP per styck för '+name+'" inputmode="decimal" value="'+escAttr(item.bep??'')+'" onchange="setEquipmentStackField('+i+',\'bep\',this.value)"></div>'+
     '<div class="rowactions equipment-stack-actions">'+(globalThis.aleaCharacterItemMagic?.control('equipment',i)||'')+'<button class="confirmbtn" onclick="confirmRow(this)" title="Bekräfta rad">✓</button>'+
     '<button class="deletebtn" onclick="removeEquipmentStack('+i+')" aria-label="Ta bort '+name+' ('+amount+' st)" title="Ta bort hela raden">×</button></div>'
-    :'<div>'+escAttr(item.name||'—')+(globalThis.aleaCharacterItemMagic?.badge('equipment',i)||'')+'</div><div class="skillnum">'+amount+'</div>'+
+    :'<div>'+escAttr(item.name||'—')+(globalThis.aleaCharacterItemMagic?.badge('equipment',i)||'')+
+     (Number.isFinite(item.valueSM)?' <small class="muted">· '+item.valueSM.toLocaleString('sv-SE')+' SM/st</small>':'')+
+     '</div><div class="skillnum">'+amount+'</div>'+
     '<div class="skillnum">'+escAttr(item.bep??'—')+'</div>'
   }).join('');
  $('artifacttable').innerHTML='<div class="skillhead">Namn</div><div class="skillhead editcol '+(editing?'':'hidden')+'"></div>'+
@@ -3133,7 +3137,7 @@ function renderAdminEventList(rows){
  let et=$('adminEventTable');if(!et)return;
  rows=Array.isArray(rows)?rows:[];
  et.innerHTML=rows.length?rows.map(function(x){
-  return '<div class="admin-event-row"><div class="admin-event-name">'+escAttr(x.name||'Namnlös')+'</div><div class="admin-event-actions"><button class="smallbtn" type="button" onclick="editCampaignEvent(\''+x.id+'\')" title="Redigera händelse">✎</button><button class="deletebtn" type="button" onclick="deleteCampaignEvent(\''+x.id+'\')" title="Ta bort händelse">×</button></div></div>'
+  return '<div class="admin-event-row"><div class="admin-event-name">'+escAttr(x.name||'Namnlös')+'</div><div class="admin-event-actions"><button class="smallbtn" type="button" onclick="window.aleaTreasures.event(\''+x.id+'\')">Skatter</button><button class="smallbtn" type="button" onclick="editCampaignEvent(\''+x.id+'\')" title="Redigera händelse">✎</button><button class="deletebtn" type="button" onclick="deleteCampaignEvent(\''+x.id+'\')" title="Ta bort händelse">×</button></div></div>'
  }).join(''):'<div class="content-empty">Inga händelser ännu.</div>'
 }
 async function refreshAdminEventList(){
@@ -4367,7 +4371,7 @@ function renderAdminMaps(){
  if($('adminSiteDetailMeta'))$('adminSiteDetailMeta').textContent=(site.site_type||'struktur')+' · '+directMaps.length+' kartor · '+directLocs.length+' platser';
  if(st)st.textContent=directMaps.length?directMaps.length+' kartor i denna platsstruktur.':'Inga kartor i denna platsstruktur ännu.';
  if(mt)mt.innerHTML=directMaps.length?'<div class="ahead">Karta</div><div class="ahead">Status</div><div class="ahead">Åtgärd</div>'+directMaps.map(m=>'<div><b>'+escAttr(m.name||'Namnlös karta')+'</b><div class="muted" style="font-size:11px">'+m.width+'×'+m.height+'</div></div><div>'+(m.id===campaignActiveMapId?'<span class="admin-map-current">AKTUELL</span> ':'')+(m.player_visible?'<span class="admin-map-visible">SPELARE</span>':'<span class="admin-map-hidden">DOLD</span>')+'</div><div class="admin-map-actions"><button class="smallbtn" onclick="editCampaignMap(\''+m.id+'\')" title="Redigera karta">✎</button><button class="smallbtn" onclick="openMapAreaEditor(\''+m.id+'\')" title="Öppna Kartverkstad" aria-label="Öppna Kartverkstad">⬡</button><button class="smallbtn" onclick="openArcaneObjectLibrary(\''+m.id+'\')" title="Placera kartobjekt">🪑</button><button class="smallbtn admin-map-toggle '+(m.id===campaignActiveMapId?'active':'')+'" onclick="activateCampaignMapById(\''+m.id+'\')" title="'+(m.player_visible?(m.id===campaignActiveMapId?'Aktuell karta':'Gör aktuell'):'Dela och gör aktuell')+'">📍</button><button class="smallbtn admin-map-toggle '+(m.player_visible?'active':'')+'" onclick="toggleMapPlayerVisibility(\''+m.id+'\')" title="'+(m.player_visible?'Dölj för spelare':'Gör tillgänglig för spelare')+'">👁</button><button class="deletebtn" onclick="deleteCampaignMap(\''+m.id+'\')">×</button></div>').join(''):'<div class="admin-site-empty">Inga kartor ännu. Lägg till exempelvis Bottenvåning, Våning 2 eller Krypta.</div>';
- if(lt)lt.innerHTML=directLocs.length?'<div class="ahead">ID</div><div class="ahead">Namn</div><div class="ahead">Typ</div><div class="ahead">Åtgärd</div>'+directLocs.map(l=>'<div>'+escAttr(l.location_key||'—')+'</div><div>'+escAttr(l.name||'—')+(locationEventSummary(l.id)?'<div class="location-event-mini">⚡ '+escAttr(locationEventSummary(l.id))+'</div>':'')+(l.ambience_cue_key?'<div class="location-sound-mini">♫ '+escAttr(window.aleaAudio?.cues?.().find(c=>c.cue_key===l.ambience_cue_key)?.title||l.ambience_cue_key)+'</div>':'')+'</div><div>'+escAttr(l.location_type||'—')+'</div><div class="admin-map-actions">'+(l.ambience_cue_key?'<button class="smallbtn" type="button" onclick="window.aleaSoundboard?.playLocation(\''+l.id+'\')" title="Spela platsljud för alla deltagare">♫ ▶</button>':'')+'<button class="smallbtn" type="button" onclick="window.aleaPlaces.cards(\''+l.id+'\')">Kartor</button><button class="smallbtn" onclick="editCampaignLocation(\''+l.id+'\')" title="Grunddata">✎</button><button class="smallbtn" onclick="editLocationContent(\''+l.id+'\')" title="Beskrivning, bilder och kopplingar">📖</button><button class="deletebtn" onclick="deleteCampaignLocation(\''+l.id+'\')">×</button></div>').join(''):'<div class="admin-site-empty">Inga rum eller platser i strukturen ännu.</div>'
+ if(lt)lt.innerHTML=directLocs.length?'<div class="ahead">ID</div><div class="ahead">Namn</div><div class="ahead">Typ</div><div class="ahead">Åtgärd</div>'+directLocs.map(l=>'<div>'+escAttr(l.location_key||'—')+'</div><div>'+escAttr(l.name||'—')+(locationEventSummary(l.id)?'<div class="location-event-mini">⚡ '+escAttr(locationEventSummary(l.id))+'</div>':'')+(l.ambience_cue_key?'<div class="location-sound-mini">♫ '+escAttr(window.aleaAudio?.cues?.().find(c=>c.cue_key===l.ambience_cue_key)?.title||l.ambience_cue_key)+'</div>':'')+'</div><div>'+escAttr(l.location_type||'—')+'</div><div class="admin-map-actions">'+(l.ambience_cue_key?'<button class="smallbtn" type="button" onclick="window.aleaSoundboard?.playLocation(\''+l.id+'\')" title="Spela platsljud för alla deltagare">♫ ▶</button>':'')+'<button class="smallbtn" type="button" onclick="window.aleaTreasures.room(\''+l.id+'\')">Skatter</button><button class="smallbtn" type="button" onclick="window.aleaPlaces.cards(\''+l.id+'\')">Kartor</button><button class="smallbtn" onclick="editCampaignLocation(\''+l.id+'\')" title="Grunddata">✎</button><button class="smallbtn" onclick="editLocationContent(\''+l.id+'\')" title="Beskrivning, bilder och kopplingar">📖</button><button class="deletebtn" onclick="deleteCampaignLocation(\''+l.id+'\')">×</button></div>').join(''):'<div class="admin-site-empty">Inga rum eller platser i strukturen ännu.</div>'
 }
 function siteOptions(selected='',allowNone=true,excludeId=''){
  let rows=campaignSites.filter(s=>s.id!==excludeId).map(s=>`<option value="${s.id}" ${selected===s.id?'selected':''}>${escAttr(sitePath(s.id))}</option>`).join('');
@@ -5084,6 +5088,7 @@ async function openMapLocationInfoByArea(areaId,keepToken,fromMapClick=false){
   let playerText=pt[0]&&pt[0].player_description||'',gmText=gm[0]&&gm[0].gm_description||'',hiddenText=gm[0]&&gm[0].hidden_discoveries||'';
   let editBtn=adventureCanManage()?'<button class="btn" type="button" onclick="editLocationContent(\''+a.location_id+'\')">✎ Redigera innehåll</button>':'';
   showLocation('<div class="map-location-head"><div><h3>'+escAttr(a.name||'Plats')+'</h3><div class="map-location-meta">'+statusLabel(a.status)+(adventureCanManage()?' · SL-vy':'')+'</div></div><button class="map-location-close" onclick="closeMapLocationInfo()">×</button></div>'+editBtn+mapLocationStatusButtons(a)+'<div class="map-location-section"><h4>'+(adventureCanManage()&&pt[0]?.player_visible===false?'Beskrivning · endast SL':'Beskrivning')+'</h4>'+mapLocationTextHtml(playerText)+'</div>'+mapLocationEventsHtml(a.location_id)+(adventureCanManage()?'<div class="map-location-section map-location-gm"><h4>SL-noteringar</h4>'+mapLocationTextHtml(gmText)+'</div><div class="map-location-section map-location-hidden"><h4>Finna dolda ting</h4>'+mapLocationTextHtml(hiddenText)+'</div>':''));
+  globalThis.aleaTreasures?.mountRoom(p,a.location_id);
   const photos=JSON.stringify(assets);
   if(p.locationView.photos!==photos){
    p.locationView.photos=photos;

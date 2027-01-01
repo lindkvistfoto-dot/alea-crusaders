@@ -2,7 +2,7 @@ import {RealtimeClient} from '@supabase/realtime-js';
 
 const fields={KP:'current_kp',PSY:'current_psy',KPmax:'max_kp',PSYmax:'max_psy'};
 const revision=v=>Number(v?.vitalRevision)||0;
-const select='id,kp:data->live->KP,psy:data->live->PSY,kpm:data->live->KPmax,pm:data->live->PSYmax,rev:data->live->vitalRevision';
+const select='id,kp:data->live->KP,psy:data->live->PSY,kpm:data->live->KPmax,pm:data->live->PSYmax,rev:data->live->vitalRevision,inventoryRevision:data->inventoryRevision';
 const unpack=row=>({KP:row.kp,PSY:row.psy,KPmax:row.kpm,PSYmax:row.pm,vitalRevision:row.rev});
 
 // Advance only the saved vital fields in the dirty-check baseline. Preserve
@@ -90,7 +90,10 @@ export function installVitals(){
   try{
    const rows=await dbJson('characters?campaign_id=eq.'+encodeURIComponent(centralCampaignId)+'&select='+select,
     {signal:AbortSignal.timeout(8000)});
-   if(roster===chars&&key===identity())receive(key,rows.map(r=>({id:r.id,live:unpack(r)})));
+   if(roster===chars&&key===identity()){
+    receive(key,rows.map(r=>({id:r.id,live:unpack(r)})));
+    window.aleaGifts?.check(rows.filter(r=>!pending.has(r.id)));
+   }
    nextRead=Date.now()+20000;
   }catch{nextRead=Date.now()+3000;}
   finally{reading=false;if(again){again=false;void refresh();}}
@@ -121,6 +124,11 @@ export function installVitals(){
    if(!key||key!==identity()||roster!==chars)return;
    try{return await write();}
    catch(error){
+    if(String(error?.message).includes('ALEA_INVENTORY_CONFLICT')&&window.aleaGifts&&c._dbId){
+     await window.aleaGifts.refresh([c]);
+     if(key===identity()&&roster===chars&&chars.includes(c))return write();
+     throw error;
+    }
     if(!String(error?.message).includes('ALEA_VITAL_CONFLICT')||!c._dbId)throw error;
     const row=(await dbJson('characters?campaign_id=eq.'+encodeURIComponent(centralCampaignId)+
      '&id=eq.'+encodeURIComponent(c._dbId)+'&select='+select))[0];

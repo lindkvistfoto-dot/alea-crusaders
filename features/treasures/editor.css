@@ -1,0 +1,50 @@
+dialog.treasure-editor {
+  width:min(46rem,96vw); max-width:96vw; max-height:94dvh; padding:0; margin:auto;
+  background:linear-gradient(145deg,#2c2219,#181512); color:#f9ecd4; color-scheme:dark;
+  border:1px solid #b99258; border-radius:14px; box-shadow:0 12px 50px #000b;
+}
+.treasure-editor::backdrop { background:#0d0a08bf }
+.treasure-editor form { display:flex; flex-direction:column; max-height:calc(94dvh - 2px); margin:0 }
+.treasure-editor .te-body {
+  display:grid; gap:.9rem; padding:clamp(1rem,3vw,1.45rem); overflow:auto; overscroll-behavior:contain;
+}
+.treasure-editor :is(h2,h3) { margin:0; color:#f6d69d; font:600 1.65rem/1.1 Georgia,serif }
+.treasure-editor h3 { font-size:1.2rem; border-top:1px solid #70553b; padding-top:.9rem }
+.treasure-editor p { margin:-.5rem 0 0; color:#d5c1a8; font-size:.9rem; line-height:1.45 }
+.treasure-editor .te-links { display:grid; grid-template-columns:1fr 1fr; gap:.8rem }
+.treasure-editor label { display:grid; gap:5px; font:600 .84rem/1.3 system-ui,sans-serif; color:#e4c69d; min-width:0 }
+.treasure-editor :is(input,textarea,select) {
+  width:100%; min-width:0; min-height:42px; padding:.55rem; background:#14110f; color:#fff1d9;
+  border:1px solid #755c41; border-radius:7px; font:400 1rem/1.3 system-ui,sans-serif; text-overflow:ellipsis;
+}
+.treasure-editor textarea { resize:vertical }
+.treasure-editor :focus-visible { outline:2px solid #edc781; outline-offset:2px }
+.treasure-editor .te-rows:empty { display:none }
+.treasure-editor fieldset {
+  display:grid; grid-template-columns:minmax(0,1fr) 6.5rem auto; align-items:end;
+  gap:.55rem; padding:.7rem; background:#100d0959; border:1px solid #564431; margin:0; border-radius:10px; min-width:0;
+}
+.treasure-editor fieldset+fieldset { margin-top:.5rem }
+.treasure-editor .te-custom { grid-template-columns:minmax(0,1fr) 7rem 7rem 6.5rem auto }
+.treasure-editor .te-retry { grid-row:2; grid-column:1/-1 }
+.treasure-editor .te-add,.treasure-editor .te-actions { display:flex; align-items:center; flex-wrap:wrap; gap:.45rem }
+.treasure-editor .btn { font-size:.9rem; min-height:42px; padding:.45rem .7rem; color:#ffedc8 }
+.treasure-editor fieldset button:last-child { min-width:42px; color:#ffbda6; font-size:1.2rem }
+.treasure-editor .btn:hover { background:#473524; border-color:#c49c64 }
+.treasure-editor .te-actions {
+  justify-content:flex-end; padding:.8rem 1rem; border-top:1px solid #70553b; background:#1b1612;
+}
+.treasure-editor .btn.primary { color:#251609; background:#eac484; font-weight:700 }
+.treasure-editor .btn.primary:disabled { opacity:.5; cursor:default }
+.treasure-editor [role=alert] { flex:1 1 11rem; overflow-wrap:anywhere; color:#ffbda6; font-size:.9rem }
+.treasure-editor [role=alert]:empty { display:none }
+@media (max-width:680px) {
+  .treasure-editor .te-links { grid-template-columns:minmax(0,1fr) }
+  .treasure-editor fieldset { grid-template-columns:minmax(0,1fr) 5rem auto; gap:.45rem }
+  .treasure-editor .te-custom { grid-template-columns:repeat(3,minmax(0,1fr)) }
+  .treasure-editor .te-custom label:first-child { grid-column:1/3 }
+  .treasure-editor .te-custom button { grid-column:3; grid-row:1; justify-self:end }
+  .treasure-editor label { font-size:.79rem }
+  .treasure-editor .te-body { gap:.8rem; padding:.8rem }
+  .treasure-editor .te-actions { padding:.65rem .8rem }
+}

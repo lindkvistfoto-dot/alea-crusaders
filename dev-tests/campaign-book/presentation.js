@@ -329,6 +329,10 @@ async function openAdmin(scope){
 }
 let categoryDialog;
 function openCampaignCategory(scope,campaignName,type,legacy){
+  if(type==='treasures'&&!categoryDialog?.open&&canEdit(scope)){
+    window.aleaTreasures.admin({id:scope.id,name:campaignName,valid:()=>canEdit(scope),verify:()=>adminScope.verify(scope)});
+    return;
+  }
   if(categoryDialog?.open||!canEdit(scope)||!Object.hasOwn(contentTypes,type))return;
   const dialog=node('dialog',null,'cb-campaign-settings');categoryDialog=dialog;
   const title=contentTypes[type].label;
