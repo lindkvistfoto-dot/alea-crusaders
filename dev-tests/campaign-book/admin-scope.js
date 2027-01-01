@@ -260,7 +260,7 @@ function paint(root){
   notice.textContent=rows.length?'':loaded?'Du har ingen kampanj att administrera.':'Kampanjer att administrera kunde inte bekräftas ännu.';
 }
 const campaignCards=Object.freeze({
-  events:'events',people:'npcs',places:'locations',enemies:'enemies',scenes:'scenes',materials:'materials'
+  events:'events',treasures:'treasures',people:'npcs',places:'locations',enemies:'enemies',scenes:'scenes',materials:'materials'
 });
 function arrangeOverview(overview,openContent){
   let context=overview.querySelector('.cb-overview-campaign');

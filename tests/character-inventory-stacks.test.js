@@ -63,6 +63,14 @@ describe('Utrustning som mängd i stället för fyra identiska rader',()=>{
   expect(f.total()).toBe(2); // Spade 1 + 4 × 0.25
   expect(f.el('totalBep').innerHTML).toContain('Samlad BEP: <b>2</b>');
  });
+ it('shows the saved value per gem and keeps equally named gems with different values separate',()=>{
+  const gem={name:'Rubin',bep:0.1,itemSubtype:'jewel',count:2};
+  const f=setup([{...gem,valueSM:25},{...gem,valueSM:50}]);
+  f.render();
+  expect(f.stacks()).toHaveLength(2);
+  expect(f.el('inventorytable').innerHTML).toContain('25 SM/st');
+  expect(f.el('inventorytable').innerHTML).toContain('50 SM/st');
+ });
  it('offers an editable quantity column while keeping original records until edited',()=>{
   const f=setup();
   f.ctx.editing=true;f.render();
