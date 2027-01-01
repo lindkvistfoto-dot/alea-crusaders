@@ -13,13 +13,14 @@ def stage(root, target, records):
     local = {p.name.split('_', 1)[0] for p in (source / 'migrations').glob('*.sql')}
     checks = (root / 'ops/kandra/server-step/check-history.sql').read_text()
     expected = {version: (name, digest) for version, name, digest in re.findall(
-        r"\('(\d{14})','(kandra_dev_[a-z0-9_]+)','([0-9a-f]{32})'\)", checks)}
+        r"\('(\d{14})','(kandra_dev_[a-z0-9_]+|dev_115_ordered_rolls|dev_116_encounter_rehearsal)','([0-9a-f]{32})'\)", checks)}
+    operator_names = {name for name, _ in expected.values()}
     if not expected or local.intersection(expected):
         raise SystemExit('Missing Kandra fingerprints or a collision with a product migration')
     seen = set()
     for line in records:
         version, name, digest = line.rstrip('\n').split('|')
-        if version in local and not name.startswith('kandra_dev_'):
+        if version in local and not name.startswith('kandra_dev_') and name not in operator_names:
             continue
         if not version.isdigit() or version in seen or expected.get(version) != (name, digest):
             raise SystemExit('Unknown or changed DEV migration. Check the operator history.')
@@ -35,7 +36,7 @@ def stage(root, target, records):
         # disappears, abort rather than registering or running a fake change.
         guard = work / 'migrations' / (version + '_kandra_history_guard.sql')
         guard.write_text("do $$ begin raise exception 'Missing DEV operator history'; end $$;\n")
-    print(f'Verified {len(seen)} installed Kandra operator steps')
+    print(f'Verified {len(seen)} installed DEV operator steps')
 
 if __name__ == '__main__':
     stage(Path.cwd(), Path(sys.argv[1]), sys.stdin)
