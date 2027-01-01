@@ -20,7 +20,7 @@ export async function timedDevice(adapter){
 
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 
-function warmSource(renderer,source,preload){
+export function warmSource(renderer,source,preload){
   // Consult the current meter only for the synchronous upload. It can start
   // or stop while an actor decodes, or between two budgeted chunks.
   let mark,start;
@@ -44,7 +44,7 @@ export function maxUpload(renderer,signal,active,preload){
   const uploaded=new WeakSet();
   let disabled=false;
   const allowed=()=>!disabled&&!signal.aborted&&!globalThis.document?.hidden&&renderer.gpu?.device===device&&active();
-  return async root=>{
+  return async (root,pause)=>{
     if(!root||root.destroyed||!allowed())return;
     // Each Pixi upload is indivisible. Yield between uploads by both
     // volume and time, including on slower adapters and high refresh rates.
@@ -53,7 +53,7 @@ export function maxUpload(renderer,signal,active,preload){
         // Let the slot become available first. A visible draw that gets
         // here ahead of us populates the same renderer-local cache.
         await (globalThis.scheduler?.yield?.()??delay(0));
-        if(!allowed()||root.destroyed)return;
+        if(!allowed()||root.destroyed||pause?.())return;
       }
       let bytes=0,start=performance.now();
       for(const asset of modelResources(renderer,root,textures)){
@@ -68,7 +68,7 @@ export function maxUpload(renderer,signal,active,preload){
           await (globalThis.scheduler?.yield?.()??delay(0));
           bytes=0;start=performance.now();
         }
-        if(!allowed()||root.destroyed)return;
+        if(!allowed()||root.destroyed||pause?.())return;
         // A draw or new backdrop may have filled/replaced this binding
         // during the yield. Initialising it twice leaks the first texture.
         if(asset.destroyed||asset._gpuData?.[renderer.uid]?.[texture?'gpuTexture':'gpuBuffer'])continue;
@@ -92,13 +92,17 @@ function deliver(sample,ns){
 // Keep two WebGPU submissions in flight, or one unsignalled WebGL fence.
 // The board can ask before building a camera. draw() also checks directly
 // for callers such as the isolated renderer trial. Neither check blocks.
-// The board schedules both views. Reserve a shared queue for one
-// moving pair OR two solo board frames. Waiting for the lens fence keeps
-// a late board from taking its partner's place on every pulse.
-export function pairBudget(){
+// Serial baseline: one pair or two solo maps. In overlap mode a completed
+// board frees its own slot. Only its trailing lens may overlap the next
+// pair. Never accept a third board or a third lens, even on a burst.
+export function pairBudget(overlap=false){
   let pending=0,lenses=0,waiting,reserve=false;
-  const blocked=lens=>pending>=2||!lens&&(lenses>0||reserve&&pending>0);
+  function blocked(lens){
+    if(lens)return pending>=2&&!(overlap&&lenses===1&&pending===2);
+    return pending>=2||(!overlap&&lenses>0)||(reserve&&pending>0);
+  }
   return {
+    state:()=>({maps:pending-lenses,lenses,reserve,overlap}),
     enter(lens,callback){
       if(!blocked(lens))return true;
       // A late solo frame can leave only one slot at each board tick.
@@ -148,12 +152,21 @@ export function submissionGate(device,gl,failed,trial,budget,lens=false){
     return true;
   }
   const finish=()=>complete();
+  function reject(error){
+    // A lost secondary device must return its shared credits, but a
+    // failed fence is never a successful timing receipt or local wake.
+    pending--;notify=null;
+    try{failed?.(error);}finally{budget?.finish(lens);}
+  }
   function submitted(onComplete){
     if(device){
       pending++;budget?.submit(lens);
       // Only the paired benchmark needs an individual completion. Reuse
       // this fence, capture the callback before its sample is recycled.
-      device.queue.onSubmittedWorkDone().then(onComplete?()=>complete(onComplete):finish,failed);
+      let done;
+      try{done=device.queue.onSubmittedWorkDone();}
+      catch(error){reject(error);return;}
+      done.then(onComplete?()=>complete(onComplete):finish,reject);
     }else{
       if(gl.isContextLost())throw Error('WebGL context lost');
       fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
@@ -164,7 +177,9 @@ export function submissionGate(device,gl,failed,trial,budget,lens=false){
     notify=null;if(!lens)budget?.detach();
     if(fence){gl.deleteSync(fence);fence=null;}
   }
-  return {canDraw,submitted,destroy,detach(){notify=null;if(!lens)budget?.detach();}};
+  return {canDraw,submitted,destroy,
+    state:()=>budget?.state()??{maps:lens?0:pending,lenses:lens?pending:0},
+    detach(){notify=null;if(!lens)budget?.detach();}};
 }
 
 // Count attempts separately from contiguous waits. A completion callback
@@ -219,6 +234,15 @@ function webGPU(renderer){
   const stamp=(cmd,index)=>cmd.beginComputePass({
     timestampWrites:{querySet:queries,endOfPassWriteIndex:index}
   }).end();
+  // Use two additional query pairs at most. Keep them dense so a frame
+  // without its sun pass can still time fire without reading stale slots.
+  function stampShadow(descriptor,layer){
+    if(!current?.cmd||current.cmd!==encoder.commandEncoder||current.complete||
+       descriptor.timestampWrites||current.layers.includes(layer)||current.layers.length>=2)return;
+    const index=2+2*current.layers.length;
+    descriptor.timestampWrites={querySet:queries,beginningOfPassWriteIndex:index,endOfPassWriteIndex:index+1};
+    current.layers.push(layer);
+  }
   const hooks={
     renderStart(){
       if(!current||current.cmd||encoder.renderPassEncoder||!encoder.commandEncoder)return;
@@ -233,8 +257,9 @@ function webGPU(renderer){
         encoder.finishRenderPass();
         const cmd=current.cmd;
         stamp(cmd,1);
-        cmd.resolveQuerySet(queries,0,2,result,0);
-        cmd.copyBufferToBuffer(result,0,current.slot.buf,0,16);
+        const count=2+2*current.layers.length;
+        cmd.resolveQuerySet(queries,0,count,result,0);
+        cmd.copyBufferToBuffer(result,0,current.slot.buf,0,count*8);
         current.complete=true;
       }catch{current=null;}
     }
@@ -246,10 +271,10 @@ function webGPU(renderer){
     for(const resource of resources)resource.destroy();
   }
   try{
-    queries=keep(device.createQuerySet({type:'timestamp',count:2}));
-    result=keep(device.createBuffer({size:16,usage:GPUBufferUsage.QUERY_RESOLVE|GPUBufferUsage.COPY_SRC}));
+    queries=keep(device.createQuerySet({type:'timestamp',count:6}));
+    result=keep(device.createBuffer({size:48,usage:GPUBufferUsage.QUERY_RESOLVE|GPUBufferUsage.COPY_SRC}));
     for(let i=0;i<3;i++)slots.push({
-      buf:keep(device.createBuffer({size:16,usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ}))
+      buf:keep(device.createBuffer({size:48,usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ}))
     });
     // The encoder creates its command buffer in renderStart and submits
     // it in postrender. Both marks must be inside that same submission.
@@ -260,7 +285,9 @@ function webGPU(renderer){
     method:'WebGPU timestamp-query',
     begin(sample){
       const slot=slots.find(s=>!s.pending);
-      if(slot)current={slot,sample};
+      if(!slot)return;
+      current={slot,sample,layers:[]};
+      if(sample.mark&&sample.sunSize)return stampShadow;
     },
     end(){
       const read=current;current=null;
@@ -270,6 +297,10 @@ function webGPU(renderer){
         if(dead)return;
         const times=new BigUint64Array(slot.buf.getMappedRange());
         deliver(sample,Number(times[1]-times[0]));
+        for(let i=0;i<read.layers.length;i++){
+          const a=times[2+i*2],b=times[3+i*2];
+          if(times[0]<=a&&a<b&&b<=times[1])sample.receiveShadowGPU?.(Number(b-a)/1e6,read.layers[i]);
+        }
       }).catch(()=>{}).finally(()=>{
         if(!dead&&slot.buf.mapState==='mapped')slot.buf.unmap();
         slot.pending=null;
@@ -359,7 +390,9 @@ export function gpuTimer(renderer){
       if(skip&&sample.probe!=='all'){skip--;return;}
       skip=probeSteps[probe++%probeSteps.length]-1;
       sample.drain=backend.drain;
-      backend.begin(sample);sampling=true;
+      const stampShadow=backend.begin(sample);
+      sampling=true;
+      return stampShadow;
     }catch{destroy();}
   }
   function end(){

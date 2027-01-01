@@ -62,10 +62,23 @@ function intervals(goal){
   };
 }
 
+function shadowPasses(){
+  let sun,fire;
+  return {
+    add(ms,layer){
+      if(!(ms>0&&Number.isFinite(ms)))return;
+      if(layer===0)(sun??=series(SCENE_LIMIT)).add(ms);
+      if(layer===1)(fire??=series(SCENE_LIMIT)).add(ms);
+    },
+    read:()=>({...(sun?{sunPass:sun.read()}:{}),...(fire?{firePass:fire.read()}:{})})
+  };
+}
 function span(goal){
   const times=intervals(goal),cpu=series(SCENE_LIMIT),gpu=series(SCENE_LIMIT);
   let gpuRefresh,gpuReuse;
+  const shadows=shadowPasses();
   return {
+    shadow:shadows.add,
     accept(ms,dt){times.add(dt);cpu.add(ms);},
     gpu(ms,reuse){
       gpu.add(ms);
@@ -73,7 +86,7 @@ function span(goal){
       if(reuse===false)(gpuRefresh??=series(SCENE_LIMIT)).add(ms);
     },
     read(){
-      return {...times.read(),cpu:cpu.read(),gpu:gpu.read(),
+      return {...times.read(),cpu:cpu.read(),gpu:gpu.read(),...shadows.read(),
         ...(gpuRefresh||gpuReuse?{gpuRefresh:gpuRefresh?.read()??null,gpuReuse:gpuReuse?.read()??null}:{})};
     }
   };
@@ -134,8 +147,8 @@ function walkLog(){
 
 // A renderer change, a paused animation or a different clip starts a new
 // interval chain. A fallback never borrows a previous layer's backend.
-function presentationLog(){
-  const groups=new Map(),origins=new Map(),drains=new Set(),gaps=frameGaps();
+function presentationLog(origin){
+  const groups=new Map(),origins=new Map(),drains=new Set(),gaps=frameGaps(origin);
   let last,receiving=true;
   function accept(sample,backend,width,height,actors,ms){
     const {now,phase,fps,id}=sample;
@@ -184,6 +197,11 @@ function presentationLog(){
       // Attribute late readbacks to this submission's request, regardless
       // of the current pose or any later invalidation in the renderer.
       const reuse=sample.sunSize?sample.sunReuse:undefined;
+      sample.receiveShadowGPU=(ms,layer)=>{
+        if(!receiving)return;
+        row.all.shadow(ms,layer);
+        if(warm)row.steady.shadow(ms,layer);
+      };
       sample.receiveGPU=duration=>{
         if(!receiving||!(duration>0)||!Number.isFinite(duration))return;
         sample.receiveGPU=null;readback.ms=duration;
@@ -211,6 +229,7 @@ function presentationLog(){
 // The lens has its own cadence and submission slots, even on a shared
 // WebGPU device. Never charge its blocked attempts to the map.
 function secondary(){
+  const shadows=shadowPasses();
   const cpu=series(SCENE_LIMIT),gpu=series(SCENE_LIMIT),drains=new Set();
   const motion=series(SCENE_LIMIT,true),profiles=new Map();
   let frames=0,busy=0,yielded=0,width,height,closed=false,last,elapsed=0,fast=0;
@@ -268,6 +287,7 @@ function secondary(){
     cpu.add(performance.now()-sample.start);
     if(sample.drain){
       drains.add(sample.drain);
+      sample.receiveShadowGPU=(ms,layer)=>{if(!closed)shadows.add(ms,layer);};
       sample.receiveGPU=ms=>{
         sample.receiveGPU=null;
         if(!closed&&ms>0)gpu.add(ms);
@@ -277,7 +297,7 @@ function secondary(){
   function stop(){closed=true;drains.clear();}
   return {
     submit,stop,separate(){last=undefined;},busy(){busy++;},yield(){yielded++;},
-    read:()=>frames||busy||yielded?{frames,busy,yielded,independent,width,height,motion:cadence(),cpu:cpu.read(),gpu:gpu.read(),
+    read:()=>frames||busy||yielded?{frames,busy,yielded,independent,width,height,motion:cadence(),cpu:cpu.read(),gpu:gpu.read(),...shadows.read(),
       profiles:Array.from(profiles.values(),row=>({...row}))}:null,
     async finish(){
       await Promise.allSettled([...drains].map(async drain=>drain()));
@@ -302,13 +322,16 @@ export function frameMeter(rehearsal){
       return sample;
     }
     const frame=tracker.frame={pulse:sample.pulse,start:sample.originalStart??sample.start,now:sample.now,token:sample.token,answers:0};
+    const receipt=delivery.receipt();
     function answer(bit){
-      if(frame.answers&bit)return;
+      if(frame.answers&bit||(!active&&!tracker.finishing)||tracker!==joint)return;
       frame.answers|=bit;
-      if(frame.answers!==3||!frame.both||(!active&&!tracker.finishing)||tracker!==joint)return;
-      const elapsed=performance.now()-frame.start;
+      const now=performance.now();
+      delivery.answer(receipt,bit,now);
+      if(frame.answers!==3||!frame.both)return;
+      const elapsed=now-frame.start;
       tracker.cost.add(elapsed);
-      if(frame.now<=frame.start)delivery.answered(performance.now()-frame.now);
+      if(frame.now<=frame.start)delivery.answered(now-frame.now);
       if(elapsed>50)tracker.long++;
       tracker.costCount++;
       if(tracker.count===tracker.costCount)tracker.drained?.();
@@ -339,11 +362,12 @@ export function frameMeter(rehearsal){
   }
   let parries,textures,delivery,pulse,lastTick;
   function reset(){
-    delivery=battleCadence(()=>series(SCENE_LIMIT,true));pulse=lastTick=undefined;
-    textures=textureTrace(performance.now());
+    const origin=performance.now();
+    delivery=battleCadence(()=>series(SCENE_LIMIT,true),origin);pulse=lastTick=undefined;
+    textures=textureTrace(origin);
     parries=[];joint={count:0,costCount:0,long:0,cost:series(SCENE_LIMIT)};
     counts=presentationCounts();
-    log?.stop();log=presentationLog();walks=undefined;
+    log?.stop();log=presentationLog(origin);walks=undefined;
     aux?.stop();aux=secondary();releases={};
     events={start:0,stop:0,suspend:0,rebind:0,flat:0,retry:0,fallback:0,duel:0,queue:0};
     slots=new Map();coverage={samples:0,held:0,rows:[]};
@@ -472,7 +496,7 @@ export function frameMeter(rehearsal){
       walks?.submit('camera',sample,sample.backend==='WebGPU'&&!sample.software,pair?.both&&pair.now===sample.now);
       if(sample.independent===true)log.gaps.note('independent');
     },
-    secondBusy(){if(active){aux.busy();log.gaps.note('camera2Busy');}},
+    secondBusy(){if(active){delivery.busy();aux.busy();log.gaps.note('camera2Busy');}},
     secondYield(){if(active)aux.yield();},
     scenePulse(now){
       if(!active)return;
@@ -496,10 +520,11 @@ export function frameMeter(rehearsal){
       if(approximate)queue.approximate++;
       log.gaps.queue(ms,!!approximate);
     },
+    sceneSlots(state,policy){if(active)delivery.slots(state,policy);},
     sceneNote(kind){
       if(kind==='queue')rehearsal?.blocked();
       if(!active)return;
-      if(kind==='queue'){events.queue++;delivery.blocked();}
+      if(kind==='queue'){events.queue++;delivery.blocked(kind);}
       else if(kind==='assets')delivery.blocked();
       log.gaps.note(kind);
     },

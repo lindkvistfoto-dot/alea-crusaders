@@ -33,13 +33,14 @@ export function shadowState(){
     pose(c?.near);pose(c?.fov);pose(c?.clipNear);pose(rect.principals);
     pose(rect.disableFooting);pose(rect.width);pose(rect.height);pose(rect.backdrop?.inspect);
     pose(rect.scenery?.terrain);pose(rect.scenery?.objects);
-    clock(rect.gaiaTime);
+    const grass=rect.gaiaShadowTime??rect.gaiaTime;
+    clock(grass);
     // Pixi 3D 0.2 ShadowRenderPassGpu binds each layer with clear:true
     // immediately before drawing all its casters. A terrain depth copy
     // made before that pass would also be cleared. Cache the whole layer
     // only for still architecture or a known, explicitly paused rig.
-    let fixed=(!rect.room?.village?.floor||Number.isFinite(rect.gaiaTime))&&
-      !rect.board?.image&&!rect.coin&&!rect.shot&&!rect.blade&&!rect.wound;
+    let fixed=(!rect.room?.village?.floor||Number.isFinite(grass))&&
+      (!rect.board?.image||rect.board.coinCount===0)&&!rect.coin&&!rect.shot&&!rect.blade&&!rect.wound;
     let moving=false;
     for(const p of items){
       check(p.shown);check(p.distant);check(p.x);check(p.y);check(p.scale);
@@ -51,6 +52,12 @@ export function shadowState(){
       pose(p.id);pose(p.angle);pose(p.dx);pose(p.dy);pose(p.kit);pose(p.armed);
       pose(p.held);pose(p.preview);pose(d?.armed);pose(d?.mirror);pose(d?.clip);
       pose(p.kind);pose(p.defense);pose(p.weak);
+      // Only a board rig whose entire shadow pass was already suppressed
+      // can keep breathing without affecting the cached depth. Re-entry
+      // or a new local shadow lamp restores its passes before this scan.
+      const omitted=!rect.principals&&p.shadowOmitted===true;
+      pose(omitted);
+      if(omitted){clock(null);clock(null);continue;}
       // A living idle normally changes every tick. Only a fixed clock on
       // the principal (no background or asynchronous overview swaps) is
       // eligible for exact reuse with a model in view.

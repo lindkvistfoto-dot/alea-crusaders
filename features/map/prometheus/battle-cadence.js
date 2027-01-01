@@ -1,6 +1,9 @@
+import {pulseHistory} from './pulse-history.js';
+
 // One entry per due board pulse, including rejected slots and failed draws.
 // No actor data or objects escape this ledger. A retry mutates its own entry.
-export function battleCadence(series){
+export function battleCadence(series,origin=performance.now()){
+  const trace=pulseHistory(series,origin);
   const intervals=series(),latency=series(),cadence=series();
   const totals={planned:0,board:0,lens:0,both:0,neither:0,inferred:0,retried:0,independent:0,
     slow:0,limited:0,settling:0,placeholder:0,fallback:0,missingSurface:0,unsupported:0};
@@ -17,6 +20,7 @@ export function battleCadence(series){
       previous=lastPair=undefined;
       return;
     }
+    trace.close(f,lastPair);
     totals.planned++;
     if(f.due==null)totals.inferred++;
     if(f.board)totals.board++;
@@ -43,16 +47,20 @@ export function battleCadence(series){
     pulse(now,retry){
       if(retry&&frame?.now===now){frame.retry=true;return frame.index;}
       close();
-      frame={now,index:++index};
+      frame={now,index:++index,start:performance.now()};
       return index;
     },
-    blocked(){if(frame)frame.blocked=true;},
+    receipt:()=>frame,
+    slots(state,policy){trace.slots(frame,state,policy);},
+    answer:trace.answer,
+    busy(){if(frame)frame.cameraBusy=true;},
+    blocked(reason){if(frame){frame.blocked=true;if(reason==='queue')frame.queue=true;}},
     due(now,motion,rate){
       if(frame?.now===now)frame.due=!!motion;
     },
     map(sample,name,width,height){
       if(frame?.now!==sample.now)return;
-      frame.board=true;
+      frame.board=true;trace.submit(frame,false,sample);
       if(name!=='WebGPU'||sample.software||sample.fps!==60)totals.unsupported++;
       if(!sample.boardProfile)return;
       const tier=v=>['base','3d','max','auto'].includes(v)?v:'auto';
@@ -67,14 +75,14 @@ export function battleCadence(series){
       previousLens=size;
       if(frame?.now===sample.now){
         frame.due=!!sample.motion;
-        frame.lens=true;
+        frame.lens=true;trace.submit(frame,true,sample);
       }
       if(sample.cssWidth&&sample.cssHeight){
         totals.cssWidth=sample.cssWidth;totals.cssHeight=sample.cssHeight;
       }
       if(sample.independent)totals.independent++;
       if(sample.lensMoving)totals.settling++;
-      if(sample.constrained)totals.limited++;
+      if(sample.constrained){totals.limited++;trace.limited(sample.motion);}
       if(sample.backdrop==='pending')totals.placeholder++;
       if(sample.backdrop==='fallback')totals.fallback++;
       if(sample.motion&&(sample.backend!=='WebGPU'||sample.software||sample.rate!==60))totals.unsupported++;
@@ -87,7 +95,7 @@ export function battleCadence(series){
     end:breakChain,
     read(){
       // A live read doesn't close an in-progress frame or reset the clock.
-      return {...totals,changes,config,reasons:{...reasons},duration,fps:duration>0?1000*count/duration:null,
+      return {...totals,trace:trace.read(),changes,config,reasons:{...reasons},duration,fps:duration>0?1000*count/duration:null,
         intervals:intervals.read(),peak,latency:latency.read(),raf:cadence.read()};
     }
   };
@@ -97,7 +105,7 @@ export function battleCadence(series){
 // visual equivalence. Do not give an incomplete or software run a pass.
 export function battleVerdict(report){
   const d=report.delivery,c=report.camera2,p=report.pairs;
-  if(!d||d.duration<60000||d.unsupported||d.changes||!d.intervals||!c?.motion?.interval||
+  if(!d||d.duration<60000||d.unsupported||d.changes||d.trace?.mode==='mixed'||!d.intervals||!c?.motion?.interval||
     !p?.cost||p.cost.count<360||!c.profiles?.length||
     c.profiles.some(x=>x.backend!=='WebGPU'||x.software))return 'insufficient';
   if(d.both!==d.planned||d.peak>50||d.missingSurface||d.placeholder||d.fallback||d.limited||

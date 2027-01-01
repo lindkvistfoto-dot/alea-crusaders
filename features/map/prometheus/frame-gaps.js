@@ -84,12 +84,13 @@ export function missedFrames(dt,fps){
   return fps>0?Math.max(0,Math.round(dt*fps/1000)-1):0;
 }
 
-export function frameGaps(){
+export function frameGaps(measuredFrom){
   const notes={spirit:0,arrival:0,poll:0,refresh:0,db:0,queue:0,camera2Busy:0,independent:0,
     map:0,assets:0,empty:0,resize:0,busy:0,cancel:0,restart:0};
   const keys=Object.keys(notes),peaks=[],brief=[],tasks=[];
   let priorTime,priorPhase,priorCPU,priorGPU,priorWidth,priorHeight,priorActors,origin;
   let priorRound,priorMovement,priorFps,queueMs=0,queueApproximate=false;
+  let shortLoss=0,longLoss=0,priorPulse;
   let missed=0,short=0,shortTransitions=0,transitionMissed=0,withQueue=0,withMap=0;
   const reasons={hidden:0,scene:0,pause:0};
   let previousPulse,longestPulse=0,pulses=0,count=0,transitions=0,maxPause=0;
@@ -266,6 +267,8 @@ export function frameGaps(){
       if(same){
         if(dt>50)count++;else if(lost)short++;
         missed+=lost;
+        if(dt>50)longLoss+=lost;
+        else shortLoss+=lost;
         if(notes.queue)withQueue+=lost;
         if(notes.map)withMap+=lost;
       }else{
@@ -274,7 +277,7 @@ export function frameGaps(){
       }
       const list=dt>50?peaks:brief,limit=dt>50?PEAKS:BRIEF;
       if((lost||dt>50)&&(list.length<limit||dt>list.at(-1).ms)){
-        const gap={...memorySample,start:priorTime,end:now,ms:dt,phase,from:priorPhase,transition:!same,steady,
+        const gap={...memorySample,pulse:priorPulse,measured:priorTime-measuredFrom,start:priorTime,end:now,ms:dt,phase,from:priorPhase,transition:!same,steady,
           cpu:priorCPU,readback:priorGPU,pulses,longestPulse,task:0,...notes,queueMs,queueApproximate,
           missed:sample.fps===priorFps?lost:null,
           changed:actors!==priorActors};
@@ -291,7 +294,7 @@ export function frameGaps(){
       }
     }
     for(let i=tasks.length-1;i>=0;i--)if(tasks[i].end<=now)tasks.splice(i,1);
-    priorTime=now;priorPhase=phase;priorCPU=cpu;
+    priorPulse=sample.pulse;priorTime=now;priorPhase=phase;priorCPU=cpu;
     priorRound=round;priorMovement=movement;priorFps=sample.fps;
     priorWidth=width;priorHeight=height;priorActors=actors;
     interrupted=false;clear();
@@ -307,7 +310,7 @@ export function frameGaps(){
     // elapsed queue wait. None of these durations should be added.
     const publicGap=({start,end,readback,stages,...data})=>({...data,at:start-origin,gpu:readback?.ms??null,
       mainThreadMs:observed?Math.max(data.task,data.parentTask||0):null,stages:{...stages}});
-    return {count,transitions,pauses,pausedMs,maxPause,reasons:{...reasons},observed,loaf,
+    return {count,shortLoss,longLoss,transitions,pauses,pausedMs,maxPause,reasons:{...reasons},observed,loaf,
       short,missed,shortTransitions,transitionMissed,withQueue,withMap,
       peaks:peaks.map(publicGap),brief:brief.map(publicGap)};
   }

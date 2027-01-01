@@ -576,23 +576,34 @@ export async function enterEmbeddedEncounter(){
       separateLighting?.(lights);
     }else context.fire?.(lights);
   };
-  let artRoster,sharedArt=new Map(),retryArtAt=0;
+  let artRoster,sharedArt=new Map(),retryArtAt=0,localArt,artFrame,artRevision=0;
+  function repaintArt(){
+    if(artFrame!=null||!context.active)return;
+    artFrame=requestAnimationFrame(()=>{
+      artFrame=undefined;
+      if(context.active&&activeCombat?.id===context.id&&document.querySelector('.combat-map-svg'))renderCombat();
+    });
+  }
   function refreshArt(rows){
     if(!context.loadFigureArt)return;
     const ids=rows.filter(a=>a.visible_to_players&&!a.state?.in_reserve&&a.status!=='removed')
       .map(a=>a.id).sort().join(',');
     if(ids===artRoster||Date.now()<retryArtAt)return;
+    const revision=++artRevision,cleared=sharedArt.size>0;
     artRoster=ids;
     sharedArt.clear();
-    const repaint=()=>{
-      if(context.active&&activeCombat?.id===context.id&&document.querySelector('.combat-map-svg'))renderCombat();
-    };
-    void context.loadFigureArt().then(repaint).catch(()=>{});
+    // The parent normally returns the same settled promise for every
+    // roster. A summon must not repaint the previous board just for that.
+    const next=context.loadFigureArt();
+    if(localArt!==next){
+      localArt=next;
+      void next.then(()=>{if(localArt===next)repaintArt();}).catch(()=>{});
+    }
     void rpc('read_adventure_figure_art',{p_encounter:context.id}).then(result=>{
-      if(artRoster!==ids)return;
+      if(revision!==artRevision)return;
       sharedArt=new Map(result.map(row=>[row.actor_id,row]));
-      repaint();
-    }).catch(()=>{if(artRoster===ids){artRoster=undefined;retryArtAt=Date.now()+15000;}});
+      if(cleared||sharedArt.size)repaintArt();
+    }).catch(()=>{if(revision===artRevision){artRoster=undefined;retryArtAt=Date.now()+15000;}});
   }
   window.aleaCombatPaperDollMap={...art,render(classic,actor,cell,grid){
     if(actor.status==='dead')return classic;

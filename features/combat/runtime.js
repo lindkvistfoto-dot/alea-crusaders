@@ -16,8 +16,8 @@ function combatPositionDiceLayer(){
  if(!layer||!board||$('combatPage')?.classList.contains('hidden'))return false;
  let rect=board.getBoundingClientRect();
  const mobile=!!window.matchMedia?.('(max-width:760px)')?.matches;
- const round=document.querySelector('#combatPage .combat-shell-live .combat-turn-panel');
- const attack=document.querySelector('#combatPage .combat-shell-live .combat-left-column #combatActionPanel > .combat-mini-attack');
+ const round=mobile&&!recordedOpening&&document.querySelector('#combatPage .combat-shell-live .combat-turn-panel');
+ const attack=round&&document.querySelector('#combatPage .combat-shell-live .combat-left-column #combatActionPanel > .combat-mini-attack');
  let overPanels=false;
  if(!recordedOpening&&mobile&&round&&attack){
   const a=round.getBoundingClientRect(),b=attack.getBoundingClientRect();
@@ -36,13 +36,15 @@ function combatPositionDiceLayer(){
   }
  }
  if(rect.width<80||rect.height<80)return false;
- layer.style.left=rect.left+'px';layer.style.top=rect.top+'px';
- layer.style.width=rect.width+'px';layer.style.height=rect.height+'px';
+ for(const key of ['left','top','width','height']){
+  const value=rect[key]+'px';
+  if(layer.style[key]!==value)layer.style[key]=value;
+ }
  // Prevent distorted 3D projection on a tall mobile combat panel.
  if(mobile)layer.style.setProperty('--combat-dice-side',combatDiceStageSide(rect)+'px');
  else layer.style.removeProperty('--combat-dice-side');
  layer.classList.toggle('mobile-combat-dice',overPanels);
- layer.classList.add('positioned');
+ layer.classList.toggle('positioned',true);
  if(combatDiceLanding)combatPositionDiceTag();
  if(!recordedOpening&&!window.aleaRecordedDiceViewer)window.alea3dCombatPrepare?.();
  return true
@@ -85,14 +87,21 @@ function combatPositionDiceTag(){
  // still use a square CSS surface matching their own physics world.
  layer.style.setProperty('--plate-size',Math.floor(side)+'px');
  layer.style.setProperty('--plate-top',(view.top-area.top+Math.max(0,(view.bottom-view.top-side-64)/2))+'px');
- for(const [index,{node,host,bounds}] of combatDiceLanding.entries()){
+ // A bonus die has its own canvas and label. Size both lanes first, then
+ // measure all four boxes in one layout before placing either label.
+ const labels=combatDiceLanding.map(({node,host,bounds},index)=>{
   const lane={...view};
   const width=(view.right-view.left)/count;
   lane.left+=width*index;lane.right=lane.left+width;
   host.style.setProperty('--plate-x',(lane.left-area.left+width/2)+'px');
   node.style.maxWidth=Math.max(0,width-16)+'px';
-  const size=node.getBoundingClientRect();
-  const surface=host.getBoundingClientRect();
+  return {node,host,bounds,lane,width};
+ });
+ for(const label of labels){
+  label.size=label.node.getBoundingClientRect();
+  label.surface=label.host.getBoundingClientRect();
+ }
+ for(const {node,bounds,lane,width,size,surface} of labels){
   const dice=bounds&&{left:surface.left+bounds.left*surface.width,right:surface.left+bounds.right*surface.width,
    top:surface.top+bounds.top*surface.height,bottom:surface.top+bounds.bottom*surface.height};
   const point=dice&&window.aleaCombatDiceLanding?.placeLandingLabel(dice,lane,size,avoid,true);
@@ -6099,11 +6108,13 @@ function combatMapSetPreset(preset){
  combatMapApplyView(true)
 }
 function combatMapSyncPresetButtons(){
+ const active=combatActiveActor();
  document.querySelectorAll('#combatPage .combat-map-preset').forEach(button=>{
   const selected=button.dataset.mapPreset===combatMapPreset;
   button.classList.toggle('selected',selected);
-  button.setAttribute('aria-pressed',String(selected));
-  button.disabled=button.dataset.mapPreset!=='large'&&!combatActiveActor()
+  if(button.getAttribute('aria-pressed')!==String(selected))button.setAttribute('aria-pressed',String(selected));
+  const disabled=button.dataset.mapPreset!=='large'&&!active;
+  if(button.disabled!==disabled)button.disabled=disabled;
  })
 }
 
@@ -6931,21 +6942,60 @@ function combatImageScope(){
   typeof combatBoardViewer==='function'?combatBoardViewer():null,
   typeof combatCanManage==='function'&&combatCanManage()]);
 }
-// One render for all new icons and portraits resolved before the next
-// paint. Always rebuild from the currently authorised roster and cache.
-// Never insert an asynchronous URL into a node from a previous turn.
+// In a separate DEV encounter, the map's own figure can replace the
+// portrait completely. Refresh only the matching sidebar portraits when
+// no turn panel, duel or classic token also needs the new image. Reuse
+// the same authorisation and roster checks as a local target selection.
+function combatPatchPortraits(keys){
+ if(!globalThis.aleaPrometheus||globalThis.ALEA_SUPABASE_CONFIG?.name!=='development'||
+    typeof combatLocalBoard!=='function'||typeof combatActiveActor!=='function')return false;
+ const actor=combatActiveActor(),board=combatLocalBoard(actor);
+ if(!board?.gm||!board.body.gaia||board.body.prometheusMask||board.body.querySelector('#encounter-discovery'))return false;
+ const {body,svg}=board;
+ const duels=new Set(Array.from(body.querySelectorAll('.combat-duelist-card[data-gallery-combatant-id]'),
+  el=>el.dataset.galleryCombatantId));
+ const updates=[];
+ for(const c of combatants){
+  if(!combatIndicatorActorVisible(c,board.gm))continue;
+  const id=String(c.id);
+  if(c.source_type==='character'){
+   // A character may request a custom hex icon from its own register.
+   if(keys.icons.size&&!svg.querySelector('[data-token-id="'+CSS.escape(id)+'"] [data-face]'))return false;
+   continue;
+  }
+  const source=combatActorImageRecord(c);
+  if(!keys.portraits.has(String(source.portraitPath).trim())&&!keys.icons.has(String(source.iconPath).trim()))continue;
+  if(id===String(actor.id)||duels.has(id)||!svg.querySelector('[data-token-id="'+CSS.escape(id)+'"] [data-face]'))return false;
+  const slot=body.querySelector('.combat-participant-list .combatant-card[data-combatant-id="'+CSS.escape(id)+'"] .combat-row-portrait');
+  if(!slot)return false;
+  const url=combatRowPortraitUrl(c);
+  if(!url)return false;
+  if(slot.querySelector('img')?.getAttribute('src')!==url)updates.push({slot,url,alt:c.name_snapshot||'Kombatant'});
+ }
+ for(const {slot,url,alt} of updates){
+  const img=body.ownerDocument.createElement('img');
+  img.src=url;img.alt=alt;slot.replaceChildren(img);
+ }
+ return true;
+}
+// One update for all new icons and portraits resolved before the next
+// paint. Resolve from the current roster and cache, never a saved URL.
 function combatQueueImage(requests,key,load,message){
  if(typeof activeCombat==='undefined'||!activeCombat?.id)return;
  const scope=combatImageScope();
  if(!scope||requests.get(key)===scope)return;
  requests.set(key,scope);
  Promise.resolve().then(()=>scope===combatImageScope()&&load(key)).then(url=>{
-  if(!url||scope!==combatImageScope()||combatImageRefresh===scope)return;
-  combatImageRefresh=scope;
+  if(!url||scope!==combatImageScope())return;
+  const existing=combatImageRefresh?.scope===scope;
+  if(!existing)combatImageRefresh={scope,icons:new Set(),portraits:new Set()};
+  const batch=combatImageRefresh;
+  (requests===combatNpcIconRequests?batch.icons:batch.portraits).add(key);
+  if(existing)return;
   const refresh=()=>{
-   if(combatImageRefresh!==scope)return;
+   if(combatImageRefresh!==batch)return;
    combatImageRefresh=undefined;
-   if(scope===combatImageScope()&&typeof renderCombat==='function')renderCombat();
+   if(scope===combatImageScope()&&typeof renderCombat==='function'&&!combatPatchPortraits(batch))renderCombat();
   };
   if(typeof requestAnimationFrame==='function')requestAnimationFrame(refresh);
   else Promise.resolve().then(refresh);
@@ -9456,7 +9506,8 @@ function renderCombat(){
   body.innerHTML='<div class="combat-shell combat-shell-idle"><aside class="combat-panel combat-participants"><h3>Turordning</h3><div class="combat-participant-list"><div class="combat-target-note">Ingen aktiv strid.</div></div><div id="combatGmControls" class="combat-gm-controls hidden"></div></aside><div class="combat-empty"><h3>Ingen aktiv strid</h3><div class="combat-foundation-note">Välj en stridsscen. Tryck <b>Förbered</b> för att justera positioner och reserver före <b>Play</b>, som sedan slår initiativ.</div><div class="combat-quick-note"><b>Reset</b> återställer den aktiva striden till stridsscenens sparade startpositioner, terräng och grundvärden.</div></div></div>';
   renderCombatGmControls();return
  }
- if(sub)sub.textContent=activeCombat.name||'Aktiv strid';
+ const title=activeCombat.name||'Aktiv strid';
+ if(sub&&sub.textContent!==title)sub.textContent=title;
  if(activeCombat.status==='completed'){
   globalThis.aleaEld?.clear();
   const returnToAdventure=typeof window.aleaCloseEncounterReport==='function';

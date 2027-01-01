@@ -252,13 +252,14 @@ export function roomGeometry(view,profile=false,model,batch){
   function update(rect,items=[]){
     if(closed)return;
     rect.roomBounds=undefined;
+    rect.gaiaShadowTime=undefined;
     const {r,cx,cy,cam}=rect;
     prepare(rect);
     if(!group)return;
-    if(blades.length){
-      const time=rect.gaiaTime??(reduced?.matches?0:performance.now()*.001);
-      for(const m of blades)m.data.gaiaSeconds=time;
-    }
+    // Record the clock actually sent to the shadow casters. A village
+    // without animated blades or with reduced motion can be truly static.
+    rect.gaiaShadowTime=blades.length?(rect.gaiaTime??(reduced?.matches?0:performance.now()*.001)):0;
+    for(const m of blades)m.data.gaiaSeconds=rect.gaiaShadowTime;
     const lens=[cx,cy,cam.cw,cam.ch,cam.ortho,cam.tx,cam.tz,cam.c,cam.s,cam.D,cam.mid,cam.k,cam.F,cam.fov,
       rect.w,rect.h,rect.width,rect.height,rect.timeOfDay,!!rect.principals];
     const actors=profile?.camera2?principals(rect,items):null;

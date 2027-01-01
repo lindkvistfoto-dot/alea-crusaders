@@ -143,6 +143,15 @@ export function secondLens(){
       span=mix(4.8,landing,descend);
     }
     cam.tx=Math.sin(shotYaw);cam.tz=Math.cos(shotYaw);
+    // Lead a carried spear across the image plane. The walking envelope
+    // is in rig metres (shoulder offset and reach), independent of stride
+    // oscillations. Keep the same angular size and the same floor line.
+    if(!b&&!inspect&&!shot&&!down&&a.model==='evalin'&&a.data?.armed&&a.gait?.carry>0){
+      const turn=shotYaw-(a.angle||0),hand=a.data.mirror?.20:-.20;
+      const lead=.32*(hand*Math.cos(turn)-1.32*Math.sin(turn))*a.gait.carry*r;
+      cam.cx+=lead*cam.tz;
+      cam.cy-=lead*cam.tx;
+    }
     cam.s=Math.sin(pitch);cam.c=Math.cos(pitch);
     cam.F=cam.D*ch/span;
     cam.fov=360/Math.PI*Math.atan(span/(2*cam.D));

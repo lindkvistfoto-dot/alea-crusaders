@@ -3,10 +3,25 @@
 const formats=new Set(['rgba8unorm','bgra8unorm','rgba8unorm-srgb','bgra8unorm-srgb',
   'rgba16float','rgba32float','r8unorm','r32float','depth24plus','depth24plus-stencil8','depth32float']);
 // Closed vocabulary only. Never infer a category from a user-controlled label.
-const environments=new WeakMap();
+const categories=new WeakMap();
 export function stageTexture(source,part){
-  if(['mist','vignette','sky','floor'].includes(part))environments.set(source,part);
+  if(['mist','vignette','sky','floor','coin'].includes(part))categories.set(source,part);
   return source;
+}
+// Tag at load, before either a warm pass or a foreground draw can win.
+// Only annotate model-owned image buffers, never tiny shared defaults,
+// the material store, or a texture identified by a user-controlled name.
+const rigs=new Set(['lyra','astrid','evalin','guard','grave','fire']);
+export function actorTextures(node,model){
+  if(!rigs.has(model))return;
+  function tag(mesh){
+    if(mesh.geometry)for(const texture of mesh.material?._textures??[]){
+      const s=texture?.source;
+      if(s?.pixelWidth>1&&s.pixelHeight>1&&!categories.has(s))categories.set(s,model);
+    }
+    for(const child of mesh.children??[])tag(child);
+  }
+  try{tag(node);}catch{/* Diagnostics cannot block an actor load. */}
 }
 const methods=new Set(['image','buffer','compressed','video','cube']);
 const size=value=>Number.isSafeInteger(value)&&value>0&&value<=65536?value:0;
@@ -23,7 +38,7 @@ export function textureTrace(origin){
     const entry={id:ids.get(source),at:start-origin,ms,lens:!!lens,warm:!!warm,kind,
       width:size(pixelWidth),height:size(pixelHeight),format:formats.has(format)?format:'–',
       samples:size(sampleCount),mips:size(mipLevelCount)};
-    const part=environments.get(source);
+    const part=categories.get(source);
     if(part)entry.part=part;
     if(resize===true)entry.resize=true;
     if(Number.isSafeInteger(pulse)&&pulse>0)entry.pulse=pulse;

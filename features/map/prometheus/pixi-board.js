@@ -352,12 +352,17 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
   let profile=boardProfile(mode),profileName=mode;
   // Opt-in comparison per DEV tab. The normal GAIA/hardware rules
   // still apply. The test can disable sharing but cannot force it on.
-  let separate=false,retryEnabled=true;
+  let separate=false,retryEnabled=true,queueMode='overlap';
   try{
     if(globalThis.ALEA_SUPABASE_CONFIG?.name==='development'){
-      const variant=globalThis.sessionStorage?.getItem('alea.dev.prometheus.169.queue');
-      separate=variant==='separate'||variant==='separate-no-retry';
-      retryEnabled=variant!=='separate-no-retry'&&variant!=='shared-no-retry';
+      const storage=globalThis.sessionStorage;
+      const variant=storage?.getItem('alea.dev.prometheus.172.queue')??storage?.getItem('alea.dev.prometheus.169.queue');
+      if(/^(serial|shared|split|separate|overlap)(-no-retry)?$/.test(variant)){
+        const policy=variant.split('-')[0];
+        separate=policy==='separate';
+        queueMode=policy==='shared'?'serial':policy;
+        retryEnabled=!variant.endsWith('-no-retry');
+      }
     }
   }catch{/* sessionStorage is optional */}
   const layer=projection(magic,meter),orient=stageFacing(),transition=cameraTransition();
@@ -502,7 +507,10 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
     const options={profile,backend,signal:operation.signal,lost,getTextureMark:()=>meter.activeTextureMark};
     const film=profile===boardProfile('film3d');
     if(!separate&&!s.acquireRoom&&s.root?.gaia&&(profile.astridMax||film)&&backend==='webgpu'&&
-        !globalThis.matchMedia?.('(pointer: coarse)')?.matches)options.pairGPU='realism';
+        !globalThis.matchMedia?.('(pointer: coarse)')?.matches){
+      options.pairGPU='realism';
+      options.queueMode=queueMode;
+    }
     (s.acquireRoom||createScene)(options).then(next=>{
       if(operation!==pending){next.destroy();return;}
       scene=next;meter.sceneEvent?.('start');
@@ -545,6 +553,11 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
         }
       }
       const sample=meter.sceneSample?.(cue?'duel':'idle',cue?.id,now,profile.fps,replay?.sample);
+      if(sample){
+        sample.retryEnabled=retryEnabled;
+        const paired=closeup.pairedSlots;
+        meter.sceneSlots?.(scene.queueState?.(),paired==null?undefined:scene.pairedSlots&&paired?queueMode:'separate');
+      }
       // The visual clock rejects the busy slot and advances once for
       // this timestamp when the gate actually opens.
       s.travelFrame?.(now,scene.canDraw,profile.fps);
@@ -603,7 +616,6 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
         if(!cue&&items.some(p=>p.active||p.moving))sample.phase='action';
         sample.round=s.fight.round_number;
         sample.boardProfile=profileName;
-        sample.retryEnabled=retryEnabled;
         sample.terrainTier=s.scenery?.terrain;
         sample.objectTier=s.scenery?.objects;
         const moving=items.find(p=>p.travel)||items.find(p=>p.moving&&p.id===s.fight.active_actor_id&&p.visual.dataset.icarus!=='air');
@@ -632,6 +644,7 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
       rect.film=profile.shadows==='ultra'&&!rect.projectGround;
       rect.timeOfDay=s.timeOfDay;
       stage=mark('camera',stage);
+      rect.actionMotion=!!cue||recovering||!!guardTake;
       const ready=scene.draw(items,rect,sample);
       stage=mark('draw',stage);
       if(!ready){
@@ -670,7 +683,7 @@ export function pixiBoard({view,mode,loadout,kitsFor=actor=>target=>target&&load
         meter.sceneFrame?.(sample,scene.name,width,rect.h,ready.length);
       }
       if(replay?.lens)closeup.recheck(s,ready,room);
-      const pairDue=replay?.lens?undefined:closeup.update(s,ready,cue||guardTake,now,recovering,
+      const pairDue=replay?.lens?undefined:closeup.update(s,ready,cue||guardTake,now,recovering&&!replay,
         scene.name==='WebGPU'&&!scene.software,room,profile.fps>=60);
       recovering=false;
       const interval=profile.shadows==='ultra'?0:1000/profile.fps;
