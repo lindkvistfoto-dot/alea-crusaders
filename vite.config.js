@@ -29,7 +29,7 @@ const trialIsolation = {
     if (trials.length !== 2 || !game) this.error("Missing game or PROMETHEUS entry in the DEV build");
     const pending = new Set(trials.map(trial => trial.fileName));
     for (const entry of entries) {
-      if (entry.name === "parry164" || entry.name === "cast163" || entry.name === "pixels158" || entry.name === "motion149" || entry.name === "gaia140" || entry.name === "bystridRotation" || entry.name === "lyra139" || entry.name === "emerald118" || entry.name === "emerald119" || entry.name === "diceMax122") pending.add(entry.fileName);
+      if (entry.name === "rebirth173" || entry.name === "parry164" || entry.name === "cast163" || entry.name === "pixels158" || entry.name === "motion149" || entry.name === "gaia140" || entry.name === "bystridRotation" || entry.name === "lyra139" || entry.name === "emerald118" || entry.name === "emerald119" || entry.name === "diceMax122") pending.add(entry.fileName);
     }
     for (const name of pending) {
       if (name === game.fileName) this.error("PROMETHEUS trial imports the main game entry");
@@ -183,6 +183,7 @@ export default defineConfig({
           prometheus89: resolve("dev-tests/prometheus-89/index.html"),
           prometheus109: resolve("dev-tests/prometheus-109/index.html"),
           motion149: resolve("dev-tests/prometheus-149/index.html"),
+          rebirth173: resolve("dev-tests/prometheus-173/index.html"),
           parry164: resolve("dev-tests/prometheus-164/index.html"),
           cast163: resolve("dev-tests/prometheus-163/index.html"),
           stalls162: resolve("dev-tests/prometheus-162/index.html"),
