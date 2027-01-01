@@ -17,11 +17,15 @@ with expected(version,name,digest) as (
     ('20261212183902','kandra_dev_initiator_round_receipt','5fcf4161022c91619e07ca437c24330e'),
     ('20261212192608','kandra_dev_timed_combat_plans','92e4315af992e912ee6f0fd4fa41a604'),
     ('20261212212315','kandra_dev_sync_board','9c71a2278d611c6426447a61091f1952'),
-    ('20261212215743','kandra_dev_login_rules','fd265885da22ca8ccd8cacea1ac19028')
+    ('20261212215743','kandra_dev_login_rules','fd265885da22ca8ccd8cacea1ac19028'),
+    -- Existing DEV-only steps from ops/latency/dev-115-rolls.sql and dev-116-rehearsal.sql.
+    ('20261225135932','dev_115_ordered_rolls','2d7873cd3c01bd4a8763ef6927bdb084'),
+    ('20261225150655','dev_116_encounter_rehearsal','64542d9c63b6a635cec3980988cdcbf1')
 ), installed as (
   select version,name,md5(array_to_string(statements,E'\n')) digest
     from supabase_migrations.schema_migrations
     where left(name,11)='kandra_dev_' or version in (select version from expected)
+       or name in (select name from expected)
 )
 select coalesce(e.version,i.version) as version,coalesce(e.name,i.name) as name,
   case when e.version is null then 'unexpected'
