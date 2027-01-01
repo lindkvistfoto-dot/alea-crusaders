@@ -292,8 +292,7 @@ html.adventure-tactical-overlay {overflow:hidden;color-scheme:normal}
 }
 
 @media (hover:hover) and (pointer:fine) {
-  .adventure-figure-layer [data-figure-id]:hover > polygon[aria-hidden="true"][fill="transparent"],
-  .combat-map-svg:not([data-figure-hover]) .combat-token-group:hover > [data-prometheus-body] {
+  .adventure-figure-layer [data-figure-id]:hover > polygon[aria-hidden="true"][fill="transparent"] {
     stroke:#fff0bd;stroke-opacity:.72;stroke-width:1.6;vector-effect:non-scaling-stroke;
   }
 }
@@ -417,7 +416,11 @@ dialog.alea-arcane-wheel {
 }
 
 [data-figure-hover], .combat-map-svg[data-figure-hover] .combat-hex {cursor:pointer}
+/* On paved maps the SVG receives clicks above the actors. The ground
+   pass hides each submitted hex via data-pixi-inlay. Even the fallback
+   must leave the centre clear while the 3D layer is being rebound. */
+.combat-map-svg[data-gaia-paved] .combat-active-turn-aura {fill:none}
 .combat-map-svg [data-figure-focus] > [data-figure-hex] {
   stroke:#ffd477;stroke-width:2.4;vector-effect:non-scaling-stroke;
-  fill:#ffd477;fill-opacity:.12;
+  fill:none;
 }

@@ -1,4 +1,5 @@
 import {figurePicking} from '../features/map/prometheus/figure-picking.js';
+import {boardInlays} from '../features/map/prometheus/board-inlays.js';
 import {readFileSync} from 'node:fs';
 import {gunzipSync} from 'node:zlib';
 import {afterEach,expect,it,vi} from 'vitest';
@@ -84,12 +85,13 @@ it('prioritises direct contact over touch padding and resolves overlapping limbs
 it.each(['map','feed'])('resolves %s gestures only against the live authorised token',lens=>{
   const picker=figurePicking(),owner=new EventTarget();
   const surface=Object.assign(lens==='feed'?owner:{parentElement:owner},{
-    contains:()=>true,removeAttribute:vi.fn(),closest:()=>null
+    contains:()=>true,removeAttribute:vi.fn(),setAttribute:vi.fn(),hasAttribute:()=>false,closest:()=>null
   });
   const host=Object.assign(lens==='feed'?surface:{},{
     style:{},isConnected:true,getBoundingClientRect:()=>({left:35,top:50,width:410,height:300})
   });
-  const token={matches:()=>false,closest:()=>null,dataset:{tokenId:'guard'},onclick:vi.fn()};
+  const token={matches:()=>false,closest:()=>null,dataset:{tokenId:'guard'},onclick:vi.fn(),
+    setAttribute:vi.fn(),removeAttribute:vi.fn()};
   const visual={isConnected:true,getAttribute:()=>null,closest:()=>token};
   const item={...idle('guard',0),shown:true,visual};
   const state={figureInput:()=>true,root:{contains:()=>true},cameraVisible:()=>true};
@@ -97,7 +99,7 @@ it.each(['map','feed'])('resolves %s gestures only against the live authorised t
   const palette=new Float32Array(40*16);
   for(let i=0;i<palette.length;i+=16)palette[i]=palette[i+5]=palette[i+10]=palette[i+15]=1;
   const node={visible:true,rotation:{y:0},position:{x:0,y:0,z:0},scale:{x:1,y:1,z:1}};
-  const renderer={figureActor:()=>({palette,node})};
+  const renderer={figureActor:vi.fn(()=>({palette,node}))};
   const show=()=>picker.show(host,surface,renderer,cam,[item],state);
   const [x,y]=project(cam,0,1.72,.02);
   const send=(type,options={})=>owner.dispatchEvent(Object.assign(new Event(type,{cancelable:true}),{
@@ -105,7 +107,18 @@ it.each(['map','feed'])('resolves %s gestures only against the live authorised t
     clientX:35+x/2,clientY:50+y/2,...options
   }));
   owner.closest=()=>null;
+  state.focus=item.id;
+  host.ownerDocument={createElement:vi.fn()};
   show();
+  expect(renderer.figureActor).not.toHaveBeenCalled();
+  if(lens==='map')expect(token.setAttribute).toHaveBeenCalledWith('data-figure-focus','');
+  else expect(token.setAttribute).not.toHaveBeenCalled();
+  state.focus=null;
+  show();
+  if(lens==='map')expect(token.removeAttribute).toHaveBeenCalledWith('data-figure-focus');
+  send('pointermove',{pointerType:'mouse'});
+  expect(surface.setAttribute).toHaveBeenCalledWith('data-figure-hover','');
+  expect(host.ownerDocument.createElement).not.toHaveBeenCalled();
   send('pointerdown');send('click');
   expect(token.onclick).toHaveBeenCalledTimes(1);
   send('pointerdown');send('pointercancel');send('click');
@@ -119,4 +132,51 @@ it.each(['map','feed'])('resolves %s gestures only against the live authorised t
   send('pointerdown');picker.clear();send('click');
   expect(surface.figureAt).toBeUndefined();
   expect(token.onclick).toHaveBeenCalledTimes(1);
+});
+
+it('draws one ground ribbon per cell and suppresses only the submitted SVG markers',()=>{
+  const strokes=[];
+  const ctx={translate(){},beginPath(){},lineTo(){},fill(){},rotate(){},stroke(){strokes.push(this.strokeStyle);},
+    getImageData:()=>({data:new Uint8ClampedArray(384*384*4)})};
+  vi.stubGlobal('document',{createElement:()=>({getContext:()=>ctx})});
+  const meshes=[],inlays=boardInlays({root:{addChild:node=>meshes.push(node)}});
+  const cell=x=>({points:{numberOfItems:6,getItem:()=>({x,y:0})}});
+  const cells=[cell(-1),cell(1)];
+  const marker={dataset:{livingMarker:'turn'},hasAttribute:()=>true,querySelectorAll:()=>cells};
+  let team=marker;
+  const token={matches:()=>false,closest:()=>null,dataset:{tokenId:'unit'},
+    querySelector:()=>team,querySelectorAll:()=>cells};
+  const visual={dataset:{x:0,y:0},closest:()=>token,isConnected:true,getAttribute:()=>null};
+  const p={id:'unit',x:0,y:0,shown:true,visual};
+  const board={svg:{contains:()=>true},visible:()=>true,focus:p.id,markers:new Set()};
+  function draw(){
+    board.markers.clear();
+    inlays.update({board,cam:{},r:1,cx:0,cy:0},[p],()=>.2);
+    return meshes.filter(m=>m.visible);
+  }
+  try{
+    const active=draw();
+    expect(active).toHaveLength(2);
+    expect(active[0].position.x).toBeCloseTo(-1);
+    expect(active[1].position.x).toBeCloseTo(1);
+    expect(board.markers).toEqual(new Set([marker,...cells]));
+    board.focus=null;
+    expect(draw()).toEqual(active);
+    expect(board.markers).toEqual(new Set([marker]));
+    board.focus=p.id;
+    team={...marker,dataset:{livingMarker:'ruby'}};
+    strokes.length=0;
+    expect(draw()).toHaveLength(2);
+    expect(strokes).toContain('#ff4659');
+    expect(strokes).toContain('#ffd477');
+    team=null;
+    expect(draw()).toHaveLength(2);
+    expect(board.markers).toEqual(new Set(cells));
+    p.preview=true;
+    expect(draw()).toHaveLength(0);
+    p.preview=false;
+    board.visible=()=>false;
+    expect(draw()).toHaveLength(0);
+    expect(board.markers.size).toBe(0);
+  }finally{inlays.destroy();}
 });
