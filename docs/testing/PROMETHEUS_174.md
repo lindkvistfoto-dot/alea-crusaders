@@ -30,3 +30,15 @@ Rapporten sorterar de största uppmätta GPU-minskningarna i C–E. Vissa tester
 I B, F, G, H och J jämförs renderade ytor vid 1, 10 och 15,4 s med motsvarande referens, utanför tidtagningen. I B omskalas bara jämförelsebilden till 1014 px. I övriga prov jämförs varje vy i sin egen upplösning. Antal ändrade pixlar, medelabsolutfel per RGBA-kanal och största kanalskillnad avser 0–255. En tom eller oläsbar yta ger ingen godkänd bildkontroll. Tre identiska prov säger inget om mellanliggande rörelser, HTML-panelen eller skärmens slutliga bild.
 
 J kräver en full serie utan felrader, fysisk WebGPU, verifierad delning, stabila referenser och helt identiska bildprov för både kandidat och kontroll i båda vyerna. 173:s krav för godkänd bildtakt gäller K1, K2 och par under minst 60 s. Minst 59,5 fps, inga missade bilder, inga köstopp, P95 högst 18,5 ms, P99 högst 25 ms, alla kvitton, svar P95 högst 11 ms och latens P95 högst en bildperiod. Inga begränsade eller ofullständiga vyer tillåts. Ett godkänt J gäller bara den testade konfigurationen.
+
+## Riktat växtprov med två WebGPU-enheter
+
+Öppna `/dev-tests/prometheus-173/index.html?plan=174&test=split-plants` och tryck **Starta växtprovet**. Serien har tre mätfönster på 60 s plus uppvärmning. Kamerorna använder varsin WebGPU-enhet och separata kögränser enligt 174 H i alla tre prov. De följer samma stridsklocka och båda måste vara redo för ett nytt bildpar. Profilen är Realism för både K1 (1014 × 1014) och K2 (706 × 528).
+
+1. Med växtlighet.
+2. Utan de separata GAIA-lagren för gräs, undervegetation och murgröna enligt 174 C, nu i båda vyerna. Både färg och skuggkastning döljs, även när närbilden byter detaljnivå. Små detaljer i murverket, markens förberäknade kontakttoning och den målade fonden lämnas kvar.
+3. Med växtlighet igen i nya scener.
+
+Rapporten jämför mittenprovet med medelvärdet av referenserna. Den kontrollerar att växtlagren var dolda vid varje mätt ritning i båda vyerna och att figurtrianglar, kamerastorlek och solskuggans upplösning matchade vid tre tidpunkter. Skillnader i pixlar förväntas när växtlighet försvinner. Om referensernas bildtakt eller tillgängliga GPU-medianer skiljer mer än 10 % visas råvärden utan slutsats om vinsten. Mjukvarurendering gör ett funktionstest med kortare uppvärmning utan pixelprov.
+
+I JSON-filen är `study` lika med `splitPlants`. `withinTarget` avser bara mittenprovets 60/60-gränser. `verified` är alltid falskt eftersom detta inte är en kontroll med full grafik. Resultaten lagras separat från den fullständiga serien i samma flik. Ingen kampanj eller ordinarie spelvy ändras.

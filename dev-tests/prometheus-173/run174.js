@@ -3,6 +3,7 @@ import {warm,measure} from './runner.js';
 import {landscape174} from './landscape174.js';
 import {models174} from './models174.js';
 import {proof174} from './proof174.js';
+import {foliage} from './foliage.js';
 
 function setup({part,key,variant}){
   if(key==='reference')return;
@@ -14,12 +15,14 @@ const noop=()=>{};
 // A fresh scene per change prevents a trial from inheriting hidden meshes,
 // materials, queue credits or shadow state. Only I reuses the same scene.
 export async function run174({plan,signal,world,ui,onStep,onRow,onLost}){
-  let group,reference,views,owner,experiment,errors=0;
+  let group,reference,views,owner,experiment,lensExperiment,errors=0;
   function release(){
     signal.removeEventListener('abort',abort);
     owner?.abort();
-    try{experiment?.destroy();}finally{views?.close();}
-    owner=experiment=views=undefined;
+    try{experiment?.destroy();}finally{
+      try{lensExperiment?.destroy();}finally{views?.close();}
+    }
+    owner=experiment=lensExperiment=views=undefined;
   }
   function abort(){owner?.abort();}
   try{
@@ -39,15 +42,22 @@ export async function run174({plan,signal,world,ui,onStep,onRow,onLost}){
           const local=owner=new AbortController();
           signal.addEventListener('abort',abort,{once:true});
           experiment=setup(test);
+          if(test.study==='splitPlants'&&test.key==='plantsOff'){
+            experiment=foliage();
+            lensExperiment=foliage();
+          }
           const lost=()=>{if(!local.signal.aborted&&!signal.aborted)onLost();};
-          views=await openViews(config,trial,world,ui,local.signal,{lost,onSelect:noop,onPlan:noop,experiment});
+          views=await openViews(config,trial,world,ui,local.signal,{lost,onSelect:noop,onPlan:noop,experiment,lensExperiment});
           signal.throwIfAborted();
           ui.hardware.textContent=views.hardware?'WebGPU · '+(views.board.adapterLabel||'hårdvara'):
             'Mjukvarurendering · endast funktionstest';
         }
-        const proof=proof174(test,reference);
+        // Software WebGPU can take many seconds per pose. It can verify
+        // the two render paths but cannot produce a performance verdict.
+        const functional=test.study==='splitPlants'&&!views.hardware;
+        const proof=functional?{}:proof174(test,reference);
         const context={config,world,ui,trial,views,signal,proof:proof.proof};
-        if(!reuse)await warm(context);
+        if(!reuse)await warm(context,functional);
         signal.throwIfAborted();
         if(test.dual&&(views.camera.paired!==(test.queue!=='split')||
           views.camera.pairedSlots!==['serial','overlap'].includes(test.queue)))
@@ -63,7 +73,8 @@ export async function run174({plan,signal,world,ui,onStep,onRow,onLost}){
           for(const k of ['mapContacts','lensContacts','sharedContacts','fallbackContacts'])stats[k]-=initial[k];
           stats.applied=stats.sharedContacts>0;
         }
-        row={...result,stage:part,proof:evidence,experiment:stats,
+        row={...result,stage:part,proof:evidence,experiment:stats,lensExperiment:lensExperiment?.stats(),
+          ...(test.study==='splitPlants'?{lensAdapter:views.camera?.adapterLabel,functional}:{}),
           sharedDevice:views.camera?.paired,sharedBudget:views.camera?.pairedSlots};
         errors=0;
       }catch(error){

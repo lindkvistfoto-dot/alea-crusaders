@@ -109,6 +109,7 @@ export async function openViews(config,trial,world,ui,signal,callbacks){
       Object.assign(pic,time,{room:location.room,backdrop:{theme:'village',now:t,waitForSky:true}});
       secondCast(pic,ready,place,close,{theme:'village',lights:location.lights,levels});
       const detail=pulse?.sample(true)??idleSample();
+      if(callbacks.lensExperiment)detail.experiment=callbacks.lensExperiment;
       if(shared)detail.groundPose=shared.lens;
       detail.constrained=pic.constrained;
       const selected=camera.draw(close,pic,detail);

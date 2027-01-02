@@ -1,4 +1,4 @@
-import {plan174} from './plan174.js';
+import {plan174,splitPlantsPlan} from './plan174.js';
 
 const main=r=>r.pairs??r.map;
 const stable=(first,last)=>first>0&&Math.abs(last/first-1)<=.1;
@@ -40,6 +40,7 @@ function compare(a,b,c){
     p95:change(y.p95,x.p95,z.p95),latency:change(y.latency.p95,x.latency.p95,z.latency.p95)};
 }
 export function analyze174(rows,options={}){
+  if(options.study==='splitPlants')return analyzeSplit(rows,options);
   const expected=plan174(options);
   const complete=rows.length===expected.length&&rows.every((r,i)=>{
     const t=expected[i];
@@ -67,4 +68,45 @@ export function analyze174(rows,options={}){
   const verified=!!(complete&&!options.short&&j?.images&&candidate?.verdict==='within'&&
     candidate.elapsed>=60000&&candidate.dual&&candidate.pairs?.frames>0);
   return {version:174,options,expected:expected.length,complete,verified,changes,bottlenecks,endurance,rows};
+}
+
+function removed(layer,stream){
+  return layer?.applied&&layer.hidden>0&&stream?.frames>0&&
+    layer.measuredFrames===stream.frames&&layer.measuredAppliedFrames===stream.frames;
+}
+function samePoses(a,r){
+  return a.proof?.valid&&r.proof?.valid&&a.proof.samples.length===6&&r.proof.samples.length===6&&
+    r.proof.samples.every((p,i)=>{
+      const q=a.proof.samples[i];
+      return p.camera===q.camera&&p.t===q.t&&p.width===q.width&&p.height===q.height&&
+        p.triangles>0&&p.triangles===q.triangles&&p.sun>0&&p.sun===q.sun;
+    });
+}
+function analyzeSplit(rows,options){
+  const plan=splitPlantsPlan();
+  const complete=rows.length===plan.length&&rows.every((r,i)=>{
+    const t=plan[i];
+    return !r.error&&r.id===t.id&&r.study===t.study&&r.key===t.key&&r.queue===t.queue&&r.dual&&
+      r.config?.profile==='real3d'&&r.config.lens==='real3d'&&r.config.size==='1014'&&r.config.seconds===60;
+  });
+  const [a,b,c]=rows;
+  const split=complete&&rows.every(r=>r.sharedDevice===false&&r.sharedBudget===false);
+  const masked=!!(removed(b?.experiment,b?.map)&&removed(b?.lensExperiment,b?.lens));
+  const summary={version:174,study:'splitPlants',options,expected:3,complete,split,masked,verified:false,rows};
+  const skip=reason=>({...summary,reason});
+  if(!complete)return skip('Serien är ofullständig.');
+  if(!split)return skip('Separata WebGPU-enheter kunde inte verifieras.');
+  if(!masked)return skip('Växtlagren kunde inte verifieras i båda vyerna under hela mätningen.');
+  if(rows.some(r=>!r.hardware||r.functional))return skip('Mjukvarurendering · endast funktionstest.');
+  if(!rows.every(r=>ready(r)&&r.pairs.frames===r.map.frames&&r.pairs.frames===r.lens.frames))
+    return skip('Ofullständiga bildpar, kökvitton eller mättider.');
+  if(!rows.every(r=>sameScene(a,r)&&r.lensAdapter===a.lensAdapter&&samePoses(a,r))||
+     a.experiment||a.lensExperiment||c.experiment||c.lensExperiment)
+    return skip('Bildprov saknas eller kamerornas innehåll, detaljnivå eller skuggstorlek ändrades.');
+  const delta=compare(a,b,c);
+  if(delta.reason)return skip(delta.reason);
+  // The missing foliage intentionally changes pixels. This is a timing
+  // verdict for the diagnostic scene only, never full-quality approval.
+  return {...summary,referenceFps:(a.pairs.fps+c.pairs.fps)/2,delta,
+    withinTarget:b.verdict==='within'};
 }

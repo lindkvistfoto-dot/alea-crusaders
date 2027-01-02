@@ -51,6 +51,7 @@ function details(host,r){
   if(e?.mapContacts!=null)add(box,'p','Delade markkontakter · '+n(e.sharedContacts)+' av '+n(e.lensContacts));
 }
 export function report174(host,data){
+  if(data.study==='splitPlants')return splitReport(host,data);
   const {verified,complete,options,rows,changes,bottlenecks,endurance}=data;
   host.replaceChildren();
   const heading=options.short?'Funktionstest · ingen prestandabedömning':
@@ -89,4 +90,27 @@ export function report174(host,data){
         (d.images===true?'Identiska bildprov':d.images===false?'Bildskillnad':'BFGHJ'.includes(part)?'Bildprov saknas':'Tidsjämförelse')]));
     for(const r of group)details(host,r);
   }
+}
+
+function splitReport(host,data){
+  host.replaceChildren();
+  const {rows,reason,referenceFps,delta:diff}=data;
+  const b=rows[1];
+  add(host,'h3','Två WebGPU-enheter · växtlighet');
+  if(reason)add(host,'p',reason,'warn174');
+  else{
+    add(host,'p','Utan växtlighet · '+n(b.pairs.fps)+' par/s mot '+n(referenceFps)+
+      ' med växtlighet i snitt. Skillnad '+delta(diff.fps)+' par/s · GPU-median '+delta(diff.gpu)+
+      ' ms · P95 '+delta(diff.p95)+' ms · latens P95 '+delta(diff.latency)+' ms.');
+    add(host,'p',data.withinTarget?'60/60 inom tidsgränserna i provet utan växtlighet.':'60/60 uppnåddes inte utan växtlighet.');
+  }
+  if(data.split)add(host,'p','Två separata WebGPU-enheter med egna kögränser i alla tre prov.');
+  if(data.masked)add(host,'p','Dolda växtmeshar före siktsortering · K1 '+b.experiment.hidden+
+    ' · K2 '+b.lensExperiment.hidden+' · kontrollerat vid varje mätt ritning.');
+  const valid=rows.filter(r=>!r.error&&r.pairs);
+  if(valid.length)table(host,['Prov','Par/s','P95','GPU¹','Latens P95','Köstopp','>50 ms','Max'],
+    valid.map(r=>[r.title,n(r.pairs.fps),n(r.pairs.p95),n(r.pairs.gpu?.median),n(r.pairs.latency?.p95),
+      r.blocked,r.pairs.over50,n(r.pairs.max)]));
+  add(host,'p','Tider i ms. ¹ Median. Bildpar räknas vid inlämning under samma puls. Latens mäts fram till kökvitto. Bildskillnader förväntas när växtlagren döljs.');
+  for(const r of rows)details(host,r);
 }

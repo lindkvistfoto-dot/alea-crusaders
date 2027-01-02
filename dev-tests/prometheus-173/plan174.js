@@ -51,3 +51,13 @@ export function plan174({profile='real3d',short=false}={}){
   }
   return list;
 }
+
+// Keep H's split queue policy throughout. Change only the vegetation,
+// never the detail settings, camera cuts, map size or animation clock.
+export function splitPlantsPlan(){
+  return ['reference','plantsOff','reference'].map((key,id)=>({
+    id,study:'splitPlants',part:'H',key,variant:key,dual:true,queue:'split',
+    title:['Med växtlighet','Utan växtlighet','Med växtlighet igen'][id],
+    config:{profile:'real3d',lens:'real3d',size:'1014',seconds:60,dual:true}
+  }));
+}

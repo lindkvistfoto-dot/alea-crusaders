@@ -1,17 +1,20 @@
 import {createWorld} from './world.js';
 import {createPanel} from './panel.js';
-import {plan174,stages174} from './plan174.js';
+import {plan174,stages174,splitPlantsPlan} from './plan174.js';
 import {run174} from './run174.js';
 import {analyze174} from './analysis174.js';
 import {report174} from './report174.js';
 
-document.title='REBIRTH II · PROMETHEUS 174 · ALEA';
+const targeted=new URLSearchParams(location.search).get('test')==='split-plants';
+const makePlan=targeted?splitPlantsPlan:plan174;
+document.title=targeted?'Två WebGPU-enheter · PROMETHEUS 174 · ALEA':'REBIRTH II · PROMETHEUS 174 · ALEA';
 document.querySelector('header small').textContent='ALEA / PROMETHEUS 174';
 document.querySelector('h1').textContent='Rebirth II';
 document.querySelector('#cover p').textContent='Åtta figurer · gång, parering och eld';
 document.querySelector('.setup').innerHTML=`
   <div class="row"><h2>Vad kostar en bild?</h2><a class="labLink" href="?plan=173">Till REBIRTH 173</a></div>
   <p>En start kör hela serien i samma bystrid. Testet ändrar inga spelinställningar.</p>
+  <a class="labLink" href="?plan=174&amp;test=split-plants">Riktat prov · två WebGPU-enheter utan växtlighet</a>
   <fieldset id="settings">
     <label>Karta<select id="profile"><option value="real3d">Realism</option><option value="film3d">Film</option><option value="max3d">MAX</option></select></label>
     <label>Serie<select id="duration"><option value="full">Hela A–J</option><option value="short">Kort funktionstest</option></select></label>
@@ -24,7 +27,22 @@ document.querySelector('.setup').innerHTML=`
 document.querySelector('#guide').innerHTML=`<small>Protokoll / A–J</small><h2>Samma strid i varje prov</h2>
   <p>Kamera 2 använder Realism. E isolerar skuggorna i Film. F jämför bakad och rörlig skugga i Realism.</p>
   <ol class="steps174"></ol><p>Tre bildprov per vy jämförs före tidtagningen i J. En automatisk jämförelse kan missa skillnader i rörelse.</p>`;
-for(const [part,title] of Object.entries(stages174)){
+if(targeted){
+  document.querySelector('.setup').innerHTML=`
+    <div class="row"><h2>Två WebGPU-enheter</h2><a class="labLink" href="?plan=174">Till hela 174</a></div>
+    <p>Realism i båda kamerorna · karta 1014 × 1014 · närbild 706 × 528</p>
+    <p>60 s med växtlighet, 60 s utan och 60 s med igen. Båda kamerorna har varsin WebGPU-enhet hela tiden.</p>
+    <fieldset id="settings" hidden></fieldset>
+    <div class="actions">
+      <button id="all" class="gold">Starta växtprovet</button>
+      <button id="stop" disabled>Stoppa</button>
+    </div>
+    <p id="hint"></p>`;
+  document.querySelector('#guide').innerHTML=`<small>174 · H + C</small>
+    <h2>Samma strid tre gånger</h2>
+    <p>I mittenprovet döljs separata lager för gräs, undervegetation och murgröna i båda vyerna, även i skuggorna.</p>
+    <p>Mark, ruiner, inbakade detaljer, fond, ljus och figurer är kvar. Inga spelinställningar ändras.</p>`;
+}else for(const [part,title] of Object.entries(stages174)){
   const li=document.createElement('li');
   li.textContent=part+' · '+title;
   document.querySelector('.steps174').append(li);
@@ -33,12 +51,13 @@ const ui=Object.fromEntries(Array.from(document.querySelectorAll('[id]'),el=>[el
 const world=createWorld();
 ui.battle=createPanel(ui,world.actors,()=>{});
 ui.settings.className='controls174';
-const storage='alea.rebirth.174.v1';
+const storage=targeted?'alea.rebirth.174.splitPlants.v1':'alea.rebirth.174.v1';
 let active,data,step;
-const options=()=>({profile:ui.profile.value,short:ui.duration.value==='short'});
+const options=()=>targeted?{study:'splitPlants',profile:'real3d',short:false}:
+  {profile:ui.profile.value,short:ui.duration.value==='short'};
 const clock=sec=>Math.floor(sec/60)+' min '+sec%60+' s';
 function hint(){
-  const cfg=options(),plan=plan174(cfg);
+  const cfg=options(),plan=makePlan(cfg);
   const duration=plan.reduce((sum,t)=>sum+t.config.seconds,0);
   ui.hint.textContent=plan.length+' prov · '+clock(duration)+' plus uppvärmning. Håll fliken synlig. '+
     (cfg.short?'Funktionstestet kan inte verifiera 60/60.':'Färdiga prov sparas tillfälligt i den här fliken när webbläsaren tillåter det.');
@@ -89,7 +108,7 @@ async function start(){
   if(!navigator.gpu||document.hidden){
     ui.status.textContent='Öppna provet i en synlig flik med WebGPU.';return;
   }
-  const opts=options(),plan=plan174(opts),rows=[];
+  const opts=options(),plan=makePlan(opts),rows=[];
   const job=active=new AbortController();
   const {signal}=job;
   let wake;
@@ -125,7 +144,7 @@ ui.all.onclick=start;
 ui.save.onclick=()=>{
   const link=document.createElement('a');
   link.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
-  link.download='PROMETHEUS_174_'+Date.now()+'.json';
+  link.download='PROMETHEUS_174_'+(targeted?'split_plants_':'')+Date.now()+'.json';
   link.click();
   setTimeout(()=>URL.revokeObjectURL(link.href),30000);
 };

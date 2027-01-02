@@ -1,5 +1,5 @@
 import {afterEach,expect,it,vi} from 'vitest';
-import {plan174} from '../dev-tests/prometheus-173/plan174.js';
+import {plan174,splitPlantsPlan} from '../dev-tests/prometheus-173/plan174.js';
 import {run174} from '../dev-tests/prometheus-173/run174.js';
 import {createWorld} from '../dev-tests/prometheus-173/world.js';
 import {warm,measure} from '../dev-tests/prometheus-173/runner.js';
@@ -81,4 +81,16 @@ it('keeps an unavailable split device explicit and continues with the next contr
   await run174({...ctx,plan});
   expect(rows[0].error).toBe('No second device');
   expect(rows[1].key).toBe('reference');
+});
+
+it('keeps split WebGPU and gives each view its own plant mask only in the middle trial',async()=>{
+  const {ctx,rows,scenes}=setup();
+  await run174({...ctx,plan:splitPlantsPlan()});
+  expect(rows.map(r=>r.key)).toEqual(['reference','plantsOff','reference']);
+  expect(rows.every(r=>r.sharedDevice===false&&r.sharedBudget===false)).toBe(true);
+  expect(scenes).toHaveLength(6);
+  const masks=scenes.map(s=>s.draw.mock.calls[0][2].experiment);
+  expect(masks.map(Boolean)).toEqual([false,false,true,true,false,false]);
+  expect(masks[2]).not.toBe(masks[3]);
+  expect(scenes.every(s=>s.destroy.mock.calls.length===1)).toBe(true);
 });
