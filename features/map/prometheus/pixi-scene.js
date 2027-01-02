@@ -323,7 +323,7 @@ export function sceneModels(view,signal,profile,renderer,sharedModel,getTextureM
       }
       node.visible=(!rect.cam?.face||rect.cam.focus===id)&&!(p.target&&p.kind==='down'&&p.t>=IMPACT);
       if(secondary&&model==='lyra'&&!p.background&&node.visible&&p.data?.preparation?.kind==='spirit')summoning=true;
-      const ground=groundPose(surface,p,rect.r);
+      const ground=(sample?.groundPose??groundPose)(surface,p,rect.r);
       // Copy the scalar for screen-space effects only. A lens must never
       // inherit another lens's sampler or add an offset to ICARUS.
       p.terrainY=ground?.y??0;
@@ -439,7 +439,7 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false,
     const compare=pair&&queueMode==='split';
     const shared=match?sharedModel:sharedModel?.lyraCommon?{lyraCommon:sharedModel.lyraCommon}:undefined;
     return createScene({...options,diagnostic,sharedModel:shared,
-      moduleOwner:pairGPU==='lab-shared'?app.renderer:undefined,
+      moduleOwner:pairGPU==='lab-shared'&&!compare?app.renderer:undefined,
       sharedBudget:pair&&options.backend==='webgpu'?sharedBudget:undefined,
       borrowedGPU:pair&&!compare&&options.backend==='webgpu'?app.renderer.gpu:undefined});
   }
@@ -546,7 +546,11 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false,
       if(!trial&&!ready.length&&!hasRoom(rect.room)){guard?.reset();structure?.update({});return ready;}
       // A passer-by behind a wall must not cut a hole in the scenery.
       structure?.update(rect,rect.principals?ready.slice(0,rect.principals):ready);
-      const {w,h,width,r}=rect;
+      // The lab keeps projection, LOD and shadow selection on the reference
+      // rectangle, even when the map and close-up target different rasters.
+      const {width,r}=rect;
+      const raster=sample?.raster,edge=sample?.rasterEdge;
+      const w=raster?.[0]??edge??rect.w,h=raster?.[1]??edge??rect.h;
       if(canvas.width!==w||canvas.height!==h){
         if(sample)sample.resize=true;
         renderer.resize(w,h);
@@ -567,12 +571,18 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false,
       seal?.update(rect);
       inlays?.update(rect,ready,surface);
       light(rect.trialTime??performance.now(),ready,rect,sample,surface,cast.figureActor);
-      if(backdrop)backdrop(rect);
-      paintEffects(ready,rect);
+      // Screen-space sprites and the sky must cover the actual output.
+      const screen=raster?{...rect,w,h}:rect;
+      if(backdrop)backdrop(screen);
+      paintEffects(ready,screen);
       at=mark?.();
       trial?.beforeRender(view,structure?.terrainGroup,ready);
-      const stampShadow=timer.begin(sample);
-      try{tracedRender(renderer,render,mark,profile.camera2,view,stampShadow);}finally{timer.end();}
+      const experiment=sample?.experiment;
+      try{
+        experiment?.beforeRender?.(view,structure?.terrainGroup,ready,rect,sample);
+        const stampShadow=timer.begin(sample);
+        try{tracedRender(renderer,render,mark,profile.camera2,view,stampShadow);}finally{timer.end();}
+      }finally{experiment?.afterRender?.();}
       mark?.(profile.camera2?'lensRender':'mapRender',at);
       if(guard){
         if(trial?.skipGuard||ready.length!==items.length)guard.reset();
