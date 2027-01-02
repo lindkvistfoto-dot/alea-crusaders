@@ -13,13 +13,15 @@ Kartan kör Realism 1014 × 1014 med solskugga 2048 × 2048 och kamera 2 kör MA
 | C | Pröva färre ledläsningar i Evalins skuggpass. | Endast ogenomskinliga ytor där varje hörn har högst två aktiva ledvikter. Samtliga vikter över noll behålls i originalordning. |
 | D | Pröva direktläsning av Lyras hårpose. | Samma hårstrån och samma texlar i ledtexturen. |
 | E | Pröva direktläsning och ignorera exakt nollviktade leder i Lyras kläder. | `zeroSlots` avser platser i modellens viktdata. Det är ingen uppmätt hastighetsvinst. |
-| F | Samla Astrids rustningsdata i två buffertar per godkänd yta och ordna hörn efter första användning. | Samma hörnvärden bit för bit, samma triangelordning och samma rigg. Ytor med formnycklar undantas. |
+| F | Ordna hörnen i Astrids rustning efter första användning. Behåll ursprunglig geometri, buffertindelning och ritordning. | Samma hörnvärden bit för bit, samma triangelordning och samma rigg. Ytor med formnycklar undantas. |
 | G | Uteslut tillfälligt trianglar som helt ligger i bröst- eller bukzonen i Lyras respektive Astrids kroppsyta. | Enbart diagnostik. Även en dold yta kan kasta skugga. Ingen sådan geometri tas bort i slutproven. |
 | H | Beräkna Evalins aktuella hörnpositioner en gång på GPU:n för utvalda fjäder- och läderytor. | Delas i samma bild mellan skugg- och färgpass. Beräkningen ingår i mättiden. Enbart en av C och H får gå vidare. |
 | I | Tre nya scener med prepareringen i 177 utan F, med F, och med F plus extra förberedelse. | Jämför första varvets längsta bildintervall kring 3,7 s med nästa varv. 177 F används endast i dessa diagnostiska jämförelser. |
 | J | Kontroll 60 s, valda ändringar 180 s, oberoende upprepning 60 s, kontroll 60 s. | Samma val i båda slutproven. Bara dessa fyra minuter kan ge godkänt 60/60. |
 
 I A–B och G täcks närbilden av en panel. Övriga steg har ett separat inledande stridsvarv på 20 sekunder. C–F och H samt deras kontroller mäter sedan 40 sekunder per prov. G och I mäter 20 sekunder per prov efter eventuell inledning. I använder det tidigare bildsvepet så att bildkontrollen inte värmer den nya övergången i förväg.
+
+En tidigare variant av F bytte geometri och slog samman buffertar. Vid lokal mjukvarurendering av Astrid ändrades färgen på en pixel i upprepade prov. Den varianten är borttagen. F byter nu bara arrayreferenser i kamera 2:s egna buffertar under provet och återställer dem efteråt.
 
 ## Urval och bedömning
 

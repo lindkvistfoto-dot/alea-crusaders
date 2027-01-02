@@ -1,10 +1,10 @@
 import {Geometry3D} from '@pixi/3d';
-import {Buffer,BufferUsage} from 'pixi.js';
 
-// Astrid MAX has independent buffers for position, joints, weights,
-// normal, colour and hit zone. Group pose data and finish data by first
-// use. Move complete 32-bit words. No conversion to a different format,
-// triangle sorting, vertex welding or approximation of rig weights.
+// Preserve each camera's Geometry3D, buffer layout and opaque sort order.
+// Changing the pipeline or the geometry ID can change the winning fragment
+// along coincident edges. Only reorder complete vertex records for locality.
+// Swap the lens's private buffer references once. Never write into source
+// arrays, which can be shared by both cameras and reused after a trial.
 const formats={aPosition:['float32x3'],aJoints:['uint8x4'],aWeights:['unorm8x4','float32x4'],
   aNormal:['snorm16x4'],aColor:['float32x4'],aColor1:['unorm8x4']};
 const strides={float32x3:12,uint8x4:4,unorm8x4:4,float32x4:16,snorm16x4:8};
@@ -36,24 +36,23 @@ export function pack178(g){
     indices[i]=oldToNew[v];
   }
   if(count!==n)return;
-  const attributes={};
-  for(const keys of [['aPosition','aJoints','aWeights'],['aNormal','aColor','aColor1']]){
-    const stride=keys.reduce((sum,key)=>sum+src[key].stride,0);
-    const words=new Uint32Array(n*stride/4);
-    const buffer=new Buffer({data:words,usage:BufferUsage.VERTEX|BufferUsage.COPY_DST});
-    let offset=0;
-    for(const key of keys){
-      const a=src[key],raw=a.buffer.data,w=a.stride/4;
-      const data=new Uint32Array(raw.buffer,raw.byteOffset,raw.byteLength/4);
-      for(let j=0,k=offset/4;j<n;j++,k+=stride/4){
-        const index=order[j]*w;
-        for(let l=0;l<w;l++)words[k+l]=data[index+l];
-      }
-      attributes[key]={buffer,offset,stride,format:a.format};
-      offset+=a.stride;
+  if(!moved||g.indexBuffer?.data!==input)return;
+  const changes=[{buffer:g.indexBuffer,original:input,data:indices}];
+  const buffers=new Set([g.indexBuffer]);
+  for(const a of Object.values(src)){
+    const {buffer,stride}=a,original=buffer.data;
+    if(buffers.has(buffer))return;
+    buffers.add(buffer);
+    const data=new original.constructor(original.length),w=stride/4;
+    const from=new Uint32Array(original.buffer,original.byteOffset,original.byteLength/4);
+    const to=new Uint32Array(data.buffer);
+    for(let i=0,k=0;i<n;i++){
+      const index=order[i]*w;
+      for(let j=0;j<w;j++)to[k++]=from[index+j];
     }
+    changes.push({buffer,original,data});
   }
-  return {geometry:new Geometry3D({attributes,indices,bounds3D:g.bounds3D,dynamic:true}),moved,vertices:n};
+  return {changes,moved,vertices:n};
 }
 
 // G is diagnostic only. Use the same chest/abdomen boundaries as the
@@ -83,7 +82,7 @@ export function torso178(g,hero){
 
 export function armor178(key){
   const packing=key==='armor',hero=key==='lyraTorso'?'lyra':'astrid';
-  const copies=new WeakMap(),owned=[],actors=new WeakMap(),touched=[];
+  const copies=new WeakMap(),owned=[],swaps=[],actors=new WeakMap(),touched=[];
   let closed=false,frames,activeFrames,peakTriangles,peakRemoved,moved,vertices,batches,seen;
   function reset(){
     frames=activeFrames=peakTriangles=peakRemoved=moved=vertices=batches=0;
@@ -110,16 +109,22 @@ export function armor178(key){
           const copy=packing?pack178(g):torso178(g,hero);
           copies.set(g,copy);
           if(copy?.geometry)owned.push(copy.geometry);
+          if(copy?.changes)for(const change of copy.changes){
+            swaps.push(change);
+            change.buffer.data=change.data;
+          }
         }
         const copy=copies.get(g);
-        if(!copy)continue;
+        if(!copy||copy.changes?.some(c=>c.buffer.data!==c.data))continue;
         if(!seen.has(g)){
           seen.add(g);batches++;
           vertices+=copy.vertices||0;moved+=copy.moved||0;
         }
-        touched.push({mesh,g});
-        if(copy.geometry)mesh.geometry=copy.geometry;
-        else mesh.visible=false;
+        if(!packing){
+          touched.push({mesh,g});
+          if(copy.geometry)mesh.geometry=copy.geometry;
+          else mesh.visible=false;
+        }
         triangles+=g.indices.length/3;
         removed+=copy.removed||0;
       }
@@ -137,13 +142,14 @@ export function armor178(key){
   }
   function destroy(){
     closed=true;afterRender();
+    for(const {buffer,original,data} of swaps){
+      if(!buffer.destroyed&&buffer.data===data)buffer.data=original;
+    }
+    swaps.length=0;
     for(const g of owned){
-      if(packing)g.destroy(true);
-      else{
-        const buffer=g.indexBuffer;
-        g.destroy(false);
-        buffer.destroy();
-      }
+      const buffer=g.indexBuffer;
+      g.destroy(false);
+      buffer.destroy();
     }
     owned.length=0;
   }
