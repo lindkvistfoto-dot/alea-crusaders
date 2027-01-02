@@ -252,7 +252,17 @@ export function figureSettings(toolbar,apply,getEngine){
   battle.href='/dev-tests/bystrid-rotation/index.html';
   battle.title='Jämför samma rotation med och utan Kamera 2 i en ny flik';
   battle.target='_blank';battle.rel='noopener noreferrer';
-  group.append(test,battle);
+  const rebirth=document.createElement('a');
+  rebirth.className='btn';rebirth.textContent='REBIRTH 173';
+  rebirth.href='/dev-tests/prometheus-173/index.html';
+  rebirth.title='Öppna en fristående Bystrid och jämför kamerorna i en ny flik';
+  rebirth.target='_blank';rebirth.rel='noopener noreferrer';
+  const lab174=document.createElement('a');
+  lab174.className='btn';lab174.textContent='REBIRTH II · 174';
+  lab174.href='/dev-tests/prometheus-173/index.html?plan=174';
+  lab174.title='Mät hela A–J och jämför bildkvalitet och bildflyt';
+  lab174.target='_blank';lab174.rel='noopener noreferrer';
+  group.append(test,battle,rebirth,lab174);
   const help=document.createElement('button');
   help.type='button';help.className='btn';help.textContent='Styrning';
   const hints=document.createElement('span');

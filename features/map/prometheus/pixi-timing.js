@@ -287,7 +287,9 @@ function webGPU(renderer){
       const slot=slots.find(s=>!s.pending);
       if(!slot)return;
       current={slot,sample,layers:[]};
-      if(sample.mark&&sample.sunSize)return stampShadow;
+      // render-trace identifies the caster by light type, even when the
+      // spotlight is the only caster and occupies atlas layer zero.
+      if(sample.mark&&(sample.sunSize||sample.fireOnly))return stampShadow;
     },
     end(){
       const read=current;current=null;

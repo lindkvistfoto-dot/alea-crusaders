@@ -53,7 +53,7 @@ export function film(view,profile,diagnostic){
       if(dof.enabled){
         dof.focusDistance=rect.focusDistance??cam.D;
         dof.focusRange=rect.supportFocus||(cam.face?.65:2.1);
-        dof.maxBlur=Math.max(2,Math.min(17,rect.h*(profile.camera2?.008:.012)));
+        dof.maxBlur=Math.max(2,Math.min(17,(sample?.raster?.[1]??rect.h)*(profile.camera2?.008:.012)));
       }
     }
     light(now,items,rect,sample,surface,figureActor);
