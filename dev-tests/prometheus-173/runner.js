@@ -1,3 +1,4 @@
+import {trace175} from './trace175.js';
 import {cadence} from './plan.js';
 import {createMeter} from './meter.js';
 import {startClassic} from './baseline.js';
@@ -110,7 +111,7 @@ export async function measure(context,pixels){
   const {stage,dual}=trial;
   const duration=config.seconds*1000;
   let meter,start,last=-Infinity,finish,incomplete=0,scene={};
-  const slots=cadence();
+  const slots=cadence(),trace=trial.study==='maxPair'?trace175():null;
   views.reset();
   await drive(context,(now,end)=>{
     if(!meter){
@@ -127,12 +128,15 @@ export async function measure(context,pixels){
     if(!count)return;
     const pulse=meter.pulse(now,count);
     let data;
-    if(!views.available())pulse.blocked();
+    const available=views.available();
+    trace?.pulse(count,available);
+    if(!available)pulse.blocked();
     else{
       const frame=world.frame(t,stage);
       data=views.draw(frame,t,pulse);
       if(!data.complete)incomplete++;
       else{
+        trace?.pair(t,frame.event,data);
         if(stage>='I')ui.battle.show(frame,t);
         scene=data;
       }
@@ -147,7 +151,7 @@ export async function measure(context,pixels){
   signal.throwIfAborted();
   if(incomplete&&result.verdict==='within')result.verdict='miss';
   const {triangles,sun,lensTriangles,lensSun}=scene;
-  return {...trial,...result,incomplete,pixels,settings:JSON.stringify(config),
+  return {...trial,...result,incomplete,pixels,...(trace?{trace:trace.end(result.elapsed)}:{}),settings:JSON.stringify(config),
     adapter:views.board.adapterLabel,dimensions:views.scenes.map(({canvas:c})=>c.width+' × '+c.height),
     triangles,sun,lensTriangles,lensSun};
 }

@@ -1,3 +1,4 @@
+import {gpuTime} from './max175.js';
 import {stages174} from './plan174.js';
 
 const decimal=new Intl.NumberFormat('sv-SE',{maximumFractionDigits:2});
@@ -44,6 +45,18 @@ function details(host,r){
       s.answers+' / '+s.frames,n(s.p95),n(s.p99),s.over50,n(s.cpu?.median),n(s.gpu?.median),
       n(s.gpu?.p95),n(s.sun?.median),n(s.fire?.median),n(s.response?.p95)]));
   add(box,'p','Figurtrianglar i sista bilden · '+[r.triangles,r.lensTriangles].slice(0,r.dual?2:1).map(n).join(' / '));
+  if(r.study==='maxPair'){
+    const {peakMap,peakLens,peakPair}=r.trace??{};
+    add(box,'p','Flest figurtrianglar · K1 '+n(peakMap)+' · K2 '+n(peakLens)+' · samma bildpar '+n(peakPair));
+    for(const [label,run] of [['Första varvet',r.first],['Mätning',r]]){
+      if(!run?.pairs)continue;
+      const s=run.pairs;
+      add(box,'p',label+' · '+n(s.fps)+' par/s · maxintervall '+n(s.max)+' ms · '+s.missed+' missade par · '+s.over50+' intervall över 50 ms');
+      if(run.trace?.gaps.length)table(box,['Från (s)','Till (s)','Längd (ms)','Köstopp','Före','Efter'],
+        run.trace.gaps.map(g=>[n(g.from/1000),n(g.to/1000),n(g.ms),g.blocked,g.before??'Start',g.after??'Slut']));
+    }
+    return;
+  }
   if(r.proof)for(const camera of r.dual?[1,2]:[1])add(box,'p','K'+camera+' · '+imageText(r.proof,camera));
   const e=r.experiment;
   if(e?.layers)add(box,'p','GAIA · mark '+n(e.layers.ground)+' · växter '+n(e.layers.plants)+' · objekt '+n(e.layers.objects));
@@ -51,6 +64,7 @@ function details(host,r){
   if(e?.mapContacts!=null)add(box,'p','Delade markkontakter · '+n(e.sharedContacts)+' av '+n(e.lensContacts));
 }
 export function report174(host,data){
+  if(data.study==='maxPair')return report175(host,data);
   if(data.study==='splitPlants')return splitReport(host,data);
   const {verified,complete,options,rows,changes,bottlenecks,endurance}=data;
   host.replaceChildren();
@@ -113,5 +127,35 @@ function splitReport(host,data){
     valid.map(r=>[r.title,n(r.pairs.fps),n(r.pairs.p95),n(r.pairs.gpu?.median),n(r.pairs.latency?.p95),
       r.blocked,r.pairs.over50,n(r.pairs.max)]));
   add(host,'p','Tider i ms. ¹ Median. Bildpar räknas vid inlämning under samma puls. Latens mäts fram till kökvitto. Bildskillnader förväntas när växtlagren döljs.');
+  for(const r of rows)details(host,r);
+}
+
+function report175(host,data){
+  const {rows,results,reason,options,drift}=data;
+  host.replaceChildren();
+  const valid=rows.filter(r=>!r.error&&r.pairs);
+  const passed=results.filter(s=>s.withinTarget).length;
+  add(host,'h3',options.short?'Kort funktionstest':reason?'MAX + MAX · '+rows.length+' av '+data.expected+' prov':
+    'MAX + MAX · '+passed+' av '+data.expected+' prov klarade 60/60');
+  if(reason)add(host,'p',reason,'warn174');
+  if(drift)add(host,'p','Förändring mellan första och sista provet · '+delta(drift.fps)+' % par/s'+
+    (drift.gpu===null?' · GPU-tid saknas':' · '+delta(drift.gpu)+' % GPU-tid'));
+  if(valid.length){
+    add(host,'p',valid[0].adapter+' · K1 och K2 i MAX · upplösning i pixlar · tider i ms');
+    table(host,['Prov','Karta','Närbild','K1 fps','K2 fps','Par/s','GPU¹','P99','Max','Missade par','60/60'],
+      valid.map(r=>[r.id+1,...r.dimensions,n(r.map.fps),n(r.lens.fps),n(r.pairs.fps),n(gpuTime(r.pairs)),
+        n(r.pairs.p99),n(r.pairs.max),r.pairs.missed,results[r.id].withinTarget===null?'–':results[r.id].withinTarget?'Ja':'Nej']));
+    add(host,'p','¹ Median av uppmätt GPU-tid för samma bildpar. P99 och max gäller tid mellan bildpar. Ett streck betyder att underlag saknas.');
+    for(const s of results)if(s.reason&&!options.short&&!rows[s.id]?.error)
+      add(host,'p','Prov '+(s.id+1)+' · '+s.reason,'warn174');
+    if(!options.short){
+      add(host,'h3','Första varvet och följande minut');
+      table(host,['Prov','Första 20 s · par/s','Max','Följande 60 s · par/s','Max','>50 ms²','Svar P95²','Köstopp²'],
+        valid.map(r=>[r.id+1,n(r.first?.pairs?.fps),n(r.first?.pairs?.max),n(r.pairs.fps),n(r.pairs.max),
+          r.pairs.over50,n(r.pairs.response?.p95),r.blocked]));
+      add(host,'p','² Gäller följande minut. Gränsen för svarstid P95 är 11 ms. Ett enda missat bildpar räcker för att missa 60/60.');
+    }
+    add(host,'p','Mätningen räknar inlämnade bildpar och kökvitton. Öppna ett prov för att se de längsta avbrotten och vad som hände i striden.');
+  }
   for(const r of rows)details(host,r);
 }

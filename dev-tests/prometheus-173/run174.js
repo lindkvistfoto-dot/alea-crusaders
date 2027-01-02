@@ -54,7 +54,10 @@ export async function run174({plan,signal,world,ui,onStep,onRow,onLost}){
         }
         // Software WebGPU can take many seconds per pose. It can verify
         // the two render paths but cannot produce a performance verdict.
-        const functional=test.study==='splitPlants'&&!views.hardware;
+        const resolution=test.study==='maxPair';
+        const functional=(resolution||test.study==='splitPlants')&&!views.hardware;
+        if(resolution&&functional&&test.firstSeconds)
+          throw Error('Hela serien kräver hårdvaruaccelererad WebGPU. Välj kort funktionstest för mjukvara.');
         const proof=functional?{}:proof174(test,reference);
         const context={config,world,ui,trial,views,signal,proof:proof.proof};
         if(!reuse)await warm(context,functional);
@@ -66,6 +69,16 @@ export async function run174({plan,signal,world,ui,onStep,onRow,onLost}){
         // Exclude warm-up contacts from G/J. The same renderer, poses and
         // lighting remain alive. The cache itself is scoped to one pair.
         const initial=experiment?.beginPair&&experiment.stats();
+        let first;
+        if(resolution&&test.firstSeconds){
+          // Run a continuous battle cycle after pose checks. Record its own
+          // counters and receipts but start a fresh meter on the same views.
+          onStep(test,'första varvet');
+          const startConfig={...config,seconds:test.firstSeconds};
+          first=await measure({...context,config:startConfig,trial:{...trial,config:startConfig}});
+          signal.throwIfAborted();
+          ui.battle.reset(true,false);
+        }
         onStep(test,'mäter');
         const result=await measure(context);
         const stats=experiment?.stats();
@@ -74,6 +87,7 @@ export async function run174({plan,signal,world,ui,onStep,onRow,onLost}){
           stats.applied=stats.sharedContacts>0;
         }
         row={...result,stage:part,proof:evidence,experiment:stats,lensExperiment:lensExperiment?.stats(),
+          ...(resolution?{first,functional}:{}),
           ...(test.study==='splitPlants'?{lensAdapter:views.camera?.adapterLabel,functional}:{}),
           sharedDevice:views.camera?.paired,sharedBudget:views.camera?.pairedSlots};
         errors=0;

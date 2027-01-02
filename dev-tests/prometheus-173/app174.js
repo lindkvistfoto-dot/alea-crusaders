@@ -4,9 +4,13 @@ import {plan174,stages174,splitPlantsPlan} from './plan174.js';
 import {run174} from './run174.js';
 import {analyze174} from './analysis174.js';
 import {report174} from './report174.js';
+import {plan175,analyze175} from './max175.js';
 
-const targeted=new URLSearchParams(location.search).get('test')==='split-plants';
-const makePlan=targeted?splitPlantsPlan:plan174;
+const query=new URLSearchParams(location.search);
+const desktop=query.get('plan')==='175';
+const targeted=!desktop&&query.get('test')==='split-plants';
+const analyze=desktop?analyze175:analyze174;
+const makePlan=desktop?plan175:targeted?splitPlantsPlan:plan174;
 document.title=targeted?'Två WebGPU-enheter · PROMETHEUS 174 · ALEA':'REBIRTH II · PROMETHEUS 174 · ALEA';
 document.querySelector('header small').textContent='ALEA / PROMETHEUS 174';
 document.querySelector('h1').textContent='Rebirth II';
@@ -14,6 +18,7 @@ document.querySelector('#cover p').textContent='Åtta figurer · gång, parering
 document.querySelector('.setup').innerHTML=`
   <div class="row"><h2>Vad kostar en bild?</h2><a class="labLink" href="?plan=173">Till REBIRTH 173</a></div>
   <p>En start kör hela serien i samma bystrid. Testet ändrar inga spelinställningar.</p>
+  <a class="labLink" href="?plan=175">Dator · MAX + MAX · 175</a> &nbsp;
   <a class="labLink" href="?plan=174&amp;test=split-plants">Riktat prov · två WebGPU-enheter utan växtlighet</a>
   <fieldset id="settings">
     <label>Karta<select id="profile"><option value="real3d">Realism</option><option value="film3d">Film</option><option value="max3d">MAX</option></select></label>
@@ -27,7 +32,35 @@ document.querySelector('.setup').innerHTML=`
 document.querySelector('#guide').innerHTML=`<small>Protokoll / A–J</small><h2>Samma strid i varje prov</h2>
   <p>Kamera 2 använder Realism. E isolerar skuggorna i Film. F jämför bakad och rörlig skugga i Realism.</p>
   <ol class="steps174"></ol><p>Tre bildprov per vy jämförs före tidtagningen i J. En automatisk jämförelse kan missa skillnader i rörelse.</p>`;
-if(targeted){
+if(desktop){
+  document.body.classList.add('max175');
+  document.title='MAX + MAX · PROMETHEUS 175 · ALEA';
+  document.querySelector('header small').textContent='ALEA / PROMETHEUS 175';
+  document.querySelector('h1').textContent='MAX + MAX';
+  document.querySelector('.setup').innerHTML=`
+    <div class="row"><h2>Två kameror i Skelettbyn</h2><a class="labLink" href="?plan=174">Till REBIRTH II · 174</a></div>
+    <p>Båda kamerorna kör MAX på samma WebGPU-enhet. Målet är 60 bildpar per sekund.</p>
+    <fieldset id="settings">
+      <label>Serie<select id="duration">
+        <option value="full">Hela upplösningstestet · 12 min + laddning</option>
+        <option value="short">Kort funktionstest · 18 s + laddning</option>
+      </select></label>
+    </fieldset>
+    <div class="actions">
+      <button id="all" class="gold">Starta MAX + MAX</button>
+      <button id="stop" disabled>Stoppa</button>
+    </div>
+    <p id="hint"></p>`;
+  document.querySelector('#guide').innerHTML=`<small>Mätmetod</small>
+    <h2>En strid, två mätningar</h2>
+    <p>Vi mäter det första sammanhängande varvet på 20 sekunder separat för att upptäcka tidiga hack.</p>
+    <p>Sedan mäts tre varv under 60 sekunder med samma scen. Endast den minuten prövas mot 60/60.</p>
+    <p>Sista provet upprepar det första så att vi ser om prestandan förändrats under körningen.</p>`;
+  document.querySelector('#cover').innerHTML=`<span>GAIA 144 · åtta figurer</span><strong>Upplösningar</strong>
+    <table><thead><tr><th>Prov</th><th>Karta</th><th>Närbild</th></tr></thead>
+    <tbody>${makePlan().map(({id,rasters,key})=>'<tr><th>'+(id+1)+(id&&key==='reference'?' · Kontroll':'')+'</th><td>'+
+      rasters.map.join(' × ')+'</td><td>'+rasters.lens.join(' × ')+'</td></tr>').join('')}</tbody></table>`;
+}else if(targeted){
   document.querySelector('.setup').innerHTML=`
     <div class="row"><h2>Två WebGPU-enheter</h2><a class="labLink" href="?plan=174">Till hela 174</a></div>
     <p>Realism i båda kamerorna · karta 1014 × 1014 · närbild 706 × 528</p>
@@ -51,14 +84,15 @@ const ui=Object.fromEntries(Array.from(document.querySelectorAll('[id]'),el=>[el
 const world=createWorld();
 ui.battle=createPanel(ui,world.actors,()=>{});
 ui.settings.className='controls174';
-const storage=targeted?'alea.rebirth.174.splitPlants.v1':'alea.rebirth.174.v1';
+const storage=desktop?'alea.rebirth.175.maxPair.v1':targeted?'alea.rebirth.174.splitPlants.v1':'alea.rebirth.174.v1';
 let active,data,step;
-const options=()=>targeted?{study:'splitPlants',profile:'real3d',short:false}:
+const options=()=>desktop?{study:'maxPair',profile:'max3d',lens:'max3d',short:ui.duration.value==='short'}:
+  targeted?{study:'splitPlants',profile:'real3d',short:false}:
   {profile:ui.profile.value,short:ui.duration.value==='short'};
 const clock=sec=>Math.floor(sec/60)+' min '+sec%60+' s';
 function hint(){
   const cfg=options(),plan=makePlan(cfg);
-  const duration=plan.reduce((sum,t)=>sum+t.config.seconds,0);
+  const duration=plan.reduce((sum,t)=>sum+t.config.seconds+(t.firstSeconds||0),0);
   ui.hint.textContent=plan.length+' prov · '+clock(duration)+' plus uppvärmning. Håll fliken synlig. '+
     (cfg.short?'Funktionstestet kan inte verifiera 60/60.':'Färdiga prov sparas tillfälligt i den här fliken när webbläsaren tillåter det.');
 }
@@ -72,7 +106,7 @@ function show(){
 try{
   const saved=JSON.parse(sessionStorage.getItem(storage));
   if(saved?.rows?.length){
-    data=analyze174(saved.rows,saved.options);
+    data=analyze(saved.rows,saved.options);
     ui.status.textContent='Senaste lokala resultat · '+data.rows.length+' av '+data.expected+' prov';
     show();
   }
@@ -86,14 +120,17 @@ ui.stop.onclick=()=>cancel('Stoppat · färdiga prov finns kvar');
 document.addEventListener('visibilitychange',()=>{if(document.hidden)cancel('Avbrutet när fliken doldes');});
 window.addEventListener('pagehide',()=>cancel('Avbrutet'));
 function onStep(test,state){
-  const title=(test.id+1)+'/'+data.expected+' · '+test.part+' · '+test.title;
+  const title=(test.id+1)+'/'+data.expected+' · '+(desktop?'MAX + MAX':test.part)+' · '+test.title;
   step={test,title,state};
-  ui.progress({elapsed:0},test.config.seconds*1000);
+  ui.progress({elapsed:0},(state==='första varvet'?test.firstSeconds:test.config.seconds)*1000);
 }
 ui.progress=(r,ms)=>{
   const {test,title,state}=step;
-  ui.status.textContent=title+' · '+(state==='mäter'?Math.ceil(Math.max(0,ms-r.elapsed)/1000)+' s kvar':state);
-  ui.progressBar.value=(test.id+Math.min(1,r.elapsed/ms))/data.expected;
+  const first=test.firstSeconds||0,offset=state==='mäter'?first:0;
+  const countdown=state==='värmer upp'?'':' · '+Math.ceil(Math.max(0,ms-r.elapsed)/1000)+' s kvar';
+  ui.status.textContent=title+' · '+state+countdown;
+  const fraction=(offset+Math.min(ms,r.elapsed)/1000)/(first+test.config.seconds);
+  ui.progressBar.value=(test.id+fraction)/data.expected;
   for(const [el,s] of [[ui.rate1,r.map],[ui.rate2,r.lens],[ui.ratePair,r.pairs]])
     el.textContent=s?s.fps.toFixed(1).replace('.',','):'–';
 };
@@ -113,7 +150,7 @@ async function start(){
   const {signal}=job;
   let wake;
   busy(true);
-  data=analyze174(rows,opts);
+  data=analyze(rows,opts);
   ui.results.hidden=true;
   window.scrollTo(0,0);
   try{
@@ -126,7 +163,7 @@ async function start(){
         // or campaign identifiers, only this tab's local numeric results.
         try{sessionStorage.setItem(storage,JSON.stringify({rows,options:opts}));}catch{/* JSON export still works. */}
       }});
-    ui.status.textContent='Körningen är klar · se rapporten nedan';
+    ui.status.textContent=rows.some(r=>r.error)?'Serien innehåller fel · se rapporten nedan':'Körningen är klar · se rapporten nedan';
   }catch(error){
     if(!signal.aborted)ui.status.textContent='Avbrutet · '+error.message;
   }finally{
@@ -135,7 +172,7 @@ async function start(){
     busy(false);
     ui.battle.reset(false,false);
     ui.lensBox.hidden=false;
-    data=analyze174(rows,opts);
+    data=analyze(rows,opts);
     show();
     if(rows.length===plan.length)ui.results.scrollIntoView({block:'start'});
   }
@@ -144,7 +181,8 @@ ui.all.onclick=start;
 ui.save.onclick=()=>{
   const link=document.createElement('a');
   link.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
-  link.download='PROMETHEUS_174_'+(targeted?'split_plants_':'')+Date.now()+'.json';
+  const prefix=desktop?'PROMETHEUS_175_MAX_MAX_':'PROMETHEUS_174_'+(targeted?'split_plants_':'');
+  link.download=prefix+Date.now()+'.json';
   link.click();
   setTimeout(()=>URL.revokeObjectURL(link.href),30000);
 };

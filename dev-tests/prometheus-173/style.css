@@ -105,3 +105,21 @@ body.timing .labLink{display:none}
 body.timing .setup:has(.controls174){display:block;padding:0;background:none;border:0}
 body.timing .setup:has(.controls174)>:not(.actions),body.timing .controls174+.actions button:disabled{display:none}
 body.timing .controls174+.actions{position:fixed;bottom:10px;right:12px;z-index:5}
+.max175:not(.timing) #lensBox,.max175:not(.timing) .tag{display:none}
+.max175:not(.timing) #arena{aspect-ratio:auto;background:#161a1b;max-height:none}
+.max175:not(.timing) #board{display:none}
+.max175:not(.timing) #cover{position:static;display:block;text-align:left;background:none}
+.max175 #cover strong{display:block;font-size:25px}
+.max175 #cover table{margin-bottom:0}
+.max175:not(.timing) .setup{position:relative}
+.max175:not(.timing) .controls174{max-width:560px}
+.max175:not(.timing) .actions{max-width:560px}
+@media(min-width:950px){
+  .max175:not(.timing) .actions{position:absolute;bottom:47px;right:16px}
+  .max175.timing .theatre{max-width:min(100%,calc(160svh - 260px));margin:auto}
+}
+@media(max-width:620px){
+  .max175:not(.timing) #cover{padding:10px}
+  .max175:not(.timing) #cover table{font-size:12px}
+  .max175:not(.timing) #arena{width:100%}
+}

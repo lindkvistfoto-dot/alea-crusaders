@@ -14,12 +14,19 @@ function port(w,h,x,y,span){
 }
 const lensPort=port(353,264,0,0,3);
 const idleSample=()=>({probe:'off'});
+function checkRaster(size,limit,aspect,name){
+  if(!Array.isArray(size)||size.length!==2||!size.every(n=>Number.isSafeInteger(n)&&n>0&&n<=limit)||
+     Math.abs(size[0]-aspect*size[1])>.5)throw Error(name+' · ogiltig eller för stor rityta.');
+}
+function checkCanvas({width,height},[w,h],name){
+  if(width!==w||height!==h)throw Error(name+' · fick '+width+' × '+height+' i stället för '+w+' × '+h+'.');
+}
 // Model decoding is shared by the map and its close-up. The two view
 // matrices and render targets persist through turns, UI changes and cuts.
 export async function openViews(config,trial,world,ui,signal,callbacks){
   const {createScene}=await import('../../features/map/prometheus/pixi-scene.js');
   signal.throwIfAborted();
-  const {stage,dual,diagnostic}=trial;
+  const {stage,dual,diagnostic,rasters}=trial;
   const {experiment}=callbacks;
   const split=trial.queue==='split';
   const budget=split||trial.queue==='independent'?undefined:dual?pairBudget(trial.queue!=='serial'):undefined;
@@ -49,6 +56,11 @@ export async function openViews(config,trial,world,ui,signal,callbacks){
       if(split?camera.paired:!camera.paired)throw Error('Kamerorna fick inte de begärda WebGPU-köerna.');
       camera.warmBackdrop?.('village');
     }
+    if(rasters){
+      if(!dual||trial.rasterEdge)throw Error('Upplösningsprovet kräver två kameror.');
+      checkRaster(rasters.map,board.limit,1,'K1');
+      checkRaster(rasters.lens,camera.limit,lensPort.clientWidth/lensPort.clientHeight,'K2');
+    }
     const scenes=camera?[board,camera]:[board];
     for(const [i,s] of scenes.entries()){
       s.canvas.setAttribute('aria-label',i?'Kamera 2 · närbild':'Kamera 1 · karta');
@@ -73,6 +85,7 @@ export async function openViews(config,trial,world,ui,signal,callbacks){
         if(experiment.inspectActor)sample.inspectActor=experiment.inspectActor;
       }
       if(trial.rasterEdge)sample.rasterEdge=trial.rasterEdge;
+      if(rasters)sample.raster=rasters.map;
       const anchors=items.length?items:[{id:'floor',x:center[0],y:center[1],r:1}];
       const viewport=port(css,css,...center,span/(controls.zoom||1));
       const rect=framing(viewport,anchors,primary,'map',focus,null,frame.yaw+(controls.bearing||0),
@@ -86,6 +99,7 @@ export async function openViews(config,trial,world,ui,signal,callbacks){
       if(rect.board)rect.board.now=t;
       const ready=board.draw(items,rect,sample);
       if(!ready||ready.length!==items.length)return {complete:false};
+      if(rasters)checkCanvas(board.canvas,rasters.map,'K1');
       pulse?.accepted();
       pick?.bind(board.canvas,board,rect,ready);
       const data={ready,rect,complete:true,triangles:sample.triangles,sun:sample.sunSize};
@@ -109,11 +123,13 @@ export async function openViews(config,trial,world,ui,signal,callbacks){
       Object.assign(pic,time,{room:location.room,backdrop:{theme:'village',now:t,waitForSky:true}});
       secondCast(pic,ready,place,close,{theme:'village',lights:location.lights,levels});
       const detail=pulse?.sample(true)??idleSample();
+      if(rasters)detail.raster=rasters.lens;
       if(callbacks.lensExperiment)detail.experiment=callbacks.lensExperiment;
       if(shared)detail.groundPose=shared.lens;
       detail.constrained=pic.constrained;
       const selected=camera.draw(close,pic,detail);
       if(!selected||selected.length!==close.length)return {...data,complete:false};
+      if(rasters)checkCanvas(camera.canvas,rasters.lens,'K2');
       pulse?.accepted(true);
       pick?.bind(camera.canvas,camera,pic,selected,true);
       return {...data,lensTriangles:detail.triangles,lensSun:detail.sunSize};

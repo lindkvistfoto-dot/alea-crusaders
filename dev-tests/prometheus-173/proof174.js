@@ -29,7 +29,8 @@ function read(canvas,edge){
 }
 export function proof174(test,reference,capture=read){
   const {part,key,id,dual}=test;
-  if(!'BFGHJ'.includes(part))return {};
+  const resolution=test.study==='maxPair';
+  if(!resolution&&!'BFGHJ'.includes(part))return {};
   const referencePass=key==='reference',samples=[];
   const baseId=reference.id;
   const next={};
@@ -40,9 +41,10 @@ export function proof174(test,reference,capture=read){
     for(const [camera,{canvas}] of scenes.entries()){
       const k=t+'-'+camera;
       try{
-        const shot=capture(canvas,part==='B'?1014:undefined);
+        // For 175 only check for a non-blank picture. Avoid retaining large pixel buffers.
+        const shot=capture(canvas,resolution?64:part==='B'?1014:undefined);
         const delta=pixelDelta(reference[k],shot);
-        if(referencePass)next[k]=shot;
+        if(referencePass&&!resolution)next[k]=shot;
         samples.push({t,camera:camera+1,width:canvas.width,height:canvas.height,
           triangles:camera?data.lensTriangles:data.triangles,sun:camera?data.lensSun:data.sun,delta});
       }catch{failed=true;}
@@ -51,7 +53,7 @@ export function proof174(test,reference,capture=read){
   function finish(){
     const valid=!failed&&samples.length===poses.length*(dual?2:1);
     const compared=valid&&samples.every(p=>p.delta?.total>0);
-    if(referencePass){
+    if(referencePass&&!resolution){
       for(const k of Object.keys(reference))delete reference[k];
       if(valid)Object.assign(reference,next,{id});
     }

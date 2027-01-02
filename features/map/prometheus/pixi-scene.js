@@ -546,10 +546,11 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false,
       if(!trial&&!ready.length&&!hasRoom(rect.room)){guard?.reset();structure?.update({});return ready;}
       // A passer-by behind a wall must not cut a hole in the scenery.
       structure?.update(rect,rect.principals?ready.slice(0,rect.principals):ready);
-      // The resolution experiment changes only the square output surface.
-      // Projection, LOD and shadow selection still see the reference rectangle.
+      // The lab keeps projection, LOD and shadow selection on the reference
+      // rectangle, even when the map and close-up target different rasters.
       const {width,r}=rect;
-      const w=sample?.rasterEdge??rect.w,h=sample?.rasterEdge??rect.h;
+      const raster=sample?.raster,edge=sample?.rasterEdge;
+      const w=raster?.[0]??edge??rect.w,h=raster?.[1]??edge??rect.h;
       if(canvas.width!==w||canvas.height!==h){
         if(sample)sample.resize=true;
         renderer.resize(w,h);
@@ -570,8 +571,10 @@ export async function createScene({profile,signal,backend,lost,waitForAll=false,
       seal?.update(rect);
       inlays?.update(rect,ready,surface);
       light(rect.trialTime??performance.now(),ready,rect,sample,surface,cast.figureActor);
-      if(backdrop)backdrop(rect);
-      paintEffects(ready,rect);
+      // Screen-space sprites and the sky must cover the actual output.
+      const screen=raster?{...rect,w,h}:rect;
+      if(backdrop)backdrop(screen);
+      paintEffects(ready,screen);
       at=mark?.();
       trial?.beforeRender(view,structure?.terrainGroup,ready);
       const experiment=sample?.experiment;
