@@ -106,7 +106,8 @@ function splitReport(host,data){
   }
   if(data.split)add(host,'p','Två separata WebGPU-enheter med egna kögränser i alla tre prov.');
   if(data.masked)add(host,'p','Dolda växtmeshar före siktsortering · K1 '+b.experiment.hidden+
-    ' · K2 '+b.lensExperiment.hidden+' · kontrollerat vid varje mätt ritning.');
+    ' · K2 '+b.lensExperiment.hidden+'. Växtlagren var dolda vid alla ritningar i mittenprovet ('+
+    b.experiment.measuredFrames+' i K1 och '+b.lensExperiment.measuredFrames+' i K2).');
   const valid=rows.filter(r=>!r.error&&r.pairs);
   if(valid.length)table(host,['Prov','Par/s','P95','GPU¹','Latens P95','Köstopp','>50 ms','Max'],
     valid.map(r=>[r.title,n(r.pairs.fps),n(r.pairs.p95),n(r.pairs.gpu?.median),n(r.pairs.latency?.p95),

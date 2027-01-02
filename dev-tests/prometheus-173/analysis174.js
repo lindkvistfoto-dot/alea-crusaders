@@ -70,9 +70,12 @@ export function analyze174(rows,options={}){
   return {version:174,options,expected:expected.length,complete,verified,changes,bottlenecks,endurance,rows};
 }
 
-function removed(layer,stream){
+function removed(layer,stream,incomplete=0){
+  // The lens may draw its principals while a background actor is loading.
+  // That draw must also be masked, but never counts as a complete picture.
   return layer?.applied&&layer.hidden>0&&stream?.frames>0&&
-    layer.measuredFrames===stream.frames&&layer.measuredAppliedFrames===stream.frames;
+    layer.measuredFrames>=stream.frames&&layer.measuredFrames<=stream.frames+incomplete&&
+    layer.measuredAppliedFrames===layer.measuredFrames;
 }
 function samePoses(a,r){
   return a.proof?.valid&&r.proof?.valid&&a.proof.samples.length===6&&r.proof.samples.length===6&&
@@ -91,7 +94,7 @@ function analyzeSplit(rows,options){
   });
   const [a,b,c]=rows;
   const split=complete&&rows.every(r=>r.sharedDevice===false&&r.sharedBudget===false);
-  const masked=!!(removed(b?.experiment,b?.map)&&removed(b?.lensExperiment,b?.lens));
+  const masked=!!(removed(b?.experiment,b?.map,b?.incomplete)&&removed(b?.lensExperiment,b?.lens,b?.incomplete));
   const summary={version:174,study:'splitPlants',options,expected:3,complete,split,masked,verified:false,rows};
   const skip=reason=>({...summary,reason});
   if(!complete)return skip('Serien är ofullständig.');

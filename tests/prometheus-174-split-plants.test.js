@@ -44,3 +44,15 @@ it('does not score software, missing plant masks, device sharing, missing views 
     expect(a.withinTarget).not.toBe(true);
   }
 });
+
+it('distinguishes hidden vegetation from a partial lens draw that never became a complete pair',()=>{
+  const rows=example(),b=rows[1];
+  b.incomplete=1;
+  b.lensExperiment.measuredFrames++;
+  b.lensExperiment.measuredAppliedFrames++;
+  expect(analyze(rows)).toMatchObject({masked:true,reason:expect.stringMatching(/Ofullständiga bildpar/)});
+  b.hardware=false;
+  expect(analyze(rows)).toMatchObject({masked:true,reason:expect.stringMatching(/Mjukvarurendering/)});
+  b.lensExperiment.measuredAppliedFrames--;
+  expect(analyze(rows).masked).toBe(false);
+});
