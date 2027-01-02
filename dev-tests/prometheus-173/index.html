@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="sv">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>REBIRTH · PROMETHEUS 173 · ALEA</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<main>
+  <header>
+    <svg viewBox="0 0 64 72" width="50" aria-hidden="true" fill="none" stroke="currentColor">
+      <path d="M32 2 61 19V53L32 70 3 53V19Z M32 8 55 22V50L32 64 9 50V22Z"/>
+      <path d="m32 9 5 21 18 6-18 5-5 22-5-22-18-5 18-6Z"/>
+      <path fill="currentColor" d="M32 9v27l5-6ZM9 36h23l-5-6Zm23 27V36l-5 5Zm23-27H32l5 5Z"/>
+    </svg>
+    <div><small>ALEA &nbsp; / &nbsp; PROMETHEUS 173</small><h1>Rebirth</h1></div>
+    <div class="brand">Bystrid <span>DEV</span></div>
+  </header>
+  <section class="setup" aria-label="Välj prov">
+    <fieldset id="settings">
+      <label>Steg<select id="stage"></select></label>
+      <label>Karta<select id="profile"><option value="film3d">Film</option><option value="real3d">Realism</option><option value="max3d">MAX</option></select></label>
+      <label>Bildyta<select id="size"><option value="1014">1014 × 1014</option><option value="1888">1888 × 1888</option></select></label>
+      <label>Närbild<select id="lensMode"><option value="real3d">Realism</option><option value="max3d">MAX</option></select></label>
+      <label>Tid per prov<select id="duration"><option value="60">60 s</option><option value="10">10 s · kort</option></select></label>
+      <label class="check"><input type="checkbox" id="dual" checked> Kamera 2 i I och J</label>
+    </fieldset>
+    <div class="actions">
+      <button id="open" class="gold">Spela scen</button>
+      <button id="measure">Mät steg</button>
+      <button id="compare">J · Jämför</button>
+      <button id="all">Mät A–J</button>
+      <a class="labLink" href="?plan=174">REBIRTH II · 174</a>
+      <a class="labLink" href="?plan=175">MAX + MAX · 175</a>
+      <a class="labLink" href="?plan=176">Realism + MAX · 176</a>
+      <button id="stop" disabled>Stoppa</button>
+    </div>
+    <p id="hint"></p>
+  </section>
+  <section class="bar" aria-label="Mätstatus">
+    <div><strong id="status" role="status">Redo för ett lokalt prov</strong><small id="hardware">WebGPU · 60 bilder/s per kamera</small></div>
+    <div id="rates"><span>Karta <b id="rate1">–</b></span><span>Närbild <b id="rate2">–</b></span><span>Par/s <b id="ratePair">–</b></span></div>
+    <progress id="progressBar" max="1" value="0" aria-label="Förlopp för aktivt prov"></progress>
+  </section>
+  <section class="theatre">
+    <div>
+      <div id="arena">
+        <div id="board"></div>
+        <div id="cover"><span>GAIA 144</span><strong>Skelettbyn</strong><p>Välj Spela scen för att utforska kartan.</p></div>
+        <span class="tag">01 &nbsp; Karta</span>
+      </div>
+      <fieldset id="controls" hidden>
+        <button id="pause">Pausa</button><button id="auto">Automatik</button>
+        <button id="left" aria-label="Vrid åt vänster">↶</button>
+        <button id="right" aria-label="Vrid åt höger">↷</button>
+        <button id="minus" aria-label="Zooma ut">−</button>
+        <button id="plus" aria-label="Zooma in">+</button>
+        <button id="plan">Planera</button><button id="go" disabled>Gå</button>
+      </fieldset>
+      <p id="choice" hidden></p>
+    </div>
+    <div class="side">
+      <div id="lensBox"><div id="lens"></div><span class="tag">02 &nbsp; Närbild</span></div>
+      <section id="panel" hidden>
+        <div class="row"><h2>Turordning</h2><button id="dice" aria-label="Slå en lokal tjugosidig tärning">T20</button></div>
+        <strong id="action"></strong>
+        <p id="sync"></p><div id="actors"></div>
+      </section>
+      <section id="guide">
+        <small>Protokoll &nbsp; / &nbsp; A–J</small>
+        <h2>Två vyer, samma strid</h2>
+        <p>En 20 sekunder lång sekvens med gång, anfall, parering och eld upprepas tre gånger per minut.</p>
+        <p>Steg F mäter fem varianter med och utan skuggor eller eftereffekter. H visar alltid två kameror.</p>
+        <p>J kör Bystrids kartstyrning, REBIRTH och sedan Bystrid igen. Alla tre använder samma 3D-scen och lokala stridspanel. Hela serien omfattar 16 prov.</p>
+        <p>Håll fliken synlig. En kort körning eller mjukvarurendering räcker bara för ett funktionstest.</p>
+      </section>
+    </div>
+  </section>
+  <section id="results" hidden>
+    <div class="row"><h2>Mätprotokoll</h2><button id="save">Spara JSON</button></div>
+    <div id="rows"></div>
+  </section>
+  <footer>Endast lokal provstrid · Inga kampanjdata · Inga ändringar sparas i spelet</footer>
+</main>
+<script type="module">
+  if(['174','175','176'].includes(new URLSearchParams(location.search).get('plan')))import('./app174.js');
+  else import('./app.js');
+</script>
+</body>
+</html>
