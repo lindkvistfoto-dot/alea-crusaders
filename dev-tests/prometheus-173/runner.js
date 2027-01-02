@@ -1,4 +1,5 @@
 import {trace175} from './trace175.js';
+import {turnPoses,turnSample,observeTurn,turnTrace} from './warm176.js';
 import {cadence} from './plan.js';
 import {createMeter} from './meter.js';
 import {startClassic} from './baseline.js';
@@ -67,11 +68,13 @@ export async function warm(context,preview=false){
   const {views,world,trial,reference}=context;
   const {stage}=trial;
   const warmup=!preview&&stage>='E'?[1000,7000,10000,12000,15400,17400,0]:[0];
+  const turn=!preview&&trial.study==='hybrid176'&&trial.prewarm===true?turnSample():null;
+  const initial=turn?[...warmup,...turnPoses]:warmup;
   // In 174 inspect a second replay, after asynchronous detail meshes and
   // camera backdrops from the initial sweep have settled.
-  const times=context.proof?[...warmup,...warmup]:warmup;
+  const times=context.proof?[...initial,...warmup]:initial;
   const rate=cadence();
-  let start,index=0,sent=false,pixels;
+  let start,index=0,sent=false,pixels,turnStart;
   views.reset();
   await drive(context,(now,end)=>{
     start??=now;
@@ -83,11 +86,14 @@ export async function warm(context,preview=false){
     }
     if(!sent){
       const t=times[index];
+      if(turn&&index===warmup.length)turnStart??=now;
+      if(turn&&index===initial.length-1)turn.ms??=now-turnStart;
       if(t===0)views.reset();
       const data=views.draw(world.frame(t,stage),t);
       if(data.complete){
+        if(turn&&index>=warmup.length&&index<initial.length-1)observeTurn(turn,t,data);
         index++;sent=true;
-        if(!preview&&index>warmup.length)context.proof?.(t,views.scenes,data);
+        if(!preview&&index>initial.length)context.proof?.(t,views.scenes,data);
         if(!preview&&stage==='J'&&[1000,10000,15400].includes(t)){
           const shots=views.scenes.map(capture);
           if(reference[t]){
@@ -103,7 +109,7 @@ export async function warm(context,preview=false){
       return data;
     }
   });
-  return pixels;
+  return turn??pixels;
 }
 
 export async function measure(context,pixels){
@@ -111,7 +117,8 @@ export async function measure(context,pixels){
   const {stage,dual}=trial;
   const duration=config.seconds*1000;
   let meter,start,last=-Infinity,finish,incomplete=0,scene={};
-  const slots=cadence(),trace=trial.study==='maxPair'?trace175():null;
+  const slots=cadence(),trace=trial.study==='hybrid176'?trace175(turnTrace(duration)):
+    trial.study==='maxPair'?trace175():null;
   views.reset();
   await drive(context,(now,end)=>{
     if(!meter){

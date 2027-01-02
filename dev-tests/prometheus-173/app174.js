@@ -1,3 +1,6 @@
+import {plan176,stepName,profileName} from './plan176.js';
+import {analyze176} from './analysis176.js';
+import {setup176,report176} from './ui176.js';
 import {createWorld} from './world.js';
 import {createPanel} from './panel.js';
 import {plan174,stages174,splitPlantsPlan} from './plan174.js';
@@ -7,10 +10,11 @@ import {report174} from './report174.js';
 import {plan175,analyze175} from './max175.js';
 
 const query=new URLSearchParams(location.search);
+const hybrid=query.get('plan')==='176';
 const desktop=query.get('plan')==='175';
-const targeted=!desktop&&query.get('test')==='split-plants';
-const analyze=desktop?analyze175:analyze174;
-const makePlan=desktop?plan175:targeted?splitPlantsPlan:plan174;
+const targeted=!hybrid&&!desktop&&query.get('test')==='split-plants';
+const analyze=hybrid?analyze176:desktop?analyze175:analyze174;
+const makePlan=hybrid?plan176:desktop?plan175:targeted?splitPlantsPlan:plan174;
 document.title=targeted?'Två WebGPU-enheter · PROMETHEUS 174 · ALEA':'REBIRTH II · PROMETHEUS 174 · ALEA';
 document.querySelector('header small').textContent='ALEA / PROMETHEUS 174';
 document.querySelector('h1').textContent='Rebirth II';
@@ -18,6 +22,7 @@ document.querySelector('#cover p').textContent='Åtta figurer · gång, parering
 document.querySelector('.setup').innerHTML=`
   <div class="row"><h2>Vad kostar en bild?</h2><a class="labLink" href="?plan=173">Till REBIRTH 173</a></div>
   <p>En start kör hela serien i samma bystrid. Testet ändrar inga spelinställningar.</p>
+  <a class="labLink" href="?plan=176">Realism + MAX · 176</a> &nbsp;
   <a class="labLink" href="?plan=175">Dator · MAX + MAX · 175</a> &nbsp;
   <a class="labLink" href="?plan=174&amp;test=split-plants">Riktat prov · två WebGPU-enheter utan växtlighet</a>
   <fieldset id="settings">
@@ -32,7 +37,8 @@ document.querySelector('.setup').innerHTML=`
 document.querySelector('#guide').innerHTML=`<small>Protokoll / A–J</small><h2>Samma strid i varje prov</h2>
   <p>Kamera 2 använder Realism. E isolerar skuggorna i Film. F jämför bakad och rörlig skugga i Realism.</p>
   <ol class="steps174"></ol><p>Tre bildprov per vy jämförs före tidtagningen i J. En automatisk jämförelse kan missa skillnader i rörelse.</p>`;
-if(desktop){
+if(hybrid)setup176();
+else if(desktop){
   document.body.classList.add('max175');
   document.title='MAX + MAX · PROMETHEUS 175 · ALEA';
   document.querySelector('header small').textContent='ALEA / PROMETHEUS 175';
@@ -84,9 +90,10 @@ const ui=Object.fromEntries(Array.from(document.querySelectorAll('[id]'),el=>[el
 const world=createWorld();
 ui.battle=createPanel(ui,world.actors,()=>{});
 ui.settings.className='controls174';
-const storage=desktop?'alea.rebirth.175.maxPair.v1':targeted?'alea.rebirth.174.splitPlants.v1':'alea.rebirth.174.v1';
+const storage=hybrid?'alea.rebirth.176.hybrid.v1':desktop?'alea.rebirth.175.maxPair.v1':targeted?'alea.rebirth.174.splitPlants.v1':'alea.rebirth.174.v1';
 let active,data,step;
-const options=()=>desktop?{study:'maxPair',profile:'max3d',lens:'max3d',short:ui.duration.value==='short'}:
+const options=()=>hybrid?{study:'hybrid176',profile:'real3d',lens:'max3d',short:ui.duration.value==='short'}:
+  desktop?{study:'maxPair',profile:'max3d',lens:'max3d',short:ui.duration.value==='short'}:
   targeted?{study:'splitPlants',profile:'real3d',short:false}:
   {profile:ui.profile.value,short:ui.duration.value==='short'};
 const clock=sec=>Math.floor(sec/60)+' min '+sec%60+' s';
@@ -101,7 +108,7 @@ hint();
 function show(){
   if(!data?.rows.length)return;
   ui.results.hidden=false;
-  report174(ui.rows,data);
+  if(hybrid)report176(ui.rows,data);else report174(ui.rows,data);
 }
 try{
   const saved=JSON.parse(sessionStorage.getItem(storage));
@@ -120,7 +127,12 @@ ui.stop.onclick=()=>cancel('Stoppat · färdiga prov finns kvar');
 document.addEventListener('visibilitychange',()=>{if(document.hidden)cancel('Avbrutet när fliken doldes');});
 window.addEventListener('pagehide',()=>cancel('Avbrutet'));
 function onStep(test,state){
-  const title=(test.id+1)+'/'+data.expected+' · '+(desktop?'MAX + MAX':test.part)+' · '+test.title;
+  if(hybrid){
+    document.querySelector('#arena .tag').textContent='01 · '+profileName(test.config.profile)+' · '+test.rasters.map.join(' × ');
+    document.querySelector('#lensBox .tag').textContent='02 · '+profileName(test.config.lens)+' · '+test.rasters.lens.join(' × ')+
+      (test.lensShadow?' · skuggprov':'');
+  }
+  const title=(test.id+1)+'/'+data.expected+' · '+(hybrid?stepName(test):desktop?'MAX + MAX':test.part)+' · '+test.title;
   step={test,title,state};
   ui.progress({elapsed:0},(state==='första varvet'?test.firstSeconds:test.config.seconds)*1000);
 }
@@ -181,7 +193,7 @@ ui.all.onclick=start;
 ui.save.onclick=()=>{
   const link=document.createElement('a');
   link.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
-  const prefix=desktop?'PROMETHEUS_175_MAX_MAX_':'PROMETHEUS_174_'+(targeted?'split_plants_':'');
+  const prefix=hybrid?'PROMETHEUS_176_REALISM_MAX_':desktop?'PROMETHEUS_175_MAX_MAX_':'PROMETHEUS_174_'+(targeted?'split_plants_':'');
   link.download=prefix+Date.now()+'.json';
   link.click();
   setTimeout(()=>URL.revokeObjectURL(link.href),30000);

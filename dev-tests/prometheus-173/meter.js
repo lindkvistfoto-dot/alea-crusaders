@@ -59,7 +59,7 @@ function stream(start){
   };
 }
 
-function within(row){
+export function within(row){
   return row.frames>=360&&!row.missed&&row.answers===row.frames&&row.fps>=59.5&&
     row.p95<=18.5&&row.p99<=25&&!row.over50&&row.response?.count===row.frames&&
     row.latency?.count===row.frames&&row.response.p95<=11&&!row.response.over50&&row.latency.p95<=period;

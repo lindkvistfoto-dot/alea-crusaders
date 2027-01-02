@@ -29,9 +29,11 @@ function read(canvas,edge){
 }
 export function proof174(test,reference,capture=read){
   const {part,key,id,dual}=test;
-  const resolution=test.study==='maxPair';
-  if(!resolution&&!'BFGHJ'.includes(part))return {};
+  const matrix=test.study==='hybrid176'&&part==='G';
+  const resolution=test.study==='maxPair'||matrix;
+  if(!resolution&&test.study!=='hybrid176'&&!'BFGHJ'.includes(part))return {};
   const referencePass=key==='reference',samples=[];
+  const normalize=part==='B'&&test.study!=='hybrid176'?1014:undefined;
   const baseId=reference.id;
   const next={};
   let failed=false;
@@ -41,8 +43,8 @@ export function proof174(test,reference,capture=read){
     for(const [camera,{canvas}] of scenes.entries()){
       const k=t+'-'+camera;
       try{
-        // For 175 only check for a non-blank picture. Avoid retaining large pixel buffers.
-        const shot=capture(canvas,resolution?64:part==='B'?1014:undefined);
+        // For the raster and profile matrices check for a non-blank picture. Avoid retaining large pixel buffers.
+        const shot=capture(canvas,resolution?64:normalize);
         const delta=pixelDelta(reference[k],shot);
         if(referencePass&&!resolution)next[k]=shot;
         samples.push({t,camera:camera+1,width:canvas.width,height:canvas.height,
@@ -57,7 +59,7 @@ export function proof174(test,reference,capture=read){
       for(const k of Object.keys(reference))delete reference[k];
       if(valid)Object.assign(reference,next,{id});
     }
-    return {baseId,valid,samples,normalized:part==='B'?1014:undefined,
+    return {baseId,valid,samples,normalized:normalize,
       identical:compared?samples.every(p=>!p.delta.changed):null};
   }
   return {proof,finish};

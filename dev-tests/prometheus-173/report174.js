@@ -29,7 +29,7 @@ function imageText(proof,camera){
   const sum=k=>values.reduce((v,p)=>v+p[k],0);
   return sum('changed')?n(sum('changed'))+' ändrade px · medelfel '+n(sum('mae')/values.length):'Pixelidentisk';
 }
-function details(host,r){
+export function details(host,r){
   const box=add(host,'details');
   const fps=r.pairs??r.map;
   const title=(r.id+1)+'. '+r.title+' · '+(r.dual?'K1 + K2':'K1');
@@ -45,7 +45,13 @@ function details(host,r){
       s.answers+' / '+s.frames,n(s.p95),n(s.p99),s.over50,n(s.cpu?.median),n(s.gpu?.median),
       n(s.gpu?.p95),n(s.sun?.median),n(s.fire?.median),n(s.response?.p95)]));
   add(box,'p','Figurtrianglar i sista bilden · '+[r.triangles,r.lensTriangles].slice(0,r.dual?2:1).map(n).join(' / '));
-  if(r.study==='maxPair'){
+  if(r.study==='maxPair'||r.study==='hybrid176'){
+    if(r.study==='hybrid176'){
+      add(box,'p',r.queue==='independent'?'Separata kögränser':'Gemensam kögräns');
+      if(r.part!=='G')for(const camera of [1,2])add(box,'p','K'+camera+' · '+imageText(r.proof,camera));
+      if(r.warmTurn)add(box,'p','Förberedelse av vändningen · '+n(r.warmTurn.ms)+' ms · Lyra i bild vid '+n(r.warmTurn.firstLyra)+' ms');
+      if(r.experiment)add(box,'p',n(r.experiment.sharedContacts)+' delade markkontakter under mätminuten');
+    }
     const {peakMap,peakLens,peakPair}=r.trace??{};
     add(box,'p','Flest figurtrianglar · K1 '+n(peakMap)+' · K2 '+n(peakLens)+' · samma bildpar '+n(peakPair));
     for(const [label,run] of [['Första varvet',r.first],['Mätning',r]]){
@@ -159,3 +165,5 @@ function report175(host,data){
   }
   for(const r of rows)details(host,r);
 }
+
+export {add,table,n,delta};

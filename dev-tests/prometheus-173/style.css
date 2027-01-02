@@ -123,3 +123,16 @@ body.timing .controls174+.actions{position:fixed;bottom:10px;right:12px;z-index:
   .max175:not(.timing) #cover table{font-size:12px}
   .max175:not(.timing) #arena{width:100%}
 }
+.hybrid176:not(.timing) .actions{position:static;max-width:none}
+.hybrid176:not(.timing) #settings.controls174{max-width:none}
+.hybrid176:not(.timing) #cover{padding:clamp(10px,2.4vw,25px)}
+.hybrid176 #cover td,.hybrid176 #cover th{white-space:normal}
+.hybrid176 #cover p{font-variant-numeric:tabular-nums}
+.hybrid176 #rows table tbody tr:hover{background:#e5c18113}
+.hybrid176 .scroll{max-width:100%}
+.hybrid176 #results{scroll-margin:10px}
+@media(min-width:950px){
+  .hybrid176:not(.timing) .setup{display:grid;grid-template-columns:1fr auto;column-gap:24px;align-items:end}
+  .hybrid176 .setup :is(.row,p){grid-column:1/-1}
+  .hybrid176 .setup .actions button{min-width:132px}
+}

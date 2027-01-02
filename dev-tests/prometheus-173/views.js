@@ -1,3 +1,4 @@
+import {RenderPassBit} from '@pixi/3d';
 import {pairBudget} from '../../features/map/prometheus/pixi-timing.js';
 import {boardProfile,presets} from '../../features/map/prometheus/quality.js';
 import {framing} from '../../features/map/prometheus/pixi-camera.js';
@@ -21,6 +22,26 @@ function checkRaster(size,limit,aspect,name){
 function checkCanvas({width,height},[w,h],name){
   if(width!==w||height!==h)throw Error(name+' · fick '+width+' × '+height+' i stället för '+w+' × '+h+'.');
 }
+
+// K2 uses point lights for spill and a single sun shadow. Set only its
+// depth atlas after normal lens setup, leaving the MAX profile, filter,
+// effects, cast and colour raster intact. Pixi reads this at beginFrame.
+function lensShadowProbe(edge){
+  let view;
+  return {
+    beforeRender(scene){
+      view=scene;
+      scene.shadowQuality=edge===4096?'ultra':'high';
+    },
+    verify(sample){
+      const depth=view?.passByBit?.[RenderPassBit.SHADOW]?.renderTarget?.depthStencilTexture;
+      view=undefined;
+      if(!sample.sunSize||depth?.pixelWidth!==edge||depth.pixelHeight!==edge)
+        throw Error('K2 · solskuggan kunde inte verifieras som '+edge+' × '+edge+'.');
+      sample.sunSize=depth.pixelWidth;
+    }
+  };
+}
 // Model decoding is shared by the map and its close-up. The two view
 // matrices and render targets persist through turns, UI changes and cuts.
 export async function openViews(config,trial,world,ui,signal,callbacks){
@@ -28,9 +49,16 @@ export async function openViews(config,trial,world,ui,signal,callbacks){
   signal.throwIfAborted();
   const {stage,dual,diagnostic,rasters}=trial;
   const {experiment}=callbacks;
+  const hybrid=trial.study==='hybrid176';
+  const lensSun=trial.lensShadow??(config.lens==='max3d'?4096:2048);
+  const shadowProbe=hybrid&&config.lens==='max3d'?lensShadowProbe(lensSun):null;
+  if(hybrid&&(!dual||callbacks.lensExperiment||trial.lensShadow!=null&&(!shadowProbe||trial.lensShadow!==2048)))
+    throw Error('Solskuggeprovet kräver en separat MAX-närbild utan andra ingrepp.');
+  const lensExperiment=shadowProbe??callbacks.lensExperiment;
   const split=trial.queue==='split';
   const budget=split||trial.queue==='independent'?undefined:dual?pairBudget(trial.queue!=='serial'):undefined;
   const {edge,css,center,span}=preset(config.size);
+  const mapSun=edge===1014?2048:4096;
   const primary=boardProfile(config.profile);
   const secondary={...presets[config.lens].pixi,camera2:true,limit:config.lens==='max3d'?Infinity:768};
   const sceneProfile=stage<'F'?{...primary,shadows:false}:primary;
@@ -100,6 +128,9 @@ export async function openViews(config,trial,world,ui,signal,callbacks){
       const ready=board.draw(items,rect,sample);
       if(!ready||ready.length!==items.length)return {complete:false};
       if(rasters)checkCanvas(board.canvas,rasters.map,'K1');
+      // The timed meter remembers even one reduced shadow map between
+      // the fixed proof samples. Keep collecting timings for diagnosis.
+      if(hybrid&&sample.sunSize!==mapSun)sample.constrained=true;
       pulse?.accepted();
       pick?.bind(board.canvas,board,rect,ready);
       const data={ready,rect,complete:true,triangles:sample.triangles,sun:sample.sunSize};
@@ -124,14 +155,17 @@ export async function openViews(config,trial,world,ui,signal,callbacks){
       secondCast(pic,ready,place,close,{theme:'village',lights:location.lights,levels});
       const detail=pulse?.sample(true)??idleSample();
       if(rasters)detail.raster=rasters.lens;
-      if(callbacks.lensExperiment)detail.experiment=callbacks.lensExperiment;
+      if(lensExperiment)detail.experiment=lensExperiment;
       if(shared)detail.groundPose=shared.lens;
       detail.constrained=pic.constrained;
       const selected=camera.draw(close,pic,detail);
       if(!selected||selected.length!==close.length)return {...data,complete:false};
       if(rasters)checkCanvas(camera.canvas,rasters.lens,'K2');
+      shadowProbe?.verify(detail);
+      if(hybrid&&detail.sunSize!==lensSun)detail.constrained=true;
       pulse?.accepted(true);
       pick?.bind(camera.canvas,camera,pic,selected,true);
+      if(hybrid)data.lensCast=selected;
       return {...data,lensTriangles:detail.triangles,lensSun:detail.sunSize};
     }
     return {board,camera,scenes,hardware,close,prepared,available,draw,
