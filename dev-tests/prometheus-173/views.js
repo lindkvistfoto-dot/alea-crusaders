@@ -20,6 +20,9 @@ export async function openViews(config,trial,world,ui,signal,callbacks){
   const {createScene}=await import('../../features/map/prometheus/pixi-scene.js');
   signal.throwIfAborted();
   const {stage,dual,diagnostic}=trial;
+  const {experiment}=callbacks;
+  const split=trial.queue==='split';
+  const budget=split||trial.queue==='independent'?undefined:dual?pairBudget(trial.queue!=='serial'):undefined;
   const {edge,css,center,span}=preset(config.size);
   const primary=boardProfile(config.profile);
   const secondary={...presets[config.lens].pixi,camera2:true,limit:config.lens==='max3d'?Infinity:768};
@@ -38,12 +41,12 @@ export async function openViews(config,trial,world,ui,signal,callbacks){
   try{
     board=await createScene({...common,profile:sceneProfile,diagnostic,
       ...stage==='A'?{trial:{beforeRender(){},skipGuard:true}}:{},
-      ...dual?{pairGPU:'lab-shared',sharedBudget:pairBudget(true)}:{}});
+      ...dual?{pairGPU:'lab-shared',sharedBudget:budget,queueMode:split?'split':undefined}:{}});
     signal.throwIfAborted();
     if(dual){
       camera=await board.openCamera({...common,profile:secondary});
       signal.throwIfAborted();
-      if(!camera.paired)throw Error('Kamerorna fick inte samma WebGPU-enhet.');
+      if(split?camera.paired:!camera.paired)throw Error('Kamerorna fick inte de begärda WebGPU-köerna.');
       camera.warmBackdrop?.('village');
     }
     const scenes=camera?[board,camera]:[board];
@@ -63,13 +66,20 @@ export async function openViews(config,trial,world,ui,signal,callbacks){
     function draw(frame,t,pulse,controls={}){
       const {items,focus,opponent}=frame;
       const sample=pulse?.sample()??idleSample();
+      const shared=experiment?.beginPair?.();
+      if(shared)sample.groundPose=shared.map;
+      if(experiment?.beforeRender){
+        sample.experiment=experiment;
+        if(experiment.inspectActor)sample.inspectActor=experiment.inspectActor;
+      }
+      if(trial.rasterEdge)sample.rasterEdge=trial.rasterEdge;
       const anchors=items.length?items:[{id:'floor',x:center[0],y:center[1],r:1}];
       const viewport=port(css,css,...center,span/(controls.zoom||1));
       const rect=framing(viewport,anchors,primary,'map',focus,null,frame.yaw+(controls.bearing||0),
         {pitch:80,dpr:edge/css,scale:1,limit:board.limit});
       // Fix the actual output, including Realism's normally automatic
       // scaling, to make resolution a controlled variable across profiles.
-      if(board.limit<edge)throw Error('Vald storlek stöds inte på den här enheten.');
+      if(board.limit<Math.max(edge,trial.rasterEdge||0))throw Error('Vald storlek stöds inte på den här enheten.');
       const time={trialTime:t,gaiaTime:t/1000,timeOfDay:'morning',scenery,actionMotion:stage>='E'};
       Object.assign(rect,time,{room,w:edge,h:edge,film:primary.shadows==='ultra'});
       pick?.prepare(rect,items,focus,controls.plan);
@@ -99,6 +109,7 @@ export async function openViews(config,trial,world,ui,signal,callbacks){
       Object.assign(pic,time,{room:location.room,backdrop:{theme:'village',now:t,waitForSky:true}});
       secondCast(pic,ready,place,close,{theme:'village',lights:location.lights,levels});
       const detail=pulse?.sample(true)??idleSample();
+      if(shared)detail.groundPose=shared.lens;
       detail.constrained=pic.constrained;
       const selected=camera.draw(close,pic,detail);
       if(!selected||selected.length!==close.length)return {...data,complete:false};

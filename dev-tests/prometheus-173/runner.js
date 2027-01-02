@@ -65,7 +65,10 @@ export function difference(first,current){
 export async function warm(context,preview=false){
   const {views,world,trial,reference}=context;
   const {stage}=trial;
-  const times=!preview&&stage>='E'?[1000,7000,10000,12000,15400,17400,0]:[0];
+  const warmup=!preview&&stage>='E'?[1000,7000,10000,12000,15400,17400,0]:[0];
+  // In 174 inspect a second replay, after asynchronous detail meshes and
+  // camera backdrops from the initial sweep have settled.
+  const times=context.proof?[...warmup,...warmup]:warmup;
   const rate=cadence();
   let start,index=0,sent=false,pixels;
   views.reset();
@@ -83,6 +86,7 @@ export async function warm(context,preview=false){
       const data=views.draw(world.frame(t,stage),t);
       if(data.complete){
         index++;sent=true;
+        if(!preview&&index>warmup.length)context.proof?.(t,views.scenes,data);
         if(!preview&&stage==='J'&&[1000,10000,15400].includes(t)){
           const shots=views.scenes.map(capture);
           if(reference[t]){

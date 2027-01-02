@@ -95,3 +95,13 @@ footer{text-align:center;padding:25px 0}
   body.timing #lensBox{width:min(100%,44svh)}
 }
 @media(prefers-reduced-motion:no-preference){#dice.roll{animation:roll .32s ease-out}@keyframes roll{from{transform:rotate(-25deg) scale(1.14)}}}
+.labLink{color:var(--gold);font-size:14px;text-underline-offset:3px;padding:8px 0}
+#settings.controls174{display:flex;margin-top:12px}
+.controls174 label{min-width:0;flex:1}
+.steps174{padding:0;list-style:none;color:var(--ink);font-size:14px;line-height:1.75}
+#results h3{margin:24px 0 8px;color:var(--gold);font:normal 21px Georgia,serif}
+#results .warn174{color:#ffbfa2}
+body.timing .labLink{display:none}
+body.timing .setup:has(.controls174){display:block;padding:0;background:none;border:0}
+body.timing .setup:has(.controls174)>:not(.actions),body.timing .controls174+.actions button:disabled{display:none}
+body.timing .controls174+.actions{position:fixed;bottom:10px;right:12px;z-index:5}

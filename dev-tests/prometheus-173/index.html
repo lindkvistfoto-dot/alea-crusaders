@@ -31,6 +31,7 @@
       <button id="measure">Mät steg</button>
       <button id="compare">J · Jämför</button>
       <button id="all">Mät A–J</button>
+      <a class="labLink" href="?plan=174">REBIRTH II · 174</a>
       <button id="stop" disabled>Stoppa</button>
     </div>
     <p id="hint"></p>
@@ -80,6 +81,9 @@
   </section>
   <footer>Endast lokal provstrid · Inga kampanjdata · Inga ändringar sparas i spelet</footer>
 </main>
-<script type="module" src="./app.js"></script>
+<script type="module">
+  if(new URLSearchParams(location.search).get('plan')==='174')import('./app174.js');
+  else import('./app.js');
+</script>
 </body>
 </html>

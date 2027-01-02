@@ -96,8 +96,10 @@ function fitShadows(bounds,plane,items,{cam,cx,cy,r,roomBounds}){
 }
 
 export function lighting(view,quality='ultra',profile={},diagnostic){
- const shadows=diagnostic!=='noShadows';
  const upgraded=quality!=='base',cinema=quality==='real'||quality==='film',film=quality==='film';
+ // REBIRTH II varies depth passes alone. Neither light nor reflection is removed.
+ const sunShadows=diagnostic!=='noShadows'&&diagnostic!=='noSun';
+ const fireShadows=film&&diagnostic!=='noShadows'&&diagnostic!=='noFire';
  const moon=[[0xb2d9ff,5.75,.62,1.30,-1],[0x9bc4ff,1.05,-.85,.54,.91],[0xffdba6,1.26,.41,.42,.90],[0xffb166,2.1,-.8,.33,-.77]];
  if(upgraded){
   view.shadowQuality=(quality==='ultra'||cinema)?'ultra':'high';
@@ -105,14 +107,14 @@ export function lighting(view,quality='ultra',profile={},diagnostic){
  }
  const bounds=Box.fromCenterSize({x:0,y:1,z:0},{x:19,y:7,z:19});
  const sources=(upgraded?sunlit:classic).map(([color,intensity,x,y,z],i)=>{
-  const l=new DirectionalLight({intensity,color,castShadow:shadows&&upgraded&&i===0,
+  const l=new DirectionalLight({intensity,color,castShadow:sunShadows&&upgraded&&i===0,
     shadow:{bounds,bias:.00032,normalBias:.004,update:1}});
   l.position.set(x,y,z);l.lookAt({x:0,y:0,z:0});
   return view.root.addChild(l);
  });
  if(!upgraded)return ()=>{};
- const track=shadows&&!profile.reference159?shadowState():null;
- const budget=shadows&&(film?track:profile.evalinBoard||profile.board151||profile.camera2)
+ const track=sunShadows&&!profile.reference159?shadowState():null;
+ const budget=sunShadows&&(film?track:profile.evalinBoard||profile.board151||profile.camera2)
    ?sunBudget(view,sources[0],profile,film):null;
  const plane=new Mesh3D({
   geometry:new PlaneGeometry({width:1,height:1}),
@@ -143,7 +145,7 @@ export function lighting(view,quality='ultra',profile={},diagnostic){
    }
    const state=track?.(items,rect);
    if(!state?.fit)fitShadows(bounds,plane,items,rect);
-   if(sample&&shadows){
+   if(sample&&sunShadows){
      sample.sunFitReuse=!!state?.fit;
      if(film&&!budget){sample.sunSize=4096;sample.sunReuse=false;}
    }
@@ -164,7 +166,7 @@ export function lighting(view,quality='ultra',profile={},diagnostic){
      const source=cinema&&!rect.principals&&emission(p,rect);
      if(!source)continue;
      const lamp=pool[slot]??=view.root.addChild(new SpotLight({
-       coneAngle:76,penumbra:.62,castShadow:shadows&&film&&slot===0,
+       coneAngle:76,penumbra:.62,castShadow:fireShadows&&slot===0,
        shadow:{bias:.0005,normalBias:.004,update:1}
      }));
      const k=p.scale||1;
@@ -175,6 +177,7 @@ export function lighting(view,quality='ultra',profile={},diagnostic){
      reflectFire(p,source,k);
      slot++;
    }
+   if(sample&&fireShadows&&!sunShadows)sample.fireOnly=slot>0;
    while(slot<pool.length)pool[slot++].visible=false;
    let n=0;
    function point(local,power,range,radius,height=0){
