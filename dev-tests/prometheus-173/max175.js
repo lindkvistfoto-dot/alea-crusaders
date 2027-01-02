@@ -43,8 +43,6 @@ function warning(row,base,test,short){
   if(!row.hardware||row.functional)return 'Mjukvarurendering';
   if(!row.sharedDevice||!row.sharedBudget||row.adapter!==base.adapter)return 'WebGPU-konfigurationen ändrades';
   if(!timed(row,60)||!['miss','within'].includes(row.verdict))return 'Ofullständig mätning eller begränsad vy';
-  if(!timed(row.first,20)||row.first.adapter!==row.adapter||
-    row.dimensions.some((size,i)=>size!==row.first.dimensions?.[i]))return 'Första varvet är ofullständigt';
   if(!posesMatch(row,base,test))return 'Kontrollera figurdetaljer, bildstorlek och skuggor';
   return null;
 }
@@ -56,7 +54,11 @@ export function analyze175(rows,options={}){
   const complete=rows.length===plan.length&&rows.every((r,i)=>completeRun(r,plan[i]));
   const results=rows.map((r,i)=>{
     const reason=warning(r,base,plan[i],options.short);
-    return {id:r.id,reason,withinTarget:reason?null:r.verdict==='within'};
+    // The first loop deliberately exposes partial camera draws. Never use
+    // them as a veto on the following independent, fully measured minute.
+    const firstComplete=options.short?null:!!(timed(r.first,20)&&r.first.adapter===r.adapter&&
+      r.dimensions?.every((size,i)=>size===r.first.dimensions?.[i]));
+    return {id:r.id,reason,firstComplete,withinTarget:reason?null:r.verdict==='within'};
   });
   const result={version:175,study:'maxPair',options,expected:plan.length,complete,
     verified:false,results,rows};
@@ -68,6 +70,7 @@ export function analyze175(rows,options={}){
   result.drift={fps:drift(base.pairs.fps,last.pairs.fps),gpu:a&&b?drift(a,b):null};
   if(Math.abs(result.drift.fps)>10.000001||Math.abs(result.drift.gpu)>10.000001)
     return {...result,reason:'Kontrollproven skiljer mer än 10 %. Undvik att rangordna upplösningarna.'};
+  if(results.some(s=>!s.firstComplete))return {...result,reason:'Ofullständiga första varv redovisas separat. Bedöm varje mätminut i tabellen.'};
   result.verified=results.every(s=>s.withinTarget);
   return result;
 }

@@ -150,10 +150,10 @@ function report175(host,data){
       add(host,'p','Prov '+(s.id+1)+' · '+s.reason,'warn174');
     if(!options.short){
       add(host,'h3','Första varvet och följande minut');
-      table(host,['Prov','Första 20 s · par/s','Max','Följande 60 s · par/s','Max','>50 ms²','Svar P95²','Köstopp²'],
-        valid.map(r=>[r.id+1,n(r.first?.pairs?.fps),n(r.first?.pairs?.max),n(r.pairs.fps),n(r.pairs.max),
+      table(host,['Prov','Första 20 s · par/s','Max','Ofullständiga¹','Följande 60 s · par/s','Max','>50 ms²','Svar P95²','Köstopp²'],
+        valid.map(r=>[r.id+1,n(r.first?.pairs?.fps),n(r.first?.pairs?.max),n(r.first?.incomplete),n(r.pairs.fps),n(r.pairs.max),
           r.pairs.over50,n(r.pairs.response?.p95),r.blocked]));
-      add(host,'p','² Gäller följande minut. Gränsen för svarstid P95 är 11 ms. Ett enda missat bildpar räcker för att missa 60/60.');
+      add(host,'p','¹ Antal ritförsök där båda vyerna inte blev klara under första varvet. ² Gäller följande minut. Gränsen för svarstid P95 är 11 ms. Ett enda missat bildpar räcker för att missa 60/60.');
     }
     add(host,'p','Mätningen räknar inlämnade bildpar och kökvitton. Öppna ett prov för att se de längsta avbrotten och vad som hände i striden.');
   }

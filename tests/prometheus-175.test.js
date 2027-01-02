@@ -82,7 +82,7 @@ it('keeps the first 20 s separate on the same renderer, then measures both strea
   expect(report.children[0].textContent).toContain('9 av 9');
   expect(JSON.stringify(data)).not.toContain('bytes');
   for(const change of [
-    r=>r.config.lens='real3d',r=>r.dimensions[1]='320 × 240',r=>r.hardware=false,r=>r.first=null,
+    r=>r.config.lens='real3d',r=>r.dimensions[1]='320 × 240',r=>r.hardware=false,r=>r.pairs=null,
     r=>r.limited=true,r=>r.proof.samples[1].triangles--,r=>r.proof.samples[0].sun=512,
     r=>r.lens.answers--,r=>r.sharedDevice=false,r=>r.sharedBudget=false,r=>r.incomplete++,
     r=>r.adapter='different',r=>r.proof.valid=false,r=>r.elapsed=59999,r=>r.error='cancelled'
@@ -91,6 +91,13 @@ it('keeps the first 20 s separate on the same renderer, then measures both strea
     const d=analyze175(copy);
     expect(d.verified).toBe(false);expect(d.results[4].withinTarget).toBeNull();
   }
+  const interrupted=structuredClone(rows);
+  interrupted[3].first.incomplete=42;
+  interrupted[3].first.lens.frames-=42;
+  interrupted[3].verdict='miss';
+  const separated=analyze175(interrupted);
+  expect(separated.results[3]).toMatchObject({reason:null,firstComplete:false,withinTarget:false});
+  expect(separated.verified).toBe(false);
   expect(analyze175(rows.slice(0,-1)).verified).toBe(false);
   rows[2].verdict='miss';
   expect(analyze175(rows).results[2].withinTarget).toBe(false);
