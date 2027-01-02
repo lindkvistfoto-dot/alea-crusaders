@@ -49,10 +49,10 @@ export async function openViews(config,trial,world,ui,signal,callbacks){
   signal.throwIfAborted();
   const {stage,dual,diagnostic,rasters}=trial;
   const {experiment}=callbacks;
-  const lab177=trial.study==='lens177';
+  const lab177=trial.study==='lens177'||trial.study==='hero178';
   const hybrid=trial.study==='hybrid176'||lab177;
   if(lab177&&(config.profile!=='real3d'||config.lens!=='max3d'||trial.lensShadow!=null||
-    trial.queue!=='independent'||experiment))throw Error('177 kräver Realism och MAX med separata kögränser.');
+    trial.queue!=='independent'||experiment))throw Error('Provet kräver Realism och MAX med separata kögränser.');
   const lensSun=trial.lensShadow??(config.lens==='max3d'?4096:2048);
   const shadowProbe=hybrid&&config.lens==='max3d'?lensShadowProbe(lensSun):null;
   if(hybrid&&(!dual||(!lab177&&callbacks.lensExperiment)||trial.lensShadow!=null&&(!shadowProbe||trial.lensShadow!==2048)))

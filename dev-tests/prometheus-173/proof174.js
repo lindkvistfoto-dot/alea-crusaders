@@ -1,4 +1,4 @@
-import {proof177} from './warm177.js';
+import {proof177,proof178} from './warm177.js';
 // Read only at deterministic poses *before* timing. Keep at most one
 // reference set and one incoming pose. Only counters leave this module.
 export const poses=[1000,10000,15400];
@@ -30,8 +30,8 @@ function read(canvas,edge){
 }
 export function proof174(test,reference,capture=read){
   const {part,key,id,dual}=test;
-  const lens=test.study==='lens177';
-  const required=lens?proof177:poses;
+  const hero=test.study==='hero178',lens=hero||test.study==='lens177';
+  const required=hero?proof178:lens?proof177:poses;
   const matrix=test.study==='hybrid176'&&part==='G';
   const resolution=test.study==='maxPair'||matrix;
   if(!lens&&!resolution&&test.study!=='hybrid176'&&!'BFGHJ'.includes(part))return {};

@@ -3,6 +3,9 @@ import {RenderPassBit} from '@pixi/3d';
 import {createScene} from '../features/map/prometheus/pixi-scene.js';
 import {createWorld} from '../dev-tests/prometheus-173/world.js';
 import {plan177} from '../dev-tests/prometheus-173/plan177.js';
+import {plan178} from '../dev-tests/prometheus-173/plan178.js';
+import {run178} from '../dev-tests/prometheus-173/run178.js';
+import {proof178} from '../dev-tests/prometheus-173/warm177.js';
 import {run177} from '../dev-tests/prometheus-173/run177.js';
 import {measure} from '../dev-tests/prometheus-173/runner.js';
 import {proof177,extra177} from '../dev-tests/prometheus-173/warm177.js';
@@ -16,7 +19,7 @@ afterEach(()=>{vi.unstubAllGlobals();vi.resetAllMocks();});
 
 // Real combat, K2 director, warmup, shadow guard, actor callbacks,
 // proof comparison and orchestration. Only the device and clock are fake.
-function setup(){
+function setup(execute=run177){
   let now=0,key;
   const rows=[],opened=[],times=[],subject={},owner=new AbortController();
   vi.stubGlobal('requestAnimationFrame',fn=>queueMicrotask(()=>fn(now+=17)));
@@ -66,7 +69,7 @@ function setup(){
   });
   const host={replaceChildren(){}};
   async function run(plan){
-    await run177({plan,signal:owner.signal,world:createWorld(),
+    await execute({plan,signal:owner.signal,world:createWorld(),
       ui:{board:host,lens:host,battle:{reset(){}},hardware:{},lensBox:{}},onStep:t=>{key=t.key;},
       onRow:r=>rows.push(r),onLost:vi.fn()});
   }
@@ -122,4 +125,37 @@ it('keeps already timed rows after cancellation and releases the active view',as
   await expect(h.run(plan177())).rejects.toMatchObject({name:'AbortError'});
   expect(h.rows[0]).toMatchObject({errorPhase:'measure'});
   expect(h.opened[0].camera.destroy).toHaveBeenCalledOnce();
+});
+
+it('178 replays the corner in order, never preheats the 177 control and uses two independent J targets',async()=>{
+  const h=setup(run178),plan=plan178();
+  await h.run(plan);
+  expect(h.rows.filter(r=>r.error)).toEqual([]);
+  expect(h.rows).toHaveLength(plan.length);
+  const get=key=>h.rows.find(r=>r.key===key);
+  expect(get('stock').enabled).toEqual([]);
+  expect(get('cold').enabled).toEqual(['legacy']);
+  expect(get('hot').enabled).toEqual(['legacy']);
+  expect(h.times.filter(([key,t])=>['stock','cold'].includes(key)&&t===3700)).toEqual([]);
+  const hot=get('hot').warmTurn.rehearsed;
+  expect(hot.find(p=>p.t===3700).near).toContain('fire');
+  expect(get('target').first.elapsed).toBe(20000);
+  expect(get('target').proof.samples.map(p=>p.t)).toEqual(proof178.flatMap(t=>[t,t]));
+  expect(get('target').proof.identical).toBe(true);
+  expect(get('target').diagnostic).toBeUndefined();
+  expect(get('endurance').elapsed).toBe(180000);
+  expect(get('target').elapsed).toBe(60000);
+  expect(h.opened).toHaveLength(new Set(plan.map(r=>r.batch)).size);
+  expect(h.opened.every(o=>o.opts.signal.aborted&&o.board.destroy.mock.calls.length===1)).toBe(true);
+  expect(JSON.stringify(h.rows)).not.toContain('bytes');
+});
+
+it('178 stops on one modified pixel before timing an individual optimization',async()=>{
+  const h=setup(run178);
+  h.diff='armor';
+  await h.run(plan178().filter(t=>['reference','armor','postArmor'].includes(t.key)));
+  expect(h.rows[1]).toMatchObject({errorPhase:'proof',proof:{identical:false}});
+  expect(h.rows[1].error).toContain('Bildskillnad');
+  expect(measure).toHaveBeenCalledTimes(4);
+  expect(h.rows[2].proof.identical).toBe(true);
 });

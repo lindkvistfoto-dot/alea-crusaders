@@ -33,6 +33,7 @@
       <button id="all">Mät A–J</button>
       <a class="labLink" href="?plan=174">REBIRTH II · 174</a>
       <a class="labLink" href="?plan=175">MAX + MAX · 175</a>
+      <a class="labLink" href="?plan=178">Hjältar i MAX · 178</a>
       <a class="labLink" href="?plan=177">Kamera 2 i MAX · 177</a>
       <a class="labLink" href="?plan=176">Realism + MAX · 176</a>
       <button id="stop" disabled>Stoppa</button>
@@ -85,7 +86,7 @@
   <footer>Endast lokal provstrid · Inga kampanjdata · Inga ändringar sparas i spelet</footer>
 </main>
 <script type="module">
-  if(['174','175','176','177'].includes(new URLSearchParams(location.search).get('plan')))import('./app174.js');
+  if(['174','175','176','177','178'].includes(new URLSearchParams(location.search).get('plan')))import('./app174.js');
   else import('./app.js');
 </script>
 </body>

@@ -1,5 +1,5 @@
 import {plan177} from './plan177.js';
-import {proof177,extra177} from './warm177.js';
+import {proof177,proof178,extra177} from './warm177.js';
 import {within} from './meter.js';
 import {gpuTime} from './max175.js';
 
@@ -24,11 +24,12 @@ function timed(r,s){
 }
 export function imageCheck177(proof,t,base){
   const samples=proof?.samples,ref=t.key==='reference';
-  if(!proof?.valid||samples?.length!==2*proof177.length||proof.normalized!=null)return 'Bildprov saknas';
-  if(!ref&&(!base?.proof?.valid||base.key!=='reference'||proof.baseId!==base.id))return 'Bildreferens E saknas';
+  const poses=t.study==='hero178'?proof178:proof177;
+  if(!proof?.valid||samples?.length!==2*poses.length||proof.normalized!=null)return 'Bildprov saknas';
+  if(!ref&&(!base?.proof?.valid||base.key!=='reference'||proof.baseId!==base.id))return 'Bildreferens saknas';
   for(const [i,p] of samples.entries()){
     const k=i%2,[w,h]=k?t.rasters.lens:t.rasters.map;
-    if(p?.camera!==k+1||p.t!==proof177[i>>1]||p.width!==w||p.height!==h||
+    if(p?.camera!==k+1||p.t!==poses[i>>1]||p.width!==w||p.height!==h||
       p.sun!==(k?4096:2048)||!(p.triangles>0))return 'Fel vy, skugga eller figurantal';
     if(ref)continue;
     const d=p.delta;
@@ -142,3 +143,5 @@ export function analyze177(rows,options={}){
   result.verified=[long,target].every(r=>results[r.id].withinTarget===true);
   return result;
 }
+
+export {same,configured,timed,compare,unstable,streams};

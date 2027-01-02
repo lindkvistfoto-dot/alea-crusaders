@@ -54,9 +54,9 @@ function experiments(){
     }};
 }
 
-export async function run177({plan,signal,world,ui,onStep,onRow,onLost}){
+export async function run177({plan,signal,world,ui,onStep,onRow,onLost},suite){
   let batch,views,owner,selected;
-  const rows=[],reference={},lensExperiment=experiments(),short=plan[0]?.batch==='smoke';
+  const rows=[],reference={},lensExperiment=suite?suite.experiments():experiments(),short=plan[0]?.batch==='smoke';
   function check(){
     signal.throwIfAborted();
     if(globalThis.document?.hidden)throw new DOMException('Avbrutet när fliken doldes','AbortError');
@@ -72,9 +72,9 @@ export async function run177({plan,signal,world,ui,onStep,onRow,onLost}){
     for(const test of plan){
       check();
       const {config,part}=test,trial={...test,stage:'I',classic:false};
-      const final=final177(test);
-      if(final)selected??=options177(rows,short).enabled;
-      const enabled=final?selected:['shadow','reuse','frustum'].includes(test.key)?[test.key]:[];
+      const final=(suite?.final??final177)(test);
+      if(final)selected??=(suite?.select??options177)(rows,short).enabled;
+      const enabled=final?selected:suite?suite.keys(test):['shadow','reuse','frustum'].includes(test.key)?[test.key]:[];
       const failures=[];
       let phase,row,first,proof,warmTurn;
       async function once(){
@@ -102,13 +102,14 @@ export async function run177({plan,signal,world,ui,onStep,onRow,onLost}){
         const capture=test.pixels177&&views.hardware?proof174(test,reference):null;
         // Repeat the normal pose sweep for both G controls. In particular
         // do not incidentally rehearse the added cuts in the old control.
-        warmTurn=await warm({...context,proof:capture?.proof??(part==='G'?noop:undefined)},!views.hardware);
+        warmTurn=await warm({...context,proof:capture?.proof??((suite?part==='I':part==='G')?noop:undefined)},!views.hardware);
         check();
         phase='proof';
         proof=capture?.finish();
-        if(final&&views.hardware){
+        const startup=suite?lensExperiment.stats():undefined;
+        if((final||suite?.strict(test))&&views.hardware){
           const error=imageCheck177(proof,test,rows.find(r=>r.key==='reference'));
-          if(error)throw Error(error+' · slutprov stoppat före tidtagning.');
+          if(error)throw Error(error+' · prov stoppat före tidtagning.');
         }
         if(test.firstSeconds){
           phase='first';
@@ -126,7 +127,7 @@ export async function run177({plan,signal,world,ui,onStep,onRow,onLost}){
         const result=await measure(context);
         check();
         const {actors,...stats}=lensExperiment.stats();
-        return {...result,stage:part,first,proof,warmTurn,enabled,experiments:stats,diagnostic:actors,
+        return {...result,stage:part,first,proof,warmTurn,enabled,...(startup?{startup}:{}),experiments:stats,diagnostic:actors,
           functional:short,sharedDevice:views.camera.paired,sharedBudget:views.camera.pairedSlots};
       }
       while(!row){

@@ -45,8 +45,8 @@ export function details(host,r){
       s.answers+' / '+s.frames,n(s.p95),n(s.p99),s.over50,n(s.cpu?.median),n(s.gpu?.median),
       n(s.gpu?.p95),n(s.sun?.median),n(s.fire?.median),n(s.response?.p95)]));
   add(box,'p','Figurtrianglar i sista bilden · '+[r.triangles,r.lensTriangles].slice(0,r.dual?2:1).map(n).join(' / '));
-  if(r.study==='maxPair'||r.study==='hybrid176'||r.study==='lens177'){
-    if(r.study==='lens177'&&r.proof)
+  if(r.study==='maxPair'||r.study==='hybrid176'||r.study==='lens177'||r.study==='hero178'){
+    if((r.study==='lens177'||r.study==='hero178')&&r.proof)
       for(const camera of [1,2])add(box,'p','K'+camera+' · '+imageText(r.proof,camera));
     if(r.study==='hybrid176'){
       add(box,'p',r.queue==='independent'?'Separata kögränser':'Gemensam kögräns');
