@@ -136,3 +136,10 @@ body.timing .controls174+.actions{position:fixed;bottom:10px;right:12px;z-index:
   .hybrid176 .setup :is(.row,p){grid-column:1/-1}
   .hybrid176 .setup .actions button{min-width:132px}
 }
+.lens177.timing #settings.controls174{display:none}
+.lens177 #lensBox.diagnosis177::after{
+  content:"Kamera 2 · Diagnostik pågår";
+  position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:1rem;
+  background:radial-gradient(ellipse,#303533,#101516);color:var(--gold);font:20px Georgia,serif
+}
+.lens177 #results td:nth-child(2){text-align:left}

@@ -49,12 +49,20 @@ export async function openViews(config,trial,world,ui,signal,callbacks){
   signal.throwIfAborted();
   const {stage,dual,diagnostic,rasters}=trial;
   const {experiment}=callbacks;
-  const hybrid=trial.study==='hybrid176';
+  const lab177=trial.study==='lens177';
+  const hybrid=trial.study==='hybrid176'||lab177;
+  if(lab177&&(config.profile!=='real3d'||config.lens!=='max3d'||trial.lensShadow!=null||
+    trial.queue!=='independent'||experiment))throw Error('177 kräver Realism och MAX med separata kögränser.');
   const lensSun=trial.lensShadow??(config.lens==='max3d'?4096:2048);
   const shadowProbe=hybrid&&config.lens==='max3d'?lensShadowProbe(lensSun):null;
-  if(hybrid&&(!dual||callbacks.lensExperiment||trial.lensShadow!=null&&(!shadowProbe||trial.lensShadow!==2048)))
+  if(hybrid&&(!dual||(!lab177&&callbacks.lensExperiment)||trial.lensShadow!=null&&(!shadowProbe||trial.lensShadow!==2048)))
     throw Error('Solskuggeprovet kräver en separat MAX-närbild utan andra ingrepp.');
-  const lensExperiment=shadowProbe??callbacks.lensExperiment;
+  const extra=callbacks.lensExperiment;
+  const lensExperiment=lab177&&extra?{
+    inspectActor:extra.inspectActor,
+    beforeRender(...args){shadowProbe.beforeRender(args[0]);extra.beforeRender?.(...args);},
+    afterRender(){extra.afterRender?.();}
+  }:shadowProbe??extra;
   const split=trial.queue==='split';
   const budget=split||trial.queue==='independent'?undefined:dual?pairBudget(trial.queue!=='serial'):undefined;
   const {edge,css,center,span}=preset(config.size);
@@ -156,6 +164,7 @@ export async function openViews(config,trial,world,ui,signal,callbacks){
       const detail=pulse?.sample(true)??idleSample();
       if(rasters)detail.raster=rasters.lens;
       if(lensExperiment)detail.experiment=lensExperiment;
+      if(lab177&&lensExperiment?.inspectActor)detail.inspectActor=lensExperiment.inspectActor;
       if(shared)detail.groundPose=shared.lens;
       detail.constrained=pic.constrained;
       const selected=camera.draw(close,pic,detail);

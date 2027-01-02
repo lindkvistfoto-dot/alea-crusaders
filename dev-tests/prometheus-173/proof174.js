@@ -1,3 +1,4 @@
+import {proof177} from './warm177.js';
 // Read only at deterministic poses *before* timing. Keep at most one
 // reference set and one incoming pose. Only counters leave this module.
 export const poses=[1000,10000,15400];
@@ -29,16 +30,18 @@ function read(canvas,edge){
 }
 export function proof174(test,reference,capture=read){
   const {part,key,id,dual}=test;
+  const lens=test.study==='lens177';
+  const required=lens?proof177:poses;
   const matrix=test.study==='hybrid176'&&part==='G';
   const resolution=test.study==='maxPair'||matrix;
-  if(!resolution&&test.study!=='hybrid176'&&!'BFGHJ'.includes(part))return {};
+  if(!lens&&!resolution&&test.study!=='hybrid176'&&!'BFGHJ'.includes(part))return {};
   const referencePass=key==='reference',samples=[];
-  const normalize=part==='B'&&test.study!=='hybrid176'?1014:undefined;
+  const normalize=part==='B'&&!lens&&test.study!=='hybrid176'?1014:undefined;
   const baseId=reference.id;
   const next={};
   let failed=false;
   function proof(t,scenes,data){
-    if(!poses.includes(t))return;
+    if(!required.includes(t))return;
     if(scenes.length!==(dual?2:1)){failed=true;return;}
     for(const [camera,{canvas}] of scenes.entries()){
       const k=t+'-'+camera;
@@ -53,7 +56,7 @@ export function proof174(test,reference,capture=read){
     }
   }
   function finish(){
-    const valid=!failed&&samples.length===poses.length*(dual?2:1);
+    const valid=!failed&&samples.length===required.length*(dual?2:1);
     const compared=valid&&samples.every(p=>p.delta?.total>0);
     if(referencePass&&!resolution){
       for(const k of Object.keys(reference))delete reference[k];

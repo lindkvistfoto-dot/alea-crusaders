@@ -16,9 +16,9 @@ export function observeTurn(row,t,data){
 
 // Keep one local observation even if that interval drops out of the
 // global twelve longest gaps. All timestamps are relative to the window.
-export function turnTrace(duration){
+export function turnTrace(duration,at=8450){
   const rows=[];
-  for(let target=8450;target<duration;target+=20000)
+  for(let target=at;target<duration;target+=20000)
     rows.push({loop:rows.length+1,target,...turnSample()});
   let index=0,previousLens=null;
   function record(from,to,before,after,blocked,skipped,data){

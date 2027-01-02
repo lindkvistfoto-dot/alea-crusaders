@@ -1,3 +1,4 @@
+import {extra177,proof177,trace177} from './warm177.js';
 import {trace175} from './trace175.js';
 import {turnPoses,turnSample,observeTurn,turnTrace} from './warm176.js';
 import {cadence} from './plan.js';
@@ -67,12 +68,16 @@ export function difference(first,current){
 export async function warm(context,preview=false){
   const {views,world,trial,reference}=context;
   const {stage}=trial;
-  const warmup=!preview&&stage>='E'?[1000,7000,10000,12000,15400,17400,0]:[0];
-  const turn=!preview&&trial.study==='hybrid176'&&trial.prewarm===true?turnSample():null;
-  const initial=turn?[...warmup,...turnPoses]:warmup;
+  const lens=trial.study==='lens177';
+  const warmup=!preview&&lens&&trial.focus?[1000,2586,4100,0]:!preview&&stage>='E'?[1000,7000,10000,12000,15400,17400,0]:[0];
+  const turn=!preview&&(trial.study==='hybrid176'||lens)&&trial.prewarm===true?turnSample():null;
+  const expanded=turn&&lens&&trial.expanded;
+  if(expanded)turn.rehearsed=[];
+  const initial=turn?[...warmup,...(expanded?extra177:turnPoses)]:warmup;
   // In 174 inspect a second replay, after asynchronous detail meshes and
   // camera backdrops from the initial sweep have settled.
-  const times=context.proof?[...initial,...warmup]:initial;
+  const replay=lens&&trial.pixels177?[...proof177,0]:warmup;
+  const times=context.proof?[...initial,...replay]:initial;
   const rate=cadence();
   let start,index=0,sent=false,pixels,turnStart;
   views.reset();
@@ -91,7 +96,10 @@ export async function warm(context,preview=false){
       if(t===0)views.reset();
       const data=views.draw(world.frame(t,stage),t);
       if(data.complete){
-        if(turn&&index>=warmup.length&&index<initial.length-1)observeTurn(turn,t,data);
+        if(turn&&index>=warmup.length&&index<initial.length-1){
+          if(expanded)turn.rehearsed.push({t,principal:data.lensCast?.[0]?.id,ready:!!data.lensCast?.[0]?.shown});
+          if(!expanded||turnPoses.includes(t))observeTurn(turn,t,data);
+        }
         index++;sent=true;
         if(!preview&&index>initial.length)context.proof?.(t,views.scenes,data);
         if(!preview&&stage==='J'&&[1000,10000,15400].includes(t)){
@@ -117,7 +125,8 @@ export async function measure(context,pixels){
   const {stage,dual}=trial;
   const duration=config.seconds*1000;
   let meter,start,last=-Infinity,finish,incomplete=0,scene={};
-  const slots=cadence(),trace=trial.study==='hybrid176'?trace175(turnTrace(duration)):
+  const slots=cadence(),trace=trial.study==='lens177'?trace175(trace177(duration)):
+    trial.study==='hybrid176'?trace175(turnTrace(duration)):
     trial.study==='maxPair'?trace175():null;
   views.reset();
   await drive(context,(now,end)=>{
